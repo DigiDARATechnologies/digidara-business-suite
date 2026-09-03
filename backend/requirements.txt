@@ -1,0 +1,17 @@
+Flask==3.0.0
+Flask-Cors==4.0.0
+mysql-connector-python==8.2.0
+python-dotenv==1.0.0
+bcrypt==4.1.2
+PyJWT==2.8.0
+flask-limiter==3.5.0
+psycopg2-binary==2.9.11
+APScheduler==3.11.2
+tzlocal==5.3.1
+pymysql==1.2.0
+requests==2.34.2
+groq==1.5.0
+Flask-Mail==0.10.0
+python-dateutil==2.9.0.post0
+pytest==8.3.5
+gunicorn==23.0.0

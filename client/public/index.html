@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DigiDARA People - Quick Links</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 32px;
+        }
+        
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 16px;
+        }
+        
+        .link-card {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            border-radius: 12px;
+            padding: 20px;
+            margin: 15px 0;
+            transition: transform 0.2s, box-shadow 0.2s;
+            cursor: pointer;
+            text-decoration: none;
+            color: inherit;
+            display: block;
+            border: 2px solid transparent;
+        }
+        
+        .link-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            border-color: #667eea;
+        }
+        
+        .link-card.primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        
+        .link-card.success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+        
+        .link-title {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        
+        .link-description {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+        
+        .status-section {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid #e0e0e0;
+        }
+        
+        .status-item:last-child {
+            border-bottom: none;
+        }
+        
+        .status-label {
+            font-weight: 600;
+            color: #555;
+        }
+        
+        .status-value {
+            padding: 5px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: bold;
+        }
+        
+        .status-ok {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .status-checking {
+            background: #fff3cd;
+            color: #856404;
+        }
+        
+        .alert {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 6px;
+        }
+        
+        .alert-title {
+            font-weight: bold;
+            color: #856404;
+            margin-bottom: 5px;
+        }
+        
+        .alert-text {
+            color: #856404;
+            font-size: 14px;
+        }
+        
+        .button {
+            display: inline-block;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            text-decoration: none;
+            font-weight: bold;
+            transition: transform 0.2s;
+            border: none;
+            cursor: pointer;
+            margin: 10px 5px 10px 0;
+        }
+        
+        .button:hover {
+            transform: translateY(-2px);
+        }
+        
+        .icon {
+            font-size: 24px;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🚀 DigiDARA People</h1>
+        <p class="subtitle">Quick Access & Status Check</p>
+        
+        <div class="status-section">
+            <div class="status-item">
+                <span class="status-label">Backend Server</span>
+                <span class="status-value status-checking" id="backend-status">Checking...</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Frontend Server</span>
+                <span class="status-value status-ok">✅ Running (Port 5174)</span>
+            </div>
+            <div class="status-item">
+                <span class="status-label">Database</span>
+                <span class="status-value status-checking" id="db-status">Checking...</span>
+            </div>
+        </div>
+        
+        <div class="alert">
+            <div class="alert-title">⚠️ Blank Screen Issue?</div>
+            <div class="alert-text">
+                If you're seeing a blank white screen, use the direct links below instead of navigating from the home page.
+            </div>
+        </div>
+        
+        <a href="/login" class="link-card primary">
+            <div class="link-title">🔐 Direct Login</div>
+            <div class="link-description">Go straight to the login page (Recommended!)</div>
+        </a>
+        
+        <a href="/gps-test.html" class="link-card success">
+            <div class="link-title">📍 GPS Test Page</div>
+            <div class="link-description">Test GPS check-in functionality separately</div>
+        </a>
+        
+        <div style="margin-top: 30px;">
+            <h3 style="margin-bottom: 15px; color: #333;">Direct Access URLs:</h3>
+            <div style="background: #f5f7fa; padding: 15px; border-radius: 8px; font-family: monospace; font-size: 13px;">
+                <div style="margin-bottom: 10px;">
+                    <strong>Login:</strong><br>
+                    <a href="http://localhost:5174/login" style="color: #667eea;">http://localhost:5174/login</a>
+                </div>
+                <div>
+                    <strong>GPS Test:</strong><br>
+                    <a href="http://localhost:5174/gps-test.html" style="color: #11998e;">http://localhost:5174/gps-test.html</a>
+                </div>
+            </div>
+        </div>
+        
+        <div style="margin-top: 25px;">
+            <h3 style="margin-bottom: 10px; color: #333;">Quick Actions:</h3>
+            <button onclick="checkServers()" class="button">🔄 Check Servers</button>
+            <button onclick="clearCache()" class="button">🗑️ Clear Cache</button>
+        </div>
+    </div>
+    
+    <script>
+        async function checkServers() {
+            const backendStatus = document.getElementById('backend-status');
+            const dbStatus = document.getElementById('db-status');
+            
+            backendStatus.textContent = 'Checking...';
+            backendStatus.className = 'status-value status-checking';
+            
+            try {
+                // Check backend
+                const backendRes = await fetch('http://localhost:5000/api/health');
+                if (backendRes.ok) {
+                    backendStatus.textContent = '✅ Running';
+                    backendStatus.className = 'status-value status-ok';
+                    
+                    const data = await backendRes.json();
+                    if (data.database === 'Connected') {
+                        dbStatus.textContent = '✅ Connected';
+                        dbStatus.className = 'status-value status-ok';
+                    } else {
+                        dbStatus.textContent = '❌ Disconnected';
+                        dbStatus.className = 'status-value';
+                        dbStatus.style.background = '#f8d7da';
+                        dbStatus.style.color = '#721c24';
+                    }
+                } else {
+                    throw new Error('Backend not responding');
+                }
+            } catch (error) {
+                backendStatus.textContent = '❌ Offline';
+                backendStatus.className = 'status-value';
+                backendStatus.style.background = '#f8d7da';
+                backendStatus.style.color = '#721c24';
+                
+                dbStatus.textContent = 'Cannot check';
+                dbStatus.className = 'status-value status-checking';
+                
+                alert('⚠️ Backend server is not running!\n\nPlease start Flask backend:\n' +
+                      'cd "c:\\Users\\DigiDARA\\Documents\\14 mar Digipeople\\Digidarapeople\\backend"\n' +
+                      'python app.py');
+            }
+        }
+        
+        function clearCache() {
+            if (confirm('Clear browser cache and reload?')) {
+                localStorage.clear();
+                sessionStorage.clear();
+                window.location.reload(true);
+            }
+        }
+        
+        // Auto-check servers on load
+        window.onload = () => {
+            setTimeout(checkServers, 500);
+        };
+    </script>
+</body>
+</html>
