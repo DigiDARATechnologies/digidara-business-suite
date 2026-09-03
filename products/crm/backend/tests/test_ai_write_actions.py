@@ -169,7 +169,18 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(confirm_after_cancel.status_code, 409)
         self.assertEqual(db.session.get(Task, self.task.id).priority, "Medium")
 
-    def test_confirm_executes_a_lead_update_within_the_safe_field_set(self):
+    @patch("services.lead_scoring_service.classify_lead")
+    def test_confirm_executes_a_lead_update_within_the_safe_field_set(self, classify_lead_mock):
+        # The confirm endpoint rescores the lead after applying the change (notes affect the
+        # scoring signature), which otherwise calls the real Groq API when GROQ_API_KEY is set
+        # in the environment. Mock it so this test's outcome doesn't depend on that.
+        classify_lead_mock.return_value = {
+            "tag": "hot",
+            "score": 80,
+            "reason": "Mocked: strong buying intent in notes.",
+            "factors": "Notes indicate readiness to close",
+            "next_best_action": "Call or WhatsApp now to close the deal.",
+        }
         action = self.make_pending_action("lead_update", "lead", self.lead.id, {"tag": "hot", "notes": "Ready to close"}, self.admin.id)
 
         response = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers)
