@@ -112,6 +112,8 @@ jobs:
             -e SECRET_KEY=ci-smoke-secret-key \
             -e JWT_SECRET_KEY=ci-smoke-jwt-secret-key \
             -e DATABASE_URL=sqlite:////tmp/ci_smoke.db \
+            -e FLASK_HOST=0.0.0.0 \
+            -e FLASK_PORT=5002 \
             --entrypoint python \
             digidara-crm-backend:ci app.py
 
