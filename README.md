@@ -14,24 +14,25 @@ products designed for small and medium businesses.
 - People
 - Finance
 
-## Architecture
+Each product can operate independently.
 
-Each product remains independently usable and deployable.
+Products can also communicate with each other through documented
+APIs and events to form the DigiDARA Business Suite.
 
-Products will communicate through documented APIs and events.
+## AI Manager
 
-A common DigiDARA platform will provide shared SaaS capabilities
-such as organizations, tenants, permissions, subscriptions,
-billing, entitlements and usage management.
+DigiDARA AI Manager will eventually provide a unified intelligence
+and orchestration layer across the enabled DigiDARA products.
 
-AI Manager will provide a unified intelligence and orchestration
-layer across enabled products.
+It will be able to understand business context, analyze data,
+recommend actions, plan workflows and execute approved actions
+through controlled product capabilities.
 
-## Development Roadmap
+## Development Direction
 
 Existing Products
 → Product Audit
-→ GitHub + Git Flow
+→ Git + Git Flow
 → CI
 → CD
 → Docker
@@ -39,6 +40,16 @@ Existing Products
 → Continued Product Development
 → Business Suite Integration
 → Common SaaS Platform
-→ DigiDARA Business Suite
 → AI Manager
 → Scale
+
+## Repository Principle
+
+Products remain independently developed and deployable.
+
+Shared SaaS capabilities should be implemented centrally rather than
+recreated independently inside each product.
+
+Cross-product communication should use documented APIs, events and
+integration contracts rather than direct access to another product's
+internal database.
