@@ -1,0 +1,7 @@
+FROM python:3.11-slim
+WORKDIR /app
+COPY whatsapp_bot_requirements.txt .
+RUN pip install --no-cache-dir -r whatsapp_bot_requirements.txt
+COPY bot_updated.py .
+EXPOSE 3002
+CMD ["python", "bot_updated.py"]
