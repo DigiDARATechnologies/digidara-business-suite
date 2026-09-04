@@ -28,7 +28,7 @@ Each DigiDARA product has its own dedicated branch:
 - `product/people`
 - `product/finance`
 
-Developers working on a product should commit and push their changes directly to that product's branch.
+Developers working on a product should commit and push their changes directly to that product's branch. Normal, product-specific work does not require a feature branch or a pull request.
 
 Examples:
 
@@ -59,3 +59,32 @@ Commit
 Push
       ↓
 product/whatsapp
+```
+
+## Commit Messages
+
+Use clear, prefixed commit messages.
+
+Examples:
+
+```text
+feat: add catalog automation flow
+fix: resolve webhook processing error
+chore: add Docker configuration
+ci: add WhatsApp CI pipeline
+docs: update product architecture
+test: add coverage for lead assignment
+```
+
+## Cross-Product and Common Documentation Changes
+
+`main` holds the shared/common documentation that applies across the
+whole Business Suite (root `README.md`, this file, the common
+architecture document, and the shared `platform/`, `integrations/`,
+`ai-manager/`, and `infrastructure/` READMEs).
+
+Changes to `main`, or any change that affects more than one product
+(shared architecture, cross-product contracts, common CI/CD
+conventions), should be coordinated and reviewed before pushing — per
+principle 12 above. Routine, product-specific work never needs this and
+stays entirely on its own product branch.
