@@ -17,6 +17,13 @@ services:
       DB_HOST: host.docker.internal
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Docker Desktop resolves host.docker.internal to both an IPv4 and an
+    # IPv6 address; the IPv6 one isn't actually routable in this network,
+    # and PyMySQL's DNS lookup can pick it, causing a "Network is
+    # unreachable" connection failure. Disabling IPv6 makes getaddrinfo()
+    # return only the working IPv4 address.
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
     ports:
       - "8000:8000"
 
