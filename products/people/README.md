@@ -1,160 +1,200 @@
 # DigiDARA People
 
-DigiDARA People is an established HRMS being evolved into a secure multi-tenant SaaS platform. It combines a React/Vite frontend with a Flask backend and supports local container deployment through Nginx, Gunicorn, and MySQL.
+DigiDARA People is an HRMS application being evolved into a secure, multi-tenant SaaS product. It includes employee self-service, attendance and check-in/out, leave, payroll, employee documents, notifications, resignations, dashboards, a workforce chatbot, and optional HikCentral attendance synchronization.
 
-## Current Status
+This guide is for a developer or operator joining the project for the first time. Docker is the recommended way to start the complete application.
 
-- Existing HRMS functionality is implemented and operational in the established application environment.
-- Phase 1 SaaS/security foundations are implemented: tenants and memberships, server-resolved tenant context, RBAC foundations, audit support, production secret validation, private document handling, and default-disabled AI SQL.
-- Phase 2A tenant isolation is implemented for the currently converted HRMS domains, including tenant-qualified data paths and tenant-first indexes.
-- Docker deployment files and static configuration/security checks are complete.
-- Repository documentation records 25 passing backend tests.
-- Phase 2B is **not implemented**. This is not yet unrestricted multi-company production-ready SaaS.
+## Current status
 
-The checked-in Docker validation report records Docker Desktop as unavailable on its validation host. Container builds, runtime health, restored-data migration, browser flows, and external integration checks are therefore not claimed as validated here.
+- Phase 1 SaaS and security foundations are implemented.
+- Phase 2A tenant isolation is implemented for the converted HRMS domains.
+- Phase 2B tenant-owned integrations and full production isolation are not implemented.
+- Docker runs MySQL, Flask/Gunicorn, React/Nginx, and a dedicated HikCentral scheduler.
+- The backend automated suite contains 38 tests.
+- Existing migrations `001` and `002` are ordered migrations and must not be edited after deployment.
 
-## Core Features
+## Repository location
 
-- Employee management and employee self-service
-- Attendance, check-in/out, and HikCentral synchronization
-- Leave requests and approvals
-- Payroll and payments
-- Performance and employee activity tracking
-- Private employee documents
-- Dashboards and analytics
-- Notifications, announcements, and events
-- Resignation workflows
-
-## Technology Stack
-
-| Area | Verified technologies |
-|---|---|
-| Frontend | React, TypeScript, Vite |
-| Backend | Python, Flask, Gunicorn |
-| Data | MySQL; PostgreSQL connectivity for HikCentral |
-| Infrastructure | Docker, Docker Compose, Nginx |
-
-## Architecture
+The application lives in `products/people` on branch `product/people`.
 
 ```text
-Browser
-   |
-   v
-Nginx / Vite frontend (:8080 on host)
-   |
-   | /api/*
-   v
-Flask / Gunicorn backend (:5000, Docker network only)
-   |
-   v
-MySQL 8.4 (:3306, Docker network only)
-
-External: HikCentral PostgreSQL (not a Compose database)
+digidara-business-suite/
+├── products/
+│   └── people/              # This application
+│       ├── backend/         # Flask API, services, migrations, tests
+│       ├── client/          # React and TypeScript frontend
+│       ├── deploy/          # Nginx configuration
+│       ├── docs/            # Architecture, security, and operations docs
+│       ├── scripts/         # Validation and migration utilities
+│       ├── compose.yaml     # Docker Compose services
+│       └── README.md
+└── ...other suite products
 ```
 
-Only `frontend` is published to the host. Nginx serves the SPA and proxies relative `/api` requests to `backend`; the backend and MySQL communicate over the private Compose network.
+## Technology stack
 
-## Docker Architecture
+| Area | Technology |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, Nginx |
+| Backend | Python 3.12, Flask, Gunicorn |
+| Primary database | MySQL 8.4 |
+| Attendance source | External HikCentral PostgreSQL |
+| Scheduling | APScheduler in a dedicated container |
+| AI provider | Groq-compatible service when explicitly configured |
+| Deployment | Docker and Docker Compose v2 |
 
-1. `mysql` — MySQL 8.4, health checked, with persistent `mysql_data`.
-2. `backend` — Flask served by Gunicorn as a non-root user. The backend-only `private_documents` volume stores private employee documents.
-3. `frontend` — a multi-stage Node build served by Nginx, published on host port 8080 by default.
+## Runtime architecture
 
-Migrations are deliberately separate from normal container startup.
+```text
+Browser -> localhost:8080 -> Nginx frontend
+                              |
+                              | /api/*
+                              v
+                         Flask/Gunicorn
+                              |
+                              v
+                            MySQL
 
-## Prerequisites
+HikCentral PostgreSQL -> scheduler -> MySQL attendance data
+```
 
-Docker deployment requires Docker Desktop or Docker Engine configured for Linux containers, Docker Compose v2, and an available port 8080 (or a different `FRONTEND_PORT`). Git is needed only for repository operations. Non-Docker development additionally requires Python 3, Node.js/npm, and compatible MySQL.
+Only the frontend port is published to the host. Backend port 5000 and MySQL port 3306 remain inside the Compose network.
 
-## Environment Configuration
+## 1. Prerequisites
 
-Create local configuration from the placeholder template:
+Install:
+
+1. Git.
+2. Docker Desktop on Windows/macOS, or Docker Engine on Linux.
+3. Docker Compose v2 (included with current Docker Desktop).
+4. At least 4 GB of free memory for Docker.
+5. An unused local port 8080, or configure another `FRONTEND_PORT`.
+
+Verify the tools:
+
+```powershell
+git --version
+docker --version
+docker compose version
+docker info
+```
+
+If `docker info` cannot contact the engine, start Docker Desktop and wait for it to report that the engine is running. Do not change application code, authentication, or security settings to work around Docker Desktop, port, permission, or Windows filesystem problems.
+
+## 2. Clone the correct branch
+
+```powershell
+git clone --branch product/people --single-branch https://github.com/DigiDARATechnologies/digidara-business-suite.git
+Set-Location digidara-business-suite\products\people
+```
+
+Confirm the location:
+
+```powershell
+git branch --show-current
+Get-Location
+Get-ChildItem compose.yaml, .env.example, backend, client
+```
+
+The branch must be `product/people`, and the directory must end in `products\people`.
+
+## 3. Create the local environment file
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-**Never commit `.env`, other `*.env` files, credentials, tokens, SQL dumps, or private employee documents.** Replace all placeholders before use.
+Open `.env` and replace every `replace-with-...` placeholder. Never commit `.env`.
 
-Important variable groups:
+Core variables:
 
-- Security: `APP_ENV`, `SECRET_KEY`, `JWT_SECRET`
-- Initial administrator: `ADMIN_EMAIL`, `ADMIN_PASSWORD`
-- MySQL: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `MYSQL_ROOT_PASSWORD`
-- Web/storage: `CORS_ORIGINS`, `FRONTEND_PORT`, `PRIVATE_DOCUMENT_ROOT`
-- HikCentral PostgreSQL: `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, `PG_PASS`
-- SMTP: `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USE_TLS`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_DEFAULT_SENDER`
-- External services: `WHATSAPP_TOKEN`, `PHONE_NUMBER_ID`, `VERIFY_TOKEN`, related WhatsApp template/recipient variables, `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_FALLBACK_MODEL`
-- Controls: `AI_SQL_ENABLED`, `BYPASS_GEOFENCING`
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Flask secret; at least 32 random characters |
+| `JWT_SECRET` | JWT signing secret; a different value of at least 32 characters |
+| `DB_USER` | MySQL application user |
+| `DB_PASSWORD` | MySQL application-user password |
+| `DB_NAME` | MySQL database name |
+| `MYSQL_ROOT_PASSWORD` | MySQL administrator password, different from `DB_PASSWORD` |
+| `ADMIN_EMAIL` | Initial administrator login email |
+| `ADMIN_PASSWORD` | Initial administrator password for a new database |
+| `CORS_ORIGINS` | Allowed frontend origin, normally `http://localhost:8080` locally |
 
-The application expects **`PG_PASS`**, not `PG_PASSWORD`. Production `SECRET_KEY` and `JWT_SECRET` values must each be at least 32 characters. Keep `AI_SQL_ENABLED=false` unless explicitly security-reviewed.
+Generate independent secrets in PowerShell:
 
-## Quick Start with Docker
+```powershell
+[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+```
 
-From the repository root, after preparing `.env`:
+Use one output for `SECRET_KEY` and the other for `JWT_SECRET`.
+
+HikCentral variables:
+
+| Variable | Purpose |
+|---|---|
+| `PG_HOST` | Reachable HikCentral PostgreSQL hostname/IP |
+| `PG_PORT` | PostgreSQL port, normally 5432 |
+| `PG_DB` | HikCentral database name |
+| `PG_USER` | Read-capable HikCentral PostgreSQL user |
+| `PG_PASS` | PostgreSQL password; use `PG_PASS`, not `PG_PASSWORD` |
+| `APP_TIMEZONE` | Scheduler timezone, normally `Asia/Kolkata` |
+| `HIKCENTRAL_SYNC_INTERVAL_MINUTES` | Automatic sync interval, normally 30 |
+
+Do not use placeholder HikCentral credentials when real synchronization is expected.
+
+## 4. Validate Compose configuration
 
 ```powershell
 docker compose config --quiet
+```
+
+No output means validation passed. If a variable is missing, correct `.env` and retry. Avoid sharing output from `docker compose config` because resolved output can contain secrets.
+
+## 5. Build images
+
+```powershell
 docker compose build
+```
+
+This builds the shared backend/scheduler Python image and the frontend Nginx image. A first build can take several minutes.
+
+## 6. Initialize a new database
+
+Start MySQL and wait for it to become healthy:
+
+```powershell
 docker compose up -d mysql
+docker compose ps mysql
+```
+
+Initialize the base schema and apply pending migrations:
+
+```powershell
 docker compose run --rm backend python -c "from db import init_db; from migrations.runner import run_migrations; init_db(); run_migrations()"
+```
+
+Use this combined command for a new database. Applied versions are recorded in `schema_migrations`.
+
+Do not edit migrations `001` or `002`. A future schema change requires a new numbered migration with review.
+
+## 7. Start the application
+
+With working HikCentral credentials and connectivity:
+
+```powershell
 docker compose up -d
-docker compose ps
 ```
 
-Open [http://localhost:8080](http://localhost:8080). The combined initialization command is intended for a new database; migrations must remain an explicit operator step.
-
-## Existing Database / Data Restoration
-
-Compatible existing HRMS data may be restored into the Docker MySQL database before applying current migrations.
-
-- Back up and verify the source database first.
-- Never overwrite a production database during local restoration.
-- Treat SQL dumps as sensitive and never commit them.
-- Verify the target database before import, then run the migration runner.
-- On Windows, `cmd /c` redirection can avoid PowerShell encoding changes with `mysqldump`; keep credentials out of command history.
-
-Detailed operations belong in [Docker setup](docs/DOCKER_SETUP.md).
-
-## Database Migrations
-
-Migrations are ordered, explicit, and recorded in `schema_migrations`. Existing migration files should not be casually edited after use. After restoring an older compatible HRMS database, run:
+Without HikCentral connectivity, start only the core application:
 
 ```powershell
-docker compose run --rm backend python -m migrations.runner
+docker compose up -d mysql backend frontend
 ```
 
-Migrations 001 and 002 implement the Phase 1 SaaS foundation and Phase 2A tenant-first indexes. The current Docker report does not verify execution against restored data.
+This intentionally omits `scheduler`. Do not replace integration data or weaken business/security logic merely to make the scheduler start.
 
-## Tenant Isolation
-
-Phase 1 introduced canonical tenants, tenant memberships, named permissions, audit events, and server-resolved `TenantContext`. Tenant identity is derived from a validated server-side membership, not a browser-supplied tenant ID.
-
-Phase 2A tenant-qualifies converted employee, attendance, leave, payroll/payment, approval, document, notification, dashboard/aggregation, activity, resignation, and scheduled-processing paths. RBAC and object-level tenant predicates protect converted operations. External integration credentials and outbound destinations are not yet fully tenant-owned.
-
-## Tenant Data Validation
-
-The read-only validator checks for unowned tenant rows, orphan memberships, employee/child tenant mismatches, invalid company-profile ownership, and invalid document metadata:
-
-```powershell
-docker compose run --rm backend python /app/scripts/validate_tenant_data.py
-```
-
-It prints `result=PASS` only when its failure count is zero. The current Docker report records this container execution as unverified.
-
-## Automated Tests
-
-```powershell
-docker compose run --rm backend pytest -q
-```
-
-Repository test documentation records **25 passing tests** across API, authorization, migration, security, and tenancy suites. Execution inside the current Docker validation remains unverified.
-
-## HikCentral Integration
-
-Attendance synchronization connects to external HikCentral PostgreSQL using `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, and `PG_PASS`. The dedicated `scheduler` service syncs once at startup and every `HIKCENTRAL_SYNC_INTERVAL_MINUTES` (30 by default). Its credentials/mappings remain process-level and restricted to the legacy DigiDARA tenant model.
-
-## Health Checks
+## 8. Verify the deployment
 
 ```powershell
 docker compose ps
@@ -162,54 +202,222 @@ Invoke-RestMethod http://localhost:8080/api/health
 Invoke-WebRequest http://localhost:8080/
 ```
 
-MySQL uses `mysqladmin ping`; the backend image checks `/api/health`; the frontend checks its Nginx root. Compose orders startup using MySQL and backend health.
+Expected results:
 
-## Security Notes
+- `mysql`, `backend`, and `frontend` are running and healthy.
+- `scheduler` is running when started.
+- `/api/health` succeeds.
+- The frontend returns HTTP 200.
 
-- Never commit `.env`, `*.env`, `*.sql`, private uploads, tokens, or credentials.
-- Rotate accidentally exposed secrets immediately.
-- Use strong, distinct secrets and least-privilege database accounts.
-- Use secure production secret management and review CORS/dependency vulnerabilities before release.
-- Keep private documents backend-only and protect their backups and retention lifecycle.
-- Keep `AI_SQL_ENABLED=false` unless intentionally reviewed.
+Open [http://localhost:8080](http://localhost:8080) and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`.
 
-`.gitignore` protects `.env`, `*.env`, `*.sql`, `backend/private_uploads/`, and `private_uploads/`. `.dockerignore` excludes environment files and backend private uploads from build contexts.
+## 9. Verify HikCentral automatic synchronization
 
-## Docker Validation Status
+The scheduler synchronizes shortly after startup and then every `HIKCENTRAL_SYNC_INTERVAL_MINUTES`.
 
-| Validation | Current recorded result |
+```powershell
+docker compose ps scheduler
+docker compose logs --tail 100 scheduler
+```
+
+Real attendance appears only after:
+
+1. The Docker host can reach HikCentral.
+2. `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, and `PG_PASS` are correct.
+3. HikCentral contains source attendance records.
+4. Source employee identifiers map to DigiDARA People employees.
+5. The scheduler completes successfully.
+
+Keep exactly one scheduler replica to avoid concurrent duplicate synchronization.
+
+## 10. Validate data and run tests
+
+```powershell
+docker compose run --rm backend python /app/scripts/validate_tenant_data.py
+docker compose run --rm backend pytest -q
+```
+
+The tenant validator should finish with `result=PASS` and zero failures. The test suite should report all 38 tests passing.
+
+After React changes, verify the production frontend build:
+
+```powershell
+docker compose build frontend
+```
+
+## 11. AI chatbot configuration
+
+The chatbot includes deterministic handlers for supported live workforce questions. Groq is a separate model provider used when an API key is available to the backend process.
+
+`AI_SQL_ENABLED` controls AI-generated SQL; it is not the Groq on/off switch. Compose deliberately pins `AI_SQL_ENABLED=false`. Do not enable AI SQL without a security review, tenant-isolation tests, and explicit approval.
+
+The current Compose file does not inject a Groq key. A Groq-enabled deployment needs an intentional, security-reviewed configuration for `GROQ_API_KEY`, `GROQ_MODEL`, and `GROQ_FALLBACK_MODEL`. Never store a real key in Git or `.env.example`.
+
+## 12. Persistent data
+
+| Volume | Contents |
 |---|---|
-| Docker/Compose static configuration review | PASS |
-| Docker Compose config | UNVERIFIED — Docker Desktop unavailable |
-| Backend and frontend image builds | UNVERIFIED |
-| MySQL, backend, and frontend health | UNVERIFIED |
-| Legacy database restore and migration | UNVERIFIED |
-| Browser login and HRMS module flows | UNVERIFIED |
-| Tenant validator in Docker | UNVERIFIED |
-| Backend tests | 25 passed outside current Docker validation; container run unverified |
-| HikCentral connectivity/authentication/automatic synchronization | PASS — scheduler processed 2,113 source records on startup |
-| Repeat-sync attendance count stability | UNVERIFIED |
+| `mysql_data` | MySQL database |
+| `private_documents` | Private employee documents |
+| `profile_pictures` | Employee profile pictures |
 
-The recorded blocker is an unavailable Docker Desktop engine pipe plus denied access to the local Docker client configuration. No application or security behavior was weakened as a workaround.
+Normal restarts and `docker compose down` retain these volumes.
 
-## Detailed Docker Documentation
+The following command permanently removes local database records, documents, and profile pictures. Do not run it unless deletion is explicitly intended:
 
-- [Docker setup and operations](docs/DOCKER_SETUP.md)
+```powershell
+docker compose down --volumes
+```
+
+Treat uploaded employee data as sensitive and protect its backups and retention lifecycle.
+
+## 13. Daily development commands
+
+```powershell
+# Start stopped containers
+docker compose start
+
+# Inspect status and recent logs
+docker compose ps
+docker compose logs --tail 100 backend frontend mysql
+docker compose logs --tail 100 scheduler
+
+# Follow backend logs
+docker compose logs --follow backend
+
+# Rebuild after dependency or Dockerfile changes
+docker compose build backend frontend
+docker compose up -d --force-recreate backend frontend
+
+# Apply pending migrations without reseeding
+docker compose run --rm backend python -m migrations.runner
+
+# Stop services but retain data
+docker compose stop
+
+# Remove containers but retain named volumes
+docker compose down
+```
+
+## 14. Optional Vite development
+
+For frontend hot reload:
+
+```powershell
+npm install
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). Vite proxies `/api` to `http://127.0.0.1:5000`, so a backend must be reachable on host port 5000. Standard Compose does not publish backend port 5000; use a deliberate local-development override rather than exposing it in production.
+
+## 15. Safe Git workflow
+
+From the monorepo root:
+
+```powershell
+git switch product/people
+git pull --ff-only origin product/people
+Set-Location products\people
+```
+
+Before committing:
+
+```powershell
+git status
+git diff
+docker compose run --rm backend pytest -q
+```
+
+Never commit:
+
+- `.env` or environment-specific `.env.*` files
+- API keys, tokens, passwords, certificates, or private keys
+- SQL dumps or local databases
+- `node_modules`, virtual environments, caches, logs, or build output
+- Employee documents, profile pictures, or private uploads
+
+Commit only related changes. Do not force-push shared branches.
+
+## 16. Troubleshooting
+
+### Docker engine is unavailable
+
+Start/restart Docker Desktop, confirm Linux-container mode, and retry `docker info`. If the environment remains unavailable, record the exact failure and stop. Do not change security or application behavior as a workaround.
+
+### Port 8080 is occupied
+
+Set another port in `.env`, then recreate the frontend:
+
+```dotenv
+FRONTEND_PORT=8081
+```
+
+Open `http://localhost:8081`.
+
+### A service is unhealthy
+
+```powershell
+docker compose ps
+docker compose logs --tail 200 mysql
+docker compose logs --tail 200 backend
+docker compose logs --tail 200 frontend
+```
+
+Fix the reported configuration/connectivity issue. Do not bypass authentication, tenant isolation, CORS, or database validation.
+
+### HikCentral data is not updating
+
+```powershell
+docker compose logs --tail 200 scheduler
+```
+
+Check VPN/network access, firewall rules, DNS, PostgreSQL port 5432, credentials, source records, and employee mapping. The password variable is `PG_PASS`.
+
+### Profile pictures disappear after restart
+
+```powershell
+docker compose ps backend
+docker volume ls
+```
+
+Confirm the `profile_pictures` volume exists and do not use `docker compose down --volumes`. Photos lost before persistent storage was configured must be uploaded again.
+
+### A migration fails
+
+Save the complete error and stop further migration attempts until the database state is reviewed. Do not edit already-applied migrations `001` or `002`.
+
+## 17. Additional documentation
+
+- [Docker setup](docs/DOCKER_SETUP.md)
 - [Docker validation report](docs/DOCKER_VALIDATION_REPORT.md)
+- [SaaS target architecture](docs/SAAS_TARGET_ARCHITECTURE.md)
+- [Tenant isolation model](docs/TENANT_ISOLATION_MODEL.md)
+- [RBAC permission matrix](docs/RBAC_PERMISSION_MATRIX.md)
+- [Security baseline](docs/SECURITY_BASELINE.md)
+- [Test strategy](docs/TEST_STRATEGY.md)
+- [Phase 1 report](docs/PHASE1_IMPLEMENTATION_REPORT.md)
+- [Phase 2A report](docs/PHASE2A_IMPLEMENTATION_REPORT.md)
 
-## Current Limitations
+## Current limitations
 
-- HikCentral credentials and mappings are not fully tenant-owned.
-- SMTP, WhatsApp, and notification destinations remain operational/global where configured.
-- HikCentral automatic sync runs in a dedicated single-replica scheduler. Distributed locking and broader production monitoring remain future hardening work.
-- Complete production-like two-company end-to-end validation is pending.
-- Container builds, runtime health, restored-data migration, and external integration checks need rerunning when Docker Desktop is available.
+- Phase 2B tenant-owned integration configuration is not implemented.
+- HikCentral, SMTP, WhatsApp, and related outbound settings remain operational/global where configured.
+- The scheduler is single-replica and does not use distributed locking.
+- Full production-like two-company end-to-end validation remains future work.
+- AI-generated SQL stays disabled pending explicit security review.
 
-## Roadmap
+## Newcomer checklist
 
-- **Phase 1 — implemented:** Existing HRMS plus SaaS/security foundations.
-- **Phase 2A — implemented:** Tenant isolation for currently converted HRMS areas.
-- **Phase 2B — planned:** Tenant-owned integrations and production operational isolation.
-- **Future — planned:** Governed AI-native HRMS orchestration and later BusinessOS expansion.
-
-Future roadmap items are not implemented product functionality.
+- [ ] Clone branch `product/people`.
+- [ ] Change directory to `products/people`.
+- [ ] Install and start Docker.
+- [ ] Copy `.env.example` to `.env` and replace all placeholders.
+- [ ] Keep secrets and employee data outside Git.
+- [ ] Run `docker compose config --quiet`.
+- [ ] Build images.
+- [ ] Initialize the database and apply migrations.
+- [ ] Start core services and the optional scheduler.
+- [ ] Verify containers and `/api/health`.
+- [ ] Log in with the configured administrator account.
+- [ ] Run the tenant validator and all backend tests.
+- [ ] Review logs before starting feature work.
