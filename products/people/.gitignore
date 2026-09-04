@@ -1,0 +1,47 @@
+# Environment & secrets
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+venv/
+.venv/
+env/
+
+# Node / Frontend
+node_modules/
+dist/
+.cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+# Database backups
+*.sql
+
+# Private uploads / employee documents
+backend/private_uploads/
+private_uploads/
+backend/uploads/
+backend/backend/uploads/
+
+
+# Environment variants
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Package manager and test caches
+.pnpm-store/
+.pytest_cache/
+
+# Keep application database scripts in Git
+!backend/database/
+!backend/database/*.sql

@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GPS Check-In Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .card {
+            background: white;
+            color: #333;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        .button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            width: 100%;
+            margin: 10px 0;
+        }
+        .button:hover {
+            opacity: 0.9;
+        }
+        .button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .result {
+            background: #f0f0f0;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            font-family: monospace;
+            white-space: pre-wrap;
+        }
+        .success {
+            background: #d4edda;
+            border-left: 4px solid #28a745;
+        }
+        .error {
+            background: #f8d7da;
+            border-left: 4px solid #dc3545;
+        }
+        .info {
+            background: #d1ecf1;
+            border-left: 4px solid #17a2b8;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            padding: 10px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #667eea;
+            color: white;
+        }
+        .status-badge {
+            padding: 5px 10px;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .status-success {
+            background: #28a745;
+            color: white;
+        }
+        .status-error {
+            background: #dc3545;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 GPS Check-In System Test</h1>
+    <p style="text-align: center;">Test your GPS location and check-in functionality</p>
+
+    <div class="card">
+        <h2>Step 1: Test GPS Location</h2>
+        <button class="button" onclick="testGPS()">📡 Get My Location</button>
+        <div id="gpsResult"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 2: Calculate Distance from Office</h2>
+        <p><strong>Office Location:</strong> 10.7905°N, 78.7047°E</p>
+        <button class="button" onclick="calculateDistance()">📏 Calculate Distance</button>
+        <div id="distanceResult"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 3: Test Backend API</h2>
+        <button class="button" onclick="testBackend()">🔗 Test Backend Connection</button>
+        <div id="backendResult"></div>
+    </div>
+
+    <div class="card">
+        <h2>Step 4: Simulate Check-In</h2>
+        <label for="employeeId">Employee ID:</label>
+        <input type="number" id="employeeId" value="1" style="padding: 10px; width: 100px; margin: 10px 0;">
+        <button class="button" onclick="simulateCheckIn()">✅ Simulate Check-In</button>
+        <div id="checkinResult"></div>
+    </div>
+
+    <script>
+        // Office location
+        const OFFICE_LAT = 10.7905;
+        const OFFICE_LNG = 78.7047;
+        const ALLOWED_RADIUS = 10; // meters
+
+        let currentLocation = null;
+
+        // Haversine formula to calculate distance
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371000; // Earth radius in meters
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        // Test GPS
+        function testGPS() {
+            const resultDiv = document.getElementById('gpsResult');
+            resultDiv.innerHTML = '<div class="info">📡 Requesting GPS location...</div>';
+
+            if (!navigator.geolocation) {
+                resultDiv.innerHTML = '<div class="error">❌ Geolocation is not supported by your browser</div>';
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    currentLocation = {
+                        lat: position.coords.latitude,
+                        lng: position.coords.longitude,
+                        accuracy: position.coords.accuracy
+                    };
+
+                    resultDiv.innerHTML = `
+                        <div class="success">
+                            <strong>✅ GPS Location Received!</strong>
+                            Latitude:  ${currentLocation.lat.toFixed(6)}
+                            Longitude: ${currentLocation.lng.toFixed(6)}
+                            Accuracy:  ${currentLocation.accuracy.toFixed(2)} meters
+                            Timestamp: ${new Date(position.timestamp).toLocaleString()}
+                        </div>
+                    `;
+                },
+                (error) => {
+                    let message = '❌ GPS Error: ';
+                    switch(error.code) {
+                        case error.PERMISSION_DENIED:
+                            message += 'Permission denied. Please allow location access.';
+                            break;
+                        case error.POSITION_UNAVAILABLE:
+                            message += 'Position unavailable. Try outdoors.';
+                            break;
+                        case error.TIMEOUT:
+                            message += 'Request timed out. Try again.';
+                            break;
+                        default:
+                            message += 'Unknown error';
+                    }
+                    resultDiv.innerHTML = `<div class="error">${message}</div>`;
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            );
+        }
+
+        // Calculate distance
+        function calculateDistance() {
+            const resultDiv = document.getElementById('distanceResult');
+            
+            if (!currentLocation) {
+                resultDiv.innerHTML = '<div class="error">❌ Please get your GPS location first (Step 1)</div>';
+                return;
+            }
+
+            const distance = calculateDistance(
+                currentLocation.lat, 
+                currentLocation.lng, 
+                OFFICE_LAT, 
+                OFFICE_LNG
+            );
+
+            const withinRadius = distance <= ALLOWED_RADIUS;
+
+            resultDiv.innerHTML = `
+                <div class="${withinRadius ? 'success' : 'error'}">
+                    <strong>${withinRadius ? '✅ WITHIN RANGE' : '❌ OUT OF RANGE'}</strong>
+                    
+                    Your Location:     ${currentLocation.lat.toFixed(6)}, ${currentLocation.lng.toFixed(6)}
+                    Office Location:   ${OFFICE_LAT.toFixed(4)}, ${OFFICE_LNG.toFixed(4)}
+                    Distance:          ${distance.toFixed(2)} meters
+                    Allowed Radius:    ${ALLOWED_RADIUS} meters
+                    Status:            ${withinRadius ? 'Can check in ✅' : 'Too far ❌'}
+                </div>
+            `;
+        }
+
+        // Test backend
+        async function testBackend() {
+            const resultDiv = document.getElementById('backendResult');
+            resultDiv.innerHTML = '<div class="info">🔗 Testing backend connection...</div>';
+
+            try {
+                const response = await fetch('http://localhost:5000/api/health');
+                const data = await response.json();
+
+                if (response.ok) {
+                    resultDiv.innerHTML = `
+                        <div class="success">
+                            <strong>✅ Backend Connected!</strong>
+                            Status:    ${data.status || 'OK'}
+                            Database:  ${data.database || 'Unknown'}
+                            Time:      ${data.timestamp || new Date().toISOString()}
+                        </div>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `<div class="error">❌ Backend returned status ${response.status}</div>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <strong>❌ Cannot reach backend!</strong>
+                        Error: ${error.message}
+                        
+                        Make sure Flask server is running on port 5000:
+                        cd Digidarapeople\\backend
+                        python app.py
+                    </div>
+                `;
+            }
+        }
+
+        // Simulate check-in
+        async function simulateCheckIn() {
+            const resultDiv = document.getElementById('checkinResult');
+            const employeeId = document.getElementById('employeeId').value;
+
+            if (!currentLocation) {
+                resultDiv.innerHTML = '<div class="error">❌ Please get GPS location first (Step 1)</div>';
+                return;
+            }
+
+            // Check distance first
+            const distance = calculateDistance(
+                currentLocation.lat, 
+                currentLocation.lng, 
+                OFFICE_LAT, 
+                OFFICE_LNG
+            );
+
+            if (distance > ALLOWED_RADIUS) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <strong>❌ Check-In Denied!</strong>
+                        You are ${distance.toFixed(0)} meters away from office.
+                        Maximum allowed: ${ALLOWED_RADIUS} meters.
+                        Please move closer to the office.
+                    </div>
+                `;
+                return;
+            }
+
+            resultDiv.innerHTML = '<div class="info">📡 Sending check-in to backend...</div>';
+
+            try {
+                const response = await fetch('http://localhost:5000/api/checkin', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        employee_id: parseInt(employeeId),
+                        latitude: currentLocation.lat,
+                        longitude: currentLocation.lng
+                    })
+                });
+
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    resultDiv.innerHTML = `
+                        <div class="success">
+                            <strong>✅ Check-In Successful!</strong>
+                            Message:   ${result.message}
+                            Employee:  ${result.employeeName || 'N/A'}
+                            Distance:  ${result.distanceFromOffice?.toFixed(2) || 'N/A'} meters
+                            Time:      ${new Date().toLocaleTimeString()}
+                            
+                            Check-in Data:
+                            ${JSON.stringify(result.data, null, 2)}
+                        </div>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `
+                        <div class="error">
+                            <strong>❌ Check-In Failed</strong>
+                            Message: ${result.message || 'Unknown error'}
+                            ${result.alreadyCheckedIn ? '<br>⚠️ You have already checked in today!' : ''}
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <div class="error">
+                        <strong>❌ Network Error</strong>
+                        ${error.message}
+                        
+                        Make sure:
+                        1. Flask backend is running on port 5000
+                        2. CORS is enabled
+                        3. Database is accessible
+                    </div>
+                `;
+            }
+        }
+
+        // Auto-run health check on load
+        window.onload = () => {
+            console.log('🧪 GPS Check-In Test Page Loaded');
+            console.log('📍 Office Location:', OFFICE_LAT, OFFICE_LNG);
+            console.log('📏 Allowed Radius:', ALLOWED_RADIUS, 'meters');
+        };
+    </script>
+</body>
+</html>
