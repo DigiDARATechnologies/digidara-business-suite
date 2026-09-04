@@ -1,0 +1,158 @@
+"""Tests for finalize_call_log's follow-up tracking.
+
+Regression coverage for a real bug found via a live call (call-log 53): the
+post-call Groq analysis correctly classified a customer's callback request
+(lead_status='callback_requested') and extracted a followup_date, but the
+final UPDATE statement never included followup_required/followup_date/
+joining_date/reminder_consent/reminder_call_date at all — so a real,
+explicit customer callback request was silently discarded.
+"""
+
+import json
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.services import call_log_service, groq_service
+
+
+def _mock_db(existing_row):
+    db = MagicMock()
+    cursor = MagicMock()
+    db.cursor.return_value = cursor
+    # First SELECT returns the pre-existing row; the final re-SELECT after
+    # the UPDATE returns the same row (good enough — we assert on the
+    # UPDATE call's own params, not the re-read).
+    cursor.fetchone.side_effect = [existing_row, existing_row]
+    return db, cursor
+
+
+def _base_row(**overrides):
+    row = {
+        "customer_id": 16, "created_at": "2026-08-21 16:30:00",
+        "transcript": "user: hello\nassistant: hi",
+        "summary": "", "quick_summary": "",
+        "lead_score": None, "lead_status": None, "qualification": None,
+        "followup_required": False, "followup_date": None,
+        "joining_date": None, "reminder_consent": None,
+        "reminder_call_date": None, "call_status": "queued", "status": "queued",
+    }
+    row.update(overrides)
+    return row
+
+
+def _update_params(cursor):
+    # finalize_call_log's UPDATE is always the last cursor.execute call before
+    # the re-SELECT; find it by matching on the SQL text.
+    for call in cursor.execute.call_args_list:
+        sql = call.args[0]
+        if "UPDATE call_logs" in sql and "followup_required" in sql:
+            return call.args[1]
+    raise AssertionError("Did not find the finalize UPDATE call")
+
+
+class CallbackRequestTrackingTests(unittest.TestCase):
+    def test_callback_requested_sets_followup_required_and_date(self):
+        db, cursor = _mock_db(_base_row())
+        analysis = json.dumps({
+            "summary": "Customer requested a callback.",
+            "quick_summary": "Requested callback for Sunday.",
+            "lead_score": 45, "lead_status": "callback_requested",
+            "qualification": "cold", "status": "completed",
+            "followup_date": "2026-08-24", "joining_date": "N/A",
+            "reminder_consent": "yes",
+        })
+        with patch.object(groq_service, "analyze_conversation", return_value=analysis):
+            call_log_service.finalize_call_log(
+                db, "sid-1", "completed", 150,
+                transcript="user: set me a callback for Sunday\nassistant: sure",
+            )
+        params = _update_params(cursor)
+        # order: status, status, duration, transcript, summary, quick_summary,
+        # lead_score, lead_status, qualification, followup_required,
+        # followup_date, joining_date, reminder_consent, reminder_call_date,
+        # status.lower(), call_sid
+        self.assertEqual("callback_requested", params[7])
+        self.assertEqual(True, params[9])
+        self.assertEqual("2026-08-24", params[10])
+        self.assertIsNone(params[11])
+        self.assertEqual("yes", params[12])
+
+    def test_followup_required_true_even_without_explicit_callback_lead_status(self):
+        # A valid followup_date alone is enough — don't require lead_status
+        # to exactly equal "callback_requested" too.
+        db, cursor = _mock_db(_base_row())
+        analysis = json.dumps({
+            "summary": "s", "quick_summary": "q", "lead_score": 60,
+            "lead_status": "interested", "qualification": "warm",
+            "status": "completed", "followup_date": "2026-09-01",
+            "joining_date": "N/A", "reminder_consent": "not_asked",
+        })
+        with patch.object(groq_service, "analyze_conversation", return_value=analysis):
+            call_log_service.finalize_call_log(db, "sid-2", "completed", 90, transcript="user: hi\nassistant: hi")
+        params = _update_params(cursor)
+        self.assertTrue(params[9])
+        self.assertEqual("2026-09-01", params[10])
+
+    def test_no_callback_leaves_followup_unset(self):
+        db, cursor = _mock_db(_base_row())
+        analysis = json.dumps({
+            "summary": "s", "quick_summary": "q", "lead_score": 10,
+            "lead_status": "not_interested", "qualification": "unqualified",
+            "status": "completed", "followup_date": "N/A",
+            "joining_date": "N/A", "reminder_consent": "not_asked",
+        })
+        with patch.object(groq_service, "analyze_conversation", return_value=analysis):
+            call_log_service.finalize_call_log(db, "sid-3", "completed", 30, transcript="user: no\nassistant: ok")
+        params = _update_params(cursor)
+        self.assertFalse(params[9])
+        self.assertIsNone(params[10])
+        self.assertIsNone(params[11])
+
+    def test_joining_date_computes_reminder_call_date_one_day_before(self):
+        db, cursor = _mock_db(_base_row())
+        analysis = json.dumps({
+            "summary": "s", "quick_summary": "q", "lead_score": 90,
+            "lead_status": "interested", "qualification": "hot",
+            "status": "completed", "followup_date": "N/A",
+            "joining_date": "2026-09-10", "reminder_consent": "yes",
+        })
+        with patch.object(groq_service, "analyze_conversation", return_value=analysis):
+            call_log_service.finalize_call_log(db, "sid-4", "completed", 60, transcript="user: yes\nassistant: great")
+        params = _update_params(cursor)
+        self.assertEqual("2026-09-10", params[11])
+        self.assertEqual("2026-09-09", params[13])
+
+    def test_invalid_date_from_llm_becomes_null_not_the_literal_string(self):
+        db, cursor = _mock_db(_base_row())
+        analysis = json.dumps({
+            "summary": "s", "quick_summary": "q", "lead_score": 50,
+            "lead_status": "callback_requested", "qualification": "cold",
+            "status": "completed", "followup_date": "not-a-real-date",
+            "joining_date": "N/A", "reminder_consent": "not_asked",
+        })
+        with patch.object(groq_service, "analyze_conversation", return_value=analysis):
+            call_log_service.finalize_call_log(db, "sid-5", "completed", 45, transcript="user: hi\nassistant: hi")
+        params = _update_params(cursor)
+        self.assertIsNone(params[10])
+
+    def test_reusable_summary_skips_reanalysis_and_preserves_existing_followup(self):
+        # Simulates a second finalize_call_log call for the same call_sid
+        # (e.g. a duplicate provider callback) after the first already
+        # computed real values — those must not get wiped back to defaults.
+        db, cursor = _mock_db(_base_row(
+            summary="Already summarized.", quick_summary="Already summarized short.",
+            call_status="completed", status="completed",
+            followup_required=True, followup_date="2026-08-24",
+            reminder_consent="yes",
+        ))
+        with patch.object(groq_service, "analyze_conversation") as analyze:
+            call_log_service.finalize_call_log(db, "sid-6", "completed", 150, transcript="user: hi\nassistant: hi")
+            analyze.assert_not_called()
+        params = _update_params(cursor)
+        self.assertEqual(True, params[9])
+        self.assertEqual("2026-08-24", params[10])
+        self.assertEqual("yes", params[12])
+
+
+if __name__ == "__main__":
+    unittest.main()

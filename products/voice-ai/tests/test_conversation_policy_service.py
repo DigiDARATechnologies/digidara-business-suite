@@ -1,0 +1,444 @@
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.services.conversation_policy_service import (
+    build_english_language_policy,
+    build_existing_english_session_instructions,
+    build_greeting_instruction,
+    build_initial_session_instructions,
+    build_response_instruction,
+    build_shared_conversation_policy,
+    build_tamil_language_policy,
+    classify_intent,
+    count_response_sentences,
+    count_response_words,
+    initial_prompt_metrics,
+    is_callback_intent,
+    is_do_not_call_intent,
+    is_end_call_intent,
+    is_not_interested_intent,
+    is_repeat_request,
+    is_short_acknowledgement,
+    is_stop_intent,
+    should_retrieve_knowledge,
+)
+from app.services.tamil_conversation_service import resolve_realtime_voice
+from app.utils.token_estimator import estimate_prompt_tokens
+
+
+class SharedPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.customer = {
+            "name": "Kumar",
+            "language": "tamil",
+            "investigated_course": "AI and ML",
+        }
+        self.campaign = {
+            "objective": "Follow up on the enquiry.",
+            "ai_prompt": "Ask the joining goal and agree a verified next step.",
+        }
+
+    def test_policy_token_budgets(self):
+        self.assertLessEqual(estimate_prompt_tokens(build_shared_conversation_policy()), 500)
+        self.assertLessEqual(estimate_prompt_tokens(build_tamil_language_policy()), 300)
+        self.assertLessEqual(estimate_prompt_tokens(build_english_language_policy()), 220)
+        self.assertLessEqual(
+            initial_prompt_metrics("tamil", self.customer, self.campaign)["total_estimated_tokens"],
+            1200,
+        )
+        self.assertLessEqual(
+            initial_prompt_metrics("english", self.customer, self.campaign)["total_estimated_tokens"],
+            1200,
+        )
+
+    def test_both_initial_prompts_exclude_full_knowledge(self):
+        for language in ("english", "tamil"):
+            prompt = build_initial_session_instructions(
+                language, self.customer, self.campaign, "Asked about timing"
+            )
+            self.assertNotIn("FACTUAL REFERENCE", prompt)
+            self.assertIn("Prefer one short sentence", prompt)
+
+    def test_established_english_flow_keeps_sales_playbook_and_knowledge(self):
+        prompt = build_existing_english_session_instructions(
+            self.customer,
+            self.campaign,
+            "Asked about timing",
+            "Verified English fact",
+        )
+        self.assertIn("SALES EXECUTIVE ROLE", prompt)
+        self.assertIn("COURSE ROUTE", prompt)
+        self.assertIn("Verified English fact", prompt)
+        self.assertIn("Asked about timing", prompt)
+
+    def test_english_is_clear_slow_and_short_by_default(self):
+        language_policy = build_english_language_policy()
+        full_prompt = build_existing_english_session_instructions(
+            self.customer,
+            self.campaign,
+            "Asked about timing",
+            "Verified English fact",
+        )
+        for prompt in (language_policy, full_prompt):
+            self.assertIn("slowly and clearly", prompt)
+            self.assertIn("easy-to-understand Indian English", prompt)
+            self.assertIn("8–20 spoken words", prompt)
+            self.assertIn("28 words", prompt)
+        self.assertIn("THIS OVERRIDES LONGER EXAMPLES", full_prompt)
+        self.assertIn("Do not volunteer a pitch", full_prompt)
+
+    def test_unclear_speech_clarifies_instead_of_ending_call(self):
+        for prompt in (
+            build_shared_conversation_policy(),
+            build_existing_english_session_instructions(
+                self.customer,
+                self.campaign,
+                "Asked about timing",
+                "Verified English fact",
+            ),
+        ):
+            self.assertIn("unintelligible speech", prompt)
+            self.assertIn("never evidence", prompt)
+            self.assertIn("keep the call open", prompt)
+
+    def test_english_switches_only_on_explicit_customer_request(self):
+        for prompt in (
+            build_english_language_policy(),
+            build_existing_english_session_instructions(
+                self.customer,
+                self.campaign,
+                "Asked about timing",
+                "Verified English fact",
+            ),
+        ):
+            self.assertIn("Stay in English", prompt)
+            self.assertIn("explicitly asks to speak Tamil", prompt)
+
+    def test_response_instruction_is_query_first_and_short(self):
+        english = build_response_instruction("english", "What is the fee?")
+        tamil = build_response_instruction("tamil", "Fees எவ்வளவு?")
+        self.assertIn("latest question", english)
+        self.assertIn("second sentence only if necessary", english)
+        self.assertIn("latest question", tamil)
+        self.assertIn("ஒரு short sentence", tamil)
+
+    def test_response_instruction_forbids_re_greeting_after_interruption(self):
+        # Regression test for a real call (call-log 50) where the mini model
+        # re-introduced itself repeatedly after being interrupted/regenerated
+        # instead of following the fixed "are you still there" reprompt.
+        english = build_response_instruction("english", "What is the fee?")
+        self.assertIn("never reintroduce yourself", english)
+        self.assertIn("interrupted", english)
+        tamil = build_response_instruction("tamil", "Fees evlo")
+        self.assertIn("greeting", tamil)
+
+    def test_shared_and_established_english_prompts_forbid_re_greeting(self):
+        shared = build_shared_conversation_policy()
+        self.assertIn("re-greet", shared)
+        established = build_existing_english_session_instructions(self.customer, self.campaign)
+        self.assertIn("never reintroduce yourself", established)
+
+    def test_response_instruction_forbids_inventing_a_topic_from_unclear_input(self):
+        """Regression test for a real call (org 13, call 67) where the
+        customer's turns were garbled/nonsensical (likely STT hallucination
+        from noise, similar to Korean/Chinese/Urdu artifacts seen in another
+        real call) and the assistant, rather than asking for clarification,
+        fabricated an entirely invented scenario -- suddenly discussing
+        bringing an invoice/ID proof/payment receipt to an in-person visit
+        "tomorrow", none of which exists anywhere in the knowledge base or
+        campaign context. This is a soft, LLM-judgment mitigation (like the
+        lead-scoring rubric fix) -- its real effect can only be confirmed by
+        monitoring future real calls, not asserted by this test alone."""
+        english = build_response_instruction("english", "asdkjf random noise")
+        self.assertIn("unclear", english)
+        self.assertIn("do not guess or invent a new topic", english)
+        tamil = build_response_instruction("tamil", "தானாகப் படம்பிடிக்கும்")
+        self.assertIn("guess பண்ணி", tamil)
+
+    def test_response_instruction_anchors_to_a_named_topic_switch(self):
+        """Regression for two real calls (130, 131): after several turns
+        about syllabus/duration, the customer asked a clearly different,
+        specifically-named question ("Fees structure பற்றி சொல்லுங்க" /
+        "Multi AI Agent Systems பற்றி தெரிந்துகொள்ளணும்") and the model
+        answered with the previous topic's content instead, requiring the
+        customer to repeat themselves. Confirmed live-generation
+        (response_path=llm in both calls), not a Q&A-bank match -- this is
+        a soft, LLM-judgment instruction, like the invented-topic guard
+        above; its real effect can only be confirmed by monitoring future
+        real calls, not asserted by this test alone."""
+        english = build_response_instruction("english", "What about the fees structure?")
+        self.assertIn("names a different specific aspect", english)
+        self.assertIn("do not repeat or continue explaining the topic you just covered", english)
+        tamil = build_response_instruction("tamil", "Fees structure பற்றி சொல்லுங்க.")
+        self.assertIn("வேற specific aspect", tamil)
+        self.assertIn("previous topic-ஐ திரும்ப", tamil)
+
+    def test_greetings_disclose_ai_and_never_include_knowledge(self):
+        for language in ("english", "tamil"):
+            variants = {
+                build_greeting_instruction(language, self.customer, seed)
+                for seed in range(3)
+            }
+            self.assertEqual(len(variants), 3)
+            for greeting in variants:
+                self.assertIn("AI voice assistant", greeting)
+                self.assertNotIn("FACTUAL REFERENCE", greeting)
+
+    def test_tamil_greeting_is_free_form_not_a_recited_script(self):
+        """Real user feedback (2026-08-27): the Tamil greeting sounded "read,
+        not spoken" -- traced to it being the one instruction in this whole
+        policy that told the model to recite one exact, pre-written sentence
+        verbatim every call, unlike the English greeting (already free-form
+        below) and unlike every other per-turn instruction. Fixed by giving
+        the model the same creative latitude English already had, with the
+        same casual-register push added to tamil_register.py."""
+        greeting = build_greeting_instruction("tamil", self.customer, 0)
+        self.assertNotIn("Say exactly this", greeting)
+        self.assertIn("casual", greeting)
+        self.assertIn(self.customer["investigated_course"], greeting)
+        self.assertIn("AI voice assistant", greeting)
+        self.assertIn("Do not retrieve knowledge", greeting)
+
+    def test_tamil_greeting_forbids_romanized_script_and_locks_required_english_terms(self):
+        """Regression for a real call (id 97, 2026-08-27): the free-form
+        greeting fix above produced 'naan DigiDara Technologies AI voice
+        assistant, unga ... enquiry ... vareṉ' -- Tamil words spelled in
+        Latin letters (romanized) instead of Tamil script, which Sarvam's
+        TTS would read as English rather than Tamil. A follow-up live test
+        also found the model sometimes dropping the AI disclosure entirely
+        or transliterating the company name into Tamil script phonetically
+        ("டிஜிடாரா டெக்னோலஜி") instead of keeping it as the actual English
+        name. Fixed by explicitly banning romanized Tamil and requiring the
+        company name and "AI voice assistant" to appear verbatim in English."""
+        greeting = build_greeting_instruction("tamil", self.customer, 0, organization_name="Acme Corp")
+        self.assertIn("never romanized/Latin-letter Tamil", greeting)
+        self.assertIn('"Acme Corp"', greeting)
+        self.assertIn('"AI voice assistant"', greeting)
+        self.assertIn("word-for-word, never translated or transliterated", greeting)
+
+    def test_response_metrics_count_words_and_sentences(self):
+        self.assertEqual(count_response_words("Yes, evening batches are available."), 5)
+        self.assertEqual(count_response_sentences("Yes. Shall I confirm the timing?"), 2)
+
+
+class IntentPlannerTests(unittest.TestCase):
+    def test_stop_phrases(self):
+        for text in (
+            "Stop", "Wait, let me speak", "Enough", "stop pannunga",
+            "போதும்", "நிறுத்துங்க, நான் பேசுறேன்",
+        ):
+            self.assertTrue(is_stop_intent(text), text)
+            self.assertEqual(classify_intent(text, "tamil"), "stop")
+            self.assertFalse(should_retrieve_knowledge(text, "tamil"))
+
+    def test_callback_phrases(self):
+        for text in (
+            "I am busy, call me later", "Call tomorrow",
+            "இப்ப busy, later call பண்ணுங்க", "நாளைக்கு call பண்ணுங்க",
+        ):
+            self.assertTrue(is_callback_intent(text), text)
+            self.assertEqual(classify_intent(text, "tamil"), "callback")
+            self.assertFalse(should_retrieve_knowledge(text, "tamil"))
+        self.assertEqual(classify_intent("busy"), "callback")
+
+    def test_end_and_do_not_call_phrases(self):
+        self.assertTrue(is_end_call_intent("Hang up", "english"))
+        self.assertTrue(is_end_call_intent("Call cut பண்ணுங்க", "tamil"))
+        self.assertTrue(is_end_call_intent("Not interested", "english"))
+        self.assertTrue(is_do_not_call_intent("Do not call again"))
+        self.assertTrue(is_do_not_call_intent("என் number remove பண்ணுங்க"))
+        self.assertTrue(is_not_interested_intent("வேண்டாம்"))
+        self.assertEqual(classify_intent("Not interested"), "not_interested")
+        self.assertFalse(
+            is_end_call_intent("Course வேண்டாம், internship சொல்லுங்க", "tamil")
+        )
+
+    def test_repeat_request_overrides_do_not_repeat_instruction(self):
+        """Regression test for real teammate feedback: the customer asked
+        the assistant to repeat itself, and it refused to. Root cause: the
+        generic "do not repeat or resume the previous answer" instruction
+        (added whenever previous_answer is set, to stop the model resuming
+        an *interrupted* answer) had no awareness of the opposite,
+        legitimate case -- an explicit repeat request -- and blocked it too."""
+        self.assertTrue(is_repeat_request("Sorry, can you repeat that?"))
+        self.assertTrue(is_repeat_request("I didn't understand, say that again"))
+        self.assertTrue(is_repeat_request("மறுபடியும் சொல்லுங்க"))
+        self.assertTrue(is_repeat_request("புரியல, திரும்ப சொல்லுங்க"))
+        self.assertFalse(is_repeat_request("What is the course fee?"))
+
+        english = build_response_instruction(
+            "english", "Sorry, can you repeat that?",
+            previous_answer="The course runs for 12 weeks.",
+        )
+        self.assertNotIn("Do not repeat", english)
+        self.assertIn("Restate your previous answer", english)
+
+        tamil = build_response_instruction(
+            "tamil", "மறுபடியும் சொல்லுங்க",
+            previous_answer="Course 12 வாரம் இருக்கும்.",
+        )
+        self.assertIn("திரும்ப சொல்லு", tamil)
+
+    def test_repeat_request_without_a_previous_answer_asks_what_to_explain(self):
+        english = build_response_instruction("english", "Can you repeat that?")
+        self.assertIn("Ask clearly what they'd like explained", english)
+
+    def test_response_instruction_anchors_every_turn_to_the_known_enquiry(self):
+        """Regression: call 104 established 'AI System Engineer' as the topic
+        in the greeting, then two turns later the model asked 'which
+        program/platform are you applying to' as if it had never heard of
+        it -- the per-turn instruction (unlike the greeting and the ASR
+        prompt) never told the model what the customer's enquiry actually
+        was, so it had to recover that purely from its own attention over
+        raw conversation history, and didn't reliably do so. Every regular
+        Q&A turn now restates the enquiry subject explicitly."""
+        customer = {"investigated_course": "AI Systems Engineer"}
+        tamil = build_response_instruction(
+            "tamil", "Application process பத்தி சொல்லுங்க",
+            customer=customer,
+        )
+        self.assertIn("AI Systems Engineer", tamil)
+        self.assertIn("மறந்தது மாதிரி நடந்துக்காதே", tamil)
+
+        english = build_response_instruction(
+            "english", "Tell me about the application process",
+            customer=customer,
+        )
+        self.assertIn("AI Systems Engineer", english)
+        self.assertIn("forgotten", english)
+
+    def test_response_instruction_without_customer_is_unchanged(self):
+        # Backward compatible: existing callers (e.g. inactivity reprompt
+        # paths, older tests) that don't pass a customer see no new text.
+        instruction = build_response_instruction("english", "What is the fee?")
+        self.assertNotIn("enquiry", instruction)
+
+    def test_factual_queries_retrieve_in_both_languages(self):
+        for language, text in (
+            ("english", "What is the fee?"),
+            ("english", "Do you have an evening batch?"),
+            ("english", "Is placement guaranteed?"),
+            ("tamil", "Fees எவ்வளவு?"),
+            ("tamil", "Evening batch இருக்கா?"),
+            ("tamil", "Placement guarantee இருக்கா?"),
+        ):
+            self.assertTrue(should_retrieve_knowledge(text, language), text)
+
+    def test_language_switches_skip_retrieval(self):
+        for text in ("Speak in Tamil", "Englishல பேசுங்க", "Tamil la pesu"):
+            self.assertEqual(classify_intent(text, "english"), "language_switch")
+            self.assertFalse(should_retrieve_knowledge(text, "english"))
+
+    def test_acknowledgements_do_not_retrieve(self):
+        for text in ("yes", "no", "okay", "ஆமா", "இல்லை", "சரி"):
+            self.assertTrue(is_short_acknowledgement(text))
+            self.assertFalse(should_retrieve_knowledge(text, "tamil"))
+
+
+class RuntimeIntegrationTests(unittest.TestCase):
+    def test_english_custom_voice_is_supported(self):
+        with patch.dict(os.environ, {
+            "OPENAI_REALTIME_VOICE_ENGLISH": "shimmer",
+            "OPENAI_REALTIME_VOICE_ENGLISH_CUSTOM_ID": "voice_english_123",
+        }, clear=True):
+            self.assertEqual(
+                resolve_realtime_voice("english"),
+                ({"id": "voice_english_123"}, "custom", "voice_english_123"),
+            )
+
+    def test_route_has_real_bilingual_barge_in_and_latest_turn_guard(self):
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        self.assertIn("confirm_barge_in", source)
+        self.assertIn('"type": "response.cancel"', source)
+        self.assertIn('"type": "conversation.item.truncate"', source)
+        self.assertIn("clear_audio(stream_sid)", source)
+        self.assertIn("interrupted_response_ids", source)
+        self.assertIn("event_response_id not in interrupted_response_ids", source)
+        self.assertIn("async with response_lock", source)
+        self.assertIn("turn_id != latest_customer_turn_id", source)
+        self.assertIn("pending_response_items.clear()", source)
+
+    def test_database_metrics_reuse_existing_usage_json(self):
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        schema = Path("schema.sql").read_text(encoding="utf-8")
+        for metric in (
+            "cancelled_assistant_responses",
+            "stop_intent_count",
+            "callback_intent_count",
+            "end_call_intent_count",
+            "average_assistant_response_words",
+            "maximum_assistant_response_words",
+            "short_response_compliance_rate",
+        ):
+            self.assertIn(metric, source)
+        self.assertIn("usage_data LONGTEXT", schema)
+        self.assertIn("followup_required BOOLEAN", schema)
+
+
+class OrganizationNameScopingTests(unittest.TestCase):
+    """The opening greeting and system-prompt preambles used to hardcode
+    'DigiDara Technologies' for every organization's calls. They now take an
+    organization_name, defaulting to 'DigiDara Technologies' so any caller
+    that doesn't pass one yet (or DigiDARA's own calls) keeps today's exact
+    behavior, while a real customer organization's calls introduce that
+    organization instead."""
+
+    def setUp(self):
+        self.customer = {"name": "Kumar", "investigated_course": "AI and ML"}
+        self.campaign = {"objective": "Follow up on the enquiry."}
+
+    def test_defaults_preserve_digidara_technologies_for_unscoped_callers(self):
+        self.assertIn("DigiDara Technologies", build_shared_conversation_policy())
+        self.assertIn(
+            "DigiDara Technologies",
+            build_existing_english_session_instructions(self.customer, self.campaign),
+        )
+        self.assertIn(
+            "DigiDara Technologies",
+            build_greeting_instruction("english", self.customer),
+        )
+        self.assertIn(
+            "DigiDara Technologies",
+            build_greeting_instruction("tamil", self.customer),
+        )
+
+    def test_customer_organization_name_replaces_digidara_everywhere(self):
+        shared = build_shared_conversation_policy("Acme Corp")
+        system_prompt = build_existing_english_session_instructions(
+            self.customer, self.campaign, organization_name="Acme Corp",
+        )
+        greeting_en = build_greeting_instruction("english", self.customer, organization_name="Acme Corp")
+        greeting_ta = build_greeting_instruction("tamil", self.customer, organization_name="Acme Corp")
+
+        for text in (shared, system_prompt, greeting_en, greeting_ta):
+            self.assertIn("Acme Corp", text)
+            self.assertNotIn("DigiDara", text)
+
+    def test_initial_session_instructions_thread_organization_name_through(self):
+        prompt = build_initial_session_instructions(
+            "tamil", self.customer, self.campaign, organization_name="Acme Corp",
+        )
+        self.assertIn("Acme Corp", prompt)
+        self.assertNotIn("DigiDara", prompt)
+
+    def test_initial_prompt_metrics_accepts_organization_name(self):
+        # Must not raise, and token counts should stay within the same
+        # budget regardless of which organization's name is substituted.
+        metrics = initial_prompt_metrics(
+            "tamil", self.customer, self.campaign, organization_name="Acme Corp",
+        )
+        self.assertLessEqual(metrics["total_estimated_tokens"], 1200)
+
+    def test_greeting_grammar_avoids_the_possessive_apostrophe_edge_case(self):
+        # "DigiDara Technologies'" relies on the name already ending in "s"
+        # for a grammatical possessive; a name that doesn't end in "s" (like
+        # "Acme Corp") must not read as "Acme Corp'" with a bare apostrophe.
+        greeting = build_greeting_instruction("english", self.customer, organization_name="Acme Corp")
+        self.assertNotIn("Acme Corp’", greeting)
+        self.assertNotIn("Acme Corp'", greeting)
+
+
+if __name__ == "__main__":
+    unittest.main()
