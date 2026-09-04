@@ -123,8 +123,9 @@ Core variables:
 Generate independent secrets in PowerShell:
 
 ```powershell
-[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$bytes = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+[BitConverter]::ToString($bytes).Replace('-', '')
 ```
 
 Use one output for `SECRET_KEY` and the other for `JWT_SECRET`.
