@@ -532,7 +532,17 @@ def update_credentials(user_id):
     
     try:
         cursor = conn.cursor(dictionary=True)
-        
+
+        # Tenant-scoped: reject before touching any row if the target user
+        # is not a member of the caller's own tenant, so a Company Admin in
+        # one tenant cannot mutate a user in another tenant by guessing an id.
+        cursor.execute(
+            "SELECT 1 FROM tenant_memberships WHERE user_id = %s AND tenant_id = %s",
+            (user_id, g.tenant_id),
+        )
+        if not cursor.fetchone():
+            return jsonify({"success": False, "message": "User not found"}), 404
+
         # Build dynamic query for 'users' table
         update_parts = []
         params = []
@@ -648,7 +658,15 @@ def delete_credentials(user_id):
     
     try:
         cursor = conn.cursor()
-        # Soft delete: suspend the account OR hard delete ? 
+        # Tenant-scoped: same reasoning as update_credentials above.
+        cursor.execute(
+            "SELECT 1 FROM tenant_memberships WHERE user_id = %s AND tenant_id = %s",
+            (user_id, g.tenant_id),
+        )
+        if not cursor.fetchone():
+            return jsonify({"success": False, "message": "User not found"}), 404
+
+        # Soft delete: suspend the account OR hard delete ?
         # Requirement usually prefers suspending access
         cursor.execute("UPDATE users SET account_status = 'Suspended' WHERE id = %s", (user_id,))
         conn.commit()

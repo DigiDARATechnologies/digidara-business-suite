@@ -1,3 +1,4 @@
+import bcrypt
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from middleware.auth import require_admin
@@ -58,27 +59,36 @@ def ensure_settings_schema(conn):
 
 # SETTINGS
 @settings_bp.route('/password', methods=['PUT'])
+@require_admin
 def update_admin_password():
     data = request.json
     new_password = data.get('password')
     username = data.get('username')
-    
+
     if not new_password or not username:
         return jsonify({'success': False, 'message': 'Missing data'}), 400
-        
+
     conn = get_db_connection()
     cursor = conn.cursor()
-    # Replace simple update with hashed later if needed, kept simple SQL per requirement
-    # Also ensuring it works with bcrypt hashed password:
-    import bcrypt
     password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-    cursor.execute("UPDATE users SET password_hash = %s WHERE username = %s AND role = 'Admin'", (password_hash, username))
+    # Tenant-scoped: only an admin username within the caller's own tenant
+    # membership can be targeted, so a Company Admin in one tenant can never
+    # overwrite an admin's password in another tenant by guessing a username.
+    cursor.execute(
+        """
+        UPDATE users u
+        JOIN tenant_memberships tm ON tm.user_id = u.id
+        SET u.password_hash = %s
+        WHERE u.username = %s AND u.role = 'Admin' AND tm.tenant_id = %s
+        """,
+        (password_hash, username, g.tenant_id),
+    )
     updated = cursor.rowcount
-    
+
     conn.commit()
     cursor.close()
     conn.close()
-    
+
     if updated > 0:
         return jsonify({'success': True, 'message': 'Admin password updated'})
     return jsonify({'success': False, 'message': 'Admin user not found'}), 404

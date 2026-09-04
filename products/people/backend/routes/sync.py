@@ -1,10 +1,11 @@
 from flask import Blueprint, jsonify
+from middleware.auth import require_admin
 from services.sync_service import HikCentralSync
 
 sync_bp = Blueprint('sync', __name__)
 
 @sync_bp.route('/hikcentral', methods=['POST'])
-# @token_required # Commended for easy initial testing, enable for production
+@require_admin
 def trigger_sync():
     sync_service = HikCentralSync()
     success, result = sync_service.sync_data()

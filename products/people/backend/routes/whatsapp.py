@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 
 from config import Config
 from middleware.auth import require_admin
@@ -33,7 +33,7 @@ def receive_webhook():
 @whatsapp_bp.route('/attendance-report/preview', methods=['GET'])
 @require_admin
 def preview_attendance_report():
-    report = build_daily_attendance_report()
+    report = build_daily_attendance_report(g.tenant_id)
     return jsonify({
         'success': True,
         'template_name': Config.WHATSAPP_ATTENDANCE_TEMPLATE,
@@ -46,7 +46,7 @@ def preview_attendance_report():
 @whatsapp_bp.route('/attendance-report/send', methods=['POST'])
 @require_admin
 def send_attendance_report_now():
-    success, result, report = send_daily_attendance_report()
+    success, result, report = send_daily_attendance_report(g.tenant_id)
     status_code = 200 if success else 400
     return jsonify({
         'success': success,
