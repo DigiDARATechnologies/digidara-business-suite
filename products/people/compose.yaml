@@ -37,6 +37,12 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      ACCOUNT_ACTIVATION_URL: ${ACCOUNT_ACTIVATION_URL:-http://localhost:8080/activate-account}
+      MAIL_SERVER: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-}
       PRIVATE_DOCUMENT_ROOT: /app/backend/private_uploads/documents
       PROFILE_PICTURE_ROOT: /app/backend/private_uploads/profile_pictures
       AI_SQL_ENABLED: "false"

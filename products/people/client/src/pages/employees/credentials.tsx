@@ -59,6 +59,7 @@ export default function EmployeeCredentials() {
   const [formData, setFormData] = useState({ ...emptyForm });
   const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [resending, setResending] = useState(false);
 
   const fetchCredentials = async () => {
     try {
@@ -143,6 +144,29 @@ export default function EmployeeCredentials() {
       toast.error(error.message || "Failed to update credentials.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResendActivation = async (account = selectedDetail) => {
+    if (!account) return;
+    setResending(true);
+    try {
+      const response = await fetchWithAuth(`/api/credentials/${account.user_id}/resend-activation`, {
+        method: "POST",
+      });
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error("The People service returned an invalid response. Please wait a moment and try again.");
+      }
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.message || result.error || "Could not send the activation email.");
+      }
+      toast.success(`A new activation link was sent to ${account.email}.`);
+    } catch (error: any) {
+      toast.error(error.message || "Could not send the activation email.");
+    } finally {
+      setResending(false);
     }
   };
 
@@ -378,6 +402,17 @@ export default function EmployeeCredentials() {
                         </TableCell>
                         {/* Actions */}
                         <TableCell className="py-4 px-6 text-right">
+                          {(c.status !== "Active" || c.membership_status !== "ACTIVE") && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleResendActivation(c)}
+                              disabled={resending}
+                              className="h-8 px-3 mr-2 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-100 text-xs font-semibold"
+                            >
+                              <Key className="w-3.5 h-3.5 mr-1" /> Send Activation
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"
@@ -616,6 +651,12 @@ export default function EmployeeCredentials() {
                   </div>
 
                   {/* Action Buttons */}
+                  {(selectedDetail.status !== "Active" || selectedDetail.membership_status !== "ACTIVE") && (
+                    <Button variant="outline" className="w-full rounded-xl font-semibold border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                      onClick={() => handleResendActivation()} disabled={resending}>
+                      {resending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Sending...</> : <><Key className="w-4 h-4 mr-2" />Resend Activation Email</>}
+                    </Button>
+                  )}
                   <div className="flex gap-3 pt-2">
                     {!isEditing ? (
                       <Button className="flex-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-md"

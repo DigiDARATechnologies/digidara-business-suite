@@ -9,6 +9,7 @@ from db import get_db_connection
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from middleware.auth import require_admin
+from authorization import require_permission
 from config import Config
 from services.audit_service import write_audit
 
@@ -259,6 +260,68 @@ def activate_account():
         cursor.close(); conn.close()
 
 
+@auth_bp.route('/credentials/<int:user_id>/resend-activation', methods=['POST'])
+@require_permission("employee.update")
+def resend_activation(user_id):
+    """Rotate and email an activation link for a user in the admin's tenant."""
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT u.id, u.email, u.account_status, tm.status AS membership_status
+            FROM users u
+            JOIN tenant_memberships tm ON tm.user_id = u.id
+            WHERE u.id = %s AND tm.tenant_id = %s
+            LIMIT 1
+            FOR UPDATE
+        """, (user_id, g.tenant_id))
+        user = cursor.fetchone()
+        if not user:
+            return jsonify({"success": False, "message": "Employee account not found"}), 404
+        if user['account_status'] == 'Active' and user['membership_status'] == 'ACTIVE':
+            return jsonify({"success": False, "message": "This account is already active"}), 409
+        if not user.get('email'):
+            return jsonify({"success": False, "message": "This account has no email address"}), 400
+
+        activation_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(activation_token.encode()).hexdigest()
+        cursor.execute("""
+            UPDATE account_activation_tokens
+            SET used_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND used_at IS NULL
+        """, (user_id,))
+        cursor.execute("""
+            INSERT INTO account_activation_tokens (user_id, token_hash, expires_at)
+            VALUES (%s, %s, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 24 HOUR))
+        """, (user_id, token_hash))
+
+        from services.mail_service import MailService
+        activation_base = os.environ.get(
+            "ACCOUNT_ACTIVATION_URL", "http://localhost:8080/activate-account"
+        )
+        activation_url = f"{activation_base}?token={activation_token}"
+        sent = MailService.send_activation_email(user['email'], activation_url)
+        if not sent:
+            conn.rollback()
+            return jsonify({
+                "success": False,
+                "message": "Activation email was not sent. Check the server SMTP configuration and try again.",
+            }), 503
+
+        conn.commit()
+        write_audit("employee.activation.resent", "user", user_id)
+        return jsonify({
+            "success": True,
+            "message": f"A new activation link was sent to {user['email']}.",
+        }), 200
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+        conn.close()
+
+
 # ─── Signup ───────────────────────────────────────────────────────────────────
 @auth_bp.route('/signup', methods=['POST'])
 def signup():
@@ -404,6 +467,7 @@ def get_credentials():
                 u.email, 
                 u.role, 
                 u.account_status as status,
+                tm.status as membership_status,
                 u.last_login as lastLogin,
                 CONCAT(e.first_name, ' ', e.last_name) as name,
                 e.department,
@@ -412,6 +476,7 @@ def get_credentials():
                 a.check_in_time,
                 a.check_out_time
             FROM users u
+            JOIN tenant_memberships tm ON tm.user_id = u.id AND tm.tenant_id = %s
             LEFT JOIN employees e ON u.employee_id = e.id
             LEFT JOIN employee_credentials ec ON u.employee_id = ec.employee_id
             LEFT JOIN (
@@ -424,7 +489,7 @@ def get_credentials():
             ) a ON a.employee_id = u.employee_id
             ORDER BY u.id DESC
         """
-        cursor.execute(query, (today,))
+        cursor.execute(query, (g.tenant_id, today))
         users = cursor.fetchall()
         
         # Format dates for frontend
@@ -632,17 +697,19 @@ def forgot_password():
             INSERT INTO password_resets (user_id, token, expires_at)
             VALUES (%s, %s, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 15 MINUTE))
         """, (user['id'], otp))
-        conn.commit()
         
         # Send Real Email (Falling back to terminal if credentials missing)
         from services.mail_service import MailService
         email_sent = MailService.send_otp_email(email, otp)
         
         if not email_sent:
+            conn.rollback()
             return jsonify({
-                "success": True, 
-                "message": "OTP generated and printed to server console (SMTP not configured)."
-            }), 200
+                "success": False,
+                "message": "The reset email could not be sent. Please contact an administrator."
+            }), 503
+
+        conn.commit()
         
         return jsonify({
             "success": True, 

@@ -41,6 +41,7 @@ import Settings from "./pages/settings";
 import Login, { AdminLogin, EmployeeLogin } from "./pages/login";
 import Signup from "./pages/signup";
 import ForgotPassword from "./pages/forgot-password";
+import ActivateAccount from "./pages/activate-account";
 import EmployeeDashboard from "./pages/employee/dashboard";
 import EmployeeProfile from "./pages/employee/profile";
 import EmployeeAttendance from "./pages/employee/attendance";
@@ -78,6 +79,7 @@ function App() {
         <Route path="/employee/login" component={EmployeeLogin} />
         <Route path="/signup" component={Signup} />
         <Route path="/forgot-password" component={ForgotPassword} />
+        <Route path="/activate-account" component={ActivateAccount} />
         <Route path="/privacy" component={PrivacyPolicy} />
         <Route path="/terms" component={TermsOfService} />
 

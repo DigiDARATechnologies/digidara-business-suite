@@ -2,23 +2,72 @@ import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import os
+import re
+from html import escape
 from config import Config
 
 class MailService:
+    @staticmethod
+    def _render_template(title, intro, content_html, security_note):
+        """Render the shared, email-client-friendly DigiDARA People layout."""
+        return f"""<!doctype html>
+<html lang="en">
+  <body style="margin:0;background:#f1f5f9;font-family:Arial,sans-serif;color:#0f172a;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f9;padding:32px 12px;">
+      <tr><td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden;box-shadow:0 12px 30px rgba(15,23,42,.08);">
+          <tr><td style="padding:28px 32px;text-align:center;background:linear-gradient(135deg,#0755b5,#0f766e);">
+            <img src="https://digidara.in/logo.png" width="72" alt="DigiDARA" style="display:block;margin:0 auto 14px;max-height:72px;">
+            <div style="font-size:13px;font-weight:700;letter-spacing:2px;color:#dbeafe;text-transform:uppercase;">DigiDARA People</div>
+            <h1 style="margin:8px 0 0;font-size:26px;line-height:1.25;color:#ffffff;">{escape(title)}</h1>
+          </td></tr>
+          <tr><td style="padding:32px;">
+            <p style="margin:0 0 22px;font-size:16px;line-height:1.65;color:#334155;">{escape(intro)}</p>
+            {content_html}
+            <div style="margin-top:26px;padding:14px 16px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;font-size:13px;line-height:1.55;color:#9a3412;">
+              <strong>Security notice:</strong> {escape(security_note)}
+            </div>
+          </td></tr>
+          <tr><td style="padding:20px 32px;text-align:center;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.6;color:#64748b;">
+            This is an automated message. Please do not reply.<br>
+            Secure HR Platform by DigiDARA Technologies
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>"""
+
     @staticmethod
     def send_email(to_email, subject, body_html):
         """Sends a secure HTML email using SMTP configuration from .env"""
         
         # 1. Load configuration
-        server_host = os.getenv("MAIL_SERVER")
-        server_port = int(os.getenv("MAIL_PORT", 587))
-        username    = os.getenv("MAIL_USERNAME")
-        password    = os.getenv("MAIL_PASSWORD")
-        sender      = os.getenv("MAIL_DEFAULT_SENDER", username)
+        server_host = os.getenv("MAIL_SERVER", "").strip()
+        username = os.getenv("MAIL_USERNAME", "").strip().replace("\\@", "@")
+        # Google displays App Passwords in four groups. Whitespace is visual only.
+        password = "".join(os.getenv("MAIL_PASSWORD", "").strip().strip("\"'").split())
+        configured_sender = os.getenv("MAIL_DEFAULT_SENDER", "").strip().replace("\\@", "@")
+        sender = configured_sender or username
+
+        try:
+            server_port = int(os.getenv("MAIL_PORT", "587").strip())
+        except ValueError:
+            print("MAIL_NOT_SENT reason=invalid_smtp_port")
+            return False
 
         if not all([server_host, username, password]):
             print("MAIL_NOT_SENT reason=smtp_not_configured")
             return False
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", username):
+            print("MAIL_NOT_SENT reason=invalid_smtp_username")
+            return False
+        if server_host.lower() == "smtp.gmail.com":
+            # Gmail requires the authenticated address as the message sender.
+            sender = username
+            if len(password) != 16:
+                print("MAIL_NOT_SENT reason=invalid_google_app_password_length")
+                return False
 
         # 2. Prepare the email
         msg = MIMEMultipart()
@@ -44,34 +93,42 @@ class MailService:
 
     @staticmethod
     def send_otp_email(to_email, otp_code):
-        """Special template for sending 6-digit OTP codes in the background"""
+        """Send the password-reset OTP using the shared branded template."""
         subject = "Reset Your Password - DigiDARA People"
-        
-        html = f"""
-        <html>
-            <body style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
-                <div style="max-width: 600px; margin: 0 auto; background: #ffffff; padding: 30px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1);">
-                    <div style="text-align: center; margin-bottom: 30px;">
-                        <img src="https://digidara.in/logo.png" alt="DigiDARA Logo" style="height: 60px;">
-                        <h1 style="color: #3b82f6; margin-top: 10px;">Security Verification</h1>
-                    </div>
-                    <p style="font-size: 16px; color: #333;">Hello,</p>
-                    <p style="font-size: 16px; color: #333;">We received a request to reset your password. Use the secure 6-digit code below to complete the process:</p>
-                    <div style="text-align: center; background: #f8fafc; padding: 20px; border-radius: 8px; margin: 30px 0; border: 1px dashed #cbd5e1;">
-                        <span style="font-size: 36px; font-weight: bold; color: #2563eb; letter-spacing: 12px; font-family: 'Courier New', monospace;">{otp_code}</span>
-                    </div>
-                    <p style="font-size: 14px; color: #64748b;">This code is valid for <b>15 minutes</b> and can only be used once.</p>
-                    <p style="font-size: 14px; color: #dc2626;"><b>If you did not request this, please change your account password immediately.</b></p>
-                    <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 40px 0;">
-                    <p style="font-size: 11px; color: #94a3b8; text-align: center; line-height: 1.5;">This is an automated security message. Please do not reply.<br>Secure HR Platform by DigiDARA Technologies</p>
-                </div>
-            </body>
-        </html>
+        safe_otp = escape(str(otp_code))
+        content = f"""
+          <div style="padding:22px;text-align:center;background:#f8fafc;border:1px dashed #94a3b8;border-radius:14px;">
+            <div style="margin-bottom:8px;font-size:12px;font-weight:700;letter-spacing:1.5px;color:#64748b;text-transform:uppercase;">Verification code</div>
+            <div style="font-family:'Courier New',monospace;font-size:36px;font-weight:700;letter-spacing:10px;color:#0755b5;">{safe_otp}</div>
+          </div>
+          <p style="margin:18px 0 0;text-align:center;font-size:14px;color:#64748b;">This code expires in <strong>15 minutes</strong> and can only be used once.</p>
         """
-        
-        # We send this in a separate thread so the website doesn't wait
-        import threading
-        thread = threading.Thread(target=MailService.send_email, args=(to_email, subject, html))
-        thread.start()
-        
-        return True # Return true immediately because we started the background process
+        html = MailService._render_template(
+            "Password reset verification",
+            "We received a request to reset your password. Enter the verification code below to continue.",
+            content,
+            "If you did not request this reset, ignore this email and do not share the code.",
+        )
+        # Return the actual SMTP result so the UI never claims an email was sent
+        # when authentication or delivery failed.
+        return MailService.send_email(to_email, subject, html)
+
+    @staticmethod
+    def send_activation_email(to_email, activation_url):
+        """Send a one-time employee account activation link."""
+        safe_url = escape(str(activation_url), quote=True)
+        content = f"""
+          <div style="text-align:center;margin:28px 0;">
+            <a href="{safe_url}" style="display:inline-block;padding:14px 24px;border-radius:12px;background:#0f766e;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;">Set password and activate account</a>
+          </div>
+          <p style="margin:0;text-align:center;font-size:14px;line-height:1.6;color:#64748b;">This private activation link expires in <strong>24 hours</strong>.</p>
+        """
+        html = MailService._render_template(
+            "Activate your employee account",
+            "Welcome to DigiDARA People. Your employee account is ready; create your password to activate access.",
+            content,
+            "If you were not expecting this invitation, do not open the activation link and contact your administrator.",
+        )
+        return MailService.send_email(
+            to_email, "Activate your DigiDARA People account", html
+        )

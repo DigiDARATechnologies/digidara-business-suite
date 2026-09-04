@@ -270,10 +270,8 @@ def create_employee():
         write_audit("employee.create", "employee", new_id, new_values={"email": email, "status": status})
         from services.mail_service import MailService
         activation_base = os.environ.get("ACCOUNT_ACTIVATION_URL", "http://localhost:5173/activate-account")
-        MailService.send_email(
-            email,
-            "Activate your DigiDARA People account",
-            f"<p>Your account is ready.</p><p><a href='{activation_base}?token={activation_token}'>Set your password</a>. This link expires in 24 hours.</p>",
+        MailService.send_activation_email(
+            email, f"{activation_base}?token={activation_token}"
         )
         
         cursor.execute("SELECT * FROM employees WHERE id = %s AND tenant_id=%s", (new_id, g.tenant_id))
