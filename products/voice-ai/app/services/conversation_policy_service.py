@@ -253,8 +253,17 @@ def classify_intent(text: str, language: str = "english") -> str:
     requested_language = (
         "english" in value or "tamil" in value or "தமிழ்" in value
     )
+    # Real calls ask for a language switch with "talk"/"சொல்" as often as
+    # "speak"/"பேசு" -- e.g. "Can we talk in English?" or "தமிழ்ல சொல்றியா?"
+    # (lit. "will you say/tell it in Tamil?"). Both were confirmed missed by
+    # the narrower verb list on a real call (2026-09-05): the customer had
+    # to fall back to an exact "தமிழ்ல சொல்லு" before the switch was ever
+    # detected. "சொல்" is safe to add unqualified: this branch only runs
+    # when requested_language is already true, so a bare "syllabus சொல்லு"
+    # (tell me the syllabus) never reaches here.
     if requested_language and any(
-        verb in value for verb in ("speak", "பேசு", "pesu")
+        verb in value
+        for verb in ("speak", "talk", "பேசு", "சொல்", "pesu", "sollu", "solu")
     ):
         return "language_switch"
     categories = (

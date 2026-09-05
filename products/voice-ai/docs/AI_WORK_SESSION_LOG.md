@@ -2814,3 +2814,26 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Not committed, per the task's explicit instruction to show `git status`/`git diff` first and not commit until validation passes.
+
+## 2026-09-05 (continued) -- Mid-call language-switch detection missed real phrasing (calls 141/142)
+
+### Request and root cause
+
+- After the ElevenLabs account switch and tenant migration above, real test calls (141, 142) were placed against the newly-migrated local stack. Call 142's transcript showed the customer switching Tamil -> English -> Tamil three times; the assistant followed the first switch ("Can we talk in English?") but stayed in English through two later attempts to switch back just by speaking Tamil, only actually switching once the customer used the exact phrase "தமிழ்ல சொல்லு."
+- Root-caused to `classify_intent()` in `app/services/conversation_policy_service.py`: its `language_switch` branch requires a language name (`english`/`tamil`/`தமிழ்`) **and** an exact verb match from `("speak", "பேசு", "pesu")`. Confirmed directly against the running code with the real transcript lines -- `classify_intent("Can we talk in English?", "tamil")`, `classify_intent("என்க் தமிழ்ல சொல்றியா?", "english")`, and `classify_intent("தமிழ்ல சொல்லு.", "english")` all returned `"unknown"`, meaning the compensating voice/speed `session.update` in `app/api/openai_realtime.py` (added specifically to stop "the Tamil voice speaking English, or vice versa") never fired anywhere in that call.
+
+### Fix
+
+- Added `"talk"` and `"சொல்"` (plus transliterated `"sollu"`/`"solu"`) to the trigger-verb list. `"சொல்"` is the root behind `சொல்றியா`/`சொல்லு`/`சொல்லுங்க` ("say/tell"), which is how a Tamil speaker naturally asks to switch back, not `"பேசு"` ("speak"). Safe to add unqualified because the branch only runs when `requested_language` (a literal language name) is already present -- an ordinary "syllabus சொல்லு" (tell me the syllabus) never reaches this branch.
+- Tests added to `tests/test_conversation_policy_service.py`: `test_language_switch_phrasing_without_an_explicit_speak_verb` (the three real call-142 phrases, all now correctly classify as `language_switch`) and `test_bare_sol_root_without_a_language_name_is_not_a_switch` (guards against the new `"சொல்"` trigger firing on ordinary course questions like "syllabus சொல்லு"/"fees சொல்லுங்க").
+
+### Verification
+
+- `python -m unittest discover -s tests -p "test_conversation_policy_service.py" -v`: 35/35 pass, including the pre-existing `test_policy_token_budgets` (this change touches intent classification, not prompt text, but the token-budget test was re-checked anyway since it lives in the same file).
+- Full suite: 426 tests (424 baseline + 2 new), same 5 pre-existing `tests._fake_request` environment errors as every prior run in this session, 1 skip -- no new failures.
+- Backend container rebuilt (`docker compose up -d --build backend`) and confirmed healthy against the real, already-migrated local database.
+- Not verified with a live test call (would need a real customer conversation reaching this exact branch) -- flagging per this doc's own standard that unit-test success doesn't stand in for conversational-behavior verification on a live-call-path change.
+
+### Commit/push status
+
+- Committed and pushed to `product/voice-ai` at the user's explicit request.

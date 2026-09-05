@@ -331,6 +331,34 @@ class IntentPlannerTests(unittest.TestCase):
             self.assertEqual(classify_intent(text, "english"), "language_switch")
             self.assertFalse(should_retrieve_knowledge(text, "english"))
 
+    def test_language_switch_phrasing_without_an_explicit_speak_verb(self):
+        """Real call 142 (2026-09-05): a customer switched to English with
+        "Can we talk in English?", then twice tried to switch back to Tamil
+        just by asking a question in Tamil, and finally with "தமிழ்ல
+        சொல்றியா?"/"தமிழ்ல சொல்லு." -- none of these were classified as
+        language_switch, so the compensating voice/speed session.update in
+        openai_realtime.py never fired and the reply stayed in English text
+        until the customer used an exact "speak"/"பேசு" verb. "talk" and
+        "சொல்" (the "say/tell" root behind சொல்றியா/சொல்லு/சொல்லுங்க) needed
+        to join the trigger-verb list."""
+        for text, language in (
+            ("Can we talk in English?", "tamil"),
+            ("என்க் தமிழ்ல சொல்றியா?", "english"),
+            ("தமிழ்ல சொல்லு.", "english"),
+        ):
+            self.assertEqual(classify_intent(text, language), "language_switch", text)
+
+    def test_bare_sol_root_without_a_language_name_is_not_a_switch(self):
+        """Guards the new "சொல்" trigger: it must only fire alongside an
+        actual language name (requested_language), not on every "tell me"
+        phrasing -- otherwise ordinary course questions like "syllabus
+        சொல்லு" or "fees சொல்லுங்க" would be misclassified."""
+        for text, language in (
+            ("syllabus சொல்லு", "tamil"),
+            ("fees சொல்லுங்க", "tamil"),
+        ):
+            self.assertNotEqual(classify_intent(text, language), "language_switch", text)
+
     def test_acknowledgements_do_not_retrieve(self):
         for text in ("yes", "no", "okay", "ஆமா", "இல்லை", "சரி"):
             self.assertTrue(is_short_acknowledgement(text))
