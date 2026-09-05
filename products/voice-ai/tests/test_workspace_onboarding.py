@@ -40,7 +40,9 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         )
         self.assertIn("INSERT INTO app_users", statements[2].args[0])
         self.assertEqual(41, statements[2].args[1][0])
-        self.assertIn("workspace_created", statements[3].args[0])
+        self.assertIn("INSERT INTO tenant_memberships", statements[3].args[0])
+        self.assertEqual((73, 41), statements[3].args[1])
+        self.assertIn("workspace_created", statements[4].args[0])
         db.commit.assert_called_once()
         db.rollback.assert_not_called()
 
