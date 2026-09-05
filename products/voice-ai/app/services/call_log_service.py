@@ -14,7 +14,7 @@ def row_to_dict(row: Any) -> Dict[str, Any]:
 
 def create_call_log(
     conn: Any,
-    organization_id: int,
+    tenant_id: int,
     customer_id: int,
     campaign_id: int,
     call_sid: str,
@@ -33,16 +33,16 @@ def create_call_log(
     """Insert a call log, defaulting to the unified OpenAI Realtime path."""
     cursor = conn.cursor()
     cursor.execute(
-        """INSERT INTO call_logs (organization_id,customer_id,campaign_id,call_sid,status,call_status,
+        """INSERT INTO call_logs (tenant_id,customer_id,campaign_id,call_sid,status,call_status,
            sheet_url, sheet_row, call_path, tts_provider, language, provider,
            provider_request_id, provider_call_id, correlation_id, provider_metadata,
            failure_reason)
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-             COALESCE((SELECT NULLIF(LOWER(language),'') FROM customers WHERE id=%s AND organization_id=%s),'english'),
+             COALESCE((SELECT NULLIF(LOWER(language),'') FROM customers WHERE id=%s AND tenant_id=%s),'english'),
              %s,%s,%s,%s,%s,%s)""",
         (
-            organization_id, customer_id, campaign_id, call_sid, status, status,
-            sheet_url, sheet_row, call_path, tts_provider, customer_id, organization_id,
+            tenant_id, customer_id, campaign_id, call_sid, status, status,
+            sheet_url, sheet_row, call_path, tts_provider, customer_id, tenant_id,
             provider, provider_request_id,
             provider_call_id, correlation_id,
             json.dumps(provider_metadata or {}, ensure_ascii=False), failure_reason,
@@ -50,16 +50,16 @@ def create_call_log(
     )
     conn.commit()
     new_id = cursor.lastrowid
-    return get_call_log_by_id(conn, new_id, organization_id)
+    return get_call_log_by_id(conn, new_id, tenant_id)
 
 def get_call_log_by_id(
-    conn: Any, log_id: int, organization_id: int,
+    conn: Any, log_id: int, tenant_id: int,
 ) -> Optional[Dict[str, Any]]:
     """Retrieves a single call log by its database ID."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT * FROM call_logs WHERE id = %s AND organization_id = %s",
-        (log_id, organization_id)
+        "SELECT * FROM call_logs WHERE id = %s AND tenant_id = %s",
+        (log_id, tenant_id)
     )
     row = cursor.fetchone()
     if row:
@@ -83,17 +83,17 @@ def get_call_log_by_sid(conn: Any, call_sid: str) -> Optional[Dict[str, Any]]:
 
 
 def find_active_call(
-    conn: Any, customer_id: int, campaign_id: int, organization_id: int,
+    conn: Any, customer_id: int, campaign_id: int, tenant_id: int,
 ) -> Optional[Dict[str, Any]]:
     cursor = conn.cursor()
     cursor.execute(
         """SELECT * FROM call_logs
-           WHERE customer_id=%s AND campaign_id=%s AND organization_id=%s
+           WHERE customer_id=%s AND campaign_id=%s AND tenant_id=%s
              AND COALESCE(call_status,status) IN
                  ('queued','initiated','ringing','answered','in-progress','ongoing')
              AND created_at > NOW() - INTERVAL 2 HOUR
            ORDER BY id DESC LIMIT 1""",
-        (customer_id, campaign_id, organization_id),
+        (customer_id, campaign_id, tenant_id),
     )
     row = cursor.fetchone()
     return row_to_dict(row) if row else None
@@ -118,7 +118,7 @@ def bind_provider_call(
 def update_selected_language(
     conn: Any,
     call_log_id: int,
-    organization_id: int,
+    tenant_id: int,
     customer_id: int,
     language: str,
 ) -> None:
@@ -127,25 +127,25 @@ def update_selected_language(
         raise ValueError("Unsupported call language")
     cursor = conn.cursor()
     cursor.execute(
-        "UPDATE customers SET language=%s WHERE id=%s AND organization_id=%s",
-        (language, customer_id, organization_id),
+        "UPDATE customers SET language=%s WHERE id=%s AND tenant_id=%s",
+        (language, customer_id, tenant_id),
     )
     cursor.execute(
         """UPDATE call_logs SET language=%s
-           WHERE id=%s AND customer_id=%s AND organization_id=%s""",
-        (language, call_log_id, customer_id, organization_id),
+           WHERE id=%s AND customer_id=%s AND tenant_id=%s""",
+        (language, call_log_id, customer_id, tenant_id),
     )
     conn.commit()
 
 def get_all_call_logs(
-    conn: Any, organization_id: int, skip: int = 0, limit: int = 100,
+    conn: Any, tenant_id: int, skip: int = 0, limit: int = 100,
 ) -> List[Dict[str, Any]]:
     """Retrieves a list of all call logs with pagination."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT * FROM call_logs WHERE organization_id=%s "
+        "SELECT * FROM call_logs WHERE tenant_id=%s "
         "ORDER BY id DESC LIMIT %s OFFSET %s",
-        (organization_id, limit, skip)
+        (tenant_id, limit, skip)
     )
     rows = cursor.fetchall()
     return [row_to_dict(row) for row in rows]
@@ -352,7 +352,7 @@ def finalize_call_log(
                     int(updated_log["sheet_row"]),
                     feedback_data,
                     int(updated_log["campaign_id"]),
-                    int(updated_log["organization_id"]),
+                    int(updated_log["tenant_id"]),
                 ),
                 daemon=True
             ).start()
@@ -415,7 +415,7 @@ def finalize_call_log(
 
 def update_feedback_and_trigger_next(
     sheet_url: str, row_number: int, feedback_data: Dict[str, Any],
-    campaign_id: int, organization_id: int,
+    campaign_id: int, tenant_id: int,
 ) -> None:
     """
     Updates the feedback for the completed call in Google Sheets,
@@ -432,7 +432,7 @@ def update_feedback_and_trigger_next(
         
     try:
         telephony_service.trigger_next_queued_call(
-            sheet_url, campaign_id, organization_id
+            sheet_url, campaign_id, tenant_id
         )
     except Exception as e:
         print(f"Error triggering next queued call: {str(e)}")

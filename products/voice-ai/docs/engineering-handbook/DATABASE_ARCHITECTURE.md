@@ -8,19 +8,21 @@ DigiDARA runs on MySQL 8, accessed exclusively through `PyMySQL` with dict curso
 
 ### Identity & Tenancy
 
-**`organizations`** — `id`, `name`, `slug` (unique), `status`, `plan_code`, `monthly_call_limit`, `data_retention_days`, timestamps. The tenancy root. `monthly_call_limit` and `data_retention_days` exist as quota/retention fields with no enforcement job wired to them yet (see [ENGINEERING_ROADMAP.md](#) Epic E/G).
+**`tenants`** — `id`, `name`, `slug` (unique), `status`, `plan_code`, `monthly_call_limit`, `data_retention_days`, timestamps. The tenancy root. `monthly_call_limit` and `data_retention_days` exist as quota/retention fields with no enforcement job wired to them yet (see [ENGINEERING_ROADMAP.md](#) Epic E/G).
 
-**`app_users`** — `id`, `organization_id` (FK), `email`, `password_hash`, `full_name`, `role_code`, `is_active`, `mfa_enabled`, `failed_login_attempts`, `locked_until`, `last_login_at`, timestamps. `(organization_id, email)` is unique, so the same email can intentionally exist in two workspaces. Login uses `organizations.slug` to select the correct account before password verification. `role_code` is a flat string today (`"admin"` is the only value the code branches on); account lockout uses `failed_login_attempts` and `locked_until`, while MFA remains unimplemented.
+**`app_users`** — `id`, `tenant_id` (FK), `email`, `password_hash`, `full_name`, `role_code`, `is_active`, `mfa_enabled`, `failed_login_attempts`, `locked_until`, `last_login_at`, timestamps. `(tenant_id, email)` is unique, so the same email can intentionally exist in two workspaces. Login uses `tenants.slug` to select the correct account before password verification. `role_code` is a flat string today (`"admin"` is the only value the code branches on); account lockout uses `failed_login_attempts` and `locked_until`, while MFA remains unimplemented.
+
+**`tenant_memberships`** — `id`, `user_id` (FK), `tenant_id` (FK), `role_code`, `status`, timestamps; unique on `(user_id, tenant_id)`. Added 2026-09-05 (ADR-011) as the canonical Business Suite membership model. Every `app_users` row gets exactly one membership row today (backfilled at migration time, and created alongside every new user going forward — see `workspace_service.py`, `app/api/auth.py`). `app_users.tenant_id` remains the source of truth for a user's *active* tenant; this table does not yet drive any authorization decision — it exists so a user belonging to multiple tenants is representable without another migration, not because that need exists today.
 
 **`user_sessions`** — `id`, `user_id` (FK), `refresh_token_hash` (unique, sha256-length char(64)), `expires_at`, `revoked_at`, `ip_address`, `user_agent`, `created_at`. Designed to support refresh-token rotation and remote session revocation; confirm this table is actually read/written on every login/logout before relying on it for session revocation guarantees.
 
-**`api_credentials`** — `id`, `organization_id` (FK), `provider`, `credential_ciphertext`, `key_version`, `last_four`, `rotated_at`, timestamps. Designed for per-tenant, encrypted third-party credentials with key-rotation support (`key_version`). Not yet wired into active use; today's provider credentials live in `.env` (see [SECURITY_GUIDE.md](#)).
+**`api_credentials`** — `id`, `tenant_id` (FK), `provider`, `credential_ciphertext`, `key_version`, `last_four`, `rotated_at`, timestamps. Designed for per-tenant, encrypted third-party credentials with key-rotation support (`key_version`). Not yet wired into active use; today's provider credentials live in `.env` (see [SECURITY_GUIDE.md](#)).
 
 ### CRM & Compliance
 
-**`customers`** — `id`, `organization_id` (FK), `name`, `email` (unique within an organization via `(organization_id, email)` — used as the natural key for sheet-sourced rows via a synthesized `{phone_digits}@example.com` address), `phone`, `language`, `investigated_course`, `internship_or_course`, `course_duration`, `sheet_url`, `sheet_row`, `customer_status`, `is_active`, `consent_status`, `consent_at`, `consent_source`, `do_not_call`, `assigned_user_id` (FK), `deleted_at` (soft delete), timestamps. `language` defaults such that an empty/invalid value resolves to `"english"` in application code (`app/api/call.py`), not at the database level.
+**`customers`** — `id`, `tenant_id` (FK), `name`, `email` (unique within an tenant via `(tenant_id, email)` — used as the natural key for sheet-sourced rows via a synthesized `{phone_digits}@example.com` address), `phone`, `language`, `investigated_course`, `internship_or_course`, `course_duration`, `sheet_url`, `sheet_row`, `customer_status`, `is_active`, `consent_status`, `consent_at`, `consent_source`, `do_not_call`, `assigned_user_id` (FK), `deleted_at` (soft delete), timestamps. `language` defaults such that an empty/invalid value resolves to `"english"` in application code (`app/api/call.py`), not at the database level.
 
-**`suppression_list`** — `id`, `organization_id` (FK), `phone_hash` (char(64), sha256 of digits-only phone), `reason`, `source`, `created_at`. Deliberately keyed on a phone hash rather than a customer FK, so a suppression can apply org-wide even across multiple customer records that happen to share a phone number — this is exactly the scenario `is_suppressed()` checks both the per-customer flag and this table to cover.
+**`suppression_list`** — `id`, `tenant_id` (FK), `phone_hash` (char(64), sha256 of digits-only phone), `reason`, `source`, `created_at`. Deliberately keyed on a phone hash rather than a customer FK, so a suppression can apply org-wide even across multiple customer records that happen to share a phone number — this is exactly the scenario `is_suppressed()` checks both the per-customer flag and this table to cover.
 
 **`followup_reminders`** — `id`, `customer_id` (FK), `campaign_id` (FK), `source_call_log_id` (FK), `reminder_type`, `scheduled_at`, `status`, `notes`, `completed_at`, timestamps.
 
@@ -28,7 +30,7 @@ DigiDARA runs on MySQL 8, accessed exclusively through `PyMySQL` with dict curso
 
 ### Campaigns & Calls
 
-**`campaigns`** — `id`, `organization_id` (FK), `campaign_name`, `objective`, `ai_prompt` (longtext — this is the untrusted content wrapped in `<untrusted_campaign_content>` at prompt-build time), `status`, timestamps. Notably has **no `language` column** — campaign language implication in a name like "... - Tamil" is a human convention only; the actual per-call language is resolved from `customers.language` (or, since the DTMF menu feature, the customer's own live keypress), never from the campaign row. See [ARCHITECTURE_DECISION_RECORD.md](#) ADR-005.
+**`campaigns`** — `id`, `tenant_id` (FK), `campaign_name`, `objective`, `ai_prompt` (longtext — this is the untrusted content wrapped in `<untrusted_campaign_content>` at prompt-build time), `status`, timestamps. Notably has **no `language` column** — campaign language implication in a name like "... - Tamil" is a human convention only; the actual per-call language is resolved from `customers.language` (or, since the DTMF menu feature, the customer's own live keypress), never from the campaign row. See [ARCHITECTURE_DECISION_RECORD.md](#) ADR-005.
 
 **`call_logs`** — the largest table, one row per call attempt. Identity/provider fields (`call_sid`, `provider`, `provider_request_id`, `provider_call_id`, `correlation_id` — unique, generated per attempt and used to bind async provider webhooks back to the right row); status fields (`status`, `call_status`, `provider_status`, `stream_status`); language/model fields (`language`, `realtime_model`, `transcription_model`, `realtime_voice`, `voice_style_profile`, `knowledge_profile`, `conversation_profile`, `turn_gate_profile` — these last four record *which* prompt/turn-handling configuration served the call, valuable for A/B-style historical analysis); cost fields (`estimated_openai_cost_usd`, `estimated_twilio_cost_usd` — a legacy-named column from the pre-Plivo era, `estimated_telephony_cost_usd` — the actual live-reconciled Plivo cost, `input_audio_tokens`, `output_audio_tokens`, `input_text_tokens`, `output_text_tokens`); quality/diagnostic fields (`total_turns`, `interruption_count`, `false_turn_count`, latency percentile fields, `stt_confidence_avg`); disposition fields (`lead_score`, `lead_status`, `qualification`, `outcome`, `conversation_end_reason`, `followup_required`); recording fields (`recording_url_encrypted`, `recording_sid`, `recording_status`, `recording_retention_until`); and campaign-sheet linkage (`sheet_url`, `sheet_row`).
 
@@ -42,11 +44,11 @@ DigiDARA runs on MySQL 8, accessed exclusively through `PyMySQL` with dict curso
 
 ### Platform
 
-**`knowledge_documents`** — `id`, `title`, `document_type`, `file_name`, `file_path`, `content` (longtext), `language`, `status`, timestamps. **No `organization_id` column** — knowledge base content is currently global, not per-tenant. This is consistent with a single-organization deployment today and should be revisited alongside [ADR-008](#) if multiple organizations with genuinely different knowledge content are ever onboarded.
+**`knowledge_documents`** — `id`, `title`, `document_type`, `file_name`, `file_path`, `content` (longtext), `language`, `status`, timestamps. **No `tenant_id` column** — knowledge base content is currently global, not per-tenant. This is consistent with a single-tenant deployment today and should be revisited alongside [ADR-008](#) if multiple tenants with genuinely different knowledge content are ever onboarded.
 
 **`system_settings`** — `id`, `setting_key` (unique), `setting_value` (longtext), `is_secret`, timestamps. A generic key-value settings store; `is_secret` suggests an intent to mask certain values in any admin UI that lists settings — verify this flag is actually respected wherever settings are rendered.
 
-**`assistant_chat_messages`** — `id`, `organization_id` (FK), `user_id` (FK), `role`, `message`, `page_path`, `created_at`. Backing store for the in-app "Ask DigiDara" assistant chat surface, distinct from customer-facing call conversations.
+**`assistant_chat_messages`** — `id`, `tenant_id` (FK), `user_id` (FK), `role`, `message`, `page_path`, `created_at`. Backing store for the in-app "Ask DigiDara" assistant chat surface, distinct from customer-facing call conversations.
 
 **`provider_callback_events`** — `id`, `provider`, `event_type`, `event_key`, `call_log_id` (FK), `payload` (longtext JSON), `created_at`. The idempotency ledger: every Plivo webhook delivery is recorded here via `INSERT IGNORE` keyed on `(provider, event_type, event_key)`, so a retried webhook (Plivo redelivers on timeout) is a no-op rather than a duplicate side effect.
 
@@ -54,8 +56,8 @@ DigiDARA runs on MySQL 8, accessed exclusively through `PyMySQL` with dict curso
 
 Tables fall into two groups:
 
-1. **Directly org-scoped:** `organizations`, `app_users`, `customers`, `campaigns`, `call_logs`, `suppression_list`, `api_credentials`, `audit_logs`, `assistant_chat_messages` — each carries its own `organization_id` column.
-2. **Indirectly org-scoped via a parent FK:** `conversations`, `customer_memory`, `followup_reminders`, `lead_qualifications`, `realtime_usage`, `call_events` reach their organization only by joining through `customer_id` or `call_log_id`. This is a normal, intentional normalization choice (avoiding a duplicated `organization_id` on every child table) **provided every query that needs org-scoping actually performs that join** — this is worth an explicit code-review check once tenancy enforcement (Epic A) is underway, since a child-table query that forgets the join has no column-level safety net to catch the omission.
+1. **Directly org-scoped:** `tenants`, `app_users`, `customers`, `campaigns`, `call_logs`, `suppression_list`, `api_credentials`, `audit_logs`, `assistant_chat_messages` — each carries its own `tenant_id` column.
+2. **Indirectly org-scoped via a parent FK:** `conversations`, `customer_memory`, `followup_reminders`, `lead_qualifications`, `realtime_usage`, `call_events` reach their tenant only by joining through `customer_id` or `call_log_id`. This is a normal, intentional normalization choice (avoiding a duplicated `tenant_id` on every child table) **provided every query that needs org-scoping actually performs that join** — this is worth an explicit code-review check once tenancy enforcement (Epic A) is underway, since a child-table query that forgets the join has no column-level safety net to catch the omission.
 3. **Not org-scoped at all:** `knowledge_documents`, `system_settings`, `provider_callback_events` — global by current design; revisit only if genuine per-tenant divergence in these concerns becomes a real requirement.
 
 ## Migration Strategy
@@ -63,7 +65,7 @@ Tables fall into two groups:
 A `migrations/` directory exists in the repository for schema migration scripts. Any schema change should:
 
 1. Be additive where possible (new nullable column, new table) to avoid a coordinated deploy-and-migrate step for a single-instance deployment.
-2. Include the `organization_id` column on any new tenant-scoped table from the outset — retrofitting it later, after real multi-tenant data exists, is categorically more expensive (see [ADR-008](#)'s rationale for why the schema was built this way from the start).
+2. Include the `tenant_id` column on any new tenant-scoped table from the outset — retrofitting it later, after real multi-tenant data exists, is categorically more expensive (see [ADR-008](#)'s rationale for why the schema was built this way from the start).
 3. Be paired with a rollback script or a clearly documented manual rollback procedure — no automated migration rollback tooling exists today; see [DEPLOYMENT_GUIDE.md](#).
 
 ## Repository Pattern
@@ -72,7 +74,7 @@ There is no formal repository-pattern abstraction layer (e.g., a `CustomerReposi
 
 ## Indexes
 
-Confirmed unique/primary/foreign-key indexes include `organizations.slug`, `app_users (organization_id,email)`, `customers (organization_id,email)`, `call_logs.call_sid`, `call_logs.correlation_id`, `user_sessions.refresh_token_hash`, `conversations.event_id`, `customer_memory.customer_id`, and `system_settings.setting_key`, plus standard FK indexes. If analytics queries become slow at higher volume, the first candidates for additional covering indexes are `call_logs (organization_id, campaign_id, created_at)` and `call_logs (organization_id, status, created_at)`.
+Confirmed unique/primary/foreign-key indexes include `tenants.slug`, `app_users (tenant_id,email)`, `customers (tenant_id,email)`, `call_logs.call_sid`, `call_logs.correlation_id`, `user_sessions.refresh_token_hash`, `conversations.event_id`, `customer_memory.customer_id`, and `system_settings.setting_key`, plus standard FK indexes. If analytics queries become slow at higher volume, the first candidates for additional covering indexes are `call_logs (tenant_id, campaign_id, created_at)` and `call_logs (tenant_id, status, created_at)`.
 
 ## Performance Considerations
 
@@ -81,4 +83,4 @@ Confirmed unique/primary/foreign-key indexes include `organizations.slug`, `app_
 
 ## Retention
 
-`organizations.data_retention_days` and `call_logs.recording_retention_until` exist as retention-control fields. No scheduled job currently enforces either — retention today is effectively indefinite. This must be addressed before the system handles real customer voice recordings at any meaningful scale, both for storage cost and for data-protection obligations tied to `organizations.data_retention_days` actually meaning something (see [ENGINEERING_ROADMAP.md](#) Epic G, [SECURITY_GUIDE.md](#) Incident Response).
+`tenants.data_retention_days` and `call_logs.recording_retention_until` exist as retention-control fields. No scheduled job currently enforces either — retention today is effectively indefinite. This must be addressed before the system handles real customer voice recordings at any meaningful scale, both for storage cost and for data-protection obligations tied to `tenants.data_retention_days` actually meaning something (see [ENGINEERING_ROADMAP.md](#) Epic G, [SECURITY_GUIDE.md](#) Incident Response).

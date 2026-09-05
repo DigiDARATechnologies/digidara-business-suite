@@ -134,6 +134,8 @@ A third suspected discrepancy — that telephony cost was being overestimated re
 
 **Future review trigger:** Before onboarding a second real organization/tenant, or before any external customer's data coexists with another's in the same database, this gap must close. See [SECURITY_GUIDE.md](#) and [IMPLEMENTATION_CHECKLIST.md](#) for the specific remediation checklist.
 
+**Update (2026-09-05):** The `organization`/`organization_id`/`organizations` naming described above was renamed to `tenant`/`tenant_id`/`tenants` suite-wide — see ADR-011. Every claim in this entry about the underlying isolation mechanism (schema-first, application-enforcement partially complete) remains accurate; only the vocabulary changed.
+
 ---
 
 ### ADR-009: Campaign automation — DNC/suppression enforcement bundled at the call-placement choke point, not scattered per caller
@@ -165,3 +167,23 @@ A third suspected discrepancy — that telephony cost was being overestimated re
 **Alternative considered:** A raw `pip freeze` was rejected because it would include transitive and workstation-specific packages that the application does not directly own. The manifest was hand-curated from actual imports and the known-working environment instead.
 
 **Future review trigger:** Introduce a compiled, hash-locked dependency workflow if CI demonstrates transitive drift, supply-chain policy requires hashes, or multiple deployment platforms need independently reproducible lock sets.
+
+---
+
+### ADR-011: Rename `organization`/`organization_id`/`organizations` to `tenant`/`tenant_id`/`tenants` (Business Suite alignment)
+
+**Status:** Accepted and implemented on 2026-09-05.
+
+**Decision:** DigiDARA voice-ai was migrated into the shared DigiDARA Business Suite monorepo alongside other products (CRM, People). The Business Suite architecture decision designates **tenant** (`tenant_id`, `tenant_memberships`) as the canonical customer/business isolation concept across every product — not `organization` (this codebase's prior term) and not `tenant` in isolation from a membership model. This ADR renames voice-ai's existing, real, working multi-tenancy (ADR-008) to that vocabulary: the `organizations` table becomes `tenants`; every `organization_id` foreign key becomes `tenant_id`; a new `tenant_memberships` table (`user_id`, `tenant_id`, `role_code`, `status`) is added, additive and backfilled 1:1 from `app_users.tenant_id`/`role_code` so today's single-tenant-per-user behavior is unchanged, while making a user belonging to multiple tenants representable later without a further schema migration (matching the People product's own membership design).
+
+**Reason:** Two DigiDARA products (People, voice-ai) independently built real tenant-isolation systems before a Business Suite-wide naming/model decision existed — People called it `tenant`/`tenant_memberships`, voice-ai called it `organization` with no membership table. Business Suite architecture ownership resolved this in favor of People's terminology and membership shape, since it is the more general of the two (supports multi-tenant membership) and matches the vocabulary already used suite-wide in shared documentation. This is a rename of an existing, tested mechanism, not a redesign — every isolation guarantee ADR-008 established (FK-scoped tables, unique constraints, application-layer enforcement) is unchanged; only the names changed.
+
+**What did not change:** Enforcement mechanics (token-to-DB re-validation on every request, per-route tenant filtering), the entitlement/billing system's per-call quota model, encrypted per-tenant provider credentials (`tenant_credentials_service.py` — already named "tenant" before this ADR, despite the column being `organization_id`), and the product's own two-role (`admin`/`agent`) RBAC model, which remains voice-ai-specific per the Business Suite architecture's own principle that product RBAC is not a shared-platform concept.
+
+**What is deliberately out of scope:** A "tenant switcher" UI or multi-tenant session/active-tenant-selection flow. The `tenant_memberships` table makes multi-tenant-per-user *representable*, but no code path today creates more than one membership row per user, and building a switcher without an actual multi-tenant use case would be exactly the kind of speculative feature this codebase's own engineering guidelines (see `AI_ENGINEERING_CONTEXT.md`) warn against. If a real multi-tenant-per-user requirement arrives, that is a new, separate decision.
+
+**User-facing product copy was deliberately NOT renamed.** The rename applies to the data model, code identifiers, JWT claims, and JSON API field names (`tenant_id`, `tenant_name`) — not to what an actual end user reads. The dashboard UI, onboarding flow, and in-app chatbot help text continue to say "Organization" and "workspace" (e.g., "Organization name", "Create an isolated organization workspace"), which are legitimate, more approachable product-copy words for a small-business customer than the internal architecture term. An API response returning `tenant_name` while the visible label reads "Organization name" is intentional, not drift to "fix" later — the two audiences (Business Suite architecture/engineering vs. an actual end user) are allowed to use different words for the same underlying entity.
+
+**Alternative considered:** Keep `organization` in voice-ai and translate at a future integration boundary instead. Rejected — per Business Suite architecture rules, "a new tenant model, or expansion of an existing one, in any product" requires coordination before proceeding independently, and the coordination outcome was this rename, not a translation-layer workaround. A translation layer would also leave two live vocabularies for the same concept inside one codebase indefinitely, which is a worse long-term state than a one-time rename.
+
+**Future review trigger:** If a genuine multi-tenant-per-user product requirement arrives, design the "active tenant" resolution and tenant-switching UX as its own decision at that time — do not assume `tenant_memberships`' current 1-row-per-user backfill anticipates that UX.

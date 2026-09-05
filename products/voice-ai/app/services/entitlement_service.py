@@ -1,7 +1,7 @@
-"""Per-organization subscription/quota enforcement for outbound calling.
+"""Per-tenant subscription/quota enforcement for outbound calling.
 
 Reads the denormalized subscription_status/current_period_start columns on
-organizations directly (kept in sync by app/api/billing.py's webhook
+tenants directly (kept in sync by app/api/billing.py's webhook
 handler) so the check on every call-placement is a single-row lookup, no
 join, matching the existing is_suppressed check it sits next to in
 app/services/telephony_service.start_outbound_call.
@@ -23,7 +23,7 @@ def _current_period_start(org: dict, now: datetime) -> datetime:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
-def check_call_quota(db, organization_id: int) -> Optional[str]:
+def check_call_quota(db, tenant_id: int) -> Optional[str]:
     """Return None if the org may place another call, else a reason string.
 
     Reasons: "subscription_inactive" (status isn't active/trialing) or
@@ -32,8 +32,8 @@ def check_call_quota(db, organization_id: int) -> Optional[str]:
     cursor = db.cursor()
     cursor.execute(
         "SELECT subscription_status, monthly_call_limit, current_period_start "
-        "FROM organizations WHERE id=%s",
-        (organization_id,),
+        "FROM tenants WHERE id=%s",
+        (tenant_id,),
     )
     org = cursor.fetchone()
     if not org:
@@ -48,8 +48,8 @@ def check_call_quota(db, organization_id: int) -> Optional[str]:
     period_start = _current_period_start(org, datetime.utcnow())
     cursor.execute(
         "SELECT COUNT(*) AS total FROM call_logs "
-        "WHERE organization_id=%s AND created_at>=%s",
-        (organization_id, period_start),
+        "WHERE tenant_id=%s AND created_at>=%s",
+        (tenant_id, period_start),
     )
     count = (cursor.fetchone() or {}).get("total", 0)
     if count >= limit:

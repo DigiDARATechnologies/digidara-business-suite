@@ -1,20 +1,20 @@
 import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
-import { updateOrganizationName } from "../api/auth";
+import { updateTenantName } from "../api/auth";
 import { getErrorMessage } from "../api/client";
 import { Button } from "./ui/Button";
 
-function currentOrganizationName(): string {
+function currentTenantName(): string {
   try {
-    const user = JSON.parse(localStorage.getItem("digidara-user") || "{}") as { organization_name?: string };
-    return user.organization_name || "";
+    const user = JSON.parse(localStorage.getItem("digidara-user") || "{}") as { tenant_name?: string };
+    return user.tenant_name || "";
   } catch {
     return "";
   }
 }
 
-export function OrganizationNameForm() {
-  const [name, setName] = useState(currentOrganizationName());
+export function TenantNameForm() {
+  const [name, setName] = useState(currentTenantName());
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -26,11 +26,11 @@ export function OrganizationNameForm() {
     }
     setSaving(true);
     try {
-      const result = await updateOrganizationName(trimmed);
+      const result = await updateTenantName(trimmed);
       const user = JSON.parse(localStorage.getItem("digidara-user") || "{}");
       localStorage.setItem(
         "digidara-user",
-        JSON.stringify({ ...user, organization_name: result.organization_name }),
+        JSON.stringify({ ...user, tenant_name: result.tenant_name }),
       );
       toast.success("Organization name updated — your AI will use it on the next call.");
       window.location.reload();

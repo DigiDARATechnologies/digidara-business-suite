@@ -6,14 +6,14 @@ Each Epic from [ENGINEERING_ROADMAP.md](#) is broken down here into concrete sto
 
 ## Epic A — Tenancy & Access Control Hardening
 
-### Story A1: Derive `organization_id` from request context, not a hardcoded value
+### Story A1: Derive `tenant_id` from request context, not a hardcoded value
 
-- [x] Task: Identify every active API/service call site that wrote or assumed organization `1`.
-- [x] Task: Resolve `organization_id` from the authenticated user's database row and require it to match the signed JWT claim.
-- [x] Task: Update `issue_token()` to embed `organization_id` in the JWT claims.
-- [x] Task: Update active write paths to use the authenticated or provider-correlated organization instead of a literal tenant ID.
-- **Acceptance criteria:** No literal `organization_id = 1` (or any other hardcoded tenant ID) remains in `app/api/*.py` or `app/services/*.py`; a new user created via any path is correctly attributed to their actual organization.
-- **Verification:** A test creating two organizations and one admin user per organization, asserting each user's created resources carry the correct, distinct `organization_id`.
+- [x] Task: Identify every active API/service call site that wrote or assumed tenant `1`.
+- [x] Task: Resolve `tenant_id` from the authenticated user's database row and require it to match the signed JWT claim.
+- [x] Task: Update `issue_token()` to embed `tenant_id` in the JWT claims.
+- [x] Task: Update active write paths to use the authenticated or provider-correlated tenant instead of a literal tenant ID.
+- **Acceptance criteria:** No literal `tenant_id = 1` (or any other hardcoded tenant ID) remains in `app/api/*.py` or `app/services/*.py`; a new user created via any path is correctly attributed to their actual tenant.
+- **Verification:** A test creating two tenants and one admin user per tenant, asserting each user's created resources carry the correct, distinct `tenant_id`.
 - **Rollback:** Revert the JWT-claim and call-site changes together as one unit; this is an additive schema-compatible change (no column changes), so rollback is a pure code revert with no data migration to undo.
 
 ### Story A2: Enforce account lockout
@@ -26,23 +26,23 @@ Each Epic from [ENGINEERING_ROADMAP.md](#) is broken down here into concrete sto
 - **Verification:** A test simulating N failed logins asserts the (N+1)th attempt is rejected even with the correct password, and that a successful login before the threshold resets the counter.
 - **Rollback:** Purely additive logic in the existing `login()` function; revert the code change, no data cleanup required (leftover non-zero `failed_login_attempts` values are harmless).
 
-### Story A3: Organization-scoped authorization on every endpoint
+### Story A3: Tenant-scoped authorization on every endpoint
 
 - [x] Task: Audit routes in `app/api/*.py` that read or write tenant-scoped tables.
-- [x] Task: Extend `current_admin` to return the database-backed organization and reject a JWT/database organization mismatch.
-- [x] Task: Scope the audited customer, campaign, call, insight, chat, lead, and admin-user queries by that organization.
-- **Acceptance criteria:** A valid token for organization A cannot read or modify any row belonging to organization B, across every audited endpoint.
-- **Verification:** `tests/test_tenant_isolation.py` verifies token binding, principal mismatch rejection, organization inheritance, scoped service SQL, cross-tenant call-detail denial, analytics scoping, and indirect chat/lead/memory paths. Add full database-backed two-organization integration coverage before commercial tenant onboarding.
+- [x] Task: Extend `current_admin` to return the database-backed tenant and reject a JWT/database tenant mismatch.
+- [x] Task: Scope the audited customer, campaign, call, insight, chat, lead, and admin-user queries by that tenant.
+- **Acceptance criteria:** A valid token for tenant A cannot read or modify any row belonging to tenant B, across every audited endpoint.
+- **Verification:** `tests/test_tenant_isolation.py` verifies token binding, principal mismatch rejection, tenant inheritance, scoped service SQL, cross-tenant call-detail denial, analytics scoping, and indirect chat/lead/memory paths. Add full database-backed two-tenant integration coverage before commercial tenant onboarding.
 - **Rollback:** Endpoint-by-endpoint code revert is safe; no schema change involved.
 
 ### Story A3b: Open workspace registration and selection
 
-- [x] Task: Add public organization creation with a unique workspace slug and no operator key.
-- [x] Task: Create or claim an empty organization and assign its first administrator in one transaction, with an organization-scoped audit event.
+- [x] Task: Add public tenant creation with a unique workspace slug and no operator key.
+- [x] Task: Create or claim an empty tenant and assign its first administrator in one transaction, with an tenant-scoped audit event.
 - [x] Task: Add workspace ID to sign-in and remember it alongside the email and lockout deadline.
 - [x] Task: Scope account lookup by workspace before password verification while retaining a safe compatibility response for an omitted ambiguous workspace.
-- [x] Task: Add unit coverage and an opt-in real-MySQL test that creates two temporary organizations sharing one admin email, verifies isolation, and cleans up its records.
-- **Acceptance criteria:** A user can register Organization B without direct SQL or an operator secret; each organization can authenticate the same email using its own workspace ID; one organization cannot retrieve the other's customer or campaign records.
+- [x] Task: Add unit coverage and an opt-in real-MySQL test that creates two temporary tenants sharing one admin email, verifies isolation, and cleans up its records.
+- **Acceptance criteria:** A user can register Tenant B without direct SQL or an operator secret; each tenant can authenticate the same email using its own workspace ID; one tenant cannot retrieve the other's customer or campaign records.
 - **Verification:** `RUN_DB_INTEGRATION_TESTS=1 python -m unittest discover -s tests -p "test_tenant_database_integration.py" -v` passes against the configured local MySQL database, and the normal suite safely skips this environment-dependent test.
 - **Remaining limitation:** Registration is intentionally open for the current local product phase. It is not internet-ready until email verification, rate limiting/CAPTCHA, recovery, suspension, and payment-entitlement enforcement are added. The legacy `/auth/bootstrap-admin` recovery route remains separately protected by `ADMIN_BOOTSTRAP_KEY`.
 
@@ -58,10 +58,10 @@ Each Epic from [ENGINEERING_ROADMAP.md](#) is broken down here into concrete sto
 
 - [ ] Task: Implement encryption/decryption for `credential_ciphertext` (confirm and reuse `DATA_ENCRYPTION_KEY`, consistent with the recording-encryption mechanism).
 - [ ] Task: Add read/write service functions for per-org credentials (Plivo, OpenAI, Google) with `key_version`-aware rotation support.
-- [ ] Task: Migrate provider-client construction (`get_telephony_provider()`, OpenAI WebSocket connection setup) to resolve credentials per-organization instead of solely from `.env`, with `.env` remaining a fallback for a default/single-tenant deployment.
-- **Acceptance criteria:** Two organizations can each configure and use their own Plivo/OpenAI credentials without interference.
+- [ ] Task: Migrate provider-client construction (`get_telephony_provider()`, OpenAI WebSocket connection setup) to resolve credentials per-tenant instead of solely from `.env`, with `.env` remaining a fallback for a default/single-tenant deployment.
+- **Acceptance criteria:** Two tenants can each configure and use their own Plivo/OpenAI credentials without interference.
 - **Verification:** Integration test placing a simulated call using org-specific credentials, confirming the correct credential set was used.
-- **Rollback:** Keep the `.env`-based path functioning as a fallback throughout, so this can be rolled back per-organization without a global outage.
+- **Rollback:** Keep the `.env`-based path functioning as a fallback throughout, so this can be rolled back per-tenant without a global outage.
 
 ---
 
@@ -152,13 +152,13 @@ Each Epic from [ENGINEERING_ROADMAP.md](#) is broken down here into concrete sto
 
 ## Epic E — Cost & Usage Observability
 
-### Story E1: Per-organization quota enforcement
+### Story E1: Per-tenant quota enforcement
 
-- [ ] Task: Check `organizations.monthly_call_limit` before placing a new outbound call; reject or queue calls beyond quota.
-- **Acceptance criteria:** An organization cannot exceed its configured monthly call limit.
+- [ ] Task: Check `tenants.monthly_call_limit` before placing a new outbound call; reject or queue calls beyond quota.
+- **Acceptance criteria:** An tenant cannot exceed its configured monthly call limit.
 - **Verification:** Test placing calls up to and beyond the limit, asserting rejection beyond it.
 - **Rollback:** Feature-flag the enforcement initially so it can be disabled without a code revert if a quota-calculation bug is found in production.
-- **Depends on:** Epic A (organization context must be reliably resolved first).
+- **Depends on:** Epic A (tenant context must be reliably resolved first).
 
 ### Story E2: Scheduled telephony-cost reconciliation job
 
@@ -207,13 +207,13 @@ Each Epic from [ENGINEERING_ROADMAP.md](#) is broken down here into concrete sto
 ### Story G3: Expand audit logging coverage
 
 - [ ] Task: Add `audit_logs` writes for authentication events, suppression-list changes, customer data export/deletion, credential rotation, and campaign create/modify.
-- **Acceptance criteria:** Each listed action produces a corresponding audit-log row with correct actor and organization attribution.
+- **Acceptance criteria:** Each listed action produces a corresponding audit-log row with correct actor and tenant attribution.
 - **Verification:** Trigger each action in a test environment and confirm the expected audit row.
 - **Rollback:** Additive logging; safe to revert per-action if a specific log point proves noisy or incorrect.
 
 ### Story G4: Enforce data retention
 
-- [ ] Task: Build a scheduled job that purges or archives data older than `organizations.data_retention_days`, and enforces `call_logs.recording_retention_until`.
+- [ ] Task: Build a scheduled job that purges or archives data older than `tenants.data_retention_days`, and enforces `call_logs.recording_retention_until`.
 - **Acceptance criteria:** Data older than the configured retention window is actually removed/archived, not merely tagged.
 - **Verification:** Run the job against fixture data with mixed ages and confirm only the correct rows are affected.
 - **Rollback:** Run the job in dry-run/report-only mode initially before enabling actual deletion, to catch a misconfiguration before it destroys data.

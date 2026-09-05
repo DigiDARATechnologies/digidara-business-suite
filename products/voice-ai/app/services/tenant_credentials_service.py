@@ -1,9 +1,9 @@
-"""Per-organization, encrypted provider credential storage.
+"""Per-tenant, encrypted provider credential storage.
 
-Backs the "Integrations" settings page: each organization may optionally
+Backs the "Integrations" settings page: each tenant may optionally
 store its own Plivo and OpenAI credentials, encrypted at rest with
 DATA_ENCRYPTION_KEY. Every resolver in this module falls back to the
-shared .env values when an organization has not configured its own, so a
+shared .env values when an tenant has not configured its own, so a
 tenant with no stored credentials keeps working exactly as before this
 feature existed.
 """
@@ -51,7 +51,7 @@ def _last_four(fields: dict[str, str]) -> Optional[str]:
     return None
 
 
-def set_credential(db, organization_id: int, provider: str, fields: dict[str, str]) -> None:
+def set_credential(db, tenant_id: int, provider: str, fields: dict[str, str]) -> None:
     """Encrypt and store (or replace) one provider's credential set for a tenant."""
     if provider not in PROVIDERS:
         raise UnknownProviderError(f"Unsupported provider: {provider!r}")
@@ -63,24 +63,24 @@ def set_credential(db, organization_id: int, provider: str, fields: dict[str, st
     cursor = db.cursor()
     cursor.execute(
         """INSERT INTO api_credentials
-               (organization_id, provider, credential_ciphertext, key_version, last_four, rotated_at)
+               (tenant_id, provider, credential_ciphertext, key_version, last_four, rotated_at)
            VALUES (%s, %s, %s, %s, %s, NOW())
            ON DUPLICATE KEY UPDATE
                credential_ciphertext=VALUES(credential_ciphertext),
                key_version=VALUES(key_version),
                last_four=VALUES(last_four),
                rotated_at=NOW()""",
-        (organization_id, provider, ciphertext, KEY_VERSION, _last_four(clean)),
+        (tenant_id, provider, ciphertext, KEY_VERSION, _last_four(clean)),
     )
     db.commit()
 
 
-def get_credential(db, organization_id: int, provider: str) -> Optional[dict[str, str]]:
+def get_credential(db, tenant_id: int, provider: str) -> Optional[dict[str, str]]:
     """Return a tenant's decrypted credential fields, or None if not configured."""
     cursor = db.cursor()
     cursor.execute(
-        "SELECT credential_ciphertext FROM api_credentials WHERE organization_id=%s AND provider=%s",
-        (organization_id, provider),
+        "SELECT credential_ciphertext FROM api_credentials WHERE tenant_id=%s AND provider=%s",
+        (tenant_id, provider),
     )
     row = cursor.fetchone()
     if not row:
@@ -92,13 +92,13 @@ def get_credential(db, organization_id: int, provider: str) -> Optional[dict[str
         return None
 
 
-def list_credential_status(db, organization_id: int) -> list[dict[str, Any]]:
+def list_credential_status(db, tenant_id: int) -> list[dict[str, Any]]:
     """Return masked status (never the plaintext) for every configured provider."""
     cursor = db.cursor()
     cursor.execute(
         """SELECT provider, last_four, rotated_at, updated_at
-           FROM api_credentials WHERE organization_id=%s""",
-        (organization_id,),
+           FROM api_credentials WHERE tenant_id=%s""",
+        (tenant_id,),
     )
     configured = {row["provider"]: row for row in cursor.fetchall()}
     return [
@@ -112,19 +112,19 @@ def list_credential_status(db, organization_id: int) -> list[dict[str, Any]]:
     ]
 
 
-def delete_credential(db, organization_id: int, provider: str) -> None:
+def delete_credential(db, tenant_id: int, provider: str) -> None:
     """Remove a tenant's stored credential so it falls back to the shared .env again."""
     cursor = db.cursor()
     cursor.execute(
-        "DELETE FROM api_credentials WHERE organization_id=%s AND provider=%s",
-        (organization_id, provider),
+        "DELETE FROM api_credentials WHERE tenant_id=%s AND provider=%s",
+        (tenant_id, provider),
     )
     db.commit()
 
 
-def resolve_plivo_credentials(db, organization_id: Optional[int]) -> dict[str, Optional[str]]:
+def resolve_plivo_credentials(db, tenant_id: Optional[int]) -> dict[str, Optional[str]]:
     """Per-tenant Plivo credentials if configured, else the shared .env values."""
-    stored = get_credential(db, organization_id, "plivo") if organization_id else None
+    stored = get_credential(db, tenant_id, "plivo") if tenant_id else None
     return {
         "auth_id": (stored or {}).get("auth_id") or os.getenv("PLIVO_AUTH_ID"),
         "auth_token": (stored or {}).get("auth_token") or os.getenv("PLIVO_AUTH_TOKEN"),
@@ -132,7 +132,7 @@ def resolve_plivo_credentials(db, organization_id: Optional[int]) -> dict[str, O
     }
 
 
-def resolve_openai_api_key(db, organization_id: Optional[int]) -> Optional[str]:
+def resolve_openai_api_key(db, tenant_id: Optional[int]) -> Optional[str]:
     """Per-tenant OpenAI API key if configured, else the shared .env value."""
-    stored = get_credential(db, organization_id, "openai") if organization_id else None
+    stored = get_credential(db, tenant_id, "openai") if tenant_id else None
     return (stored or {}).get("api_key") or os.getenv("OPENAI_API_KEY")

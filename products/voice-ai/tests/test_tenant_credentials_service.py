@@ -71,7 +71,7 @@ class ResolveCredentialFallbackTests(unittest.TestCase):
             "PLIVO_AUTH_TOKEN": "env-token",
             "PLIVO_FROM_NUMBER": "+10000000000",
         }):
-            result = creds.resolve_plivo_credentials(conn, organization_id=1)
+            result = creds.resolve_plivo_credentials(conn, tenant_id=1)
         self.assertEqual(result["auth_id"], "env-auth-id")
 
     def test_resolve_plivo_prefers_tenant_credentials_when_configured(self):
@@ -83,14 +83,14 @@ class ResolveCredentialFallbackTests(unittest.TestCase):
             creds, "get_credential",
             return_value={"auth_id": "tenant-auth-id", "auth_token": "tenant-token", "from_number": "+19999999999"},
         ):
-            result = creds.resolve_plivo_credentials(conn, organization_id=1)
+            result = creds.resolve_plivo_credentials(conn, tenant_id=1)
         self.assertEqual(result["auth_id"], "tenant-auth-id")
 
-    def test_resolve_plivo_with_no_organization_id_uses_env_only(self):
+    def test_resolve_plivo_with_no_tenant_id_uses_env_only(self):
         conn = MagicMock()
         with patch.dict(os.environ, {"DATA_ENCRYPTION_KEY": TEST_KEY, "PLIVO_AUTH_ID": "env-auth-id"}), \
              patch.object(creds, "get_credential") as get_mock:
-            result = creds.resolve_plivo_credentials(conn, organization_id=None)
+            result = creds.resolve_plivo_credentials(conn, tenant_id=None)
         get_mock.assert_not_called()
         self.assertEqual(result["auth_id"], "env-auth-id")
 

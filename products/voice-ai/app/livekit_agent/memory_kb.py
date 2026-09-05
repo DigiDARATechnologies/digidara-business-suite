@@ -13,9 +13,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services.knowledge_base import ALL_SEED_DOCS
 from app.services.knowledge_base_ta import ALL_SEED_DOCS_TA
 
-# `organizations.id=1` is seeded as a fixed row (see app/database/db.py
+# `tenants.id=1` is seeded as a fixed row (see app/database/db.py
 # init_db()) and is always DigiDARA's own workspace — never a customer's.
-DIGIDARA_ORGANIZATION_ID = 1
+DIGIDARA_TENANT_ID = 1
 
 
 class Document:
@@ -153,8 +153,8 @@ def _seed_docs_for(lang: str):
     return ALL_SEED_DOCS_TA if _normalize_lang(lang) == "ta" else ALL_SEED_DOCS
 
 
-def _load_org_chunks(db: Any, organization_id: int, lang: str) -> List[Document]:
-    """Reads one organization's own uploaded chunks from `knowledge_chunks`.
+def _load_tenant_chunks(db: Any, tenant_id: int, lang: str) -> List[Document]:
+    """Reads one tenant's own uploaded chunks from `knowledge_chunks`.
 
     This is the only place a DB round trip happens in this module, and it
     only runs on a cache miss (first use after startup or after an upload
@@ -163,9 +163,9 @@ def _load_org_chunks(db: Any, organization_id: int, lang: str) -> List[Document]
     cursor = db.cursor()
     cursor.execute(
         """SELECT collection, doc_id, chunk_index, chunk_text, metadata_json
-           FROM knowledge_chunks WHERE organization_id=%s AND lang=%s
+           FROM knowledge_chunks WHERE tenant_id=%s AND lang=%s
            ORDER BY doc_id, chunk_index""",
-        (organization_id, lang),
+        (tenant_id, lang),
     )
     docs: List[Document] = []
     for row in cursor.fetchall():
@@ -176,38 +176,38 @@ def _load_org_chunks(db: Any, organization_id: int, lang: str) -> List[Document]
     return docs
 
 
-def _build_corpus(lang: str = "en", organization_id: Optional[int] = None, db: Any = None) -> List[Document]:
-    """Builds one organization's live-call corpus.
+def _build_corpus(lang: str = "en", tenant_id: Optional[int] = None, db: Any = None) -> List[Document]:
+    """Builds one tenant's live-call corpus.
 
     The hardcoded DigiDARA seed content is DigiDARA's own business
     information (courses, pricing, founder, ISO certs) — it is only ever
-    included for DigiDARA's own workspace (`DIGIDARA_ORGANIZATION_ID`) or
-    for unscoped legacy callers that pass no `organization_id` at all
+    included for DigiDARA's own workspace (`DIGIDARA_TENANT_ID`) or
+    for unscoped legacy callers that pass no `tenant_id` at all
     (today's pre-multi-tenant behavior, preserved for `chat.py`/`call.py`/
-    `groq_service.py`). Every other organization's corpus is built purely
+    `groq_service.py`). Every other tenant's corpus is built purely
     from its own uploaded `knowledge_chunks` — DigiDARA's content never
-    bleeds into another organization's live calls, even as a "starter"
+    bleeds into another tenant's live calls, even as a "starter"
     default.
     """
     lang_key = _normalize_lang(lang)
-    cache_key = (organization_id, lang_key)
+    cache_key = (tenant_id, lang_key)
     if cache_key in _CORPUS_CACHE:
         return _CORPUS_CACHE[cache_key]
 
-    include_seed = organization_id is None or organization_id == DIGIDARA_ORGANIZATION_ID
+    include_seed = tenant_id is None or tenant_id == DIGIDARA_TENANT_ID
     corpus: List[Document] = []
     if include_seed:
         for collection, docs in _seed_docs_for(lang_key).items():
             for doc in docs:
                 corpus.append(Document(doc["id"], doc["text"], collection, doc.get("metadata", {})))
 
-    if organization_id is not None:
+    if tenant_id is not None:
         if db is not None:
-            corpus.extend(_load_org_chunks(db, organization_id, lang_key))
-            print(f"[InMemoryKB] Loaded {len(corpus)} {lang_key} documents into RAM for org {organization_id}.")
+            corpus.extend(_load_tenant_chunks(db, tenant_id, lang_key))
+            print(f"[InMemoryKB] Loaded {len(corpus)} {lang_key} documents into RAM for tenant {tenant_id}.")
         else:
             print(
-                f"[InMemoryKB] organization_id={organization_id} requested with no db connection — "
+                f"[InMemoryKB] tenant_id={tenant_id} requested with no db connection — "
                 f"serving {'the DigiDARA baseline' if include_seed else 'an empty corpus'} for this build."
             )
     else:
@@ -266,23 +266,23 @@ class _BM25Index:
 _INDEX_CACHE: Dict[Tuple[Optional[int], str], _BM25Index] = {}
 
 
-def get_index(lang: str = "en", organization_id: Optional[int] = None, db: Any = None) -> _BM25Index:
+def get_index(lang: str = "en", tenant_id: Optional[int] = None, db: Any = None) -> _BM25Index:
     lang_key = _normalize_lang(lang)
-    cache_key = (organization_id, lang_key)
+    cache_key = (tenant_id, lang_key)
     if cache_key not in _INDEX_CACHE:
-        corpus = _build_corpus(lang_key, organization_id, db)
+        corpus = _build_corpus(lang_key, tenant_id, db)
         _INDEX_CACHE[cache_key] = _BM25Index(corpus)
-        label = f"org {organization_id}" if organization_id is not None else "shared baseline"
+        label = f"tenant {tenant_id}" if tenant_id is not None else "shared baseline"
         print(f"[InMemoryKB] {lang_key} BM25 index built for {label}.")
     return _INDEX_CACHE[cache_key]
 
 
-def invalidate_org_index(organization_id: int, lang: Optional[str] = None) -> None:
-    """Evicts a stale cached corpus/index after an organization's knowledge
+def invalidate_tenant_index(tenant_id: int, lang: Optional[str] = None) -> None:
+    """Evicts a stale cached corpus/index after an tenant's knowledge
     base changes, so the next call rebuilds it from `knowledge_chunks`."""
     langs = [_normalize_lang(lang)] if lang else ["en", "ta"]
     for lang_key in langs:
-        cache_key = (organization_id, lang_key)
+        cache_key = (tenant_id, lang_key)
         _CORPUS_CACHE.pop(cache_key, None)
         _INDEX_CACHE.pop(cache_key, None)
 
@@ -329,22 +329,22 @@ def is_simple_turn(text: str) -> bool:
 
 def search(
     query: str, lang: str = "en", top_k: int = 3, min_score: float = 0.2,
-    organization_id: Optional[int] = None, db: Any = None,
+    tenant_id: Optional[int] = None, db: Any = None,
 ) -> str:
     """BM25 search — 0.1-0.2ms, no network, no ChromaDB.
 
-    Pass `organization_id` (and a `db` connection) to search that
-    organization's own uploaded content. DigiDARA's own hardcoded content
-    is only included for DigiDARA's own workspace (`DIGIDARA_ORGANIZATION_ID`)
-    or for callers that omit `organization_id` entirely (today's pre-
+    Pass `tenant_id` (and a `db` connection) to search that
+    tenant's own uploaded content. DigiDARA's own hardcoded content
+    is only included for DigiDARA's own workspace (`DIGIDARA_TENANT_ID`)
+    or for callers that omit `tenant_id` entirely (today's pre-
     multi-tenant behavior, kept for existing callers that don't yet pass
-    one) — every other organization gets a corpus built purely from its
+    one) — every other tenant gets a corpus built purely from its
     own uploads, never DigiDARA's business content as a fallback.
     """
     if is_simple_turn(query):
         return ""
     lang_key = _normalize_lang(lang)
-    index = get_index(lang_key, organization_id, db)
+    index = get_index(lang_key, tenant_id, db)
     expanded_query = _expand_query(query, lang_key)
     results = index.query(expanded_query, top_k=max(top_k * 4, top_k))
     preferred = _preferred_collections(query, lang_key)
@@ -433,23 +433,23 @@ def _canonical_id(doc: Document) -> str:
 
 def get_fast_context(
     lang: str = "en", max_chars: int = 7000,
-    organization_id: Optional[int] = None, db: Any = None,
+    tenant_id: Optional[int] = None, db: Any = None,
 ) -> str:
     """Small approved bilingual core injected once per call, at call start.
 
     DigiDARA's own curated "approved facts" (the `source_marker`/priority-id
     filtering below) apply only to DigiDARA's own workspace — or to
-    unscoped legacy callers that pass no `organization_id`, preserving
-    today's behavior for them. A customer organization gets everything
+    unscoped legacy callers that pass no `tenant_id`, preserving
+    today's behavior for them. A customer tenant gets everything
     from its own corpus instead, since `_build_corpus` already excludes
-    DigiDARA's content for any organization other than DigiDARA's own —
-    there's no separate "approved" curation step needed for an org's own
+    DigiDARA's content for any tenant other than DigiDARA's own —
+    there's no separate "approved" curation step needed for a tenant's own
     uploads, and none of DigiDARA's business facts get injected as a
     fallback.
     """
     lang_key = _normalize_lang(lang)
-    corpus = _build_corpus(lang_key, organization_id, db)
-    is_digidara = organization_id is None or organization_id == DIGIDARA_ORGANIZATION_ID
+    corpus = _build_corpus(lang_key, tenant_id, db)
+    is_digidara = tenant_id is None or tenant_id == DIGIDARA_TENANT_ID
 
     if is_digidara:
         source_marker = "user_master_knowledge_tamil" if lang_key == "ta" else "user_master_knowledge"

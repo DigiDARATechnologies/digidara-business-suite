@@ -14,48 +14,48 @@ def row_to_dict(row: Any) -> Dict[str, Any]:
     return d
 
 def get_customer_by_id(
-    conn: Any, customer_id: int, organization_id: int,
+    conn: Any, customer_id: int, tenant_id: int,
 ) -> Optional[Dict[str, Any]]:
     """Retrieves a single customer by their database ID."""
     cursor = conn.cursor()
-    cursor.execute("SELECT id, organization_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE id = %s AND organization_id = %s", (customer_id, organization_id))
+    cursor.execute("SELECT id, tenant_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE id = %s AND tenant_id = %s", (customer_id, tenant_id))
     row = cursor.fetchone()
     if row:
         return row_to_dict(row)
     return None
 
 def get_customer_by_email(
-    conn: Any, email: str, organization_id: int,
+    conn: Any, email: str, tenant_id: int,
 ) -> Optional[Dict[str, Any]]:
     """Retrieves a single customer by their email address."""
     cursor = conn.cursor()
-    cursor.execute("SELECT id, organization_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE email = %s AND organization_id = %s", (email, organization_id))
+    cursor.execute("SELECT id, tenant_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE email = %s AND tenant_id = %s", (email, tenant_id))
     row = cursor.fetchone()
     if row:
         return row_to_dict(row)
     return None
 
 def get_all_customers(
-    conn: Any, organization_id: int, skip: int = 0, limit: int = 100,
+    conn: Any, tenant_id: int, skip: int = 0, limit: int = 100,
 ) -> List[Dict[str, Any]]:
     """Retrieves a list of all customers with pagination."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, organization_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE organization_id=%s ORDER BY id DESC LIMIT %s OFFSET %s",
-        (organization_id, limit, skip)
+        "SELECT id, tenant_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE tenant_id=%s ORDER BY id DESC LIMIT %s OFFSET %s",
+        (tenant_id, limit, skip)
     )
     rows = cursor.fetchall()
     return [row_to_dict(row) for row in rows]
 
 def create_customer(
-    conn: Any, organization_id: int, customer_in: CustomerCreate,
+    conn: Any, tenant_id: int, customer_in: CustomerCreate,
 ) -> Dict[str, Any]:
     """Inserts a new customer. Raises pymysql.IntegrityError if email is a duplicate."""
     cursor = conn.cursor()
     data = customer_in.model_dump()
-    fields = ["organization_id"]
+    fields = ["tenant_id"]
     placeholders = ["%s"]
-    values = [organization_id]
+    values = [tenant_id]
     for k, v in data.items():
         fields.append(k)
         placeholders.append("%s")
@@ -66,14 +66,14 @@ def create_customer(
     new_id = cursor.lastrowid
     
     # Retrieve and return the created customer
-    return get_customer_by_id(conn, new_id, organization_id)
+    return get_customer_by_id(conn, new_id, tenant_id)
 
 def update_customer(
-    conn: Any, customer_id: int, organization_id: int, customer_in: CustomerUpdate,
+    conn: Any, customer_id: int, tenant_id: int, customer_in: CustomerUpdate,
 ) -> Optional[Dict[str, Any]]:
     """Updates selected fields of an existing customer."""
     # Check if the customer exists first
-    existing = get_customer_by_id(conn, customer_id, organization_id)
+    existing = get_customer_by_id(conn, customer_id, tenant_id)
     if not existing:
         return None
 
@@ -87,18 +87,18 @@ def update_customer(
         fields.append(f"{key} = %s")
         values.append(val)
     
-    values.extend((customer_id, organization_id))
-    query = f"UPDATE customers SET {', '.join(fields)} WHERE id = %s AND organization_id = %s"
+    values.extend((customer_id, tenant_id))
+    query = f"UPDATE customers SET {', '.join(fields)} WHERE id = %s AND tenant_id = %s"
     
     cursor = conn.cursor()
     cursor.execute(query, tuple(values))
     conn.commit()
 
-    return get_customer_by_id(conn, customer_id, organization_id)
+    return get_customer_by_id(conn, customer_id, tenant_id)
 
 def upsert_customer(
     conn: Any,
-    organization_id: int,
+    tenant_id: int,
     name: str,
     phone: str,
     language: Optional[str] = None,
@@ -124,7 +124,7 @@ def upsert_customer(
     if normalized_language not in (None, "english", "tamil"):
         normalized_language = None
 
-    existing = get_customer_by_email(conn, mock_email, organization_id)
+    existing = get_customer_by_email(conn, mock_email, tenant_id)
     if existing:
         customer_id = existing["id"]
         update_kwargs = {
@@ -141,10 +141,10 @@ def upsert_customer(
         if normalized_language is not None:
             update_kwargs["language"] = normalized_language
         update_customer(
-            conn, customer_id, organization_id, CustomerUpdate(**update_kwargs)
+            conn, customer_id, tenant_id, CustomerUpdate(**update_kwargs)
         )
     else:
-        created = create_customer(conn, organization_id, CustomerCreate(
+        created = create_customer(conn, tenant_id, CustomerCreate(
             name=name or "Customer",
             email=mock_email,
             phone=phone,
@@ -162,24 +162,24 @@ def upsert_customer(
         cursor = conn.cursor()
         cursor.execute(
             "UPDATE customers SET sheet_url=%s, sheet_row=%s "
-            "WHERE id=%s AND organization_id=%s",
-            (sheet_url, sheet_row, customer_id, organization_id),
+            "WHERE id=%s AND tenant_id=%s",
+            (sheet_url, sheet_row, customer_id, tenant_id),
         )
         conn.commit()
 
     return customer_id
 
 
-def delete_customer(conn: Any, customer_id: int, organization_id: int) -> bool:
+def delete_customer(conn: Any, customer_id: int, tenant_id: int) -> bool:
     """Deletes a customer by ID. Returns True if successfully deleted, False if customer didn't exist."""
-    existing = get_customer_by_id(conn, customer_id, organization_id)
+    existing = get_customer_by_id(conn, customer_id, tenant_id)
     if not existing:
         return False
         
     cursor = conn.cursor()
     cursor.execute(
-        "DELETE FROM customers WHERE id = %s AND organization_id = %s",
-        (customer_id, organization_id),
+        "DELETE FROM customers WHERE id = %s AND tenant_id = %s",
+        (customer_id, tenant_id),
     )
     conn.commit()
     return True

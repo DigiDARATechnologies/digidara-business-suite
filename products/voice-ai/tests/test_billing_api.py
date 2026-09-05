@@ -1,6 +1,6 @@
 """Tests for app.api.billing — Razorpay subscription checkout, cancellation,
 and the signature-verified webhook receiver. Follows this codebase's
-established convention (test_organization_update.py,
+established convention (test_tenant_update.py,
 test_rag_api_workspace_restriction.py) of calling route functions directly
 with a MagicMock db rather than spinning up a TestClient."""
 
@@ -37,7 +37,7 @@ class ListPlansAndSubscriptionTests(unittest.TestCase):
         db.cursor.return_value = cursor
         cursor.fetchall.return_value = [{"code": "starter", "name": "Starter"}]
 
-        result = billing.list_plans(admin={"organization_id": 1}, db=db)
+        result = billing.list_plans(admin={"tenant_id": 1}, db=db)
         self.assertEqual([{"code": "starter", "name": "Starter"}], result)
         self.assertIn("WHERE is_active=TRUE", cursor.execute.call_args.args[0])
 
@@ -50,19 +50,19 @@ class ListPlansAndSubscriptionTests(unittest.TestCase):
             {"cancel_at_period_end": True},
         ]
 
-        result = billing.get_subscription(admin={"organization_id": 1}, db=db)
+        result = billing.get_subscription(admin={"tenant_id": 1}, db=db)
         self.assertEqual("growth", result.plan_code)
         self.assertEqual("active", result.subscription_status)
         self.assertTrue(result.cancel_at_period_end)
 
-    def test_get_subscription_missing_organization_raises_404(self):
+    def test_get_subscription_missing_tenant_raises_404(self):
         db = MagicMock()
         cursor = MagicMock()
         db.cursor.return_value = cursor
         cursor.fetchone.return_value = None
 
         with self.assertRaises(HTTPException) as raised:
-            billing.get_subscription(admin={"organization_id": 1}, db=db)
+            billing.get_subscription(admin={"tenant_id": 1}, db=db)
         self.assertEqual(404, raised.exception.status_code)
 
 
@@ -76,7 +76,7 @@ class CreateCheckoutTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             billing.create_checkout(
                 billing.CheckoutRequest(plan_code="nonexistent"),
-                admin={"organization_id": 1, "email": "a@b.com"},
+                admin={"tenant_id": 1, "email": "a@b.com"},
                 db=db,
             )
         self.assertEqual(422, raised.exception.status_code)
@@ -96,7 +96,7 @@ class CreateCheckoutTests(unittest.TestCase):
         ):
             result = billing.create_checkout(
                 billing.CheckoutRequest(plan_code="growth"),
-                admin={"organization_id": 1, "id": 7, "email": "a@b.com"},
+                admin={"tenant_id": 1, "id": 7, "email": "a@b.com"},
                 db=db,
             )
         create_customer.assert_called_once_with(name="Acme Corp", email="a@b.com")
@@ -119,7 +119,7 @@ class CreateCheckoutTests(unittest.TestCase):
         ):
             billing.create_checkout(
                 billing.CheckoutRequest(plan_code="growth"),
-                admin={"organization_id": 1, "id": 7, "email": "a@b.com"},
+                admin={"tenant_id": 1, "id": 7, "email": "a@b.com"},
                 db=db,
             )
         create_customer.assert_not_called()
@@ -140,7 +140,7 @@ class CreateCheckoutTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 billing.create_checkout(
                     billing.CheckoutRequest(plan_code="growth"),
-                    admin={"organization_id": 1, "id": 7, "email": "a@b.com"},
+                    admin={"tenant_id": 1, "id": 7, "email": "a@b.com"},
                     db=db,
                 )
         self.assertEqual(503, raised.exception.status_code)
@@ -154,7 +154,7 @@ class CancelSubscriptionTests(unittest.TestCase):
         cursor.fetchone.return_value = None
 
         with self.assertRaises(HTTPException) as raised:
-            billing.cancel_subscription(admin={"organization_id": 1, "id": 7}, db=db)
+            billing.cancel_subscription(admin={"tenant_id": 1, "id": 7}, db=db)
         self.assertEqual(404, raised.exception.status_code)
 
     def test_cancels_via_razorpay_and_marks_cancel_at_period_end(self):
@@ -167,7 +167,7 @@ class CancelSubscriptionTests(unittest.TestCase):
             {"cancel_at_period_end": True},
         ]
         with patch.object(billing.razorpay_service, "cancel_subscription") as cancel:
-            billing.cancel_subscription(admin={"organization_id": 1, "id": 7}, db=db)
+            billing.cancel_subscription(admin={"tenant_id": 1, "id": 7}, db=db)
         cancel.assert_called_once_with("sub_1")
         db.commit.assert_called_once()
 
@@ -198,11 +198,11 @@ class WebhookTests(unittest.TestCase):
             result = _run(billing.razorpay_webhook(request, db=db))
         self.assertEqual({"status": "duplicate_ignored"}, result)
 
-    def test_valid_subscription_event_updates_subscription_and_organization(self):
+    def test_valid_subscription_event_updates_subscription_and_tenant(self):
         db = MagicMock()
         cursor = MagicMock()
         db.cursor.return_value = cursor
-        cursor.fetchone.side_effect = [None, {"organization_id": 9, "plan_code": "growth"}]
+        cursor.fetchone.side_effect = [None, {"tenant_id": 9, "plan_code": "growth"}]
         payload = {
             "id": "evt_2",
             "event": "subscription.activated",
@@ -219,7 +219,7 @@ class WebhookTests(unittest.TestCase):
         self.assertEqual({"status": "processed"}, result)
         executed_sql = [call.args[0] for call in cursor.execute.call_args_list]
         self.assertTrue(any("UPDATE subscriptions" in sql for sql in executed_sql))
-        self.assertTrue(any("UPDATE organizations" in sql for sql in executed_sql))
+        self.assertTrue(any("UPDATE tenants" in sql for sql in executed_sql))
         db.commit.assert_called_once()
 
 

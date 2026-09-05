@@ -11,8 +11,8 @@ from app.main import app
 # Routers whose every route must require full current_admin -- current_user
 # (any active role, including 'agent') must never be sufficient here.
 ADMIN_ONLY_PATH_PREFIXES = (
-    "/billing", "/admin", "/organizations", "/integrations",
-    "/system", "/organization-knowledge-base", "/provisioning",
+    "/billing", "/admin", "/tenants", "/integrations",
+    "/system", "/tenant-knowledge-base", "/provisioning",
 )
 
 PUBLIC_HTTP_PATHS = {
@@ -61,41 +61,41 @@ class AuthenticationCoverageTests(unittest.TestCase):
         cursor = MagicMock()
         db.cursor.return_value = cursor
         cursor.fetchone.return_value = {
-            "id": 1, "organization_id": 42, "email": "a@b.com", "full_name": "A",
+            "id": 1, "tenant_id": 42, "email": "a@b.com", "full_name": "A",
             "role_code": role_code, "is_active": is_active,
-            "organization_name": "Acme", "workspace_slug": "acme",
+            "tenant_name": "Acme", "workspace_slug": "acme",
         }
         return db
 
     def test_current_user_accepts_admin_role(self):
         db = self._db_with_user("admin")
-        with patch("app.api.auth.decode_token", return_value={"sub": 1, "organization_id": 42}):
+        with patch("app.api.auth.decode_token", return_value={"sub": 1, "tenant_id": 42}):
             user = current_user(authorization="Bearer token", db=db)
         self.assertEqual("admin", user["role_code"])
 
     def test_current_user_accepts_agent_role(self):
         db = self._db_with_user("agent")
-        with patch("app.api.auth.decode_token", return_value={"sub": 1, "organization_id": 42}):
+        with patch("app.api.auth.decode_token", return_value={"sub": 1, "tenant_id": 42}):
             user = current_user(authorization="Bearer token", db=db)
         self.assertEqual("agent", user["role_code"])
 
     def test_current_user_rejects_unknown_role(self):
         db = self._db_with_user("guest")
-        with patch("app.api.auth.decode_token", return_value={"sub": 1, "organization_id": 42}):
+        with patch("app.api.auth.decode_token", return_value={"sub": 1, "tenant_id": 42}):
             with self.assertRaises(HTTPException) as raised:
                 current_user(authorization="Bearer token", db=db)
         self.assertEqual(403, raised.exception.status_code)
 
     def test_current_user_rejects_inactive_account(self):
         db = self._db_with_user("agent", is_active=False)
-        with patch("app.api.auth.decode_token", return_value={"sub": 1, "organization_id": 42}):
+        with patch("app.api.auth.decode_token", return_value={"sub": 1, "tenant_id": 42}):
             with self.assertRaises(HTTPException) as raised:
                 current_user(authorization="Bearer token", db=db)
         self.assertEqual(403, raised.exception.status_code)
 
     def test_current_admin_rejects_agent_role(self):
         db = self._db_with_user("agent")
-        with patch("app.api.auth.decode_token", return_value={"sub": 1, "organization_id": 42}):
+        with patch("app.api.auth.decode_token", return_value={"sub": 1, "tenant_id": 42}):
             with self.assertRaises(HTTPException) as raised:
                 current_admin(authorization="Bearer token", db=db)
         self.assertEqual(403, raised.exception.status_code)

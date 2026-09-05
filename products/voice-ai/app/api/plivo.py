@@ -75,7 +75,7 @@ def _callback_url(request: Request) -> str:
     return str(request.url)
 
 
-def _organization_id_for_correlation(db: Any, correlation_id: str | None) -> int | None:
+def _tenant_id_for_correlation(db: Any, correlation_id: str | None) -> int | None:
     """Resolve which tenant a webhook belongs to before validating its signature.
 
     Each webhook is signed with the Plivo account that placed the call. If a
@@ -86,10 +86,10 @@ def _organization_id_for_correlation(db: Any, correlation_id: str | None) -> int
         return None
     cursor = db.cursor()
     cursor.execute(
-        "SELECT organization_id FROM call_logs WHERE correlation_id=%s", (correlation_id,)
+        "SELECT tenant_id FROM call_logs WHERE correlation_id=%s", (correlation_id,)
     )
     row = cursor.fetchone()
-    return int(row["organization_id"]) if row and row.get("organization_id") else None
+    return int(row["tenant_id"]) if row and row.get("tenant_id") else None
 
 
 async def _signed_form(request: Request, db: Any = None) -> dict[str, Any]:
@@ -103,11 +103,11 @@ async def _signed_form(request: Request, db: Any = None) -> dict[str, Any]:
     }
     dev = (os.getenv("ENVIRONMENT") or "development").lower() == "development"
     if validate or not dev:
-        organization_id = (
-            _organization_id_for_correlation(db, form.get("correlation_id") or request.query_params.get("correlation_id"))
+        tenant_id = (
+            _tenant_id_for_correlation(db, form.get("correlation_id") or request.query_params.get("correlation_id"))
             if db is not None else None
         )
-        provider = get_telephony_provider(db, organization_id) if organization_id else get_telephony_provider()
+        provider = get_telephony_provider(db, tenant_id) if tenant_id else get_telephony_provider()
         valid = provider.validate_callback(
             method=request.method,
             url=_callback_url(request),
@@ -176,7 +176,7 @@ async def inbound(
     campaign_id = int(campaign_id_raw)
     cursor = db.cursor()
     cursor.execute(
-        "SELECT id,organization_id FROM campaigns WHERE id=%s", (campaign_id,)
+        "SELECT id,tenant_id FROM campaigns WHERE id=%s", (campaign_id,)
     )
     campaign = cursor.fetchone()
     if not campaign:
@@ -186,15 +186,15 @@ async def inbound(
             status_code=503,
         )
 
-    organization_id = int(campaign["organization_id"])
+    tenant_id = int(campaign["tenant_id"])
     phone = str(data.get("From") or "").strip()
     digits = re.sub(r"\D", "", phone)
     cursor.execute(
         """SELECT id FROM customers
-           WHERE organization_id=%s
+           WHERE tenant_id=%s
              AND REPLACE(REPLACE(REPLACE(phone,'+',''),' ',''),'-','')=%s
            ORDER BY id DESC LIMIT 1""",
-        (organization_id, digits),
+        (tenant_id, digits),
     )
     customer = cursor.fetchone()
     if customer:
@@ -205,9 +205,9 @@ async def inbound(
         if language not in {"english", "tamil"}:
             language = "tamil"
         cursor.execute(
-            """INSERT INTO customers(organization_id,name,email,phone,language)
+            """INSERT INTO customers(tenant_id,name,email,phone,language)
                VALUES (%s,'Inbound caller',%s,%s,%s)""",
-            (organization_id, email, phone or None, language),
+            (tenant_id, email, phone or None, language),
         )
         db.commit()
         customer_id = int(cursor.lastrowid)
@@ -217,7 +217,7 @@ async def inbound(
     existing = call_log_service.get_call_log_by_sid(db, call_id) if call_id else None
     if not existing:
         log = call_log_service.create_call_log(
-            db, organization_id, customer_id, campaign_id,
+            db, tenant_id, customer_id, campaign_id,
             call_id or correlation_id, "in-progress",
             provider="plivo", provider_call_id=call_id or None,
             provider_request_id=str(data.get("RequestUUID") or "") or None,
@@ -270,7 +270,7 @@ def _skip_language_prompt() -> bool:
     menu entirely and go straight into the stream, using whatever language
     is already on the customer record (unchanged fallback to English if
     that's unset -- see `language` resolution in openai_realtime.py). Off by
-    default so every other organization's calls are unaffected; this does
+    default so every other tenant's calls are unaffected; this does
     NOT overwrite any customer's stored language preference."""
     return (os.getenv("SKIP_LANGUAGE_PROMPT") or "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -318,7 +318,7 @@ async def language_select(
         call_log_service.update_selected_language(
             db,
             int(log["id"]),
-            int(log["organization_id"]),
+            int(log["tenant_id"]),
             customer_id,
             language,
         )
@@ -368,7 +368,7 @@ async def hangup(
         # CDR data may lag the first hangup callback. Retried callbacks are
         # allowed to fill billing fields without repeating CRM side effects.
         try:
-            hangup_provider = get_telephony_provider(db, log.get("organization_id"))
+            hangup_provider = get_telephony_provider(db, log.get("tenant_id"))
             details = await asyncio.to_thread(hangup_provider.get_call, call_id)
             cursor = db.cursor()
             cursor.execute(

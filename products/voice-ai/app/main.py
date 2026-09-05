@@ -21,7 +21,7 @@ from app.api.insights import router as insights_router
 from app.api.auth import router as auth_router
 from app.api.integrations import router as integrations_router
 from app.api.provisioning import router as provisioning_router
-from app.api.organization_knowledge import router as organization_knowledge_router
+from app.api.tenant_knowledge import router as tenant_knowledge_router
 from app.api.billing import router as billing_router
 
 
@@ -174,7 +174,7 @@ app.include_router(insights_router)
 app.include_router(auth_router)
 app.include_router(integrations_router)
 app.include_router(provisioning_router)
-app.include_router(organization_knowledge_router)
+app.include_router(tenant_knowledge_router)
 app.include_router(billing_router)
 
 

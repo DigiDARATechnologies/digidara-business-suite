@@ -36,7 +36,7 @@ class CheckCallQuotaTests(unittest.TestCase):
         db = self._db({"subscription_status": "past_due", "monthly_call_limit": 500, "current_period_start": None})
         self.assertEqual("subscription_inactive", check_call_quota(db, 42))
 
-    def test_missing_organization_row_is_blocked(self):
+    def test_missing_tenant_row_is_blocked(self):
         db = self._db(None)
         self.assertEqual("subscription_inactive", check_call_quota(db, 42))
 

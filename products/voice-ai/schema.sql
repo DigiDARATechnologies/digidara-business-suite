@@ -17,8 +17,8 @@ CREATE DATABASE IF NOT EXISTS digidara_voice_ai;
 USE digidara_voice_ai;
 
 -- SaaS tenant boundary. Every production user and business record belongs to
--- exactly one organization. Application queries must always scope by this id.
-CREATE TABLE IF NOT EXISTS organizations (
+-- exactly one tenant. Application queries must always scope by this id.
+CREATE TABLE IF NOT EXISTS tenants (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(180) NOT NULL,
     slug VARCHAR(100) NOT NULL UNIQUE,
@@ -34,12 +34,12 @@ CREATE TABLE IF NOT EXISTS organizations (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO organizations (id, name, slug) VALUES (1, 'DigiDara Technologies', 'digidara')
+INSERT INTO tenants (id, name, slug) VALUES (1, 'DigiDara Technologies', 'digidara')
 ON DUPLICATE KEY UPDATE name=VALUES(name);
 
 CREATE TABLE IF NOT EXISTS app_users (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL,
+    tenant_id INT NOT NULL,
     email VARCHAR(190) NOT NULL,
     password_hash VARCHAR(255) NULL,
     full_name VARCHAR(150) NOT NULL,
@@ -51,9 +51,30 @@ CREATE TABLE IF NOT EXISTS app_users (
     last_login_at DATETIME NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_user_tenant_email (organization_id,email),
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
-    INDEX idx_user_role (organization_id,role_code)
+    UNIQUE KEY uq_user_tenant_email (tenant_id,email),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+    INDEX idx_user_role (tenant_id,role_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Canonical Business Suite membership model (see People product's
+-- tenant_memberships design). Voice AI's own auth still resolves a user's
+-- *active* tenant from app_users.tenant_id unchanged -- this table exists
+-- so a user belonging to multiple tenants is representable without a
+-- further migration, matching the DigiDARA Common Architecture's canonical
+-- membership model. It is populated 1:1 from app_users on every user
+-- create/update path; nothing today assumes more than one row per user.
+CREATE TABLE IF NOT EXISTS tenant_memberships (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    tenant_id INT NOT NULL,
+    role_code VARCHAR(30) NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_membership_user_tenant (user_id, tenant_id),
+    INDEX idx_membership_tenant (tenant_id),
+    FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Stores the authenticated dashboard assistant conversation. The chatbot
@@ -61,13 +82,13 @@ CREATE TABLE IF NOT EXISTS app_users (
 -- inserted into its prompt or this table by the assistant endpoint.
 CREATE TABLE IF NOT EXISTS assistant_chat_messages (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL DEFAULT 1,
+    tenant_id INT NOT NULL DEFAULT 1,
     user_id INT NOT NULL,
     role VARCHAR(20) NOT NULL, -- 'user' or 'assistant'
     message TEXT NOT NULL,
     page_path VARCHAR(255) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE,
     INDEX idx_assistant_chat_user_created (user_id,created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -76,22 +97,22 @@ CREATE TABLE IF NOT EXISTS assistant_chat_messages (
 -- Stores objective, name, and AI prompt template instructions for different phone campaigns.
 CREATE TABLE IF NOT EXISTS campaigns (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL DEFAULT 1,
+    tenant_id INT NOT NULL DEFAULT 1,
     campaign_name VARCHAR(255) NOT NULL,
     objective TEXT NOT NULL,
     ai_prompt LONGTEXT NOT NULL,
     status VARCHAR(30) NOT NULL DEFAULT 'active',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_campaign_status (organization_id,status),
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    INDEX idx_campaign_status (tenant_id,status),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2. customers table
 -- Stores details of students or customers to dial, populated from Google Sheets.
 CREATE TABLE IF NOT EXISTS customers (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL DEFAULT 1,
+    tenant_id INT NOT NULL DEFAULT 1,
     name VARCHAR(100) NOT NULL,
     email VARCHAR(150) UNIQUE NULL,
     phone VARCHAR(30) NOT NULL,
@@ -112,9 +133,9 @@ CREATE TABLE IF NOT EXISTS customers (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_customer_language (language),
-    INDEX idx_customer_status (organization_id,customer_status),
-    INDEX idx_customer_phone_tenant (organization_id,phone),
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    INDEX idx_customer_status (tenant_id,customer_status),
+    INDEX idx_customer_phone_tenant (tenant_id,phone),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     FOREIGN KEY (assigned_user_id) REFERENCES app_users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -157,7 +178,7 @@ CREATE TABLE IF NOT EXISTS call_logs (
     id INT AUTO_INCREMENT PRIMARY KEY,
     customer_id INT NOT NULL,
     campaign_id INT NOT NULL,
-    organization_id INT NOT NULL DEFAULT 1,
+    tenant_id INT NOT NULL DEFAULT 1,
     call_sid VARCHAR(255) UNIQUE, -- historical provider-ID compatibility alias
     provider VARCHAR(32) NOT NULL DEFAULT 'plivo',
     provider_request_id VARCHAR(255) NULL,
@@ -233,8 +254,8 @@ CREATE TABLE IF NOT EXISTS call_logs (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE,
     FOREIGN KEY (campaign_id) REFERENCES campaigns (id) ON DELETE CASCADE
-    ,FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
-    ,INDEX idx_call_tenant_created (organization_id,created_at)
+    ,FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+    ,INDEX idx_call_tenant_created (tenant_id,created_at)
     ,UNIQUE INDEX uq_call_provider_id (provider,provider_call_id)
     ,UNIQUE INDEX uq_call_correlation (correlation_id)
     ,INDEX idx_call_provider_request (provider,provider_request_id)
@@ -455,7 +476,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
 -- transcript content in this table.
 CREATE TABLE IF NOT EXISTS audit_logs (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL,
+    tenant_id INT NOT NULL,
     actor_user_id INT NULL,
     action VARCHAR(100) NOT NULL,
     resource_type VARCHAR(80) NULL,
@@ -466,15 +487,15 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     result VARCHAR(30) NOT NULL DEFAULT 'success',
     metadata_json JSON NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     FOREIGN KEY (actor_user_id) REFERENCES app_users(id) ON DELETE SET NULL,
-    INDEX idx_audit_tenant_created (organization_id,created_at),
-    INDEX idx_audit_action (organization_id,action)
+    INDEX idx_audit_tenant_created (tenant_id,created_at),
+    INDEX idx_audit_action (tenant_id,action)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS api_credentials (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL,
+    tenant_id INT NOT NULL,
     provider VARCHAR(50) NOT NULL,
     credential_ciphertext LONGTEXT NOT NULL,
     key_version VARCHAR(50) NOT NULL,
@@ -482,8 +503,8 @@ CREATE TABLE IF NOT EXISTS api_credentials (
     rotated_at DATETIME NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_tenant_provider (organization_id,provider),
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    UNIQUE KEY uq_tenant_provider (tenant_id,provider),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS user_sessions (
@@ -501,13 +522,13 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 
 CREATE TABLE IF NOT EXISTS suppression_list (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL,
+    tenant_id INT NOT NULL,
     phone_hash CHAR(64) NOT NULL,
     reason VARCHAR(100) NOT NULL DEFAULT 'customer_opt_out',
     source VARCHAR(80) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_suppression_tenant_phone (organization_id,phone_hash),
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    UNIQUE KEY uq_suppression_tenant_phone (tenant_id,phone_hash),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS plans (
@@ -525,7 +546,7 @@ CREATE TABLE IF NOT EXISTS plans (
 
 CREATE TABLE IF NOT EXISTS subscriptions (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL,
+    tenant_id INT NOT NULL,
     plan_code VARCHAR(50) NOT NULL,
     razorpay_subscription_id VARCHAR(64) NULL UNIQUE,
     razorpay_customer_id VARCHAR(64) NULL,
@@ -535,8 +556,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_subscriptions_org (organization_id),
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
+    INDEX idx_subscriptions_tenant (tenant_id),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS payment_webhook_events (
@@ -550,22 +571,22 @@ CREATE TABLE IF NOT EXISTS payment_webhook_events (
 
 -- Pre-generated campaign Q&A bank: an LLM writes a bank of likely
 -- question/answer pairs once, when a campaign is saved, grounded only in
--- that organization's own approved knowledge. A live call matches the
+-- that tenant's own approved knowledge. A live call matches the
 -- caller's actual question against this bank and speaks the pre-written
 -- answer directly on a good match, skipping live LLM generation for the
 -- questions campaigns see over and over -- live generation remains the
 -- fallback for anything that doesn't match well.
 CREATE TABLE IF NOT EXISTS campaign_qa_pairs (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    organization_id INT NOT NULL,
+    tenant_id INT NOT NULL,
     campaign_id INT NOT NULL,
     question_ta MEDIUMTEXT NOT NULL,
     question_en MEDIUMTEXT NOT NULL,
     answer_ta MEDIUMTEXT NOT NULL,
     answer_en MEDIUMTEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_campaign_qa_campaign (organization_id, campaign_id),
-    FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    INDEX idx_campaign_qa_campaign (tenant_id, campaign_id),
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
     FOREIGN KEY (campaign_id) REFERENCES campaigns(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

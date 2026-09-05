@@ -97,7 +97,7 @@ def parse_file(filename: str, content: bytes) -> list[dict[str, Any]]:
 
 
 def create_batch(
-    db, organization_id: int, campaign_id: int, filename: str, rows: list[dict[str, Any]],
+    db, tenant_id: int, campaign_id: int, filename: str, rows: list[dict[str, Any]],
 ) -> str:
     """Persist parsed rows and return a sheet_url-shaped reference for them."""
     upload_id = str(uuid.uuid4())
@@ -108,11 +108,11 @@ def create_batch(
             continue
         cursor.execute(
             """INSERT INTO bulk_upload_rows
-                   (upload_id, organization_id, campaign_id, row_index, name, phone, language,
+                   (upload_id, tenant_id, campaign_id, row_index, name, phone, language,
                     investigated_course, internship_or_course, course_duration, status, source_filename)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'',%s)""",
             (
-                upload_id, organization_id, campaign_id, row.get("row_number"),
+                upload_id, tenant_id, campaign_id, row.get("row_number"),
                 row.get("name"), phone, row.get("language"),
                 row.get("investigated_course"), row.get("internship_or_course"),
                 row.get("course_duration"), filename,

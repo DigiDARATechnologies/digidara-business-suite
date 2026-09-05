@@ -14,7 +14,7 @@ import { LandingPage } from "./pages/LandingPage";
 import { AdminOnboarding } from "./pages/AdminOnboarding";
 import { Playground } from "./pages/Playground";
 import { PlivoProvisioning } from "./pages/PlivoProvisioning";
-import { OrganizationKnowledgeBase } from "./pages/OrganizationKnowledgeBase";
+import { TenantKnowledgeBase } from "./pages/TenantKnowledgeBase";
 import { Settings } from "./pages/Settings";
 import { AdminPage, Analytics, CallDetail, CampaignBuilder, Customer360, KnowledgeCollections, LeadsPipeline, LiveOperations, OverviewPage, PlaygroundLab, SettingsCenter } from "./pages/ProductPages";
 
@@ -42,7 +42,7 @@ export default function App() {
             <Route path="/lead-scoring" element={<LeadScoring />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/knowledge-base" element={<KnowledgeBase />} />
-            <Route path="/my-knowledge-base" element={<OrganizationKnowledgeBase />} />
+            <Route path="/my-knowledge-base" element={<TenantKnowledgeBase />} />
             <Route path="/integrations" element={<AdminPage type="integrations" />} />
             <Route path="/integrations/plivo-number" element={<PlivoProvisioning />} />
             <Route path="/team" element={<AdminPage type="team" />} />

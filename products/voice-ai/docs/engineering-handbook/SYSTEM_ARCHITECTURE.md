@@ -17,7 +17,7 @@ flowchart TB
         SVC["services/\ntelephony_service, customer_service,\ncampaign_service, google_sheets_service,\nconversation_policy_service, call_log_service"]
     end
 
-    DB[("MySQL 8\norganization_id-scoped schema")]
+    DB[("MySQL 8\ntenant_id-scoped schema")]
 
     subgraph External["External Providers"]
         PLIVO["Plivo\nCalls API + Audio Streaming"]

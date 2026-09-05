@@ -19,18 +19,18 @@ from app.api.auth import current_admin
 from app.services import rag_service
 from app.services.knowledge_base import REQUIRED_COLLECTIONS, OPTIONAL_COLLECTIONS
 
-# organizations.id=1 is seeded as a fixed row (app/database/db.py init_db())
+# tenants.id=1 is seeded as a fixed row (app/database/db.py init_db())
 # and is always DigiDARA's own workspace — never a customer's.
-DIGIDARA_ORGANIZATION_ID = 1
+DIGIDARA_TENANT_ID = 1
 
 
 def _require_digidara_workspace(admin: dict = Depends(current_admin)) -> dict:
     """This admin console manages DigiDARA's own dashboard-chat knowledge
     base content (the hardcoded seed collections), not any customer
-    organization's — restricted to DigiDARA's own workspace. Customer
-    organizations manage their own live-call content at
-    /organization-knowledge-base instead."""
-    if admin.get("organization_id") != DIGIDARA_ORGANIZATION_ID:
+    tenant's — restricted to DigiDARA's own workspace. Customer
+    tenants manage their own live-call content at
+    /tenant-knowledge-base instead."""
+    if admin.get("tenant_id") != DIGIDARA_TENANT_ID:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This knowledge base belongs to the DigiDARA workspace only.",

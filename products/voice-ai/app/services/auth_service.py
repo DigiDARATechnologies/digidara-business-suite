@@ -117,17 +117,17 @@ def authenticate_user(
     """Authenticate an active user while enforcing consecutive-failure lockout."""
     maximum_attempts, lockout_seconds = account_lockout_policy()
     cursor = db.cursor()
-    select = """SELECT u.id,u.organization_id,u.email,u.password_hash,u.full_name,
+    select = """SELECT u.id,u.tenant_id,u.email,u.password_hash,u.full_name,
                        u.role_code,u.is_active,u.failed_login_attempts,u.locked_until,
-                       o.slug AS workspace_slug,o.name AS organization_name,
+                       o.slug AS workspace_slug,o.name AS tenant_name,
                        COUNT(*) OVER() AS matching_accounts,
                        (u.locked_until IS NOT NULL AND u.locked_until > CURRENT_TIMESTAMP)
                          AS is_locked,
                        GREATEST(0,TIMESTAMPDIFF(SECOND,CURRENT_TIMESTAMP,u.locked_until))
                          AS retry_after_seconds
                 FROM app_users u
-                JOIN organizations o
-                  ON o.id=u.organization_id AND o.status='active'
+                JOIN tenants o
+                  ON o.id=u.tenant_id AND o.status='active'
                 WHERE u.email=%s"""
     normalized_slug = (workspace_slug or "").strip().lower()
     if normalized_slug:
@@ -190,7 +190,7 @@ def issue_token(user: dict) -> str:
     secret = os.getenv("JWT_SECRET", "")
     if len(secret) < 32: raise RuntimeError("JWT_SECRET must contain at least 32 characters")
     header = _b64(json.dumps({"alg":"HS256","typ":"JWT"}, separators=(",",":")).encode())
-    payload = _b64(json.dumps({"sub":user["id"],"email":user["email"],"role":user["role_code"],"organization_id":user["organization_id"],"exp":int(time.time())+28800}, separators=(",",":")).encode())
+    payload = _b64(json.dumps({"sub":user["id"],"email":user["email"],"role":user["role_code"],"tenant_id":user["tenant_id"],"exp":int(time.time())+28800}, separators=(",",":")).encode())
     signature = _b64(hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
     return f"{header}.{payload}.{signature}"
 

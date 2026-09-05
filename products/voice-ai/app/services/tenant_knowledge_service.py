@@ -1,7 +1,7 @@
-"""Organization-scoped knowledge base content for the live call path.
+"""Tenant-scoped knowledge base content for the live call path.
 
-Each organization's own uploaded documents are chunked and stored in
-`knowledge_chunks`, keyed by (organization_id, lang). This is the durable
+Each tenant's own uploaded documents are chunked and stored in
+`knowledge_chunks`, keyed by (tenant_id, lang). This is the durable
 source of truth the in-memory BM25 index used on live calls
 (`app.livekit_agent.memory_kb`) rebuilds from — the index itself is a
 disposable, rebuildable cache, never the source of truth.
@@ -16,7 +16,7 @@ import io
 import json
 from typing import Any, Optional
 
-from app.livekit_agent.memory_kb import invalidate_org_index
+from app.livekit_agent.memory_kb import invalidate_tenant_index
 from app.services.rag_service import chunk_text
 
 SUPPORTED_UPLOAD_EXTENSIONS = (".pdf", ".docx", ".txt")
@@ -47,10 +47,10 @@ def extract_text_from_file(filename: str, content: bytes) -> str:
 
 
 def add_document(
-    db, organization_id: int, *, lang: str, collection: str, doc_id: str,
+    db, tenant_id: int, *, lang: str, collection: str, doc_id: str,
     text: str, metadata: Optional[dict] = None,
 ) -> int:
-    """Chunks and upserts a document into an organization's own knowledge
+    """Chunks and upserts a document into a tenant's own knowledge
     base. Replaces any existing chunks for the same doc_id (so re-posting
     the same doc_id updates its content). Returns the number of chunks
     written."""
@@ -59,50 +59,50 @@ def add_document(
 
     cursor = db.cursor()
     cursor.execute(
-        "DELETE FROM knowledge_chunks WHERE organization_id=%s AND doc_id=%s",
-        (organization_id, doc_id),
+        "DELETE FROM knowledge_chunks WHERE tenant_id=%s AND doc_id=%s",
+        (tenant_id, doc_id),
     )
     for index, chunk in enumerate(chunks):
         cursor.execute(
             """INSERT INTO knowledge_chunks
-                   (organization_id, lang, collection, doc_id, chunk_index, chunk_text, metadata_json)
+                   (tenant_id, lang, collection, doc_id, chunk_index, chunk_text, metadata_json)
                VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-            (organization_id, lang, collection, doc_id, index, chunk, metadata_json),
+            (tenant_id, lang, collection, doc_id, index, chunk, metadata_json),
         )
     db.commit()
-    invalidate_org_index(organization_id, lang)
+    invalidate_tenant_index(tenant_id, lang)
     return len(chunks)
 
 
-def delete_document(db, organization_id: int, doc_id: str) -> bool:
-    """Deletes every chunk of one of an organization's own documents."""
+def delete_document(db, tenant_id: int, doc_id: str) -> bool:
+    """Deletes every chunk of one of a tenant's own documents."""
     cursor = db.cursor()
     cursor.execute(
-        "SELECT DISTINCT lang FROM knowledge_chunks WHERE organization_id=%s AND doc_id=%s",
-        (organization_id, doc_id),
+        "SELECT DISTINCT lang FROM knowledge_chunks WHERE tenant_id=%s AND doc_id=%s",
+        (tenant_id, doc_id),
     )
     langs = [row["lang"] for row in cursor.fetchall()]
     if not langs:
         return False
     cursor.execute(
-        "DELETE FROM knowledge_chunks WHERE organization_id=%s AND doc_id=%s",
-        (organization_id, doc_id),
+        "DELETE FROM knowledge_chunks WHERE tenant_id=%s AND doc_id=%s",
+        (tenant_id, doc_id),
     )
     db.commit()
     for lang in langs:
-        invalidate_org_index(organization_id, lang)
+        invalidate_tenant_index(tenant_id, lang)
     return True
 
 
-def list_documents(db, organization_id: int) -> list[dict[str, Any]]:
-    """Lists an organization's own uploaded documents (one row per doc_id,
+def list_documents(db, tenant_id: int) -> list[dict[str, Any]]:
+    """Lists a tenant's own uploaded documents (one row per doc_id,
     not per chunk)."""
     cursor = db.cursor()
     cursor.execute(
         """SELECT doc_id, lang, collection, COUNT(*) AS chunk_count, MAX(updated_at) AS updated_at
-           FROM knowledge_chunks WHERE organization_id=%s
+           FROM knowledge_chunks WHERE tenant_id=%s
            GROUP BY doc_id, lang, collection
            ORDER BY updated_at DESC""",
-        (organization_id,),
+        (tenant_id,),
     )
     return list(cursor.fetchall())

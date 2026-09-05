@@ -335,15 +335,15 @@ def start_outbound_call(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    organization_id = admin["organization_id"]
-    customer = customer_service.get_customer_by_id(db, customer_id, organization_id)
+    tenant_id = admin["tenant_id"]
+    customer = customer_service.get_customer_by_id(db, customer_id, tenant_id)
     if not customer:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Customer with ID {customer_id} not found."
         )
 
-    campaign = campaign_service.get_campaign_by_id(db, campaign_id, organization_id)
+    campaign = campaign_service.get_campaign_by_id(db, campaign_id, tenant_id)
     if not campaign:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -361,25 +361,25 @@ def start_outbound_call(
     cursor = db.cursor()
     cursor.execute("DELETE FROM conversations WHERE customer_id = %s", (customer_id,))
     cursor.execute(
-        "SELECT language FROM customers WHERE id=%s AND organization_id=%s",
-        (customer_id, organization_id),
+        "SELECT language FROM customers WHERE id=%s AND tenant_id=%s",
+        (customer_id, tenant_id),
     )
     cust = cursor.fetchone()
     if not cust or not cust.get("language"):
         cursor.execute(
-            "UPDATE customers SET language=NULL WHERE id=%s AND organization_id=%s",
-            (customer_id, organization_id),
+            "UPDATE customers SET language=NULL WHERE id=%s AND tenant_id=%s",
+            (customer_id, tenant_id),
         )
     db.commit()
 
     result = telephony_service.start_outbound_call(
-        db, organization_id, customer_id, phone_number, campaign_id
+        db, tenant_id, customer_id, phone_number, campaign_id
     )
     return result
 
 
 def _trigger_campaign_rows(
-    db, organization_id: int, campaign_id: int, sheet_url: str, rows: list,
+    db, tenant_id: int, campaign_id: int, sheet_url: str, rows: list,
     write_status, write_feedback, source_label: str,
 ):
     """Shared candidate-selection/trigger core for both Google Sheets and
@@ -428,7 +428,7 @@ def _trigger_campaign_rows(
                 candidate_lang = None
         candidate_id = customer_service.upsert_customer(
             db,
-            organization_id=organization_id,
+            tenant_id=tenant_id,
             name=(candidate.get("name") or "").strip() or "Customer",
             phone=candidate.get("phone"),
             language=candidate_lang,
@@ -439,7 +439,7 @@ def _trigger_campaign_rows(
             sheet_row=int(candidate["row_number"]),
         )
         if telephony_service.is_suppressed(
-            db, candidate_id, organization_id, candidate.get("phone")
+            db, candidate_id, tenant_id, candidate.get("phone")
         ):
             try:
                 write_status(sheet_url, int(candidate["row_number"]), "do_not_call")
@@ -476,7 +476,7 @@ def _trigger_campaign_rows(
 
     call_res = telephony_service.start_outbound_call(
         db,
-        organization_id=organization_id,
+        tenant_id=tenant_id,
         customer_id=customer_id,
         phone_number=phone,
         campaign_id=campaign_id,
@@ -496,7 +496,7 @@ def _trigger_campaign_rows(
         print("Active call failed to initiate. Triggering next queued call...")
         threading.Thread(
             target=telephony_service.trigger_next_queued_call,
-            args=(sheet_url, campaign_id, organization_id),
+            args=(sheet_url, campaign_id, tenant_id),
             daemon=True
         ).start()
 
@@ -518,9 +518,9 @@ def run_sheet(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    organization_id = admin["organization_id"]
+    tenant_id = admin["tenant_id"]
     campaign = campaign_service.get_campaign_by_id(
-        db, request_data.campaign_id, organization_id
+        db, request_data.campaign_id, tenant_id
     )
     if not campaign:
         raise HTTPException(
@@ -537,7 +537,7 @@ def run_sheet(
         )
 
     return _trigger_campaign_rows(
-        db, organization_id, request_data.campaign_id, request_data.sheet_url, rows,
+        db, tenant_id, request_data.campaign_id, request_data.sheet_url, rows,
         google_sheets_service.update_sheet_status, google_sheets_service.update_sheet_feedback,
         "Google Sheet",
     )
@@ -556,8 +556,8 @@ async def run_upload(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db),
 ):
-    organization_id = admin["organization_id"]
-    campaign = campaign_service.get_campaign_by_id(db, campaign_id, organization_id)
+    tenant_id = admin["tenant_id"]
+    campaign = campaign_service.get_campaign_by_id(db, campaign_id, tenant_id)
     if not campaign:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -573,12 +573,12 @@ async def run_upload(
         return {"message": "No data rows found in the uploaded file.", "calls_triggered": []}
 
     upload_reference = bulk_upload_service.create_batch(
-        db, organization_id, campaign_id, file.filename or "upload", rows
+        db, tenant_id, campaign_id, file.filename or "upload", rows
     )
     stored_rows = bulk_upload_service.read_rows(upload_reference)
 
     return _trigger_campaign_rows(
-        db, organization_id, campaign_id, upload_reference, stored_rows,
+        db, tenant_id, campaign_id, upload_reference, stored_rows,
         bulk_upload_service.update_status, bulk_upload_service.update_feedback,
         "uploaded file",
     )
@@ -661,13 +661,13 @@ def read_call_logs(
         from app.services.call_reconciliation_service import (
             reconcile_unstarted_provider_calls,
         )
-        reconcile_unstarted_provider_calls(db, admin["organization_id"])
+        reconcile_unstarted_provider_calls(db, admin["tenant_id"])
     except Exception as exc:
         print(f"[Call reconciliation] skipped: {type(exc).__name__}")
     return [
         with_call_guardrails(log)
         for log in call_log_service.get_all_call_logs(
-            db, admin["organization_id"], skip=skip, limit=limit
+            db, admin["tenant_id"], skip=skip, limit=limit
         )
     ]
 
@@ -683,7 +683,7 @@ def read_call_log(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    log = call_log_service.get_call_log_by_id(db, id, admin["organization_id"])
+    log = call_log_service.get_call_log_by_id(db, id, admin["tenant_id"])
     if not log:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -700,12 +700,12 @@ def read_call_recording(
     id: int, enhanced: bool = True, admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db),
 ):
-    log = call_log_service.get_call_log_by_id(db, id, admin["organization_id"])
+    log = call_log_service.get_call_log_by_id(db, id, admin["tenant_id"])
     recording_id = (log or {}).get("provider_recording_id") or (log or {}).get("recording_sid")
     if not log or not recording_id:
         raise HTTPException(status_code=404, detail="Recording is not available yet")
     try:
-        audio, media_type = get_telephony_provider(db, admin["organization_id"]).get_recording(str(recording_id))
+        audio, media_type = get_telephony_provider(db, admin["tenant_id"]).get_recording(str(recording_id))
     except Exception as exc:
         raise HTTPException(
             status_code=502, detail=f"Provider recording could not be retrieved: {type(exc).__name__}"
@@ -754,11 +754,11 @@ def read_call_recording(
 def terminate_call(
     id: int, admin=Depends(current_user), db: pymysql.Connection = Depends(get_db),
 ):
-    log = call_log_service.get_call_log_by_id(db, id, admin["organization_id"])
+    log = call_log_service.get_call_log_by_id(db, id, admin["tenant_id"])
     if not log:
         raise HTTPException(status_code=404, detail="Call log not found")
     try:
-        get_telephony_provider(db, admin["organization_id"]).terminate_call(
+        get_telephony_provider(db, admin["tenant_id"]).terminate_call(
             call_id=log.get("provider_call_id"),
             request_id=log.get("provider_request_id"),
         )

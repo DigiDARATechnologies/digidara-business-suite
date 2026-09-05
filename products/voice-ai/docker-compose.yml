@@ -8,7 +8,7 @@ services:
     # .dockerignore) so every already-configured provider key keeps
     # working unchanged. DB_HOST is overridden below to reach the MySQL
     # server already running on your machine (the same one holding your
-    # real organizations/campaigns/call history) via Docker Desktop's
+    # real tenants/campaigns/call history) via Docker Desktop's
     # host.docker.internal, instead of spinning up a second, empty
     # database in its own container.
     env_file:

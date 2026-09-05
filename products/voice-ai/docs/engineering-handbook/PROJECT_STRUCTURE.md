@@ -128,4 +128,4 @@ One test module per concern under test, mirroring the service it exercises (e.g.
 - `models/*` is a reference/documentation layer; no other module should depend on it for runtime behavior, since it is not a live ORM session layer.
 - Frontend `pages/*` depends on `hooks/*` and `api/*`; it should not call `axios`/fetch directly — all backend communication goes through the typed `api/` client layer so response shapes are defined once, in `types/`, and reused.
 
-New modules should be placed according to this structure rather than introducing a parallel organization — see [ENGINEERING_GUIDELINES.md](#) Folder Organization for the enforcement rule.
+New modules should be placed according to this structure rather than introducing a parallel structure — see [ENGINEERING_GUIDELINES.md](#) Folder Organization for the enforcement rule.

@@ -39,19 +39,19 @@ def website_assistant(data: ChatRequest, admin=Depends(current_admin), db=Depend
     It intentionally excludes phone numbers, emails and transcript bodies.
     """
     cur=db.cursor()
-    organization_id = admin["organization_id"]
-    cur.execute("SELECT COUNT(*) customers FROM customers WHERE organization_id=%s AND deleted_at IS NULL", (organization_id,))
+    tenant_id = admin["tenant_id"]
+    cur.execute("SELECT COUNT(*) customers FROM customers WHERE tenant_id=%s AND deleted_at IS NULL", (tenant_id,))
     customers=(cur.fetchone() or {}).get("customers",0)
-    cur.execute("SELECT COUNT(*) campaigns FROM campaigns WHERE organization_id=%s", (organization_id,))
+    cur.execute("SELECT COUNT(*) campaigns FROM campaigns WHERE tenant_id=%s", (tenant_id,))
     campaigns=(cur.fetchone() or {}).get("campaigns",0)
     cur.execute("""SELECT COUNT(*) calls,
       SUM(CASE WHEN qualification IN ('hot','warm','qualified') THEN 1 ELSE 0 END) qualified,
       AVG(NULLIF(avg_response_latency_ms,0)) latency,
       SUM(CASE WHEN LOWER(language)='tamil' THEN 1 ELSE 0 END) tamil,
       SUM(CASE WHEN LOWER(language)='english' THEN 1 ELSE 0 END) english
-      FROM call_logs WHERE organization_id=%s""", (organization_id,))
+      FROM call_logs WHERE tenant_id=%s""", (tenant_id,))
     calls=cur.fetchone() or {}
-    cur.execute("SELECT campaign_name FROM campaigns WHERE organization_id=%s ORDER BY id DESC LIMIT 20", (organization_id,))
+    cur.execute("SELECT campaign_name FROM campaigns WHERE tenant_id=%s ORDER BY id DESC LIMIT 20", (tenant_id,))
     campaign_rows=cur.fetchall()
     live_context={"customers":customers,"campaigns":campaigns,"calls":calls.get("calls") or 0,
       "qualified_leads":calls.get("qualified") or 0,"average_latency_ms":round(float(calls.get("latency") or 0)),
@@ -60,14 +60,14 @@ def website_assistant(data: ChatRequest, admin=Depends(current_admin), db=Depend
     prompt=("You are the DigiDara dashboard assistant. You answer two kinds of questions only: "
       "(1) how to use this DigiDara application — creating customers/campaigns/calling numbers, "
       "running bulk calling, reading leads/analytics, etc. — using ONLY the CHATBOT KNOWLEDGE below, "
-      "and (2) this organization's own live usage numbers, using ONLY the LIVE DASHBOARD DATA below. "
+      "and (2) this tenant's own live usage numbers, using ONLY the LIVE DASHBOARD DATA below. "
       "Never answer questions about a business's own products, courses, pricing or customers — that is "
       "not this widget's job. Never expose secrets or personal customer data. If the chatbot knowledge and "
       "live data don't cover the question, say so clearly instead of guessing. Keep replies concise."
       "\n\nCHATBOT KNOWLEDGE:\n"+build_chatbot_knowledge()+"\n\nLIVE DASHBOARD DATA:\n"+str(live_context))
     reply=_dashboard_reply(prompt,data.message)
-    cur.execute("INSERT INTO assistant_chat_messages (organization_id,user_id,role,message,page_path) VALUES (%s,%s,'user',%s,%s)",(organization_id,admin["id"],data.message,data.page))
-    cur.execute("INSERT INTO assistant_chat_messages (organization_id,user_id,role,message,page_path) VALUES (%s,%s,'assistant',%s,%s)",(organization_id,admin["id"],reply,data.page)); db.commit()
+    cur.execute("INSERT INTO assistant_chat_messages (tenant_id,user_id,role,message,page_path) VALUES (%s,%s,'user',%s,%s)",(tenant_id,admin["id"],data.message,data.page))
+    cur.execute("INSERT INTO assistant_chat_messages (tenant_id,user_id,role,message,page_path) VALUES (%s,%s,'assistant',%s,%s)",(tenant_id,admin["id"],reply,data.page)); db.commit()
     return {"reply":reply}
 
 
@@ -77,7 +77,7 @@ def chat(
     db=Depends(get_db),
 ):
     prompt = get_campaign_prompt(
-        db, campaign_id, admin["organization_id"]
+        db, campaign_id, admin["tenant_id"]
     )
 
     if not prompt:
@@ -100,9 +100,9 @@ def chat_with_customer(
     campaign_id: int, customer_id: int, data: ChatRequest,
     admin=Depends(current_admin), db=Depends(get_db),
 ):
-    organization_id = admin["organization_id"]
+    tenant_id = admin["tenant_id"]
     prompt = get_campaign_prompt(
-        db, campaign_id, organization_id
+        db, campaign_id, tenant_id
     )
 
     if not prompt:
@@ -110,7 +110,7 @@ def chat_with_customer(
             "error": "Campaign not found"
         }
 
-    if not customer_service.get_customer_by_id(db, customer_id, organization_id):
+    if not customer_service.get_customer_by_id(db, customer_id, tenant_id):
         return {"error": "Customer not found"}
 
     # Save user's message to conversation history

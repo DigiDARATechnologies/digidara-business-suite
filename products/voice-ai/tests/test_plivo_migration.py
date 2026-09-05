@@ -146,7 +146,7 @@ class SelectedLanguagePersistenceTests(unittest.TestCase):
         call_log_service.update_selected_language(
             connection,
             call_log_id=42,
-            organization_id=7,
+            tenant_id=7,
             customer_id=11,
             language="tamil",
         )
@@ -154,9 +154,9 @@ class SelectedLanguagePersistenceTests(unittest.TestCase):
         self.assertEqual(cursor.execute.call_count, 2)
         customer_sql, customer_values = cursor.execute.call_args_list[0].args
         call_sql, call_values = cursor.execute.call_args_list[1].args
-        self.assertIn("organization_id=%s", customer_sql)
+        self.assertIn("tenant_id=%s", customer_sql)
         self.assertEqual(customer_values, ("tamil", 11, 7))
-        self.assertIn("organization_id=%s", call_sql)
+        self.assertIn("tenant_id=%s", call_sql)
         self.assertEqual(call_values, ("tamil", 42, 11, 7))
         connection.commit.assert_called_once_with()
 

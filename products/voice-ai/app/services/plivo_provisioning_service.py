@@ -1,14 +1,14 @@
 """Automated Plivo India number provisioning.
 
-The flow: an organization submits its business KYC documents through our own
+The flow: an tenant submits its business KYC documents through our own
 UI; this module submits them to Plivo's Compliance API on DigiDARA's main
 account. Once Plivo approves the application (delivered via webhook), the
-organization picks a specific number from a trust-tier prefix (080/022 today;
+tenant picks a specific number from a trust-tier prefix (080/022 today;
 160 pending confirmation with Plivo — see TECHNICAL_DEBT.md), we buy that
 exact number under the approved application, create an isolated Plivo
-subaccount for the organization if it doesn't have one yet, and move the
+subaccount for the tenant if it doesn't have one yet, and move the
 number into it. The subaccount's resulting Auth ID/Token are stored through
-the existing tenant_credentials_service, so the organization's calls resolve
+the existing tenant_credentials_service, so the tenant's calls resolve
 to their own dedicated Plivo identity with no further manual setup.
 
 DigiDARA's own main account credentials (PLIVO_AUTH_ID/PLIVO_AUTH_TOKEN) are
@@ -67,7 +67,7 @@ def get_compliance_requirements(country_iso: str = "IN", number_type: str = "loc
 
 
 def submit_compliance_application(
-    db, organization_id: int, *,
+    db, tenant_id: int, *,
     business_name: str, business_email: str, address_line1: str, city: str,
     state: str, postal_code: str, registration_number: str,
     document_type_ids: list[str], document_paths: list[str], callback_url: str,
@@ -84,7 +84,7 @@ def submit_compliance_application(
     data = {
         "country_iso": country_iso,
         "number_type": number_type,
-        "alias": f"org-{organization_id}-compliance",
+        "alias": f"org-{tenant_id}-compliance",
         "end_user": {
             "type": "business",
             "name": business_name,
@@ -111,11 +111,11 @@ def submit_compliance_application(
     cursor = db.cursor()
     cursor.execute(
         """INSERT INTO plivo_compliance_applications
-               (organization_id, plivo_compliance_id, status, country_iso, number_type,
+               (tenant_id, plivo_compliance_id, status, country_iso, number_type,
                 business_name, business_email, raw_response)
            VALUES (%s,%s,'pending',%s,%s,%s,%s,%s)""",
         (
-            organization_id, compliance_id, country_iso, number_type,
+            tenant_id, compliance_id, country_iso, number_type,
             business_name, business_email, json.dumps(payload, default=str),
         ),
     )
@@ -144,12 +144,12 @@ def handle_compliance_webhook(db, payload: dict) -> Optional[dict]:
     return cursor.fetchone()
 
 
-def get_latest_application(db, organization_id: int) -> Optional[dict]:
+def get_latest_application(db, tenant_id: int) -> Optional[dict]:
     cursor = db.cursor()
     cursor.execute(
         """SELECT * FROM plivo_compliance_applications
-           WHERE organization_id=%s ORDER BY id DESC LIMIT 1""",
-        (organization_id,),
+           WHERE tenant_id=%s ORDER BY id DESC LIMIT 1""",
+        (tenant_id,),
     )
     return cursor.fetchone()
 
@@ -175,15 +175,15 @@ def search_numbers(prefix: str, limit: int = 10) -> list[dict]:
     ]
 
 
-def _ensure_subaccount(db, organization_id: int) -> dict:
+def _ensure_subaccount(db, tenant_id: int) -> dict:
     """Return this org's Plivo subaccount, creating one if it doesn't exist yet."""
-    existing = tenant_credentials_service.get_credential(db, organization_id, "plivo")
+    existing = tenant_credentials_service.get_credential(db, tenant_id, "plivo")
     if existing and existing.get("auth_id") and existing.get("auth_token"):
         return existing
 
     client = _main_account_client()
     try:
-        response = client.subaccounts.create(name=f"digidara-org-{organization_id}", enabled=True)
+        response = client.subaccounts.create(name=f"digidara-org-{tenant_id}", enabled=True)
     except Exception as exc:
         raise ProvisioningError(f"Could not create a Plivo subaccount: {exc}") from exc
     payload = _as_dict(response)
@@ -193,18 +193,18 @@ def _ensure_subaccount(db, organization_id: int) -> dict:
         raise ProvisioningError("Plivo did not return subaccount credentials")
 
     credentials = {"auth_id": subaccount_auth_id, "auth_token": subaccount_auth_token}
-    tenant_credentials_service.set_credential(db, organization_id, "plivo", credentials)
+    tenant_credentials_service.set_credential(db, tenant_id, "plivo", credentials)
     return credentials
 
 
-def provision_number(db, organization_id: int, number: str, compliance_application_id: str) -> dict:
+def provision_number(db, tenant_id: int, number: str, compliance_application_id: str) -> dict:
     """Buy a specific, customer-chosen number and hand it off to the org's subaccount.
 
     This is the one step in this module with a real, recurring cost — it
     should only ever run from an explicit, confirmed user action, never from
     a test or a background job.
     """
-    subaccount = _ensure_subaccount(db, organization_id)
+    subaccount = _ensure_subaccount(db, tenant_id)
     client = _main_account_client()
     try:
         client.numbers.buy(number=number, compliance_application_id=compliance_application_id)
@@ -216,14 +216,14 @@ def provision_number(db, organization_id: int, number: str, compliance_applicati
     cursor.execute(
         """UPDATE plivo_compliance_applications
            SET provisioned_number=%s, subaccount_auth_id=%s
-           WHERE organization_id=%s AND plivo_compliance_id=%s""",
-        (number, subaccount["auth_id"], organization_id, compliance_application_id),
+           WHERE tenant_id=%s AND plivo_compliance_id=%s""",
+        (number, subaccount["auth_id"], tenant_id, compliance_application_id),
     )
     db.commit()
 
     from_number = f"+{number}" if not number.startswith("+") else number
-    existing = tenant_credentials_service.get_credential(db, organization_id, "plivo") or {}
-    tenant_credentials_service.set_credential(db, organization_id, "plivo", {
+    existing = tenant_credentials_service.get_credential(db, tenant_id, "plivo") or {}
+    tenant_credentials_service.set_credential(db, tenant_id, "plivo", {
         **existing, "from_number": from_number,
     })
 

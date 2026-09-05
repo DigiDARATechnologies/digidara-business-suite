@@ -13,7 +13,7 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         cursor.fetchone.return_value = None
 
         def execute(sql, _params):
-            if "INSERT INTO organizations" in sql:
+            if "INSERT INTO tenants" in sql:
                 cursor.lastrowid = 41
             elif "INSERT INTO app_users" in sql:
                 cursor.lastrowid = 73
@@ -22,19 +22,19 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         with patch.object(workspace_service, "hash_password", return_value="hash"):
             user = workspace_service.create_workspace_with_admin(
                 db,
-                organization_name="Example Company",
+                tenant_name="Example Company",
                 workspace_slug="example-company",
                 admin_name="First Admin",
                 admin_email="ADMIN@example.com",
                 admin_password="not-stored-plaintext",
             )
 
-        self.assertEqual(41, user["organization_id"])
+        self.assertEqual(41, user["tenant_id"])
         self.assertEqual(73, user["id"])
         self.assertEqual("admin@example.com", user["email"])
         self.assertEqual("example-company", user["workspace_slug"])
         statements = cursor.execute.call_args_list
-        self.assertIn("INSERT INTO organizations", statements[1].args[0])
+        self.assertIn("INSERT INTO tenants", statements[1].args[0])
         self.assertEqual(
             ("Example Company", "example-company"), statements[1].args[1]
         )
@@ -52,17 +52,17 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         with patch.object(workspace_service, "hash_password", return_value="hash"):
             user = workspace_service.create_workspace_with_admin(
                 db,
-                organization_name="Claimed Workspace",
+                tenant_name="Claimed Workspace",
                 workspace_slug="claimed",
                 admin_name="Admin",
                 admin_email="admin@example.com",
                 admin_password="password-value",
             )
 
-        self.assertEqual(9, user["organization_id"])
+        self.assertEqual(9, user["tenant_id"])
         statements = [call.args[0] for call in cursor.execute.call_args_list]
-        self.assertTrue(any("UPDATE organizations" in sql for sql in statements))
-        self.assertFalse(any("INSERT INTO organizations" in sql for sql in statements))
+        self.assertTrue(any("UPDATE tenants" in sql for sql in statements))
+        self.assertFalse(any("INSERT INTO tenants" in sql for sql in statements))
 
     def test_populated_workspace_conflict_rolls_back(self):
         db = MagicMock()
@@ -70,7 +70,7 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         with self.assertRaises(workspace_service.WorkspaceConflictError):
             workspace_service.create_workspace_with_admin(
                 db,
-                organization_name="Existing",
+                tenant_name="Existing",
                 workspace_slug="existing",
                 admin_name="Admin",
                 admin_email="admin@example.com",
@@ -81,7 +81,7 @@ class WorkspaceProvisioningTests(unittest.TestCase):
 
     def test_public_workspace_endpoint_does_not_require_operator_key(self):
         payload = WorkspaceInput(
-            organization_name="Example Company",
+            tenant_name="Example Company",
             workspace_slug="example-company",
             full_name="First Admin",
             email="admin@example.com",
@@ -89,8 +89,8 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         )
         user = {
             "id": 7,
-            "organization_id": 41,
-            "organization_name": "Example Company",
+            "tenant_id": 41,
+            "tenant_name": "Example Company",
             "workspace_slug": "example-company",
             "email": "admin@example.com",
             "full_name": "First Admin",
@@ -111,7 +111,7 @@ class WorkspaceProvisioningTests(unittest.TestCase):
 
     def test_public_workspace_endpoint_returns_signed_admin_session(self):
         payload = WorkspaceInput(
-            organization_name="Example Company",
+            tenant_name="Example Company",
             workspace_slug="example-company",
             full_name="First Admin",
             email="admin@example.com",
@@ -119,8 +119,8 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         )
         user = {
             "id": 7,
-            "organization_id": 41,
-            "organization_name": "Example Company",
+            "tenant_id": 41,
+            "tenant_name": "Example Company",
             "workspace_slug": "example-company",
             "email": "admin@example.com",
             "full_name": "First Admin",

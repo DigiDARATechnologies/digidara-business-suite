@@ -15,7 +15,7 @@ class TeamMemberRoleTests(unittest.TestCase):
         payload.update(kwargs)
         with patch("app.api.auth.hash_password", return_value="hash"):
             return create_admin(
-                TeamMemberInput(**payload), admin={"id": 7, "organization_id": 42}, db=db,
+                TeamMemberInput(**payload), admin={"id": 7, "tenant_id": 42}, db=db,
             )
 
     def test_defaults_to_agent_role_when_omitted(self):
@@ -43,11 +43,19 @@ class TeamMemberRoleTests(unittest.TestCase):
         with self.assertRaises(Exception):
             TeamMemberInput(full_name="X", email="x@example.com", password="long-password-1", role_code="superuser")
 
+    def test_creates_a_matching_tenant_membership_row(self):
+        db = MagicMock()
+        db.cursor.return_value.lastrowid = 8
+        self._create(db, role_code="agent")
+        membership_call = db.cursor.return_value.execute.call_args_list[1]
+        self.assertIn("INSERT INTO tenant_memberships", membership_call.args[0])
+        self.assertEqual((8, 42, "agent"), membership_call.args[1])
+
     def test_audit_log_records_the_assigned_role(self):
         db = MagicMock()
         db.cursor.return_value.lastrowid = 8
         self._create(db, role_code="agent")
-        audit_call = db.cursor.return_value.execute.call_args_list[1]
+        audit_call = db.cursor.return_value.execute.call_args_list[2]
         self.assertIn("team_member_created", audit_call.args[0])
         self.assertIn('"role_code": "agent"', audit_call.args[1][3])
 

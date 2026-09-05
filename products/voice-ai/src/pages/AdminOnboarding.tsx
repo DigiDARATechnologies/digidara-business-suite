@@ -10,7 +10,7 @@ import "./Login.css";
 export function AdminOnboarding() {
   const navigate = useNavigate();
   const [form, setForm] = useState({
-    organization_name: "",
+    tenant_name: "",
     workspace_slug: "",
     full_name: "",
     email: "",
@@ -35,7 +35,7 @@ export function AdminOnboarding() {
     setBusy(true);
     try {
       const response = await createWorkspace({
-        organization_name: form.organization_name,
+        tenant_name: form.tenant_name,
         workspace_slug: form.workspace_slug,
         full_name: form.full_name,
         email: form.email,
@@ -79,7 +79,7 @@ export function AdminOnboarding() {
       .slice(0, 100);
     setForm((current) => ({
       ...current,
-      organization_name: value,
+      tenant_name: value,
       workspace_slug: slugEdited ? current.workspace_slug : generatedSlug,
     }));
   }
@@ -100,7 +100,7 @@ export function AdminOnboarding() {
           <div className="login-fields">
             <GoogleSignInButton onCredential={handleGoogleCredential} text="signup_with" />
             <div className="login-divider"><span>or set up manually</span></div>
-            <label><span>Organization name</span><input type="text" value={form.organization_name} onChange={(event) => setWorkspaceName(event.target.value)} required minLength={2} maxLength={180} /></label>
+            <label><span>Organization name</span><input type="text" value={form.tenant_name} onChange={(event) => setWorkspaceName(event.target.value)} required minLength={2} maxLength={180} /></label>
             <label><span>Workspace ID</span><input type="text" value={form.workspace_slug} onChange={(event) => { setSlugEdited(true); setForm({ ...form, workspace_slug: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }); }} placeholder="company-name" required minLength={3} maxLength={100} /></label>
             <label><span>Administrator name</span><input type="text" value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} required minLength={2} maxLength={150} /></label>
             <label><span>Work email</span><input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></label>

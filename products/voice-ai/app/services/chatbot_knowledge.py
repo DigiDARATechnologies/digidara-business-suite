@@ -4,14 +4,14 @@ floating dashboard assistant ("Ask DigiDara" widget).
 Deliberately named and kept distinct from the *business* knowledge base
 pages/data — "Knowledge Base" (DigiDARA's own seed content,
 `knowledge_base.py`/`knowledge_base_ta.py`) and "My Knowledge Base" (each
-organization's own uploaded `knowledge_chunks`). Those power the outbound
+tenant's own uploaded `knowledge_chunks`). Those power the outbound
 calling AI's answers about a business's products/courses/pricing. Chatbot
 Knowledge powers a different, generic surface: platform-usage questions
 ("how do I create a calling number", "how do I launch a campaign") for any
-organization's users. Grounding the widget in a tenant's or DigiDARA's own
+tenant's users. Grounding the widget in a tenant's or DigiDARA's own
 business content would be the wrong knowledge for that job, and would leak
-one org's content into another's in-app help answers — so this file
-describes only the app's own UI/workflow, never any organization's
+one tenant's content into another's in-app help answers — so this file
+describes only the app's own UI/workflow, never any tenant's
 business.
 """
 

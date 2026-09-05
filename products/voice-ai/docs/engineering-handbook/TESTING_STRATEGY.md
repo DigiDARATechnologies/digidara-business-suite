@@ -29,7 +29,7 @@ No load/performance testing exists today (e.g., how many concurrent Realtime Web
 
 ## Security Testing
 
-Security regression coverage now asserts that every private HTTP route requires a valid admin dependency, account lockout blocks the post-threshold attempt even when the correct password is supplied, and representative direct and indirect tenant-owned data paths use the authenticated organization and deny a foreign call detail. `test_tenant_database_integration.py` is an opt-in real-MySQL test that creates two temporary workspaces with the same email, proves workspace-specific authentication and customer/campaign isolation, then deletes its fixtures; it is skipped in the normal environment-independent suite unless `RUN_DB_INTEGRATION_TESTS=1`. The highest-value remaining additions are full HTTP-surface two-tenant integration coverage and an end-to-end webhook-signature-tampering rejection test.
+Security regression coverage now asserts that every private HTTP route requires a valid admin dependency, account lockout blocks the post-threshold attempt even when the correct password is supplied, and representative direct and indirect tenant-owned data paths use the authenticated tenant and deny a foreign call detail. `test_tenant_database_integration.py` is an opt-in real-MySQL test that creates two temporary workspaces with the same email, proves workspace-specific authentication and customer/campaign isolation, then deletes its fixtures; it is skipped in the normal environment-independent suite unless `RUN_DB_INTEGRATION_TESTS=1`. The highest-value remaining additions are full HTTP-surface two-tenant integration coverage and an end-to-end webhook-signature-tampering rejection test.
 
 ## Regression Testing
 
@@ -39,5 +39,5 @@ The full `unittest discover` run *is* the regression suite — there is no separ
 
 1. CI running the existing suite on every change (currently run manually) — see [ENGINEERING_ROADMAP.md](#) Epic B.
 2. A minimal automated E2E smoke test for the DTMF language menu and end-of-call tool-call path in both languages.
-3. Cross-tenant access-denial tests, added alongside the organization-scoping enforcement work in Epic A — write the test *with* the fix, per this codebase's own established discipline, not after.
+3. Cross-tenant access-denial tests, added alongside the tenant-scoping enforcement work in Epic A — write the test *with* the fix, per this codebase's own established discipline, not after.
 4. A small integration-test tier against a disposable test database for the call-placement + suppression, and campaign-sheet upsert + queue-advancement flows.

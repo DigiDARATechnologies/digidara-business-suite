@@ -2,27 +2,27 @@ import { Phone, Plus, Trash2, UploadCloud } from "lucide-react";
 import { ChangeEvent, useState } from "react";
 import toast from "react-hot-toast";
 import {
-  useAddOrgDocument,
-  useDeleteOrgDocument,
-  useOrgKBDocuments,
-} from "../api/organizationKnowledgeBase";
+  useAddTenantDocument,
+  useDeleteTenantDocument,
+  useTenantKBDocuments,
+} from "../api/tenantKnowledgeBase";
 import { getErrorMessage } from "../api/client";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
-import "./OrganizationKnowledgeBase.css";
+import "./TenantKnowledgeBase.css";
 
 const LANGUAGES = [
   { value: "en", label: "English" },
   { value: "ta", label: "Tamil" },
 ];
 
-export function OrganizationKnowledgeBase() {
-  const documents = useOrgKBDocuments();
-  const addDocument = useAddOrgDocument();
-  const deleteDocument = useDeleteOrgDocument();
+export function TenantKnowledgeBase() {
+  const documents = useTenantKBDocuments();
+  const addDocument = useAddTenantDocument();
+  const deleteDocument = useDeleteTenantDocument();
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({ collection: "", doc_id: "", text: "", lang: "en" });
   const [file, setFile] = useState<File | null>(null);

@@ -164,7 +164,7 @@ class PrewarmedGreetingTests(unittest.IsolatedAsyncioTestCase):
         "app.services.realtime_prewarm._load_greeting_context",
         return_value={
             "customer": {"id": 10, "name": "Ranjeeth", "investigated_course": "AI Systems Engineer"},
-            "organization_name": "DigiDara Technologies",
+            "tenant_name": "DigiDara Technologies",
         },
     )
     async def test_generated_greeting_can_be_claimed_with_text_and_audio(self, _ctx, _model, _enabled, _eleven):
@@ -229,7 +229,7 @@ class PrewarmedGreetingTests(unittest.IsolatedAsyncioTestCase):
         "app.services.realtime_prewarm._load_greeting_context",
         return_value={
             "customer": {"id": 10, "name": "Ranjeeth", "investigated_course": "AI Systems Engineer"},
-            "organization_name": "DigiDara Technologies",
+            "tenant_name": "DigiDara Technologies",
         },
     )
     async def test_an_api_error_leaves_nothing_ok_to_claim(self, _ctx, _model, _enabled):
@@ -283,7 +283,7 @@ class RealtimePrewarmWiringTests(unittest.TestCase):
     def test_outbound_call_placement_prewarms_before_dialing(self):
         source = Path("app/services/telephony_service.py").read_text(encoding="utf-8")
         prewarm_index = source.index(
-            "realtime_prewarm.prewarm(correlation_id, organization_id, customer_id, campaign_id, db)"
+            "realtime_prewarm.prewarm(correlation_id, tenant_id, customer_id, campaign_id, db)"
         )
         create_call_index = source.index("result = provider.create_call(")
         self.assertLess(

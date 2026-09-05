@@ -34,7 +34,7 @@ class CallReconciliationServiceTests(unittest.TestCase):
         self.assertEqual(count, 1)
         provider.get_call.assert_called_once_with("call-45")
         update_sql, update_values = connection.cursor.return_value.execute.call_args_list[1].args
-        self.assertIn("organization_id=%s", update_sql)
+        self.assertIn("tenant_id=%s", update_sql)
         self.assertEqual(update_values, ("failed", "Error Reaching Answer URL", 0.0075, 60, 45, 7))
         finalize.assert_called_once_with(connection, "call-45", "failed", 6)
 

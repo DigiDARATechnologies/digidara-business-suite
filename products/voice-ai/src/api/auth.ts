@@ -1,7 +1,7 @@
 import axios from "axios";
 import { api } from "./client";
 export interface AdminPayload { full_name:string; email:string; password:string; bootstrap_key?:string; role_code?:"admin"|"agent" }
-export interface WorkspacePayload { organization_name:string; workspace_slug:string; full_name:string; email:string; password:string }
+export interface WorkspacePayload { tenant_name:string; workspace_slug:string; full_name:string; email:string; password:string }
 export interface LoginFailure {
   code?: string;
   message: string;
@@ -30,4 +30,4 @@ export async function authStatus(){return (await api.get("/auth/status")).data a
 export async function bootstrapAdmin(payload:AdminPayload){return (await api.post("/auth/bootstrap-admin",payload)).data}
 export async function createWorkspace(payload:WorkspacePayload){return (await api.post("/auth/workspaces",payload)).data}
 export async function createAdmin(payload:AdminPayload){return (await api.post("/admin/users",payload)).data}
-export async function updateOrganizationName(name:string){return (await api.patch("/organizations/me",{name})).data as {organization_name:string}}
+export async function updateTenantName(name:string){return (await api.patch("/tenants/me",{name})).data as {tenant_name:string}}

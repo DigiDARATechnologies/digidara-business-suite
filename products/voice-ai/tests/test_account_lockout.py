@@ -24,8 +24,8 @@ class AccountLockoutTests(unittest.TestCase):
     def _user(**overrides):
         user = {
             "id": 7,
-            "organization_id": 9,
-            "organization_name": "Test Organization",
+            "tenant_id": 9,
+            "tenant_name": "Test Tenant",
             "workspace_slug": "test-workspace",
             "email": "admin@example.com",
             "password_hash": "stored-hash",

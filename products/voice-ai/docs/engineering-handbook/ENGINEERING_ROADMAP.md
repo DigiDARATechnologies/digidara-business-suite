@@ -14,14 +14,14 @@ This roadmap sequences work from the current working-prototype state toward a ha
 
 ## Epic A — Tenancy & Access Control Hardening
 
-**Goal:** Make the multi-tenant boundary the schema already defines actually enforced in application code, before a second organization's data ever coexists with another's.
+**Goal:** Make the multi-tenant boundary the schema already defines actually enforced in application code, before a second tenant's data ever coexists with another's.
 
 | Story | Priority | Risk if undone | Timeline | Depends on |
 |---|---|---|---|---|
-| **Completed 2026-08-06:** Derive `organization_id` from the authenticated request context; remove hardcoded tenant IDs from active API/service paths | P0 | Closed for the audited authenticated data paths | M | None |
+| **Completed 2026-08-06:** Derive `tenant_id` from the authenticated request context; remove hardcoded tenant IDs from active API/service paths | P0 | Closed for the audited authenticated data paths | M | None |
 | **Completed 2026-08-06:** Enforce account lockout using the existing `failed_login_attempts`/`locked_until` columns | P0 | Closed: current three-failure/60-second policy is configurable; planned production setting is five failures/15 minutes | S | None |
-| **Completed 2026-08-06:** Add organization-scoped authorization to the audited customer, campaign, call, insight, chat, lead, and admin-user reads/writes | P0 | Closed for audited tenant-owned tables; regression tests cover representative direct and indirect access paths | L | Org-context derivation above |
-| **Completed 2026-08-07:** Add open workspace registration, atomic first-admin assignment, workspace-aware login, and a real-MySQL two-organization isolation test | P0 | Registration works locally; email verification, anti-abuse controls, and payment entitlements remain future work | M | Organization-scoped authorization |
+| **Completed 2026-08-06:** Add tenant-scoped authorization to the audited customer, campaign, call, insight, chat, lead, and admin-user reads/writes | P0 | Closed for audited tenant-owned tables; regression tests cover representative direct and indirect access paths | L | Org-context derivation above |
+| **Completed 2026-08-07:** Add open workspace registration, atomic first-admin assignment, workspace-aware login, and a real-MySQL two-tenant isolation test | P0 | Registration works locally; email verification, anti-abuse controls, and payment entitlements remain future work | M | Tenant-scoped authorization |
 | Add subscription/payment entitlements that gate calling, campaign activation, and billable operations while allowing account/workspace setup | P1 | Open registration currently grants immediate product access; commercial deployment needs server-enforced plan status and provider-webhook reconciliation | L | Billing provider decision and stable deployment |
 | Expand `role_code` beyond a binary admin flag into real role-based access control, using the schema's `role_code` field as the seed | P1 | Every authenticated user is effectively an admin or nothing; no least-privilege model for counsellor-level staff | M | Above |
 | Wire `api_credentials.credential_ciphertext` into actual use for per-tenant provider credentials (Plivo, OpenAI, Google) instead of a shared `.env` | P1 | Every tenant would otherwise share one set of provider credentials, which is both a security and a billing-attribution problem | M | Org-context derivation |
@@ -61,12 +61,12 @@ This roadmap sequences work from the current working-prototype state toward a ha
 
 ## Epic E — Cost & Usage Observability
 
-**Goal:** Make unit economics (cost per call, per campaign, per organization) trustworthy and actionable, building on the transcription-cost fix already shipped.
+**Goal:** Make unit economics (cost per call, per campaign, per tenant) trustworthy and actionable, building on the transcription-cost fix already shipped.
 
 | Story | Priority | Risk if undone | Timeline | Depends on |
 |---|---|---|---|---|
 | Add a scheduled reconciliation job that re-verifies `estimated_telephony_cost_usd` against live Plivo CDR data periodically, not just at hangup-callback time | P2 | Retried/delayed provider callbacks are already handled at hangup time; a periodic reconciliation adds defense against any missed callback | S | None |
-| Surface per-organization cost and quota (`organizations.monthly_call_limit`) enforcement, not just recording | P1 | The schema has a quota field with no enforcement today; a tenant could exceed its plan's call volume with no system response | M | Epic A (org enforcement) |
+| Surface per-tenant cost and quota (`tenants.monthly_call_limit`) enforcement, not just recording | P1 | The schema has a quota field with no enforcement today; a tenant could exceed its plan's call volume with no system response | M | Epic A (org enforcement) |
 | Add cost/latency telemetry specifically for `end_call` tool-call reliability (latency from customer intent to tool invocation) | P2 | No current visibility into whether the AI-judged termination is fast/reliable in aggregate versus just anecdotally observed in test calls | S | None |
 
 ## Epic F — Knowledge & Conversation Quality
@@ -87,14 +87,14 @@ This roadmap sequences work from the current working-prototype state toward a ha
 |---|---|---|---|---|
 | Containerize the backend and define a production configuration (env-driven, no hardcoded local paths) | P1 | No repeatable deployment artifact exists today | M | Pinned dependencies (Epic B) |
 | Define and document a rollback strategy for both schema migrations and application deploys | P1 | No documented recovery path if a deploy or migration misbehaves | S | Containerization |
-| Wire `audit_logs` coverage across all sensitive actions (currently only admin-account creation), and enforce `organizations.data_retention_days` via a scheduled job | P2 | Audit trail and data-retention are schema-ready but not operationally real yet | M | Epic A |
+| Wire `audit_logs` coverage across all sensitive actions (currently only admin-account creation), and enforce `tenants.data_retention_days` via a scheduled job | P2 | Audit trail and data-retention are schema-ready but not operationally real yet | M | Epic A |
 
 ---
 
 ## Suggested Implementation Order
 
 1. Complete Epic B locally: pinned dependencies and CI workflow. This is implemented; GitHub branch protection follows publication.
-2. Complete Epic A's P0 local security items: private-route authentication coverage, account lockout, organization-context derivation, and organization-scoped authorization. Route authentication coverage is implemented; lockout and tenant scoping remain.
+2. Complete Epic A's P0 local security items: private-route authentication coverage, account lockout, tenant-context derivation, and tenant-scoped authorization. Route authentication coverage is implemented; lockout and tenant scoping remain.
 3. Complete Epic D's local credential provisioning and campaign-reliability work, including restart/failure tests and a controlled 100+ lead run.
 4. Add local operational readiness from Epics E and G: structured logs, health/readiness checks, backup/restore proof, monitoring hooks, and rollback documentation.
 5. Complete policy, privacy, retention, and live English/Tamil pilot acceptance checks.
@@ -104,7 +104,7 @@ This roadmap sequences work from the current working-prototype state toward a ha
 ## Milestones
 
 - **M1 — Reproducible & Verified:** Pinned dependencies, CI workflow, clean backend install, frontend locked build, and private-route authentication coverage.
-- **M2 — Tenancy-Safe:** Organization context derived everywhere, lockout enforced, per-endpoint authorization audited.
+- **M2 — Tenancy-Safe:** Tenant context derived everywhere, lockout enforced, per-endpoint authorization audited.
 - **M3 — Proven at Volume:** A real campaign run end-to-end against a full lead sheet with provisioned credentials, suppression and write-back verified under real conditions.
 - **M4 — Deployment-Ready Locally:** Health checks, structured monitoring, backup/restore, rollback, audit logging, retention, and the pilot checklist verified before infrastructure provisioning.
 - **M5 — Controlled Hosted Pilot:** VPS, domain/TLS, stable ingress, managed database, production secrets, monitoring, and a signed-off pilot run.

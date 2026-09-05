@@ -15,7 +15,7 @@ TERMINAL_CALL_STATUSES = {"completed", "busy", "no-answer", "canceled", "failed"
 
 def reconcile_unstarted_provider_calls(
     conn: Any,
-    organization_id: int,
+    tenant_id: int,
     *,
     provider: Any = None,
     minimum_age_seconds: int = 45,
@@ -34,20 +34,20 @@ def reconcile_unstarted_provider_calls(
     cursor.execute(
         """SELECT id,call_sid,provider_call_id
            FROM call_logs
-           WHERE organization_id=%s AND provider='plivo'
+           WHERE tenant_id=%s AND provider='plivo'
              AND COALESCE(call_status,status) IN
                  ('initiated','ringing','answered','in-progress','ongoing')
              AND provider_call_id IS NOT NULL
              AND provider_stream_id IS NULL
              AND answered_at IS NOT NULL AND answered_at < %s
            ORDER BY id ASC LIMIT %s""",
-        (organization_id, cutoff, max(1, min(int(limit), 50))),
+        (tenant_id, cutoff, max(1, min(int(limit), 50))),
     )
     candidates = cursor.fetchall()
     if not candidates:
         return 0
 
-    telephony = provider or get_telephony_provider(conn, organization_id)
+    telephony = provider or get_telephony_provider(conn, tenant_id)
     reconciled = 0
     for log in candidates:
         call_id = str(log.get("provider_call_id") or log.get("call_sid") or "")
@@ -72,14 +72,14 @@ def reconcile_unstarted_provider_calls(
             """UPDATE call_logs SET provider_status=%s, failure_reason=%s,
                estimated_telephony_cost_usd=%s,
                provider_bill_duration_seconds=%s
-               WHERE id=%s AND organization_id=%s""",
+               WHERE id=%s AND tenant_id=%s""",
             (
                 status,
                 failure_reason,
                 details.cost_usd,
                 details.billed_duration_seconds,
                 log["id"],
-                organization_id,
+                tenant_id,
             ),
         )
         conn.commit()

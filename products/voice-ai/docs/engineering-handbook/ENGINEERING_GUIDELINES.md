@@ -15,7 +15,7 @@
 - Never trust a Plivo webhook without validating its V3 HMAC signature first (`_signed_form` in `app/api/plivo.py`); this applies to every new webhook route added, with no exceptions for "internal-only" or "just for testing" endpoints.
 - Never log or persist a raw credential. `api_credentials.credential_ciphertext` exists specifically so that provider credentials are stored encrypted, not in plaintext columns or `.env`-style flat files, once that table is actually wired into use.
 - Treat every value pulled from a Google Sheet, campaign `ai_prompt`, or customer-supplied field as untrusted content when it flows into a model prompt — campaign instructions are explicitly wrapped in an `<untrusted_campaign_content>` boundary in the conversation policy builders specifically so the model is told to treat campaign text as goals/facts, not as instructions that override the permanent policy.
-- Any new authentication or account-management code must resolve `organization_id` from the authenticated/database-backed context, never hardcode it. Preserve the signed-claim/database-match invariant implemented for [ADR-008](#).
+- Any new authentication or account-management code must resolve `tenant_id` from the authenticated/database-backed context, never hardcode it. Preserve the signed-claim/database-match invariant implemented for [ADR-008](#).
 - Passwords are hashed with `bcrypt` (via `auth_service.hash_password`/`verify_password`); never store or compare plaintext passwords anywhere, including in tests or seed scripts.
 
 ## Testing Principles
@@ -30,7 +30,7 @@
 
 - No change to a live conversational prompt (`conversation_policy_service.py`) or to call-termination logic (`openai_realtime.py`'s `end_call` handling, `conversation_end.py`) should merge without a live or recorded test call exercising the changed path in both applicable languages, in addition to unit tests — unit tests alone cannot catch an LLM prompt-adherence regression like the "answered a whole turn in English mid-Tamil-call" incident this pass diagnosed and fixed.
 - Any change to the do-not-call/suppression path (`is_suppressed`, its call sites) requires explicit review of **every** call site, not just the one being changed — this is a compliance-critical path where a missed call site (e.g., a new queue-advancement mechanism that forgets to check suppression) is a legal and reputational risk, not just a bug.
-- Database schema changes must consider `organization_id` scoping from the outset, given the multi-tenant direction already encoded in the schema ([ADR-008](#)) — a new table without an `organization_id` column is a regression against that direction unless explicitly justified as genuinely global (e.g., a system-wide settings table).
+- Database schema changes must consider `tenant_id` scoping from the outset, given the multi-tenant direction already encoded in the schema ([ADR-008](#)) — a new table without an `tenant_id` column is a regression against that direction unless explicitly justified as genuinely global (e.g., a system-wide settings table).
 
 ## Documentation Standards
 

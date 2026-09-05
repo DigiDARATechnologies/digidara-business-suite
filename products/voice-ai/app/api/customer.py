@@ -23,7 +23,7 @@ def create_customer(
     try:
         # Check if email is already registered to provide a cleaner error message
         existing = customer_service.get_customer_by_email(
-            db, customer_in.email, admin["organization_id"]
+            db, customer_in.email, admin["tenant_id"]
         )
         if existing:
             raise HTTPException(
@@ -32,7 +32,7 @@ def create_customer(
             )
         
         return customer_service.create_customer(
-            db, admin["organization_id"], customer_in
+            db, admin["tenant_id"], customer_in
         )
     except pymysql.IntegrityError as e:
         raise HTTPException(
@@ -53,7 +53,7 @@ def read_customers(
     db: pymysql.Connection = Depends(get_db)
 ):
     return customer_service.get_all_customers(
-        db, admin["organization_id"], skip=skip, limit=limit
+        db, admin["tenant_id"], skip=skip, limit=limit
     )
 
 @router.get(
@@ -67,7 +67,7 @@ def read_customer(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    customer = customer_service.get_customer_by_id(db, id, admin["organization_id"])
+    customer = customer_service.get_customer_by_id(db, id, admin["tenant_id"])
     if not customer:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -88,7 +88,7 @@ def update_customer(
     db: pymysql.Connection = Depends(get_db)
 ):
     # Check if target customer exists
-    customer = customer_service.get_customer_by_id(db, id, admin["organization_id"])
+    customer = customer_service.get_customer_by_id(db, id, admin["tenant_id"])
     if not customer:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -98,7 +98,7 @@ def update_customer(
     # Check for email conflict if the email is being updated
     if customer_in.email and customer_in.email != customer["email"]:
         existing = customer_service.get_customer_by_email(
-            db, customer_in.email, admin["organization_id"]
+            db, customer_in.email, admin["tenant_id"]
         )
         if existing:
             raise HTTPException(
@@ -108,7 +108,7 @@ def update_customer(
 
     try:
         updated = customer_service.update_customer(
-            db, id, admin["organization_id"], customer_in
+            db, id, admin["tenant_id"], customer_in
         )
         return updated
     except pymysql.IntegrityError as e:
@@ -127,7 +127,7 @@ def delete_customer(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    success = customer_service.delete_customer(db, id, admin["organization_id"])
+    success = customer_service.delete_customer(db, id, admin["tenant_id"])
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

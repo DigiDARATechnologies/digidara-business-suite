@@ -26,7 +26,7 @@ def _mock_db(fetchone_returns):
 class CreateCampaignTests(unittest.TestCase):
     @patch("app.services.campaign_service.campaign_qa_service.generate_qa_bank")
     def test_generates_the_qa_bank_for_the_new_campaign(self, generate_mock):
-        created_row = {"id": 5, "organization_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "prompt"}
+        created_row = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "prompt"}
         db, _cursor = _mock_db([created_row])
         result = campaign_service.create_campaign(
             db, 1, CampaignCreate(campaign_name="A", objective="obj", ai_prompt="prompt"),
@@ -44,8 +44,8 @@ class UpdateCampaignTests(unittest.TestCase):
         direct generate_qa_bank() call bypassing this update path left a
         long-running server's cache stale, so it must not depend on this
         caller remembering to invalidate separately."""
-        existing = {"id": 5, "organization_id": 1, "campaign_name": "A", "objective": "old", "ai_prompt": "prompt"}
-        updated = {"id": 5, "organization_id": 1, "campaign_name": "A", "objective": "new", "ai_prompt": "prompt"}
+        existing = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "old", "ai_prompt": "prompt"}
+        updated = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "new", "ai_prompt": "prompt"}
         db, _cursor = _mock_db([existing, updated])
         result = campaign_service.update_campaign(
             db, 5, 1, CampaignUpdate(objective="new"),
@@ -55,8 +55,8 @@ class UpdateCampaignTests(unittest.TestCase):
 
     @patch("app.services.campaign_service.campaign_qa_service.generate_qa_bank")
     def test_regenerates_when_the_ai_prompt_changes(self, generate_mock):
-        existing = {"id": 5, "organization_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "old"}
-        updated = {"id": 5, "organization_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "new"}
+        existing = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "old"}
+        updated = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "new"}
         db, _cursor = _mock_db([existing, updated])
         campaign_service.update_campaign(db, 5, 1, CampaignUpdate(ai_prompt="new"))
         generate_mock.assert_called_once()
@@ -65,8 +65,8 @@ class UpdateCampaignTests(unittest.TestCase):
     def test_name_only_change_does_not_regenerate(self, generate_mock):
         """The Q&A bank only depends on objective/ai_prompt -- renaming a
         campaign shouldn't cost an LLM call for no reason."""
-        existing = {"id": 5, "organization_id": 1, "campaign_name": "old name", "objective": "obj", "ai_prompt": "prompt"}
-        updated = {"id": 5, "organization_id": 1, "campaign_name": "new name", "objective": "obj", "ai_prompt": "prompt"}
+        existing = {"id": 5, "tenant_id": 1, "campaign_name": "old name", "objective": "obj", "ai_prompt": "prompt"}
+        updated = {"id": 5, "tenant_id": 1, "campaign_name": "new name", "objective": "obj", "ai_prompt": "prompt"}
         db, _cursor = _mock_db([existing, updated])
         result = campaign_service.update_campaign(
             db, 5, 1, CampaignUpdate(campaign_name="new name"),
@@ -85,7 +85,7 @@ class UpdateCampaignTests(unittest.TestCase):
 class DeleteCampaignTests(unittest.TestCase):
     @patch("app.services.campaign_service.campaign_qa_service.invalidate_qa_index")
     def test_deletes_qa_pairs_before_the_campaign_and_invalidates_the_cache(self, invalidate_mock):
-        existing = {"id": 5, "organization_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "prompt"}
+        existing = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "prompt"}
         db, cursor = _mock_db([existing])
         result = campaign_service.delete_campaign(db, 5, 1)
         self.assertTrue(result)

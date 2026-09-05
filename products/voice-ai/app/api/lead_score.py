@@ -34,8 +34,8 @@ def list_lead_qualifications(
     Filterable by customer_id and qualification tier.
     """
     cursor = db.cursor()
-    conditions = ["c.organization_id = %s"]
-    params = [admin["organization_id"]]
+    conditions = ["c.tenant_id = %s"]
+    params = [admin["tenant_id"]]
     if customer_id:
         conditions.append("lq.customer_id = %s")
         params.append(customer_id)
@@ -71,8 +71,8 @@ def get_customer_memory(
     cursor.execute(
         """SELECT cm.* FROM customer_memory cm
            JOIN customers c ON c.id=cm.customer_id
-           WHERE cm.customer_id=%s AND c.organization_id=%s""",
-        (customer_id, admin["organization_id"]),
+           WHERE cm.customer_id=%s AND c.tenant_id=%s""",
+        (customer_id, admin["tenant_id"]),
     )
     row = cursor.fetchone()
     if not row:

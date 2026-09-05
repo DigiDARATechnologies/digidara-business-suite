@@ -37,7 +37,18 @@ def _ssl_config() -> Optional[dict]:
 
 
 def init_db():
-    """Initializes the MySQL database and creates tables if they do not exist."""
+    """Initializes the MySQL database and creates tables if they do not exist.
+
+    Assumes tenants/tenant_id terminology (Business Suite canonical model).
+    An existing database created before 2026-09-05 still has the legacy
+    organizations/organization_id names and MUST run
+    migrations/20260905_tenant_terminology_up.sql before this code is
+    deployed against it -- this function's own CREATE TABLE IF NOT EXISTS /
+    ADD COLUMN IF NOT EXISTS checks look for `tenants` and `tenant_id` by
+    name, so running them against an unmigrated database would create a
+    second, empty `tenants` table alongside the real, populated
+    `organizations` table instead of recognizing them as the same entity.
+    """
     # Connect without a database name to create the database if it doesn't exist
     ssl_config = _ssl_config()
     conn = pymysql.connect(
@@ -57,7 +68,7 @@ def init_db():
     cursor = conn.cursor()
 
     cursor.execute("""
-        CREATE TABLE IF NOT EXISTS organizations (
+        CREATE TABLE IF NOT EXISTS tenants (
             id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(180) NOT NULL,
             slug VARCHAR(100) NOT NULL UNIQUE, status VARCHAR(30) NOT NULL DEFAULT 'active',
             plan_code VARCHAR(50) NOT NULL DEFAULT 'professional',
@@ -67,24 +78,47 @@ def init_db():
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         )
     """)
-    cursor.execute("""INSERT INTO organizations (id,name,slug) VALUES
+    cursor.execute("""INSERT INTO tenants (id,name,slug) VALUES
         (1,'DigiDara Technologies','digidara') ON DUPLICATE KEY UPDATE name=VALUES(name)""")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS app_users (
-            id INT AUTO_INCREMENT PRIMARY KEY, organization_id INT NOT NULL,
+            id INT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
             email VARCHAR(190) NOT NULL, password_hash VARCHAR(255) NULL,
             full_name VARCHAR(150) NOT NULL, role_code VARCHAR(30) NOT NULL DEFAULT 'agent',
             is_active BOOLEAN NOT NULL DEFAULT TRUE, mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
             failed_login_attempts INT NOT NULL DEFAULT 0, locked_until DATETIME NULL,
             last_login_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            UNIQUE KEY uq_user_tenant_email (organization_id,email)
+            UNIQUE KEY uq_user_tenant_email (tenant_id,email)
         )
+    """)
+    # Canonical Business Suite membership model. Voice AI's auth still
+    # resolves a user's active tenant from app_users.tenant_id unchanged;
+    # this table makes multi-tenant membership representable later without
+    # a further migration (see migrations/20260905_tenant_terminology_up.sql).
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_memberships (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            user_id INT NOT NULL,
+            tenant_id INT NOT NULL,
+            role_code VARCHAR(30) NOT NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_membership_user_tenant (user_id, tenant_id),
+            INDEX idx_membership_tenant (tenant_id),
+            FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE,
+            FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        INSERT IGNORE INTO tenant_memberships (user_id, tenant_id, role_code, status)
+        SELECT id, tenant_id, role_code, 'active' FROM app_users
     """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS assistant_chat_messages (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
-            organization_id INT NOT NULL DEFAULT 1,
+            tenant_id INT NOT NULL DEFAULT 1,
             user_id INT NOT NULL,
             role VARCHAR(20) NOT NULL,
             message TEXT NOT NULL,
@@ -97,7 +131,7 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS customers (
             id INT AUTO_INCREMENT PRIMARY KEY,
-            organization_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             name VARCHAR(100) NOT NULL,
             email VARCHAR(100) NOT NULL,
             phone VARCHAR(20),
@@ -106,14 +140,14 @@ def init_db():
             internship_or_course VARCHAR(100) NULL,
             course_duration VARCHAR(100) NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE KEY uq_customer_tenant_email (organization_id,email)
+            UNIQUE KEY uq_customer_tenant_email (tenant_id,email)
         )
     """)
 
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS campaigns (
             id INT AUTO_INCREMENT PRIMARY KEY,
-            organization_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             campaign_name VARCHAR(255) NOT NULL,
             objective TEXT NOT NULL,
             ai_prompt TEXT NOT NULL,
@@ -141,7 +175,7 @@ def init_db():
             id INT AUTO_INCREMENT PRIMARY KEY,
             customer_id INT NOT NULL,
             campaign_id INT NOT NULL,
-            organization_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             call_sid VARCHAR(255),
             status VARCHAR(50) NOT NULL,
                 duration INT DEFAULT 0,
@@ -200,8 +234,8 @@ def init_db():
     # Check and add columns in case the table already existed without them
     cursor.execute("SHOW COLUMNS FROM customers")
     cust_columns = [col["Field"] for col in cursor.fetchall()]
-    if "organization_id" not in cust_columns:
-        cursor.execute("ALTER TABLE customers ADD COLUMN organization_id INT NOT NULL DEFAULT 1")
+    if "tenant_id" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN tenant_id INT NOT NULL DEFAULT 1")
     cursor.execute("SHOW INDEX FROM customers")
     customer_indexes = cursor.fetchall()
     email_only_unique_indexes = {
@@ -217,7 +251,7 @@ def init_db():
     if not cursor.fetchone():
         cursor.execute(
             "CREATE UNIQUE INDEX uq_customer_tenant_email "
-            "ON customers(organization_id,email)"
+            "ON customers(tenant_id,email)"
         )
     if "consent_status" not in cust_columns:
         cursor.execute("ALTER TABLE customers ADD COLUMN consent_status VARCHAR(30) NOT NULL DEFAULT 'unknown'")
@@ -238,8 +272,8 @@ def init_db():
 
     cursor.execute("SHOW COLUMNS FROM campaigns")
     campaign_columns = [col["Field"] for col in cursor.fetchall()]
-    if "organization_id" not in campaign_columns:
-        cursor.execute("ALTER TABLE campaigns ADD COLUMN organization_id INT NOT NULL DEFAULT 1")
+    if "tenant_id" not in campaign_columns:
+        cursor.execute("ALTER TABLE campaigns ADD COLUMN tenant_id INT NOT NULL DEFAULT 1")
     if "status" not in campaign_columns:
         cursor.execute(
             "ALTER TABLE campaigns ADD COLUMN status VARCHAR(30) NOT NULL DEFAULT 'active'"
@@ -247,13 +281,13 @@ def init_db():
     cursor.execute("SHOW INDEX FROM campaigns WHERE Key_name='idx_campaign_status'")
     if not cursor.fetchone():
         cursor.execute(
-            "CREATE INDEX idx_campaign_status ON campaigns(organization_id,status)"
+            "CREATE INDEX idx_campaign_status ON campaigns(tenant_id,status)"
         )
 
     cursor.execute("SHOW COLUMNS FROM call_logs")
     columns = [col["Field"] for col in cursor.fetchall()]
-    if "organization_id" not in columns:
-        cursor.execute("ALTER TABLE call_logs ADD COLUMN organization_id INT NOT NULL DEFAULT 1")
+    if "tenant_id" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN tenant_id INT NOT NULL DEFAULT 1")
     if "consent_verified" not in columns:
         cursor.execute("ALTER TABLE call_logs ADD COLUMN consent_verified BOOLEAN NOT NULL DEFAULT FALSE")
     if "recording_retention_until" not in columns:
@@ -492,13 +526,13 @@ def init_db():
             )
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS audit_logs (
-            id BIGINT AUTO_INCREMENT PRIMARY KEY, organization_id INT NOT NULL,
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
             actor_user_id INT NULL, action VARCHAR(100) NOT NULL,
             resource_type VARCHAR(80) NULL, resource_id VARCHAR(100) NULL,
             request_id VARCHAR(64) NULL, ip_address VARCHAR(45) NULL,
             user_agent VARCHAR(500) NULL, result VARCHAR(30) NOT NULL DEFAULT 'success',
             metadata_json JSON NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            INDEX idx_audit_tenant_created (organization_id,created_at)
+            INDEX idx_audit_tenant_created (tenant_id,created_at)
         )
     """)
     cursor.execute("""
@@ -512,16 +546,16 @@ def init_db():
     """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS suppression_list (
-            id BIGINT AUTO_INCREMENT PRIMARY KEY, organization_id INT NOT NULL,
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
             phone_hash CHAR(64) NOT NULL, reason VARCHAR(100) NOT NULL DEFAULT 'customer_opt_out',
             source VARCHAR(80) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            UNIQUE KEY uq_suppression_tenant_phone (organization_id,phone_hash)
+            UNIQUE KEY uq_suppression_tenant_phone (tenant_id,phone_hash)
         )
     """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS bulk_upload_rows (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
-            upload_id CHAR(36) NOT NULL, organization_id INT NOT NULL, campaign_id INT NOT NULL,
+            upload_id CHAR(36) NOT NULL, tenant_id INT NOT NULL, campaign_id INT NOT NULL,
             row_index INT NOT NULL, name VARCHAR(100) NULL, phone VARCHAR(30) NULL,
             language VARCHAR(20) NULL, investigated_course VARCHAR(255) NULL,
             internship_or_course VARCHAR(100) NULL, course_duration VARCHAR(100) NULL,
@@ -530,13 +564,13 @@ def init_db():
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uq_upload_row (upload_id,row_index),
             INDEX idx_upload_status (upload_id,status),
-            INDEX idx_upload_tenant (organization_id,upload_id)
+            INDEX idx_upload_tenant (tenant_id,upload_id)
         )
     """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS plivo_compliance_applications (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
-            organization_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             plivo_compliance_id VARCHAR(64) NULL,
             status VARCHAR(30) NOT NULL DEFAULT 'pending',
             country_iso VARCHAR(5) NOT NULL DEFAULT 'IN',
@@ -546,7 +580,7 @@ def init_db():
             raw_response LONGTEXT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            INDEX idx_compliance_org (organization_id),
+            INDEX idx_compliance_tenant (tenant_id),
             INDEX idx_compliance_plivo_id (plivo_compliance_id)
         )
     """)
@@ -554,7 +588,7 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS knowledge_chunks (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
-            organization_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             lang VARCHAR(5) NOT NULL DEFAULT 'en',
             collection VARCHAR(50) NOT NULL,
             doc_id VARCHAR(190) NOT NULL,
@@ -563,13 +597,13 @@ def init_db():
             metadata_json TEXT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            UNIQUE KEY uq_org_doc_chunk (organization_id, doc_id, chunk_index),
-            INDEX idx_org_lang (organization_id, lang)
+            UNIQUE KEY uq_tenant_doc_chunk (tenant_id, doc_id, chunk_index),
+            INDEX idx_tenant_lang (tenant_id, lang)
         )
     """)
 
     # Razorpay subscription billing. plans/subscriptions carry the full
-    # lifecycle; organizations.subscription_status/current_period_end are a
+    # lifecycle; tenants.subscription_status/current_period_end are a
     # denormalized copy kept in sync by the webhook handler so the per-call
     # entitlement check (telephony_service.start_outbound_call) never needs
     # an extra join on its hot path.
@@ -599,7 +633,7 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS subscriptions (
             id INT AUTO_INCREMENT PRIMARY KEY,
-            organization_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             plan_code VARCHAR(50) NOT NULL,
             razorpay_subscription_id VARCHAR(64) NULL UNIQUE,
             razorpay_customer_id VARCHAR(64) NULL,
@@ -609,7 +643,7 @@ def init_db():
             cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            INDEX idx_subscriptions_org (organization_id)
+            INDEX idx_subscriptions_tenant (tenant_id)
         )
     """)
     cursor.execute("""
@@ -623,20 +657,20 @@ def init_db():
         )
     """)
 
-    cursor.execute("SHOW COLUMNS FROM organizations")
-    org_columns = [col["Field"] for col in cursor.fetchall()]
-    if "razorpay_customer_id" not in org_columns:
-        cursor.execute("ALTER TABLE organizations ADD COLUMN razorpay_customer_id VARCHAR(64) NULL")
-    if "subscription_status" not in org_columns:
-        cursor.execute("ALTER TABLE organizations ADD COLUMN subscription_status VARCHAR(30) NOT NULL DEFAULT 'trialing'")
-    if "current_period_start" not in org_columns:
-        cursor.execute("ALTER TABLE organizations ADD COLUMN current_period_start DATETIME NULL")
-    if "current_period_end" not in org_columns:
-        cursor.execute("ALTER TABLE organizations ADD COLUMN current_period_end DATETIME NULL")
+    cursor.execute("SHOW COLUMNS FROM tenants")
+    tenant_columns = [col["Field"] for col in cursor.fetchall()]
+    if "razorpay_customer_id" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN razorpay_customer_id VARCHAR(64) NULL")
+    if "subscription_status" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN subscription_status VARCHAR(30) NOT NULL DEFAULT 'trialing'")
+    if "current_period_start" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_start DATETIME NULL")
+    if "current_period_end" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_end DATETIME NULL")
 
     # Pre-generated campaign Q&A bank: an LLM writes a bank of likely
     # question/answer pairs once, when a campaign is saved, grounded only in
-    # that organization's own approved knowledge (never invented fees/
+    # that tenant's own approved knowledge (never invented fees/
     # guarantees). A live call matches the caller's actual question against
     # this bank (BM25, same mechanism as app/livekit_agent/memory_kb.py) and
     # speaks the pre-written answer directly on a good match, skipping live
@@ -646,14 +680,14 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS campaign_qa_pairs (
             id BIGINT AUTO_INCREMENT PRIMARY KEY,
-            organization_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             campaign_id INT NOT NULL,
             question_ta MEDIUMTEXT NOT NULL,
             question_en MEDIUMTEXT NOT NULL,
             answer_ta MEDIUMTEXT NOT NULL,
             answer_en MEDIUMTEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            INDEX idx_campaign_qa_campaign (organization_id, campaign_id)
+            INDEX idx_campaign_qa_campaign (tenant_id, campaign_id)
         )
     """)
 

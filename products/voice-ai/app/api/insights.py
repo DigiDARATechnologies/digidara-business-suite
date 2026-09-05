@@ -18,10 +18,10 @@ def one(cursor, sql, args=()):
 
 @router.get("/dashboard/summary")
 def dashboard_summary(admin=Depends(current_admin), db=Depends(get_db)):
-    organization_id = admin["organization_id"]
+    tenant_id = admin["tenant_id"]
     cur = db.cursor()
-    customers = one(cur, "SELECT COUNT(*) total FROM customers WHERE organization_id=%s AND deleted_at IS NULL", (organization_id,))
-    campaigns = one(cur, "SELECT COUNT(*) total FROM campaigns WHERE organization_id=%s", (organization_id,))
+    customers = one(cur, "SELECT COUNT(*) total FROM customers WHERE tenant_id=%s AND deleted_at IS NULL", (tenant_id,))
+    campaigns = one(cur, "SELECT COUNT(*) total FROM campaigns WHERE tenant_id=%s", (tenant_id,))
     calls = one(cur, """SELECT COUNT(*) total,
         SUM(CASE WHEN COALESCE(call_status,status) IN ('completed','answered','in-progress') THEN 1 ELSE 0 END) answered,
         SUM(CASE WHEN qualification IN ('hot','warm','qualified') OR lead_status IN ('hot','warm','qualified') THEN 1 ELSE 0 END) qualified,
@@ -32,13 +32,13 @@ def dashboard_summary(admin=Depends(current_admin), db=Depends(get_db)):
         SUM(CASE WHEN COALESCE(call_status,status) IN ('initiated','ringing','in-progress','queued') AND created_at >= NOW()-INTERVAL 2 HOUR THEN 1 ELSE 0 END) live_calls,
         COALESCE(SUM(estimated_openai_cost_usd),0) openai_cost,
         COALESCE(SUM(estimated_telephony_cost_usd),0) telephony_cost
-        FROM call_logs WHERE organization_id=%s""", (organization_id,))
+        FROM call_logs WHERE tenant_id=%s""", (tenant_id,))
     cur.execute("""SELECT c.id,c.campaign_name,COUNT(l.id) calls,
         SUM(CASE WHEN l.qualification IN ('hot','warm','qualified') THEN 1 ELSE 0 END) qualified
         FROM campaigns c LEFT JOIN call_logs l
-          ON l.campaign_id=c.id AND l.organization_id=c.organization_id
-        WHERE c.organization_id=%s
-        GROUP BY c.id,c.campaign_name ORDER BY calls DESC LIMIT 10""", (organization_id,))
+          ON l.campaign_id=c.id AND l.tenant_id=c.tenant_id
+        WHERE c.tenant_id=%s
+        GROUP BY c.id,c.campaign_name ORDER BY calls DESC LIMIT 10""", (tenant_id,))
     performance = cur.fetchall()
     total = int(calls.get("total") or 0)
     answered = int(calls.get("answered") or 0)
@@ -63,20 +63,20 @@ def dashboard_summary(admin=Depends(current_admin), db=Depends(get_db)):
 def usage_summary(admin=Depends(current_admin), db=Depends(get_db)):
     """Provider-token credits and costs, grouped by the customer who consumed them."""
     cur = db.cursor()
-    organization_id = admin["organization_id"]
+    tenant_id = admin["tenant_id"]
     totals = one(cur, """SELECT COUNT(*) calls,COALESCE(SUM(duration),0) seconds,
         COALESCE(SUM(input_audio_tokens+output_audio_tokens+input_text_tokens+output_text_tokens),0) tokens,
         COALESCE(SUM(estimated_openai_cost_usd),0) openai_usd,
         COALESCE(SUM(estimated_telephony_cost_usd),0) telephony_usd
-        FROM call_logs WHERE organization_id=%s""", (organization_id,))
+        FROM call_logs WHERE tenant_id=%s""", (tenant_id,))
     cur.execute("""SELECT c.id,c.name,COUNT(l.id) calls,COALESCE(SUM(l.duration),0) seconds,
         COALESCE(SUM(l.input_audio_tokens+l.output_audio_tokens+l.input_text_tokens+l.output_text_tokens),0) tokens,
         COALESCE(SUM(l.estimated_openai_cost_usd),0) openai_usd,
         COALESCE(SUM(l.estimated_telephony_cost_usd),0) telephony_usd
         FROM customers c LEFT JOIN call_logs l
-          ON l.customer_id=c.id AND l.organization_id=c.organization_id
-        WHERE c.organization_id=%s AND c.deleted_at IS NULL
-        GROUP BY c.id,c.name ORDER BY openai_usd+telephony_usd DESC""", (organization_id,))
+          ON l.customer_id=c.id AND l.tenant_id=c.tenant_id
+        WHERE c.tenant_id=%s AND c.deleted_at IS NULL
+        GROUP BY c.id,c.name ORDER BY openai_usd+telephony_usd DESC""", (tenant_id,))
     customers = cur.fetchall()
     for row in customers:
         costs = provider_cost_summary(row.get("openai_usd"), row.get("telephony_usd"))
@@ -97,7 +97,7 @@ def usage_summary(admin=Depends(current_admin), db=Depends(get_db)):
 @router.get("/analytics/report")
 def analytics_report(admin=Depends(current_admin), db=Depends(get_db)):
     cur = db.cursor()
-    organization_id = admin["organization_id"]
+    tenant_id = admin["tenant_id"]
     cur.execute("""SELECT c.id,c.campaign_name,COUNT(l.id) calls,
         SUM(CASE WHEN COALESCE(l.call_status,l.status)='completed' THEN 1 ELSE 0 END) completed,
         SUM(CASE WHEN l.qualification IN ('hot','warm','qualified') THEN 1 ELSE 0 END) qualified,
@@ -105,9 +105,9 @@ def analytics_report(admin=Depends(current_admin), db=Depends(get_db)):
         COALESCE(SUM(l.estimated_openai_cost_usd),0) openai_usd,
         COALESCE(SUM(l.estimated_telephony_cost_usd),0) telephony_usd
         FROM campaigns c LEFT JOIN call_logs l
-          ON l.campaign_id=c.id AND l.organization_id=c.organization_id
-        WHERE c.organization_id=%s
-        GROUP BY c.id,c.campaign_name ORDER BY qualified DESC,calls DESC""", (organization_id,))
+          ON l.campaign_id=c.id AND l.tenant_id=c.tenant_id
+        WHERE c.tenant_id=%s
+        GROUP BY c.id,c.campaign_name ORDER BY qualified DESC,calls DESC""", (tenant_id,))
     campaigns = cur.fetchall()
     for row in campaigns:
         calls, qualified = int(row.get("calls") or 0), int(row.get("qualified") or 0)
@@ -122,10 +122,10 @@ def analytics_report(admin=Depends(current_admin), db=Depends(get_db)):
         COALESCE(SUM(l.estimated_openai_cost_usd),0) openai_usd,
         COALESCE(SUM(l.estimated_telephony_cost_usd),0) telephony_usd
         FROM customers c LEFT JOIN call_logs l
-          ON l.customer_id=c.id AND l.organization_id=c.organization_id
-        WHERE c.organization_id=%s AND c.deleted_at IS NULL
+          ON l.customer_id=c.id AND l.tenant_id=c.tenant_id
+        WHERE c.tenant_id=%s AND c.deleted_at IS NULL
         GROUP BY c.id,c.name,c.language
-        ORDER BY openai_usd+telephony_usd DESC""", (organization_id,))
+        ORDER BY openai_usd+telephony_usd DESC""", (tenant_id,))
     customer_rows = cur.fetchall()
     for row in customer_rows:
         costs = provider_cost_summary(row.get("openai_usd"), row.get("telephony_usd"))
@@ -142,11 +142,11 @@ def integrations():
 
 @router.get("/system/audit-logs")
 def audit_logs(limit: int = 100, admin=Depends(current_admin), db=Depends(get_db)):
-    cur=db.cursor(); cur.execute("SELECT id,action,resource_type,resource_id,result,created_at FROM audit_logs WHERE organization_id=%s ORDER BY created_at DESC LIMIT %s", (admin["organization_id"],min(max(limit,1),500))); return cur.fetchall()
+    cur=db.cursor(); cur.execute("SELECT id,action,resource_type,resource_id,result,created_at FROM audit_logs WHERE tenant_id=%s ORDER BY created_at DESC LIMIT %s", (admin["tenant_id"],min(max(limit,1),500))); return cur.fetchall()
 
 @router.get("/system/team")
 def team(admin=Depends(current_admin), db=Depends(get_db)):
-    cur=db.cursor(); cur.execute("SELECT id,full_name,email,role_code,is_active,mfa_enabled,last_login_at FROM app_users WHERE organization_id=%s ORDER BY full_name", (admin["organization_id"],)); return cur.fetchall()
+    cur=db.cursor(); cur.execute("SELECT id,full_name,email,role_code,is_active,mfa_enabled,last_login_at FROM app_users WHERE tenant_id=%s ORDER BY full_name", (admin["tenant_id"],)); return cur.fetchall()
 
 @router.get("/system/security")
 def security_status():

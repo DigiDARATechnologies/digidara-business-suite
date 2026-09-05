@@ -1,5 +1,5 @@
 """Automated Plivo India number provisioning: KYC submission, approval status,
-and number search/purchase for an organization's own dedicated Plivo identity.
+and number search/purchase for an tenant's own dedicated Plivo identity.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def requirements(admin=Depends(current_admin)):
 
 @router.get("/status")
 def status(admin=Depends(current_admin), db=Depends(get_db)):
-    application = provisioning.get_latest_application(db, admin["organization_id"])
+    application = provisioning.get_latest_application(db, admin["tenant_id"])
     if not application:
         return {"status": "not_started"}
     return application
@@ -66,7 +66,7 @@ async def submit_compliance(
 
         try:
             return provisioning.submit_compliance_application(
-                db, admin["organization_id"],
+                db, admin["tenant_id"],
                 business_name=business_name, business_email=business_email,
                 address_line1=address_line1, city=city, state=state,
                 postal_code=postal_code, registration_number=registration_number,
@@ -100,7 +100,7 @@ def buy_number(
 ):
     try:
         return provisioning.provision_number(
-            db, admin["organization_id"], number, compliance_application_id,
+            db, admin["tenant_id"], number, compliance_application_id,
         )
     except provisioning.ProvisioningError as exc:
         raise HTTPException(502, str(exc)) from exc

@@ -64,8 +64,8 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").casefold()).strip(" .,!?:;")
 
 
-def build_shared_conversation_policy(organization_name: str = "DigiDara Technologies") -> str:
-    return f"""You are the AI voice counsellor for {organization_name}, speaking privately to one customer by phone. In the first assistant turn, naturally disclose that you are an AI voice assistant; never claim to be human.
+def build_shared_conversation_policy(tenant_name: str = "DigiDara Technologies") -> str:
+    return f"""You are the AI voice counsellor for {tenant_name}, speaking privately to one customer by phone. In the first assistant turn, naturally disclose that you are an AI voice assistant; never claim to be human.
 
 Always answer the customer’s latest question first. Prefer one short sentence; use a second sentence only when necessary. Use no more than two short sentences, roughly 12–30 spoken words, one main topic and at most one follow-up question. Give a verified number, fee, date, duration or timing first. For yes/no questions, answer yes or no first. If an exact fact is unavailable, do not guess; offer verification or a counsellor callback. Do not add unrelated features, motivational filler, introductions, lectures or brochure text.
 
@@ -87,14 +87,14 @@ def build_initial_session_instructions(
     customer: Mapping[str, Any],
     campaign: Mapping[str, Any] | None,
     memory: Any = None,
-    organization_name: str = "DigiDara Technologies",
+    tenant_name: str = "DigiDara Technologies",
 ) -> str:
     language_policy = (
         build_tamil_language_policy()
         if language == "tamil" else build_english_language_policy()
     )
     return "\n\n".join((
-        build_shared_conversation_policy(organization_name),
+        build_shared_conversation_policy(tenant_name),
         language_policy,
         build_campaign_context(campaign),
         build_customer_context(customer, memory),
@@ -106,7 +106,7 @@ def build_existing_english_session_instructions(
     campaign: Mapping[str, Any] | None,
     memory: Any = None,
     knowledge: str = "",
-    organization_name: str = "DigiDara Technologies",
+    tenant_name: str = "DigiDara Technologies",
 ) -> str:
     """Preserve the established English consultative-sales conversation flow."""
     campaign = campaign or {}
@@ -130,7 +130,7 @@ def build_existing_english_session_instructions(
 
     memory_text = compact_customer_memory(memory) or "No previous call memory."
     approved_knowledge = knowledge.strip() or "No approved fact is available."
-    return f"""You are the AI voice sales counsellor for {organization_name}, speaking
+    return f"""You are the AI voice sales counsellor for {tenant_name}, speaking
 privately with one customer by phone. Disclose that you are an AI voice
 assistant in the first greeting and never claim to be human.
 
@@ -452,7 +452,7 @@ def build_greeting_instruction(
     language: str,
     customer: Mapping[str, Any],
     variant_seed: int = 0,
-    organization_name: str = "DigiDara Technologies",
+    tenant_name: str = "DigiDara Technologies",
 ) -> str:
     name = re.sub(r"\s+", " ", str(customer.get("name") or "")).strip()[:80]
     course = re.sub(
@@ -485,10 +485,10 @@ def build_greeting_instruction(
             f"'unga') -- only genuine English loanwords should appear in Latin "
             f"letters. Two exact English phrases are REQUIRED and must appear "
             f"word-for-word, never translated or transliterated into Tamil script: "
-            f"the company name \"{organization_name}\" and the phrase \"AI voice "
+            f"the company name \"{tenant_name}\" and the phrase \"AI voice "
             f"assistant\" -- both must be spoken exactly as written, in English. "
             f"In one short, natural spoken Tamil sentence, greet {style_hint}: "
-            f"identify yourself as the AI voice assistant from {organization_name}, "
+            f"identify yourself as the AI voice assistant from {tenant_name}, "
             f"{name_instruction}, mention their {course} enquiry, and ask if now is "
             f"a good time to talk. Use natural English loanwords the way a real "
             f"caller would (course, enquiry) rather than formal literary Tamil "
@@ -498,9 +498,9 @@ def build_greeting_instruction(
         )
     else:
         variants = (
-            f"Hello{name and ' ' + name}, this is the AI voice assistant from {organization_name}. You enquired about {course}; is this a good time to speak?",
-            f"Hi{name and ' ' + name}, I’m the AI voice assistant from {organization_name}, calling about your {course} enquiry. Is now a convenient time?",
-            f"Hello{name and ' ' + name}, this is the AI voice assistant from {organization_name}, calling about your {course} enquiry. Can we speak now?",
+            f"Hello{name and ' ' + name}, this is the AI voice assistant from {tenant_name}. You enquired about {course}; is this a good time to speak?",
+            f"Hi{name and ' ' + name}, I’m the AI voice assistant from {tenant_name}, calling about your {course} enquiry. Is now a convenient time?",
+            f"Hello{name and ' ' + name}, this is the AI voice assistant from {tenant_name}, calling about your {course} enquiry. Can we speak now?",
         )
     greeting = variants[variant_seed % len(variants)]
     return (
@@ -522,9 +522,9 @@ def initial_prompt_metrics(
     customer: Mapping[str, Any],
     campaign: Mapping[str, Any] | None,
     memory: Any = None,
-    organization_name: str = "DigiDara Technologies",
+    tenant_name: str = "DigiDara Technologies",
 ) -> dict[str, int | str]:
-    shared = build_shared_conversation_policy(organization_name)
+    shared = build_shared_conversation_policy(tenant_name)
     language_policy = (
         build_tamil_language_policy()
         if language == "tamil" else build_english_language_policy()

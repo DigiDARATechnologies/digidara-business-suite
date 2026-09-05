@@ -277,7 +277,7 @@ class LanguageFlowTests(unittest.TestCase):
         self.assertIn("conversation_policy_service", source)
         self.assertIn("build_existing_english_session_instructions", source)
         self.assertIn("else get_fast_context(", source)
-        self.assertIn('"en", organization_id=organization_id, db=db', source)
+        self.assertIn('"en", tenant_id=tenant_id, db=db', source)
         self.assertIn("build_initial_session_instructions", source)
         self.assertIn("should_retrieve_knowledge(transcript, response_language)", source)
         self.assertIn('"create_response": automatic_response', source)
@@ -831,16 +831,16 @@ class LanguageFlowTests(unittest.TestCase):
         self.assertIn('language = "tamil"', start_block)
         self.assertNotIn('customer.get("language")', start_block)
 
-    def test_organization_name_is_resolved_and_threaded_to_the_greeting(self):
+    def test_tenant_name_is_resolved_and_threaded_to_the_greeting(self):
         source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
-        self.assertIn("SELECT name FROM organizations WHERE id=%s", source)
-        self.assertIn('_instructions(\n        customer, campaign, language, memory, knowledge, organization_name,\n    )', source)
-        self.assertIn("_greeting_instruction(customer, language, organization_name)", source)
+        self.assertIn("SELECT name FROM tenants WHERE id=%s", source)
+        self.assertIn('_instructions(\n        customer, campaign, language, memory, knowledge, tenant_name,\n    )', source)
+        self.assertIn("_greeting_instruction(customer, language, tenant_name)", source)
 
 
-class OrganizationNameGreetingTests(unittest.TestCase):
+class TenantNameGreetingTests(unittest.TestCase):
     """The live call path's own wrapper functions around
-    conversation_policy_service — confirms organization_name actually
+    conversation_policy_service — confirms tenant_name actually
     reaches the generated instructions, not just that it's threaded
     through call sites textually (covered above)."""
 
@@ -852,19 +852,19 @@ class OrganizationNameGreetingTests(unittest.TestCase):
         text = _instructions(self.customer, self.campaign, "english", "", "")
         self.assertIn("DigiDara Technologies", text)
 
-    def test_instructions_use_the_given_organization_name(self):
+    def test_instructions_use_the_given_tenant_name(self):
         text = _instructions(
-            self.customer, self.campaign, "english", "", "", organization_name="Acme Corp",
+            self.customer, self.campaign, "english", "", "", tenant_name="Acme Corp",
         )
         self.assertIn("Acme Corp", text)
         self.assertNotIn("DigiDara", text)
 
-    def test_english_greeting_uses_the_given_organization_name(self):
+    def test_english_greeting_uses_the_given_tenant_name(self):
         greeting = _greeting_instruction(self.customer, "english", "Acme Corp")
         self.assertIn("Acme Corp", greeting)
         self.assertNotIn("DigiDara", greeting)
 
-    def test_tamil_greeting_uses_the_given_organization_name(self):
+    def test_tamil_greeting_uses_the_given_tenant_name(self):
         greeting = _greeting_instruction(self.customer, "tamil", "Acme Corp")
         self.assertIn("Acme Corp", greeting)
         self.assertNotIn("DigiDara", greeting)

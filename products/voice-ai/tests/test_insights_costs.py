@@ -32,7 +32,7 @@ class InsightsCostPresentationTests(unittest.TestCase):
             {"USD_TO_INR_RATE": "96.16", "PLIVO_USD_TO_INR_RATE": "80"},
             clear=False,
         ):
-            result = usage_summary(admin={"organization_id": 9}, db=db)
+            result = usage_summary(admin={"tenant_id": 9}, db=db)
 
         self.assertEqual(result["openai_estimated_inr"], 67.62)
         self.assertEqual(result["plivo_recorded_inr"], 7.2)

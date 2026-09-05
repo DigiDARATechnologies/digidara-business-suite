@@ -1,4 +1,4 @@
-"""Tests for organization-scoped knowledge base document management.
+"""Tests for tenant-scoped knowledge base document management.
 
 Every case uses a mocked db cursor — no real database. Cache invalidation
 is verified via mocking, not by touching memory_kb's real module state.
@@ -7,7 +7,7 @@ is verified via mocking, not by touching memory_kb's real module state.
 import unittest
 from unittest.mock import MagicMock, patch
 
-from app.services import org_knowledge_service
+from app.services import tenant_knowledge_service
 
 
 def _mock_db(fetchall_return=None):
@@ -22,8 +22,8 @@ def _mock_db(fetchall_return=None):
 class AddDocumentTests(unittest.TestCase):
     def test_deletes_existing_chunks_then_inserts_new_ones_and_invalidates(self):
         db, cursor = _mock_db()
-        with patch.object(org_knowledge_service, "invalidate_org_index") as invalidate_mock:
-            chunks_written = org_knowledge_service.add_document(
+        with patch.object(tenant_knowledge_service, "invalidate_tenant_index") as invalidate_mock:
+            chunks_written = tenant_knowledge_service.add_document(
                 db, 42, lang="en", collection="pricing", doc_id="acme_pricing",
                 text="Acme charges 999 rupees per month for the standard plan.",
             )
@@ -48,8 +48,8 @@ class AddDocumentTests(unittest.TestCase):
     def test_long_text_produces_multiple_chunks_each_inserted(self):
         db, cursor = _mock_db()
         long_text = " ".join(f"Sentence number {i} about the product." for i in range(200))
-        with patch.object(org_knowledge_service, "invalidate_org_index"):
-            chunks_written = org_knowledge_service.add_document(
+        with patch.object(tenant_knowledge_service, "invalidate_tenant_index"):
+            chunks_written = tenant_knowledge_service.add_document(
                 db, 1, lang="en", collection="faq", doc_id="big_doc", text=long_text,
             )
         self.assertGreater(chunks_written, 1)
@@ -62,8 +62,8 @@ class AddDocumentTests(unittest.TestCase):
 class DeleteDocumentTests(unittest.TestCase):
     def test_returns_false_and_does_not_delete_when_document_not_found(self):
         db, cursor = _mock_db(fetchall_return=[])
-        with patch.object(org_knowledge_service, "invalidate_org_index") as invalidate_mock:
-            deleted = org_knowledge_service.delete_document(db, 42, "missing_doc")
+        with patch.object(tenant_knowledge_service, "invalidate_tenant_index") as invalidate_mock:
+            deleted = tenant_knowledge_service.delete_document(db, 42, "missing_doc")
         self.assertFalse(deleted)
         delete_calls = [c for c in cursor.execute.call_args_list if "DELETE" in c.args[0]]
         self.assertEqual(0, len(delete_calls))
@@ -71,8 +71,8 @@ class DeleteDocumentTests(unittest.TestCase):
 
     def test_deletes_and_invalidates_every_language_the_document_existed_in(self):
         db, cursor = _mock_db(fetchall_return=[{"lang": "en"}, {"lang": "ta"}])
-        with patch.object(org_knowledge_service, "invalidate_org_index") as invalidate_mock:
-            deleted = org_knowledge_service.delete_document(db, 42, "bilingual_doc")
+        with patch.object(tenant_knowledge_service, "invalidate_tenant_index") as invalidate_mock:
+            deleted = tenant_knowledge_service.delete_document(db, 42, "bilingual_doc")
         self.assertTrue(deleted)
         delete_calls = [c for c in cursor.execute.call_args_list if "DELETE" in c.args[0]]
         self.assertEqual(1, len(delete_calls))
@@ -83,22 +83,22 @@ class DeleteDocumentTests(unittest.TestCase):
             [c.args for c in invalidate_mock.call_args_list],
         )
 
-    def test_only_deletes_within_the_caller_organization(self):
+    def test_only_deletes_within_the_caller_tenant(self):
         db, cursor = _mock_db(fetchall_return=[{"lang": "en"}])
-        with patch.object(org_knowledge_service, "invalidate_org_index"):
-            org_knowledge_service.delete_document(db, 99, "someone_elses_doc")
+        with patch.object(tenant_knowledge_service, "invalidate_tenant_index"):
+            tenant_knowledge_service.delete_document(db, 99, "someone_elses_doc")
         select_sql, select_params = cursor.execute.call_args_list[0].args
         self.assertEqual((99, "someone_elses_doc"), select_params)
 
 
 class ListDocumentsTests(unittest.TestCase):
-    def test_scopes_the_query_to_the_given_organization(self):
+    def test_scopes_the_query_to_the_given_tenant(self):
         rows = [{"doc_id": "d1", "lang": "en", "collection": "faq", "chunk_count": 2, "updated_at": None}]
         db, cursor = _mock_db(fetchall_return=rows)
-        result = org_knowledge_service.list_documents(db, 42)
+        result = tenant_knowledge_service.list_documents(db, 42)
         self.assertEqual(rows, result)
         sql, params = cursor.execute.call_args.args
-        self.assertIn("organization_id=%s", sql)
+        self.assertIn("tenant_id=%s", sql)
         self.assertEqual((42,), params)
 
 
@@ -113,11 +113,11 @@ class ExtractTextFromFileTests(unittest.TestCase):
         buf = io.BytesIO()
         doc.save(buf)
 
-        text = org_knowledge_service.extract_text_from_file("policy.docx", buf.getvalue())
+        text = tenant_knowledge_service.extract_text_from_file("policy.docx", buf.getvalue())
         self.assertIn("Acme Test Co refunds within 45 days.", text)
 
     def test_extracts_text_from_a_plain_txt_file(self):
-        text = org_knowledge_service.extract_text_from_file("notes.txt", b"Plain text content.")
+        text = tenant_knowledge_service.extract_text_from_file("notes.txt", b"Plain text content.")
         self.assertEqual("Plain text content.", text)
 
     def test_extracts_text_from_a_real_pdf(self):
@@ -132,16 +132,16 @@ class ExtractTextFromFileTests(unittest.TestCase):
 
         # A blank page has no extractable text, but this proves the PDF
         # parsing path runs cleanly against a real, well-formed PDF.
-        text = org_knowledge_service.extract_text_from_file("doc.pdf", buf.getvalue())
+        text = tenant_knowledge_service.extract_text_from_file("doc.pdf", buf.getvalue())
         self.assertEqual("", text)
 
     def test_rejects_an_unsupported_extension(self):
         with self.assertRaises(ValueError):
-            org_knowledge_service.extract_text_from_file("image.png", b"\x89PNG")
+            tenant_knowledge_service.extract_text_from_file("image.png", b"\x89PNG")
 
     def test_rejects_a_corrupt_pdf(self):
         with self.assertRaises(Exception):
-            org_knowledge_service.extract_text_from_file("broken.pdf", b"not actually a pdf")
+            tenant_knowledge_service.extract_text_from_file("broken.pdf", b"not actually a pdf")
 
 
 if __name__ == "__main__":

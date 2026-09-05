@@ -61,13 +61,13 @@ class RateLimitingTests(unittest.TestCase):
     def test_workspace_creation_has_a_tighter_per_minute_call_budget(self):
         db = MagicMock()
         payload = WorkspaceInput(
-            organization_name="Acme", workspace_slug="acme",
+            tenant_name="Acme", workspace_slug="acme",
             full_name="Founder", email="founder@example.com", password="long-password-1",
         )
         rate_limited = False
         with patch(
             "app.services.workspace_service.create_workspace_with_admin",
-            return_value={"id": 1, "organization_id": 1, "organization_name": "Acme",
+            return_value={"id": 1, "tenant_id": 1, "tenant_name": "Acme",
                           "workspace_slug": "acme", "email": "founder@example.com",
                           "full_name": "Founder", "role_code": "admin"},
         ), patch("app.api.auth.issue_token", return_value="signed-token"):

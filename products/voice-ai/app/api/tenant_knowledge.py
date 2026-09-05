@@ -1,12 +1,12 @@
 """
-Organization-scoped Knowledge Base API.
+Tenant-scoped Knowledge Base API.
 
-Lets each organization upload its own documents, which get chunked and
-stored in `knowledge_chunks` and merged into that organization's own
+Lets each tenant upload its own documents, which get chunked and
+stored in `knowledge_chunks` and merged into that tenant's own
 in-memory BM25 index — the retrieval mechanism the live call path
 (`app/api/openai_realtime.py`) actually uses. Separate from
 `app/api/rag.py`'s ChromaDB-backed endpoints, which back the dashboard
-chat/Playground assistant instead and are not organization-scoped.
+chat/Playground assistant instead and are not tenant-scoped.
 """
 
 from typing import List, Optional
@@ -16,14 +16,14 @@ from pydantic import BaseModel
 
 from app.api.auth import current_admin
 from app.database.db import get_db
-from app.services import org_knowledge_service
+from app.services import tenant_knowledge_service
 
-router = APIRouter(prefix="/organization-knowledge-base", tags=["Organization Knowledge Base"])
+router = APIRouter(prefix="/tenant-knowledge-base", tags=["Tenant Knowledge Base"])
 
 SUPPORTED_LANGS = {"en", "ta"}
 
 
-class OrgDocumentOut(BaseModel):
+class TenantDocumentOut(BaseModel):
     doc_id: str
     lang: str
     collection: str
@@ -43,11 +43,11 @@ class DeleteResult(BaseModel):
     deleted: bool
 
 
-@router.get("/documents", response_model=List[OrgDocumentOut], summary="List this organization's own documents")
+@router.get("/documents", response_model=List[TenantDocumentOut], summary="List this tenant's own documents")
 def list_documents(admin: dict = Depends(current_admin), db=Depends(get_db)):
-    rows = org_knowledge_service.list_documents(db, admin["organization_id"])
+    rows = tenant_knowledge_service.list_documents(db, admin["tenant_id"])
     return [
-        OrgDocumentOut(
+        TenantDocumentOut(
             doc_id=row["doc_id"], lang=row["lang"], collection=row["collection"],
             chunk_count=row["chunk_count"],
             updated_at=str(row["updated_at"]) if row.get("updated_at") else None,
@@ -60,7 +60,7 @@ def list_documents(admin: dict = Depends(current_admin), db=Depends(get_db)):
     "/documents",
     response_model=AddResult,
     status_code=status.HTTP_201_CREATED,
-    summary="Add or update a document in this organization's own knowledge base",
+    summary="Add or update a document in this tenant's own knowledge base",
 )
 async def add_document(
     collection: str = Form(..., description="Topic label, e.g. 'pricing', 'faq', 'policies'"),
@@ -72,9 +72,9 @@ async def add_document(
     db=Depends(get_db),
 ):
     """
-    Chunks and indexes a document into this organization's own knowledge
+    Chunks and indexes a document into this tenant's own knowledge
     base, used by their live calls. If a document with the same `doc_id`
-    already exists for this organization, it is replaced (upsert semantics).
+    already exists for this tenant, it is replaced (upsert semantics).
 
     Accepts pasted `text`, an uploaded `file` (PDF/DOCX/TXT), or both —
     when both are given, the extracted file text is appended after the
@@ -90,7 +90,7 @@ async def add_document(
     if file is not None and file.filename:
         try:
             file_bytes = await file.read()
-            extracted = org_knowledge_service.extract_text_from_file(file.filename, file_bytes)
+            extracted = tenant_knowledge_service.extract_text_from_file(file.filename, file_bytes)
         except ValueError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
         except Exception as exc:
@@ -104,14 +104,14 @@ async def add_document(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "Provide document text, upload a file, or both.",
         )
 
-    chunks = org_knowledge_service.add_document(
-        db, admin["organization_id"], lang=lang_normalized, collection=collection,
+    chunks = tenant_knowledge_service.add_document(
+        db, admin["tenant_id"], lang=lang_normalized, collection=collection,
         doc_id=doc_id, text=combined_text,
     )
     return AddResult(doc_id=doc_id, collection=collection, lang=lang_normalized, chunks_inserted=chunks)
 
 
-@router.delete("/documents/{doc_id}", response_model=DeleteResult, summary="Delete one of this organization's own documents")
+@router.delete("/documents/{doc_id}", response_model=DeleteResult, summary="Delete one of this tenant's own documents")
 def delete_document(doc_id: str, admin: dict = Depends(current_admin), db=Depends(get_db)):
-    deleted = org_knowledge_service.delete_document(db, admin["organization_id"], doc_id)
+    deleted = tenant_knowledge_service.delete_document(db, admin["tenant_id"], doc_id)
     return DeleteResult(doc_id=doc_id, deleted=deleted)

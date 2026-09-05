@@ -212,7 +212,7 @@ class SharedPolicyTests(unittest.TestCase):
         ("டிஜிடாரா டெக்னோலஜி") instead of keeping it as the actual English
         name. Fixed by explicitly banning romanized Tamil and requiring the
         company name and "AI voice assistant" to appear verbatim in English."""
-        greeting = build_greeting_instruction("tamil", self.customer, 0, organization_name="Acme Corp")
+        greeting = build_greeting_instruction("tamil", self.customer, 0, tenant_name="Acme Corp")
         self.assertIn("never romanized/Latin-letter Tamil", greeting)
         self.assertIn('"Acme Corp"', greeting)
         self.assertIn('"AI voice assistant"', greeting)
@@ -377,13 +377,13 @@ class RuntimeIntegrationTests(unittest.TestCase):
         self.assertIn("followup_required BOOLEAN", schema)
 
 
-class OrganizationNameScopingTests(unittest.TestCase):
+class TenantNameScopingTests(unittest.TestCase):
     """The opening greeting and system-prompt preambles used to hardcode
-    'DigiDara Technologies' for every organization's calls. They now take an
-    organization_name, defaulting to 'DigiDara Technologies' so any caller
+    'DigiDara Technologies' for every tenant's calls. They now take an
+    tenant_name, defaulting to 'DigiDara Technologies' so any caller
     that doesn't pass one yet (or DigiDARA's own calls) keeps today's exact
-    behavior, while a real customer organization's calls introduce that
-    organization instead."""
+    behavior, while a real customer tenant's calls introduce that
+    tenant instead."""
 
     def setUp(self):
         self.customer = {"name": "Kumar", "investigated_course": "AI and ML"}
@@ -404,30 +404,30 @@ class OrganizationNameScopingTests(unittest.TestCase):
             build_greeting_instruction("tamil", self.customer),
         )
 
-    def test_customer_organization_name_replaces_digidara_everywhere(self):
+    def test_customer_tenant_name_replaces_digidara_everywhere(self):
         shared = build_shared_conversation_policy("Acme Corp")
         system_prompt = build_existing_english_session_instructions(
-            self.customer, self.campaign, organization_name="Acme Corp",
+            self.customer, self.campaign, tenant_name="Acme Corp",
         )
-        greeting_en = build_greeting_instruction("english", self.customer, organization_name="Acme Corp")
-        greeting_ta = build_greeting_instruction("tamil", self.customer, organization_name="Acme Corp")
+        greeting_en = build_greeting_instruction("english", self.customer, tenant_name="Acme Corp")
+        greeting_ta = build_greeting_instruction("tamil", self.customer, tenant_name="Acme Corp")
 
         for text in (shared, system_prompt, greeting_en, greeting_ta):
             self.assertIn("Acme Corp", text)
             self.assertNotIn("DigiDara", text)
 
-    def test_initial_session_instructions_thread_organization_name_through(self):
+    def test_initial_session_instructions_thread_tenant_name_through(self):
         prompt = build_initial_session_instructions(
-            "tamil", self.customer, self.campaign, organization_name="Acme Corp",
+            "tamil", self.customer, self.campaign, tenant_name="Acme Corp",
         )
         self.assertIn("Acme Corp", prompt)
         self.assertNotIn("DigiDara", prompt)
 
-    def test_initial_prompt_metrics_accepts_organization_name(self):
+    def test_initial_prompt_metrics_accepts_tenant_name(self):
         # Must not raise, and token counts should stay within the same
-        # budget regardless of which organization's name is substituted.
+        # budget regardless of which tenant's name is substituted.
         metrics = initial_prompt_metrics(
-            "tamil", self.customer, self.campaign, organization_name="Acme Corp",
+            "tamil", self.customer, self.campaign, tenant_name="Acme Corp",
         )
         self.assertLessEqual(metrics["total_estimated_tokens"], 1200)
 
@@ -435,7 +435,7 @@ class OrganizationNameScopingTests(unittest.TestCase):
         # "DigiDara Technologies'" relies on the name already ending in "s"
         # for a grammatical possessive; a name that doesn't end in "s" (like
         # "Acme Corp") must not read as "Acme Corp'" with a bare apostrophe.
-        greeting = build_greeting_instruction("english", self.customer, organization_name="Acme Corp")
+        greeting = build_greeting_instruction("english", self.customer, tenant_name="Acme Corp")
         self.assertNotIn("Acme Corp’", greeting)
         self.assertNotIn("Acme Corp'", greeting)
 

@@ -107,19 +107,19 @@ router = APIRouter(tags=["OpenAI Realtime Voice"])
 
 def _instructions(
     customer: dict, campaign: dict, language: str, memory: str, knowledge: str,
-    organization_name: str = "DigiDara Technologies",
+    tenant_name: str = "DigiDara Technologies",
 ) -> str:
     if language == "english":
         return build_existing_english_session_instructions(
-            customer, campaign, memory, knowledge, organization_name,
+            customer, campaign, memory, knowledge, tenant_name,
         )
     return build_initial_session_instructions(
-        language, customer, campaign, memory, organization_name,
+        language, customer, campaign, memory, tenant_name,
     )
 
 
 def _greeting_instruction(
-    customer: dict, language: str, organization_name: str = "DigiDara Technologies",
+    customer: dict, language: str, tenant_name: str = "DigiDara Technologies",
 ) -> str:
     """Create the single system-owned opening response."""
     if language == "english":
@@ -130,12 +130,12 @@ def _greeting_instruction(
         ).strip()
         return (
             "Speak now. Say one short natural English greeting that clearly "
-            f"identifies you as the AI voice assistant from {organization_name}, address "
+            f"identifies you as the AI voice assistant from {tenant_name}, address "
             f"{name}, mention their {course} enquiry, and ask whether this is "
             "a good time to talk. Do not wait for user input."
         )
     return build_greeting_instruction(
-        language, customer, customer.get("id") or 0, organization_name,
+        language, customer, customer.get("id") or 0, tenant_name,
     )
 
 
@@ -536,7 +536,7 @@ async def openai_realtime(
     try:
         auth_cursor = auth_db.cursor()
         auth_cursor.execute(
-            """SELECT id,organization_id FROM call_logs
+            """SELECT id,tenant_id FROM call_logs
                WHERE correlation_id=%s AND customer_id=%s AND campaign_id=%s
                  AND provider='plivo'
                  AND COALESCE(call_status,status) IN
@@ -547,7 +547,7 @@ async def openai_realtime(
         )
         auth_row = auth_cursor.fetchone()
         valid_context = bool(auth_row)
-        call_organization_id = auth_row.get("organization_id") if auth_row else None
+        call_tenant_id = auth_row.get("tenant_id") if auth_row else None
     finally:
         auth_db.close()
     if not valid_context:
@@ -575,7 +575,7 @@ async def openai_realtime(
         )
         signature_db = get_db_connection()
         try:
-            signature_provider = get_telephony_provider(signature_db, call_organization_id)
+            signature_provider = get_telephony_provider(signature_db, call_tenant_id)
         finally:
             signature_db.close()
         valid_provider = signature_provider.validate_callback(
@@ -592,14 +592,14 @@ async def openai_realtime(
     log_latency_checkpoint("Plivo WebSocket accepted")
     db = get_db_connection()
     cursor = db.cursor()
-    api_key = (resolve_openai_api_key(db, call_organization_id) or "").strip()
+    api_key = (resolve_openai_api_key(db, call_tenant_id) or "").strip()
     if not api_key:
         print("[OpenAI Realtime][CONFIG ERROR] OPENAI_API_KEY is missing")
         await websocket.close(code=1011, reason="OPENAI_API_KEY is not configured")
         db.close()
         return
     cursor.execute(
-        "SELECT name, phone, organization_id, language, investigated_course, "
+        "SELECT name, phone, tenant_id, language, investigated_course, "
         "internship_or_course, course_duration "
         "FROM customers WHERE id=%s", (customer_id,),
     )
@@ -643,27 +643,27 @@ async def openai_realtime(
         "validated_tamil_turns_v1"
         if language == "tamil" else "openai_server_vad_english_v1"
     )
-    if not customer.get("organization_id"):
+    if not customer.get("tenant_id"):
         db.close()
         await websocket.close(code=1008, reason="Customer context is unavailable")
         return
-    organization_id = int(customer["organization_id"])
-    cursor.execute("SELECT name FROM organizations WHERE id=%s", (organization_id,))
-    organization_name = (cursor.fetchone() or {}).get("name") or "DigiDara Technologies"
+    tenant_id = int(customer["tenant_id"])
+    cursor.execute("SELECT name FROM tenants WHERE id=%s", (tenant_id,))
+    tenant_name = (cursor.fetchone() or {}).get("name") or "DigiDara Technologies"
     campaign = campaign_service.get_campaign_by_id(
-        db, campaign_id, organization_id
+        db, campaign_id, tenant_id
     ) or {}
     memory = build_memory_context(get_memory(db, customer_id))
     # Preserve the established English flow. Tamil uses the newer lean,
     # question-specific retrieval path.
     knowledge = "" if language == "tamil" else get_fast_context(
-        "en", organization_id=organization_id, db=db,
+        "en", tenant_id=tenant_id, db=db,
     )
     instructions = _instructions(
-        customer, campaign, language, memory, knowledge, organization_name,
+        customer, campaign, language, memory, knowledge, tenant_name,
     )
     prompt_metrics = (
-        initial_prompt_metrics(language, customer, campaign, memory, organization_name)
+        initial_prompt_metrics(language, customer, campaign, memory, tenant_name)
         if language == "tamil"
         else {
             "profile": SALES_CONVERSATION_PROFILE,
@@ -984,7 +984,7 @@ async def openai_realtime(
                     print(f"[OpenAI Realtime] failed to save end reason: {exc}")
                 try:
                     await asyncio.to_thread(
-                        get_telephony_provider(db, call_organization_id).terminate_call,
+                        get_telephony_provider(db, call_tenant_id).terminate_call,
                         call_id=call_sid,
                         request_id=None,
                     )
@@ -1752,7 +1752,7 @@ async def openai_realtime(
                     if not is_end_call_intent(transcript, response_language):
                         timing["qa_started_ms"] = turn_clock_ms()
                         qa_answer = campaign_qa_service.match_qa(
-                            db, organization_id, campaign_id, transcript, response_language,
+                            db, tenant_id, campaign_id, transcript, response_language,
                         )
                         timing["qa_completed_ms"] = turn_clock_ms()
                         if qa_answer is not None:
@@ -1788,7 +1788,7 @@ async def openai_realtime(
                             lang="ta" if response_language == "tamil" else "en",
                             top_k=3,
                             min_score=0.2,
-                            organization_id=organization_id,
+                            tenant_id=tenant_id,
                             db=db,
                         )
                         timing["rag_completed_ms"] = turn_clock_ms()
@@ -1968,12 +1968,12 @@ async def openai_realtime(
                             if phone:
                                 cur.execute(
                                     """INSERT INTO suppression_list
-                                       (organization_id,phone_hash,reason,source)
+                                       (tenant_id,phone_hash,reason,source)
                                        VALUES (%s,%s,'customer_opt_out','realtime_voice')
                                        ON DUPLICATE KEY UPDATE
                                          reason=VALUES(reason),source=VALUES(source)""",
                                     (
-                                        organization_id,
+                                        tenant_id,
                                         phone_hash,
                                     ),
                                 )
@@ -2110,7 +2110,7 @@ async def openai_realtime(
                                         "output_modalities": response_output_modalities(
                                             response_language
                                         ),
-                                        "instructions": _greeting_instruction(customer, language, organization_name),
+                                        "instructions": _greeting_instruction(customer, language, tenant_name),
                                     },
                                 }))
                     elif kind == "media":
@@ -2393,12 +2393,12 @@ async def openai_realtime(
                                                 if phone:
                                                     cur.execute(
                                                         """INSERT INTO suppression_list
-                                                           (organization_id,phone_hash,reason,source)
+                                                           (tenant_id,phone_hash,reason,source)
                                                            VALUES (%s,%s,'customer_opt_out','realtime_voice')
                                                            ON DUPLICATE KEY UPDATE
                                                              reason=VALUES(reason),source=VALUES(source)""",
                                                         (
-                                                            organization_id,
+                                                            tenant_id,
                                                             phone_hash,
                                                         ),
                                                     )
@@ -2483,12 +2483,12 @@ async def openai_realtime(
                                     if phone:
                                         cur.execute(
                                             """INSERT INTO suppression_list
-                                               (organization_id,phone_hash,reason,source)
+                                               (tenant_id,phone_hash,reason,source)
                                                VALUES (%s,%s,'customer_opt_out','realtime_voice')
                                                ON DUPLICATE KEY UPDATE
                                                  reason=VALUES(reason),source=VALUES(source)""",
                                             (
-                                                organization_id,
+                                                tenant_id,
                                                 phone_hash,
                                             ),
                                         )

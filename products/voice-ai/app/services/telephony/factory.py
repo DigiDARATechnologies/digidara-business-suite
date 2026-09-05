@@ -6,11 +6,11 @@ from .plivo_provider import PlivoProvider
 
 
 def get_telephony_provider(
-    db: Any = None, organization_id: Optional[int] = None,
+    db: Any = None, tenant_id: Optional[int] = None,
 ) -> TelephonyProvider:
     """Build the configured telephony provider.
 
-    Pass db + organization_id to resolve that tenant's own stored Plivo
+    Pass db + tenant_id to resolve that tenant's own stored Plivo
     credentials (falling back to the shared .env values if it has none
     configured). Called with no arguments, this always uses the shared
     .env credentials — the correct behavior for any caller that doesn't
@@ -21,10 +21,10 @@ def get_telephony_provider(
         raise RuntimeError(
             f"Unsupported TELEPHONY_PROVIDER={provider!r}; this release supports 'plivo'."
         )
-    if db is not None and organization_id is not None:
+    if db is not None and tenant_id is not None:
         from app.services.tenant_credentials_service import resolve_plivo_credentials
 
-        creds = resolve_plivo_credentials(db, organization_id)
+        creds = resolve_plivo_credentials(db, tenant_id)
         return PlivoProvider(
             auth_id=creds.get("auth_id"),
             auth_token=creds.get("auth_token"),

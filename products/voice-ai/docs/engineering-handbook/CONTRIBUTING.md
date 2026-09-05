@@ -48,7 +48,7 @@ See [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md) for the full framework detail. 
 ## What Not to Do
 
 - Do not disable Plivo webhook signature validation (`PLIVO_VALIDATE_SIGNATURES`) outside local development, for any reason, temporarily or otherwise.
-- Do not hardcode `organization_id` (or any tenant identifier). Every tenant-owned read/write must derive and enforce organization context using the established authenticated or provider-correlated path.
+- Do not hardcode `tenant_id` (or any tenant identifier). Every tenant-owned read/write must derive and enforce tenant context using the established authenticated or provider-correlated path.
 - Do not commit `.env`, `credentials.json`, or any file containing real secrets or real customer phone numbers/PII.
 - Do not add a new telephony/AI provider integration without checking whether it belongs behind the existing provider-abstraction pattern (`app/services/telephony/`) rather than being called directly from orchestration code.
 - Do not merge a prompt change without running it past the token-budget tests and, ideally, a real test call.

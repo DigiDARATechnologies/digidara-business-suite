@@ -23,7 +23,7 @@ def create_campaign(
 ):
     try:
         return campaign_service.create_campaign(
-            db, admin["organization_id"], campaign_in
+            db, admin["tenant_id"], campaign_in
         )
     except Exception as e:
         raise HTTPException(
@@ -44,7 +44,7 @@ def read_campaigns(
     db: pymysql.Connection = Depends(get_db)
 ):
     return campaign_service.get_all_campaigns(
-        db, admin["organization_id"], skip=skip, limit=limit
+        db, admin["tenant_id"], skip=skip, limit=limit
     )
 
 @router.get(
@@ -58,7 +58,7 @@ def read_campaign(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    campaign = campaign_service.get_campaign_by_id(db, id, admin["organization_id"])
+    campaign = campaign_service.get_campaign_by_id(db, id, admin["tenant_id"])
     if not campaign:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -79,7 +79,7 @@ def update_campaign(
     db: pymysql.Connection = Depends(get_db)
 ):
     # Check if target campaign exists
-    campaign = campaign_service.get_campaign_by_id(db, id, admin["organization_id"])
+    campaign = campaign_service.get_campaign_by_id(db, id, admin["tenant_id"])
     if not campaign:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -88,7 +88,7 @@ def update_campaign(
 
     try:
         updated = campaign_service.update_campaign(
-            db, id, admin["organization_id"], campaign_in
+            db, id, admin["tenant_id"], campaign_in
         )
 
         # Invalidate ALL cached greeting audio/text for this campaign across every
@@ -126,7 +126,7 @@ def delete_campaign(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    success = campaign_service.delete_campaign(db, id, admin["organization_id"])
+    success = campaign_service.delete_campaign(db, id, admin["tenant_id"])
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

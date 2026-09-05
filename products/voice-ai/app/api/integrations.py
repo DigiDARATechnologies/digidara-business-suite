@@ -1,4 +1,4 @@
-"""Per-organization provider credential management (Integrations settings)."""
+"""Per-tenant provider credential management (Integrations settings)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ class CredentialInput(BaseModel):
 
 @router.get("/credentials")
 def list_credentials(admin=Depends(current_admin), db=Depends(get_db)):
-    return creds.list_credential_status(db, admin["organization_id"])
+    return creds.list_credential_status(db, admin["tenant_id"])
 
 
 @router.put("/credentials/{provider}")
@@ -26,7 +26,7 @@ def upsert_credential(
     provider: str, data: CredentialInput, admin=Depends(current_admin), db=Depends(get_db),
 ):
     try:
-        creds.set_credential(db, admin["organization_id"], provider, data.fields)
+        creds.set_credential(db, admin["tenant_id"], provider, data.fields)
     except creds.UnknownProviderError as exc:
         raise HTTPException(404, str(exc)) from exc
     except creds.CredentialEncryptionError as exc:
@@ -38,5 +38,5 @@ def upsert_credential(
 
 @router.delete("/credentials/{provider}")
 def remove_credential(provider: str, admin=Depends(current_admin), db=Depends(get_db)):
-    creds.delete_credential(db, admin["organization_id"], provider)
+    creds.delete_credential(db, admin["tenant_id"], provider)
     return {"message": f"{provider.capitalize()} credentials removed; using shared defaults"}

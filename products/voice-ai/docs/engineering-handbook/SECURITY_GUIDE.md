@@ -5,22 +5,22 @@
 - Credentials are verified against `app_users.password_hash`, hashed with PBKDF2-HMAC-SHA256 using a unique random salt and 310,000 iterations (`app/services/auth_service.py`: `hash_password`/`verify_password`). Plaintext passwords are never stored or logged.
 - Sessions use an application-issued HMAC-SHA256 bearer token: `issue_token(user)` on successful login or admin bootstrap and `decode_token(token)` for signature and expiry validation. The `current_admin` FastAPI dependency then reloads the user and requires an active administrator account.
 - Every private HTTP route is covered by `current_admin`. The deliberately public HTTP surface is limited to login/onboarding status, open workspace registration, protected first-admin bootstrap, static language-prompt audio, legacy telephony callbacks, and the signed Plivo callback path. `tests/test_auth_coverage.py` fails if a newly added application HTTP route is neither authenticated nor explicitly classified as public.
-- `/auth/workspaces` is the normal open path for creating a new organization and its first administrator. The older `/auth/bootstrap-admin` setup/recovery path remains gated by an `ADMIN_BOOTSTRAP_KEY` environment secret of at least 12 characters and returns `409` once any password-backed administrator exists. Do not reuse that operator secret as a customer registration credential.
+- `/auth/workspaces` is the normal open path for creating a new tenant and its first administrator. The older `/auth/bootstrap-admin` setup/recovery path remains gated by an `ADMIN_BOOTSTRAP_KEY` environment secret of at least 12 characters and returns `409` once any password-backed administrator exists. Do not reuse that operator secret as a customer registration credential.
 - Account lockout is enforced through `authenticate_user()`: failed passwords atomically increment `failed_login_attempts`; the current policy locks an account after three consecutive failures for 60 seconds; locked requests are rejected before password verification; and a successful login clears both the counter and `locked_until`. `AUTH_MAX_FAILED_LOGIN_ATTEMPTS` and `AUTH_ACCOUNT_LOCKOUT_SECONDS` configure the bounded policy. The login API returns authoritative attempts remaining or retry seconds, and the sign-in page displays a persistent countdown. The planned production policy is five attempts and 15 minutes after operational testing.
 - `mfa_enabled` exists as a schema column with no MFA flow implemented yet. Do not present this field as "MFA is supported" in any customer-facing material until an actual second factor is implemented.
 
 ## Authorization
 
-- Authorization is currently binary: all private HTTP routes require `current_admin`, which requires `role_code == "admin"`, an active user, and an active organization. The signed token organization must match the database-backed user organization. There is still no non-admin role with a defined permission set.
-- Admin creation inherits the authenticated admin's organization. The legacy first-admin bootstrap selects the configured active organization instead of assuming tenant `1`; new organizations use the open workspace registration flow below.
-- `POST /auth/workspaces` intentionally allows registration without an operator secret. The organization, first administrator, and audit event are committed atomically. The workspace ID is supplied during login and scopes account lookup before password verification. The legacy `/auth/bootstrap-admin` route remains protected by `ADMIN_BOOTSTRAP_KEY` because it is a separate recovery/setup mechanism.
+- Authorization is currently binary: all private HTTP routes require `current_admin`, which requires `role_code == "admin"`, an active user, and an active tenant. The signed token tenant must match the database-backed user tenant. There is still no non-admin role with a defined permission set.
+- Admin creation inherits the authenticated admin's tenant. The legacy first-admin bootstrap selects the configured active tenant instead of assuming tenant `1`; new tenants use the open workspace registration flow below.
+- `POST /auth/workspaces` intentionally allows registration without an operator secret. The tenant, first administrator, and audit event are committed atomically. The workspace ID is supplied during login and scopes account lookup before password verification. The legacy `/auth/bootstrap-admin` route remains protected by `ADMIN_BOOTSTRAP_KEY` because it is a separate recovery/setup mechanism.
 - Open registration is approved for the current local phase, but must not be exposed as commercial internet signup without email verification, per-IP/per-identity rate limiting or CAPTCHA, account recovery/suspension, and server-enforced payment entitlements. Until payment integration is implemented, a newly registered administrator has the same product permissions as existing administrators.
 - When RBAC is built out (Epic A), design permissions around the concrete roles this business actually has (counsellor, campaign manager, org admin, platform admin) rather than a generic permission-string system with no real consumers yet — consistent with the "no speculative abstraction" principle in [ENGINEERING_GUIDELINES.md](#).
 
 ## Tenant Isolation
 
-- Schema-level isolation exists for the operational core, and customer email uniqueness is composite on `(organization_id, email)` rather than global.
-- Application-level isolation derives organization context from the authenticated principal for private routes and from signed provider-correlated customer/campaign records for the Plivo/OpenAI call path. The audited customer, campaign, call, insight, chat, lead, suppression, and admin-user queries are scoped by organization. Regression tests cover token binding, direct service queries, cross-tenant call-detail denial, analytics, and indirect chat/lead/memory paths.
+- Schema-level isolation exists for the operational core, and customer email uniqueness is composite on `(tenant_id, email)` rather than global.
+- Application-level isolation derives tenant context from the authenticated principal for private routes and from signed provider-correlated customer/campaign records for the Plivo/OpenAI call path. The audited customer, campaign, call, insight, chat, lead, suppression, and admin-user queries are scoped by tenant. Regression tests cover token binding, direct service queries, cross-tenant call-detail denial, analytics, and indirect chat/lead/memory paths.
 - This does not yet make the platform complete multi-tenant SaaS: provider credentials remain shared through environment configuration, knowledge-base content is global, open registration lacks abuse controls and payment entitlements, and RBAC remains admin-only.
 
 ## Secrets Management
@@ -41,7 +41,7 @@
 
 ## OWASP-Relevant Gaps to Close
 
-- **Broken access control:** the audited operational data boundary is organization-scoped; non-admin RBAC, tenant provisioning, global knowledge content, and shared provider credentials remain the principal access-model gaps.
+- **Broken access control:** the audited operational data boundary is tenant-scoped; non-admin RBAC, tenant provisioning, global knowledge content, and shared provider credentials remain the principal access-model gaps.
 - **Security logging & monitoring failures:** `audit_logs` exists and is used for admin-account creation only today; calling, customer-data export, credential rotation, and suppression-list changes are not yet audit-logged. Expand coverage per [ENGINEERING_ROADMAP.md](#) Epic G.
 - **Rate limiting:** no per-IP rate limiting exists on `/auth/login`, `/auth/bootstrap-admin`, or any other endpoint. Per-account lockout now limits repeated password guessing against known accounts, but IP-based throttling remains recommended before internet-facing deployment to reduce distributed attempts and login-endpoint load.
 
@@ -64,7 +64,7 @@ Not currently implemented anywhere in the reviewed API surface. Prioritize, in o
 
 ## Audit Logging
 
-- `audit_logs` (organization-scoped, actor-attributed, with `action`, `resource_type`, `resource_id`, `result`, and a `metadata_json` field) is the correct mechanism and schema for this; today it is only written to on admin-user creation.
+- `audit_logs` (tenant-scoped, actor-attributed, with `action`, `resource_type`, `resource_id`, `result`, and a `metadata_json` field) is the correct mechanism and schema for this; today it is only written to on admin-user creation.
 - Priority actions to add audit coverage for, in order: authentication events (login success/failure, lockout trigger), suppression-list changes (a compliance-sensitive action), customer data export/deletion, credential rotation, and campaign creation/modification (since campaign `ai_prompt` content directly drives what the AI says to customers).
 
 ## Incident Response

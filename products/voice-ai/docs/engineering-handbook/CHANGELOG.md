@@ -2,6 +2,10 @@
 
 This changelog tracks architecturally significant milestones, not every commit. See git history for line-level detail.
 
+## Business Suite Tenant Terminology Alignment (2026-09-05)
+
+Renamed `organization`/`organization_id`/`organizations` to `tenant`/`tenant_id`/`tenants` across the schema, backend, frontend, and tests, and added an additive `tenant_memberships` table, per the DigiDARA Business Suite architecture decision designating "tenant" as the canonical cross-product isolation concept. See [ARCHITECTURE_DECISION_RECORD.md](#) ADR-011 for the full rationale, including why user-facing product copy ("Organization name", "workspace") deliberately did not change. No SaaS functionality (isolation, RBAC, billing, credentials, onboarding) was redesigned — every entry below this one still describes the same real mechanisms, just under their prior name.
+
 ## Current Milestone — Prototype Hardening Pass (2026-08-05)
 
 A focused engineering pass converting several known-broken or known-incomplete behaviors in the working prototype into fixed, tested functionality, plus this documentation package.

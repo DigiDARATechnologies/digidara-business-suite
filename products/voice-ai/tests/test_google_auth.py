@@ -53,9 +53,9 @@ class FindOrCreateUserViaGoogleTests(unittest.TestCase):
 
     def test_existing_single_org_user_signs_in_and_touches_last_login(self):
         conn, cursor = self._conn_with({
-            "id": 9, "organization_id": 3, "email": "person@example.com",
+            "id": 9, "tenant_id": 3, "email": "person@example.com",
             "full_name": "Person", "role_code": "admin", "is_active": 1,
-            "workspace_slug": "acme", "organization_name": "Acme",
+            "workspace_slug": "acme", "tenant_name": "Acme",
             "matching_accounts": 1,
         })
         user = workspace_service.find_or_create_user_via_google(
@@ -69,9 +69,9 @@ class FindOrCreateUserViaGoogleTests(unittest.TestCase):
 
     def test_ambiguous_email_across_workspaces_fails_closed(self):
         conn, _cursor = self._conn_with({
-            "id": 9, "organization_id": 3, "email": "person@example.com",
+            "id": 9, "tenant_id": 3, "email": "person@example.com",
             "full_name": "Person", "role_code": "admin", "is_active": 1,
-            "workspace_slug": "acme", "organization_name": "Acme",
+            "workspace_slug": "acme", "tenant_name": "Acme",
             "matching_accounts": 2,
         })
         with self.assertRaises(WorkspaceRequiredError):

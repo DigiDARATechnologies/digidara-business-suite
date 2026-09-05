@@ -1,7 +1,7 @@
 """Pre-generated campaign Q&A bank.
 
 An LLM writes a bank of likely question/answer pairs once, when a campaign
-is created or updated -- grounded only in that organization's own approved
+is created or updated -- grounded only in that tenant's own approved
 knowledge (never invented fees, dates, or guarantees, same rule as every
 other prompt builder in this codebase). A live call matches the caller's
 actual question against this bank (BM25, the same mechanism
@@ -186,16 +186,16 @@ def _clean_pair(raw: dict) -> Optional[tuple[str, str, str, str]]:
 
 
 def generate_qa_bank(
-    db: Any, organization_id: int, campaign_id: int, campaign: dict,
+    db: Any, tenant_id: int, campaign_id: int, campaign: dict,
 ) -> bool:
     """Best-effort: never raises. Returns whether generation succeeded, so
     campaign create/update can proceed either way -- a campaign is fully
     usable (live generation only) with no Q&A bank at all."""
-    api_key = (resolve_openai_api_key(db, organization_id) or "").strip()
+    api_key = (resolve_openai_api_key(db, tenant_id) or "").strip()
     if not api_key:
         return False
     try:
-        knowledge = get_fast_context("ta", organization_id=organization_id, db=db)
+        knowledge = get_fast_context("ta", tenant_id=tenant_id, db=db)
         user_prompt = (
             f"Campaign objective: {campaign.get('objective') or ''}\n\n"
             f"Campaign script/instructions: {campaign.get('ai_prompt') or ''}\n\n"
@@ -212,14 +212,14 @@ def generate_qa_bank(
 
     cursor = db.cursor()
     cursor.execute(
-        "DELETE FROM campaign_qa_pairs WHERE organization_id=%s AND campaign_id=%s",
-        (organization_id, campaign_id),
+        "DELETE FROM campaign_qa_pairs WHERE tenant_id=%s AND campaign_id=%s",
+        (tenant_id, campaign_id),
     )
     cursor.executemany(
         "INSERT INTO campaign_qa_pairs "
-        "(organization_id, campaign_id, question_ta, question_en, answer_ta, answer_en) "
+        "(tenant_id, campaign_id, question_ta, question_en, answer_ta, answer_en) "
         "VALUES (%s, %s, %s, %s, %s, %s)",
-        [(organization_id, campaign_id, *pair) for pair in pairs],
+        [(tenant_id, campaign_id, *pair) for pair in pairs],
     )
     db.commit()
     # Self-invalidate rather than relying on every caller to remember to --
@@ -228,7 +228,7 @@ def generate_qa_bank(
     # only place that called invalidate_qa_index() separately) left a
     # long-running server process's cache pinned on "no pairs" from an
     # earlier lookup, so a freshly generated bank was silently never used.
-    invalidate_qa_index(organization_id, campaign_id)
+    invalidate_qa_index(tenant_id, campaign_id)
     return True
 
 
@@ -236,20 +236,20 @@ _INDEX_CACHE: dict[tuple[int, int], _BM25Index] = {}
 _PAIRS_CACHE: dict[tuple[int, int], list[dict]] = {}
 
 
-def invalidate_qa_index(organization_id: int, campaign_id: int) -> None:
-    key = (organization_id, campaign_id)
+def invalidate_qa_index(tenant_id: int, campaign_id: int) -> None:
+    key = (tenant_id, campaign_id)
     _INDEX_CACHE.pop(key, None)
     _PAIRS_CACHE.pop(key, None)
 
 
-def _load_index(db: Any, organization_id: int, campaign_id: int, language: str) -> Optional[_BM25Index]:
-    key = (organization_id, campaign_id)
+def _load_index(db: Any, tenant_id: int, campaign_id: int, language: str) -> Optional[_BM25Index]:
+    key = (tenant_id, campaign_id)
     if key not in _PAIRS_CACHE:
         cursor = db.cursor()
         cursor.execute(
             "SELECT question_ta, question_en, answer_ta, answer_en "
-            "FROM campaign_qa_pairs WHERE organization_id=%s AND campaign_id=%s",
-            (organization_id, campaign_id),
+            "FROM campaign_qa_pairs WHERE tenant_id=%s AND campaign_id=%s",
+            (tenant_id, campaign_id),
         )
         _PAIRS_CACHE[key] = cursor.fetchall() or []
     pairs = _PAIRS_CACHE[key]
@@ -265,7 +265,7 @@ def _load_index(db: Any, organization_id: int, campaign_id: int, language: str) 
 
 
 def match_qa(
-    db: Any, organization_id: int, campaign_id: int, transcript: str, language: str,
+    db: Any, tenant_id: int, campaign_id: int, transcript: str, language: str,
 ) -> Optional[str]:
     """Returns the pre-written answer (in `language`) for the closest
     matching bank question, or None if there's no bank, no match, or the
@@ -273,7 +273,7 @@ def match_qa(
     generation in every one of those cases."""
     if is_contact_request(transcript):
         return None
-    index = _load_index(db, organization_id, campaign_id, language)
+    index = _load_index(db, tenant_id, campaign_id, language)
     if index is None:
         return None
     results = index.query(transcript, top_k=1)
@@ -289,7 +289,7 @@ def match_qa(
     # canned answer when the match isn't grounded in real shared content.
     if _meaningful_term_overlap_count(transcript, doc.text) < MINIMUM_MEANINGFUL_OVERLAP:
         return None
-    pairs = _PAIRS_CACHE.get((organization_id, campaign_id)) or []
+    pairs = _PAIRS_CACHE.get((tenant_id, campaign_id)) or []
     pair_index = int(doc.id)
     if pair_index >= len(pairs):
         return None

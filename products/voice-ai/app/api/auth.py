@@ -46,12 +46,12 @@ class TeamMemberInput(AdminInput):
     role_code: str = Field(default="agent", pattern="^(admin|agent)$")
 
 
-class OrganizationUpdateInput(BaseModel):
+class TenantUpdateInput(BaseModel):
     name: str = Field(min_length=2, max_length=180)
 
 
 class WorkspaceInput(BaseModel):
-    organization_name: str = Field(min_length=2, max_length=180)
+    tenant_name: str = Field(min_length=2, max_length=180)
     workspace_slug: str = Field(
         min_length=3,
         max_length=100,
@@ -79,9 +79,9 @@ def _authenticated_user(authorization: str | None, db) -> dict:
         raise HTTPException(401, "Sign in to continue")
     try: claims = decode_token(authorization[7:])
     except Exception: raise HTTPException(401, "Session is invalid or expired")
-    cur=db.cursor(); cur.execute("SELECT u.id,u.organization_id,u.email,u.full_name,u.role_code,u.is_active,o.name AS organization_name,o.slug AS workspace_slug FROM app_users u JOIN organizations o ON o.id=u.organization_id AND o.status='active' WHERE u.id=%s", (claims["sub"],)); user=cur.fetchone()
+    cur=db.cursor(); cur.execute("SELECT u.id,u.tenant_id,u.email,u.full_name,u.role_code,u.is_active,o.name AS tenant_name,o.slug AS workspace_slug FROM app_users u JOIN tenants o ON o.id=u.tenant_id AND o.status='active' WHERE u.id=%s", (claims["sub"],)); user=cur.fetchone()
     if not user or not user["is_active"]: raise HTTPException(403, "Account access required")
-    if int(claims.get("organization_id") or 0) != int(user["organization_id"]):
+    if int(claims.get("tenant_id") or 0) != int(user["tenant_id"]):
         raise HTTPException(401, "Session is invalid or expired")
     return user
 
@@ -113,12 +113,14 @@ def bootstrap_admin(data: AdminInput, db=Depends(get_db)):
     cur=db.cursor(); cur.execute("SELECT COUNT(*) total FROM app_users WHERE role_code='admin' AND password_hash IS NOT NULL")
     if int((cur.fetchone() or {}).get("total") or 0) != 0: raise HTTPException(409, "Administrator already exists")
     _require_bootstrap_key(data.bootstrap_key)
-    cur.execute("SELECT id FROM organizations WHERE status='active' ORDER BY id LIMIT 1")
-    organization = cur.fetchone()
-    if not organization: raise HTTPException(503, "No active organization is configured")
-    organization_id = int(organization["id"])
-    cur.execute("INSERT INTO app_users (organization_id,email,password_hash,full_name,role_code) VALUES (%s,%s,%s,%s,'admin')", (organization_id,data.email.lower(),hash_password(data.password),data.full_name.strip()))
-    db.commit(); cur.execute("SELECT id,organization_id,email,full_name,role_code FROM app_users WHERE id=%s",(cur.lastrowid,)); user=cur.fetchone()
+    cur.execute("SELECT id FROM tenants WHERE status='active' ORDER BY id LIMIT 1")
+    tenant = cur.fetchone()
+    if not tenant: raise HTTPException(503, "No active tenant is configured")
+    tenant_id = int(tenant["id"])
+    cur.execute("INSERT INTO app_users (tenant_id,email,password_hash,full_name,role_code) VALUES (%s,%s,%s,%s,'admin')", (tenant_id,data.email.lower(),hash_password(data.password),data.full_name.strip()))
+    new_user_id = cur.lastrowid
+    cur.execute("INSERT INTO tenant_memberships (user_id,tenant_id,role_code,status) VALUES (%s,%s,'admin','active')", (new_user_id, tenant_id))
+    db.commit(); cur.execute("SELECT id,tenant_id,email,full_name,role_code FROM app_users WHERE id=%s",(new_user_id,)); user=cur.fetchone()
     return {"token":issue_token(user),"user":user}
 
 
@@ -129,7 +131,7 @@ def create_workspace(request: Request, data: WorkspaceInput, db=Depends(get_db))
     try:
         user = workspace_service.create_workspace_with_admin(
             db,
-            organization_name=data.organization_name,
+            tenant_name=data.tenant_name,
             workspace_slug=data.workspace_slug,
             admin_name=data.full_name,
             admin_email=data.email,
@@ -172,7 +174,7 @@ def login(request: Request, data: LoginInput, db=Depends(get_db)):
         if exc.attempts_remaining is not None:
             detail["attempts_remaining"] = exc.attempts_remaining
         raise HTTPException(401, detail)
-    return {"token":issue_token(user),"user":{k:user[k] for k in ("id","organization_id","organization_name","workspace_slug","email","full_name","role_code")}}
+    return {"token":issue_token(user),"user":{k:user[k] for k in ("id","tenant_id","tenant_name","workspace_slug","email","full_name","role_code")}}
 
 @router.post("/auth/google")
 @limiter.limit("20/minute")
@@ -196,37 +198,41 @@ def google_login(request: Request, data: GoogleAuthInput, db=Depends(get_db)):
         )
     return {"token": issue_token(user), "user": {
         k: user[k] for k in
-        ("id", "organization_id", "organization_name", "workspace_slug", "email", "full_name", "role_code")
+        ("id", "tenant_id", "tenant_name", "workspace_slug", "email", "full_name", "role_code")
     }}
 
 
-@router.patch("/organizations/me")
-def update_organization(data: OrganizationUpdateInput, admin=Depends(current_admin), db=Depends(get_db)):
-    """Renames the caller's own organization. This name is what the AI
+@router.patch("/tenants/me")
+def update_tenant(data: TenantUpdateInput, admin=Depends(current_admin), db=Depends(get_db)):
+    """Renames the caller's own tenant. This name is what the AI
     introduces itself as on every live call (see build_greeting_instruction
     in conversation_policy_service.py), so a change here takes effect on
     the very next call — no redeploy needed."""
     name = data.name.strip()
     cur = db.cursor()
-    cur.execute("UPDATE organizations SET name=%s WHERE id=%s", (name, admin["organization_id"]))
+    cur.execute("UPDATE tenants SET name=%s WHERE id=%s", (name, admin["tenant_id"]))
     cur.execute(
-        "INSERT INTO audit_logs (organization_id,actor_user_id,action,resource_type,resource_id,result) "
-        "VALUES (%s,%s,'organization_renamed','organization',%s,'success')",
-        (admin["organization_id"], admin["id"], str(admin["organization_id"])),
+        "INSERT INTO audit_logs (tenant_id,actor_user_id,action,resource_type,resource_id,result) "
+        "VALUES (%s,%s,'tenant_renamed','tenant',%s,'success')",
+        (admin["tenant_id"], admin["id"], str(admin["tenant_id"])),
     )
     db.commit()
-    return {"organization_name": name}
+    return {"tenant_name": name}
 
 
 @router.post("/admin/users")
 def create_admin(data: TeamMemberInput, admin=Depends(current_admin), db=Depends(get_db)):
     cur=db.cursor()
-    try: cur.execute("INSERT INTO app_users (organization_id,email,password_hash,full_name,role_code) VALUES (%s,%s,%s,%s,%s)",(admin["organization_id"],data.email.lower(),hash_password(data.password),data.full_name.strip(),data.role_code)); db.commit()
+    try: cur.execute("INSERT INTO app_users (tenant_id,email,password_hash,full_name,role_code) VALUES (%s,%s,%s,%s,%s)",(admin["tenant_id"],data.email.lower(),hash_password(data.password),data.full_name.strip(),data.role_code)); db.commit()
     except Exception: db.rollback(); raise HTTPException(409,"That email is already registered")
     new_id=cur.lastrowid
     cur.execute(
-        "INSERT INTO audit_logs (organization_id,actor_user_id,action,resource_type,resource_id,result,metadata_json) "
+        "INSERT INTO tenant_memberships (user_id,tenant_id,role_code,status) VALUES (%s,%s,%s,'active')",
+        (new_id, admin["tenant_id"], data.role_code),
+    )
+    cur.execute(
+        "INSERT INTO audit_logs (tenant_id,actor_user_id,action,resource_type,resource_id,result,metadata_json) "
         "VALUES (%s,%s,'team_member_created','app_user',%s,'success',%s)",
-        (admin["organization_id"],admin["id"],str(new_id),json.dumps({"role_code": data.role_code})),
+        (admin["tenant_id"],admin["id"],str(new_id),json.dumps({"role_code": data.role_code})),
     ); db.commit()
     return {"message": f"{'Administrator' if data.role_code == 'admin' else 'Team member'} created"}

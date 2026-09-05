@@ -48,13 +48,13 @@ class CheckoutOut(BaseModel):
     plan_code: str
 
 
-def _audit(db, organization_id: int, actor_user_id: int, action: str, resource_id: str) -> None:
-    """Same shape as the organization_renamed audit-log insert in auth.py."""
+def _audit(db, tenant_id: int, actor_user_id: int, action: str, resource_id: str) -> None:
+    """Same shape as the tenant_renamed audit-log insert in auth.py."""
     cursor = db.cursor()
     cursor.execute(
-        "INSERT INTO audit_logs (organization_id,actor_user_id,action,resource_type,resource_id,result) "
+        "INSERT INTO audit_logs (tenant_id,actor_user_id,action,resource_type,resource_id,result) "
         "VALUES (%s,%s,%s,'subscription',%s,'success')",
-        (organization_id, actor_user_id, action, resource_id),
+        (tenant_id, actor_user_id, action, resource_id),
     )
 
 
@@ -68,20 +68,20 @@ def list_plans(admin: dict = Depends(current_admin), db=Depends(get_db)):
     return cursor.fetchall()
 
 
-@router.get("/subscription", response_model=SubscriptionOut, summary="This organization's current subscription state")
+@router.get("/subscription", response_model=SubscriptionOut, summary="This tenant's current subscription state")
 def get_subscription(admin: dict = Depends(current_admin), db=Depends(get_db)):
     cursor = db.cursor()
     cursor.execute(
-        "SELECT plan_code,subscription_status,current_period_end FROM organizations WHERE id=%s",
-        (admin["organization_id"],),
+        "SELECT plan_code,subscription_status,current_period_end FROM tenants WHERE id=%s",
+        (admin["tenant_id"],),
     )
     org = cursor.fetchone()
     if not org:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Organization not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tenant not found")
     cursor.execute(
-        "SELECT cancel_at_period_end FROM subscriptions WHERE organization_id=%s "
+        "SELECT cancel_at_period_end FROM subscriptions WHERE tenant_id=%s "
         "ORDER BY id DESC LIMIT 1",
-        (admin["organization_id"],),
+        (admin["tenant_id"],),
     )
     latest = cursor.fetchone() or {}
     return SubscriptionOut(
@@ -108,7 +108,7 @@ def create_checkout(
         )
 
     cursor.execute(
-        "SELECT razorpay_customer_id, name FROM organizations WHERE id=%s", (admin["organization_id"],)
+        "SELECT razorpay_customer_id, name FROM tenants WHERE id=%s", (admin["tenant_id"],)
     )
     org = cursor.fetchone()
     customer_id = org.get("razorpay_customer_id")
@@ -117,18 +117,18 @@ def create_checkout(
             customer = razorpay_service.create_customer(name=org["name"], email=admin["email"])
             customer_id = customer["id"]
             cursor.execute(
-                "UPDATE organizations SET razorpay_customer_id=%s WHERE id=%s",
-                (customer_id, admin["organization_id"]),
+                "UPDATE tenants SET razorpay_customer_id=%s WHERE id=%s",
+                (customer_id, admin["tenant_id"]),
             )
         subscription = razorpay_service.create_subscription(plan["razorpay_plan_id"], customer_id)
     except razorpay_service.RazorpayNotConfiguredError as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
     cursor.execute(
-        "INSERT INTO subscriptions (organization_id,plan_code,razorpay_subscription_id,razorpay_customer_id,status) "
+        "INSERT INTO subscriptions (tenant_id,plan_code,razorpay_subscription_id,razorpay_customer_id,status) "
         "VALUES (%s,%s,%s,%s,%s)",
-        (admin["organization_id"], body.plan_code, subscription["id"], customer_id, subscription.get("status", "created")),
+        (admin["tenant_id"], body.plan_code, subscription["id"], customer_id, subscription.get("status", "created")),
     )
-    _audit(db, admin["organization_id"], admin["id"], "subscription_checkout_started", subscription["id"])
+    _audit(db, admin["tenant_id"], admin["id"], "subscription_checkout_started", subscription["id"])
     db.commit()
 
     return CheckoutOut(
@@ -138,13 +138,13 @@ def create_checkout(
     )
 
 
-@router.post("/cancel", response_model=SubscriptionOut, summary="Cancel this organization's subscription at period end")
+@router.post("/cancel", response_model=SubscriptionOut, summary="Cancel this tenant's subscription at period end")
 def cancel_subscription(admin: dict = Depends(current_admin), db=Depends(get_db)):
     cursor = db.cursor()
     cursor.execute(
-        "SELECT razorpay_subscription_id FROM subscriptions WHERE organization_id=%s "
+        "SELECT razorpay_subscription_id FROM subscriptions WHERE tenant_id=%s "
         "AND status IN ('active','created') ORDER BY id DESC LIMIT 1",
-        (admin["organization_id"],),
+        (admin["tenant_id"],),
     )
     sub = cursor.fetchone()
     if not sub:
@@ -158,7 +158,7 @@ def cancel_subscription(admin: dict = Depends(current_admin), db=Depends(get_db)
         "UPDATE subscriptions SET cancel_at_period_end=TRUE WHERE razorpay_subscription_id=%s",
         (sub["razorpay_subscription_id"],),
     )
-    _audit(db, admin["organization_id"], admin["id"], "subscription_cancel_requested", sub["razorpay_subscription_id"])
+    _audit(db, admin["tenant_id"], admin["id"], "subscription_cancel_requested", sub["razorpay_subscription_id"])
     db.commit()
     return get_subscription(admin=admin, db=db)
 
@@ -216,14 +216,14 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
             ),
         )
         cursor.execute(
-            "SELECT organization_id, plan_code FROM subscriptions WHERE razorpay_subscription_id=%s",
+            "SELECT tenant_id, plan_code FROM subscriptions WHERE razorpay_subscription_id=%s",
             (razorpay_subscription_id,),
         )
         sub = cursor.fetchone()
         if sub:
             org_status = _TERMINAL_TO_ORG_STATUS.get(razorpay_status, sub.get("status") or "active")
             cursor.execute(
-                "UPDATE organizations o "
+                "UPDATE tenants o "
                 "JOIN plans p ON p.code=%s "
                 "SET o.subscription_status=%s, o.plan_code=%s, o.monthly_call_limit=p.monthly_call_limit, "
                 "    o.current_period_start=FROM_UNIXTIME(%s), o.current_period_end=FROM_UNIXTIME(%s) "
@@ -231,7 +231,7 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
                 (
                     sub["plan_code"], org_status, sub["plan_code"],
                     entity.get("current_start"), entity.get("current_end"),
-                    sub["organization_id"],
+                    sub["tenant_id"],
                 ),
             )
 

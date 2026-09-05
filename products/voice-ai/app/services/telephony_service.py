@@ -43,7 +43,7 @@ def _public_base_url() -> str:
 
 
 def is_suppressed(
-    db, customer_id: int, organization_id: int,
+    db, customer_id: int, tenant_id: int,
     phone_number: Optional[str] = None,
 ) -> bool:
     """Return True if this customer must not be dialed.
@@ -54,9 +54,9 @@ def is_suppressed(
     """
     cursor = db.cursor()
     cursor.execute(
-        "SELECT do_not_call,is_active,organization_id,phone FROM customers "
-        "WHERE id=%s AND organization_id=%s",
-        (customer_id, organization_id),
+        "SELECT do_not_call,is_active,tenant_id,phone FROM customers "
+        "WHERE id=%s AND tenant_id=%s",
+        (customer_id, tenant_id),
     )
     customer = cursor.fetchone() or {}
     if customer.get("do_not_call"):
@@ -67,33 +67,33 @@ def is_suppressed(
     if not digits:
         return False
     phone_hash = hashlib.sha256(digits.encode("utf-8")).hexdigest()
-    if not customer or not customer.get("organization_id"):
+    if not customer or not customer.get("tenant_id"):
         return True
-    org_id = int(customer["organization_id"])
+    org_id = int(customer["tenant_id"])
     cursor.execute(
-        "SELECT 1 FROM suppression_list WHERE organization_id=%s AND phone_hash=%s LIMIT 1",
+        "SELECT 1 FROM suppression_list WHERE tenant_id=%s AND phone_hash=%s LIMIT 1",
         (org_id, phone_hash),
     )
     return cursor.fetchone() is not None
 
 
 def has_owned_call_context(
-    db, customer_id: int, campaign_id: int, organization_id: int,
+    db, customer_id: int, campaign_id: int, tenant_id: int,
 ) -> bool:
-    """Require both call parents to belong to the authenticated organization."""
+    """Require both call parents to belong to the authenticated tenant."""
     cursor = db.cursor()
     cursor.execute(
         """SELECT 1 FROM customers c
-           JOIN campaigns p ON p.id=%s AND p.organization_id=%s
-           WHERE c.id=%s AND c.organization_id=%s LIMIT 1""",
-        (campaign_id, organization_id, customer_id, organization_id),
+           JOIN campaigns p ON p.id=%s AND p.tenant_id=%s
+           WHERE c.id=%s AND c.tenant_id=%s LIMIT 1""",
+        (campaign_id, tenant_id, customer_id, tenant_id),
     )
     return cursor.fetchone() is not None
 
 
 def start_outbound_call(
     db,
-    organization_id: int,
+    tenant_id: int,
     customer_id: int,
     phone_number: str,
     campaign_id: int,
@@ -101,15 +101,15 @@ def start_outbound_call(
     sheet_row: Optional[int] = None,
 ) -> dict:
     _reload_env()
-    provider = get_telephony_provider(db, organization_id)
+    provider = get_telephony_provider(db, tenant_id)
     base_url = _public_base_url()
     duration_limit = call_duration_limit_seconds()
 
     if not has_owned_call_context(
-        db, customer_id, campaign_id, organization_id
+        db, customer_id, campaign_id, tenant_id
     ):
         return {
-            "message": "Customer or campaign is unavailable for this organization.",
+            "message": "Customer or campaign is unavailable for this tenant.",
             "provider": provider.name,
             "provider_call_id": None,
             "request_id": None,
@@ -117,7 +117,7 @@ def start_outbound_call(
             "status": "invalid_context",
         }
 
-    if is_suppressed(db, customer_id, organization_id, phone_number):
+    if is_suppressed(db, customer_id, tenant_id, phone_number):
         return {
             "message": "Customer is on the do-not-call list; call not placed.",
             "provider": provider.name,
@@ -127,7 +127,7 @@ def start_outbound_call(
             "status": "suppressed",
         }
 
-    quota_block = entitlement_service.check_call_quota(db, organization_id)
+    quota_block = entitlement_service.check_call_quota(db, tenant_id)
     if quota_block == "subscription_inactive":
         return {
             "message": "This workspace's subscription is not active; call not placed.",
@@ -148,7 +148,7 @@ def start_outbound_call(
         }
 
     existing = call_log_service.find_active_call(
-        db, customer_id, campaign_id, organization_id
+        db, customer_id, campaign_id, tenant_id
     )
     if existing:
         return {
@@ -165,7 +165,7 @@ def start_outbound_call(
     if not provider.is_configured() or not base_url or "your-" in base_url:
         request_id = f"sim_{int(time.time())}_{uuid.uuid4().hex[:8]}"
         log = call_log_service.create_call_log(
-            db, organization_id, customer_id, campaign_id, request_id, "simulated",
+            db, tenant_id, customer_id, campaign_id, request_id, "simulated",
             sheet_url, sheet_row, provider=provider.name,
             provider_request_id=request_id, correlation_id=correlation_id,
             provider_metadata={"time_limit_seconds": duration_limit},
@@ -190,7 +190,7 @@ def start_outbound_call(
     })
     provisional_id = f"pending_{correlation_id}"
     log = call_log_service.create_call_log(
-        db, organization_id, customer_id, campaign_id, provisional_id, "queued",
+        db, tenant_id, customer_id, campaign_id, provisional_id, "queued",
         sheet_url, sheet_row, provider=provider.name,
         correlation_id=correlation_id,
     )
@@ -199,7 +199,7 @@ def start_outbound_call(
     # with Plivo's own ring/answer time instead of running serially after
     # the customer picks up (see realtime_prewarm.py). Best-effort: never
     # blocks or fails this call if it doesn't work out.
-    realtime_prewarm.prewarm(correlation_id, organization_id, customer_id, campaign_id, db)
+    realtime_prewarm.prewarm(correlation_id, tenant_id, customer_id, campaign_id, db)
     try:
         result = provider.create_call(
             to=normalize_phone(phone_number),
@@ -226,7 +226,7 @@ def start_outbound_call(
         )
         db.commit()
         log = call_log_service.get_call_log_by_id(
-            db, log["id"], organization_id
+            db, log["id"], tenant_id
         )
         return {
             "message": "Call initiated successfully",
@@ -258,7 +258,7 @@ def start_outbound_call(
 
 
 def trigger_next_queued_call(
-    sheet_url: str, campaign_id: int, organization_id: int,
+    sheet_url: str, campaign_id: int, tenant_id: int,
 ) -> None:
     from app.database.db import get_db_connection
     from app.services import bulk_upload_service, customer_service, google_sheets_service
@@ -280,7 +280,7 @@ def trigger_next_queued_call(
                 continue
             customer_id = customer_service.upsert_customer(
                 db,
-                organization_id=organization_id,
+                tenant_id=tenant_id,
                 name=row.get("Name") or row.get("name") or "",
                 phone=phone,
                 language=(row.get("Language") or row.get("language") or "english").lower(),
@@ -290,12 +290,12 @@ def trigger_next_queued_call(
                 sheet_url=sheet_url,
                 sheet_row=row_index,
             )
-            if is_suppressed(db, customer_id, organization_id, phone):
+            if is_suppressed(db, customer_id, tenant_id, phone):
                 write_status(sheet_url, row_index, "do_not_call")
                 continue
             write_status(sheet_url, row_index, "calling")
             start_outbound_call(
-                db, organization_id, customer_id, phone, campaign_id,
+                db, tenant_id, customer_id, phone, campaign_id,
                 sheet_url, row_index,
             )
             break

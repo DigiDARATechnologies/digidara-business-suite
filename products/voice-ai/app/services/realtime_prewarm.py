@@ -137,7 +137,7 @@ async def _prewarm_and_expire(correlation_id: str, url: str, headers: dict) -> N
             pass
 
 
-def _load_greeting_context(customer_id: int, campaign_id: int, organization_id: int) -> Optional[dict]:
+def _load_greeting_context(customer_id: int, campaign_id: int, tenant_id: int) -> Optional[dict]:
     """Sync DB reads for the greeting -- run via asyncio.to_thread, with its
     own fresh connection since the request-scoped one that started this
     background task will already be closed by the time it runs."""
@@ -146,22 +146,22 @@ def _load_greeting_context(customer_id: int, campaign_id: int, organization_id: 
         cursor = db.cursor()
         cursor.execute(
             "SELECT id, name, phone, language, investigated_course "
-            "FROM customers WHERE id=%s AND organization_id=%s",
-            (customer_id, organization_id),
+            "FROM customers WHERE id=%s AND tenant_id=%s",
+            (customer_id, tenant_id),
         )
         customer = cursor.fetchone()
         if not customer:
             return None
-        cursor.execute("SELECT name FROM organizations WHERE id=%s", (organization_id,))
+        cursor.execute("SELECT name FROM tenants WHERE id=%s", (tenant_id,))
         org_row = cursor.fetchone()
-        organization_name = (org_row or {}).get("name") or "DigiDara Technologies"
-        return {"customer": customer, "organization_name": organization_name}
+        tenant_name = (org_row or {}).get("name") or "DigiDara Technologies"
+        return {"customer": customer, "tenant_name": tenant_name}
     finally:
         db.close()
 
 
 async def _generate_greeting(
-    correlation_id: str, organization_id: int, customer_id: int, campaign_id: int,
+    correlation_id: str, tenant_id: int, customer_id: int, campaign_id: int,
     api_key: str,
 ) -> None:
     result = PrewarmedGreeting()
@@ -175,12 +175,12 @@ async def _generate_greeting(
             # to pre-generate.
             return
         context = await asyncio.to_thread(
-            _load_greeting_context, customer_id, campaign_id, organization_id,
+            _load_greeting_context, customer_id, campaign_id, tenant_id,
         )
         if context is None:
             return
         customer = context["customer"]
-        organization_name = context["organization_name"]
+        tenant_name = context["tenant_name"]
         model = resolve_realtime_model("tamil")
         url = f"wss://api.openai.com/v1/realtime?model={model}"
         headers = {"Authorization": f"Bearer {api_key}"}
@@ -209,7 +209,7 @@ async def _generate_greeting(
                     "response": {
                         "output_modalities": ["text"],
                         "instructions": build_greeting_instruction(
-                            "tamil", customer, customer.get("id") or 0, organization_name,
+                            "tamil", customer, customer.get("id") or 0, tenant_name,
                         ),
                     },
                 }))
@@ -244,12 +244,12 @@ async def _generate_greeting(
         _pending_greetings.pop(correlation_id, None)
 
 
-def prewarm(correlation_id: str, organization_id: int, customer_id: int, campaign_id: int, db: Any) -> None:
+def prewarm(correlation_id: str, tenant_id: int, customer_id: int, campaign_id: int, db: Any) -> None:
     """Best-effort; never raises. Safe to call from a sync request handler."""
     if _main_loop is None:
         return
     try:
-        api_key = (resolve_openai_api_key(db, organization_id) or "").strip()
+        api_key = (resolve_openai_api_key(db, tenant_id) or "").strip()
         model = resolve_realtime_model("tamil")
     except Exception as exc:
         print(f"[RealtimePrewarm] could not resolve config for {correlation_id}: {exc}")
@@ -262,7 +262,7 @@ def prewarm(correlation_id: str, organization_id: int, customer_id: int, campaig
         _prewarm_and_expire(correlation_id, url, headers), _main_loop,
     )
     asyncio.run_coroutine_threadsafe(
-        _generate_greeting(correlation_id, organization_id, customer_id, campaign_id, api_key),
+        _generate_greeting(correlation_id, tenant_id, customer_id, campaign_id, api_key),
         _main_loop,
     )
 

@@ -64,7 +64,7 @@ def seed_admin(non_interactive: bool = False) -> int:
     try:
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT id FROM app_users WHERE organization_id=1 AND email=%s LIMIT 1",
+            "SELECT id FROM app_users WHERE tenant_id=1 AND email=%s LIMIT 1",
             (email,),
         )
         existing = cursor.fetchone()
@@ -81,7 +81,7 @@ def seed_admin(non_interactive: bool = False) -> int:
         else:
             cursor.execute(
                 """INSERT INTO app_users
-                   (organization_id,email,password_hash,full_name,role_code,is_active)
+                   (tenant_id,email,password_hash,full_name,role_code,is_active)
                    VALUES (1,%s,%s,%s,'admin',TRUE)""",
                 (email, encoded, name),
             )
@@ -89,8 +89,14 @@ def seed_admin(non_interactive: bool = False) -> int:
             action = "created"
 
         cursor.execute(
+            """INSERT IGNORE INTO tenant_memberships (user_id,tenant_id,role_code,status)
+               VALUES (%s,1,'admin','active')""",
+            (user_id,),
+        )
+
+        cursor.execute(
             """INSERT INTO audit_logs
-               (organization_id,actor_user_id,action,resource_type,resource_id,result)
+               (tenant_id,actor_user_id,action,resource_type,resource_id,result)
                VALUES (1,%s,'admin_seeded','app_user',%s,'success')""",
             (user_id, str(user_id)),
         )

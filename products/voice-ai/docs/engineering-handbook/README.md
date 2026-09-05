@@ -9,7 +9,7 @@ Bilingual (English/Tamil) AI voice calling platform for outbound lead qualificat
 - Answers course/fee/batch questions from an approved, per-language knowledge base — it does not invent facts.
 - Judges for itself, from conversational context, when the customer wants to end the call, and closes gracefully with a short goodbye in the right language.
 - Works through a Google Sheet of leads automatically: creates/updates CRM records, skips numbers on the do-not-call list, dials the next lead, and writes call status back to the sheet.
-- Tracks true per-call cost (telephony minutes plus Realtime and transcription token usage) so unit economics are visible per call, campaign, and organization.
+- Tracks true per-call cost (telephony minutes plus Realtime and transcription token usage) so unit economics are visible per call, campaign, and tenant.
 
 ## Status
 

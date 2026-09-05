@@ -14,13 +14,13 @@ flowchart TB
 
 **What is true today:** A real bilingual voice agent places real outbound calls, holds a full speech-to-speech conversation grounded in an approved knowledge base, judges call termination itself via a tool call, and runs a bulk-campaign loop against a Google Sheet with do-not-call enforcement. This is not a demo — calls have been placed, recorded, billed, and analyzed on live infrastructure during this engineering pass.
 
-**What is also true today:** it runs in one developer-operated environment with an ephemeral public ingress. CI, pinned dependencies, account lockout, and the audited organization-scoped application data boundary are implemented; operational deployment and full tenant-product capabilities are not.
+**What is also true today:** it runs in one developer-operated environment with an ephemeral public ingress. CI, pinned dependencies, account lockout, and the audited tenant-scoped application data boundary are implemented; operational deployment and full tenant-product capabilities are not.
 
-**Exit criteria for this stage** (see [ENGINEERING_ROADMAP.md](#) Epics A–C): stable non-local ingress, production operations, and real-volume campaign reliability. Pinned dependencies, CI, organization-context enforcement, and account lockout are complete.
+**Exit criteria for this stage** (see [ENGINEERING_ROADMAP.md](#) Epics A–C): stable non-local ingress, production operations, and real-volume campaign reliability. Pinned dependencies, CI, tenant-context enforcement, and account lockout are complete.
 
 ## Stage 2 — Production MVP
 
-**Definition:** The system runs reliably for one real organization's real campaigns, with monitoring, backups, and a documented incident-response process — without yet needing to isolate multiple paying customers from each other.
+**Definition:** The system runs reliably for one real tenant's real campaigns, with monitoring, backups, and a documented incident-response process — without yet needing to isolate multiple paying customers from each other.
 
 **What must be true:**
 - Containerized, deployed behind a stable ingress with TLS, per [DEPLOYMENT_GUIDE.md](#)'s target state.
@@ -33,11 +33,11 @@ flowchart TB
 
 ## Stage 3 — Commercial SaaS
 
-**Definition:** Multiple independent organizations use DigiDARA, each with confidence that their data, credentials, and call activity are isolated from every other organization's.
+**Definition:** Multiple independent tenants use DigiDARA, each with confidence that their data, credentials, and call activity are isolated from every other tenant's.
 
 **What must be true:**
-- Every item in [ENGINEERING_ROADMAP.md](#) Epic A is complete: `organization_id` derived from authenticated context everywhere, per-endpoint authorization audited, RBAC beyond binary admin, per-tenant provider credentials via `api_credentials`.
-- `organizations.monthly_call_limit` is actually enforced, tying usage to a real plan/billing model.
+- Every item in [ENGINEERING_ROADMAP.md](#) Epic A is complete: `tenant_id` derived from authenticated context everywhere, per-endpoint authorization audited, RBAC beyond binary admin, per-tenant provider credentials via `api_credentials`.
+- `tenants.monthly_call_limit` is actually enforced, tying usage to a real plan/billing model.
 - Harden the implemented open workspace registration with email verification, per-IP/per-identity abuse controls, account recovery, suspension, and server-enforced payment entitlements before public commercial onboarding.
 - Database-backed cross-tenant access-denial tests cover the full API surface, extending the current representative unit-level isolation suite.
 
@@ -45,11 +45,11 @@ flowchart TB
 
 ## Stage 4 — Enterprise SaaS
 
-**Definition:** DigiDARA meets the operational, security, and compliance bar that a larger education/training organization's procurement and security review would require.
+**Definition:** DigiDARA meets the operational, security, and compliance bar that a larger education/training tenant's procurement and security review would require.
 
 **What must be true:**
 - Full audit-logging coverage (authentication, suppression changes, data export/deletion, credential rotation, campaign changes) — not just admin-account creation, per [ENGINEERING_ROADMAP.md](#) Epic G.
-- Data retention actually enforced against `organizations.data_retention_days` and `call_logs.recording_retention_until`, not merely recorded as fields.
+- Data retention actually enforced against `tenants.data_retention_days` and `call_logs.recording_retention_until`, not merely recorded as fields.
 - A documented, rehearsed incident-response process covering the scenarios in [SECURITY_GUIDE.md](#) — credential leak, suppression bypass, tenancy breach — not just a written plan that has never been exercised.
 - MFA support, given `app_users.mfa_enabled` already exists as a schema field with no implementation — an enterprise buyer will ask about this specifically.
 - Formal SLAs around voice-platform reliability, backed by the monitoring/alerting maturity from Stage 2 and the provider-outage response processes in [OPERATIONS_RUNBOOK.md](#).

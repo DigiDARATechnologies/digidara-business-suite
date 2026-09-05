@@ -20,26 +20,26 @@ class TenantDatabaseIntegrationTests(unittest.TestCase):
         slug_b = f"isolation-b-{suffix}"
         shared_email = f"isolation-{suffix}@example.invalid"
         db = get_db_connection()
-        organization_ids = []
+        tenant_ids = []
         try:
             user_a = workspace_service.create_workspace_with_admin(
                 db,
-                organization_name="Isolation Test A",
+                tenant_name="Isolation Test A",
                 workspace_slug=slug_a,
                 admin_name="Test Admin A",
                 admin_email=shared_email,
                 admin_password="test-password-a",
             )
-            organization_ids.append(user_a["organization_id"])
+            tenant_ids.append(user_a["tenant_id"])
             user_b = workspace_service.create_workspace_with_admin(
                 db,
-                organization_name="Isolation Test B",
+                tenant_name="Isolation Test B",
                 workspace_slug=slug_b,
                 admin_name="Test Admin B",
                 admin_email=shared_email,
                 admin_password="test-password-b",
             )
-            organization_ids.append(user_b["organization_id"])
+            tenant_ids.append(user_b["tenant_id"])
 
             authenticated_a = authenticate_user(
                 db, shared_email, "test-password-a", slug_a
@@ -47,14 +47,14 @@ class TenantDatabaseIntegrationTests(unittest.TestCase):
             authenticated_b = authenticate_user(
                 db, shared_email, "test-password-b", slug_b
             )
-            self.assertEqual(user_a["organization_id"], authenticated_a["organization_id"])
-            self.assertEqual(user_b["organization_id"], authenticated_b["organization_id"])
+            self.assertEqual(user_a["tenant_id"], authenticated_a["tenant_id"])
+            self.assertEqual(user_b["tenant_id"], authenticated_b["tenant_id"])
             with self.assertRaises(WorkspaceRequiredError):
                 authenticate_user(db, shared_email, "test-password-a")
 
             customer_a = customer_service.create_customer(
                 db,
-                user_a["organization_id"],
+                user_a["tenant_id"],
                 CustomerCreate(
                     name="Customer A",
                     email=f"customer-a-{suffix}@example.invalid",
@@ -64,7 +64,7 @@ class TenantDatabaseIntegrationTests(unittest.TestCase):
             )
             customer_b = customer_service.create_customer(
                 db,
-                user_b["organization_id"],
+                user_b["tenant_id"],
                 CustomerCreate(
                     name="Customer B",
                     email=f"customer-b-{suffix}@example.invalid",
@@ -74,14 +74,14 @@ class TenantDatabaseIntegrationTests(unittest.TestCase):
             )
             campaign_a = campaign_service.create_campaign(
                 db,
-                user_a["organization_id"],
+                user_a["tenant_id"],
                 CampaignCreate(
                     campaign_name="Campaign A", objective="Test", ai_prompt="Test"
                 ),
             )
             campaign_b = campaign_service.create_campaign(
                 db,
-                user_b["organization_id"],
+                user_b["tenant_id"],
                 CampaignCreate(
                     campaign_name="Campaign B", objective="Test", ai_prompt="Test"
                 ),
@@ -89,48 +89,48 @@ class TenantDatabaseIntegrationTests(unittest.TestCase):
 
             self.assertIsNone(
                 customer_service.get_customer_by_id(
-                    db, customer_b["id"], user_a["organization_id"]
+                    db, customer_b["id"], user_a["tenant_id"]
                 )
             )
             self.assertIsNone(
                 campaign_service.get_campaign_by_id(
-                    db, campaign_b["id"], user_a["organization_id"]
+                    db, campaign_b["id"], user_a["tenant_id"]
                 )
             )
             self.assertEqual(
                 [customer_a["id"]],
                 [row["id"] for row in customer_service.get_all_customers(
-                    db, user_a["organization_id"]
+                    db, user_a["tenant_id"]
                 )],
             )
             self.assertEqual(
                 [campaign_a["id"]],
                 [row["id"] for row in campaign_service.get_all_campaigns(
-                    db, user_a["organization_id"]
+                    db, user_a["tenant_id"]
                 )],
             )
         finally:
             cursor = db.cursor()
-            for organization_id in organization_ids:
+            for tenant_id in tenant_ids:
                 cursor.execute(
-                    "DELETE FROM audit_logs WHERE organization_id=%s",
-                    (organization_id,),
+                    "DELETE FROM audit_logs WHERE tenant_id=%s",
+                    (tenant_id,),
                 )
                 cursor.execute(
-                    "DELETE FROM customers WHERE organization_id=%s",
-                    (organization_id,),
+                    "DELETE FROM customers WHERE tenant_id=%s",
+                    (tenant_id,),
                 )
                 cursor.execute(
-                    "DELETE FROM campaigns WHERE organization_id=%s",
-                    (organization_id,),
+                    "DELETE FROM campaigns WHERE tenant_id=%s",
+                    (tenant_id,),
                 )
                 cursor.execute(
-                    "DELETE FROM app_users WHERE organization_id=%s",
-                    (organization_id,),
+                    "DELETE FROM app_users WHERE tenant_id=%s",
+                    (tenant_id,),
                 )
                 cursor.execute(
-                    "DELETE FROM organizations WHERE id=%s",
-                    (organization_id,),
+                    "DELETE FROM tenants WHERE id=%s",
+                    (tenant_id,),
                 )
             db.commit()
             db.close()
