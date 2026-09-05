@@ -1,9 +1,9 @@
+from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from datetime import datetime, date, timedelta
 from calendar import monthrange
 from collections import defaultdict
-from middleware.auth import require_admin
 from authorization import can_access_employee
 from company_holidays import (
     company_holiday_dates,
@@ -47,7 +47,7 @@ def _scheduled_dates(start_date, end_date, weekly_off, holiday_dates=None):
 
 
 @attendance_bp.route('/monthly-summary', methods=['GET'])
-@require_admin
+@require_permission("reports.read")
 def get_monthly_attendance_summary():
     """Return an employee-by-employee attendance and leave reconciliation."""
     month = request.args.get('month', date.today().strftime('%Y-%m')).strip()
@@ -262,6 +262,7 @@ def get_holidays():
 
 # ATTENDANCE: SUMMARY
 @attendance_bp.route('/summary', methods=['GET'])
+@require_permission("reports.read")
 def get_summary():
     try:
         conn = get_db_connection()
@@ -330,6 +331,7 @@ def get_summary():
 
 # ATTENDANCE: DETAILED LOG
 @attendance_bp.route('/', methods=['GET', 'POST'])
+@require_permission("reports.read")
 def get_detailed_attendance():
     if request.method == 'POST':
         # ... (POST logic remains same)
@@ -498,6 +500,7 @@ def get_employee_attendance(emp_id):
 
 # ATTENDANCE: WEEKLY STATS FOR CHART (MON-SAT)
 @attendance_bp.route('/stats/weekly', methods=['GET'])
+@require_permission("reports.read")
 def get_weekly_stats():
     # Use provided date or default to today
     date_str = request.args.get('date', date.today().strftime('%Y-%m-%d'))

@@ -1,8 +1,8 @@
+from authorization import require_permission
 from flask import Blueprint, jsonify, request, g
 import pymysql
 from datetime import datetime, timedelta, timezone
 from config import Config
-from middleware.auth import require_admin
 from authorization import can_access_employee
 from services.audit_service import write_audit
 
@@ -45,7 +45,7 @@ def ensure_allowance_audit_schema(cursor, conn):
     _allowance_schema_ready = True
 
 @admin_payroll_bp.route('', methods=['GET'])
-@require_admin
+@require_permission("payroll.read")
 def get_payroll():
     month = request.args.get('month', datetime.today().strftime('%Y-%m'))
     conn = get_db_connection()
@@ -74,7 +74,7 @@ def get_payroll():
         conn.close()
 
 @admin_payroll_bp.route('/history', methods=['GET'])
-@require_admin
+@require_permission("payroll.read")
 def get_payroll_history():
     """Return all payroll records across all months for the history page."""
     conn = get_db_connection()
@@ -136,7 +136,7 @@ def get_employee_payroll(employee_id):
         conn.close()
 
 @admin_payroll_bp.route('/generate', methods=['POST'])
-@require_admin
+@require_permission("payroll.manage")
 def generate_payroll():
     data = request.json or {}
     # Get current month or provided month
@@ -196,7 +196,7 @@ def generate_payroll():
 
 
 @admin_payroll_bp.route('/<int:id>/set-salary', methods=['PATCH'])
-@require_admin
+@require_permission("payroll.manage")
 def set_salary(id):
     """Admin manually sets / edits salary for a payroll record."""
     data = request.json or {}
@@ -270,7 +270,7 @@ def set_salary(id):
 
 
 @admin_payroll_bp.route('/process/<int:id>', methods=['PUT'])
-@require_admin
+@require_permission("payroll.finalize")
 def process_payroll_single(id):
     """Mark a payroll record Paid and preserve the date of its first paid transition."""
     conn = get_db_connection()
@@ -310,7 +310,7 @@ def process_payroll_single(id):
 
 
 @admin_payroll_bp.route('/process-all', methods=['POST'])
-@require_admin
+@require_permission("payroll.finalize")
 def process_all_payroll():
     data = request.json or {}
     month = data.get('month', datetime.today().strftime('%Y-%m'))
@@ -334,7 +334,7 @@ def process_all_payroll():
 
 
 @admin_payroll_bp.route('/summary', methods=['GET'])
-@require_admin
+@require_permission("payroll.read")
 def get_payroll_summary():
     month = request.args.get('month', datetime.today().strftime('%Y-%m'))
     conn = get_db_connection()

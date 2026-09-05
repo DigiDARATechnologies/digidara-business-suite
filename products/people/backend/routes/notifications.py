@@ -1,7 +1,7 @@
+from authorization import require_permission
 from flask import Blueprint, jsonify, request, g
 import pymysql
 from config import Config
-from middleware.auth import require_admin
 from company_holidays import get_company_holiday
 from datetime import datetime, timedelta
 
@@ -31,7 +31,7 @@ def serialize_dates(obj):
 
 @notifications_bp.route('', methods=['GET'])
 @notifications_bp.route('/', methods=['GET'])
-@require_admin
+@require_permission("reports.read")
 def get_admin_notifications():
     """
     Generate real, live notifications from actual DB data:
@@ -224,7 +224,7 @@ def get_admin_notifications():
 
 
 @notifications_bp.route('/unread-count', methods=['GET'])
-@require_admin
+@require_permission("reports.read")
 def get_unread_count():
     """Return live actionable admin notification count."""
     conn = get_db_connection()
@@ -265,7 +265,7 @@ def get_unread_count():
 
 
 @notifications_bp.route('/<string:notif_id>/read', methods=['PUT'])
-@require_admin
+@require_permission("reports.read")
 def mark_as_read(notif_id):
     """
     Mark a notification as read (client-side state only since notifications are

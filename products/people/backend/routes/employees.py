@@ -6,17 +6,36 @@ import datetime
 import bcrypt
 import hashlib
 import secrets
-from middleware.auth import require_admin
 from authorization import can_access_employee, has_permission, require_permission
 from services.audit_service import write_audit
 from company_holidays import get_company_holiday
 
 employees_bp = Blueprint('employees', __name__)
 
+SELF_UPDATE_FIELDS = frozenset({
+    'first_name', 'last_name', 'phone', 'dob', 'gender', 'blood_group', 'marital_status',
+    'nationality', 'personal_email', 'alt_phone', 'emergency_contact', 'address_line1',
+    'address_line2', 'city', 'state', 'pincode', 'country', 'bank_holder', 'bank_name',
+    'bank_account', 'bank_ifsc', 'bank_branch', 'account_type'
+})
+ADMIN_UPDATE_FIELDS = SELF_UPDATE_FIELDS | frozenset({
+    'email', 'department', 'designation', 'basic_salary', 'hra', 'allowances',
+    'deductions', 'joining_date', 'employment_type', 'status', 'pf_deduction', 'tds',
+    'work_location', 'shift', 'work_days', 'weekly_off', 'upi_id', 'username', 'role'
+})
+
+
+def normalize_update_fields(data):
+    aliases = {''.join([field.split('_')[0]] + [part.title() for part in field.split('_')[1:]]): field
+               for field in ADMIN_UPDATE_FIELDS}
+    aliases['salary'] = 'basic_salary'
+    return {aliases.get(key, key): value for key, value in data.items()}
+
+
 # --- EMPLOYEE PROFILE ---
 @employees_bp.route('', methods=['GET'])
 @employees_bp.route('/', methods=['GET'])
-@require_admin
+@require_permission("employee.read")
 def get_employees():
     # Pagination support: ?page=1&page_size=50
     try:
@@ -30,7 +49,7 @@ def get_employees():
     cursor = conn.cursor(dictionary=True)
 
     # Total count for pagination metadata
-    cursor.execute("SELECT COUNT(*) AS total FROM employees WHERE tenant_id=%s", (g.tenant_id,))
+    cursor.execute("SELECT COUNT(*) AS total FROM employees WHERE tenant_id=%s AND status='Active'", (g.tenant_id,))
     total = cursor.fetchone()['total']
 
     cursor.execute("""
@@ -40,7 +59,7 @@ def get_employees():
                e.employment_type, e.profile_picture, c.role
         FROM employees e
         LEFT JOIN employee_credentials c ON e.id = c.employee_id
-        WHERE e.tenant_id = %s
+        WHERE e.tenant_id = %s AND e.status='Active'
         ORDER BY e.id ASC
         LIMIT %s OFFSET %s
     """, (g.tenant_id, page_size, offset))
@@ -155,7 +174,7 @@ def get_employee_by_email(email):
 
 @employees_bp.route('', methods=['POST'])
 @employees_bp.route('/', methods=['POST'])
-@require_admin
+@require_permission("employee.create")
 def create_employee():
     data = request.json
     conn = get_db_connection()
@@ -164,7 +183,7 @@ def create_employee():
     try:
         # Log incoming request
         print(f"=== CREATE EMPLOYEE REQUEST ===")
-        print(f"Received data: {data}")
+
         print(f"joiningDate from request: {data.get('joiningDate')}")
         
         # Validate required fields - accept camelCase or snake_case
@@ -337,7 +356,7 @@ def create_employee():
         conn.close()
         error_msg = str(e)
         print(f"General Error: {error_msg}")
-        print(f"Data received: {data}")
+
         return jsonify({
             'success': False, 
             'message': f'Error creating employee: {error_msg}',
@@ -360,9 +379,22 @@ def update_employee(id):
         cursor.execute("SELECT id FROM employees WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
         if not cursor.fetchone():
             return jsonify({'success': False, 'message': 'Not found'}), 404
-        data = request.get_json() or {}
+        raw = request.get_json(silent=True) or {}
+        if not isinstance(raw, dict):
+            return jsonify({'success': False, 'message': 'Expected an object'}), 400
+        data = normalize_update_fields(raw)
+        allowed = ADMIN_UPDATE_FIELDS if has_permission('employee.update') else SELF_UPDATE_FIELDS
+        if set(data) - allowed:
+            return jsonify({'success': False, 'message': 'One or more fields are not permitted'}), 403
+        if 'role' in data and not has_permission('tenant.settings.update'):
+            return jsonify({'success': False, 'message': 'Role management is not permitted'}), 403
+        roles = {'Admin': 'COMPANY_ADMIN', 'Administrator': 'COMPANY_ADMIN', 'COMPANY_ADMIN': 'COMPANY_ADMIN', 'HR_ADMIN': 'HR_ADMIN', 'Employee': 'EMPLOYEE', 'EMPLOYEE': 'EMPLOYEE'}
+        if data.get('role') and data['role'] not in roles:
+            return jsonify({'success': False, 'message': 'Invalid role'}), 400
+        if 'status' in data and data['status'] not in ('Active', 'Inactive', 'Suspended', 'Terminated', 'Resigned'):
+            return jsonify({'success': False, 'message': 'Invalid employment status'}), 400
         print(f"=== [DEBUG] UPDATE EMPLOYEE {id} START ===")
-        print(f"Input: {data}")
+
         
         # 1. Pre-define all necessary variables to avoid NameError
         email_val = data.get('email')
@@ -380,7 +412,7 @@ def update_employee(id):
             'address_line1', 'address_line2', 'city', 'state', 'pincode', 'country',
             'bank_holder', 'bank_name', 'bank_account', 'bank_ifsc', 'bank_branch',
             'account_type', 'pf_deduction', 'tds', 'work_location', 'shift',
-            'work_days', 'weekly_off'
+            'work_days', 'weekly_off', 'upi_id'
         ]
         
         update_parts = []
@@ -439,7 +471,7 @@ def update_employee(id):
             user_updates = []
             user_params = []
             if role_val:
-                mapped_role = 'Admin' if 'admin' in role_val.lower() else 'Employee'
+                mapped_role = 'Employee' if roles[role_val] == 'EMPLOYEE' else 'Admin'
                 user_updates.append("u.role=%s")
                 user_params.append(mapped_role)
             if email_val:
@@ -455,6 +487,11 @@ def update_employee(id):
                 print(f"[DEBUG] Executing User Update: {user_query}")
                 cursor.execute(user_query, tuple(user_params))
                 
+        if role_val:
+            cursor.execute("UPDATE tenant_memberships SET role=%s WHERE employee_id=%s AND tenant_id=%s", (roles[role_val], id, g.tenant_id))
+        if data.get('status') and data['status'] != 'Active':
+            cursor.execute("UPDATE tenant_memberships SET status='SUSPENDED' WHERE employee_id=%s AND tenant_id=%s", (id, g.tenant_id))
+            cursor.execute("UPDATE users SET account_status='Suspended' WHERE employee_id=%s", (id,))
         conn.commit()
         write_audit("employee.update", "employee", id, new_values=data)
         
@@ -462,8 +499,6 @@ def update_employee(id):
         cursor.execute("SELECT * FROM employees WHERE id = %s AND tenant_id=%s", (id, g.tenant_id))
         updated_emp = cursor.fetchone()
         
-        cursor.close()
-        conn.close()
         
         print(f"=== [DEBUG] UPDATE EMPLOYEE {id} SUCCESS ===")
         from decimal import Decimal
@@ -481,50 +516,41 @@ def update_employee(id):
         
     except Exception as e:
         if conn: conn.rollback()
-        if cursor: cursor.close()
-        if conn: conn.close()
         print(f"!!! [DEBUG] UPDATE ERROR: {str(e)}")
         return jsonify({'success': False, 'message': f"Backend Error: {str(e)}"}), 400
 
-@employees_bp.route('/<int:id>', methods=['DELETE'])
-@require_admin
-def delete_employee(id):
-    """Soft delete — sets status to Terminated instead of hard deleting.
-    This preserves payroll history, attendance records, and audit trails."""
-    conn   = get_db_connection()
-    cursor = conn.cursor()
-    try:
-        # Check employee exists
-        cursor.execute("SELECT id FROM employees WHERE id = %s AND tenant_id=%s", (id, g.tenant_id))
-        if not cursor.fetchone():
-            cursor.close(); conn.close()
-            return jsonify({'success': False, 'message': 'Employee not found'}), 404
+    finally:
+        cursor.close()
+        conn.close()
 
-        # Hard delete: remove from all relevant tables
-        # Since employee_credentials and users might have FK constraints, we delete explicitly or rely on CASCADE
-        # Based on db.py, some use ON DELETE SET NULL, so we manually clean up to free the email/username
-        
-        # 1. Delete from employee_credentials first
-        cursor.execute("DELETE ec FROM employee_credentials ec JOIN employees e ON e.id=ec.employee_id WHERE ec.employee_id=%s AND e.tenant_id=%s", (id, g.tenant_id))
-        
-        # 2. Delete from users (this frees the email/username)
-        cursor.execute("DELETE u FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.employee_id=%s AND tm.tenant_id=%s", (id, g.tenant_id))
-        
-        # 3. Delete from employees (cascades to attendance, etc.)
-        cursor.execute("DELETE FROM employees WHERE id = %s AND tenant_id=%s", (id, g.tenant_id))
-        
+@employees_bp.route('/<int:id>', methods=['DELETE'])
+@require_permission("employee.delete")
+def delete_employee(id):
+    """Deactivate the worker and access, retaining all employment history."""
+    conn = get_db_connection(); cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT id FROM employees WHERE id = %s AND tenant_id=%s FOR UPDATE", (id, g.tenant_id))
+        if not cursor.fetchone():
+            return jsonify({'success': False, 'message': 'Employee not found'}), 404
+        cursor.execute("UPDATE employees SET status='Terminated' WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
+        cursor.execute("UPDATE tenant_memberships SET status='SUSPENDED' WHERE employee_id=%s AND tenant_id=%s", (id, g.tenant_id))
+        cursor.execute("UPDATE users SET account_status='Suspended' WHERE employee_id=%s", (id,))
+        cursor.execute("UPDATE employee_credentials SET account_status='Suspended' WHERE employee_id=%s", (id,))
+        cursor.execute("DELETE rt FROM refresh_tokens rt JOIN users u ON u.id=rt.user_id WHERE u.employee_id=%s", (id,))
+        cursor.execute("UPDATE account_activation_tokens a JOIN users u ON u.id=a.user_id SET a.used_at=CURRENT_TIMESTAMP WHERE u.employee_id=%s AND a.used_at IS NULL", (id,))
         conn.commit()
-        write_audit("employee.delete", "employee", id)
+        write_audit('employee.deactivate', 'employee', id)
+        return jsonify({'success': True, 'message': 'Employee deactivated. Historical records are retained.'})
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
         cursor.close(); conn.close()
-        return jsonify({'success': True, 'message': 'Employee and all associated records deleted successfully.'})
-    except Exception as e:
-        conn.rollback(); cursor.close(); conn.close()
-        return jsonify({'success': False, 'message': str(e)}), 500
 
 
 # --- DASHBOARD STATS ---
 @employees_bp.route('/stats', methods=['GET'])
-@require_admin
+@require_permission("reports.read")
 def get_stats():
     """Get summarized statistics for dashboard cards"""
     try:
@@ -605,11 +631,11 @@ def get_stats():
 @employees_bp.route('/update-password', methods=['POST'])
 def update_password():
     data = request.json
-    email = getattr(g, 'current_user', {}).get('email')
+    user_id = g.user_id
     current_password = data.get('current_password')
     new_password = data.get('new_password')
     
-    if not email or not current_password or not new_password:
+    if not current_password or not new_password or not 8 <= len(new_password.encode()) <= 72:
         return jsonify({'success': False, 'message': 'Missing required fields'}), 400
         
     conn = get_db_connection()
@@ -617,7 +643,7 @@ def update_password():
     
     try:
         # 1. Fetch user to verify current password
-        cursor.execute("SELECT * FROM users WHERE email = %s", (email,))
+        cursor.execute("SELECT * FROM users WHERE id = %s", (user_id,))
         user_record = cursor.fetchone()
         
         if not user_record:
@@ -631,7 +657,7 @@ def update_password():
         new_password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
         
         # 4. Update password in both tables
-        cursor.execute("UPDATE users SET password_hash = %s WHERE email = %s", (new_password_hash, email))
+        cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_password_hash, user_id))
         cursor.execute("UPDATE employee_credentials SET password = %s WHERE employee_id = %s", (new_password_hash, user_record['employee_id']))
         
         conn.commit()
@@ -646,7 +672,6 @@ def update_password():
 
 import os
 from werkzeug.utils import secure_filename
-from flask import send_from_directory
 
 PROFILE_UPLOAD_FOLDER = os.path.abspath(os.environ.get(
     'PROFILE_PICTURE_ROOT',
@@ -654,68 +679,84 @@ PROFILE_UPLOAD_FOLDER = os.path.abspath(os.environ.get(
 ))
 os.makedirs(PROFILE_UPLOAD_FOLDER, exist_ok=True)
 
+from io import BytesIO
+from flask import send_file
+from services.profile_images import normalize_image
+import uuid
+
+
 @employees_bp.route('/<int:id>/profile-picture', methods=['POST'])
 def upload_profile_picture(id):
     if not can_access_employee(id, "employee.self.update", "employee.update"):
         return jsonify({'success': False, 'message': 'Not found'}), 404
-    if 'file' not in request.files:
-        return jsonify({'success': False, 'message': 'No file part'}), 400
-        
-    file = request.files['file']
-    if file.filename == '':
-        return jsonify({'success': False, 'message': 'No selected file'}), 400
-        
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'success': False, 'message': 'Image required'}), 400
     try:
-        # Create a unique filename
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = secure_filename(f"emp_profile_{id}_{timestamp}_{file.filename}")
-        file_path = os.path.join(PROFILE_UPLOAD_FOLDER, filename)
-        
-        # Save file
-        file.save(file_path)
-        
-        # Save to DB
-        conn = get_db_connection()
-        cursor = conn.cursor()
+        content = normalize_image(file.stream, file.filename)
+    except OverflowError as error:
+        return jsonify({'success': False, 'message': str(error)}), 413
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+    conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
+    path = None
+    try:
+        cursor.execute("SELECT id FROM employees WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
+        if not cursor.fetchone():
+            return jsonify({'success': False, 'message': 'Not found'}), 404
+        filename = uuid.uuid4().hex + '.jpg'
+        path = os.path.join(PROFILE_UPLOAD_FOLDER, filename)
+        with open(path, 'xb') as output:
+            output.write(content)
         cursor.execute("UPDATE employees SET profile_picture=%s WHERE id=%s AND tenant_id=%s", (filename, id, g.tenant_id))
         conn.commit()
-        cursor.close()
-        conn.close()
-        
-        return jsonify({'success': True, 'message': 'Profile picture updated successfully', 'filename': filename})
-    except Exception as e:
-        print("Profile pic error:", e)
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'success': True, 'filename': filename})
+    except Exception:
+        conn.rollback()
+        if path and os.path.isfile(path): os.remove(path)
+        raise
+    finally:
+        cursor.close(); conn.close()
+
 
 @employees_bp.route('/profile-pictures/<filename>')
 def serve_profile_picture(filename):
-    return send_from_directory(os.path.abspath(PROFILE_UPLOAD_FOLDER), filename)
+    if filename != secure_filename(filename):
+        return jsonify({'success': False, 'message': 'Not found'}), 404
+    conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id FROM employees WHERE profile_picture=%s AND tenant_id=%s", (filename, g.tenant_id))
+        employee = cursor.fetchone()
+        if not employee or not can_access_employee(employee['id']):
+            return jsonify({'success': False, 'message': 'Not found'}), 404
+        try:
+            with open(os.path.join(PROFILE_UPLOAD_FOLDER, filename), 'rb') as source:
+                # Legacy uploads are also decoded; active content is never served.
+                content = normalize_image(source, filename)
+        except (OSError, ValueError, OverflowError):
+            return jsonify({'success': False, 'message': 'Not found'}), 404
+        response = send_file(BytesIO(content), mimetype='image/jpeg', download_name='profile.jpg')
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
+        return response
+    finally:
+        cursor.close(); conn.close()
+
 
 @employees_bp.route('/<int:id>/profile-picture', methods=['DELETE'])
 def delete_profile_picture(id):
     if not can_access_employee(id, "employee.self.update", "employee.update"):
         return jsonify({'success': False, 'message': 'Not found'}), 404
+    conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
-        
-        # Get current filename to delete from disk
-        cursor.execute("SELECT profile_picture FROM employees WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
-        emp = cursor.fetchone()
-        
-        if emp and emp.get('profile_picture'):
-            file_path = os.path.join(PROFILE_UPLOAD_FOLDER, emp['profile_picture'])
-            if os.path.exists(file_path):
-                os.remove(file_path)
-                
-        # Clear DB reference
+        cursor.execute("SELECT id FROM employees WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
+        if not cursor.fetchone():
+            return jsonify({'success': False, 'message': 'Not found'}), 404
         cursor.execute("UPDATE employees SET profile_picture=NULL WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
         conn.commit()
-        
-        cursor.close()
-        conn.close()
-        
-        return jsonify({'success': True, 'message': 'Profile picture removed successfully'})
-    except Exception as e:
-        print("Profile pic delete error:", e)
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'success': True, 'message': 'Profile picture removed'})
+    except Exception:
+        conn.rollback(); raise
+    finally:
+        cursor.close(); conn.close()

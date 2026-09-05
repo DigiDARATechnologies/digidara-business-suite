@@ -1,3 +1,4 @@
+from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 import mysql.connector
@@ -9,6 +10,7 @@ activity_bp = Blueprint('activity', __name__)
 # --- ADMIN: ASSIGN TASK (Step 2) ---
 @activity_bp.route('', methods=['POST'])
 @activity_bp.route('/', methods=['POST'])
+@require_permission("employee.update")
 def assign_task():
     data = request.json
     employee_id = data.get('employee_id')
@@ -102,6 +104,7 @@ def complete_task(task_id):
 
 # --- ADMIN: VIEW ALL ACTIVITIES (Step 5) ---
 @activity_bp.route('/admin/all', methods=['GET'])
+@require_permission("employee.read")
 def get_all_activities():
     try:
         conn = get_db_connection()

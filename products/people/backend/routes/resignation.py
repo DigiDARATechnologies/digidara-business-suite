@@ -1,7 +1,7 @@
+from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 import datetime
-from middleware.auth import require_admin
 
 resignation_bp = Blueprint('resignation', __name__)
 
@@ -109,7 +109,7 @@ def get_resignation_status():
 
 # --- Admin Endpoint: Get All Resignation Requests ---
 @resignation_bp.route('/admin/requests', methods=['GET'])
-@require_admin
+@require_permission("employee.read")
 def get_all_requests():
     conn = get_db_connection()
     if not conn:
@@ -148,7 +148,7 @@ def get_all_requests():
 
 # --- Admin Endpoint: Approve Resignation Request ---
 @resignation_bp.route('/admin/approve/<int:request_id>', methods=['POST'])
-@require_admin
+@require_permission("employee.update")
 def approve_request(request_id):
     admin_employee_id = getattr(g, "employee_id", None)
 
@@ -197,7 +197,7 @@ def approve_request(request_id):
 
 # --- Admin Endpoint: Reject Resignation Request ---
 @resignation_bp.route('/admin/reject/<int:request_id>', methods=['POST'])
-@require_admin
+@require_permission("employee.update")
 def reject_request(request_id):
     data = request.get_json(silent=True) or {}
     rejection_reason = str(data.get('reason') or '').strip()

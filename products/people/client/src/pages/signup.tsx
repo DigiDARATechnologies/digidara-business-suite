@@ -35,7 +35,7 @@ export default function Signup() {
                 body: JSON.stringify({ username, email, password }),
             });
             const data = await res.json();
-            if (!res.ok) throw new Error(data.error || "Failed to create account");
+            if (!res.ok) throw new Error(data.message || data.error || "Failed to create account");
             toast({ title: "Account Created!", description: "You have successfully signed up. Please log in." });
             setLocation("/login");
         } catch (error: any) {
@@ -61,7 +61,7 @@ export default function Signup() {
                         <h1 className="text-5xl font-black tracking-tight text-[var(--heading)] mb-1 uppercase font-display">
                             Join <span className="text-[var(--primary)]">DigiDARA People</span>
                         </h1>
-                        <p className="text-[var(--text-secondary)] text-sm font-medium">Create your employee account</p>
+                        <p className="text-[var(--text-secondary)] text-sm font-medium">Your administrator provides an activation link to join</p>
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-5">

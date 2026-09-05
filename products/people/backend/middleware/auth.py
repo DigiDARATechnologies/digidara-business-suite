@@ -11,6 +11,7 @@ from functools import wraps
 from config import Config
 from db import get_db_connection
 from authorization import ROLE_PERMISSIONS, require_permission
+from session_security import session_is_current
 
 
 # ─── Load Secret ─────────────────────────────────────────────────────────────
@@ -37,9 +38,7 @@ PUBLIC_ROUTES = {
     ("GET",  "/api/health"),
 }
 
-PUBLIC_PREFIXES = [
-    "/api/employees/profile-pictures/", # Allow <img> tags to fetch profile pictures without token headers
-]
+PUBLIC_PREFIXES = []
 
 
 def is_public(method: str, path: str) -> bool:
@@ -108,14 +107,18 @@ def register_auth_middleware(app):
             try:
                 if membership_id:
                     cursor.execute("""
-                        SELECT tm.*, t.slug AS tenant_slug, t.status AS tenant_status
+                        SELECT tm.*, t.slug AS tenant_slug, t.status AS tenant_status, u.account_status, u.password_hash, e.status AS employee_status
                         FROM tenant_memberships tm JOIN tenants t ON t.id=tm.tenant_id
+                        JOIN users u ON u.id=tm.user_id
+                        LEFT JOIN employees e ON e.id=tm.employee_id AND e.tenant_id=tm.tenant_id
                         WHERE tm.id=%s AND tm.user_id=%s
                     """, (membership_id, g.user_id))
                 else:
                     cursor.execute("""
-                        SELECT tm.*, t.slug AS tenant_slug, t.status AS tenant_status
+                        SELECT tm.*, t.slug AS tenant_slug, t.status AS tenant_status, u.account_status, u.password_hash, e.status AS employee_status
                         FROM tenant_memberships tm JOIN tenants t ON t.id=tm.tenant_id
+                        JOIN users u ON u.id=tm.user_id
+                        LEFT JOIN employees e ON e.id=tm.employee_id AND e.tenant_id=tm.tenant_id
                         WHERE tm.user_id=%s ORDER BY tm.id ASC LIMIT 2
                     """, (g.user_id,))
                 rows = cursor.fetchall()
@@ -127,6 +130,10 @@ def register_auth_middleware(app):
             membership = rows[0]
             if membership["tenant_status"] != "ACTIVE" or membership["status"] != "ACTIVE":
                 return jsonify({"success": False, "error": "Tenant access is inactive", "code": "TENANT_INACTIVE"}), 403
+            if membership.get("account_status") != "Active" or (membership.get("employee_id") and membership.get("employee_status") != "Active"):
+                return jsonify({"success": False, "error": "Account access is inactive", "code": "ACCOUNT_INACTIVE"}), 403
+            if not session_is_current(payload, membership.get("password_hash")):
+                return jsonify({"success": False, "error": "Please sign in again", "code": "SESSION_REVOKED"}), 401
             g.membership = membership
             g.membership_id = membership["id"]
             g.tenant_id = membership["tenant_id"]

@@ -6,17 +6,13 @@ import os
 import secrets
 import hashlib
 from db import get_db_connection
-from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
-from middleware.auth import require_admin
+from rate_limits import limiter as _limiter, account_key
+from session_security import credential_version
 from authorization import require_permission
 from config import Config
 from services.audit_service import write_audit
 
 auth_bp = Blueprint('auth', __name__)
-
-# Rate limiter for login — 5 attempts per minute per IP
-_limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
 
 def _get_secret():
     return Config.JWT_SECRET
@@ -24,6 +20,7 @@ def _get_secret():
 # ─── Login ────────────────────────────────────────────────────────────────────
 @auth_bp.route('/login', methods=['POST'])
 @_limiter.limit("10 per minute")
+@_limiter.limit("30 per hour", key_func=account_key)
 def login():
     try:
         data = request.get_json()
@@ -76,6 +73,7 @@ def login():
                 SELECT tm.id, tm.role, tm.tenant_id, tm.employee_id, t.status AS tenant_status
                 FROM tenant_memberships tm JOIN tenants t ON t.id=tm.tenant_id
                 WHERE tm.user_id=%s AND tm.status='ACTIVE' AND t.status='ACTIVE'
+                AND (tm.employee_id IS NULL OR EXISTS (SELECT 1 FROM employees e WHERE e.id=tm.employee_id AND e.tenant_id=tm.tenant_id AND e.status='Active'))
                 ORDER BY tm.id ASC LIMIT 2
             """, (user['id'],))
             memberships = cursor.fetchall()
@@ -88,6 +86,7 @@ def login():
             payload = {
                     "user_id":     user['id'],
                     "membership_id": membership['id'],
+                    "credential_version": credential_version(user['password_hash']),
                     "employee_id": membership['employee_id'],
                     "email":       user['email'],
                     "exp":         datetime.datetime.utcnow() + datetime.timedelta(hours=1),
@@ -171,11 +170,12 @@ def refresh_token():
     try:
         # Validate refresh token and ensure it's not expired
         cursor.execute("""
-            SELECT rt.*, u.id as user_id, u.email, u.role, u.employee_id 
+            SELECT rt.*, u.id as user_id, u.email, u.role, u.employee_id, u.password_hash
             FROM refresh_tokens rt
             JOIN users u ON rt.user_id = u.id
             WHERE rt.token = %s AND rt.expires_at > CURRENT_TIMESTAMP
-        """, (rt_value,))
+              AND u.id=%s AND u.account_status='Active'
+        """, (rt_value, g.user_id))
         record = cursor.fetchone()
         
         if not record:
@@ -190,7 +190,8 @@ def refresh_token():
             "user_id":     record['user_id'],
             "employee_id": record['employee_id'],
             "email":       record['email'],
-            "role":        record['role'],
+            "membership_id": g.membership_id,
+            "credential_version": credential_version(record['password_hash']),
             "exp":         datetime.datetime.utcnow() + datetime.timedelta(hours=1),
             "iat":         datetime.datetime.utcnow(),
         }
@@ -241,7 +242,11 @@ def activate_account():
     try:
         cursor.execute("""
             SELECT a.id, a.user_id FROM account_activation_tokens a
+            JOIN users u ON u.id=a.user_id
+            JOIN tenant_memberships tm ON tm.user_id=u.id
+            JOIN employees e ON e.id=tm.employee_id AND e.tenant_id=tm.tenant_id
             WHERE a.token_hash=%s AND a.used_at IS NULL AND a.expires_at>CURRENT_TIMESTAMP
+              AND tm.status='ACTIVATION_REQUIRED' AND e.status='Active'
             FOR UPDATE
         """, (token_hash,))
         activation = cursor.fetchone()
@@ -261,7 +266,8 @@ def activate_account():
 
 
 @auth_bp.route('/credentials/<int:user_id>/resend-activation', methods=['POST'])
-@require_permission("employee.update")
+@require_permission("tenant.settings.update")
+@_limiter.limit("5 per hour")
 def resend_activation(user_id):
     """Rotate and email an activation link for a user in the admin's tenant."""
     conn = get_db_connection()
@@ -280,6 +286,8 @@ def resend_activation(user_id):
             return jsonify({"success": False, "message": "Employee account not found"}), 404
         if user['account_status'] == 'Active' and user['membership_status'] == 'ACTIVE':
             return jsonify({"success": False, "message": "This account is already active"}), 409
+        if user['membership_status'] != 'ACTIVATION_REQUIRED':
+            return jsonify({"success": False, "message": "This account is not awaiting activation"}), 409
         if not user.get('email'):
             return jsonify({"success": False, "message": "This account has no email address"}), 400
 
@@ -325,59 +333,12 @@ def resend_activation(user_id):
 # ─── Signup ───────────────────────────────────────────────────────────────────
 @auth_bp.route('/signup', methods=['POST'])
 def signup():
-    data     = request.get_json() or {}
-    username = data.get('username', '').strip()
-    email    = data.get('email', '').strip()
-    password = data.get('password', '')
-
-    if not username or not email or not password:
-        return jsonify({"error": "Username, email, and password are required"}), 400
-
-    if len(password) < 8:
-        return jsonify({"error": "Password must be at least 8 characters"}), 400
-
-    conn = get_db_connection()
-    if not conn:
-        return jsonify({"error": "Database error"}), 500
-
-    try:
-        cursor = conn.cursor(dictionary=True)
-        cursor.execute("SELECT id FROM tenants WHERE slug='digidara' AND status='ACTIVE'")
-        tenant = cursor.fetchone()
-        if not tenant:
-            return jsonify({"error": "Tenant provisioning is unavailable"}), 503
-        cursor.execute("SELECT id FROM users WHERE email = %s OR username = %s", (email, username))
-        if cursor.fetchone():
-            return jsonify({"error": "Username or email already exists"}), 400
-
-        cursor.execute(
-            "INSERT INTO employees (tenant_id, first_name, last_name, email, designation, department) VALUES (%s,%s,%s,%s,%s,%s)",
-            (tenant['id'], username, 'User', email, 'New Joiner', 'General')
-        )
-        employee_id   = cursor.lastrowid
-        password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-
-        cursor.execute(
-            "INSERT INTO users (employee_id, username, email, password_hash, role, account_status) VALUES (%s,%s,%s,%s,%s,%s)",
-            (employee_id, username, email, password_hash, 'Employee', 'Active')
-        )
-        user_id = cursor.lastrowid
-        cursor.execute("INSERT INTO tenant_memberships (tenant_id,user_id,employee_id,role,status) VALUES (%s,%s,%s,'EMPLOYEE','ACTIVE')", (tenant['id'], user_id, employee_id))
-        conn.commit()
-        return jsonify({"message": "Account created successfully", "employee_id": employee_id}), 201
-
-    except Exception as e:
-        conn.rollback()
-        print(f"Error during signup: {e}")
-        return jsonify({"error": "Internal server error"}), 500
-    finally:
-        cursor.close()
-        conn.close()
+    return jsonify({"success": False, "message": "Company enrollment is managed by your administrator. Use your activation link."}), 403
 
 
 # ─── Assign Credentials (Admin creates login for existing employee) ────────────
 @auth_bp.route('/assign-credentials', methods=['POST'])
-@require_admin
+@require_permission("tenant.settings.update")
 def assign_credentials():
     data        = request.get_json() or {}
     name        = data.get('name', '')
@@ -449,7 +410,7 @@ def assign_credentials():
 
 # ─── Get All Credentials ──────────────────────────────────────────────────────
 @auth_bp.route('/credentials', methods=['GET'])
-@require_admin
+@require_permission("employee.read")
 def get_credentials():
     print("--- DEBUG: Starting /api/credentials fetch ---")
     try:
@@ -517,7 +478,7 @@ def get_credentials():
 
 # ─── Update Credentials / Change Password ───────────────────────────────────────
 @auth_bp.route('/credentials/<int:user_id>', methods=['PUT', 'POST'])
-@require_admin
+@require_permission("tenant.settings.update")
 def update_credentials(user_id):
     data = request.get_json() or {}
     role = data.get('role')
@@ -525,6 +486,15 @@ def update_credentials(user_id):
     username = data.get('username')
     email = data.get('email')
     new_password = data.get('password') or data.get('new_password')
+    roles = {'Admin': 'COMPANY_ADMIN', 'Administrator': 'COMPANY_ADMIN', 'COMPANY_ADMIN': 'COMPANY_ADMIN', 'HR_ADMIN': 'HR_ADMIN', 'Employee': 'EMPLOYEE', 'EMPLOYEE': 'EMPLOYEE'}
+    if role and role not in roles:
+        return jsonify({"success": False, "message": "Invalid role"}), 400
+    membership_role = roles.get(role)
+    if role:
+        role = 'Employee' if membership_role == 'EMPLOYEE' else 'Admin'
+    if status and status not in ('Active', 'Suspended'):
+        return jsonify({"success": False, "message": "Invalid account status"}), 400
+
     
     conn = get_db_connection()
     if not conn:
@@ -602,6 +572,10 @@ def update_credentials(user_id):
                 ec_params.append(emp_id)
                 cursor.execute(ec_query, tuple(ec_params))
         
+        if membership_role:
+            cursor.execute("UPDATE tenant_memberships SET role=%s WHERE user_id=%s AND tenant_id=%s", (membership_role, user_id, g.tenant_id))
+        if status:
+            cursor.execute("UPDATE tenant_memberships SET status=%s WHERE user_id=%s AND tenant_id=%s AND status!='ACTIVATION_REQUIRED'", ('ACTIVE' if status == 'Active' else 'SUSPENDED', user_id, g.tenant_id))
         conn.commit()
         return jsonify({"success": True, "message": "Credentials updated successfully"}), 200
     except Exception as e:
@@ -619,6 +593,8 @@ def change_password():
     current_pw = data.get('current_password')
     new_pw = data.get('new_password')
     
+    if new_pw and not 8 <= len(new_pw.encode('utf-8')) <= 72:
+        return jsonify({'success': False, 'message': 'Password must contain 8 to 72 bytes'}), 400
     if not all([user_id, current_pw, new_pw]):
         return jsonify({"success": False, "message": "Missing required fields"}), 400
         
@@ -650,7 +626,7 @@ def change_password():
 
 # ─── Revoke / Delete Credentials ──────────────────────────────────────────────
 @auth_bp.route('/credentials/<int:user_id>', methods=['DELETE'])
-@require_admin
+@require_permission("tenant.settings.update")
 def delete_credentials(user_id):
     conn = get_db_connection()
     if not conn:
@@ -669,6 +645,9 @@ def delete_credentials(user_id):
         # Soft delete: suspend the account OR hard delete ?
         # Requirement usually prefers suspending access
         cursor.execute("UPDATE users SET account_status = 'Suspended' WHERE id = %s", (user_id,))
+        cursor.execute("UPDATE tenant_memberships SET status='SUSPENDED' WHERE user_id=%s AND tenant_id=%s", (user_id, g.tenant_id))
+        cursor.execute("UPDATE account_activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=%s AND used_at IS NULL", (user_id,))
+        cursor.execute("DELETE FROM refresh_tokens WHERE user_id=%s", (user_id,))
         conn.commit()
         return jsonify({"success": True, "message": "Access revoked successfully"}), 200
     except Exception as e:
@@ -679,143 +658,23 @@ def delete_credentials(user_id):
         conn.close()
 
 
-# ─── Self-Service Password Reset ─────────────────────────────────────────────
+# Account-bound reset handlers share the app's initialized limiter.
+from services.password_reset import request_reset, check_reset
 
 @auth_bp.route('/forgot-password', methods=['POST'])
 @_limiter.limit("5 per hour")
+@_limiter.limit("5 per hour", key_func=account_key)
 def forgot_password():
-    """Generates a password reset token and 'sends' it via console log"""
-    data  = request.get_json() or {}
-    email = data.get('email', '').strip()
-    
-    if not email:
-        return jsonify({"success": False, "message": "Email is required"}), 400
-        
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    try:
-        cursor.execute("SELECT id FROM users WHERE email = %s", (email,))
-        user = cursor.fetchone()
-        
-        # Security: Always return success to prevent email discovery (user enumeration)
-        if not user:
-            print(f"--- [SECURITY] Forgot password requested for UNREGISTERED email: {email} ---")
-            return jsonify({
-                "success": True, 
-                "message": "If this email is registered, a reset link will be sent shortly."
-            }), 200
-            
-        # Generate a unique 6-digit numeric OTP
-        import random
-        otp    = str(random.randint(100000, 999999))
-        expiry = datetime.datetime.utcnow() + datetime.timedelta(minutes=15)
-        
-        # Store for verification (Using DB local time to prevent timezone mismatches)
-        cursor.execute("""
-            INSERT INTO password_resets (user_id, token, expires_at)
-            VALUES (%s, %s, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 15 MINUTE))
-        """, (user['id'], otp))
-        
-        # Send Real Email (Falling back to terminal if credentials missing)
-        from services.mail_service import MailService
-        email_sent = MailService.send_otp_email(email, otp)
-        
-        if not email_sent:
-            conn.rollback()
-            return jsonify({
-                "success": False,
-                "message": "The reset email could not be sent. Please contact an administrator."
-            }), 503
-
-        conn.commit()
-        
-        return jsonify({
-            "success": True, 
-            "message": "A secure 6-digit code has been sent to your email."
-        }), 200
-        
-    except Exception as e:
-        print(f"Error in forgot_password: {e}")
-        return jsonify({"success": False, "message": "An error occurred while processing your request."}), 500
-    finally:
-        cursor.close()
-        conn.close()
+    return request_reset()
 
 @auth_bp.route('/verify-reset-token', methods=['POST'])
+@_limiter.limit("10 per minute")
+@_limiter.limit("20 per hour", key_func=account_key)
 def verify_reset_token():
-    """Verifies if a reset token is still valid before showing the password form"""
-    data  = request.get_json() or {}
-    token = data.get('token')
-    
-    if not token:
-        return jsonify({"success": False, "message": "Token is required"}), 400
-        
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    try:
-        cursor.execute("""
-            SELECT id FROM password_resets 
-            WHERE token = %s AND expires_at > CURRENT_TIMESTAMP AND used = FALSE
-        """, (token,))
-        if cursor.fetchone():
-            return jsonify({"success": True}), 200
-            
-        return jsonify({"success": False, "message": "Link is invalid or has expired."}), 401
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
-    finally:
-        cursor.close()
-        conn.close()
+    return check_reset(consume=False)
 
 @auth_bp.route('/reset-password-now', methods=['POST'])
-@_limiter.limit("10 per hour")
+@_limiter.limit("10 per minute")
+@_limiter.limit("20 per hour", key_func=account_key)
 def reset_password_now():
-    """Performs the final password update using a valid token"""
-    data  = request.get_json() or {}
-    token = data.get('token')
-    new_password = data.get('password')
-    
-    if not token or not new_password:
-        return jsonify({"success": False, "message": "Token and password are required"}), 400
-        
-    if len(new_password) < 8:
-        return jsonify({"success": False, "message": "Password must be at least 8 characters"}), 400
-        
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
-    try:
-        # Validate token again during the final step
-        cursor.execute("""
-            SELECT pr.*, u.id as user_id, u.employee_id 
-            FROM password_resets pr
-            JOIN users u ON pr.user_id = u.id
-            WHERE pr.token = %s AND pr.expires_at > CURRENT_TIMESTAMP AND pr.used = FALSE
-        """, (token,))
-        record = cursor.fetchone()
-        
-        if not record:
-            return jsonify({"success": False, "message": "Invalid or expired reset token."}), 401
-            
-        # Hash new password
-        hashed = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-        
-        # Update main user record
-        cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (hashed, record['user_id']))
-        
-        # Sync with legacy credentials table if applicable
-        if record['employee_id']:
-             cursor.execute("UPDATE employee_credentials SET password = %s WHERE employee_id = %s", 
-                            (hashed, record['employee_id']))
-                            
-        # Burn the token so it can't be reused
-        cursor.execute("UPDATE password_resets SET used = TRUE WHERE id = %s", (record['id'],))
-        
-        conn.commit()
-        return jsonify({"success": True, "message": "Your password has been reset successfully. You can now log in."}), 200
-        
-    except Exception as e:
-        print(f"Error in reset_password_now: {e}")
-        return jsonify({"success": False, "message": "An error occurred during reset."}), 500
-    finally:
-        cursor.close()
-        conn.close()
+    return check_reset(consume=True)

@@ -1,10 +1,10 @@
+from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from config import get_office_coordinates, get_allowed_radius, get_bypass_geofencing
 import datetime
 from decimal import Decimal
 import math
-from middleware.auth import require_admin
 from company_holidays import get_company_holiday
 from authorization import can_access_employee, has_permission
 
@@ -433,7 +433,7 @@ def get_today_checkin(employee_id):
 # GET /api/checkin/recent  — Recent check-ins dashboard
 # ============================================================
 @checkin_bp.route('/checkin/recent', methods=['GET'])
-@require_admin
+@require_permission("reports.read")
 def get_recent_checkins():
     """Get recent check-ins for the admin dashboard"""
     try:
@@ -474,7 +474,7 @@ def get_recent_checkins():
 # GET /api/checkin/admin/checkins  — Admin: all records grouped
 # ============================================================
 @checkin_bp.route('/checkin/admin/checkins', methods=['GET'])
-@require_admin
+@require_permission("reports.read")
 def get_all_checkins():
     """Get all check-in records for admin — sessions grouped per employee per day"""
     try:
@@ -543,7 +543,7 @@ def get_all_checkins():
 # PUT /api/checkin/admin/approve/<checkin_id> — Approve/Reject
 # ============================================================
 @checkin_bp.route('/checkin/admin/approve/<int:checkin_id>', methods=['PUT'])
-@require_admin
+@require_permission("employee.update")
 def approve_checkin(checkin_id):
     """Approve or Reject a check-in record (Admin)"""
     try:

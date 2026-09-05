@@ -9,6 +9,7 @@ import { fetchWithAuth } from "@/lib/fetch-with-auth";
 export default function ForgotPassword() {
     const [, setLocation] = useLocation();
     const [email, setEmail] = useState("");
+    const [challengeId, setChallengeId] = useState("");
     const [otp, setOtp] = useState("");
     const [newPassword, setNewPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
@@ -29,9 +30,11 @@ export default function ForgotPassword() {
             if (!res.ok) throw new Error(data.error || data.message || "Failed to request OTP");
 
             toast({
-                title: "OTP Generated",
-                description: "Check your email (or server terminal) for the 6-digit code.",
+                title: "Reset requested",
+                description: data.message,
             });
+            setChallengeId(data.challenge_id);
+            setOtp("");
             setStep(2);
         } catch (error: any) {
             toast({
@@ -51,7 +54,9 @@ export default function ForgotPassword() {
             const res = await fetchWithAuth("/api/reset-password-now", {
                 method: "POST",
                 body: JSON.stringify({ 
-                    token: otp, // Backend expects token but we are passing numeric OTP
+                    token: otp,
+                    email,
+                    challenge_id: challengeId,
                     password: newPassword 
                 }),
             });

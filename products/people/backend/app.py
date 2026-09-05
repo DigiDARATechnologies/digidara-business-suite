@@ -1,7 +1,5 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
-from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
 from pathlib import Path
 from dotenv import load_dotenv
 import os
@@ -12,6 +10,7 @@ root_env = Path(__file__).resolve().parents[1] / '.env'
 if root_env.exists():
     load_dotenv(dotenv_path=root_env, override=False)
 
+from rate_limits import limiter
 from db import init_db
 from routes.employees import employees_bp
 from routes.attendance import attendance_bp
@@ -65,12 +64,7 @@ app.config['MAIL_DEFAULT_SENDER'] = os.environ.get('MAIL_DEFAULT_SENDER')
 mail = Mail(app)
 
 # ─── Rate Limiting ─────────────────────────────────────────────────────────────
-limiter = Limiter(
-    key_func=get_remote_address,
-    app=app,
-    default_limits=["200 per minute"],         # Global: 200 req/min
-    storage_uri="memory://",
-)
+limiter.init_app(app)
 
 # ─── Register JWT Auth Middleware ──────────────────────────────────────────────
 register_auth_middleware(app)
@@ -136,13 +130,6 @@ def health_check():
     return jsonify({"status": "ok", "message": "Backend is running"}), 200
 
 
-
-# ─── Apply strict rate limit to the login endpoint (5 per minute per IP) ───────
-@limiter.limit("5 per minute", key_func=get_remote_address)
-@app.route('/api/login_rate_limit_anchor', methods=['GET'])
-def _login_rate_limit_anchor():
-    """Anchor route for login rate limit — actual enforcement via limiter in auth_bp."""
-    pass
 
 # ─── Register Blueprints ───────────────────────────────────────────────────────
 app.register_blueprint(auth_bp, url_prefix='/api')

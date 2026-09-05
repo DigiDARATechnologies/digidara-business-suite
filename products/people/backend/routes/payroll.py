@@ -1,14 +1,14 @@
+from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from datetime import datetime
-from middleware.auth import require_admin
 from authorization import can_access_employee
 from services.audit_service import write_audit
 
 payroll_bp = Blueprint('payroll', __name__)
 
 @payroll_bp.route('/calculate', methods=['POST'])
-@require_admin
+@require_permission("payroll.manage")
 def calculate_payroll():
     month = request.json.get('month', datetime.today().strftime('%Y-%m'))
     
@@ -43,7 +43,7 @@ def calculate_payroll():
     return jsonify({'success': True, 'message': f'Calculated for {count} employees for month {month}'})
 
 @payroll_bp.route('/history', methods=['GET'])
-@require_admin
+@require_permission("payroll.read")
 def get_payroll_history():
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
@@ -90,7 +90,7 @@ def get_employee_payroll_history(emp_id):
     return jsonify({'success': True, 'data': payments})
 
 @payroll_bp.route('/lock', methods=['POST'])
-@require_admin
+@require_permission("payroll.finalize")
 def lock_payroll():
     month = request.json.get('month')
     if not month:

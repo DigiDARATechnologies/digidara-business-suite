@@ -1,3 +1,4 @@
+import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { useState, useEffect } from "react";
 import { Layout } from "@/components/layout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +12,9 @@ import { useAuth } from "@/hooks/use-auth-hook";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+
+const SELF_FIELDS = new Set(["first_name", "last_name", "phone", "dob", "gender", "blood_group", "marital_status", "nationality", "personal_email", "alt_phone", "emergency_contact", "address_line1", "address_line2", "city", "state", "pincode", "country", "bank_holder", "bank_name", "bank_account", "bank_ifsc", "bank_branch", "account_type"]);
+const ADMIN_FIELDS = new Set([...SELF_FIELDS, ...["email", "department", "designation", "basic_salary", "hra", "allowances", "deductions", "joining_date", "employment_type", "status", "pf_deduction", "tds", "work_location", "shift", "work_days", "weekly_off", "upi_id", "username"]]);
 
 const TABS = [
     { id: "personal", label: "👤 Personal Info" },
@@ -147,8 +151,8 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
             const res = await fetchWithAuth(`/api/employees/${profileData.id}`, {
                 method: "PUT",
                 body: JSON.stringify({
-                    ...normalizedFormData,
-                    salary: normalizedFormData.basic_salary || normalizedFormData.salary
+                    ...Object.fromEntries(Object.entries(normalizedFormData).filter(([key]) =>
+                        (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has(key)))
                 })
             });
             const json = await res.json();
@@ -452,7 +456,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                         <div className="flex flex-col items-center shrink-0 gap-4 mt-2">
                             <div className="w-28 h-28 md:w-32 md:h-32 rounded-full bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] flex items-center justify-center text-4xl font-bold text-white shadow-[0_0_30px_rgba(37,99,235,0.2)] border-4 border-white ring-2 ring-[#E2E8F0] overflow-hidden">
                                 {profileData?.profile_picture ? (
-                                    <img
+                                    <AuthenticatedImage
                                         src={`/api/employees/profile-pictures/${profileData.profile_picture}`}
                                         alt="Profile"
                                         className="w-full h-full object-cover"
@@ -566,38 +570,38 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                         <Card className="w-full min-w-0 bg-white border-[#E5E7EB] rounded-2xl shadow-xl overflow-hidden animate-in slide-in-from-bottom-2 fade-in duration-300">
                             <CardContent className="min-w-0 p-4 sm:p-6 md:p-8 space-y-8">
                                 <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="First Name" name="first_name" value={profileData.first_name} />
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Last Name" name="last_name" value={profileData.last_name} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("first_name")} formData={formData} handleChange={handleChange} label="First Name" name="first_name" value={profileData.first_name} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("last_name")} formData={formData} handleChange={handleChange} label="Last Name" name="last_name" value={profileData.last_name} />
 
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Date of Birth" name="dob" value={profileData.dob || "Not provided"} />
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Gender" name="gender" value={profileData.gender || "Not specified"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("dob")} formData={formData} handleChange={handleChange} label="Date of Birth" name="dob" value={profileData.dob || "Not provided"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("gender")} formData={formData} handleChange={handleChange} label="Gender" name="gender" value={profileData.gender || "Not specified"} />
 
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Blood Group" name="blood_group" value={profileData.blood_group || "Not provided"} />
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Marital Status" name="marital_status" value={profileData.marital_status || "Not specified"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("blood_group")} formData={formData} handleChange={handleChange} label="Blood Group" name="blood_group" value={profileData.blood_group || "Not provided"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("marital_status")} formData={formData} handleChange={handleChange} label="Marital Status" name="marital_status" value={profileData.marital_status || "Not specified"} />
 
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Nationality" name="nationality" value={profileData.nationality || "Indian"} />
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Personal Email" name="personal_email" value={profileData.personal_email || "Not provided"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("nationality")} formData={formData} handleChange={handleChange} label="Nationality" name="nationality" value={profileData.nationality || "Indian"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("personal_email")} formData={formData} handleChange={handleChange} label="Personal Email" name="personal_email" value={profileData.personal_email || "Not provided"} />
 
                                     <div className="col-span-1 lg:col-span-2 grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6 pt-4 border-t border-[#E5E7EB] w-full">
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Official Email" name="email" value={profileData.email} readOnly />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Mobile" name="phone" value={profileData.phone || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("email")} formData={formData} handleChange={handleChange} label="Official Email" name="email" value={profileData.email} readOnly />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("phone")} formData={formData} handleChange={handleChange} label="Mobile" name="phone" value={profileData.phone || "Not provided"} />
 
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Alternate Mobile" name="alt_phone" value={profileData.alt_phone || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Emergency Contact" name="emergency_contact" value={profileData.emergency_contact || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("alt_phone")} formData={formData} handleChange={handleChange} label="Alternate Mobile" name="alt_phone" value={profileData.alt_phone || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("emergency_contact")} formData={formData} handleChange={handleChange} label="Emergency Contact" name="emergency_contact" value={profileData.emergency_contact || "Not provided"} />
                                     </div>
                                 </div>
 
                                 <div className="pt-6 border-t border-[#E5E7EB] space-y-6">
                                     <h3 className="text-sm font-bold text-[#2563EB] uppercase tracking-widest flex items-center gap-2"><MapPin className="h-4 w-4" /> Address Details</h3>
                                     <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Street Address" name="address_line1" value={profileData.address_line1 || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Area" name="address_line2" value={profileData.address_line2 || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("address_line1")} formData={formData} handleChange={handleChange} label="Street Address" name="address_line1" value={profileData.address_line1 || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("address_line2")} formData={formData} handleChange={handleChange} label="Area" name="address_line2" value={profileData.address_line2 || "Not provided"} />
 
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="City" name="city" value={profileData.city || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="State" name="state" value={profileData.state || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("city")} formData={formData} handleChange={handleChange} label="City" name="city" value={profileData.city || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("state")} formData={formData} handleChange={handleChange} label="State" name="state" value={profileData.state || "Not provided"} />
 
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Pincode" name="pincode" value={profileData.pincode || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Country" name="country" value={profileData.country || "India"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("pincode")} formData={formData} handleChange={handleChange} label="Pincode" name="pincode" value={profileData.pincode || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("country")} formData={formData} handleChange={handleChange} label="Country" name="country" value={profileData.country || "India"} />
                                     </div>
                                 </div>
                             </CardContent>
@@ -614,16 +618,16 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     </div>
                                 </div>
                                 <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Employee ID" name="id" value={`EMP00${profileData.id}`} readOnly />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("id")} formData={formData} handleChange={handleChange} label="Employee ID" name="id" value={`EMP00${profileData.id}`} readOnly />
 
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Designation" name="designation" value={profileData.designation || "Not specified"} />
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Employment Type" name="employment_type" value={profileData.employment_type || "Full-time"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("designation")} formData={formData} handleChange={handleChange} label="Designation" name="designation" value={profileData.designation || "Not specified"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("employment_type")} formData={formData} handleChange={handleChange} label="Employment Type" name="employment_type" value={profileData.employment_type || "Full-time"} />
 
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Date of Joining" name="joining_date" value={profileData.joining_date ? format(new Date(profileData.joining_date), "dd MMMM yyyy") : "—"} />
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Department" name="department" value={profileData.department || "Not specified"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("joining_date")} formData={formData} handleChange={handleChange} label="Date of Joining" name="joining_date" value={profileData.joining_date ? format(new Date(profileData.joining_date), "dd MMMM yyyy") : "—"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("department")} formData={formData} handleChange={handleChange} label="Department" name="department" value={profileData.department || "Not specified"} />
 
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Role" name="role" value={profileData.role || profileData.designation || "Employee"} readOnly />
-                                    <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Status" name="status" value={profileData.status || "Active"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("role")} formData={formData} handleChange={handleChange} label="Role" name="role" value={profileData.role || profileData.designation || "Employee"} readOnly />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("status")} formData={formData} handleChange={handleChange} label="Status" name="status" value={profileData.status || "Active"} />
 
                                     <div className="space-y-1.5 w-full">
                                         <Label className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider flex items-center gap-1">Confirmation Status <Lock className="h-3 w-3 opacity-50" /></Label>
@@ -634,11 +638,11 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     <FieldInfo label="Reporting Manager" value="— (Top Level)" readOnly />
 
                                     <div className="col-span-1 lg:col-span-2 pt-4 border-t border-[#E5E7EB] grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Work Location" name="work_location" value={profileData.work_location || "Trichy, Tamil Nadu"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Shift" name="shift" value={profileData.shift || "General Shift (9AM – 6PM)"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("work_location")} formData={formData} handleChange={handleChange} label="Work Location" name="work_location" value={profileData.work_location || "Trichy, Tamil Nadu"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("shift")} formData={formData} handleChange={handleChange} label="Shift" name="shift" value={profileData.shift || "General Shift (9AM – 6PM)"} />
 
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Work Days" name="work_days" value={profileData.work_days || "Monday – Saturday"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Weekly Off" name="weekly_off" value={profileData.weekly_off || "Sunday"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("work_days")} formData={formData} handleChange={handleChange} label="Work Days" name="work_days" value={profileData.work_days || "Monday – Saturday"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("weekly_off")} formData={formData} handleChange={handleChange} label="Weekly Off" name="weekly_off" value={profileData.weekly_off || "Sunday"} />
                                     </div>
                                 </div>
                             </CardContent>
@@ -820,12 +824,12 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                             <Card className="w-full min-w-0 bg-white border-[#E5E7EB] rounded-2xl shadow-xl overflow-hidden">
                                 <CardContent className="min-w-0 p-4 sm:p-6 md:p-8 space-y-6">
                                     <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Account Holder Name" name="bank_holder" value={profileData.bank_holder || (profileData.first_name + " " + profileData.last_name)} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Bank Name" name="bank_name" value={profileData.bank_name || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Account Number" name="bank_account" value={profileData.bank_account || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="IFSC Code" name="bank_ifsc" value={profileData.bank_ifsc || "Not provided"} placeholder="Enter IFSC" />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Branch Name" name="bank_branch" value={profileData.bank_branch || "Not provided"} />
-                                        <FieldInfo isEditing={isEditing} formData={formData} handleChange={handleChange} label="Account Type" name="account_type" value={profileData.account_type || "Savings"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("bank_holder")} formData={formData} handleChange={handleChange} label="Account Holder Name" name="bank_holder" value={profileData.bank_holder || (profileData.first_name + " " + profileData.last_name)} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("bank_name")} formData={formData} handleChange={handleChange} label="Bank Name" name="bank_name" value={profileData.bank_name || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("bank_account")} formData={formData} handleChange={handleChange} label="Account Number" name="bank_account" value={profileData.bank_account || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("bank_ifsc")} formData={formData} handleChange={handleChange} label="IFSC Code" name="bank_ifsc" value={profileData.bank_ifsc || "Not provided"} placeholder="Enter IFSC" />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("bank_branch")} formData={formData} handleChange={handleChange} label="Branch Name" name="bank_branch" value={profileData.bank_branch || "Not provided"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("account_type")} formData={formData} handleChange={handleChange} label="Account Type" name="account_type" value={profileData.account_type || "Savings"} />
                                     </div>
                                 </CardContent>
                             </Card>

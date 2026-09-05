@@ -1,3 +1,4 @@
+import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { useState, useRef, useEffect } from "react";
 import { User, LogOut, LayoutDashboard, Settings } from "lucide-react";
 import { useLocation } from "wouter";
@@ -37,7 +38,7 @@ export function ProfileDropdown() {
             >
                 <div className="h-7 w-7 rounded-full bg-[#2563EB] flex items-center justify-center font-bold text-white text-xs overflow-hidden">
                     {user?.profile_picture ? (
-                        <img src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
+                        <AuthenticatedImage src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
                     ) : (
                         (user?.name || user?.username || 'AU').substring(0, 2).toUpperCase()
                     )}
@@ -49,7 +50,7 @@ export function ProfileDropdown() {
                     <div className="p-4 border-b border-[#E5E7EB] bg-gray-50 flex items-center gap-3">
                         <div className="h-10 w-10 rounded-full bg-[#2563EB] flex items-center justify-center font-bold text-white text-lg shadow-sm overflow-hidden shrink-0">
                             {user?.profile_picture ? (
-                                <img src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
+                                <AuthenticatedImage src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
                             ) : (
                                 (user?.name || user?.username || 'AU').substring(0, 2).toUpperCase()
                             )}

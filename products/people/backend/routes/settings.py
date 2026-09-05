@@ -1,7 +1,6 @@
 import bcrypt
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
-from middleware.auth import require_admin
 from authorization import require_permission
 from services.audit_service import write_audit
 
@@ -59,7 +58,7 @@ def ensure_settings_schema(conn):
 
 # SETTINGS
 @settings_bp.route('/password', methods=['PUT'])
-@require_admin
+@require_permission("tenant.settings.update")
 def update_admin_password():
     data = request.json
     new_password = data.get('password')

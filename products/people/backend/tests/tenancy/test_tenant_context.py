@@ -5,6 +5,7 @@ import jwt
 from flask import Flask, g, jsonify
 
 from config import Config
+from session_security import credential_version
 from middleware.auth import register_auth_middleware
 
 
@@ -22,7 +23,7 @@ class Connection:
 
 
 def _token():
-    return jwt.encode({"user_id": 7, "membership_id": 3, "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, Config.JWT_SECRET, algorithm="HS256")
+    return jwt.encode({"user_id": 7, "membership_id": 3, "credential_version": credential_version("test-hash"), "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, Config.JWT_SECRET, algorithm="HS256")
 
 
 def _app():
@@ -34,7 +35,7 @@ def _app():
 
 
 def test_context_is_resolved_from_membership_not_tenant_header():
-    rows = [{"id": 3, "tenant_id": 10, "user_id": 7, "employee_id": 11, "role": "EMPLOYEE", "status": "ACTIVE", "tenant_slug": "a", "tenant_status": "ACTIVE"}]
+    rows = [{"id": 3, "tenant_id": 10, "user_id": 7, "employee_id": 11, "role": "EMPLOYEE", "status": "ACTIVE", "tenant_slug": "a", "tenant_status": "ACTIVE", "account_status": "Active", "employee_status": "Active", "password_hash": "test-hash"}]
     with patch("middleware.auth.get_db_connection", return_value=Connection(rows)):
         response = _app().test_client().get("/api/context", headers={"Authorization": f"Bearer {_token()}", "X-Tenant-ID": "999"})
     assert response.status_code == 200

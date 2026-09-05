@@ -1,3 +1,4 @@
+import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { Link, useLocation } from "wouter";
 import { useEffect, useState } from "react";
@@ -209,7 +210,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <div className="flex items-center mb-6 px-2">
                 <div className="h-12 w-12 rounded-2xl bg-white flex items-center justify-center text-[var(--primary)] shadow-lg font-bold mr-4 shrink-0 text-xl overflow-hidden">
                   {user?.profile_picture ? (
-                      <img src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
+                      <AuthenticatedImage src={`/api/employees/profile-pictures/${user.profile_picture}`} alt="Profile" className="h-full w-full object-cover" />
                   ) : (
                       (user?.name || user?.username || 'U').charAt(0).toUpperCase()
                   )}

@@ -51,6 +51,19 @@ jobs:
     name: Application validation
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      phase-a-mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: phase-a-disposable-only
+          MYSQL_DATABASE: people_phase_a_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
 
     steps:
       - name: Check out repository
@@ -74,6 +87,8 @@ jobs:
         run: python -c "import app; print('backend import ok')"
 
       - name: Run backend test suite
+        env:
+          PHASE_A_MYSQL_TEST_PORT: "3306"
         run: python -m pytest -q
 
       - name: Set up Node.js 22

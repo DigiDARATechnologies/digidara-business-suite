@@ -1,3 +1,4 @@
+import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { useState, useEffect } from "react";
 import { Layout } from "@/components/layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -500,7 +501,7 @@ export default function Settings() {
                                             <div className="flex flex-col items-center gap-4 shrink-0">
                                                 <Avatar className="h-32 w-32 border-4 border-[#F1F5F9] shadow-inner">
                                                     {user?.profile_picture ? (
-                                                        <AvatarImage src={`/api/employees/profile-pictures/${user.profile_picture}`} className="object-cover" />
+                                                        <AuthenticatedImage avatar src={`/api/employees/profile-pictures/${user.profile_picture}`} className="object-cover" />
                                                     ) : (
                                                         <AvatarFallback className="bg-blue-100 text-blue-600 font-black text-4xl">{user?.name?.charAt(0) || user?.username?.charAt(0) || "U"}</AvatarFallback>
                                                     )}

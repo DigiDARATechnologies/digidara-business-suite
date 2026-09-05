@@ -1,7 +1,7 @@
+from authorization import require_permission
 from flask import Blueprint, jsonify, request, g
 
 from config import Config
-from middleware.auth import require_admin
 from services.attendance_report_service import (
     build_daily_attendance_report,
     format_daily_attendance_report,
@@ -31,7 +31,7 @@ def receive_webhook():
 
 
 @whatsapp_bp.route('/attendance-report/preview', methods=['GET'])
-@require_admin
+@require_permission("reports.read")
 def preview_attendance_report():
     report = build_daily_attendance_report(g.tenant_id)
     return jsonify({
@@ -44,7 +44,7 @@ def preview_attendance_report():
 
 
 @whatsapp_bp.route('/attendance-report/send', methods=['POST'])
-@require_admin
+@require_permission("integrations.manage")
 def send_attendance_report_now():
     success, result, report = send_daily_attendance_report(g.tenant_id)
     status_code = 200 if success else 400
