@@ -9,9 +9,11 @@ This document is the **Version 1 Common Architecture baseline** for DigiDARA Bus
 
 It defines the architecture rules that CRM, People, Voice AI, and future DigiDARA products must follow so that they remain independently usable and independently deployable **while being compatible** with future Business Suite Integration and a future Common SaaS Platform.
 
+**This Common Architecture applies equally to every DigiDARA product — CRM, People, Voice AI, Finance, WhatsApp Automation, Instagram Automation, Messenger Automation, and Web Chatbot — without exception.** No product operates under a separate or parallel architecture. Voice AI, People, and CRM are all full members of the same Common Architecture; they simply differ in how far each has progressed toward compliance with it (see §14).
+
 **Common Architecture is a compatibility/standards layer. It is not the Common SaaS implementation.**
 
-Nowhere in this document should the reader conclude that centralized identity, centralized billing, subscriptions, entitlements, an event bus, AI Manager, or Business Suite Integration already exist. They do not. Where a product has built something *resembling* one of these (Voice AI's billing system, People's tenant foundation), this document treats it as a **product-local, real implementation that is a candidate reference pattern** for the eventual shared platform — not as evidence the shared platform itself exists.
+Nowhere in this document should the reader conclude that centralized identity, centralized billing, subscriptions, entitlements, an event bus, AI Manager, or Business Suite Integration already exist as *shared, cross-product* services. They do not. Where a product has already built a real, product-level implementation aligned with one of these future directions — Voice AI's organization/tenant model, RBAC, billing, entitlements, usage/quota enforcement, and provider-credential security; People's tenant/membership/audit foundation — this document treats each as a **current product implementation that complies with the Common Architecture's direction**, and a candidate reference pattern for the eventual shared platform. Neither is the Common SaaS Platform itself, and neither is evidence that the Common SaaS Platform already exists.
 
 ---
 
@@ -52,13 +54,17 @@ Drawn directly from the three product-level alignment reports (`products/crm/doc
 
 ### People
 
+**People is a product-specific implementation within the same Common Architecture as CRM and Voice AI** — not a separate architecture. Its tenant/membership/audit foundation is a current product implementation that complies with the Common Architecture's direction (§5, §17), not the Common SaaS Platform itself.
+
 **Owns:** employees, attendance, leave, payroll, HR documents, performance/activity tracking, HikCentral integration, WhatsApp attendance reports, the AI HR assistant (read-only, disabled-by-default SQL generation), and its own real tenant/membership/audit foundation (`tenants`, `tenant_memberships`, `audit_events`).
 
 **Does not own:** cross-product identity, billing/subscriptions (none exist in People's code), any other product's data. The legacy Express `server/` component is present but confirmed dead — not part of People's active product boundary (see §14 for detail carried from the People report).
 
 ### Voice AI
 
-**Owns:** campaigns, calls, call logs, call events, call outcomes, lead qualifications, customer records, voice AI configuration (conversation policy, TTS, greeting behavior), telephony/Plivo provisioning, voice-specific knowledge base, call/realtime usage tracking, its own RBAC (admin/agent), audit log, and — uniquely among the three — its own real, working billing/subscription/entitlement system (Razorpay-integrated).
+**Voice AI is a product-specific implementation within the same Common Architecture as CRM and People** — not a separate architecture. Its organization/tenant model, RBAC, billing, entitlements, usage/quota enforcement, and provider-credential security are **current product implementations that comply with the Common Architecture's direction** (§5, §17) — they are not the Common SaaS Platform itself, and they do not exempt Voice AI from any rule in this document.
+
+**Owns:** campaigns, calls, call logs, call events, call outcomes, lead qualifications, customer records, voice AI configuration (conversation policy, TTS, greeting behavior), telephony/Plivo provisioning, voice-specific knowledge base, call/realtime usage tracking, its own RBAC (admin/agent), audit log, and its own real, working billing/subscription/entitlement system (Razorpay-integrated) — the most complete current implementation of the SaaS-adjacent capabilities described in §17 among the three implemented products.
 
 **Does not own:** cross-product identity, organization/tenant definition as a *shared* concept (Voice AI's `organizations` table is real but scoped to Voice AI only today), any other product's data, platform-level administration.
 
@@ -259,6 +265,8 @@ Three categories, applied consistently across all three alignment reports:
 
 ### People
 
+*People, like CRM and Voice AI, is a product-specific implementation within the same Common Architecture.*
+
 1. **What already complies:** real, applied tenant migration (`tenant_id` on 13+ tables, backfilled, `NOT NULL`); server-resolved tenant context that never trusts a client-supplied header; a centralized permission engine (`authorization.py`); confirmed-dead legacy Express server posing no active risk.
 2. **What was stabilized:** two confirmed, currently-exploitable cross-tenant vulnerabilities were fixed (`settings.py::update_admin_password` had no authorization decorator and no tenant scoping; `auth.py::update_credentials`/`delete_credentials` had no tenant filter at all) — both closed with a tenant-membership check, both covered by new regression tests. A runtime bug (missing `tenant_id` argument on the WhatsApp attendance-report routes) and a disabled authorization decorator on the HikCentral sync trigger were also fixed.
 3. **What remains product-specific:** employee/attendance/leave/payroll/document/resignation logic and schema; the `ROLE_PERMISSIONS` catalog; HikCentral and WhatsApp attendance integrations.
@@ -267,6 +275,8 @@ Three categories, applied consistently across all three alignment reports:
 6. **What belongs to future Common SaaS:** People's tenant/membership foundation is a genuine reference-design candidate (see §19) — but centralized identity, billing, and platform administration remain unbuilt, correctly.
 
 ### Voice AI
+
+*Voice AI, like CRM and People, is a product-specific implementation within the same Common Architecture — its current SaaS-adjacent capabilities (organization/tenant model, RBAC, billing, entitlements, usage/quota, credentials/security) comply with this Common Architecture's direction; they are not the Common SaaS Platform itself.*
 
 1. **What already complies:** real, migration-hardened organization-based tenant isolation (a historical migration tightened a global-unique index to per-organization); router-level and parameter-level authorization consistently applied across all 17 API routers (independently re-verified route-by-route in this consolidation's source material, finding no gap); a real, working, Razorpay-integrated billing/entitlement system; genuine self-service organization onboarding.
 2. **What was stabilized:** nothing required a code change — an independent re-verification of every router's authorization pattern found no gap analogous to People's, so no fix was made, correctly, per the instruction not to alter working functionality without a finding.
@@ -474,4 +484,4 @@ This flow is recommended because Voice AI already has the cleanest internal API 
 
 ## 25. Final Executive Statement
 
-Common Architecture V1 establishes the architectural compatibility rules for DigiDARA Business Suite. CRM, People, and Voice AI have completed product-level architecture alignment/stabilization to the extent supported by their current implementations. The next engineering stage is Business Suite Integration. The centralized Common SaaS Platform remains a subsequent implementation stage.
+Common Architecture V1 establishes the architectural compatibility rules for DigiDARA Business Suite. CRM, People, and Voice AI have completed product-level architecture alignment/stabilization to the extent supported by their current implementations — all three as full, equal members of this same Common Architecture, not under separate or parallel architectures. The next engineering stage is Business Suite Integration. The centralized Common SaaS Platform remains a subsequent implementation stage.
