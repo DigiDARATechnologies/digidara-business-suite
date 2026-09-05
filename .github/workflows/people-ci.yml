@@ -104,6 +104,9 @@ jobs:
       - name: Build production frontend
         run: npm run build
 
+      - name: Test client session lifecycle
+        run: node --experimental-strip-types --test client/tests/session-client.test.mjs
+
   security:
     name: Configuration safety
     runs-on: ubuntu-latest

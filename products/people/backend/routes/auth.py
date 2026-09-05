@@ -1,21 +1,21 @@
 from flask import Blueprint, request, jsonify, g
 import bcrypt
-import jwt
-import datetime
 import os
 import secrets
 import hashlib
 from db import get_db_connection
 from rate_limits import limiter as _limiter, account_key
-from session_security import credential_version
+from session_security import issue_session, exchange_session, revoke_user_sessions, security_event
 from authorization import require_permission
 from config import Config
 from services.audit_service import write_audit
 
 auth_bp = Blueprint('auth', __name__)
 
-def _get_secret():
-    return Config.JWT_SECRET
+@auth_bp.after_request
+def prevent_auth_response_caching(response):
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 # ─── Login ────────────────────────────────────────────────────────────────────
 @auth_bp.route('/login', methods=['POST'])
@@ -46,7 +46,7 @@ def login():
                 query += " OR employee_id = %s"
                 params.append(int(email))
 
-            cursor.execute(query, tuple(params))
+            cursor.execute(query + " FOR UPDATE", tuple(params))
             user = cursor.fetchone()
 
             if not user:
@@ -83,31 +83,7 @@ def login():
             role = membership['role']
             redirect_path = "/dashboard" if role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else "/employee/dashboard"
             response_role = "Administrator" if role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else "Employee"
-            payload = {
-                    "user_id":     user['id'],
-                    "membership_id": membership['id'],
-                    "credential_version": credential_version(user['password_hash']),
-                    "employee_id": membership['employee_id'],
-                    "email":       user['email'],
-                    "exp":         datetime.datetime.utcnow() + datetime.timedelta(hours=1),
-                    "iat":         datetime.datetime.utcnow(),
-            }
-
-            token = jwt.encode(
-                payload,
-                _get_secret(),
-                algorithm="HS256"
-            )
-
-            # Generate Refresh Token (7 days)
-            refresh_token = secrets.token_hex(64)
-            rt_expiry = datetime.datetime.utcnow() + datetime.timedelta(days=7)
-            
-            cursor.execute("""
-                INSERT INTO refresh_tokens (user_id, token, expires_at)
-                VALUES (%s, %s, %s)
-            """, (user['id'], refresh_token, rt_expiry))
-            conn.commit()
+            tokens = issue_session(cursor, user, membership['id'])
 
             cursor.execute("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = %s", (user['id'],))
             conn.commit()
@@ -126,8 +102,8 @@ def login():
                         full_name = f"{emp['first_name']} {emp.get('last_name', '')}".strip()
 
             return jsonify({
-                "token":          token,
-                "refresh_token":  refresh_token,
+                "token":          tokens["token"],
+                "refresh_token":  tokens["refresh_token"],
                 "role":           response_role,
                 "redirect":       redirect_path,
                 "user": {
@@ -157,76 +133,67 @@ def login():
 
 
 @auth_bp.route('/refresh-token', methods=['POST'])
+@_limiter.limit("30 per minute")
 def refresh_token():
-    """Endpoint to exchange a refresh token for a new access token"""
-    data     = request.get_json() or {}
-    rt_value = data.get('refresh_token')
-    
-    if not rt_value:
-        return jsonify({"success": False, "error": "Refresh token required"}), 400
-        
-    conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
+    data = request.get_json(silent=True)
     try:
-        # Validate refresh token and ensure it's not expired
-        cursor.execute("""
-            SELECT rt.*, u.id as user_id, u.email, u.role, u.employee_id, u.password_hash
-            FROM refresh_tokens rt
-            JOIN users u ON rt.user_id = u.id
-            WHERE rt.token = %s AND rt.expires_at > CURRENT_TIMESTAMP
-              AND u.id=%s AND u.account_status='Active'
-        """, (rt_value, g.user_id))
-        record = cursor.fetchone()
-        
-        if not record:
-            return jsonify({
-                "success": False, 
-                "error": "Session expired or invalid. Please login again.",
-                "code": "REFRESH_EXPIRED"
-            }), 401
-            
-        # Generate new Access Token (1 hour)
-        payload = {
-            "user_id":     record['user_id'],
-            "employee_id": record['employee_id'],
-            "email":       record['email'],
-            "membership_id": g.membership_id,
-            "credential_version": credential_version(record['password_hash']),
-            "exp":         datetime.datetime.utcnow() + datetime.timedelta(hours=1),
-            "iat":         datetime.datetime.utcnow(),
-        }
-        new_access_token = jwt.encode(payload, _get_secret(), algorithm="HS256")
-        
-        return jsonify({
-            "success": True,
-            "token":   new_access_token
-        }), 200
-    except Exception as e:
-        print(f"Error refreshing token: {e}")
-        return jsonify({"success": False, "error": "Server error during token refresh"}), 500
+        result = exchange_session(data.get('refresh_token') if isinstance(data, dict) else None)
+        if result is not None:
+            response = jsonify(success=True, **result)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+    except Exception:
+        pass
+    security_event('refresh_rejection')
+    return jsonify(success=False, error="Session expired or invalid. Please sign in again.", code="SESSION_INVALID"), 401
+
+
+@auth_bp.route('/logout', methods=['POST'])
+@_limiter.limit("120 per minute")
+def logout():
+    data = request.get_json(silent=True)
+    try:
+        exchange_session(data.get('refresh_token') if isinstance(data, dict) else None, logout=True)
+    except Exception:
+        return jsonify(success=False, error="Unable to end session."), 503
+    # Idempotent and indistinguishable for missing, unknown, and revoked credentials.
+    return jsonify(success=True, message="Logged out successfully")
+
+
+@auth_bp.route('/logout-all', methods=['POST'])
+@_limiter.limit("30 per minute")
+def logout_all():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute('SELECT id FROM users WHERE id=%s FOR UPDATE', (g.user_id,))
+        cursor.fetchone()
+        revoke_user_sessions(cursor, g.user_id)
+        conn.commit()
+        return jsonify(success=True, message="All sessions ended")
+    except Exception:
+        conn.rollback()
+        return jsonify(success=False, error="Unable to end sessions."), 503
     finally:
         cursor.close()
         conn.close()
 
-@auth_bp.route('/logout', methods=['POST'])
-def logout():
-    """Endpoint to invalidate a refresh token on logout"""
-    data     = request.get_json() or {}
-    rt_value = data.get('refresh_token')
-    
-    if rt_value:
-        conn = get_db_connection()
-        cursor = conn.cursor()
-        try:
-            cursor.execute("DELETE FROM refresh_tokens WHERE token = %s", (rt_value,))
-            conn.commit()
-        except Exception as e:
-            print(f"Error during logout token deletion: {e}")
-        finally:
-            cursor.close()
-            conn.close()
-        
-    return jsonify({"success": True, "message": "Logged out successfully"}), 200
+
+@auth_bp.route('/session', methods=['GET'])
+def current_session():
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute('SELECT id, username, email FROM users WHERE id=%s', (g.user_id,))
+        user = cursor.fetchone()
+        user['employee_id'] = g.employee_id
+        user['role'] = 'Administrator' if g.user_role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else 'Employee'
+        response = jsonify(success=True, user=user)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+    finally:
+        cursor.close()
+        conn.close()
 
 
 @auth_bp.route('/activate-account', methods=['POST'])
@@ -576,6 +543,8 @@ def update_credentials(user_id):
             cursor.execute("UPDATE tenant_memberships SET role=%s WHERE user_id=%s AND tenant_id=%s", (membership_role, user_id, g.tenant_id))
         if status:
             cursor.execute("UPDATE tenant_memberships SET status=%s WHERE user_id=%s AND tenant_id=%s AND status!='ACTIVATION_REQUIRED'", ('ACTIVE' if status == 'Active' else 'SUSPENDED', user_id, g.tenant_id))
+        if new_password or status == 'Suspended':
+            revoke_user_sessions(cursor, user_id, 'password_or_account_revocation')
         conn.commit()
         return jsonify({"success": True, "message": "Credentials updated successfully"}), 200
     except Exception as e:
@@ -616,6 +585,7 @@ def change_password():
             cursor.execute("UPDATE employee_credentials SET password = %s WHERE employee_id = %s", 
                          (hashed, user['employee_id']))
                          
+        revoke_user_sessions(cursor, user_id, 'password_event_global_revocation')
         conn.commit()
         return jsonify({"success": True, "message": "Password changed successfully"}), 200
     except Exception as e:
@@ -647,7 +617,7 @@ def delete_credentials(user_id):
         cursor.execute("UPDATE users SET account_status = 'Suspended' WHERE id = %s", (user_id,))
         cursor.execute("UPDATE tenant_memberships SET status='SUSPENDED' WHERE user_id=%s AND tenant_id=%s", (user_id, g.tenant_id))
         cursor.execute("UPDATE account_activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=%s AND used_at IS NULL", (user_id,))
-        cursor.execute("DELETE FROM refresh_tokens WHERE user_id=%s", (user_id,))
+        revoke_user_sessions(cursor, user_id)
         conn.commit()
         return jsonify({"success": True, "message": "Access revoked successfully"}), 200
     except Exception as e:
@@ -677,4 +647,7 @@ def verify_reset_token():
 @_limiter.limit("10 per minute")
 @_limiter.limit("20 per hour", key_func=account_key)
 def reset_password_now():
-    return check_reset(consume=True)
+    response = check_reset(consume=True)
+    if response[1] == 200:
+        security_event('password_event_global_revocation')
+    return response

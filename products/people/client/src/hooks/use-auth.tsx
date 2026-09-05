@@ -1,3 +1,4 @@
+import { clearSession, storeTokens, logoutSession, authenticatedFetch } from "@/lib/session-client";
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 
 interface User {
@@ -16,7 +17,7 @@ interface AuthContextType {
     isLoading: boolean;
     isLoggingIn: boolean;
     login: (credentials: any) => Promise<User | void>;
-    logout: () => void;
+    logout: () => Promise<void>;
     updateUser: (updatedUser: User) => void;
 }
 
@@ -37,49 +38,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     useEffect(() => {
-        const token = localStorage.getItem("jwt_token");
-        const storedUser = localStorage.getItem("user");
-
-        if (token && storedUser) {
+        let cancelled = false;
+        const sync = () => {
+            const stored = localStorage.getItem("user");
+            try { setUser(stored ? JSON.parse(stored) : null); }
+            catch { clearSession(); setUser(null); }
+        };
+        window.addEventListener("people:session-changed", sync);
+        window.addEventListener("storage", sync);
+        const restore = async () => {
             try {
-                // Decode JWT payload safely
-                const parts = token.split('.');
-                if (parts.length === 3) {
-                    const payload = parts[1];
-                    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-                    // Add padding if missing
-                    const pad = base64.length % 4;
-                    const paddedBase64 = pad ? base64 + '='.repeat(4 - pad) : base64;
-                    
-                    const decoded = JSON.parse(decodeURIComponent(atob(paddedBase64).split('').map(function(c) {
-                        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-                    }).join('')));
-                    
-                    const nowSec = Math.floor(Date.now() / 1000);
-                    if (decoded.exp && decoded.exp < nowSec) {
-                        console.warn("Session expired");
-                        localStorage.removeItem("jwt_token");
-                        localStorage.removeItem("user");
-                        setUser(null);
-                    } else {
-                        setUser(JSON.parse(storedUser));
+                if (localStorage.getItem("jwt_token") && localStorage.getItem("refresh_token")) {
+                    const response = await authenticatedFetch("/api/session");
+                    if (!cancelled && response.ok) {
+                        const data = await response.json();
+                        const stored = JSON.parse(localStorage.getItem("user") || "{}");
+                        updateUser({ ...stored, ...data.user });
                     }
                 } else {
-                    setUser(JSON.parse(storedUser));
+                    clearSession(); // Phase A sessions cannot be upgraded client-side.
                 }
-            } catch (err) {
-                console.error("Auth restoration error:", err);
-                // Trust stored user object as fallback if token exists
-                try {
-                    setUser(JSON.parse(storedUser));
-                } catch {
-                    localStorage.removeItem("jwt_token");
-                    localStorage.removeItem("user");
-                    setUser(null);
-                }
-            }
-        }
-        setIsLoading(false);
+            } catch { /* Server validation is required before restoring identity. */ }
+            finally { if (!cancelled) setIsLoading(false); }
+        };
+        void restore();
+        return () => {
+            cancelled = true;
+            window.removeEventListener("people:session-changed", sync);
+            window.removeEventListener("storage", sync);
+        };
     }, []);
 
     const login = async (credentials: any) => {
@@ -118,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 throw new Error("This account belongs to the Admin Portal. Please use Admin Login.");
             }
 
-            localStorage.setItem("jwt_token", data.token);
+            storeTokens(data);
 
             const frontendUser = {
                 ...data.user,
@@ -137,9 +124,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     };
 
-    const logout = () => {
-        localStorage.removeItem("jwt_token");
-        localStorage.removeItem("user");
+    const logout = async () => {
+        await logoutSession();
         setUser(null);
         window.location.href = "/login";
     };

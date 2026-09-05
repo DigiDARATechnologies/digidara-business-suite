@@ -11,7 +11,7 @@ from functools import wraps
 from config import Config
 from db import get_db_connection
 from authorization import ROLE_PERMISSIONS, require_permission
-from session_security import session_is_current
+from session_security import session_is_current, family_is_active, security_event
 
 
 # ─── Load Secret ─────────────────────────────────────────────────────────────
@@ -24,6 +24,8 @@ def get_jwt_secret():
 
 PUBLIC_ROUTES = {
     ("POST", "/api/login"),
+    ("POST", "/api/refresh-token"),
+    ("POST", "/api/logout"),
     ("POST", "/api/signup"),
     ("POST", "/api/reset-password"),
     ("POST", "/api/forgot-password"),
@@ -67,6 +69,16 @@ def register_auth_middleware(app):
     Register global JWT validation middleware on the Flask app.
     Call this once in app.py after creating the Flask instance.
     """
+
+    @app.after_request
+    def log_existing_password_events(response):
+        # These existing writers are revoked atomically by migration 004's user
+        # trigger. Keep event logging local to authentication, without rewriting
+        # either business endpoint or logging submitted password data.
+        if response.status_code == 200 and request.endpoint in (
+                'employees.update_password', 'settings.update_admin_password'):
+            security_event('password_event_global_revocation')
+        return response
 
     @app.before_request
     def validate_jwt_token():
@@ -122,6 +134,7 @@ def register_auth_middleware(app):
                         WHERE tm.user_id=%s ORDER BY tm.id ASC LIMIT 2
                     """, (g.user_id,))
                 rows = cursor.fetchall()
+                active_family = family_is_active(cursor, payload)
             finally:
                 cursor.close()
                 conn.close()
@@ -134,6 +147,8 @@ def register_auth_middleware(app):
                 return jsonify({"success": False, "error": "Account access is inactive", "code": "ACCOUNT_INACTIVE"}), 403
             if not session_is_current(payload, membership.get("password_hash")):
                 return jsonify({"success": False, "error": "Please sign in again", "code": "SESSION_REVOKED"}), 401
+            if not active_family:
+                return jsonify(success=False, error="Please sign in again", code="SESSION_REVOKED"), 401
             g.membership = membership
             g.membership_id = membership["id"]
             g.tenant_id = membership["tenant_id"]

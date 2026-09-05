@@ -1,3 +1,4 @@
+import { logoutSession } from "@/lib/session-client";
 import { FormEvent, useState } from "react";
 import { CheckCircle, KeyRound, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,11 +13,10 @@ export default function ActivateAccount() {
   const [error, setError] = useState("");
   const [complete, setComplete] = useState(false);
 
-  const continueToEmployeeLogin = () => {
+  const continueToEmployeeLogin = async () => {
     // Activation links are often opened while an administrator is still signed in.
     // Clear that session so the employee login page is not redirected to admin.
-    localStorage.removeItem("jwt_token");
-    localStorage.removeItem("user");
+    await logoutSession();
     window.location.assign("/employee/login");
   };
 

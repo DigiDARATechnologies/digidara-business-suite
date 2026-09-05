@@ -85,9 +85,14 @@ def state(monkeypatch):
     monkeypatch.setattr(MailService, 'send_otp_email', lambda email,code: sent.update(email=email,code=code) or True)
     monkeypatch.setattr(MailService, 'send_activation_email', lambda email,url: sent.update(email=email,url=url) or True)
     def token(uid=1):
-        user = sql('SELECT password_hash FROM users WHERE id=%s',(uid,),True)[0]
-        return jwt.encode(dict(user_id=uid,membership_id=uid,credential_version=credential_version(user['password_hash']),
-                               exp=datetime.datetime.now(datetime.UTC)+datetime.timedelta(hours=1)),Config.JWT_SECRET,algorithm='HS256')
+        from session_security import issue_session
+        user = sql('SELECT * FROM users WHERE id=%s',(uid,),True)[0]
+        conn = get_db_connection(); cursor = conn.cursor()
+        try:
+            result = issue_session(cursor, user, uid)
+            conn.commit()
+            return result['token']
+        finally: cursor.close(); conn.close()
     def call(method,path,uid=1,**kwargs):
         headers=kwargs.pop('headers',{})
         if uid is not None: headers['Authorization']='Bearer '+token(uid)

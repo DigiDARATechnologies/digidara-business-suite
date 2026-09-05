@@ -13,6 +13,7 @@ class Cursor:
     def __init__(self, rows): self.rows = rows
     def execute(self, _sql, _params): pass
     def fetchall(self): return self.rows
+    def fetchone(self): return self.rows[0] if self.rows else None
     def close(self): pass
 
 
@@ -23,7 +24,7 @@ class Connection:
 
 
 def _token():
-    return jwt.encode({"user_id": 7, "membership_id": 3, "credential_version": credential_version("test-hash"), "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, Config.JWT_SECRET, algorithm="HS256")
+    return jwt.encode({"user_id": 7, "membership_id": 3, "session_id": "test-family", "credential_version": credential_version("test-hash"), "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, Config.JWT_SECRET, algorithm="HS256")
 
 
 def _app():

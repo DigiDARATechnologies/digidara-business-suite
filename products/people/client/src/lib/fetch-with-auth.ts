@@ -1,17 +1,12 @@
+import { authenticatedFetch } from "./session-client";
 /**
  * fetch-with-auth.ts
- * A wrapper around fetch that automatically adds the JWT token from localStorage.
+ * JSON defaults and cancellation around the shared session-aware transport.
  */
 
 export async function fetchWithAuth(url: string, options: RequestInit = {}) {
-    const token = localStorage.getItem("jwt_token");
-    
     const headers = new Headers(options.headers || {});
-    
-    if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-    }
-    
+
     if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
         headers.set("Content-Type", "application/json");
     }
@@ -22,7 +17,7 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}) {
     const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
 
     try {
-        const response = await fetch(url, {
+        const response = await authenticatedFetch(url, {
             ...options,
             headers,
             signal: controller.signal
@@ -30,14 +25,6 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}) {
         
         clearTimeout(timeoutId);
 
-        if (response.status === 401) {
-            // Token expired or invalid
-            localStorage.removeItem("jwt_token");
-            localStorage.removeItem("user");
-            // Optional: Redirect to login
-            // window.location.assign("/login");
-        }
-        
         return response;
     } catch (error: any) {
         clearTimeout(timeoutId);
