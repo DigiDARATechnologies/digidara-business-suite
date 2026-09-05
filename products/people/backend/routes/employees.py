@@ -9,6 +9,7 @@ import secrets
 from authorization import can_access_employee, has_permission, require_permission
 from services.audit_service import write_audit
 from company_holidays import get_company_holiday
+from session_security import revoke_user_sessions
 
 employees_bp = Blueprint('employees', __name__)
 
@@ -388,6 +389,27 @@ def update_employee(id):
             return jsonify({'success': False, 'message': 'One or more fields are not permitted'}), 403
         if 'role' in data and not has_permission('tenant.settings.update'):
             return jsonify({'success': False, 'message': 'Role management is not permitted'}), 403
+
+        cursor.execute("""
+            SELECT u.id AS user_id, tm.role AS tenant_role
+            FROM employees e
+            LEFT JOIN users u ON u.employee_id = e.id
+            LEFT JOIN tenant_memberships tm ON tm.user_id = u.id AND tm.tenant_id = e.tenant_id
+            WHERE e.id=%s AND e.tenant_id=%s
+        """, (id, g.tenant_id))
+        target_info = cursor.fetchone()
+        if not target_info:
+            return jsonify({'success': False, 'message': 'Not found'}), 404
+
+        target_role = target_info.get('tenant_role')
+        is_admin = target_role in ('PLATFORM_SUPER_ADMIN', 'COMPANY_ADMIN', 'HR_ADMIN')
+        security_fields = {'email', 'username', 'role'}
+        provided_security_fields = set(data.keys()).intersection(security_fields)
+        protected_admin_status = is_admin and 'status' in data
+        if (provided_security_fields or protected_admin_status) and not has_permission('tenant.settings.update'):
+            message = 'Cannot mutate administrator identity' if is_admin else 'Cannot mutate account identity fields'
+            return jsonify({'success': False, 'message': message}), 403
+
         roles = {'Admin': 'COMPANY_ADMIN', 'Administrator': 'COMPANY_ADMIN', 'COMPANY_ADMIN': 'COMPANY_ADMIN', 'HR_ADMIN': 'HR_ADMIN', 'Employee': 'EMPLOYEE', 'EMPLOYEE': 'EMPLOYEE'}
         if data.get('role') and data['role'] not in roles:
             return jsonify({'success': False, 'message': 'Invalid role'}), 400
@@ -395,12 +417,9 @@ def update_employee(id):
             return jsonify({'success': False, 'message': 'Invalid employment status'}), 400
         print(f"=== [DEBUG] UPDATE EMPLOYEE {id} START ===")
 
-        
         # 1. Pre-define all necessary variables to avoid NameError
         email_val = data.get('email')
-        # Job designation is not an authentication role. Only an authorized
-        # employee administrator may explicitly request an account-role change.
-        role_val = data.get('role') if has_permission("employee.update") else None
+        role_val = data.get('role') if has_permission("tenant.settings.update") else None
         username_val = data.get('username')
         
         # 2. Update Employee Table
@@ -486,6 +505,10 @@ def update_employee(id):
                 user_params.extend((id, g.tenant_id))
                 print(f"[DEBUG] Executing User Update: {user_query}")
                 cursor.execute(user_query, tuple(user_params))
+
+                # N2: Identity change revokes old sessions
+                if target_info.get('user_id') and (email_val or username_val):
+                    revoke_user_sessions(cursor, target_info['user_id'], 'identity_change_revocation')
                 
         if role_val:
             cursor.execute("UPDATE tenant_memberships SET role=%s WHERE employee_id=%s AND tenant_id=%s", (roles[role_val], id, g.tenant_id))

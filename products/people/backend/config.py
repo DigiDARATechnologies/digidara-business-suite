@@ -68,6 +68,8 @@ class Config:
     WHATSAPP_ATTENDANCE_NOTIFY_TO = os.environ.get('WHATSAPP_ATTENDANCE_NOTIFY_TO')
     COMPANY_NAME = os.environ.get('COMPANY_NAME', 'DigiDARA Technologies Private Limited')
     AI_SQL_ENABLED = os.environ.get('AI_SQL_ENABLED', 'false').lower() in ('1', 'true', 'yes')
+    # N13: The one tenant slug that owns the legacy HikCentral integration.
+    LEGACY_INTEGRATION_OWNER_SLUG = os.environ.get('LEGACY_INTEGRATION_OWNER_SLUG', 'digidara')
 
     @classmethod
     def validate(cls):

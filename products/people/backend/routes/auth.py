@@ -543,8 +543,8 @@ def update_credentials(user_id):
             cursor.execute("UPDATE tenant_memberships SET role=%s WHERE user_id=%s AND tenant_id=%s", (membership_role, user_id, g.tenant_id))
         if status:
             cursor.execute("UPDATE tenant_memberships SET status=%s WHERE user_id=%s AND tenant_id=%s AND status!='ACTIVATION_REQUIRED'", ('ACTIVE' if status == 'Active' else 'SUSPENDED', user_id, g.tenant_id))
-        if new_password or status == 'Suspended':
-            revoke_user_sessions(cursor, user_id, 'password_or_account_revocation')
+        if new_password or status == 'Suspended' or email or username:
+            revoke_user_sessions(cursor, user_id, 'identity_or_account_revocation')
         conn.commit()
         return jsonify({"success": True, "message": "Credentials updated successfully"}), 200
     except Exception as e:

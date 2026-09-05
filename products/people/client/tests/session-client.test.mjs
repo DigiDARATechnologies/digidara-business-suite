@@ -19,6 +19,11 @@ const { authenticatedFetch, logoutSession, storeTokens } = await import('../src/
 const json = (data, status = 200) => Response.json(data, { status });
 const expired = () => json({ code: 'TOKEN_EXPIRED' }, 401);
 const path = input => typeof input === 'string' ? input : input.url;
+const assertCredentialsCleared = () => {
+    assert.equal(localStorage.getItem('jwt_token'), null);
+    assert.equal(localStorage.getItem('refresh_token'), null);
+    assert.equal(localStorage.getItem('user'), null);
+};
 
 beforeEach(() => {
     values.clear(); redirects.length = 0;
@@ -67,7 +72,7 @@ test('failed refresh clears every credential and requires login', async () => {
         return expired();
     };
     assert.equal((await authenticatedFetch('/api/profile')).status, 401);
-    assert.equal(rotations, 1); assert.equal(values.size, 0);
+    assert.equal(rotations, 1); assertCredentialsCleared();
     assert.deepEqual(redirects, ['/login']);
 });
 
@@ -78,7 +83,7 @@ test('retry rejection does not recurse into another refresh', async () => {
         requests++; return expired();
     };
     assert.equal((await authenticatedFetch('/api/profile')).status, 401);
-    assert.equal(rotations, 1); assert.equal(requests, 2); assert.equal(values.size, 0);
+    assert.equal(rotations, 1); assert.equal(requests, 2); assertCredentialsCleared();
 });
 
 test('ordinary permission denial does not refresh or clear the session', async () => {
@@ -94,7 +99,7 @@ test('logout sends refresh credential and clears locally even when offline', asy
         throw new Error('offline');
     };
     await logoutSession();
-    assert.equal(values.size, 0);
+    assertCredentialsCleared();
 });
 
 test('an in-flight refresh cannot restore credentials after logout', async () => {
@@ -115,7 +120,7 @@ test('an in-flight refresh cannot restore credentials after logout', async () =>
     const logout = logoutSession();
     release();
     await Promise.all([request, logout]);
-    assert.equal(values.size, 0);
+    assertCredentialsCleared();
     assert.equal(logouts, 1);
 });
 

@@ -3,10 +3,37 @@ const transport = globalThis.fetch.bind(globalThis);
 let refreshing: Promise<boolean> | null = null;
 let loggingOut = false;
 
+/**
+ * PBA-02 / N5 — Session generation epoch.
+ *
+ * A monotonically incrementing integer captured at request-start.  It changes
+ * on every meaningful identity transition (login, logout, account switch) so
+ * that a delayed response that arrived after such a transition can detect it
+ * does not belong to the current session and must NOT retry or clear the new
+ * session's credentials.
+ *
+ * Normal token rotation within the same logical session does NOT bump the
+ * generation — only identity transitions do.
+ */
+const generationKey = 'people_session_generation';
+let sessionGeneration = Number(localStorage.getItem(generationKey) || 0);
+
+export function currentGeneration(): number {
+    const stored = Number(localStorage.getItem(generationKey) || 0);
+    sessionGeneration = Math.max(sessionGeneration, Number.isSafeInteger(stored) ? stored : 0);
+    return sessionGeneration;
+}
+
+function bumpGeneration() {
+    sessionGeneration = currentGeneration() + 1;
+    localStorage.setItem(generationKey, String(sessionGeneration));
+}
+
 export function clearSession() {
     localStorage.removeItem('jwt_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('user');
+    bumpGeneration();
     window.dispatchEvent(new Event('people:session-changed'));
 }
 
@@ -15,7 +42,16 @@ export function storeTokens(data: { token: string; refresh_token: string }) {
     localStorage.setItem('refresh_token', data.refresh_token);
 }
 
-function requireLogin() {
+/**
+ * Called by the login flow after tokens are stored.
+ * Bumps the generation so any stale pre-login requests cannot interfere.
+ */
+export function onLogin() {
+    bumpGeneration();
+}
+
+function requireLogin(generation = currentGeneration()) {
+    if (currentGeneration() !== generation) return;
     clearSession();
     if (!window.location.pathname.includes('login') && !window.location.pathname.includes('signup')) {
         window.location.assign('/login');
@@ -90,6 +126,10 @@ export async function authenticatedFetch(input: RequestInfo | URL, init?: Reques
     const original = input instanceof Request ? input.clone() : new Request(url);
     const request = new Request(original, init);
     const token = localStorage.getItem('jwt_token');
+
+    // PBA-02: Capture the session generation at request-start.
+    const requestGeneration = currentGeneration();
+
     const send = (access: string | null) => {
         const copy = request.clone();
         const headers = new Headers(copy.headers);
@@ -101,14 +141,25 @@ export async function authenticatedFetch(input: RequestInfo | URL, init?: Reques
     if (response.status !== 401 && response.status !== 403) return response;
     const data = await response.clone().json().catch(() => ({}));
     if (response.status === 401 && data.code === 'TOKEN_EXPIRED' && token) {
+        // PBA-02: Stale generation check — if the session has changed since this
+        // request was started (logout / login / account switch), do NOT refresh
+        // or retry under the new identity.  Return the original 401 so the caller
+        // can handle it, but do NOT clear the new session's credentials.
+        if (currentGeneration() !== requestGeneration) {
+            return response;
+        }
         if (await refreshSession(token)) {
+            if (currentGeneration() !== requestGeneration) return response;
             const retried = await send(localStorage.getItem('jwt_token'));
-            if (retried.status === 401) requireLogin();
+            if (retried.status === 401) requireLogin(requestGeneration);
             return retried; // Exactly one retry, never recurse.
         }
-        if (localStorage.getItem('jwt_token') === token) requireLogin();
+        if (localStorage.getItem('jwt_token') === token) requireLogin(requestGeneration);
     } else if (['SESSION_REVOKED', 'INVALID_TOKEN', 'NO_TOKEN', 'ACCOUNT_INACTIVE', 'TENANT_INACTIVE'].includes(data.code)) {
-        requireLogin();
+        // PBA-02: Do not clear a newer session because of a stale response.
+        if (currentGeneration() === requestGeneration) {
+            requireLogin(requestGeneration);
+        }
     }
     return response;
 }

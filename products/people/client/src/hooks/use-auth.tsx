@@ -1,4 +1,4 @@
-import { clearSession, storeTokens, logoutSession, authenticatedFetch } from "@/lib/session-client";
+import { clearSession, storeTokens, logoutSession, authenticatedFetch, onLogin } from "@/lib/session-client";
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 
 interface User {
@@ -105,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 throw new Error("This account belongs to the Admin Portal. Please use Admin Login.");
             }
 
+            onLogin();
             storeTokens(data);
 
             const frontendUser = {

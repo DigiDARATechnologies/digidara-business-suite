@@ -9,11 +9,32 @@ leave_bp = Blueprint('leave', __name__)
 
 @leave_bp.route('/apply', methods=['POST'])
 def apply_leave():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     requested_employee_id = data.get('employee_id')
+
+    # PBA-01: Reject non-integer employee IDs before any lookup
+    if requested_employee_id is not None:
+        if type(requested_employee_id) is not int:
+            return jsonify({'success': False, 'message': 'Not found'}), 404
+
     employee_id = requested_employee_id if has_permission('employee.read') else getattr(g, 'employee_id', None)
     if not employee_id or (requested_employee_id and not can_access_employee(requested_employee_id)):
         return jsonify({'success': False, 'message': 'Not found'}), 404
+
+    conn = get_db_connection()
+    if not conn:
+        return jsonify({'success': False, 'message': 'Database connection error'}), 500
+
+    cursor = conn.cursor(dictionary=True)
+    try:
+        # PBA-01: Ensure employee exists and belongs to the authenticated tenant BEFORE any write or notification
+        cursor.execute("SELECT id, first_name, last_name FROM employees WHERE id = %s AND tenant_id = %s", (employee_id, g.tenant_id))
+        employee_record = cursor.fetchone()
+        if not employee_record:
+            return jsonify({'success': False, 'message': 'Employee not found'}), 404
+    finally:
+        cursor.close()
+        conn.close()
     
     required_fields = ['leave_type', 'start_date', 'end_date', 'reason', 'contact_number']
     for field in required_fields:
@@ -58,20 +79,25 @@ def apply_leave():
         query = """
             INSERT INTO leave_requests 
             (tenant_id, employee_id, leave_type, start_date, end_date, total_days, reason, contact_number)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            SELECT %s, id, %s, %s, %s, %s, %s, %s
+            FROM employees WHERE id=%s AND tenant_id=%s
         """
         values = (
             g.tenant_id,
-            employee_id,
             data.get('leave_type'),
             data.get('start_date'),
             data.get('end_date'),
             total_days,
             data.get('reason'),
-            data.get('contact_number')
+            data.get('contact_number'),
+            employee_id,
+            g.tenant_id,
         )
-        
+
         cursor.execute(query, values)
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return jsonify({'success': False, 'message': 'Employee not found'}), 404
         leave_request_id = cursor.lastrowid
         conn.commit()
 
@@ -102,7 +128,6 @@ def apply_leave():
                 'total_days': total_days,
                 'reason': data.get('reason'),
                 'contact_number': data.get('contact_number'),
-                'whatsapp_to': data.get('whatsapp_to'),
             })
             if whatsapp_sent:
                 print(f"--- [WHATSAPP] Leave alert sent for request #{leave_request_id} ---")
