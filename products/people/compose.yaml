@@ -3,6 +3,10 @@ name: digidara-people
 services:
   mysql:
     image: mysql:8.4
+    # Migration 004 installs refresh-session revocation triggers. The local
+    # application user owns this disposable schema, so allow trigger creation
+    # while MySQL binary logging is enabled.
+    command: ["--log-bin-trust-function-creators=1"]
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${DB_NAME:-digidara_people}

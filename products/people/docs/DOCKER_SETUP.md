@@ -14,7 +14,7 @@ Copy `.env.example` to `.env`, set unique production values, and keep `.env` unc
 
 ## Build and initialize
 
-Migrations are intentionally not run during normal container startup. Start MySQL, initialize the existing schema and apply migrations 001 and 002 once, then start the application:
+Migrations are intentionally not run during normal container startup. Start MySQL, initialize the existing schema and apply all pending migrations once, then start the application:
 
 ```powershell
 docker compose config --quiet
@@ -25,13 +25,23 @@ docker compose up -d
 docker compose ps
 ```
 
+Migration 004 creates refresh-session revocation triggers. The Compose MySQL
+service enables `log_bin_trust_function_creators` so the local schema owner can
+create those triggers while binary logging is enabled. If the MySQL container
+already exists after pulling this setting, recreate it first:
+
+```powershell
+docker compose up -d --force-recreate mysql
+```
+
+Production deployments should run migrations with a dedicated account that has
+the required schema and trigger privileges.
+
 On later deployments, apply pending migrations without reseeding:
 
 ```powershell
 docker compose run --rm backend python -m migrations.runner
 ```
-
-No new migration is required for Docker. Existing migration files 001 and 002 are unchanged.
 
 ## Validate
 
