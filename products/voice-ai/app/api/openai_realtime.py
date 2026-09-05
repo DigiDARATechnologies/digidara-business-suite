@@ -252,6 +252,18 @@ TRANSCRIPTION_PROMPT_MAX_CHARS = 1000
 # cause or a recommended minimum reconnect interval.
 SARVAM_RECONNECT_BACKOFF_SECONDS = 0.2
 
+# Confirmed on a real call (144, 2026-09-05): the customer's trailing remark
+# arrived 290ms after graceful_customer_hangup() started, was correctly
+# marked cancelled_end_call_in_progress (call_lifecycle_state already ACTIVE
+# no more, so it cannot get a spoken response -- see the comment at that
+# check for why that's still correct), but the physical hangup fired before
+# their words had time to finish being captured, making the recording sound
+# cut off mid-sentence rather than ending cleanly. This is a fixed pause
+# *after* the farewell's own playback completes and *before* terminate_call,
+# solely so a few trailing words of real caller audio land in the recording
+# -- it does not reopen the conversation or generate any new response.
+HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0
+
 
 def external_tamil_tts_enabled() -> bool:
     """True when Tamil audio is owned by an external streaming TTS provider
@@ -969,6 +981,7 @@ async def openai_realtime(
                     # is based on remaining audio, so the farewell still has
                     # time to play before this fallback termination.
                     pass
+                await asyncio.sleep(HANGUP_TRAILING_AUDIO_GRACE_SECONDS)
                 try:
                     cursor = db.cursor()
                     cursor.execute(

@@ -985,6 +985,26 @@ class ExternalTtsIdentityAndEndLifecycleTests(unittest.TestCase):
         self.assertIn('if call_lifecycle_state != "ACTIVE":', source)
         self.assertIn("if pending_tool_call is not None and not final_farewell_requested:", source)
 
+    def test_hangup_waits_for_trailing_audio_before_disconnecting(self):
+        """Regression for call 144 (2026-09-05): the customer's last words
+        arrived 290ms after the hangup sequence started and were cut off in
+        the recording, even though they correctly got no spoken reply (the
+        call had already committed to ending). The grace sleep must sit
+        between the farewell-playback wait and terminate_call, not before
+        it or not at all, so it captures trailing caller audio without
+        delaying how soon the farewell itself starts playing."""
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        self.assertIn("HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0", source)
+        playback_wait_index = source.index("closing_playback_complete.wait()")
+        grace_sleep_index = source.index(
+            "await asyncio.sleep(HANGUP_TRAILING_AUDIO_GRACE_SECONDS)"
+        )
+        terminate_call_index = source.index(
+            "get_telephony_provider(db, call_tenant_id).terminate_call,"
+        )
+        self.assertLess(playback_wait_index, grace_sleep_index)
+        self.assertLess(grace_sleep_index, terminate_call_index)
+
 
 class TurnOutcomeTests(unittest.TestCase):
     """Fix 2: every started turn must resolve to a terminal_status, even

@@ -2837,3 +2837,32 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed and pushed to `product/voice-ai` at the user's explicit request.
+
+## 2026-09-05 (continued) -- Real customer call (144): off-campaign drift and a dropped final turn
+
+### Request and investigation
+
+- The business owner reported two problems on a real call placed to an actual lead (call 144, campaign 2 "AI System Engineer - Tamil"): the assistant "answered from out of the box," and the call's ending "was not finished well." Both investigated against the real transcript, the real per-turn telemetry (`realtime_usage.usage_data`), and the actual campaign/knowledge-base data -- not guessed.
+
+### Finding 1: nothing was invented, but the call never touched its own campaign's approved content
+
+- Every fact stated in the call (the 6-course catalog, 3-month durations, group discount for 3+) is real, verified against `app/services/knowledge_base.py`'s approved seed content -- not hallucinated.
+- However, campaign 2 has its own pre-generated `campaign_qa_pairs` bank (12 pairs) with real AI-Systems-Engineer-specific content (12-week duration, its own topics, its own group-discount confirmation) that this call **never used at all**. The customer asked "what courses do you have" in only their second turn; the campaign's own `ai_prompt` explicitly instructs recommending courses matching background ("generic ஆ பேசாதீங்க"), so the AI correctly followed that instruction and spent the rest of the call advising on unrelated courses for the customer's friends' backgrounds (B.Com/M.Com/MSc) -- then scheduled a Monday in-person meeting **without ever reconfirming interest in AI Systems Engineer**, which is this campaign's entire stated objective.
+- Fix: updated campaign 2's `ai_prompt` directly (DB content, not shared code) to add one guidance line -- answer other-course questions briefly and correctly, but always reconfirm interest in AI Systems Engineer specifically before the call ends, and make any scheduled joining date/callback/meeting explicitly about that course. Did **not** call `update_campaign()` (which would have auto-regenerated the QA bank via a real LLM call) since the existing bank's content is already correct and didn't need to change -- a direct `UPDATE campaigns SET ai_prompt=...` was used instead to avoid burning API quota for no benefit.
+- Not unit-tested: this is campaign content, not shared code -- verified by reading the campaign's own real data (`campaign_qa_pairs`, `knowledge_base.py`), not by a test suite. Recommend a real follow-up call to confirm the redirect actually happens in practice.
+
+### Finding 2: a customer's final words get silently dropped, confirmed via real telemetry
+
+- The customer's trailing remark (the very last line of the transcript) has `terminal_status: "cancelled_end_call_in_progress"` in the real per-turn telemetry -- it arrived 290ms after `graceful_customer_hangup()` started and was dropped with zero acknowledgment, because `call_lifecycle_state` flips away from `"ACTIVE"` (blocking all further customer turns in `trigger_latest_response()`) the instant the farewell response is dispatched, before it has even started playing.
+- **Deliberately did not touch the no-further-response behavior itself.** That's the file's own hard-won, intentional design (see the shared policy's "Do not finish, resume or re-greet after a cancelled answer" and this file's multiple past "Fix N" comments around exactly this state machine) -- reopening it without a live call to verify against risks reintroducing one of those prior regressions, and this session has no way to place and listen to a real verifying call.
+- What *was* fixed, conservatively: added `HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0`, a fixed pause inserted between the existing farewell-playback wait and the actual `terminate_call` -- so a few trailing words of real caller audio land cleanly in the recording instead of getting cut off mid-word, without generating any new response or reopening the conversation. Source-level regression test added (`test_hangup_waits_for_trailing_audio_before_disconnecting`) asserting the sleep sits between the playback wait and `terminate_call` in the actual source, matching this file's existing convention for testing this async bridge.
+
+### Verification
+
+- Full suite: 427 tests (426 + 1 new), same 5 pre-existing `tests._fake_request` environment errors as every run this session, 1 skip, no new failures.
+- Backend rebuilt (`docker compose up -d --build backend`) and confirmed healthy against the real migrated database.
+- **Not verified with a live test call for either fix** -- flagging explicitly, per this doc's own standard, that unit-test success does not stand in for conversational-behavior verification on a live-call-path change. A real follow-up call is recommended for both: confirm the AI actually redirects back to AI Systems Engineer after a tangential course question, and listen to the new ending for a cleaner (if still unanswered) tail.
+
+### Commit/push status
+
+- Code + test changes committed and pushed to `product/voice-ai` at the user's request. The campaign 2 `ai_prompt` edit is a database content change, not part of the git commit.
