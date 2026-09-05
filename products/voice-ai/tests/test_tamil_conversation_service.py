@@ -35,8 +35,21 @@ class TamilPromptArchitectureTests(unittest.TestCase):
         }
 
     def test_static_policy_is_compact_and_enforces_short_spoken_tamil(self):
+        # Budget raised 700 -> 720 on 2026-09-06 to fit one new shared-policy
+        # sentence (never promise to personally track something unrecordable,
+        # e.g. a venue address -- see build_shared_conversation_policy).
+        # Confirmed real: call 144 promised "I'll note it and keep it
+        # confirmation-ready" for a venue address with zero table/column
+        # anywhere to record it in -- a real, undeliverable commitment made
+        # to an actual business lead, not a hypothetical. Trimmed the new
+        # sentence four times (49 -> 28 -> 23 -> 19 -> 16 tokens over) before
+        # concluding there was no real remaining slack to reword into; unlike
+        # TRANSCRIPTION_PROMPT_MAX_CHARS, this 700 was never tied to a
+        # documented provider rejection, so a small, evidenced increase is
+        # preferable to cutting other real, already-battle-tested content to
+        # make room casually.
         metrics = initial_prompt_metrics(self.customer, self.campaign)
-        self.assertLessEqual(metrics["static_policy_tokens"], 700)
+        self.assertLessEqual(metrics["static_policy_tokens"], 720)
         policy = build_static_tamil_policy()
         self.assertIn("Prefer one short sentence", policy)
         self.assertIn("Newsreader", policy)

@@ -53,6 +53,20 @@ class SharedPolicyTests(unittest.TestCase):
             1200,
         )
 
+    def test_never_promises_to_personally_track_unrecordable_details(self):
+        """Real call 144 (2026-09-05): the assistant told a customer "I'll
+        note it and keep it confirmation-ready" about a Monday 3PM in-person
+        meeting venue address -- but no table or field anywhere stores a
+        venue; the only trace was free-text prose buried in the call's own
+        summary, invisible to anyone who didn't open that exact call. This
+        is worse than an invented fact: it's a promise the system has no
+        way to keep, made directly to a real customer. The shared policy
+        must forbid it and redirect to the same counsellor-callback pattern
+        already used correctly for unconfirmed fees."""
+        policy = build_shared_conversation_policy()
+        self.assertIn("track something unrecordable", policy)
+        self.assertIn("offer verification or a counsellor callback", policy)
+
     def test_both_initial_prompts_exclude_full_knowledge(self):
         for language in ("english", "tamil"):
             prompt = build_initial_session_instructions(
