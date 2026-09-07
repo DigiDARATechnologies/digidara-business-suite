@@ -33,6 +33,9 @@ Compose configuration, builds both images through Compose, and runs pytest insid
 the backend image. Any build or test failure fails the job. No deployment or image
 publishing is configured, and CI uses placeholder configuration without live API keys.
 
+Documentation-only pushes also trigger CI, allowing a small README change to verify
+the branch trigger without changing application behavior.
+
 The imported project had no backend test suite. Initial offline smoke tests cover
 the health endpoint, password verification, and text chunking. These do not validate
 database migrations or external OpenAI/Meta integrations.
