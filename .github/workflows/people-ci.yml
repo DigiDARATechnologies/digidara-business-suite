@@ -105,7 +105,7 @@ jobs:
         run: npm run build
 
       - name: Test client session lifecycle
-        run: node --experimental-strip-types --test client/tests/session-client.test.mjs client/tests/phase-c-session.test.mjs
+        run: node --experimental-strip-types --test client/tests/session-client.test.mjs client/tests/phase-c-session.test.mjs client/tests/phase-d-chat-privacy.test.mjs
 
   security:
     name: Configuration safety

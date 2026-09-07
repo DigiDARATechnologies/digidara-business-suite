@@ -1,4 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from "react";
+import { currentGeneration } from "@/lib/session-client";
+import { chatPrivacyEpoch, purgeLegacyChatHistory, subscribeChatPrivacy, chatRequestIsCurrent } from "@/lib/chat-privacy";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { Bot, Check, Copy, RefreshCw, RotateCcw, Square, User } from "lucide-react";
 
@@ -138,52 +140,42 @@ function RenderMessage({ content }: { content: string }) {
   );
 }
 
-export function ChatbotWidget({
-  isPublic = false,
-  userRole = "Admin",
-  userKey,
-  onOpenChange,
-  compact = false,
-}: {
+type ChatbotProps = {
   isPublic?: boolean;
   userRole?: string;
   userKey?: string | number;
   onOpenChange?: (isOpen: boolean) => void;
   compact?: boolean;
-}) {
+};
+
+function chatIdentitySnapshot() {
+  return JSON.stringify([chatPrivacyEpoch(), currentGeneration(), localStorage.getItem('user')]);
+}
+
+export function ChatbotWidget(props: ChatbotProps) {
+  const identity = useSyncExternalStore(subscribeChatPrivacy, chatIdentitySnapshot);
+  return <ChatbotSession key={JSON.stringify([identity, props.userKey, props.userRole, props.isPublic])} {...props} />;
+}
+
+function ChatbotSession({
+  isPublic = false,
+  userRole = "Admin",
+  userKey,
+  onOpenChange,
+  compact = false,
+}: ChatbotProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   const isEmployee = !isPublic && userRole?.toLowerCase() === "employee";
   const initialMsg = isPublic ? PUBLIC_WELCOME_MSG : isEmployee ? EMPLOYEE_WELCOME_MSG : ADMIN_WELCOME_MSG;
   const quickQuestions = isPublic ? PUBLIC_QUICK : isEmployee ? EMPLOYEE_QUICK : ADMIN_QUICK;
 
-  const historyStorageKey = `digidara_chatbot_history_v2:${isPublic ? "public" : userKey || userRole.toLowerCase()}`;
   const [messages, setMessages] = useState<Message[]>(() => {
-    try {
-      const savedHistory = localStorage.getItem(historyStorageKey);
-      if (!savedHistory) return [initialMsg];
-
-      const parsed = JSON.parse(savedHistory);
-      if (!Array.isArray(parsed) || parsed.length === 0) return [initialMsg];
-
-      const restored = parsed
-        .filter(
-          (message: any) =>
-            message &&
-            typeof message.id === "string" &&
-            (message.role === "assistant" || message.role === "user") &&
-            typeof message.content === "string"
-        )
-        .map((message: any) => ({
-          ...message,
-          timestamp: new Date(message.timestamp),
-        }));
-
-      return restored.length > 0 ? restored : [initialMsg];
-    } catch {
-      return [initialMsg];
-    }
+    purgeLegacyChatHistory();
+    return [initialMsg];
   });
+  const mountedEpoch = useRef(chatPrivacyEpoch()).current;
+  const mountedGeneration = useRef(currentGeneration()).current;
   const [inputValue, setInputValue] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [showTooltip, setShowTooltip] = useState(true);
@@ -194,25 +186,8 @@ export function ChatbotWidget({
   const requestInFlightRef = useRef(false);
   const requestControllerRef = useRef<AbortController | null>(null);
 
-  // Generate & persist sessionId for public lead tracking
-  const [sessionId] = useState<string>(() => {
-    if (!isPublic) return "admin-session";
-    const KEY = "digidara_chatbot_session_v1";
-    const existing = localStorage.getItem(KEY);
-    if (existing) return existing;
-    const newId = `sess-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
-    localStorage.setItem(KEY, newId);
-    return newId;
-  });
-
-  // Keep the conversation history after navigation, refresh, and reopening.
-  useEffect(() => {
-    try {
-      localStorage.setItem(historyStorageKey, JSON.stringify(messages));
-    } catch (error) {
-      console.warn("Unable to persist chatbot history", error);
-    }
-  }, [historyStorageKey, messages]);
+  // Remount on identity changes. Abort and reject even a transport that ignores abort.
+  useEffect(() => () => { requestControllerRef.current?.abort(); }, []);
 
   // Scroll only the message list so older questions move upward and remain available.
   useEffect(() => {
@@ -266,14 +241,11 @@ export function ChatbotWidget({
       const baseMessages = retryLast && lastUserIndex >= 0
         ? messages.slice(0, lastUserIndex + 1)
         : messages;
-      const historySource = retryLast ? baseMessages.slice(0, -1) : baseMessages;
-      const history = historySource
-        .filter((message) => !message.id.startsWith("welcome"))
-        .slice(-20)
-        .map((message) => ({ role: message.role, content: message.content }));
-
+      const controller = new AbortController();
+      const isCurrent = () => chatRequestIsCurrent(controller, mountedEpoch, mountedGeneration, currentGeneration());
+      if (!isCurrent()) return;
       requestInFlightRef.current = true;
-      requestControllerRef.current = new AbortController();
+      requestControllerRef.current = controller;
       setMessages(retryLast ? baseMessages : [...messages, userMsg]);
       setInputValue("");
       setIsLoading(true);
@@ -288,19 +260,20 @@ export function ChatbotWidget({
           res = await fetch("/api/chatbot/public", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: trimmed, sessionId, history }),
-            signal: requestControllerRef.current.signal,
+            body: JSON.stringify({ message: trimmed }),
+            signal: controller.signal,
           });
         } else {
           res = await fetchWithAuth("/api/chatbot/ask", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: trimmed, history }),
-            signal: requestControllerRef.current.signal,
+            body: JSON.stringify({ message: trimmed }),
+            signal: controller.signal,
           });
         }
 
         const data = await res.json();
+        if (!isCurrent()) return;
         const responseText = res.ok && data.success && typeof data.response === "string"
           ? data.response.trim()
           : `⚠️ ${data.error || "Something went wrong. Please try again."}`;
@@ -315,7 +288,7 @@ export function ChatbotWidget({
           },
         ]);
       } catch (error: any) {
-        if (error?.name === "AbortError") return;
+        if (!isCurrent() || error?.name === "AbortError") return;
 
         setMessages((current) => [
           ...current,
@@ -327,12 +300,13 @@ export function ChatbotWidget({
           },
         ]);
       } finally {
+        if (requestControllerRef.current !== controller) return;
         requestControllerRef.current = null;
         requestInFlightRef.current = false;
         setIsLoading(false);
       }
     },
-    [isLoading, isPublic, messages, sessionId]
+    [isLoading, isPublic, messages, mountedEpoch, mountedGeneration]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -350,11 +324,7 @@ export function ChatbotWidget({
       inputRef.current.style.height = "52px";
       inputRef.current.style.overflowY = "hidden";
     }
-    try {
-      localStorage.removeItem(historyStorageKey);
-    } catch {
-      // The in-memory reset still works when storage is unavailable.
-    }
+    purgeLegacyChatHistory();
     window.requestAnimationFrame(() => inputRef.current?.focus());
   };
 

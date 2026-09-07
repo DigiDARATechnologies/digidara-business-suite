@@ -25,8 +25,7 @@ def verify_webhook():
 
 @whatsapp_bp.route('/webhook', methods=['POST'])
 def receive_webhook():
-    payload = request.get_json(silent=True) or {}
-    print(f"--- [WHATSAPP WEBHOOK] {payload} ---")
+    # Unverified webhook bodies are neither retained nor logged.
     return jsonify({'success': True}), 200
 
 
@@ -37,7 +36,7 @@ def preview_attendance_report():
     return jsonify({
         'success': True,
         'template_name': Config.WHATSAPP_ATTENDANCE_TEMPLATE,
-        'recipient_configured': bool(Config.WHATSAPP_ATTENDANCE_NOTIFY_TO),
+        'recipient_configured': False,
         'data': report,
         'message': format_daily_attendance_report(report),
     }), 200

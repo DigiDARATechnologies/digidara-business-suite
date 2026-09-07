@@ -134,7 +134,7 @@ def apply_leave():
             else:
                 print(f"--- [WHATSAPP] Leave alert not sent: {whatsapp_message} ---")
         except Exception as whatsapp_error:
-            whatsapp_message = str(whatsapp_error)
+            whatsapp_message = "WhatsApp notification unavailable."
             print(f"--- [WHATSAPP] Leave alert failed: {whatsapp_message} ---")
         
         return jsonify({

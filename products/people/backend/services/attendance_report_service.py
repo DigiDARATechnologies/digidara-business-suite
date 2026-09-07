@@ -97,25 +97,6 @@ def format_daily_attendance_report(report):
 
 
 def send_daily_attendance_report(tenant_id, target_date=None):
-    recipient = Config.WHATSAPP_ATTENDANCE_NOTIFY_TO
-    if not recipient:
-        return False, "WHATSAPP_ATTENDANCE_NOTIFY_TO is missing.", None
-
-    report = build_daily_attendance_report(tenant_id, target_date=target_date)
-    body_parameters = [
-        report["company_name"],
-        report["attendance_date"],
-        report["total_employee_count"],
-        report["present"],
-        report["not_in"],
-        report["week_off"],
-        report["after_10_30"],
-        report["generated_on"],
-    ]
-
-    success, result = WhatsAppService.send_template(
-        recipient,
-        Config.WHATSAPP_ATTENDANCE_TEMPLATE,
-        body_parameters,
-    )
-    return success, result, report
+    # Do not even assemble private data for an unowned outbound destination.
+    from services.whatsapp_service import OUTBOUND_DISABLED
+    return False, OUTBOUND_DISABLED, None

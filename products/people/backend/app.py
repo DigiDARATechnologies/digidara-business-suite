@@ -197,7 +197,7 @@ def auto_send_attendance_report():
         cursor.execute("SELECT id FROM tenants WHERE status='ACTIVE'")
         for (tenant_id,) in cursor.fetchall():
             success, result, report = send_daily_attendance_report(tenant_id)
-            print(f"[{'OK' if success else 'ERROR'}] DAILY ATTENDANCE REPORT tenant={tenant_id}: {report if success else result}")
+            print(f"[{'OK' if success else 'ERROR'}] DAILY ATTENDANCE REPORT tenant={tenant_id}: {'completed' if success else 'unavailable'}")
     finally:
         cursor.close(); conn.close()
 

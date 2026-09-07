@@ -1,3 +1,6 @@
+import { purgeLegacyChatHistory, resetChatPrivacy } from './chat-privacy.ts';
+
+purgeLegacyChatHistory(); // Upgrade: old, unclassified chat text is never restored.
 /** Shared by explicit API calls and the global interceptor. No cookie credentials. */
 const transport = globalThis.fetch.bind(globalThis);
 let refreshing: Promise<boolean> | null = null;
@@ -30,6 +33,7 @@ function bumpGeneration() {
 }
 
 export function clearSession() {
+    resetChatPrivacy();
     localStorage.removeItem('jwt_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('user');
@@ -48,6 +52,7 @@ export function storeTokens(data: { token: string; refresh_token: string }) {
  */
 export function onLogin() {
     bumpGeneration();
+    resetChatPrivacy();
 }
 
 function requireLogin(generation = currentGeneration()) {
@@ -99,6 +104,7 @@ export function refreshSession(expiredToken = localStorage.getItem('jwt_token'))
 
 export async function logoutSession() {
     loggingOut = true;
+    resetChatPrivacy(); // Hide private output immediately, even if logout is offline/slow.
     const refresh = localStorage.getItem('refresh_token');
     try {
         if (refreshing) await refreshing;
