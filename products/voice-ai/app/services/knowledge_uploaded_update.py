@@ -211,7 +211,7 @@ TA_UPDATES = {
             "contact",
             "contact_details",
             "DigiDARA phone மற்றும் WhatsApp number: +91 95004 06945. Email: support@digidaratechnologies.com. "
-            "Office: second floor, Periyasamy Tower, Chathiram Bus Stand பக்கத்துல, Trichy 620002. "
+            "Office: second floor, Periyasamy Tower, Chathiram Bus Stand பக்கத்துல, Trichy 620002, Tamil Nadu. "
             "Monday முதல் Friday காலை 9:30 முதல் மாலை 7:30 வரை; Saturday காலை 10 முதல் மாலை 6 வரை; Sunday leave.",
             "details",
         ),
