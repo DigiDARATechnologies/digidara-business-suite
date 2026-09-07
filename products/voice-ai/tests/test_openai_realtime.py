@@ -356,6 +356,65 @@ class LanguageFlowTests(unittest.TestCase):
         drain_index = fn_source.index("if not response_in_progress:\n                    await trigger_latest_response()")
         self.assertTrue(cancel_index < reset_index < drain_index)
 
+    def test_greeting_cannot_be_interrupted_and_turns_are_ignored_until_it_completes(self):
+        """The opening greeting must always play out in full, and nothing
+        said while it's still playing should be answered. Prompted by call
+        146's analysis: independently re-transcribing the isolated customer
+        audio channel found near-silence (peak_rms=41.9, below the
+        insufficient_voiced_audio floor) at a point where the app still
+        logged an accepted "user: ஹலோ" turn and generated a full LLM
+        response. confirm_barge_in must never cancel the greeting's own
+        response regardless of how credible a barge-in looks, and
+        process_validated_turn must reject any turn detected before the
+        greeting has actually finished. The pregenerated-greeting replay
+        path never emits a real response.done, so it needs its own explicit
+        greeting_completed.set() (in play_pregenerated_greeting) rather than
+        relying solely on the response.done handler -- otherwise no call
+        that used a prewarmed greeting would ever answer anything again."""
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+
+        # confirm_barge_in: the greeting-immunity guard must run before the
+        # RMS/voiced-frame credibility check, so even a credible barge-in
+        # can't cancel the greeting.
+        barge_in_start = source.index("async def confirm_barge_in(")
+        barge_in_end = source.index("async def play_sarvam_chunk_to_plivo(")
+        barge_in_body = source[barge_in_start:barge_in_end]
+        guard_index = barge_in_body.index(
+            "if greeting_item_id is not None and current_response_id == greeting_item_id:"
+        )
+        credibility_index = barge_in_body.index("if not is_credible_barge_in(")
+        self.assertLess(guard_index, credibility_index)
+
+        # process_validated_turn: the greeting_completed gate must run
+        # before validate_turn() -- before the turn has any chance of
+        # generating a real response.
+        turn_start = source.index("async def process_validated_turn(")
+        turn_body = source[turn_start:]
+        gate_index = turn_body.index("if not greeting_completed.is_set():")
+        validate_index = turn_body.index("accepted, reason = validate_turn(")
+        self.assertLess(gate_index, validate_index)
+        self.assertIn('timing["validation_outcome"] = "greeting_in_progress"', turn_body)
+
+        # The pregenerated-greeting replay path never emits response.done,
+        # so it must set greeting_completed itself. Real call 147: setting
+        # it immediately after the send loop fired within ~0.3s of call
+        # start, because sending PCMU bytes over the websocket is near-
+        # instant relative to the audio's real playback duration on the
+        # phone line -- turn 1 was accepted while the greeting was still
+        # audibly playing. It must instead be deferred by the greeting's own
+        # real duration (derived from its own byte count, not a guess).
+        pregenerated_start = source.index("async def play_pregenerated_greeting(")
+        pregenerated_end = source.index("async def speak_campaign_qa_answer(")
+        pregenerated_body = source[pregenerated_start:pregenerated_end]
+        self.assertIn("greeting_completed.set()", pregenerated_body)
+        self.assertIn("greeting_audio_ms = (", pregenerated_body)
+        self.assertIn("await asyncio.sleep(greeting_audio_ms / 1000)", pregenerated_body)
+        # The deferred set must happen strictly after the duration-based
+        # sleep, not immediately following the audio-send loop.
+        sleep_index = pregenerated_body.index("await asyncio.sleep(greeting_audio_ms / 1000)")
+        set_index = pregenerated_body.index("greeting_completed.set()")
+        self.assertLess(sleep_index, set_index)
+
     def test_process_validated_turn_declares_every_name_it_assigns_as_nonlocal(self):
         """A real live call crashed with:
         UnboundLocalError: cannot access local variable 'response_in_progress'

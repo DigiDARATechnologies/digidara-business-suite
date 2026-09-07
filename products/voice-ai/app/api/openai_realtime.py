@@ -1054,6 +1054,16 @@ async def openai_realtime(
                     or not response_item_id
                 ):
                     return
+                if greeting_item_id is not None and current_response_id == greeting_item_id:
+                    # The opening greeting always plays out in full: a
+                    # customer's very first sound (a stray word, a cough, an
+                    # early "hello") should never cut it off, no matter how
+                    # credible the barge-in looks. process_validated_turn's
+                    # own greeting_completed gate is what stops the call from
+                    # actually responding to anything said during this
+                    # window -- this just keeps the greeting audio itself
+                    # from being cancelled/cleared while that's true.
+                    return
                 frames = barge_in_rms_frames.get(item_id, [])
                 voiced_frames = sum(1 for value in frames if value >= turn_voiced_rms)
                 if not is_credible_barge_in(
@@ -1496,10 +1506,39 @@ async def openai_realtime(
                         "content": [{"type": "output_text", "text": pregenerated.text}],
                     },
                 }))
+                greeting_audio_ms = (
+                    sum(len(chunk) for chunk in pregenerated.audio_chunks)
+                    // PCMU_BYTES_PER_MILLISECOND
+                )
                 for chunk in pregenerated.audio_chunks:
                     await play_sarvam_chunk_to_plivo(chunk)
                 await send_final_playback_checkpoint(greeting_item_id, greeting_item_id)
                 response_in_progress = False
+                # A replayed pregenerated greeting never goes through
+                # OpenAI's own response.create/response.done cycle (it's
+                # raw pre-synthesized audio), so the response.done handler
+                # below -- the only other place greeting_completed is set --
+                # never fires for this path. Real call 147: setting it here,
+                # immediately after the send loop above, fired within ~0.3s
+                # of call start -- sending PCMU bytes over the websocket
+                # takes a fraction of the real audio duration, so the
+                # greeting was still audibly playing on the phone line for
+                # several more seconds while process_validated_turn had
+                # already started accepting turns. Schedule the set for
+                # after the greeting's own real playback duration instead
+                # (mirrors the sent_ms/PCMU_BYTES_PER_MILLISECOND conversion
+                # used everywhere else in this file), as a background task
+                # (the existing stop_task/background_writes pattern used by
+                # confirm_barge_in below) so it doesn't block this handler
+                # from processing other incoming events meanwhile.
+                async def _mark_greeting_complete_after_playback() -> None:
+                    await asyncio.sleep(greeting_audio_ms / 1000)
+                    if greeting_requested and not greeting_completed.is_set():
+                        greeting_completed.set()
+
+                completion_task = asyncio.create_task(_mark_greeting_complete_after_playback())
+                background_writes.add(completion_task)
+                completion_task.add_done_callback(background_writes.discard)
 
             async def speak_campaign_qa_answer(answer_text: str, turn_id: int) -> None:
                 """Speak a pre-written answer from the campaign's Q&A bank
@@ -1863,6 +1902,26 @@ async def openai_realtime(
                 text, event_id = pending_transcripts.pop(item_id)
                 stats = turn_stats.pop(item_id)
                 barge_in_rms_frames.pop(item_id, None)
+                if not greeting_completed.is_set():
+                    # Listening for a real customer turn starts only once
+                    # the opening greeting has actually finished playing --
+                    # anything detected while it's still playing (the
+                    # customer's own overlapping "hello," noise, an early
+                    # word) is discarded rather than answered, matching
+                    # confirm_barge_in's own greeting-immunity guard above.
+                    timing["validation_completed_ms"] = turn_clock_ms()
+                    timing["validation_outcome"] = "greeting_in_progress"
+                    timing["response_path"] = "rejected"
+                    processed_input_items.add(item_id)
+                    await openai_ws.send(json.dumps({
+                        "type": "conversation.item.delete",
+                        "item_id": item_id,
+                    }))
+                    print(
+                        "[OpenAI Realtime] turn rejected | "
+                        f"language={language} item={item_id} reason=greeting_in_progress"
+                    )
+                    return
                 assistant_reference = " ".join(
                     part for part in (
                         recent_assistant_text,

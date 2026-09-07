@@ -2919,3 +2919,21 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed and pushed to `product/voice-ai`.
+
+## 2026-09-07 -- Reviewed and shipped the greeting barge-in protection that had been sitting uncommitted
+
+### What this was
+
+- Found already written and uncommitted in the working tree at the start of this session: a fix to `app/api/openai_realtime.py` (three pieces -- a greeting-immunity guard in `confirm_barge_in`, a `greeting_completed` gate in `process_validated_turn`, and a real-playback-duration-deferred `greeting_completed.set()` for the pregenerated-greeting replay path, since that path never emits OpenAI's own `response.done`) plus a matching structural test in `tests/test_openai_realtime.py`. Not written this session -- reviewed, verified, and committed on the user's explicit go-ahead after discussing what it does.
+- The test's own docstring cites the root cause: call 146's isolated customer-audio channel was independently re-transcribed and found near-silent (peak_rms=41.9, below the `insufficient_voiced_audio` floor) at a point where the app had still logged an accepted `"user: ஹலோ"` turn and generated a full LLM response -- i.e., before this fix, a stray noise blip during the opening greeting could get treated as a real turn and answered.
+
+### Verification performed this session
+
+- `python -m compileall -q app tests`: clean.
+- `python -m unittest tests.test_openai_realtime -v`: 74/74 pass, including the new `test_greeting_cannot_be_interrupted_and_turns_are_ignored_until_it_completes`.
+- Full suite: 443 tests, 2 errors (both `ModuleNotFoundError` inside `import razorpay` -> `pkg_resources`, the same pre-existing, machine-local `setuptools`/global-`razorpay`-install issue already root-caused and documented in the 2026-09-06 entry above, not a CI issue), 1 skip. No new failures.
+- Did not place a live test call to confirm the on-the-phone behavior directly -- the analysis this fix is based on (call 146) and its regression coverage are the verification available in this session; a live confirmation call is still worth doing before considering this fully proven in production.
+
+### Commit/push status
+
+- Committed and pushed to `product/voice-ai`.
