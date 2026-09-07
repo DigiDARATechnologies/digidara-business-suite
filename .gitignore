@@ -1,0 +1,17 @@
+# Secrets: only placeholder examples may be committed
+.env
+.env.*
+!**/.env.example
+
+# Dependencies and generated files
+node_modules/
+.next/
+venv/
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db

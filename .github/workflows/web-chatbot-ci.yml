@@ -1,0 +1,60 @@
+name: Web chatbot CI
+
+on:
+  push:
+    branches: [product/web-chatbot]
+  pull_request:
+    branches: [product/web-chatbot]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-chatbot-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: products/web-chatbot
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reject tracked environment secrets
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess
+          paths = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+          bad = [p for p in paths if (pathlib.PurePosixPath(p).name == '.env' or pathlib.PurePosixPath(p).name.startswith('.env.')) and pathlib.PurePosixPath(p).name != '.env.example']
+          if bad:
+              raise SystemExit('Forbidden tracked environment files: ' + ', '.join(bad))
+          PY
+
+      - name: Prepare placeholder configuration
+        run: |
+          cp .env.example .env
+          cp backend/.env.example backend/.env
+
+      - name: Check Dockerfiles and Compose configuration
+        run: |
+          test -s backend/Dockerfile
+          test -s frontend/Dockerfile
+          docker compose config --quiet
+
+      - name: Build backend and frontend through Compose
+        run: docker compose build backend frontend
+
+      - name: Run backend tests in the built image
+        run: |
+          docker compose run --rm --no-deps backend sh -ec '
+            python -m pip install --no-cache-dir -r requirements-test.txt
+            python -m pytest -q
+          '
+
+      - name: Clean up
+        if: always()
+        run: docker compose down --volumes --remove-orphans

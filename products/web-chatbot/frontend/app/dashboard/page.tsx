@@ -1,0 +1,289 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { FormEvent, useEffect, useState } from "react";
+import { Agent, AgentChannel, createAgent, listAgents } from "../../lib/agents";
+import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
+import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
+import { Button, Card, ChannelBadge, FieldError, Input, Label, Logo, Select, Spinner, Textarea } from "../../components/ui";
+import AgentWorkspace from "./AgentWorkspace";
+
+const CHANNELS: { value: AgentChannel; label: string }[] = [
+  { value: "website", label: "Website" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "messenger", label: "Messenger" },
+  { value: "instagram", label: "Instagram" },
+];
+
+const TONES = ["Friendly", "Professional", "Casual", "Formal", "Enthusiastic"];
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [tenant, setTenant] = useState<TenantInfo | null>(null);
+
+  function refreshUsage(sessionToken: string) {
+    fetchUsageSummary(sessionToken)
+      .then(setUsage)
+      .catch(() => {
+        /* non-critical; leave stale/absent usage rather than blocking the dashboard */
+      });
+  }
+
+  useEffect(() => {
+    const sessionToken = readSessionCookie();
+    if (!sessionToken) {
+      router.push("/login?redirect=/dashboard");
+      return;
+    }
+    setToken(sessionToken);
+
+    Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken)])
+      .then(([currentUser, agentList, tenantData]) => {
+        if (!currentUser) {
+          router.push("/login?redirect=/dashboard");
+          return;
+        }
+        setUser(currentUser);
+        setAgents(agentList);
+        if (tenantData) setTenant(tenantData);
+        refreshUsage(sessionToken);
+      })
+      .finally(() => setLoading(false));
+  }, [router]);
+
+  function handleLogout() {
+    clearSession();
+    router.push("/login");
+  }
+
+  function handleCreated(agent: Agent) {
+    setAgents((prev) => [...prev, agent]);
+    setShowForm(false);
+    setSelectedAgentId(agent.id);
+  }
+
+  const selectedAgent = agents.find((a) => a.id === selectedAgentId) ?? null;
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <Spinner className="h-6 w-6 text-indigo-600" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <header className="sticky top-0 z-10 border-b border-slate-200/80 bg-white/70 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <Logo />
+          <div className="flex items-center gap-4">
+            {usage && (
+              <span className="hidden items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-50 to-fuchsia-50 px-3 py-1 text-xs font-medium text-indigo-700 ring-1 ring-inset ring-indigo-600/10 sm:inline-flex">
+                <TokenIcon />
+                {formatTokens(usage.total_tokens_this_month)} tokens this month
+              </span>
+            )}
+            <span className="hidden text-sm text-slate-500 sm:inline">{user?.email}</span>
+            <Button variant="secondary" onClick={handleLogout} className="px-3 py-1.5">
+              Log out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Your agents</h1>
+            <p className="text-sm text-slate-500">Create and manage the AI agents for your business.</p>
+          </div>
+          {!showForm && <Button onClick={() => setShowForm(true)}>+ Create Agent</Button>}
+        </div>
+
+        {showForm && token && (
+          <CreateAgentForm token={token} onCreated={handleCreated} onCancel={() => setShowForm(false)} />
+        )}
+
+        {agents.length === 0 ? (
+          <Card className="flex flex-col items-center gap-3 border-dashed p-14 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 to-fuchsia-50 text-indigo-500 ring-1 ring-inset ring-indigo-600/10">
+              <svg className="h-7 w-7" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M10 2c-4.418 0-8 2.91-8 6.5 0 1.75.87 3.34 2.28 4.5-.09.72-.32 1.68-.98 2.6a.5.5 0 00.54.77c1.35-.34 2.4-.94 3.1-1.42.65.15 1.34.23 2.06.23 4.418 0 8-2.91 8-6.5S14.418 2 10 2z" clipRule="evenodd" />
+              </svg>
+            </span>
+            <p className="font-semibold text-slate-800">No agents yet</p>
+            <p className="max-w-xs text-sm text-slate-500">Create your first agent to start handling conversations and turning them into leads.</p>
+            {!showForm && (
+              <Button onClick={() => setShowForm(true)} className="mt-1">
+                + Create your first agent
+              </Button>
+            )}
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {agents.map((agent) => {
+              const isSelected = selectedAgentId === agent.id;
+              const tokens = usage?.agents.find((a) => a.agent_id === agent.id)?.tokens_this_month ?? 0;
+              return (
+                <button
+                  key={agent.id}
+                  onClick={() => setSelectedAgentId(isSelected ? null : agent.id)}
+                  className={`group flex flex-col gap-3 rounded-2xl border bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+                    isSelected ? "border-indigo-500 ring-2 ring-indigo-500/20" : "border-slate-200/80"
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <span
+                      className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold text-white shadow-sm"
+                      style={{ backgroundColor: agent.brand_color || "#4f46e5" }}
+                    >
+                      {agent.name.charAt(0).toUpperCase()}
+                    </span>
+                    <ChannelBadge channel={agent.channel} label={CHANNELS.find((c) => c.value === agent.channel)?.label ?? agent.channel} />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-slate-900">{agent.name}</p>
+                    <p className="text-sm text-slate-500">{agent.tone}</p>
+                  </div>
+                  <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-400">
+                    <span>{formatTokens(tokens)} tokens this month</span>
+                    <span className="font-medium text-indigo-600 transition group-hover:translate-x-0.5">
+                      {isSelected ? "Hide" : "Manage →"}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {selectedAgent && token && (
+          <AgentWorkspace
+            token={token}
+            agent={selectedAgent}
+            widgetKey={tenant?.widget_key ?? null}
+            onMessageSent={() => refreshUsage(token)}
+            onAgentUpdated={(updated) => {
+              setAgents((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+            }}
+            onFinish={() => setSelectedAgentId(null)}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function TokenIcon() {
+  return (
+    <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+      <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm.75 4a.75.75 0 00-1.5 0v3.25H6a.75.75 0 000 1.5h3.25V14a.75.75 0 001.5 0v-3.25H14a.75.75 0 000-1.5h-3.25V6z" />
+    </svg>
+  );
+}
+
+function CreateAgentForm({
+  token,
+  onCreated,
+  onCancel,
+}: {
+  token: string;
+  onCreated: (agent: Agent) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [channel, setChannel] = useState<AgentChannel>("website");
+  const [tone, setTone] = useState(TONES[0]);
+  const [rules, setRules] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const agent = await createAgent(token, { name, channel, tone, rules });
+      onCreated(agent);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create agent");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Card className="p-6">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="agent-name">Agent name</Label>
+            <Input
+              id="agent-name"
+              type="text"
+              required
+              placeholder="e.g. Sales Assistant"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <p className="mt-1 text-xs text-slate-400">Shown to visitors as who they&apos;re chatting with.</p>
+          </div>
+          <div>
+            <Label htmlFor="agent-channel">Channel</Label>
+            <Select id="agent-channel" value={channel} onChange={(e) => setChannel(e.target.value as AgentChannel)}>
+              {CHANNELS.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-slate-400">Where this agent will handle conversations.</p>
+          </div>
+        </div>
+
+        <div>
+          <Label htmlFor="agent-tone">Tone / personality</Label>
+          <Select id="agent-tone" value={tone} onChange={(e) => setTone(e.target.value)}>
+            {TONES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </Select>
+          <p className="mt-1 text-xs text-slate-400">How the agent should sound when it replies.</p>
+        </div>
+
+        <div>
+          <Label htmlFor="agent-rules">Anything specific it should know or follow? (optional)</Label>
+          <Textarea
+            id="agent-rules"
+            rows={3}
+            placeholder="e.g. Always mention our 30-day return policy."
+            value={rules}
+            onChange={(e) => setRules(e.target.value)}
+          />
+          <p className="mt-1 text-xs text-slate-400">Ground rules or facts the agent should always follow in replies.</p>
+        </div>
+
+        <FieldError>{error}</FieldError>
+
+        <div className="flex gap-3">
+          <Button type="submit" loading={submitting}>
+            {submitting ? "Creating..." : "Create agent"}
+          </Button>
+          <Button type="button" variant="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
