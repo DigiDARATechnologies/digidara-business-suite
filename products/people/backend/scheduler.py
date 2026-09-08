@@ -8,7 +8,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from db import get_db_connection
 from services.job_runner import execute, recover_due
 from services.integration_config import legacy_hikcentral_owner
-from services.sync_service import HikCentralSync
+from services.integration_execution import execute_integration, owned_hikcentral_id
 from services.resignation_service import process_due_resignations
 from services.attendance_report_service import send_daily_attendance_report
 
@@ -56,9 +56,8 @@ def resignation_job(conn, tenant_id, scheduled_for):
 def hikcentral_job(conn, tenant_id, scheduled_for):
     if not tenant_active(conn, tenant_id, owner_only=True):
         return 'skipped'
-    success, _ = HikCentralSync().sync_data(owner_tenant_id=tenant_id, connection=conn)
-    if not success:
-        raise RuntimeError('integration_sync_failed')
+    _, integration_id = owned_hikcentral_id(conn, tenant_id)
+    execute_integration(conn, tenant_id, integration_id, 'sync_attendance')
     return 'succeeded'
 
 

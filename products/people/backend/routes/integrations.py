@@ -84,3 +84,25 @@ def destination(conn,integration_id,destination_id):
     service.save_destination(conn,g.tenant_id,g.user_id,integration_id,request.get_json(silent=True),destination_id)
     data = next(row for row in service.list_destinations(conn,g.tenant_id,integration_id) if row['id']==destination_id)
     return data,200,'integration.destination_updated',destination_id
+
+
+@integrations_bp.route('/<int:integration_id>/mappings', methods=['GET','POST'])
+@require_permission('integrations.manage')
+@configuration_endpoint
+def integration_mappings(conn, integration_id):
+    from services import integration_mappings as mappings
+    if request.method == 'GET':
+        return mappings.list_mappings(conn,g.tenant_id,integration_id),200,None,None
+    identifier = mappings.save_mapping(conn,g.tenant_id,g.user_id,integration_id,request.get_json(silent=True))
+    data = next(row for row in mappings.list_mappings(conn,g.tenant_id,integration_id) if row['id']==identifier)
+    return data,201,'integration.mapping_created',identifier
+
+
+@integrations_bp.route('/<int:integration_id>/mappings/<int:mapping_id>', methods=['PATCH'])
+@require_permission('integrations.manage')
+@configuration_endpoint
+def integration_mapping(conn, integration_id, mapping_id):
+    from services import integration_mappings as mappings
+    mappings.save_mapping(conn,g.tenant_id,g.user_id,integration_id,request.get_json(silent=True),mapping_id)
+    data = next(row for row in mappings.list_mappings(conn,g.tenant_id,integration_id) if row['id']==mapping_id)
+    return data,200,'integration.mapping_updated',mapping_id

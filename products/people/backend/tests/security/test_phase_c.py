@@ -123,8 +123,12 @@ def test_sync_owner_gate_precedes_external_io(phase_c, monkeypatch, uid, expecte
     assert len(calls) == (1 if expected == 200 else 0)
 
 
-@pytest.mark.parametrize('external_id,expected', [(101,1),(301,1),(201,0),(202,0),('101.0',0),(101.0,0),(True,0)])
+@pytest.mark.parametrize('external_id,expected', [(101,1),(301,0),(201,0),(202,0),('101.0',0),(101.0,0),(True,0)])
 def test_sync_checks_employee_ownership_before_attendance(phase_c, monkeypatch, external_id, expected, caplog):
+    # F3 requires an operator-proven mapping; unknown IDs no longer create employees.
+    phase_c['sql']("""INSERT INTO tenant_integration_mappings
+                      (tenant_id,integration_id,entity_type,external_id,local_entity_id)
+                      SELECT 1,id,'employee','101',101 FROM tenant_integrations WHERE tenant_id=1""")
     monkeypatch.setattr(Config, 'LEGACY_INTEGRATION_OWNER_SLUG', 'digidara', raising=False)
     mock_pg(monkeypatch, [(external_id,'Synthetic Worker',datetime.datetime(2026,9,5,9), 'Entry','Synthetic')])
     response = phase_c['call']('POST','/api/sync/hikcentral',3)

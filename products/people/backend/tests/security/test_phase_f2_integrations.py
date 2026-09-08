@@ -329,7 +329,7 @@ def test_migration_fresh_nonroot_and_rerun(schema_connection):
     assert cur.fetchone()[0].startswith('phase_e_owner@')
     cur.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version')
     before = cur.fetchall()
-    assert before[-1][0] == '007_phase_f2_integrations'
+    assert '007_phase_f2_integrations' in {row[0] for row in before}
     assert len(before) == len(_versions())
     run_migrations(conn)
     importlib.import_module('migrations.versions.007_phase_f2_integrations').upgrade(conn)

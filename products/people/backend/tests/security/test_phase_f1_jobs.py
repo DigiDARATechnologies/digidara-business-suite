@@ -11,6 +11,7 @@ import mysql.connector
 import pytest
 
 from services import job_runner as runner
+from services.sync_service import HikCentralSync
 
 CONNECT = mysql.connector.connect
 DUE = datetime(2026, 1, 1)
@@ -302,7 +303,7 @@ def test_resignation_failure_rolls_back_employee_and_request(jobs):
 def test_hikcentral_owner_and_duplicate(jobs, monkeypatch):
     import scheduler
     calls = []
-    monkeypatch.setattr(scheduler.HikCentralSync,'sync_data',lambda self,owner_tenant_id,connection:
+    monkeypatch.setattr(HikCentralSync,'sync_data',lambda self,owner_tenant_id,connection,**kwargs:
                         calls.append((owner_tenant_id,connection is not None)) or (True,0))
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
@@ -311,22 +312,26 @@ def test_hikcentral_owner_and_duplicate(jobs, monkeypatch):
 
 def test_hikcentral_nonowner_never_enters_provider(jobs, monkeypatch):
     import scheduler
-    monkeypatch.setattr(scheduler.HikCentralSync,'sync_data',lambda *a,**kw: pytest.fail('provider entered'))
+    monkeypatch.setattr(HikCentralSync,'sync_data',lambda *a,**kw: pytest.fail('provider entered'))
     assert run(scheduler.hikcentral_job,tenant=2,key='hikcentral_sync') == 'skipped'
 
 
 def test_hikcentral_failure_recorded(jobs, monkeypatch):
     import scheduler
-    monkeypatch.setattr(scheduler.HikCentralSync,'sync_data',lambda *a,**kw: (False,'secret'))
+    monkeypatch.setattr(HikCentralSync,'sync_data',lambda *a,**kw: (False,'secret'))
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'retryable'
 
 
 def test_hikcentral_dedupe_across_occurrences(jobs, monkeypatch):
+    jobs("""INSERT INTO tenant_integration_mappings
+         (tenant_id,integration_id,entity_type,external_id,local_entity_id)
+         SELECT 1,id,'employee','901',901 FROM tenant_integrations WHERE tenant_id=1
+         ON DUPLICATE KEY UPDATE local_entity_id=901""")
     import scheduler
     from test_phase_c import FakePG
     rows = [(901,'Synthetic',datetime(2026,1,1,9),'Entry','Test'),
             (901,'Synthetic',datetime(2026,1,1,17),'Exit','Test')]
-    monkeypatch.setattr(scheduler.HikCentralSync,'get_pg_connection',lambda self: FakePG(rows))
+    monkeypatch.setattr(HikCentralSync,'get_pg_connection',lambda self: FakePG(rows))
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     before = jobs('SELECT * FROM attendance',rows=True)
     assert len(before) == 1
@@ -335,9 +340,13 @@ def test_hikcentral_dedupe_across_occurrences(jobs, monkeypatch):
 
 
 def test_hikcentral_writes_rollback_with_failed_completion(jobs, monkeypatch):
+    jobs("""INSERT INTO tenant_integration_mappings
+         (tenant_id,integration_id,entity_type,external_id,local_entity_id)
+         SELECT 1,id,'employee','901',901 FROM tenant_integrations WHERE tenant_id=1
+         ON DUPLICATE KEY UPDATE local_entity_id=901""")
     import scheduler
     from test_phase_c import FakePG
-    monkeypatch.setattr(scheduler.HikCentralSync,'get_pg_connection',lambda self:
+    monkeypatch.setattr(HikCentralSync,'get_pg_connection',lambda self:
                         FakePG([(901,'Synthetic',datetime(2026,1,1,9),'Entry','Test')]))
     def handler(conn, tenant, due):
         assert scheduler.hikcentral_job(conn,tenant,due) == 'succeeded'

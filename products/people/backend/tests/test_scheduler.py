@@ -8,4 +8,4 @@ def test_scheduler_is_dedicated_single_instance_and_runs_immediately():
     assert "coalesce=True" in source
     assert "next_run_time=" in source
     assert "HIKCENTRAL_SYNC_INTERVAL_MINUTES" in source
-    assert "HikCentralSync().sync_data(" in source
+    assert "execute_integration(conn, tenant_id, integration_id," in source
