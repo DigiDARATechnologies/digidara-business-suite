@@ -10,6 +10,7 @@ from company_holidays import (
     get_company_holiday,
     get_company_holidays,
 )
+from services.chatbot_live_data import today_local
 
 attendance_bp = Blueprint('attendance', __name__)
 
@@ -50,7 +51,7 @@ def _scheduled_dates(start_date, end_date, weekly_off, holiday_dates=None):
 @require_permission("reports.read")
 def get_monthly_attendance_summary():
     """Return an employee-by-employee attendance and leave reconciliation."""
-    month = request.args.get('month', date.today().strftime('%Y-%m')).strip()
+    month = request.args.get('month', today_local().strftime('%Y-%m')).strip()
     try:
         year, month_number = map(int, month.split('-'))
         if month_number < 1 or month_number > 12:
@@ -60,7 +61,7 @@ def get_monthly_attendance_summary():
         return jsonify({'success': False, 'message': 'Month must use YYYY-MM format.'}), 400
 
     month_end = date(year, month_number, monthrange(year, month_number)[1])
-    today = date.today()
+    today = today_local()
     elapsed_end = min(today, month_end)
     month_holidays = get_company_holidays(month_start, month_end)
     holiday_dates = company_holiday_dates(month_start, month_end)
@@ -75,7 +76,7 @@ def get_monthly_attendance_summary():
             SELECT e.id, e.first_name, e.last_name, e.email, e.department,
                    e.designation, e.joining_date, e.work_days, e.weekly_off
             FROM employees e
-            WHERE e.status != 'Terminated' AND e.tenant_id=%s
+            WHERE LOWER(TRIM(e.status)) = 'active' AND e.tenant_id=%s
               AND NOT EXISTS (
                   SELECT 1 FROM users u
                   WHERE u.employee_id = e.id
@@ -270,18 +271,18 @@ def get_summary():
             return jsonify({'success': False, 'message': 'Database connection failed'}), 500
             
         cursor = conn.cursor(dictionary=True)
-        today_str = date.today().strftime('%Y-%m-%d')
+        today_str = today_local().strftime('%Y-%m-%d')
         
         # Get total valid employees count (exclude admin and terminated)
         # Fix: Using COALESCE to handle NULL roles for manually added employees
         cursor.execute("""
             SELECT COUNT(*) as total FROM employees
-            WHERE status != 'Terminated' AND tenant_id=%s
+            WHERE LOWER(TRIM(status)) = 'active' AND tenant_id=%s
         """, (g.tenant_id,))
         total_emp = cursor.fetchone()['total'] or 0
 
         # Get today's attendance stats
-        cursor.execute("SELECT status,COUNT(*) as count FROM attendance WHERE date=%s AND tenant_id=%s GROUP BY status", (today_str, g.tenant_id))
+        cursor.execute("SELECT status,COUNT(DISTINCT employee_id) as count FROM attendance WHERE date=%s AND tenant_id=%s GROUP BY status", (today_str, g.tenant_id))
         records = cursor.fetchall()
         
         present = sum([int(r['count'] or 0) for r in records if r['status'] and r['status'].lower() in ('present', 'active', 'late')])
@@ -345,7 +346,7 @@ def get_detailed_attendance():
     cursor = conn.cursor(dictionary=True)
     
     is_range = bool(start_date or end_date)
-    target_date = date_filter if date_filter else date.today().strftime('%Y-%m-%d')
+    target_date = date_filter if date_filter else today_local().strftime('%Y-%m-%d')
     target_holiday = get_company_holiday(target_date)
     
     # 1. Get existing attendance records
@@ -392,7 +393,7 @@ def get_detailed_attendance():
                COALESCE(NULLIF(e.designation, ''), (SELECT CASE WHEN c.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END FROM tenant_memberships c
                 WHERE c.employee_id=e.id AND c.tenant_id=e.tenant_id ORDER BY c.id DESC LIMIT 1)) AS role
         FROM employees e
-        WHERE e.status != 'Terminated' AND e.tenant_id=%s
+        WHERE LOWER(TRIM(e.status)) = 'active' AND e.tenant_id=%s
         AND e.id NOT IN (
             SELECT employee_id FROM attendance WHERE date=%s AND tenant_id=%s
         )
@@ -469,8 +470,9 @@ def get_employee_attendance(emp_id):
     
     cursor.execute("SELECT * FROM attendance WHERE employee_id=%s AND tenant_id=%s ORDER BY date DESC", (emp_id, g.tenant_id))
     records = cursor.fetchall()
-    holiday_start = date(date.today().year, 1, 1)
-    holiday_end = date(date.today().year + 1, 12, 31)
+    local_today = today_local()
+    holiday_start = date(local_today.year, 1, 1)
+    holiday_end = date(local_today.year + 1, 12, 31)
     holidays = get_company_holidays(holiday_start, holiday_end)
     
     working_records = [
@@ -503,11 +505,11 @@ def get_employee_attendance(emp_id):
 @require_permission("reports.read")
 def get_weekly_stats():
     # Use provided date or default to today
-    date_str = request.args.get('date', date.today().strftime('%Y-%m-%d'))
+    date_str = request.args.get('date', today_local().strftime('%Y-%m-%d'))
     try:
         current_date = datetime.strptime(date_str, '%Y-%m-%d').date()
     except ValueError:
-        current_date = date.today()
+        current_date = today_local()
 
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
@@ -520,7 +522,7 @@ def get_weekly_stats():
     cursor.execute("""
         SELECT COUNT(*) as total 
         FROM employees 
-        WHERE status != 'Terminated' AND tenant_id=%s
+        WHERE LOWER(TRIM(status)) = 'active' AND tenant_id=%s
     """, (g.tenant_id,))
     active_pool = cursor.fetchone()['total'] or 0
 
@@ -538,7 +540,7 @@ def get_weekly_stats():
     for d in week_dates:
         cursor.execute("""
             SELECT 
-                SUM(CASE WHEN LOWER(status) IN ('present', 'active', 'late', 'wfh') THEN 1 ELSE 0 END) as present
+                COUNT(DISTINCT CASE WHEN LOWER(status) IN ('present', 'active', 'late', 'wfh') THEN employee_id END) as present
             FROM attendance 
             WHERE date=%s AND tenant_id=%s
         """, (d, g.tenant_id))
@@ -550,7 +552,7 @@ def get_weekly_stats():
         # If the day hasn't happened yet, absent should be 0.
         # Otherwise, anyone who isn't present is mathematically absent.
         holiday = holiday_dates.get(d.isoformat())
-        if d <= date.today() and not holiday:
+        if d <= today_local() and not holiday:
             absent_count = max(0, active_pool - present_count)
             # If the entire database is completely empty on this day, we might want to default to 0 to avoid false red walls
             # But the user asked for REAL data flow of resources. So if it's a weekday, absent_count is true.

@@ -1,12 +1,13 @@
 from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
-from config import get_office_coordinates, get_allowed_radius, get_bypass_geofencing
+from config import get_office_coordinates, get_allowed_radius
 import datetime
 from decimal import Decimal
 import math
 from company_holidays import get_company_holiday
 from authorization import can_access_employee, has_permission
+from services.attendance_integrity import AttendanceError, approved_full_day_leave, geofence, lock_employee, validate_checkout
 
 checkin_bp = Blueprint('checkin', __name__)
 
@@ -77,26 +78,7 @@ def create_checkin():
             return jsonify({"success": False, "message": "Employee not found"}), 404
 
         accuracy = data.get('accuracy', 0)
-        distance = 0
-
-        if work_mode == 'Office':
-            if latitude is None or longitude is None:
-                return jsonify({"success": False, "message": "Location is required for office check-in"}), 400
-
-            OFFICE_LAT, OFFICE_LNG = get_office_coordinates()
-            ALLOWED_RADIUS_METERS  = get_allowed_radius()
-            distance = calculate_distance(latitude, longitude, OFFICE_LAT, OFFICE_LNG)
-            effective_radius = ALLOWED_RADIUS_METERS + accuracy
-
-            if not get_bypass_geofencing() and distance > effective_radius:
-                return jsonify({
-                    "success": False,
-                    "message": f"GPS validation failed: You are {round(float(distance), 1)}m away from the office. Please check in within {round(float(effective_radius), 1)}m (including {round(float(accuracy), 1)}m accuracy tolerance).",
-                    "distance": round(float(distance), 1),
-                    "allowedRadius": ALLOWED_RADIUS_METERS,
-                    "accuracy": accuracy,
-                    "effectiveRadius": effective_radius
-                }), 400
+        distance = Decimal('0')
 
         initial_status = 'Checked In'
 
@@ -105,18 +87,15 @@ def create_checkin():
             return jsonify({"error": "Database error"}), 500
         cursor = conn.cursor(dictionary=True)
 
-        # Verify employee exists
-        cursor.execute("SELECT id, first_name, last_name FROM employees WHERE id=%s AND tenant_id=%s", (employee_id, g.tenant_id))
-        emp = cursor.fetchone()
-        if not emp:
-            cursor.close(); conn.close()
-            return jsonify({"success": False, "message": "Employee not found"}), 404
+        conn.start_transaction()
+        emp = lock_employee(cursor, g.tenant_id, employee_id)
 
         emp_name = f"{emp['first_name']} {emp['last_name']}".strip()
         event_time = application_now()
         today = event_time.date().isoformat()
         today_holiday = get_company_holiday(today)
         if today_holiday:
+            conn.rollback()
             cursor.close(); conn.close()
             return jsonify({
                 "success": False,
@@ -124,6 +103,22 @@ def create_checkin():
                 "isCompanyHoliday": True,
                 "holiday": today_holiday,
             }), 400
+
+        if approved_full_day_leave(cursor, g.tenant_id, employee_id, today):
+            conn.rollback(); cursor.close(); conn.close()
+            return jsonify({"success": False, "message": "Check-in is unavailable during approved full-day leave"}), 409
+
+        if work_mode == 'Office':
+            if latitude is None or longitude is None:
+                conn.rollback(); cursor.close(); conn.close()
+                return jsonify({"success": False, "message": "Location is required for office check-in"}), 400
+            try:
+                result = geofence(cursor, g.tenant_id, latitude, longitude, accuracy,
+                                  *get_office_coordinates(), get_allowed_radius())
+                distance = result['distance']
+            except AttendanceError as exc:
+                conn.rollback(); cursor.close(); conn.close()
+                return jsonify({"success": False, "message": str(exc)}), 400
 
         # Count today's sessions for this employee
         cursor.execute("""
@@ -133,6 +128,7 @@ def create_checkin():
         cnt = cursor.fetchone()['cnt']
 
         if cnt >= MAX_SESSIONS_PER_DAY:
+            conn.rollback()
             cursor.close(); conn.close()
             return jsonify({
                 "success": False,
@@ -143,12 +139,13 @@ def create_checkin():
         # Check if the latest session has no checkout yet (employee is currently checked-in)
         cursor.execute("""
             SELECT id, checkout_time FROM employee_checkins
-            WHERE employee_id=%s AND tenant_id=%s AND DATE(checkin_time)=%s
-            ORDER BY session_number DESC LIMIT 1
-        """, (employee_id, g.tenant_id, today))
+            WHERE employee_id=%s AND tenant_id=%s AND checkout_time IS NULL
+            ORDER BY checkin_time DESC,id DESC LIMIT 1
+        """, (employee_id, g.tenant_id))
         latest = cursor.fetchone()
 
-        if latest and latest['checkout_time'] is None:
+        if latest:
+            conn.rollback()
             cursor.close(); conn.close()
             return jsonify({
                 "success": False,
@@ -160,9 +157,9 @@ def create_checkin():
 
         cursor.execute("""
             INSERT INTO employee_checkins
-            (tenant_id, employee_id, latitude, longitude, status, checkin_time, session_number, checkout_time, distance, work_mode)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, NULL, %s, %s)
-        """, (g.tenant_id, employee_id, latitude, longitude, initial_status, event_time, session_number, distance, work_mode))
+            (tenant_id, employee_id, open_employee_id, latitude, longitude, status, checkin_time, session_number, checkout_time, distance, work_mode)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL, %s, %s)
+        """, (g.tenant_id, employee_id, employee_id, latitude, longitude, initial_status, event_time, session_number, distance, work_mode))
         checkin_id = cursor.lastrowid
 
         if work_mode == 'WFH':
@@ -204,7 +201,11 @@ def create_checkin():
             "workMode": work_mode
         }), 201
 
+    except AttendanceError as e:
+        return jsonify({"success": False, "message": str(e)}), 409
     except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
         print(f"Error in create_checkin: {e}")
         return jsonify({
             "success": False,
@@ -238,19 +239,26 @@ def create_checkout():
             return jsonify({"error": "Database error"}), 500
         cursor = conn.cursor(dictionary=True)
 
+        conn.start_transaction()
+        lock_employee(cursor, g.tenant_id, employee_id, require_active=False)
         event_time = application_now()
         today = event_time.date().isoformat()
 
         # Find the active session (checked-in but not yet checked-out)
         cursor.execute("""
-            SELECT id, session_number, work_mode FROM employee_checkins
-            WHERE employee_id=%s AND tenant_id=%s AND DATE(checkin_time)=%s AND checkout_time IS NULL
-            ORDER BY session_number DESC LIMIT 1
-        """, (employee_id, g.tenant_id, today))
+            SELECT id, session_number, work_mode, checkin_time FROM employee_checkins
+            WHERE employee_id=%s AND tenant_id=%s AND checkout_time IS NULL
+            ORDER BY checkin_time DESC,id DESC LIMIT 1 FOR UPDATE
+        """, (employee_id, g.tenant_id))
         active = cursor.fetchone()
 
         if not active:
-            cursor.close(); conn.close()
+            cursor.execute("""SELECT * FROM employee_checkins WHERE employee_id=%s AND tenant_id=%s
+                            AND checkout_time IS NOT NULL ORDER BY checkout_time DESC,id DESC LIMIT 1""", (employee_id,g.tenant_id))
+            completed = cursor.fetchone()
+            conn.rollback(); cursor.close(); conn.close()
+            if completed:
+                return jsonify({"success": True, "message": "Session already checked out", "data": serialize_row(completed), "alreadyCheckedOut": True}), 200
             return jsonify({
                 "success": False,
                 "message": "No active check-in session found. Please check in first.",
@@ -259,30 +267,22 @@ def create_checkout():
 
         if active.get('work_mode') != 'WFH':
             if latitude is None or longitude is None:
-                cursor.close(); conn.close()
+                conn.rollback(); cursor.close(); conn.close()
                 return jsonify({"success": False, "message": "Location is required for office checkout"}), 400
 
-            accuracy = data.get('accuracy', 0)
-            OFFICE_LAT, OFFICE_LNG = get_office_coordinates()
-            ALLOWED_RADIUS_METERS = get_allowed_radius()
-            distance = calculate_distance(latitude, longitude, OFFICE_LAT, OFFICE_LNG)
-            effective_radius = ALLOWED_RADIUS_METERS + accuracy
+            try:
+                geofence(cursor, g.tenant_id, latitude, longitude, data.get('accuracy', 0),
+                         *get_office_coordinates(), get_allowed_radius())
+            except AttendanceError as exc:
+                conn.rollback(); cursor.close(); conn.close()
+                return jsonify({"success": False, "message": str(exc)}), 400
 
-            if not get_bypass_geofencing() and distance > effective_radius:
-                cursor.close(); conn.close()
-                return jsonify({
-                    "success": False,
-                    "message": f"GPS validation failed: You are {round(float(distance), 1)}m away from the office. Please move closer to check out.",
-                    "distance": round(float(distance), 1),
-                    "allowedRadius": ALLOWED_RADIUS_METERS,
-                    "accuracy": accuracy,
-                    "effectiveRadius": effective_radius
-                }), 400
+        validate_checkout(active['checkin_time'], event_time)
 
         # Record checkout time
         cursor.execute("""
             UPDATE employee_checkins
-            SET checkout_time = %s, status = 'Checked Out'
+            SET checkout_time = %s, status = 'Checked Out', open_employee_id = NULL
             WHERE id=%s AND tenant_id=%s
         """, (event_time, active['id'], g.tenant_id))
 
@@ -296,7 +296,7 @@ def create_checkout():
                 WHERE employee_id=%s AND tenant_id=%s
                   AND DATE(checkin_time) = %s
                   AND checkout_time IS NOT NULL
-            """, (employee_id, g.tenant_id, today))
+            """, (employee_id, g.tenant_id, active['checkin_time'].date()))
             work_time = cursor.fetchone()
             cursor.execute("""
                 UPDATE attendance
@@ -311,7 +311,7 @@ def create_checkout():
                 work_time['last_checkout'],
                 work_time['worked_hours'],
                 employee_id, g.tenant_id,
-                today
+                active['checkin_time'].date()
             ))
 
         conn.commit()
@@ -339,7 +339,13 @@ def create_checkout():
             "workMode": active.get('work_mode', 'Office')
         }), 200
 
+    except AttendanceError as e:
+        try: conn.rollback()
+        except Exception: pass
+        return jsonify({"success": False, "message": str(e)}), 409
     except Exception as e:
+        try: conn.rollback()
+        except Exception: pass
         print(f"Error in create_checkout: {e}")
         return jsonify({"success": False, "message": "Failed to record checkout", "error": str(e)}), 500
 

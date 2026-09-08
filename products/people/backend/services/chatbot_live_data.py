@@ -73,7 +73,7 @@ def attendance(kind, text, tenant_id):
     if target == today_local() and get_company_holiday(target):
         holiday = get_company_holiday(target)
         return f"Today is a company holiday ({holiday['name']}), so nobody is counted as absent."
-    base = """FROM employees e LEFT JOIN attendance a ON a.employee_id=e.id AND a.tenant_id=e.tenant_id AND a.date=%s LEFT JOIN leave_requests l ON l.employee_id=e.id AND l.tenant_id=e.tenant_id AND LOWER(TRIM(l.status))='approved' AND %s BETWEEN l.start_date AND l.end_date WHERE e.tenant_id=%s AND e.status!='Terminated'"""
+    base = """FROM employees e LEFT JOIN attendance a ON a.employee_id=e.id AND a.tenant_id=e.tenant_id AND a.date=%s LEFT JOIN leave_requests l ON l.employee_id=e.id AND l.tenant_id=e.tenant_id AND LOWER(TRIM(l.status))='approved' AND %s BETWEEN l.start_date AND l.end_date WHERE e.tenant_id=%s AND LOWER(TRIM(e.status))='active'"""
     params = (target, target, tenant_id)
     conditions = {
         "absent": " AND l.id IS NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late'))",

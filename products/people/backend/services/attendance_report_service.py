@@ -3,6 +3,7 @@ from datetime import date, datetime, time
 from services.integration_config import whatsapp_metadata
 from db import get_db_connection
 from services.whatsapp_service import WhatsAppService
+from services.chatbot_live_data import today_local
 
 
 ATTENDANCE_REPORT_TIME = time(10, 30)
@@ -17,7 +18,7 @@ def _format_generated_at(value):
 
 
 def build_daily_attendance_report(tenant_id, target_date=None, generated_at=None):
-    report_date = target_date or date.today()
+    report_date = target_date or today_local()
     generated_time = generated_at or datetime.now()
     report_date_str = report_date.strftime("%Y-%m-%d")
     weekday_name = report_date.strftime("%A").lower()
@@ -31,7 +32,7 @@ def build_daily_attendance_report(tenant_id, target_date=None, generated_at=None
         cursor.execute("""
             SELECT id, weekly_off
             FROM employees
-            WHERE status != 'Terminated' AND tenant_id=%s
+            WHERE LOWER(TRIM(status)) = 'active' AND tenant_id=%s
         """, (tenant_id,))
         employees = cursor.fetchall()
         total_employees = len(employees)

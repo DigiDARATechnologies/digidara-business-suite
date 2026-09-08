@@ -94,7 +94,7 @@ OFFICE_LOCATION = {
 ALLOWED_RADIUS_METERS = 100  # Updated to 100m as per user request
 
 # ⚠️ ENABLING GPS CHECK - bypassed so remote testers can use the app naturally
-BYPASS_GEOFENCING = True  
+BYPASS_GEOFENCING = False
 
 # GPS Accuracy Settings
 GPS_CONFIG = {
