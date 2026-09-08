@@ -246,7 +246,8 @@ def test_migration_fresh_f3_upgrade_rerun_and_history(schema_connection):
     run_migrations(conn)
     cursor.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version')
     before = cursor.fetchall()
-    assert before[-1][0] == '009_phase_f4_delivery_security'
+    cursor.execute("SELECT version FROM schema_migrations WHERE version='009_phase_f4_delivery_security'")
+    assert cursor.fetchone()[0] == '009_phase_f4_delivery_security'
     run_migrations(conn)
     importlib.import_module('migrations.versions.009_phase_f4_delivery_security').upgrade(conn)
     conn.commit()

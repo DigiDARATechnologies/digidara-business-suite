@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from config import Config
 from authorization import can_access_employee
 from services.audit_service import write_audit
+from services import payroll_integrity as integrity
 
 admin_payroll_bp = Blueprint('admin_payroll', __name__)
 
@@ -132,32 +133,7 @@ def generate_payroll():
                 WHERE e.status='Active' AND e.tenant_id=%s
                 AND (u.role IS NULL OR u.role NOT IN ('Admin', 'Administrator'))
             """, (g.tenant_id,))
-            employees = cursor.fetchall()
-
-            generated_count = 0
-            for emp in employees:
-                # Check if payroll already exists for this month
-                cursor.execute(
-                    "SELECT id FROM payroll WHERE tenant_id=%s AND employee_id=%s AND month=%s",
-                    (g.tenant_id, emp['id'], month)
-                )
-                if not cursor.fetchone():
-                    # Ensure numeric values
-                    base_sal = float(emp['basic_salary'] or 0)
-                    hra = float(emp['hra'] or 0)
-                    allowances = float(emp['allowances'] or 0)
-                    pf_deduction = float(emp['pf_deduction'] or 0)
-                    tds = float(emp['tds'] or 0)
-                    
-                    total_deductions = round(pf_deduction + tds, 2)
-                    net_salary = round(base_sal + hra + allowances - total_deductions, 2)
-
-                    cursor.execute("""
-                        INSERT INTO payroll
-                            (tenant_id, employee_id, month, basic_salary, hra, allowances, pf_deduction, tds, deductions, net_salary, status)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending')
-                    """, (g.tenant_id, emp['id'], month, base_sal, hra, allowances, pf_deduction, tds, total_deductions, net_salary))
-                    generated_count += 1
+            generated_count = integrity.generate(conn,g.tenant_id,month)
 
             conn.commit()
             return jsonify({
@@ -165,9 +141,12 @@ def generate_payroll():
                 "message": f"{generated_count} payroll records generated successfully for {month}.",
                 "count": generated_count
             }), 200
-    except Exception as e:
+    except integrity.PayrollError as error:
         conn.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return jsonify({"success":False,"code":error.code}),error.status
+    except Exception:
+        conn.rollback()
+        return jsonify({"success": False, "message": "Payroll unavailable"}), 500
     finally:
         conn.close()
 
@@ -178,69 +157,17 @@ def set_salary(id):
     """Admin manually sets / edits salary for a payroll record."""
     data = request.json or {}
 
-    def safe_float(val):
-        try:
-            return float(val)
-        except (TypeError, ValueError):
-            return 0.0
-
-    basic_salary = safe_float(data.get('basic_salary'))
-    hra          = safe_float(data.get('hra'))
-    allowances   = safe_float(data.get('allowances'))
-    pf_deduction = safe_float(data.get('pf_deduction'))
-    tds          = safe_float(data.get('tds'))
-    allowance_type = str(data.get('allowance_type') or '').strip()[:100] or None
-    allowance_reason = str(data.get('allowance_reason') or '').strip()[:500] or None
-    if allowances > 0 and (not allowance_type or not allowance_reason):
-        return jsonify({
-            "success": False,
-            "message": "Allowance type and admin reason are required when allowances are greater than zero."
-        }), 400
-
-    deductions  = round(pf_deduction + tds, 2)
-    net_salary  = round(basic_salary + hra + allowances - deductions, 2)
-
     conn = get_db_connection()
     try:
-        with conn.cursor() as cursor:
-            cursor.execute("""
-                UPDATE payroll
-                SET basic_salary = %s, hra = %s, allowances = %s,
-                    allowance_type = %s, allowance_reason = %s,
-                    allowance_manually_updated = %s,
-                    pf_deduction = %s, tds = %s,
-                    deductions = %s, net_salary = %s
-                WHERE id=%s AND tenant_id=%s
-            """, (
-                basic_salary, hra, allowances,
-                allowance_type, allowance_reason, bool(allowance_type or allowance_reason),
-                pf_deduction, tds, deductions, net_salary, id, g.tenant_id
-            ))
-
-            if cursor.rowcount == 0:
-                return jsonify({"success": False, "message": "Record not found"}), 404
-
-            conn.commit()
-            write_audit("payroll.update", "payroll", id, metadata={"allowance_changed": bool(allowance_type or allowance_reason)})
-            return jsonify({
-                "success": True,
-                "message": "Salary updated",
-                "data": {
-                    "basic_salary": basic_salary,
-                    "hra": hra,
-                    "allowances": allowances,
-                    "allowance_type": allowance_type,
-                    "allowance_reason": allowance_reason,
-                    "allowance_manually_updated": bool(allowance_type or allowance_reason),
-                    "pf_deduction": pf_deduction,
-                    "tds": tds,
-                    "deductions": deductions,
-                    "net_salary": net_salary
-                }
-            }), 200
-    except Exception as e:
+        net=integrity.update_draft(conn,g.tenant_id,id,data)
+        conn.commit()
+        write_audit("payroll.update", "payroll", id)
+        return jsonify({"success":True,"message":"Salary updated","data":{"net_salary":float(net)}}),200
+    except integrity.PayrollError as error:
+        conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
+    except Exception:
         conn.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return jsonify({"success":False,"message":"Payroll unavailable"}),500
     finally:
         conn.close()
 
@@ -253,20 +180,8 @@ def process_payroll_single(id):
     try:
         today = get_payment_date()
         with conn.cursor() as cursor:
-            cursor.execute("SELECT status, payment_date FROM payroll WHERE id=%s AND tenant_id=%s", (id, g.tenant_id))
-            payroll_record = cursor.fetchone()
-            if not payroll_record:
-                return jsonify({"success": False, "message": "Record not found"}), 404
-
-            payment_date = (
-                payroll_record.get('payment_date')
-                if payroll_record.get('status') == 'Paid' and payroll_record.get('payment_date')
-                else today
-            )
-            cursor.execute(
-                "UPDATE payroll SET status='Paid', payment_date=%s WHERE id=%s AND tenant_id=%s",
-                (payment_date, id, g.tenant_id)
-            )
+            payment,created=integrity.settle(conn,g.tenant_id,id,g.user_id,datetime.now())
+            payment_date=payment['settled_at']
 
             if hasattr(payment_date, 'isoformat'):
                 payment_date = payment_date.isoformat()
@@ -278,9 +193,11 @@ def process_payroll_single(id):
                 "message": "Payment processed successfully",
                 "payment_date": payment_date
             }), 200
-    except Exception as e:
+    except integrity.PayrollError as error:
+        conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
+    except Exception:
         conn.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return jsonify({"success": False, "message": "Payroll unavailable"}), 500
     finally:
         conn.close()
 
@@ -292,21 +209,58 @@ def process_all_payroll():
     month = data.get('month', datetime.today().strftime('%Y-%m'))
     conn = get_db_connection()
     try:
-        today = get_payment_date()
         with conn.cursor() as cursor:
-            cursor.execute(
-                "UPDATE payroll SET status='Paid', payment_date=%s WHERE tenant_id=%s AND month=%s AND status='Pending'",
-                (today, g.tenant_id, month)
-            )
-            count = cursor.rowcount
+            integrity.month(month)
+            cursor.execute("SELECT id FROM payroll WHERE tenant_id=%s AND month=%s AND status IN ('Pending','Finalized') ORDER BY id FOR UPDATE",(g.tenant_id,month))
+            identifiers=[row['id'] for row in cursor.fetchall()]
+            count=0
+            for identifier in identifiers:
+                _,created=integrity.settle(conn,g.tenant_id,identifier,g.user_id,datetime.now())
+                count += int(created)
             conn.commit()
             write_audit("payroll.finalize.bulk", "payroll", metadata={"month": month, "count": count})
             return jsonify({"success": True, "message": f"{count} payments processed", "count": count}), 200
-    except Exception as e:
+    except integrity.PayrollError as error:
+        conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
+    except Exception:
         conn.rollback()
-        return jsonify({"success": False, "message": str(e)}), 500
+        return jsonify({"success": False, "message": "Payroll unavailable"}), 500
     finally:
         conn.close()
+
+
+@admin_payroll_bp.route('/<int:id>/finalize',methods=['POST'])
+@require_permission('payroll.finalize')
+def finalize_payroll(id):
+    conn=get_db_connection()
+    try:
+        row=integrity.finalize(conn,g.tenant_id,id,g.user_id,datetime.now())
+        conn.commit()
+        return jsonify(success=True,data={'id':id,'status':row['status']}),200
+    except integrity.PayrollError as error:
+        conn.rollback(); return jsonify(success=False,code=error.code),error.status
+    finally: conn.close()
+
+
+@admin_payroll_bp.route('/<int:id>/adjustments',methods=['GET','POST'])
+@require_permission('payroll.manage')
+def payroll_adjustments(id):
+    conn=get_db_connection()
+    try:
+        integrity.payroll(conn,g.tenant_id,id)
+        cursor=conn.cursor()
+        if request.method=='POST':
+            data=request.get_json(silent=True) or {}
+            identifier=integrity.adjust(conn,g.tenant_id,id,g.user_id,data.get('adjustment_type'),data.get('amount'),data.get('reason'))
+            conn.commit()
+            return jsonify(success=True,data={'id':identifier}),201
+        cursor.execute('SELECT id,payroll_id,adjustment_type,amount,reason,created_by,created_at FROM payroll_adjustments WHERE tenant_id=%s AND payroll_id=%s ORDER BY id',(g.tenant_id,id))
+        rows=cursor.fetchall(); cursor.close()
+        for row in rows: row['amount']=float(row['amount'])
+        return jsonify(success=True,data=rows),200
+    except integrity.PayrollError as error:
+        conn.rollback(); return jsonify(success=False,code=error.code),error.status
+    finally: conn.close()
 
 
 @admin_payroll_bp.route('/summary', methods=['GET'])

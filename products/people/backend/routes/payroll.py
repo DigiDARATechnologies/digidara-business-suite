@@ -4,6 +4,7 @@ from db import get_db_connection
 from datetime import datetime
 from authorization import can_access_employee
 from services.audit_service import write_audit
+from services import payroll_integrity as integrity
 
 payroll_bp = Blueprint('payroll', __name__)
 
@@ -15,29 +16,13 @@ def calculate_payroll():
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     
-    # Simple logic: Fetch active employees and create a pending payment slip
-    cursor.execute("SELECT id, basic_salary FROM employees WHERE tenant_id=%s AND status='Active'", (g.tenant_id,))
-    employees = cursor.fetchall()
-    
-    count = 0
-    for emp in employees:
-        # Check if already calculated
-        cursor.execute("SELECT id FROM payments WHERE tenant_id=%s AND employee_id=%s AND month=%s", (g.tenant_id, emp['id'], month))
-        if not cursor.fetchone():
-            sal = float(emp['basic_salary'] or 0)
-            bonus = 0.00
-            deductions = 0.00
-            net = sal + bonus - deductions
-            
-            cursor.execute("""
-                INSERT INTO payments (tenant_id, employee_id, month, basic_salary, net_salary)
-                VALUES (%s, %s, %s, %s, %s)
-            """, (g.tenant_id, emp['id'], month, sal, net))
-            count += 1
-
-    conn.commit()
-    cursor.close()
-    conn.close()
+    try:
+        count=integrity.generate(conn,g.tenant_id,month)
+        conn.commit()
+    except integrity.PayrollError as error:
+        conn.rollback(); cursor.close(); conn.close()
+        return jsonify({'success':False,'code':error.code}),error.status
+    cursor.close(); conn.close()
     write_audit("payroll.calculate", "payments", metadata={"month": month, "count": count})
     
     return jsonify({'success': True, 'message': f'Calculated for {count} employees for month {month}'})
@@ -50,7 +35,7 @@ def get_payroll_history():
     
     query = """
         SELECT p.id, e.first_name, e.last_name, p.month, p.basic_salary, p.net_salary, p.status
-        FROM payments p
+        FROM payroll p
         JOIN employees e ON p.employee_id=e.id AND p.tenant_id=e.tenant_id
         WHERE p.tenant_id=%s
         ORDER BY p.month DESC
@@ -71,7 +56,7 @@ def get_employee_payroll_history(emp_id):
     
     query = """
         SELECT id, month, basic_salary, net_salary, status, created_at
-        FROM payments
+        FROM payroll
         WHERE employee_id=%s AND tenant_id=%s
         ORDER BY month DESC
     """
@@ -98,8 +83,15 @@ def lock_payroll():
         
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("UPDATE payments SET status='Paid' WHERE tenant_id=%s AND month=%s AND status='Pending'", (g.tenant_id, month))
-    count = cursor.rowcount
+    try:
+        integrity.month(month)
+        cursor.execute("SELECT id FROM payroll WHERE tenant_id=%s AND month=%s AND status='Pending' ORDER BY id FOR UPDATE",(g.tenant_id,month))
+        identifiers=[row['id'] for row in cursor.fetchall()]
+        for identifier in identifiers: integrity.finalize(conn,g.tenant_id,identifier,g.user_id,datetime.now())
+        count=len(identifiers)
+    except integrity.PayrollError as error:
+        conn.rollback(); cursor.close(); conn.close()
+        return jsonify({'success':False,'code':error.code}),error.status
     conn.commit()
     cursor.close()
     conn.close()

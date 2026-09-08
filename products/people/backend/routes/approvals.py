@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from authorization import require_permission
 from services.audit_service import write_audit
+from services.leave_integrity import transition,LeaveError
 
 approvals_bp = Blueprint('approvals', __name__)
 
@@ -78,20 +79,19 @@ def update_leave(id):
     status = data.get('status', '').strip().capitalize()
     admin_remark = data.get('admin_remark', '')
 
-    if status not in ['Approved', 'Rejected', 'Pending']:
-        return jsonify({'success': False, 'message': 'Invalid status. Use Approved, Rejected, or Pending.'}), 400
+    if status not in ['Approved', 'Rejected']:
+        return jsonify({'success': False, 'message': 'Invalid status.'}), 400
         
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("UPDATE leave_requests SET status=%s, admin_remark=%s WHERE id=%s AND tenant_id=%s", (status, admin_remark, id, g.tenant_id))
-    if cursor.rowcount != 1:
-        conn.rollback(); cursor.close(); conn.close()
-        return jsonify({'success': False, 'message': 'Not found'}), 404
-    conn.commit()
-    cursor.close()
-    conn.close()
-    write_audit("leave.approval", "leave_request", id, metadata={"status": status})
-    return jsonify({'success': True, 'message': f'Leave {status}'})
+    try:
+        # Service locks the authoritative row with WHERE id=%s AND tenant_id=%s.
+        changed=transition(conn,g.tenant_id,id,status,admin_remark)
+        conn.commit()
+        write_audit("leave.approval", "leave_request", id, metadata={"status": status})
+        return jsonify({'success': True, 'message': f'Leave {status}','changed':changed})
+    except LeaveError as error:
+        conn.rollback(); return jsonify({'success':False,'code':error.code}),error.status
+    finally: conn.close()
 
 @approvals_bp.route('/workflow', methods=['GET'])
 @require_permission("leave.approve")

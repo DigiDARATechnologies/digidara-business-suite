@@ -4,6 +4,7 @@ from services.whatsapp_service import WhatsAppService
 from datetime import datetime, timedelta
 from company_holidays import company_holiday_dates
 from authorization import can_access_employee, has_permission
+from services.leave_integrity import duration,ensure_no_overlap,transition,LeaveError
 
 leave_bp = Blueprint('leave', __name__)
 
@@ -52,7 +53,10 @@ def apply_leave():
         return jsonify({'success': False, 'message': 'Leave dates must use YYYY-MM-DD format.'}), 400
 
     holiday_dates = company_holiday_dates(leave_start, leave_end)
-    requested_total = float(data.get('total_days') or 0)
+    try:
+        requested_total = duration(data.get('total_days'))
+    except LeaveError as error:
+        return jsonify({'success':False,'code':error.code}),error.status
     if requested_total == 0.5 and leave_start == leave_end:
         total_days = 0 if leave_start in holiday_dates else 0.5
     else:
@@ -62,6 +66,9 @@ def apply_leave():
             if current not in holiday_dates:
                 total_days += 1
             current += timedelta(days=1)
+
+    if requested_total != total_days:
+        return jsonify({'success':False,'code':'DURATION_MISMATCH'}),400
 
     if total_days <= 0:
         return jsonify({
@@ -76,6 +83,10 @@ def apply_leave():
     cursor = conn.cursor()
     
     try:
+        cursor.execute('SELECT id FROM employees WHERE id=%s AND tenant_id=%s FOR UPDATE',(employee_id,g.tenant_id))
+        if not cursor.fetchone():
+            return jsonify({'success':False,'message':'Employee not found'}),404
+        ensure_no_overlap(cursor,g.tenant_id,employee_id,leave_start,leave_end)
         query = """
             INSERT INTO leave_requests 
             (tenant_id, employee_id, leave_type, start_date, end_date, total_days, reason, contact_number)
@@ -85,8 +96,8 @@ def apply_leave():
         values = (
             g.tenant_id,
             data.get('leave_type'),
-            data.get('start_date'),
-            data.get('end_date'),
+            leave_start,
+            leave_end,
             total_days,
             data.get('reason'),
             data.get('contact_number'),
@@ -144,12 +155,12 @@ def apply_leave():
             'whatsapp_sent': whatsapp_sent
         })
         
-    except Exception as e:
-        import traceback
-        error_details = traceback.format_exc()
-        print(f"❌ LEAVE APPLICATION ERROR: {e}\n{error_details}")
+    except LeaveError as error:
         conn.rollback()
-        return jsonify({'success': False, 'message': f'Server Error: {str(e)}'}), 500
+        return jsonify({'success':False,'code':error.code}),error.status
+    except Exception:
+        conn.rollback()
+        return jsonify({'success': False, 'message': 'Leave unavailable'}), 500
     finally:
         cursor.close()
         conn.close()
@@ -203,25 +214,19 @@ def cancel_leave(leave_id):
     conn = get_db_connection()
     if not conn:
         return jsonify({'success': False, 'message': 'Database connection error'}), 500
-    cursor = conn.cursor()
     try:
-        # Only allow cancelling Pending leaves
-        if has_permission('employee.read'):
-            query = "DELETE FROM leave_requests WHERE id=%s AND tenant_id=%s AND status='Pending'"
-            params = (leave_id, g.tenant_id)
-        else:
-            query = "DELETE FROM leave_requests WHERE id=%s AND tenant_id=%s AND employee_id=%s AND status='Pending'"
-            params = (leave_id, g.tenant_id, g.employee_id)
-        cursor.execute(query, params)
+        cursor=conn.cursor(dictionary=True)
+        cursor.execute('SELECT employee_id,status FROM leave_requests WHERE id=%s AND tenant_id=%s FOR UPDATE',(leave_id,g.tenant_id))
+        row=cursor.fetchone(); cursor.close()
+        if not row or (not has_permission('employee.read') and row['employee_id']!=g.employee_id):
+            return jsonify({'success':False,'message':'Not found'}),404
+        changed=transition(conn,g.tenant_id,leave_id,'Cancelled')
         conn.commit()
-        
-        if cursor.rowcount == 0:
-            return jsonify({'success': False, 'message': 'Leave request either not found or already processed.'}), 400
-            
-        return jsonify({'success': True, 'message': 'Leave application cancelled successfully.'})
-    except Exception as e:
+        return jsonify({'success': True, 'message': 'Leave application cancelled successfully.','changed':changed})
+    except LeaveError as error:
+        conn.rollback(); return jsonify({'success':False,'code':error.code}),error.status
+    except Exception:
         conn.rollback()
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'success': False, 'message': 'Leave unavailable'}), 500
     finally:
-        cursor.close()
         conn.close()

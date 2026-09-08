@@ -1,6 +1,8 @@
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from authorization import can_access_employee, require_permission
+from services import payroll_integrity as integrity
+from datetime import datetime
 
 payments_bp = Blueprint('payments', __name__)
 # --- EMPLOYEE PAYMENTS ---
@@ -26,30 +28,18 @@ def get_payments():
 @payments_bp.route('/', methods=['POST'])
 @require_permission("payroll.manage")
 def create_payment():
-    data = request.json
-    emp_id = data.get('employee_id')
-    month = data.get('month')
-    basic = float(data.get('basic_salary', 0))
-    bonus = float(data.get('bonus', 0))
-    deduct = float(data.get('deductions', 0))
-    
-    # Calculate securely in backend
-    net = basic + bonus - deduct
-    
+    data = request.get_json(silent=True) or {}
+    payroll_id=data.get('payroll_id')
+    if type(payroll_id) is not int:
+        return jsonify({'success':False,'code':'PAYROLL_REQUIRED'}),400
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        INSERT INTO payments (tenant_id, employee_id, month, basic_salary, bonus, deductions, net_salary, status)
-        SELECT %s, id, %s, %s, %s, %s, %s, 'Pending' FROM employees WHERE id=%s AND tenant_id=%s
-    """, (g.tenant_id, month, basic, bonus, deduct, net, emp_id, g.tenant_id))
-    if cursor.rowcount != 1:
-        conn.rollback(); cursor.close(); conn.close()
-        return jsonify({'success': False, 'message': 'Employee not found'}), 404
-    conn.commit()
-    cursor.close()
-    conn.close()
-    
-    return jsonify({'success': True, 'message': 'Payment created'})
+    try:
+        payment,created=integrity.settle(conn,g.tenant_id,payroll_id,g.user_id,datetime.now())
+        conn.commit()
+        return jsonify({'success':True,'message':'Payment settled','payment_id':payment['id'],'created':created})
+    except integrity.PayrollError as error:
+        conn.rollback(); return jsonify({'success':False,'code':error.code}),error.status
+    finally: conn.close()
 
 @payments_bp.route('/employee/<int:emp_id>', methods=['GET'])
 def get_employee_payments(emp_id):
