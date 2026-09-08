@@ -23,44 +23,6 @@ def application_date():
     return application_now().date().isoformat()
 
 
-def ensure_wfh_schema(cursor, conn):
-    """Keep WFH check-ins compatible with databases created before work_mode."""
-    cursor.execute("SHOW COLUMNS FROM employee_checkins LIKE 'work_mode'")
-    if not cursor.fetchone():
-        cursor.execute(
-            "ALTER TABLE employee_checkins "
-            "ADD COLUMN work_mode VARCHAR(20) DEFAULT 'Office'"
-        )
-
-    cursor.execute("SHOW COLUMNS FROM employee_checkins LIKE 'latitude'")
-    latitude_column = cursor.fetchone()
-    latitude_nullable = (
-        latitude_column.get('Null')
-        if isinstance(latitude_column, dict)
-        else latitude_column[2] if latitude_column else None
-    )
-    if latitude_column and latitude_nullable == 'NO':
-        cursor.execute(
-            "ALTER TABLE employee_checkins "
-            "MODIFY latitude DECIMAL(10, 8) NULL"
-        )
-
-    cursor.execute("SHOW COLUMNS FROM employee_checkins LIKE 'longitude'")
-    longitude_column = cursor.fetchone()
-    longitude_nullable = (
-        longitude_column.get('Null')
-        if isinstance(longitude_column, dict)
-        else longitude_column[2] if longitude_column else None
-    )
-    if longitude_column and longitude_nullable == 'NO':
-        cursor.execute(
-            "ALTER TABLE employee_checkins "
-            "MODIFY longitude DECIMAL(11, 8) NULL"
-        )
-
-    conn.commit()
-
-
 # ============================================================
 # HELPER: Calculate distance using Haversine formula
 # ============================================================
@@ -142,7 +104,6 @@ def create_checkin():
         if not conn:
             return jsonify({"error": "Database error"}), 500
         cursor = conn.cursor(dictionary=True)
-        ensure_wfh_schema(cursor, conn)
 
         # Verify employee exists
         cursor.execute("SELECT id, first_name, last_name FROM employees WHERE id=%s AND tenant_id=%s", (employee_id, g.tenant_id))
@@ -276,7 +237,6 @@ def create_checkout():
         if not conn:
             return jsonify({"error": "Database error"}), 500
         cursor = conn.cursor(dictionary=True)
-        ensure_wfh_schema(cursor, conn)
 
         event_time = application_now()
         today = event_time.date().isoformat()
@@ -397,7 +357,6 @@ def get_today_checkin(employee_id):
         if not conn:
             return jsonify({"error": "Database error"}), 500
         cursor = conn.cursor(dictionary=True)
-        ensure_wfh_schema(cursor, conn)
 
         today = application_date()
         cursor.execute("""

@@ -1,3 +1,4 @@
+from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
 """Short-lived, account-bound OTP challenges using the existing reset table."""
 import hashlib
 import hmac
@@ -55,7 +56,7 @@ def check_reset(consume=False):
     code = str(data.get('token', ''))
     password = data.get('password')
     invalid = ({'success': False, 'message': 'Reset challenge is invalid or expired.'}, 400)
-    if consume and (not isinstance(password, str) or not 8 <= len(password.encode()) <= 72):
+    if consume and not valid_password(password):
         return jsonify({'success': False, 'message': 'Password must contain 8 to 72 bytes.'}), 400
     if not email or len(challenge) != 64:
         return jsonify(invalid[0]), invalid[1]
@@ -79,7 +80,7 @@ def check_reset(consume=False):
             if cursor.rowcount != 1:
                 conn.rollback()
                 return jsonify(invalid[0]), invalid[1]
-            hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+            hashed = hash_password(password)
             cursor.execute("UPDATE users SET password_hash=%s WHERE id=%s", (hashed, user['id']))
             if user['employee_id']:
                 cursor.execute("UPDATE employee_credentials SET password=%s WHERE employee_id=%s", (hashed, user['employee_id']))

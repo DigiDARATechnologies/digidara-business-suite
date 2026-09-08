@@ -1,3 +1,4 @@
+from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
 from flask import Blueprint, request, jsonify, g
 import bcrypt
 import os
@@ -8,7 +9,7 @@ from rate_limits import limiter as _limiter, account_key
 from session_security import issue_session, exchange_session, revoke_user_sessions, security_event
 from authorization import require_permission
 from config import Config
-from services.audit_service import write_audit
+from services.audit_service import write_audit, close_safely
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -86,7 +87,6 @@ def login():
             tokens = issue_session(cursor, user, membership['id'])
 
             cursor.execute("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = %s", (user['id'],))
-            conn.commit()
 
             # Fetch employee's real name and profile picture for personalized greeting
             full_name = user['username']
@@ -101,6 +101,7 @@ def login():
                     if emp.get('first_name'):
                         full_name = f"{emp['first_name']} {emp.get('last_name', '')}".strip()
 
+            conn.commit()
             return jsonify({
                 "token":          tokens["token"],
                 "refresh_token":  tokens["refresh_token"],
@@ -122,10 +123,7 @@ def login():
             print(f"Error during login: {e}")
             return jsonify({"error": "Internal server error"}), 500
         finally:
-            if 'cursor' in locals() and cursor:
-                cursor.close()
-            if conn:
-                conn.close()
+            close_safely(locals().get('cursor'), conn)
 
     except Exception as e:
         print(f"Critical error in login route: {e}")
@@ -175,8 +173,7 @@ def logout_all():
         conn.rollback()
         return jsonify(success=False, error="Unable to end sessions."), 503
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 
 @auth_bp.route('/session', methods=['GET'])
@@ -192,8 +189,7 @@ def current_session():
         response.headers['Cache-Control'] = 'no-store'
         return response
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 
 @auth_bp.route('/activate-account', methods=['POST'])
@@ -201,9 +197,9 @@ def current_session():
 def activate_account():
     data = request.get_json(silent=True) or {}
     token = str(data.get('token', ''))
-    password = str(data.get('password', ''))
-    if not token or len(password) < 8:
-        return jsonify({"success": False, "message": "A valid token and password of at least 8 characters are required"}), 400
+    password = data.get('password', '')
+    if not token or not valid_password(password):
+        return jsonify({"success": False, "message": PASSWORD_ERROR}), 400
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     try:
@@ -219,7 +215,7 @@ def activate_account():
         activation = cursor.fetchone()
         if not activation:
             return jsonify({"success": False, "message": "Activation link is invalid or expired"}), 400
-        password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+        password_hash = hash_password(password)
         cursor.execute("UPDATE users SET password_hash=%s, account_status='Active' WHERE id=%s", (password_hash, activation['user_id']))
         cursor.execute("UPDATE tenant_memberships SET status='ACTIVE' WHERE user_id=%s AND status='ACTIVATION_REQUIRED'", (activation['user_id'],))
         cursor.execute("UPDATE employee_credentials ec JOIN users u ON u.employee_id=ec.employee_id SET ec.password=%s, ec.account_status='Active' WHERE u.id=%s", (password_hash, activation['user_id']))
@@ -229,7 +225,7 @@ def activate_account():
     except Exception:
         conn.rollback(); raise
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
 
 
 @auth_bp.route('/credentials/<int:user_id>/resend-activation', methods=['POST'])
@@ -270,31 +266,21 @@ def resend_activation(user_id):
             VALUES (%s, %s, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 24 HOUR))
         """, (user_id, token_hash))
 
-        from services.mail_service import MailService
-        activation_base = os.environ.get(
-            "ACCOUNT_ACTIVATION_URL", "http://localhost:8080/activate-account"
-        )
-        activation_url = f"{activation_base}?token={activation_token}"
-        sent = MailService.send_activation_email(user['email'], activation_url)
-        if not sent:
-            conn.rollback()
-            return jsonify({
-                "success": False,
-                "message": "Activation email was not sent. Check the server SMTP configuration and try again.",
-            }), 503
-
+        token_id = cursor.lastrowid
         conn.commit()
-        write_audit("employee.activation.resent", "user", user_id)
-        return jsonify({
-            "success": True,
-            "message": f"A new activation link was sent to {user['email']}.",
-        }), 200
     except Exception:
         conn.rollback()
         raise
     finally:
-        cursor.close()
-        conn.close()
+        from services.audit_service import close_safely
+        close_safely(cursor, conn)
+
+    from services.activation_delivery import deliver_activation
+    delivery = deliver_activation(user['email'], activation_token, token_id)
+    write_audit('employee.activation.resent', 'user', user_id)
+    if not delivery['activation_email_sent']:
+        return jsonify(success=False, message='Activation email was not sent. Retry from Credentials.', **delivery), 503
+    return jsonify(success=True, message='A new activation link was sent.', **delivery), 200
 
 
 # ─── Signup ───────────────────────────────────────────────────────────────────
@@ -320,8 +306,8 @@ def assign_credentials():
     if not all([name, email, username, password]):
         return jsonify({"error": "Missing required fields"}), 400
 
-    if len(password) < 8:
-        return jsonify({"error": "Password must be at least 8 characters"}), 400
+    if not valid_password(password):
+        return jsonify({"error": PASSWORD_ERROR}), 400
 
     conn = get_db_connection()
     if not conn:
@@ -342,7 +328,7 @@ def assign_credentials():
             (g.tenant_id, first_name, last_name, email, designation, department)
         )
         employee_id   = cursor.lastrowid
-        password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        password_hash = hash_password(password)
 
         cursor.execute(
             "INSERT INTO users (employee_id, username, email, password_hash, role, account_status) VALUES (%s,%s,%s,%s,%s,%s)",
@@ -372,8 +358,7 @@ def assign_credentials():
         print(f"Error assigning credentials: {e}")
         return jsonify({"error": "Internal server error"}), 500
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 # ─── Get All Credentials ──────────────────────────────────────────────────────
 @auth_bp.route('/credentials', methods=['GET'])
@@ -393,7 +378,7 @@ def get_credentials():
                 u.employee_id, 
                 u.username, 
                 u.email, 
-                u.role, 
+                CASE WHEN tm.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END AS role,
                 u.account_status as status,
                 tm.status as membership_status,
                 u.last_login as lastLogin,
@@ -406,7 +391,6 @@ def get_credentials():
             FROM users u
             JOIN tenant_memberships tm ON tm.user_id = u.id AND tm.tenant_id = %s
             LEFT JOIN employees e ON u.employee_id = e.id
-            LEFT JOIN employee_credentials ec ON u.employee_id = ec.employee_id
             LEFT JOIN (
                 SELECT employee_id,
                     MIN(check_in_time) as check_in_time,
@@ -440,8 +424,7 @@ def get_credentials():
         print(f"Error fetching credentials: {e}")
         return jsonify({"success": False, "message": "Failed to fetch credentials"}), 500
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 # ─── Update Credentials / Change Password ───────────────────────────────────────
 @auth_bp.route('/credentials/<int:user_id>', methods=['PUT', 'POST'])
@@ -498,9 +481,9 @@ def update_credentials(user_id):
             params.append(email)
             
         if new_password:
-            if len(new_password) < 6:
-                return jsonify({"success": False, "message": "Password too short"}), 400
-            hashed = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            if not valid_password(new_password):
+                return jsonify({"success": False, "message": PASSWORD_ERROR}), 400
+            hashed = hash_password(new_password)
             update_parts.append("password_hash = %s")
             params.append(hashed)
             
@@ -531,9 +514,10 @@ def update_credentials(user_id):
                 ec_updates.append("username = %s")
                 ec_params.append(username)
             if new_password:
-                hashed = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
                 ec_updates.append("password = %s")
                 ec_params.append(hashed)
+            if email:
+                cursor.execute("UPDATE employees SET email=%s WHERE id=%s AND tenant_id=%s", (email, emp_id, g.tenant_id))
             if ec_updates:
                 ec_query = f"UPDATE employee_credentials SET {', '.join(ec_updates)} WHERE employee_id = %s"
                 ec_params.append(emp_id)
@@ -548,11 +532,11 @@ def update_credentials(user_id):
         conn.commit()
         return jsonify({"success": True, "message": "Credentials updated successfully"}), 200
     except Exception as e:
-        print(f"Error updating credentials: {e}")
+        conn.rollback()
+        print("Credential update failed")
         return jsonify({"success": False, "message": str(e)}), 500
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 @auth_bp.route('/change-password', methods=['POST'])
 def change_password():
@@ -562,7 +546,7 @@ def change_password():
     current_pw = data.get('current_password')
     new_pw = data.get('new_password')
     
-    if new_pw and not 8 <= len(new_pw.encode('utf-8')) <= 72:
+    if new_pw and not valid_password(new_pw):
         return jsonify({'success': False, 'message': 'Password must contain 8 to 72 bytes'}), 400
     if not all([user_id, current_pw, new_pw]):
         return jsonify({"success": False, "message": "Missing required fields"}), 400
@@ -575,7 +559,7 @@ def change_password():
         if not user or not bcrypt.checkpw(current_pw.encode('utf-8'), user['password_hash'].encode('utf-8')):
             return jsonify({"success": False, "message": "Incorrect current password"}), 401
             
-        hashed = bcrypt.hashpw(new_pw.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        hashed = hash_password(new_pw)
         
         # Update password_hash in users table
         cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (hashed, user_id))
@@ -591,8 +575,7 @@ def change_password():
     except Exception as e:
         return jsonify({"success": False, "message": str(e)}), 500
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 # ─── Revoke / Delete Credentials ──────────────────────────────────────────────
 @auth_bp.route('/credentials/<int:user_id>', methods=['DELETE'])
@@ -624,8 +607,7 @@ def delete_credentials(user_id):
         print(f"Error revoking access: {e}")
         return jsonify({"success": False, "message": str(e)}), 500
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 
 # Account-bound reset handlers share the app's initialized limiter.

@@ -7,7 +7,6 @@ from authorization import can_access_employee
 from services.audit_service import write_audit
 
 admin_payroll_bp = Blueprint('admin_payroll', __name__)
-_allowance_schema_ready = False
 
 
 def get_payment_date():
@@ -26,24 +25,6 @@ def get_db_connection():
     )
 
 
-def ensure_allowance_audit_schema(cursor, conn):
-    """Add allowance audit fields for databases created before this feature."""
-    global _allowance_schema_ready
-    if _allowance_schema_ready:
-        return
-
-    columns = {
-        'allowance_type': "VARCHAR(100) NULL",
-        'allowance_reason': "VARCHAR(500) NULL",
-        'allowance_manually_updated': "BOOLEAN DEFAULT FALSE",
-    }
-    for column, definition in columns.items():
-        cursor.execute(f"SHOW COLUMNS FROM payroll LIKE '{column}'")
-        if not cursor.fetchone():
-            cursor.execute(f"ALTER TABLE payroll ADD COLUMN {column} {definition}")
-    conn.commit()
-    _allowance_schema_ready = True
-
 @admin_payroll_bp.route('', methods=['GET'])
 @require_permission("payroll.read")
 def get_payroll():
@@ -51,7 +32,6 @@ def get_payroll():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            ensure_allowance_audit_schema(cursor, conn)
             query = """
                 SELECT p.*, e.first_name, e.last_name, e.department, e.upi_id
                 FROM payroll p
@@ -80,7 +60,6 @@ def get_payroll_history():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            ensure_allowance_audit_schema(cursor, conn)
             cursor.execute("""
                 SELECT p.id, p.employee_id, p.month, p.basic_salary, p.hra, p.allowances,
                        p.allowance_type, p.allowance_reason, p.allowance_manually_updated,
@@ -113,7 +92,6 @@ def get_employee_payroll(employee_id):
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            ensure_allowance_audit_schema(cursor, conn)
             cursor.execute("""
                 SELECT id, employee_id, month, basic_salary, hra, allowances,
                        allowance_type, allowance_reason, allowance_manually_updated,
@@ -145,7 +123,6 @@ def generate_payroll():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            ensure_allowance_audit_schema(cursor, conn)
             # Fetch active employees, excluding admin accounts using role check
             # Use COALESCE to handle manual employees with NULL roles
             cursor.execute("""
@@ -226,7 +203,6 @@ def set_salary(id):
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            ensure_allowance_audit_schema(cursor, conn)
             cursor.execute("""
                 UPDATE payroll
                 SET basic_salary = %s, hra = %s, allowances = %s,

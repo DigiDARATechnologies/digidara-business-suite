@@ -1,4 +1,7 @@
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 from flask import g, has_request_context, request
 
@@ -14,12 +17,26 @@ def _safe(value):
     return {key: "[REDACTED]" if key.lower() in SENSITIVE_KEYS else item for key, item in value.items()}
 
 
+def close_safely(*resources):
+    """Cleanup must not replace a committed business outcome."""
+    for resource in resources:
+        if resource is not None:
+            try: resource.close()
+            except Exception: logger.warning('database_cleanup_failed')
+
+
 def write_audit(action, resource_type, resource_id=None, result="SUCCESS", old_values=None, new_values=None, metadata=None, connection=None):
-    """Best-effort audit writer. Employee/document transactions must not fail solely from telemetry loss."""
+    """Standalone calls are best-effort. Explicit connections join the caller transaction.
+
+    No commit/rollback/connection-close is performed on a caller-owned transaction.
+    """
     owns_connection = connection is None
-    conn = connection or get_db_connection()
-    cursor = conn.cursor()
+    conn = connection
+    cursor = None
     try:
+        if conn is None:
+            conn = get_db_connection()
+        cursor = conn.cursor()
         cursor.execute("""
             INSERT INTO audit_events
                 (tenant_id, actor_id, action, resource_type, resource_id, result, ip_address, old_values, new_values, metadata)
@@ -35,11 +52,15 @@ def write_audit(action, resource_type, resource_id=None, result="SUCCESS", old_v
         ))
         if owns_connection:
             conn.commit()
-    except Exception as error:
-        if owns_connection:
-            conn.rollback()
-        print(f"AUDIT_WRITE_FAILED action={action} resource_type={resource_type}: {error}")
+        return True
+    except Exception:
+        if not owns_connection:
+            # Explicit transaction participants must let the caller roll back.
+            raise
+        if conn is not None:
+            try: conn.rollback()
+            except Exception: logger.warning('audit_rollback_failed')
+        logger.warning('audit_write_failed')
+        return False
     finally:
-        cursor.close()
-        if owns_connection:
-            conn.close()
+        close_safely(cursor, conn if owns_connection else None)

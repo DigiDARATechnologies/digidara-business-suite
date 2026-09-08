@@ -353,8 +353,8 @@ def get_detailed_attendance():
         SELECT a.id, e.first_name, e.last_name, e.email, e.phone,
                e.department, e.designation, e.employment_type, e.work_location,
                e.status AS employee_status,
-               (SELECT c.role FROM employee_credentials c
-                WHERE c.employee_id = e.id ORDER BY c.id DESC LIMIT 1) AS role,
+               COALESCE(NULLIF(e.designation, ''), (SELECT CASE WHEN c.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END FROM tenant_memberships c
+                WHERE c.employee_id=e.id AND c.tenant_id=e.tenant_id ORDER BY c.id DESC LIMIT 1)) AS role,
                a.employee_id, a.date, a.check_in_time, a.check_out_time,
                a.status, a.total_hours, a.remarks
         FROM attendance a
@@ -389,8 +389,8 @@ def get_detailed_attendance():
         SELECT e.id, e.first_name, e.last_name, e.email, e.phone,
                e.department, e.designation, e.employment_type, e.work_location,
                e.status AS employee_status,
-               (SELECT c.role FROM employee_credentials c
-                WHERE c.employee_id = e.id ORDER BY c.id DESC LIMIT 1) AS role
+               COALESCE(NULLIF(e.designation, ''), (SELECT CASE WHEN c.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END FROM tenant_memberships c
+                WHERE c.employee_id=e.id AND c.tenant_id=e.tenant_id ORDER BY c.id DESC LIMIT 1)) AS role
         FROM employees e
         WHERE e.status != 'Terminated' AND e.tenant_id=%s
         AND e.id NOT IN (

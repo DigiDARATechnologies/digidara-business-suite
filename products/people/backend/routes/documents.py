@@ -7,7 +7,8 @@ from werkzeug.utils import secure_filename
 
 from authorization import can_access_employee, has_permission
 from db import get_db_connection
-from services.audit_service import write_audit
+from services.audit_service import write_audit, close_safely
+from services.document_cleanup import schedule_cleanup, retry_cleanup
 
 documents_bp = Blueprint("documents", __name__)
 PRIVATE_ROOT = os.path.abspath(os.environ.get("PRIVATE_DOCUMENT_ROOT", os.path.join(os.path.dirname(__file__), "..", "private_uploads", "documents")))
@@ -68,24 +69,39 @@ def upload_document():
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     internal_name = f"{uuid.uuid4().hex}.{extension}"
     path = os.path.join(PRIVATE_ROOT, internal_name)
+    committed = False
+    commit_started = False
+    old_path = None
     try:
-        cursor.execute("SELECT id FROM employees WHERE id=%s AND tenant_id=%s", (employee_id, g.tenant_id))
+        cursor.execute("SELECT id FROM employees WHERE id=%s AND tenant_id=%s FOR UPDATE", (employee_id, g.tenant_id))
         if not cursor.fetchone():
             return jsonify({"success": False, "message": "Not found"}), 404
+        cursor.execute('SELECT file_path FROM employee_documents WHERE employee_id=%s AND tenant_id=%s AND document_name=%s FOR UPDATE', (employee_id,g.tenant_id,document_name))
+        previous = cursor.fetchone()
+        old_path = previous['file_path'] if previous else None
         file.save(path)
         cursor.execute("""INSERT INTO employee_documents (tenant_id,employee_id,document_name,file_path)
                           VALUES (%s,%s,%s,%s) ON DUPLICATE KEY UPDATE file_path=VALUES(file_path), uploaded_at=CURRENT_TIMESTAMP""",
                        (g.tenant_id, employee_id, document_name, internal_name))
         document_id = cursor.lastrowid
+        schedule_cleanup(cursor, old_path)
+        commit_started = True
         conn.commit()
+        committed = True
         write_audit("document.upload", "employee_document", document_id, metadata={"employee_id": employee_id, "mime": detected, "size": size})
-        return jsonify({"success": True, "message": "Document uploaded successfully"}), 201
+        pending = bool(old_path) and not retry_cleanup(old_path)
+        return jsonify({"success": True, "message": "Document uploaded successfully", "cleanup_pending": pending}), 201
     except Exception:
-        conn.rollback()
-        if os.path.isfile(path): os.remove(path)
+        if not committed:
+            conn.rollback()
+            # A lost commit acknowledgement is ambiguous: retain the file rather
+            # than risk deleting content referenced by a successful commit.
+            if not commit_started:
+                try: os.remove(path)
+                except FileNotFoundError: pass
         raise
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
 
 
 @documents_bp.route("/<int:employee_id>", methods=["GET"])
@@ -97,7 +113,7 @@ def get_documents(employee_id):
         cursor.execute("SELECT id,employee_id,document_name,uploaded_at FROM employee_documents WHERE tenant_id=%s AND employee_id=%s", (g.tenant_id, employee_id))
         return jsonify({"success": True, "data": cursor.fetchall()})
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
 
 
 @documents_bp.route("/document/<int:document_id>/download", methods=["GET"])
@@ -115,7 +131,7 @@ def download_document(document_id):
         write_audit("document.download", "employee_document", document_id)
         return response
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
 
 
 @documents_bp.route("/view/<path:_filename>", methods=["GET"])
@@ -127,17 +143,18 @@ def legacy_public_view_disabled(_filename):
 def delete_document(document_id):
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT * FROM employee_documents WHERE id=%s AND tenant_id=%s", (document_id, g.tenant_id))
+        cursor.execute("SELECT * FROM employee_documents WHERE id=%s AND tenant_id=%s FOR UPDATE", (document_id, g.tenant_id))
         document = cursor.fetchone()
         if not document or not _authorized(document["employee_id"], "documents.delete"):
             return jsonify({"success": False, "message": "Not found"}), 404
         cursor.execute("DELETE FROM employee_documents WHERE id=%s AND tenant_id=%s", (document_id, g.tenant_id))
+        schedule_cleanup(cursor, document['file_path'])
         conn.commit()
-        path = _stored_path(document["file_path"])
-        if path and os.path.commonpath([PRIVATE_ROOT, path]) == PRIVATE_ROOT: os.remove(path)
-        write_audit("document.delete", "employee_document", document_id)
-        return jsonify({"success": True, "message": "Document deleted successfully"})
     except Exception:
-        conn.rollback(); raise
+        conn.rollback()
+        raise
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
+    pending = not retry_cleanup(document['file_path'])
+    write_audit('document.delete', 'employee_document', document_id)
+    return jsonify(success=True, message='Document deleted successfully', cleanup_pending=pending)

@@ -1,3 +1,4 @@
+from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 import mysql.connector
@@ -7,7 +8,7 @@ import bcrypt
 import hashlib
 import secrets
 from authorization import can_access_employee, has_permission, require_permission
-from services.audit_service import write_audit
+from services.audit_service import write_audit, close_safely
 from company_holidays import get_company_holiday
 from session_security import revoke_user_sessions
 
@@ -57,16 +58,15 @@ def get_employees():
         SELECT e.id, e.first_name, e.last_name, e.email, e.phone, 
                e.department, e.designation, e.basic_salary, e.status, 
                e.joining_date, e.hra, e.allowances, e.deductions, 
-               e.employment_type, e.profile_picture, c.role
+               e.employment_type, e.profile_picture, COALESCE(NULLIF(e.designation, ''), CASE WHEN c.role='EMPLOYEE' THEN 'Employee' WHEN c.role IS NOT NULL THEN 'Admin' END) AS role
         FROM employees e
-        LEFT JOIN employee_credentials c ON e.id = c.employee_id
+        LEFT JOIN tenant_memberships c ON e.id = c.employee_id AND e.tenant_id=c.tenant_id
         WHERE e.tenant_id = %s AND e.status='Active'
         ORDER BY e.id ASC
         LIMIT %s OFFSET %s
     """, (g.tenant_id, page_size, offset))
     emps = cursor.fetchall()
-    cursor.close()
-    conn.close()
+    close_safely(cursor, conn)
     
     transformed_emps = [{
         'id': emp['id'],
@@ -102,14 +102,13 @@ def get_employee(id):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     cursor.execute("""
-        SELECT e.*, c.role
+        SELECT e.*, COALESCE(NULLIF(e.designation, ''), CASE WHEN c.role='EMPLOYEE' THEN 'Employee' WHEN c.role IS NOT NULL THEN 'Admin' END) AS role
         FROM employees e
-        LEFT JOIN employee_credentials c ON e.id = c.employee_id
+        LEFT JOIN tenant_memberships c ON e.id = c.employee_id AND e.tenant_id=c.tenant_id
         WHERE e.id = %s AND e.tenant_id = %s
     """, (id, g.tenant_id))
     emp = cursor.fetchone()
-    cursor.close()
-    conn.close()
+    close_safely(cursor, conn)
     
     if emp:
         from decimal import Decimal
@@ -138,14 +137,13 @@ def get_employee_by_email(email):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     cursor.execute("""
-        SELECT e.*, c.role
+        SELECT e.*, COALESCE(NULLIF(e.designation, ''), CASE WHEN c.role='EMPLOYEE' THEN 'Employee' WHEN c.role IS NOT NULL THEN 'Admin' END) AS role
         FROM employees e
-        LEFT JOIN employee_credentials c ON e.id = c.employee_id
+        LEFT JOIN tenant_memberships c ON e.id = c.employee_id AND e.tenant_id=c.tenant_id
         WHERE e.email = %s AND e.tenant_id = %s
     """, (email, g.tenant_id))
     emp = cursor.fetchone()
-    cursor.close()
-    conn.close()
+    close_safely(cursor, conn)
     if emp:
         # Helper function to convert Decimal to float
         def safe_float(value, default=0):
@@ -257,27 +255,19 @@ def create_employee():
         print(f"Executing INSERT with joining_date value: {joining_date}")
         
         cursor.execute(query, values)
-        conn.commit()
-        
         new_id = cursor.lastrowid
-        
-        # Generate auto-credentials on employee creation
         base_user = f"{first_name.lower()}{new_id}"
         activation_token = secrets.token_urlsafe(32)
-        unusable_secret = secrets.token_urlsafe(64)
-        hashed_pw = bcrypt.hashpw(unusable_secret.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-        
-        # INSERT into BOTH tables (or at least 'users' which is used for login)
+        hashed_pw = hash_password(secrets.token_urlsafe(32))
         cursor.execute("""
-            INSERT INTO users (employee_id, username, email, password_hash, role, account_status)
-            VALUES (%s, %s, %s, %s, %s, %s)
-        """, (new_id, base_user, email, hashed_pw, 'Employee', 'Suspended'))
+            INSERT INTO users (employee_id,username,email,password_hash,role,account_status)
+            VALUES (%s,%s,%s,%s,'Employee','Suspended')
+        """, (new_id, base_user, email, hashed_pw))
         user_id = cursor.lastrowid
-        
         cursor.execute("""
-            INSERT INTO employee_credentials (employee_id, username, password, role, account_status)
-            VALUES (%s, %s, %s, %s, %s)
-        """, (new_id, base_user, hashed_pw, data.get('role', data.get('designation', 'Employee')), 'Suspended'))
+            INSERT INTO employee_credentials (employee_id,username,password,role,account_status)
+            VALUES (%s,%s,%s,'Employee','Suspended')
+        """, (new_id, base_user, hashed_pw))
         cursor.execute("""
             INSERT INTO tenant_memberships (tenant_id,user_id,employee_id,role,status)
             VALUES (%s,%s,%s,'EMPLOYEE','ACTIVATION_REQUIRED')
@@ -286,83 +276,29 @@ def create_employee():
             INSERT INTO account_activation_tokens (user_id,token_hash,expires_at)
             VALUES (%s,%s,DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 24 HOUR))
         """, (user_id, hashlib.sha256(activation_token.encode()).hexdigest()))
+        token_id = cursor.lastrowid
+        # All required reads happen before the single business commit.
+        cursor.execute('SELECT * FROM employees WHERE id=%s AND tenant_id=%s', (new_id,g.tenant_id))
+        emp = cursor.fetchone()
+        transformed = {'id':new_id, 'firstName':emp['first_name'], 'lastName':emp['last_name'],
+                       'employeeId':str(new_id), 'email':emp['email'], 'phone':emp['phone'] or '',
+                       'department':emp['department'], 'role':emp['designation'],
+                       'designation':emp['designation'], 'joiningDate':emp['joining_date'], 'status':emp['status']}
         conn.commit()
-        write_audit("employee.create", "employee", new_id, new_values={"email": email, "status": status})
-        from services.mail_service import MailService
-        activation_base = os.environ.get("ACCOUNT_ACTIVATION_URL", "http://localhost:5173/activate-account")
-        MailService.send_activation_email(
-            email, f"{activation_base}?token={activation_token}"
-        )
-        
-        cursor.execute("SELECT * FROM employees WHERE id = %s AND tenant_id=%s", (new_id, g.tenant_id))
-        new_emp = cursor.fetchone()
-        
-        cursor.close()
-        conn.close()
-        
-        # Transform to camelCase for frontend compatibility
-        transformed_emp = {
-            'id': new_emp['id'],
-            'firstName': new_emp['first_name'],
-            'lastName': new_emp['last_name'],
-            'employeeId': str(new_emp['id']),
-            'email': new_emp['email'],
-            'phone': new_emp['phone'] or '',
-            'department': new_emp['department'] or 'General',
-            'role': new_emp.get('role') or new_emp['designation'] or 'Employee',
-            'designation': new_emp['designation'],
-            'joiningDate': new_emp['joining_date'],
-            'status': new_emp['status'] or 'Active'
-        }
-        
-        return jsonify({
-            'success': True,
-            'data': transformed_emp,
-            'message': 'Employee created successfully. Default login username has been set.',
-            'credentials': {
-                'username': base_user,
-                # ✅ SECURITY: Plaintext password NOT returned. Share via secure channel.
-                'note': 'Account created in activation-required state. Send the one-time activation link through the configured mail service.'
-            }
-        }), 201
-        
-    except mysql.connector.Error as db_err:
+    except Exception as error:
         conn.rollback()
-        cursor.close()
-        conn.close()
-        error_msg = str(db_err)
-        print(f"Database Error: {error_msg}")
-        
-        # Provide user-friendly error messages
-        if 'Duplicate entry' in error_msg:
-            return jsonify({
-                'success': False, 
-                'message': 'An employee with this email already exists!'
-            }), 409
-        elif 'Data too long' in error_msg:
-            return jsonify({
-                'success': False, 
-                'message': 'One of the text fields is too long. Please shorten it.'
-            }), 400
-        else:
-            return jsonify({
-                'success': False, 
-                'message': f'Database error: {error_msg}',
-                'details': 'Please check the console for more details'
-            }), 500
-            
-    except Exception as e:
-        conn.rollback()
-        cursor.close()
-        conn.close()
-        error_msg = str(e)
-        print(f"General Error: {error_msg}")
+        duplicate = isinstance(error, mysql.connector.Error) and error.errno == 1062
+        return jsonify(success=False, message='Account or employee already exists.' if duplicate else 'Employee provisioning failed.'), 409 if duplicate else 500
+    finally:
+        from services.audit_service import close_safely
+        close_safely(cursor, conn)
 
-        return jsonify({
-            'success': False, 
-            'message': f'Error creating employee: {error_msg}',
-            'details': 'Invalid data format or missing required fields'
-        }), 500
+    from services.activation_delivery import deliver_activation
+    delivery = deliver_activation(email, activation_token, token_id)
+    write_audit('employee.create', 'employee', new_id)
+    message = 'Employee created; activation email sent.' if delivery['activation_email_sent'] else 'Employee created; activation email was not sent. Retry from Credentials.'
+    return jsonify(success=True, data=transformed, message=message, user_id=user_id,
+                   credentials={'username':base_user, 'note':'Activation required.'}, **delivery), 201
 
 @employees_bp.route('/<int:id>', methods=['PUT', 'OPTIONS'])
 def update_employee(id):
@@ -515,9 +451,9 @@ def update_employee(id):
         if data.get('status') and data['status'] != 'Active':
             cursor.execute("UPDATE tenant_memberships SET status='SUSPENDED' WHERE employee_id=%s AND tenant_id=%s", (id, g.tenant_id))
             cursor.execute("UPDATE users SET account_status='Suspended' WHERE employee_id=%s", (id,))
-        conn.commit()
-        write_audit("employee.update", "employee", id, new_values=data)
         
+        if target_info.get('user_id'):
+            cursor.execute("UPDATE employee_credentials ec JOIN users u ON u.employee_id=ec.employee_id SET ec.username=u.username, ec.password=u.password_hash, ec.role=u.role, ec.account_status=u.account_status WHERE u.id=%s", (target_info['user_id'],))
         # 4. Fetch Result
         cursor.execute("SELECT * FROM employees WHERE id = %s AND tenant_id=%s", (id, g.tenant_id))
         updated_emp = cursor.fetchone()
@@ -530,6 +466,8 @@ def update_employee(id):
             for key, value in updated_emp.items()
         }
         transformed_emp['salary'] = transformed_emp.get('basic_salary') or 0
+        conn.commit()
+        write_audit('employee.update', 'employee', id, new_values=data)
 
         return jsonify({
             'success': True, 
@@ -543,8 +481,7 @@ def update_employee(id):
         return jsonify({'success': False, 'message': f"Backend Error: {str(e)}"}), 400
 
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 @employees_bp.route('/<int:id>', methods=['DELETE'])
 @require_permission("employee.delete")
@@ -568,7 +505,7 @@ def delete_employee(id):
         conn.rollback()
         raise
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
 
 
 # --- DASHBOARD STATS ---
@@ -625,8 +562,7 @@ def get_stats():
         pending_result = cursor.fetchone()
         pending_salary = float(pending_result['pending']) if pending_result and pending_result['pending'] else 0.0
         
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
         
         return jsonify({
             'success': True,
@@ -658,7 +594,7 @@ def update_password():
     current_password = data.get('current_password')
     new_password = data.get('new_password')
     
-    if not current_password or not new_password or not 8 <= len(new_password.encode()) <= 72:
+    if not current_password or not new_password or not valid_password(new_password):
         return jsonify({'success': False, 'message': 'Missing required fields'}), 400
         
     conn = get_db_connection()
@@ -677,7 +613,7 @@ def update_password():
             return jsonify({'success': False, 'message': 'Incorrect current password'}), 401
             
         # 3. Hash new password
-        new_password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+        new_password_hash = hash_password(new_password)
         
         # 4. Update password in both tables
         cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_password_hash, user_id))
@@ -690,8 +626,7 @@ def update_password():
         conn.rollback()
         return jsonify({'success': False, 'message': str(e)}), 500
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 import os
 from werkzeug.utils import secure_filename
@@ -739,7 +674,7 @@ def upload_profile_picture(id):
         if path and os.path.isfile(path): os.remove(path)
         raise
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
 
 
 @employees_bp.route('/profile-pictures/<filename>')
@@ -764,7 +699,7 @@ def serve_profile_picture(filename):
         response.headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
         return response
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)
 
 
 @employees_bp.route('/<int:id>/profile-picture', methods=['DELETE'])
@@ -782,4 +717,4 @@ def delete_profile_picture(id):
     except Exception:
         conn.rollback(); raise
     finally:
-        cursor.close(); conn.close()
+        close_safely(cursor, conn)

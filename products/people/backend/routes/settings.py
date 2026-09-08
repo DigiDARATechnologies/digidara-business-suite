@@ -1,59 +1,12 @@
+from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
 import bcrypt
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from authorization import require_permission
-from services.audit_service import write_audit
+from services.audit_service import write_audit, close_safely
 
 settings_bp = Blueprint('settings', __name__)
 company_bp = Blueprint('company', __name__)
-
-
-def ensure_settings_schema(conn):
-    """Create missing Settings tables without requiring DDL on every request."""
-    cursor = conn.cursor()
-    has_support_email = False
-    try:
-        cursor.execute("SHOW TABLES LIKE 'user_settings'")
-        if not cursor.fetchone():
-            cursor.execute("""
-                CREATE TABLE user_settings (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    user_id INT UNIQUE NOT NULL,
-                    notify_leave_status BOOLEAN DEFAULT TRUE,
-                    notify_payroll BOOLEAN DEFAULT TRUE,
-                    notify_announcements BOOLEAN DEFAULT TRUE,
-                    email_notifications BOOLEAN DEFAULT TRUE,
-                    push_notifications BOOLEAN DEFAULT TRUE,
-                    theme VARCHAR(20) DEFAULT 'midnight',
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-                )
-            """)
-
-        cursor.execute("SHOW TABLES LIKE 'company_profile'")
-        if not cursor.fetchone():
-            cursor.execute("""
-                CREATE TABLE company_profile (
-                    id INT AUTO_INCREMENT PRIMARY KEY,
-                    company_name VARCHAR(255) NOT NULL,
-                    address TEXT,
-                    contact VARCHAR(50),
-                    tax_id VARCHAR(100),
-                    support_email VARCHAR(255),
-                    shift_start TIME DEFAULT '09:00:00',
-                    shift_end TIME DEFAULT '18:00:00',
-                    auto_checkout BOOLEAN DEFAULT TRUE,
-                    gps_fence BOOLEAN DEFAULT TRUE,
-                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-                )
-            """)
-
-        cursor.execute("SHOW COLUMNS FROM company_profile LIKE 'support_email'")
-        has_support_email = bool(cursor.fetchone())
-        conn.commit()
-        return has_support_email
-    finally:
-        cursor.close()
 
 
 # SETTINGS
@@ -67,26 +20,34 @@ def update_admin_password():
     if not new_password or not username:
         return jsonify({'success': False, 'message': 'Missing data'}), 400
 
+    if not valid_password(new_password):
+        return jsonify(success=False, message=PASSWORD_ERROR), 400
+
     conn = get_db_connection()
     cursor = conn.cursor()
-    password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-    # Tenant-scoped: only an admin username within the caller's own tenant
-    # membership can be targeted, so a Company Admin in one tenant can never
-    # overwrite an admin's password in another tenant by guessing a username.
-    cursor.execute(
-        """
-        UPDATE users u
-        JOIN tenant_memberships tm ON tm.user_id = u.id
-        SET u.password_hash = %s
-        WHERE u.username = %s AND u.role = 'Admin' AND tm.tenant_id = %s
-        """,
-        (password_hash, username, g.tenant_id),
-    )
-    updated = cursor.rowcount
+    try:
+        password_hash = hash_password(new_password)
+        # Tenant-scoped: only an admin username within the caller's own tenant
+        # membership can be targeted, so a Company Admin in one tenant can never
+        # overwrite an admin's password in another tenant by guessing a username.
+        cursor.execute(
+            """
+            UPDATE users u
+            JOIN tenant_memberships tm ON tm.user_id = u.id
+            SET u.password_hash = %s
+            WHERE u.username = %s AND tm.role IN ('COMPANY_ADMIN','HR_ADMIN','PLATFORM_SUPER_ADMIN') AND tm.tenant_id = %s
+            """,
+            (password_hash, username, g.tenant_id),
+        )
+        updated = cursor.rowcount
+        cursor.execute("UPDATE employee_credentials ec JOIN users u ON u.employee_id=ec.employee_id JOIN tenant_memberships tm ON tm.user_id=u.id SET ec.password=u.password_hash WHERE u.username=%s AND tm.tenant_id=%s AND tm.role IN ('COMPANY_ADMIN','HR_ADMIN','PLATFORM_SUPER_ADMIN')", (username, g.tenant_id))
 
-    conn.commit()
-    cursor.close()
-    conn.close()
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        close_safely(cursor, conn)
 
     if updated > 0:
         return jsonify({'success': True, 'message': 'Admin password updated'})
@@ -99,7 +60,6 @@ def get_notification_preferences():
         return jsonify({'success': False, 'message': 'Authenticated user could not be identified.'}), 400
     
     conn = get_db_connection()
-    ensure_settings_schema(conn)
     cursor = conn.cursor(dictionary=True)
     try:
         cursor.execute("""
@@ -107,13 +67,12 @@ def get_notification_preferences():
             VALUES (%s)
             ON DUPLICATE KEY UPDATE user_id = VALUES(user_id)
         """, (user_id,))
-        conn.commit()
         cursor.execute("SELECT * FROM user_settings WHERE user_id = %s", (user_id,))
         prefs = cursor.fetchone()
+        conn.commit()
         return jsonify({'success': True, 'data': prefs})
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 @settings_bp.route('/notifications', methods=['PUT'])
 def update_notification_preferences():
@@ -123,7 +82,6 @@ def update_notification_preferences():
         return jsonify({'success': False, 'message': 'Authenticated user could not be identified.'}), 400
     
     conn = get_db_connection()
-    ensure_settings_schema(conn)
     cursor = conn.cursor()
     try:
         cursor.execute("""
@@ -149,20 +107,17 @@ def update_notification_preferences():
         conn.commit()
         return jsonify({'success': True, 'message': 'Preferences updated'})
     finally:
-        cursor.close()
-        conn.close()
+        close_safely(cursor, conn)
 
 # COMPANY PROFILE
 @company_bp.route('/', methods=['GET'])
 @require_permission("tenant.settings.read")
 def get_company():
     conn = get_db_connection()
-    ensure_settings_schema(conn)
     cursor = conn.cursor(dictionary=True)
     cursor.execute("SELECT * FROM company_profile WHERE tenant_id=%s LIMIT 1", (g.tenant_id,))
     profile = cursor.fetchone()
-    cursor.close()
-    conn.close()
+    close_safely(cursor, conn)
     
     if profile:
         # Convert TIME objects to HH:mm for JSON serialization (frontend compatibility)
@@ -184,7 +139,7 @@ def get_company():
 def save_company():
     data = request.get_json(silent=True) or {}
     conn = get_db_connection()
-    has_support_email = ensure_settings_schema(conn)
+    has_support_email = True  # Guaranteed by ordered migrations.
     cursor = conn.cursor()
     
     # Helper to get with camelCase fallback
@@ -224,8 +179,7 @@ def save_company():
         )
         
     conn.commit()
-    cursor.close()
-    conn.close()
+    close_safely(cursor, conn)
 
     write_audit("tenant.settings.update", "company_profile", exists[0] if exists else None)
 

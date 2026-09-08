@@ -1,3 +1,5 @@
+-- HISTORICAL REFERENCE ONLY. Production schema authority is backend/migrations/.
+-- Do not execute this standalone script for current installations.
 -- ============================================================
 -- DigiDARA People - Payroll Payment Tracking Enhancement
 -- Add UPI and payment gateway tracking columns to payroll table

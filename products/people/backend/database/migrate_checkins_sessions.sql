@@ -1,3 +1,5 @@
+-- HISTORICAL REFERENCE ONLY. Production schema authority is backend/migrations/.
+-- Do not execute this standalone script for current installations.
 -- ============================================================
 -- DigiDARA People - Migration: Add multi-session check-in support
 -- Run this once to upgrade your existing table
