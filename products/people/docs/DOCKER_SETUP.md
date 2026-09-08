@@ -1,6 +1,6 @@
 # Docker setup
 
-This deployment runs Nginx/frontend, Gunicorn/backend, MySQL 8.4, and a dedicated HikCentral synchronization scheduler. MySQL and Gunicorn are only reachable on the private Compose network. Only Nginx is published to the host.
+This deployment runs Nginx/frontend, Gunicorn/backend, MySQL 8.4, Redis, and a dedicated durable scheduler. MySQL, Redis and Gunicorn are private; only Nginx is published.
 
 ## Prerequisites
 
@@ -14,13 +14,11 @@ Copy `.env.example` to `.env`, set unique production values, and keep `.env` unc
 
 ## Build and initialize
 
-Migrations are intentionally not run during normal container startup. Start MySQL, initialize the existing schema and apply all pending migrations once, then start the application:
+The backend entrypoint is the single Compose migration owner. It applies pending migrations before Gunicorn; backend readiness gates scheduler and frontend startup:
 
 ```powershell
 docker compose config --quiet
 docker compose build
-docker compose up -d mysql
-docker compose run --rm backend python -c "from db import init_db; from migrations.runner import run_migrations; init_db(); run_migrations()"
 docker compose up -d
 docker compose ps
 ```
@@ -37,7 +35,7 @@ docker compose up -d --force-recreate mysql
 Production deployments should run migrations with a dedicated account that has
 the required schema and trigger privileges.
 
-On later deployments, apply pending migrations without reseeding:
+Separately managed deployments must designate one migration owner before web or scheduler processes:
 
 ```powershell
 docker compose run --rm backend python -m migrations.runner
@@ -49,8 +47,9 @@ docker compose run --rm backend python -m migrations.runner
 docker compose run --rm backend python /app/scripts/validate_tenant_data.py
 docker compose run --rm backend pytest -q
 Invoke-RestMethod http://localhost:8080/api/health
+Invoke-RestMethod http://localhost:8080/api/ready
 Invoke-WebRequest http://localhost:8080/
-docker compose logs --tail 100 backend frontend mysql
+docker compose logs --tail 100 backend frontend mysql redis scheduler
 ```
 
 Uploaded private employee documents are stored in the `private_documents` volume, mounted only into the backend. MySQL uses `mysql_data`. Back up both named volumes according to the deployment environment's recovery policy.
@@ -65,10 +64,10 @@ docker compose down
 
 Do not use `docker compose down --volumes` unless permanent deletion of database and document data is intended.
 
-The `scheduler` service runs HikCentral synchronization once at startup and every 30 minutes by default. Configure `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, and `PG_PASS`; change `HIKCENTRAL_SYNC_INTERVAL_MINUTES` only when required. Verify it with:
+The scheduler runs durable resignation, contained notification, and eligible HikCentral jobs. Provider execution remains fail-closed without valid tenant configuration and mappings. Verify it with:
 
 ```powershell
 docker compose logs --tail 100 scheduler
 ```
 
-Keep a single scheduler replica. Other legacy scheduled tasks are not moved into this service.
+Keep one scheduler replica. Redis counters are ephemeral; use a managed/HA Redis design when availability requirements demand it.

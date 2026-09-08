@@ -64,13 +64,22 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=30
+      rate-limit-redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -87,6 +96,11 @@ jobs:
           docker exec -e MYSQL_PWD=phase-a-disposable-only "$MYSQL_SERVICE_ID" \
             mysql -uroot -e "SET GLOBAL log_bin_trust_function_creators = 1;"
 
+      - name: Verify disposable Redis
+        env:
+          REDIS_SERVICE_ID: ${{ job.services.rate-limit-redis.id }}
+        run: docker exec "$REDIS_SERVICE_ID" redis-cli ping | grep -Fx PONG
+
       - name: Compile backend
         run: python -m compileall -q backend
 
@@ -100,7 +114,7 @@ jobs:
         run: python -m pytest -q
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -122,7 +136,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Reject tracked secrets, backups, and private uploads
         run: |
@@ -154,7 +168,7 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Validate Compose configuration
         run: docker compose -f compose.yaml config --quiet
