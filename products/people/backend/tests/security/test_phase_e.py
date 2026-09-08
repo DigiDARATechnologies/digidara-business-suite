@@ -38,7 +38,7 @@ def test_schema_fresh_and_rerun(schema_connection):
     cursor.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version')
     before = cursor.fetchall()
     assert [r[0] for r in before] == [v for v, _ in _versions()]
-    assert len(before) == 6 and before[-1][0] == '005_phase_e_schema_identity'
+    assert '005_phase_e_schema_identity' in [version for version, _ in before]
     run_migrations(conn)
     cursor.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version')
     assert cursor.fetchall() == before
@@ -78,7 +78,7 @@ def test_schema_pre_e_upgrade_preserves_data(schema_connection):
     cursor.execute('SELECT password_hash FROM users WHERE id=%s', (user,))
     assert cursor.fetchone()[0] == 'existing-hash'
     cursor.execute('SELECT COUNT(*) FROM schema_migrations')
-    assert cursor.fetchone()[0] == 6
+    assert cursor.fetchone()[0] == len(_versions())
     run_migrations(conn)
     cursor.close()
 

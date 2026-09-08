@@ -50,6 +50,7 @@ services:
       PRIVATE_DOCUMENT_ROOT: /app/backend/private_uploads/documents
       PROFILE_PICTURE_ROOT: /app/backend/private_uploads/profile_pictures
       AI_SQL_ENABLED: "false"
+      LEGACY_INTEGRATION_OWNER_SLUG: ${LEGACY_INTEGRATION_OWNER_SLUG:-digidara}
       PG_HOST: ${PG_HOST:-}
       PG_PORT: ${PG_PORT:-5432}
       PG_DB: ${PG_DB:-hikcentral}
@@ -101,11 +102,12 @@ services:
       DB_USER: ${DB_USER:-digidara}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       DB_NAME: ${DB_NAME:-digidara_people}
-      PG_HOST: ${PG_HOST:?Set PG_HOST in .env for automatic HikCentral sync}
+      LEGACY_INTEGRATION_OWNER_SLUG: ${LEGACY_INTEGRATION_OWNER_SLUG:-digidara}
+      PG_HOST: ${PG_HOST:-}
       PG_PORT: ${PG_PORT:-5432}
       PG_DB: ${PG_DB:-hikcentral}
-      PG_USER: ${PG_USER:?Set PG_USER in .env for automatic HikCentral sync}
-      PG_PASS: ${PG_PASS:?Set PG_PASS in .env for automatic HikCentral sync}
+      PG_USER: ${PG_USER:-}
+      PG_PASS: ${PG_PASS:-}
       HIKCENTRAL_SYNC_INTERVAL_MINUTES: ${HIKCENTRAL_SYNC_INTERVAL_MINUTES:-30}
     depends_on:
       mysql:

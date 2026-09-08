@@ -1,54 +1,148 @@
-"""Dedicated production scheduler for HikCentral attendance synchronization."""
+"""Dedicated scheduler: python scheduler.py. Web workers never start APScheduler."""
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from config import Config
+from db import get_db_connection
+from services.job_runner import execute, recover_due
 from services.sync_service import HikCentralSync
+from services.resignation_service import process_due_resignations
+from services.attendance_report_service import send_daily_attendance_report
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-logger = logging.getLogger("digidara.scheduler")
-APP_TIMEZONE = os.environ.get("APP_TIMEZONE", "Asia/Kolkata")
+logger = logging.getLogger('digidara.scheduler')
+APP_TIMEZONE = os.environ.get('APP_TIMEZONE', 'Asia/Kolkata')
 
 
-def sync_hikcentral():
-    """N13: Resolve the configured owner tenant explicitly before invoking sync."""
-    logger.info("HikCentral automatic synchronization started")
-    from db import get_db_connection
+def active_tenants(owner_only=False):
     conn = get_db_connection()
-    cursor = conn.cursor(dictionary=True)
+    cursor = conn.cursor()
     try:
-        cursor.execute(
-            "SELECT id FROM tenants WHERE slug=%s AND status='ACTIVE'",
-            (Config.LEGACY_INTEGRATION_OWNER_SLUG,)
-        )
-        owner = cursor.fetchone()
+        if owner_only:
+            cursor.execute("SELECT id FROM tenants WHERE status='ACTIVE' AND slug=%s",
+                           (Config.LEGACY_INTEGRATION_OWNER_SLUG,))
+        else:
+            cursor.execute("SELECT id FROM tenants WHERE status='ACTIVE'")
+        return [row[0] for row in cursor.fetchall()]
     finally:
         cursor.close()
         conn.close()
 
-    if not owner:
-        logger.error("HikCentral sync aborted: configured owner tenant '%s' not found", Config.LEGACY_INTEGRATION_OWNER_SLUG)
-        return
 
-    success, result = HikCentralSync().sync_data(owner_tenant_id=owner['id'])
-    if success:
-        logger.info("HikCentral automatic synchronization completed: %s records processed", result)
-    else:
-        logger.error("HikCentral automatic synchronization failed: %s", result)
+def tenant_active(conn, tenant_id, owner_only=False):
+    cursor = conn.cursor()
+    try:
+        query = "SELECT id FROM tenants WHERE id=%s AND status='ACTIVE'"
+        args = (tenant_id,)
+        if owner_only:
+            query += ' AND slug=%s'
+            args += (Config.LEGACY_INTEGRATION_OWNER_SLUG,)
+        cursor.execute(query, args)
+        return cursor.fetchone() is not None
+    finally:
+        cursor.close()
+
+
+def resignation_job(conn, tenant_id, scheduled_for):
+    if not tenant_active(conn, tenant_id):
+        return 'skipped'
+    # Stable cutoff across retries; the latest daily occurrence catches overdue work.
+    cutoff = scheduled_for.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(APP_TIMEZONE)).date()
+    process_due_resignations(conn, tenant_id, cutoff)
+    return 'succeeded'
+
+
+def hikcentral_job(conn, tenant_id, scheduled_for):
+    if not tenant_active(conn, tenant_id, owner_only=True):
+        return 'skipped'
+    success, _ = HikCentralSync().sync_data(owner_tenant_id=tenant_id, connection=conn)
+    if not success:
+        raise RuntimeError('integration_sync_failed')
+    return 'succeeded'
+
+
+def whatsapp_job(conn, tenant_id, scheduled_for):
+    if not tenant_active(conn, tenant_id):
+        return 'skipped'
+    from services.whatsapp_service import OUTBOUND_DISABLED
+    success, reason, _ = send_daily_attendance_report(tenant_id)
+    if not success and reason == OUTBOUND_DISABLED:
+        return 'skipped'
+    raise RuntimeError('unexpected_outbound_result')
+
+
+HANDLERS = {'resignation_daily': resignation_job, 'whatsapp_daily': whatsapp_job,
+            'hikcentral_sync': hikcentral_job}
+
+
+def scheduled_occurrence(job_key, now=None):
+    now = now or datetime.now(timezone.utc)
+    if job_key == 'hikcentral_sync':
+        seconds = max(1, int(os.environ.get('HIKCENTRAL_SYNC_INTERVAL_MINUTES', '30'))) * 60
+        return datetime.fromtimestamp(int(now.timestamp()) // seconds * seconds, timezone.utc)
+    local = now.astimezone(ZoneInfo(APP_TIMEZONE))
+    due = local.replace(hour=11 if job_key == 'whatsapp_daily' else 0,
+                        minute=30 if job_key == 'whatsapp_daily' else 0, second=0, microsecond=0)
+    if due > local:
+        due -= timedelta(days=1)
+    return due.astimezone(timezone.utc)
+
+
+def dispatch(job_key, now=None):
+    due = scheduled_occurrence(job_key, now)
+    results = []
+    for tenant_id in active_tenants(owner_only=job_key == 'hikcentral_sync'):
+        try:
+            results.append(execute(job_key,tenant_id,due,HANDLERS[job_key]))
+        except Exception:
+            logger.warning('Scheduled job unavailable; check database and migrations')
+    return results
+
+
+def sync_hikcentral():
+    return dispatch('hikcentral_sync')
+
+
+def auto_process_all_resignations():
+    return dispatch('resignation_daily')
+
+
+def auto_send_attendance_report():
+    return dispatch('whatsapp_daily')
+
+
+def wake():
+    try:
+        recover_due(HANDLERS)
+    except Exception:
+        logger.warning('Job recovery unavailable; check database and migrations')
+    for key in HANDLERS:
+        try:
+            dispatch(key)
+        except Exception:
+            logger.warning('Job dispatch unavailable; check database and migrations')
+
+
+def register_jobs(scheduler):
+    if scheduler.get_job('people_durable_jobs') is None:
+        scheduler.add_job(wake, 'interval', seconds=30, id='people_durable_jobs',
+                          coalesce=True, max_instances=1,
+                          next_run_time=datetime.now(timezone.utc))
 
 
 def main():
-    interval = max(1, int(os.environ.get("HIKCENTRAL_SYNC_INTERVAL_MINUTES", "30")))
-    scheduler = BlockingScheduler(timezone=APP_TIMEZONE)
-    scheduler.add_job(sync_hikcentral, "interval", minutes=interval, id="hikcentral_sync",
-                      replace_existing=True, coalesce=True, max_instances=1,
-                      next_run_time=datetime.now(ZoneInfo(APP_TIMEZONE)))
-    logger.info("HikCentral scheduler active; interval=%s minutes timezone=%s", interval, APP_TIMEZONE)
-    scheduler.start()
+    logging.basicConfig(level=logging.INFO)
+    try:
+        scheduler = BlockingScheduler(timezone=APP_TIMEZONE)
+        register_jobs(scheduler)
+        logger.info('Dedicated durable scheduler starting; wake interval=30 seconds')
+        scheduler.start()
+    except Exception:
+        logger.error('Scheduler startup failed; check configuration and migration status')
+        raise SystemExit(1) from None
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

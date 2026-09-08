@@ -17,13 +17,15 @@ class HikCentralSync:
             'user': Config.PG_USER,
             'password': Config.PG_PASSWORD,
             'database': Config.PG_NAME,
-            'port': Config.PG_PORT
+            'port': Config.PG_PORT,
+            'connect_timeout': 10,
+            'options': '-c statement_timeout=60000'
         }
 
     def get_pg_connection(self):
         return psycopg2.connect(**self.pg_config)
 
-    def sync_data(self, owner_tenant_id=None):
+    def sync_data(self, owner_tenant_id=None, connection=None):
         """Sync HikCentral data to MySQL attendance.
 
         N13: owner_tenant_id must be the explicitly resolved tenant that owns
@@ -35,8 +37,10 @@ class HikCentralSync:
         logger.info("Starting HikCentral synchronization...")
         pg_conn = None
         my_conn = None
+        my_cur = None
         try:
-            my_conn = get_db_connection()
+            # Durable jobs own this connection and commit attendance with completion.
+            my_conn = connection if connection is not None else get_db_connection()
             my_cur = my_conn.cursor(dictionary=True)
             if owner_tenant_id is None:
                 my_cur.execute("SELECT id FROM tenants WHERE slug=%s AND status='ACTIVE'", (Config.LEGACY_INTEGRATION_OWNER_SLUG,))
@@ -155,17 +159,19 @@ class HikCentralSync:
                 
                 synced_count += 1
             
-            my_conn.commit()
+            if connection is None:
+                my_conn.commit()
             logger.info(f"Successfully synced {synced_count} records.")
             return True, synced_count
             
         except Exception as e:
-            logger.error(f"Sync error: {e}")
+            logger.error("HikCentral synchronization failed")
             if my_conn: my_conn.rollback()
-            return False, str(e)
+            return False, 'integration_sync_failed'
         finally:
+            if my_cur: my_cur.close()
             if pg_conn: pg_conn.close()
-            if my_conn: my_conn.close()
+            if my_conn and connection is None: my_conn.close()
 
 if __name__ == "__main__":
     sync = HikCentralSync()

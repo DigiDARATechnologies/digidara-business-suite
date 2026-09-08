@@ -134,6 +134,6 @@ def test_scheduler_uses_explicit_configured_owner(phase_c, monkeypatch):
     import scheduler
     monkeypatch.setattr(Config, 'LEGACY_INTEGRATION_OWNER_SLUG', 'tenant-b', raising=False)
     calls = []
-    monkeypatch.setattr(HikCentralSync, 'sync_data', lambda self, owner_tenant_id: calls.append(owner_tenant_id) or (True,0))
+    monkeypatch.setattr(HikCentralSync, 'sync_data', lambda self, owner_tenant_id, **kwargs: calls.append(owner_tenant_id) or (True,0))
     scheduler.sync_hikcentral()
     assert calls == [2]

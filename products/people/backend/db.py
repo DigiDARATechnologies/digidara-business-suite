@@ -13,7 +13,7 @@ def get_db_connection():
             port=Config.DB_PORT
         )
     except mysql.connector.Error as err:
-        print(f"Error connecting to MySQL: {err}")
+        print("MySQL connection unavailable; check database configuration")
         raise
 
 def init_db():

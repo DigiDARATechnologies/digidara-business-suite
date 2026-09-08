@@ -27,8 +27,8 @@ def test_attendance_aggregations_are_tenant_scoped():
 
 
 def test_scheduled_jobs_iterate_active_tenants():
-    text = source("app.py")
-    assert text.count("SELECT id FROM tenants WHERE status='ACTIVE'") >= 2
+    text = source("scheduler.py")
+    assert "SELECT id FROM tenants WHERE status='ACTIVE'" in text
     assert "auto_process_all_resignations" in text
 
 

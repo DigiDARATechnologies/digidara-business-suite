@@ -176,77 +176,11 @@ def handle_exception(e):
     traceback.print_exc()
     return jsonify({"success": False, "error": "Something went wrong on the server."}), 500
 
-from apscheduler.schedulers.background import BackgroundScheduler
-from services.sync_service import HikCentralSync
-from services.resignation_service import auto_process_resignations
-from services.attendance_report_service import send_daily_attendance_report
-
-def auto_sync():
-    print("--- [TIME] AUTOMATED HIKCENTRAL SYNC STARTED ---")
-    sync = HikCentralSync()
-    success, result = sync.sync_data()
-    if success:
-        print(f"[OK] AUTO-SYNC SUCCESSFUL: {result} records processed.")
-    else:
-        print(f"[ERROR] AUTO-SYNC FAILED: {result}")
-
-def auto_send_attendance_report():
-    print("--- [TIME] DAILY ATTENDANCE WHATSAPP REPORT STARTED ---")
-    conn = get_db_connection(); cursor = conn.cursor()
-    try:
-        cursor.execute("SELECT id FROM tenants WHERE status='ACTIVE'")
-        for (tenant_id,) in cursor.fetchall():
-            success, result, report = send_daily_attendance_report(tenant_id)
-            print(f"[{'OK' if success else 'ERROR'}] DAILY ATTENDANCE REPORT tenant={tenant_id}: {'completed' if success else 'unavailable'}")
-    finally:
-        cursor.close(); conn.close()
-
-def auto_process_all_resignations():
-    conn = get_db_connection(); cursor = conn.cursor()
-    try:
-        cursor.execute("SELECT id FROM tenants WHERE status='ACTIVE'")
-        for (tenant_id,) in cursor.fetchall():
-            auto_process_resignations(tenant_id)
-    finally:
-        cursor.close(); conn.close()
+# Compatibility wrappers use the dedicated scheduler's durable execution path.
+from scheduler import (sync_hikcentral as auto_sync,
+                       auto_send_attendance_report,
+                       auto_process_all_resignations)
 
 if __name__ == '__main__':
     init_db()
-    from migrations.runner import run_migrations
-    run_migrations()
-    
-    # Initialize background scheduler
-    scheduler = BackgroundScheduler(timezone=os.environ.get("APP_TIMEZONE", "Asia/Kolkata"))
-    from datetime import datetime
-    # HikCentral sync every 30 minutes
-    scheduler.add_job(
-        func=auto_sync, 
-        trigger="interval", 
-        minutes=30,
-        next_run_time=datetime.now()
-    )
-    # Daily resignation processing job (runs at midnight)
-    scheduler.add_job(
-        func=auto_process_all_resignations,
-        trigger="cron",
-        hour=0,
-        minute=0,
-        id="resignation_daily_job"
-    )
-    # Daily owner attendance WhatsApp report at 11:30 AM
-    scheduler.add_job(
-        func=auto_send_attendance_report,
-        trigger="cron",
-        hour=11,
-        minute=30,
-        id="digidara_people_attendence_daily_job",
-        replace_existing=True
-    )
-    scheduler.start()
-    print("--- [SCHEDULER] Background Sync Service is now LIVE (30m interval) ---")
-    print("--- [SCHEDULER] Resignation Daily Job is LIVE (runs at midnight) ---")
-    print("--- [SCHEDULER] Attendance WhatsApp Report is LIVE (runs daily at 11:30 AM) ---")
-
-    # Force debug off for maximum stability on Windows 
-    # (prevents the dual-process reloader conflict)
     app.run(host='0.0.0.0', port=5000, debug=False)
