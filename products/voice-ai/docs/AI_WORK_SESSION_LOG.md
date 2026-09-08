@@ -2937,3 +2937,27 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed and pushed to `product/voice-ai`.
+
+## 2026-09-08 -- Call 153 root-caused: a correct answer, then two false "I don't have that" denials on the same topic
+
+### What happened
+
+- User reported a call sounded like it "hallucinated and diverted from context." Pulled call 153's transcript and its `turn_latency_stages` telemetry.
+- The customer (Digital Marketing campaign) asked about DigiDARA's Generative AI and Agentic AI course three times. First answer (turn 4): correct, and verified word-for-word grounded in the real `course_genai_agentic` Tamil knowledge fact in `knowledge_uploaded_update.py`. Second and third answers (turns 8, 12), after the customer explicitly said "I already asked about this": the assistant said it did *not* have that course's details and redirected back to Digital Marketing -- directly contradicting its own correct answer minutes earlier, and factually wrong.
+- Root cause, found in `conversation_policy_service.py::build_response_instruction`: the per-turn "stay anchored to the customer's {enquiry subject}" instruction (added for call 104's fix -- don't forget the customer's own enquiry topic) is injected every turn with no carve-out for a customer explicitly naming a *different, real* DigiDARA course. Two competing instructions in the same prompt (answer a new *aspect* of the same course vs. stay anchored to *this* topic) left no rule covering "customer names an entirely different course" -- the anchor instruction won, repeatedly, over the model's own correct knowledge.
+
+### Fix
+
+- `conversation_policy_service.py::build_response_instruction`: added one carve-out sentence to both the Tamil and English enquiry-anchor blocks -- if the customer explicitly names a different DigiDARA course or program, answer it directly using available knowledge; do not claim the information is unavailable and fall back to the original enquiry subject. The anchor instruction itself (call 104's fix) is unchanged and still present verbatim -- this only adds the missing exception, it doesn't weaken the anchor for unclear/ambiguous turns.
+- New test: `test_response_instruction_allows_a_different_named_course_despite_the_anchor` (both languages), asserting the anchor text is still present *and* the new carve-out is present, using call 153's exact transcript language as the regression input.
+
+### Verification performed
+
+- `python -m compileall -q app tests`: clean.
+- `python -m unittest tests.test_conversation_policy_service -v`: 37/37 pass, including `test_policy_token_budgets` (this change adds real text to a live-call prompt -- token budget re-checked, not assumed) and the pre-existing `test_response_instruction_anchors_every_turn_to_the_known_enquiry` (call 104's regression, confirming the anchor itself wasn't weakened).
+- Full suite: 444 tests, same 2 pre-existing local-only `razorpay`/`pkg_resources` errors as every other entry this week, 1 skip, no new failures.
+- **Not yet verified on a real or recorded call.** This is a live conversational-prompt change; a staged test call replicating call 153's exact question sequence (ask about a named different course, confirm it's answered correctly and consistently across repeats) is the right next step before treating this as fully proven, same caveat as the greeting-protection fix two days ago.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

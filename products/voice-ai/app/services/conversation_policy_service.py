@@ -441,13 +441,21 @@ def build_response_instruction(
                 f"நினைவில் வெச்சுக்கோ: இந்த call முழுக்க customer-ஓட {subject} "
                 "enquiry-தான் topic. 'Which program/platform' போன்ற கேள்விகள் "
                 "கேட்டு இதை மறந்தது மாதிரி நடந்துக்காதே -- இந்த topic-க்குள்ளையே "
-                "பதில் சொல்லு."
+                "பதில் சொல்லு. ஆனா customer வேற DigiDARA course அல்லது program-ஐ "
+                "பெயர் சொல்லி directly கேட்டா, அந்த course பத்தி உன்கிட்ட "
+                "இருக்குற knowledge வெச்சு நேரடியா பதில் சொல்லு -- 'எனக்கு "
+                f"தெரியாது' அப்படின்னு சொல்லிட்டு {subject}-க்கே திரும்பி "
+                "போகாதே."
             )
         else:
             parts.append(
                 f"Remember: this whole call is about the customer's {subject} "
                 "enquiry. Don't act like you've forgotten this or ask which "
-                "program/platform they mean -- answer within this same topic."
+                "program/platform they mean -- answer within this same topic. "
+                "But if the customer explicitly names a different DigiDARA "
+                "course or program, answer directly using whatever knowledge "
+                f"you have about it -- do not claim you lack that information "
+                f"and fall back to {subject}."
             )
     knowledge = build_turn_knowledge_context(knowledge_chunks, language)
     if knowledge:

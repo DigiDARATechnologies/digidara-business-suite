@@ -323,6 +323,37 @@ class IntentPlannerTests(unittest.TestCase):
         self.assertIn("AI Systems Engineer", english)
         self.assertIn("forgotten", english)
 
+    def test_response_instruction_allows_a_different_named_course_despite_the_anchor(self):
+        """Regression: real call 153. The customer's enquiry was Digital
+        Marketing, but they explicitly asked about the Generative AI and
+        Agentic AI course three times. The first answer was correct and
+        grounded in real knowledge (course_genai_agentic); the next two
+        falsely claimed "I don't have that course's details" and pivoted
+        back to Digital Marketing -- the enquiry-anchor instruction above
+        ("answer within this same topic") has no carve-out for a customer
+        who explicitly names a different, real DigiDARA course, so it kept
+        winning over the model's own correct earlier answer. The anchor
+        itself must stay intact (that's call 104's fix, above) -- this only
+        adds the missing exception."""
+        customer = {"investigated_course": "Digital Marketing internship"}
+        tamil = build_response_instruction(
+            "tamil", "எனக்குப் ஜெனரேடிவ் ஏஐ மற்றும் ஏஜென்டிக் ஏஐ கோர்ஸ் பற்றி தெரிஞ்சுக்கணும்.",
+            customer=customer,
+        )
+        self.assertIn("Digital Marketing internship", tamil)
+        self.assertIn("மறந்தது மாதிரி நடந்துக்காதே", tamil)  # anchor still intact
+        self.assertIn("வேற DigiDARA course", tamil)
+        self.assertIn("எனக்கு தெரியாது", tamil)
+
+        english = build_response_instruction(
+            "english", "I asked about the Generative AI and Agentic AI course.",
+            customer=customer,
+        )
+        self.assertIn("Digital Marketing internship", english)
+        self.assertIn("forgotten", english)  # anchor still intact
+        self.assertIn("explicitly names a different DigiDARA course", english)
+        self.assertIn("do not claim you lack that information", english)
+
     def test_response_instruction_without_customer_is_unchanged(self):
         # Backward compatible: existing callers (e.g. inactivity reprompt
         # paths, older tests) that don't pass a customer see no new text.
