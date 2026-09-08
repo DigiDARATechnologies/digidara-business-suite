@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build and test output
+dist/
+**/dist/
+coverage/
+**/coverage/
+.vite/
+**/.vite/
+
+# Runtime configuration (templates remain trackable)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+backups/database/
+
+# Logs and temporary output
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+tmp/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.sw?

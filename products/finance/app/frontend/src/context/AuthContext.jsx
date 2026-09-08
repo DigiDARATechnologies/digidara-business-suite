@@ -1,0 +1,123 @@
+/* eslint-disable react-refresh/only-export-components */
+import React, { createContext, useEffect, useState, useContext } from 'react';
+import api from '../services/api';
+
+const AuthContext = createContext();
+export const useAuth = () => useContext(AuthContext);
+
+const readStoredUser = () => {
+  try {
+    const storedUser = localStorage.getItem('user');
+    return storedUser ? JSON.parse(storedUser) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(readStoredUser);
+  const [initializing, setInitializing] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const clearSession = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    setUser(null);
+  };
+
+  useEffect(() => {
+    let active = true;
+    const validateSession = async () => {
+      if (!localStorage.getItem('token')) {
+        clearSession();
+        if (active) setInitializing(false);
+        return;
+      }
+      try {
+        const response = await api.get('/auth/profile');
+        if (!active) return;
+        localStorage.setItem('user', JSON.stringify(response.data));
+        setUser(response.data);
+      } catch {
+        if (active) clearSession();
+      } finally {
+        if (active) setInitializing(false);
+      }
+    };
+    validateSession();
+    return () => { active = false; };
+  }, []);
+
+  const login = async (email, password) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.post('/auth/login', { email, password });
+      const { token, ...userData } = response.data;
+      if (!token) throw new Error('The server did not return a valid session.');
+      localStorage.setItem('token', token);
+      localStorage.setItem('user', JSON.stringify(userData));
+      setUser(userData);
+      setInitializing(false);
+      return { success: true };
+    } catch (requestError) {
+      const message = requestError.response?.data?.message
+        || (requestError.code === 'ECONNABORTED' ? 'The finance server took too long to respond.' : 'Cannot connect to the finance server. Check the API URL and backend status.');
+      setError(message);
+      return { success: false, message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const register = async ({ username, email, password }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.post('/auth/register', { username, email, password });
+      const { token, ...userData } = response.data;
+      if (!token) throw new Error('The server did not return a valid session.');
+      localStorage.setItem('token', token);
+      localStorage.setItem('user', JSON.stringify(userData));
+      setUser(userData);
+      setInitializing(false);
+      return { success: true };
+    } catch (requestError) {
+      const message = requestError.response?.data?.message
+        || (requestError.code === 'ECONNABORTED' ? 'The finance server took too long to respond.' : 'Registration failed. Check the details and try again.');
+      setError(message);
+      return { success: false, message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const logout = async () => {
+    try { await api.post('/auth/logout'); } catch { /* Local sign-out must still complete. */ }
+    clearSession();
+  };
+
+  const updateProfile = async (profileData) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.put('/auth/profile', {
+        username: profileData.username,
+        email: profileData.email,
+        phone: profileData.phone,
+      });
+      localStorage.setItem('user', JSON.stringify(response.data));
+      setUser(response.data);
+      return { success: true, user: response.data };
+    } catch (requestError) {
+      const message = requestError.response?.data?.message || 'Profile update failed';
+      setError(message);
+      return { success: false, message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return <AuthContext.Provider value={{ user, initializing, loading, error, login, register, logout, updateProfile }}>{children}</AuthContext.Provider>;
+};

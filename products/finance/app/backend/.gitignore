@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules/
+*.log
+coverage/
+storage/expense-documents/*
+!storage/expense-documents/.gitkeep
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

@@ -1,0 +1,23 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { FiArrowLeft, FiEye, FiFileText, FiPlus } from 'react-icons/fi';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { getProjectById } from '../services/projectService';
+import { createContract, getProjectContracts } from '../../contracts/services/contractService';
+import ContractForm from '../../contracts/components/ContractForm';
+import { getContractTypeDisplay } from '../../contracts/utils/contractType';
+import PageHeader from '../../../components/ui/PageHeader'; import ActionButton from '../../../components/ui/ActionButton'; import Modal from '../../../components/ui/Modal'; import LoadingState from '../../../components/ui/LoadingState'; import EmptyState from '../../../components/ui/EmptyState'; import DataTable from '../../../components/ui/DataTable'; import StatusBadge from '../../../components/ui/StatusBadge'; import { useToast } from '../../../context/ToastContext';
+const money = (value, currency) => value === null || value === undefined ? 'Not set' : `${currency || 'INR'} ${Number(value).toLocaleString('en-IN')}`;
+
+export default function ProjectDetail() {
+  const { id } = useParams(); const navigate = useNavigate(); const { addToast } = useToast(); const [project, setProject] = useState(null); const [contracts, setContracts] = useState([]); const [loading, setLoading] = useState(true); const [adding, setAdding] = useState(false);
+  const load = useCallback(async () => { setLoading(true); try { const [projectData, contractData] = await Promise.all([getProjectById(id), getProjectContracts(id)]); setProject(projectData); setContracts(contractData); } catch (error) { addToast(error.response?.data?.message || 'Failed to load project contracts.', 'error'); } finally { setLoading(false); } }, [id, addToast]);
+  useEffect(() => { load(); }, [load]);
+  if (loading) return <LoadingState text="Loading project contracts..." />;
+  if (!project) return <EmptyState title="Project not found" description="The requested existing project could not be loaded." />;
+  return <div className="space-y-6"><button onClick={() => navigate('/projects')} className="inline-flex items-center gap-2 text-sm font-bold text-violet-700"><FiArrowLeft /> Back to Projects</button>
+    <PageHeader tone="purple" eyebrow="Existing Project" title={project.projectName} description={`${project.client?.clientName || project.student?.name || 'Unlinked'} · ${project.status}`} actions={<ActionButton icon={FiPlus} onClick={() => setAdding(true)}>Add Contract</ActionButton>} />
+    <section className="rounded-2xl border border-slate-200 bg-white p-5"><div className="mb-4 flex items-center gap-3"><FiFileText className="text-violet-700" /><div><h2 className="text-lg font-black text-slate-950">Contracts</h2><p className="text-sm text-slate-500">Contracts and protected documents belonging to this project.</p></div></div>
+      {!contracts.length ? <EmptyState title="No contracts added for this project." description="Add the first contract without changing the existing project or customer." /> : <DataTable><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Contract</th><th className="p-3">Type</th><th className="p-3">Status</th><th className="p-3">Start</th><th className="p-3">End</th><th className="p-3">Value</th><th className="p-3">Documents</th><th className="p-3 text-right">Action</th></tr></thead><tbody className="divide-y">{contracts.map((contract) => <tr key={contract.id}><td className="p-3"><p className="font-bold">{contract.title || 'Untitled contract'}</p><p className="text-xs text-slate-500">{contract.contractNumber || 'No contract number'}</p></td><td className="p-3">{getContractTypeDisplay(contract)}</td><td className="p-3"><StatusBadge status={contract.derivedStatus || contract.status} /></td><td className="p-3">{contract.startDate || 'Not set'}</td><td className="p-3">{contract.endDate || 'Not set'}</td><td className="p-3 font-bold">{money(contract.contractValue, contract.currency)}</td><td className="p-3">{contract.documentCount}</td><td className="p-3 text-right"><Link to={`/contracts/${contract.id}`} className="inline-flex items-center gap-1 font-bold text-violet-700"><FiEye /> View</Link></td></tr>)}</tbody></table></DataTable>}
+    </section><Modal isOpen={adding} onClose={() => setAdding(false)} title="Add Contract"><ContractForm onCancel={() => setAdding(false)} onSubmit={async (payload) => { await createContract(project.id, payload); setAdding(false); addToast('Contract created successfully.', 'success'); load(); }} /></Modal>
+  </div>;
+}

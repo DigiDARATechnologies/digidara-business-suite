@@ -1,0 +1,11 @@
+import express from 'express';
+import { listUsers, revokeAdminUserSessions, updateUserRole, updateUserStatus } from '../../controllers/admin/adminUserController.js';
+import { authorizeRoles, protect } from '../../middleware/authMiddleware.js';
+import { USER_ROLES } from '../../models/User.js';
+const router = express.Router();
+router.use(protect, authorizeRoles(USER_ROLES.ADMIN));
+router.get('/users', listUsers);
+router.patch('/users/:id/status', updateUserStatus);
+router.patch('/users/:id/role', updateUserRole);
+router.post('/users/:id/sessions/revoke', revokeAdminUserSessions);
+export default router;

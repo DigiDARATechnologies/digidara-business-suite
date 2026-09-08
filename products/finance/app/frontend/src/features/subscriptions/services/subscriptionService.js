@@ -1,0 +1,11 @@
+import api from '../../../services/api';
+export const getSubscriptions = async (params = {}) => (await api.get('/subscriptions', { params })).data.subscriptions;
+export const getSubscription = async (id) => (await api.get(`/subscriptions/${id}`)).data.subscription;
+export const createSubscription = async (data) => (await api.post('/subscriptions', data)).data.subscription;
+export const updateSubscription = async (id, data) => (await api.patch(`/subscriptions/${id}`, data)).data.subscription;
+export const deleteSubscription = async (id, reason) => (await api.delete(`/subscriptions/${id}`, { data: { reason } })).data;
+export const subscriptionAction = async (id, action, data = {}) => (await api.post(`/subscriptions/${id}/${action}`, data)).data;
+export const getSubscriptionAnalytics = async () => (await api.get('/subscriptions/analytics')).data;
+export const getResponsibleUsers = async () => (await api.get('/subscriptions/responsible-users')).data.users;
+export const getReminderConfiguration = async () => (await api.get('/subscriptions/reminder-configuration')).data.configuration;
+export const updateReminderConfiguration = async (data) => (await api.patch('/subscriptions/reminder-configuration', data)).data.configuration;
