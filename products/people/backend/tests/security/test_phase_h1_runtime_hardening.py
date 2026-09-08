@@ -2,12 +2,16 @@
 import io
 import inspect
 import json
+from pathlib import Path
 
 import pytest
 
 from config import Config
 from runtime import TrustedProxyMiddleware, trusted_networks
 from services import runtime_readiness
+
+
+PRODUCT_ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.mark.parametrize('value,count',[('',0),('127.0.0.1/32',1),('10.0.0.0/8,192.168.0.0/16',2),('::1/128',1)])
@@ -120,11 +124,12 @@ def test_scheduler_checks_readiness_before_start():
 
 
 def test_backend_startup_has_single_migration_owner():
-    text=open('/app/scripts/start-backend.sh').read()
+    text=(PRODUCT_ROOT / 'scripts' / 'start-backend.sh').read_text()
     assert text.index('python -m migrations.runner') < text.index('exec gunicorn')
 
 
 def test_docker_contract_and_secret_exclusions():
-    dockerfile=open('/app/backend/Dockerfile').read(); ignored=open('/app/.dockerignore').read()
+    dockerfile=(PRODUCT_ROOT / 'backend' / 'Dockerfile').read_text()
+    ignored=(PRODUCT_ROOT / '.dockerignore').read_text()
     assert 'COPY backend/' in dockerfile and 'COPY --chown=app:app scripts/' in dockerfile
     for item in ('.env','private_uploads','*.key','.git'): assert item in ignored
