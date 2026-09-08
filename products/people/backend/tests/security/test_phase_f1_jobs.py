@@ -448,7 +448,7 @@ def test_fresh_migration_rerun_and_nonroot_owner(database):
     assert cur.fetchone()[0].startswith('phase_f1_owner@')
     cur.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version')
     before = cur.fetchall()
-    assert before[-1][0] == '006_phase_f1_job_runs'
+    assert '006_phase_f1_job_runs' in [version for version, _ in before]
     run_migrations(conn)
     cur.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version')
     assert cur.fetchall() == before

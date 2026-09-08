@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.blocking import BlockingScheduler
-from config import Config
 from db import get_db_connection
 from services.job_runner import execute, recover_due
+from services.integration_config import legacy_hikcentral_owner
 from services.sync_service import HikCentralSync
 from services.resignation_service import process_due_resignations
 from services.attendance_report_service import send_daily_attendance_report
@@ -21,8 +21,8 @@ def active_tenants(owner_only=False):
     cursor = conn.cursor()
     try:
         if owner_only:
-            cursor.execute("SELECT id FROM tenants WHERE status='ACTIVE' AND slug=%s",
-                           (Config.LEGACY_INTEGRATION_OWNER_SLUG,))
+            owner = legacy_hikcentral_owner(conn)
+            return [owner['id']] if owner else []
         else:
             cursor.execute("SELECT id FROM tenants WHERE status='ACTIVE'")
         return [row[0] for row in cursor.fetchall()]
@@ -32,13 +32,12 @@ def active_tenants(owner_only=False):
 
 
 def tenant_active(conn, tenant_id, owner_only=False):
+    if owner_only:
+        return legacy_hikcentral_owner(conn,tenant_id) is not None
     cursor = conn.cursor()
     try:
         query = "SELECT id FROM tenants WHERE id=%s AND status='ACTIVE'"
         args = (tenant_id,)
-        if owner_only:
-            query += ' AND slug=%s'
-            args += (Config.LEGACY_INTEGRATION_OWNER_SLUG,)
         cursor.execute(query, args)
         return cursor.fetchone() is not None
     finally:

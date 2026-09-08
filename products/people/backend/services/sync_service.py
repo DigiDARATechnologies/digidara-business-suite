@@ -1,7 +1,6 @@
 import psycopg2
 import psycopg2.extras
 import mysql.connector
-from config import Config
 from db import get_db_connection
 from datetime import datetime
 import logging
@@ -12,25 +11,19 @@ logger = logging.getLogger(__name__)
 
 class HikCentralSync:
     def __init__(self):
-        self.pg_config = {
-            'host': Config.PG_HOST,
-            'user': Config.PG_USER,
-            'password': Config.PG_PASSWORD,
-            'database': Config.PG_NAME,
-            'port': Config.PG_PORT,
-            'connect_timeout': 10,
-            'options': '-c statement_timeout=60000'
-        }
+        self.pg_config = None
 
     def get_pg_connection(self):
+        if self.pg_config is None:
+            raise RuntimeError('Integration ownership has not been resolved')
         return psycopg2.connect(**self.pg_config)
 
     def sync_data(self, owner_tenant_id=None, connection=None):
         """Sync HikCentral data to MySQL attendance.
 
         N13: owner_tenant_id must be the explicitly resolved tenant that owns
-        the legacy integration.  If omitted the method resolves it from Config
-        (backward compat for direct __main__ invocation only).  All employee-ID
+        the legacy integration. If omitted, the enabled database ownership row
+        resolves the owner; missing config never falls back to environment ownership.  All employee-ID
         lookups are scoped to this single owner tenant; foreign-ID collisions are
         rejected before any write.
         """
@@ -42,14 +35,8 @@ class HikCentralSync:
             # Durable jobs own this connection and commit attendance with completion.
             my_conn = connection if connection is not None else get_db_connection()
             my_cur = my_conn.cursor(dictionary=True)
-            if owner_tenant_id is None:
-                my_cur.execute("SELECT id FROM tenants WHERE slug=%s AND status='ACTIVE'", (Config.LEGACY_INTEGRATION_OWNER_SLUG,))
-            else:
-                my_cur.execute("SELECT id FROM tenants WHERE id=%s AND slug=%s AND status='ACTIVE'", (owner_tenant_id, Config.LEGACY_INTEGRATION_OWNER_SLUG))
-            legacy_tenant = my_cur.fetchone()
-            if not legacy_tenant:
-                raise RuntimeError("Legacy integration owner tenant is unavailable")
-            tenant_id = legacy_tenant['id']
+            from services.integration_config import resolve_legacy_pg_config
+            tenant_id, self.pg_config = resolve_legacy_pg_config(my_conn,owner_tenant_id)
 
             pg_conn = self.get_pg_connection()
             pg_cur = pg_conn.cursor(cursor_factory=psycopg2.extras.DictCursor) if hasattr(psycopg2.extras, 'DictCursor') else pg_conn.cursor()

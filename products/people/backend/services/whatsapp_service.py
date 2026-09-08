@@ -1,8 +1,7 @@
-"""Phase D: global credentials and recipients do not prove tenant ownership.
+"""Phase D/F2 containment: tenant metadata does not authorize provider delivery.
 
-No current configuration binds a WhatsApp destination to a tenant. All sends
-remain disabled until a reviewed ownership model exists. HikCentral's owner
-slug does not establish ownership of a WhatsApp destination.
+F2 records configuration and unverified destinations. Verification and delivery
+hardening remain deferred, so all sender entry points stay fail-closed.
 """
 
 OUTBOUND_DISABLED = 'WhatsApp delivery disabled: tenant destination ownership is not configured.'

@@ -25,6 +25,7 @@ from routes.leave import leave_bp
 from routes.checkin import checkin_bp
 from routes.activity import activity_bp
 from routes.sync import sync_bp
+from routes.integrations import integrations_bp
 from routes.documents import documents_bp
 from routes.chatbot import chatbot_bp
 from routes.resignation import resignation_bp
@@ -50,7 +51,7 @@ CORS(
     origins=ALLOWED_ORIGINS,
     supports_credentials=True,
     allow_headers=["Content-Type", "Authorization"],
-    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 )
 
 # ─── Mail Configuration ────────────────────────────────────────────────────────
@@ -101,9 +102,9 @@ def contact_form():
                  f"Message:\n{message}"
         )
         mail.send(msg)
-        print(f"--- [SMTP SENT] Inquiry from {user_email} ---")
+        print("CONTACT_MAIL_SENT")
     except Exception as e:
-        print(f"--- [SMTP ERROR] Failed to send email: {str(e)} ---")
+        print("CONTACT_MAIL_UNAVAILABLE")
         # We still return success to the user so they don't see a server error,
         # but the log will help debug credentials.
         # Alternatively, return 500 if the user absolutely needs to know.
@@ -145,6 +146,7 @@ app.register_blueprint(admin_payroll_bp, url_prefix='/api/admin/payroll')
 app.register_blueprint(leave_bp, url_prefix='/api/leave')
 app.register_blueprint(checkin_bp, url_prefix='/api')
 app.register_blueprint(sync_bp, url_prefix='/api/sync')
+app.register_blueprint(integrations_bp, url_prefix='/api/integrations')
 app.register_blueprint(activity_bp, url_prefix='/api/activity')
 app.register_blueprint(documents_bp, url_prefix='/api/documents')
 app.register_blueprint(chatbot_bp, url_prefix='/api/chatbot')

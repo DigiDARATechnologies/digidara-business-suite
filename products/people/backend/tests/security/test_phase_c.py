@@ -18,6 +18,14 @@ def phase_c(state, monkeypatch):
         state['sql']("INSERT INTO tenant_memberships (id,tenant_id,user_id,employee_id,role,status) VALUES (%s,2,%s,%s,%s,'ACTIVE')", (uid, uid, emp, role))
     alerts = []
     monkeypatch.setattr(WhatsAppService, 'send_leave_application_alert', lambda data: alerts.append(data) or (True, 'mocked'))
+    from db import get_db_connection
+    from services.integration_config import bootstrap_legacy_hikcentral
+    conn = get_db_connection()
+    try:
+        bootstrap_legacy_hikcentral(conn,'digidara')
+        conn.commit()
+    finally:
+        conn.close()
     state['alerts'] = alerts
     return state
 
@@ -135,5 +143,6 @@ def test_scheduler_uses_explicit_configured_owner(phase_c, monkeypatch):
     monkeypatch.setattr(Config, 'LEGACY_INTEGRATION_OWNER_SLUG', 'tenant-b', raising=False)
     calls = []
     monkeypatch.setattr(HikCentralSync, 'sync_data', lambda self, owner_tenant_id, **kwargs: calls.append(owner_tenant_id) or (True,0))
+    phase_c['sql']("UPDATE tenant_integrations SET tenant_id=2 WHERE integration_type='hikcentral'")
     scheduler.sync_hikcentral()
     assert calls == [2]

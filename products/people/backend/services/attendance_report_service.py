@@ -1,6 +1,6 @@
 from datetime import date, datetime, time
 
-from config import Config
+from services.integration_config import whatsapp_metadata
 from db import get_db_connection
 from services.whatsapp_service import WhatsAppService
 
@@ -67,7 +67,7 @@ def build_daily_attendance_report(tenant_id, target_date=None, generated_at=None
         not_in_count = max(0, total_employees - present_count - week_off_count)
 
         return {
-            "company_name": Config.COMPANY_NAME,
+            "company_name": whatsapp_metadata(conn,tenant_id)["company_name"],
             "attendance_date": _format_date(report_date),
             "total_employee_count": total_employees,
             "present": present_count,

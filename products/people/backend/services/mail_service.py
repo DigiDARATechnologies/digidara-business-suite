@@ -85,10 +85,10 @@ class MailService:
             server.login(username, password)
             server.send_message(msg)
             server.quit()
-            print(f"✅ EMAIL SENT: To {to_email}")
+            print("MAIL_SENT")
             return True
         except Exception as e:
-            print(f"❌ MAIL SENDING FAILED: {str(e)}")
+            print("MAIL_NOT_SENT reason=smtp_error")
             return False
 
     @staticmethod

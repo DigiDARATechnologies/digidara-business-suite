@@ -1,6 +1,5 @@
 from authorization import require_permission
 from flask import Blueprint, g, jsonify
-from config import Config
 from db import get_db_connection
 from services.sync_service import HikCentralSync
 
@@ -13,11 +12,8 @@ def trigger_sync():
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute(
-            "SELECT id FROM tenants WHERE slug=%s AND status='ACTIVE'",
-            (Config.LEGACY_INTEGRATION_OWNER_SLUG,)
-        )
-        owner = cursor.fetchone()
+        from services.integration_config import legacy_hikcentral_owner
+        owner = legacy_hikcentral_owner(conn,g.tenant_id)
         if not owner or owner['id'] != g.tenant_id:
             return jsonify({'success': False, 'message': 'This integration is not available for your tenant'}), 403
         owner_tenant_id = owner['id']
