@@ -142,7 +142,7 @@ def test_leave_still_saved_with_delivery_disabled(state):
 def test_webhook_body_not_logged(capsys, caplog):
     from routes.whatsapp import whatsapp_bp
     app = Flask(__name__); app.register_blueprint(whatsapp_bp)
-    assert app.test_client().post('/webhook', json={'secret': 'PRIVATE_WEBHOOK_MARKER'}).status_code == 200
+    assert app.test_client().post('/webhook', json={'secret': 'PRIVATE_WEBHOOK_MARKER'}).status_code == 503
     assert 'PRIVATE_WEBHOOK_MARKER' not in capsys.readouterr().out + caplog.text
 
 

@@ -106,3 +106,11 @@ def integration_mapping(conn, integration_id, mapping_id):
     mappings.save_mapping(conn,g.tenant_id,g.user_id,integration_id,request.get_json(silent=True),mapping_id)
     data = next(row for row in mappings.list_mappings(conn,g.tenant_id,integration_id) if row['id']==mapping_id)
     return data,200,'integration.mapping_updated',mapping_id
+
+
+@integrations_bp.route('/<int:integration_id>/deliveries', methods=['GET'])
+@require_permission('integrations.manage')
+@configuration_endpoint
+def deliveries(conn, integration_id):
+    from services.delivery_security import list_deliveries
+    return list_deliveries(conn,g.tenant_id,integration_id),200,None,None

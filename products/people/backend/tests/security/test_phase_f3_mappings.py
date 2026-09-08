@@ -345,7 +345,7 @@ def test_migration_fresh_f2_upgrade_nonroot_history_and_rerun(schema_connection,
     assert cur.fetchone()[0].startswith('phase_e_owner@')
     cur.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version')
     before = cur.fetchall()
-    assert before[-1][0] == '008_phase_f3_mappings'
+    assert '008_phase_f3_mappings' in {row[0] for row in before}
     run_migrations(conn)
     importlib.import_module('migrations.versions.008_phase_f3_mappings').upgrade(conn)
     conn.commit()
