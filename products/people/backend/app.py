@@ -1,4 +1,4 @@
-from flask import Flask, jsonify
+from flask import Flask, jsonify, g
 from flask_cors import CORS
 from pathlib import Path
 from dotenv import load_dotenv
@@ -34,10 +34,13 @@ from routes.me import me_bp
 from flask_mail import Mail, Message
 from middleware.auth import register_auth_middleware
 from config import Config
+from runtime import TrustedProxyMiddleware, register_request_observability
 
 Config.validate()
 
 app = Flask(__name__)
+app.wsgi_app = TrustedProxyMiddleware(app.wsgi_app, Config.TRUSTED_PROXY_CIDRS, Config.TRUSTED_PROXY_HOPS)
+register_request_observability(app)
 
 # ─── Security: Restrict CORS to known origins ─────────────────────────────────
 _raw_origins = os.environ.get(
@@ -102,14 +105,16 @@ def contact_form():
                  f"Message:\n{message}"
         )
         mail.send(msg)
+        delivered = True
         print("CONTACT_MAIL_SENT")
     except Exception as e:
+        delivered = False
         print("CONTACT_MAIL_UNAVAILABLE")
         # We still return success to the user so they don't see a server error,
         # but the log will help debug credentials.
         # Alternatively, return 500 if the user absolutely needs to know.
     
-    return jsonify({"success": True, "message": "Inquiry received. We will contact you shortly."}), 200
+    return jsonify({"success": True, "message": "Inquiry received.", "notification_sent": delivered}), 200
 
 # ─── Health check and index endpoints ──────────────────────────────────────────
 @app.route('/', methods=['GET'])
@@ -129,6 +134,14 @@ def api_index():
 @app.route('/api/health', methods=['GET'])
 def health_check():
     return jsonify({"status": "ok", "message": "Backend is running"}), 200
+
+
+@app.route('/api/ready', methods=['GET'])
+def readiness_check():
+    from db import get_db_connection
+    from services.runtime_readiness import check
+    ready, reason = check(get_db_connection)
+    return jsonify({"status": "ready" if ready else "unavailable", "reason": reason}), 200 if ready else 503
 
 
 
@@ -173,9 +186,7 @@ def handle_exception(e):
         return jsonify({"success": False, "error": str(e.description)}), e.code
     
     # Otherwise print to console and return a generic JSON 500
-    print(f"--- CRITICAL BACKEND ERROR: {str(e)} ---")
-    import traceback
-    traceback.print_exc()
+    app.logger.error("request_failed request_id=%s error_type=%s", getattr(g,'request_id','unavailable'), type(e).__name__)
     return jsonify({"success": False, "error": "Something went wrong on the server."}), 500
 
 # Compatibility wrappers use the dedicated scheduler's durable execution path.

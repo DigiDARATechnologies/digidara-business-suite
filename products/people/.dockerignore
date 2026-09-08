@@ -12,6 +12,11 @@ backend/.pytest_cache
 backend/private_uploads
 **/*.py[cod]
 **/*.log
+**/*.pem
+**/*.key
+**/*.p12
+**/.coverage
+**/htmlcov
 docs
 
 # Environment variants and database backups

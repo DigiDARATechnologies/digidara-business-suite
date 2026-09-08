@@ -80,7 +80,7 @@ class MailService:
 
         try:
             # 3. Connect and Send
-            server = smtplib.SMTP(server_host, server_port)
+            server = smtplib.SMTP(server_host, server_port, timeout=10)
             server.starttls()  # Secure the connection
             server.login(username, password)
             server.send_message(msg)

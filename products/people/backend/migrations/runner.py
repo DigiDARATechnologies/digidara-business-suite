@@ -13,6 +13,12 @@ def _versions():
     return [(name, importlib.import_module(f"migrations.versions.{name}")) for name in names]
 
 
+def latest_version():
+    versions=_versions()
+    if not versions: raise RuntimeError("No application migrations are installed")
+    return versions[-1][0]
+
+
 def run_migrations(connection=None):
     """Apply each migration once. Production deployments should run this before web startup."""
     owns_connection = connection is None

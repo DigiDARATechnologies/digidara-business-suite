@@ -38,6 +38,7 @@ PUBLIC_ROUTES = {
     ("GET",  "/api/whatsapp/webhook"),
     ("POST", "/api/whatsapp/webhook"),
     ("GET",  "/api/health"),
+    ("GET",  "/api/ready"),
 }
 
 PUBLIC_PREFIXES = []

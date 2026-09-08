@@ -16,12 +16,13 @@ COPY --chown=app:app scripts/ /app/scripts/
 RUN mkdir -p \
       /app/backend/private_uploads/documents \
       /app/backend/private_uploads/profile_pictures \
-    && chown -R app:app /app
+    && chown -R app:app /app \
+    && chmod 0555 /app/scripts/start-backend.sh
 
 USER app
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)" || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/ready', timeout=3)" || exit 1
 
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "4", "--timeout", "120", "app:app"]
+CMD ["/app/scripts/start-backend.sh"]

@@ -133,6 +133,12 @@ def register_jobs(scheduler):
 def main():
     logging.basicConfig(level=logging.INFO)
     try:
+        from services.runtime_readiness import check
+        from db import get_db_connection
+        ready,reason=check(get_db_connection)
+        if not ready:
+            logger.error('Scheduler not ready reason=%s',reason)
+            raise SystemExit(1)
         scheduler = BlockingScheduler(timezone=APP_TIMEZONE)
         register_jobs(scheduler)
         logger.info('Dedicated durable scheduler starting; wake interval=30 seconds')

@@ -2,9 +2,10 @@ from services.mail_service import MailService
 
 
 class FakeSmtp:
-    def __init__(self, host, port):
+    def __init__(self, host, port, timeout=None):
         self.host = host
         self.port = port
+        self.timeout = timeout
         self.login_args = None
         self.message = None
 
@@ -30,10 +31,11 @@ def test_gmail_configuration_normalizes_grouped_app_password(monkeypatch):
     instances = []
     monkeypatch.setattr(
         "services.mail_service.smtplib.SMTP",
-        lambda host, port: instances.append(FakeSmtp(host, port)) or instances[-1],
+        lambda host, port, timeout=None: instances.append(FakeSmtp(host, port, timeout)) or instances[-1],
     )
     assert MailService.send_email("recipient@example.com", "Subject", "<p>Body</p>") is True
     assert instances[0].login_args == ("employee@example.com", "abcdefghijklmnop")
+    assert instances[0].timeout == 10
     assert instances[0].message["From"] == "employee@example.com"
 
 

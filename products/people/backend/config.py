@@ -70,6 +70,11 @@ class Config:
     AI_SQL_ENABLED = os.environ.get('AI_SQL_ENABLED', 'false').lower() in ('1', 'true', 'yes')
     # N13: The one tenant slug that owns the legacy HikCentral integration.
     LEGACY_INTEGRATION_OWNER_SLUG = os.environ.get('LEGACY_INTEGRATION_OWNER_SLUG', 'digidara')
+    CORS_ORIGINS = os.environ.get('CORS_ORIGINS', '')
+    TRUSTED_PROXY_CIDRS = os.environ.get('TRUSTED_PROXY_CIDRS', '')
+    TRUSTED_PROXY_HOPS = int(os.environ.get('TRUSTED_PROXY_HOPS', '1'))
+    RATELIMIT_STORAGE_URI = os.environ.get('RATELIMIT_STORAGE_URI', 'memory://')
+    APP_TIMEZONE = os.environ.get('APP_TIMEZONE', 'Asia/Kolkata')
 
     @classmethod
     def validate(cls):
@@ -79,6 +84,17 @@ class Config:
                 raise RuntimeError(f"Missing required production configuration: {', '.join(missing)}")
             if len(cls.JWT_SECRET) < 32 or len(cls.SECRET_KEY) < 32:
                 raise RuntimeError("Production SECRET_KEY and JWT_SECRET must each be at least 32 characters")
+            placeholders=('replace-with','changeme','change-me','local-only')
+            if any(str(value).lower().startswith(marker) for value in (cls.SECRET_KEY,cls.JWT_SECRET,cls.DB_PASSWORD) for marker in placeholders):
+                raise RuntimeError("Production configuration contains a placeholder credential")
+            if cls.RATELIMIT_STORAGE_URI.startswith('memory://'):
+                raise RuntimeError("Production requires a shared RATELIMIT_STORAGE_URI")
+            if cls.TRUSTED_PROXY_HOPS != 1 or not cls.TRUSTED_PROXY_CIDRS:
+                raise RuntimeError("Production requires one explicitly trusted proxy hop and TRUSTED_PROXY_CIDRS")
+            if '*' in [origin.strip() for origin in cls.CORS_ORIGINS.split(',')]:
+                raise RuntimeError("Production CORS_ORIGINS cannot contain wildcard origins")
+            from zoneinfo import ZoneInfo
+            ZoneInfo(cls.APP_TIMEZONE)
 
 # ============================================================
 # OFFICE LOCATION CONFIGURATION (Tiruchirappalli)
