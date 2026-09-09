@@ -1,322 +1,62 @@
-================================================================================
-       DIGIDARA PEOPLE — CHATBOT KNOWLEDGE BASE
-       Complete Q&A Content for HR Platform Chatbot
-================================================================================
-
---------------------------------------------------------------------------------
-SECTION 1: ABOUT DIGIDARA PEOPLE
---------------------------------------------------------------------------------
-
-Q: What is DigiDARA People?
-A: DigiDARA People is an all-in-one HR and Workforce Management Software developed by DigiDARA Technologies. It is designed to help organizations simplify HR operations, automate payroll, manage attendance, handle leave requests, and unlock the full potential of their teams — all from one intelligent command center.
-
-Q: Who made DigiDARA People?
-A: DigiDARA People is built by DigiDARA Technologies, a technology company based in Trichy (Tiruchirappalli), Tamil Nadu, India. It is developed with deep understanding of regional business requirements and trusted by organizations across Tamil Nadu.
-
-Q: What is the tagline of DigiDARA People?
-A: "The Future of Workforce Intelligence." DigiDARA People is described as the all-in-one HR platform for modern growth — simplifying operations, automating payroll, and unlocking your team's full potential.
-
-Q: Where is DigiDARA People developed?
-A: DigiDARA People is developed in Trichy (Tiruchirappalli), Tamil Nadu, India, with deep local expertise and understanding of regional business requirements.
-
-Q: Is DigiDARA People a cloud-based platform?
-A: Yes, DigiDARA People is a modern web-based HR platform accessible from any device through a browser. It is designed for secure, centralized management of your workforce data.
-
-Q: What type of software is DigiDARA People?
-A: DigiDARA People is a Human Resource Management Software (HRMS) — also called an HR platform or workforce management software. It covers employee management, attendance, payroll, leave, analytics, and AI-powered HR assistance.
-
---------------------------------------------------------------------------------
-SECTION 2: CORE FEATURES
---------------------------------------------------------------------------------
-
-Q: What are the main features of DigiDARA People?
-A: DigiDARA People offers six core features:
-   1. Employee Management
-   2. Smart Attendance Tracking
-   3. Payslip Generator
-   4. Leave Management
-   5. HR Analytics
-   6. AI HR Chatbot
-
-Q: What is the Employee Management feature?
-A: The Employee Profile Management feature allows organizations to maintain complete employee records in a centralized system. It stores personal details, department information, job roles, and employment data securely, with easy access to employee histories and career progression tracking.
-
-Q: How does Smart Attendance Tracking work?
-A: DigiDARA People tracks employee attendance with automated check-in and check-out records. It generates accurate attendance reports, supports multiple shifts, tracks overtime, and manages remote work attendance — all automatically.
-
-Q: What is the Payslip Generator?
-A: The Payslip and Payroll Management feature allows HR teams to generate professional payslips with detailed salary breakdowns instantly. It automates calculations for deductions, bonuses, and statutory compliances, with employee self-service access to their payslips.
-
-Q: How does Leave Management work in DigiDARA People?
-A: The Leave Management System simplifies leave requests and approvals with a structured workflow. HR teams can define leave policies, track leave balances, manage approvals, and keep everything organized and transparent for both HR and employees.
-
-Q: What is the AI HR Chatbot?
-A: DigiDARA People includes an intelligent AI-powered assistant that answers HR queries instantly — 24 hours a day, 7 days a week. It can answer questions about leave policies, salary details, attendance, and more, reducing the HR team's workload significantly.
-
-Q: Does DigiDARA People have an analytics feature?
-A: Yes. DigiDARA People includes HR Analytics that enables real-time workforce insights, performance tracking, and reporting. HR teams can access real-time reports on attendance, payroll, and employee data to make better business decisions.
-
-Q: Can employees access their own information?
-A: Yes. DigiDARA People includes an Employee Self-Service Portal where employees can view their payslips, check attendance records, apply for leave, and access other HR-related information on their own without needing to contact HR.
-
---------------------------------------------------------------------------------
-SECTION 3: BENEFITS
---------------------------------------------------------------------------------
-
-Q: What are the benefits of using DigiDARA People?
-A: The key benefits of DigiDARA People are:
-   - Simplify employee management processes
-   - Improve HR team efficiency and productivity
-   - Reduce manual administrative workload
-   - Secure and centralized employee data management
-   - Enable better workforce insights and analytics
-   - Streamline attendance and payroll operations
-   - Enhance employee experience and engagement
-   - Scale with your growing organization
-
-Q: How does DigiDARA People improve HR efficiency?
-A: DigiDARA People automates repetitive HR tasks such as attendance tracking, payslip generation, leave approvals, and reporting — freeing up HR teams to focus on more strategic work. It has been shown to improve efficiency by up to 24%.
-
-Q: Is my employee data secure on DigiDARA People?
-A: Yes. DigiDARA People uses enterprise-grade security measures including AES-256 encryption for data at rest and TLS 1.3 for data in transit. All data is managed in a centralized and secure environment. DigiDARA Technologies follows global standards like GDPR and SOC2 for data protection.
-
-Q: Will DigiDARA People reduce paperwork?
-A: Absolutely. DigiDARA People eliminates manual HR paperwork by digitizing employee records, attendance, payroll, and leave management. Everything is managed online in one centralized platform.
-
-Q: Can DigiDARA People grow with my company?
-A: Yes. DigiDARA People is a scalable solution designed to grow with your organization — whether you are a small startup or a large multi-location enterprise.
-
---------------------------------------------------------------------------------
-SECTION 4: WHO CAN USE IT (TARGET AUDIENCE)
---------------------------------------------------------------------------------
-
-Q: Who is DigiDARA People designed for?
-A: DigiDARA People is designed for organizations of all sizes and industries, including:
-   - Startups and growing companies
-   - Technology companies and IT firms
-   - Educational institutions
-   - Healthcare organizations
-   - Manufacturing units
-   - Service-based businesses
-   - Multi-location enterprises
-
-Q: Is DigiDARA People suitable for small businesses?
-A: Yes. DigiDARA People is ideal for startups and small businesses looking to streamline their HR processes without complex setups. It is designed for quick implementation and ease of use.
-
-Q: Can large enterprises use DigiDARA People?
-A: Yes. DigiDARA People is built to scale and supports multi-location enterprises with centralized data management, real-time analytics, and enterprise-grade security.
-
-Q: Is DigiDARA People suitable for educational institutions?
-A: Yes. Educational institutions are one of the key target audiences for DigiDARA People. It can manage teaching and non-teaching staff records, attendance, payroll, and leave efficiently.
-
-Q: Can healthcare organizations use DigiDARA People?
-A: Yes. Healthcare organizations can use DigiDARA People to manage their staff records, shift-based attendance, payroll, and leave management in a structured and compliant manner.
-
-Q: Is DigiDARA People suitable for manufacturing companies?
-A: Yes. Manufacturing units can use DigiDARA People for shift management, overtime tracking, attendance automation, and payroll processing for their workforce.
-
---------------------------------------------------------------------------------
-SECTION 5: USE CASES / WHAT YOU CAN DO
---------------------------------------------------------------------------------
-
-Q: What can I achieve with DigiDARA People?
-A: With DigiDARA People, your organization can:
-   - Automate employee onboarding and documentation
-   - Track attendance and manage shifts efficiently
-   - Generate accurate payslips in seconds
-   - Monitor leave balances and approvals
-   - Access real-time HR analytics and reports
-   - Maintain compliance with labor regulations
-
-Q: Can DigiDARA People handle employee onboarding?
-A: Yes. DigiDARA People helps automate employee onboarding and documentation, making the process faster and more organized for new hires.
-
-Q: Can DigiDARA People generate payslips automatically?
-A: Yes. DigiDARA People can generate professional payslips in seconds with automated salary calculations, deductions, bonuses, and statutory compliance details.
-
-Q: Can I track shifts with DigiDARA People?
-A: Yes. DigiDARA People supports multiple shifts and allows HR teams to manage and track attendance across different shifts efficiently.
-
-Q: Does DigiDARA People help with labor law compliance?
-A: Yes. DigiDARA People is built to help organizations maintain compliance with labor regulations through accurate record keeping, statutory deduction calculations, and audit-ready reporting.
-
---------------------------------------------------------------------------------
-SECTION 6: WHY CHOOSE DIGIDARA PEOPLE
---------------------------------------------------------------------------------
-
-Q: Why should I choose DigiDARA People over other HR software?
-A: There are six key reasons why DigiDARA People stands out:
-   1. User-Centric Design — Intuitive interface for both HR teams and employees.
-   2. Rapid Implementation — Quick setup to get your organization running in days, not months.
-   3. Proven Excellence — Trusted by organizations across Tamil Nadu with a track record of success.
-   4. Continuous Innovation — Regular updates and new features based on customer feedback.
-   5. Local Expertise — Built in Trichy with deep understanding of regional business needs.
-   6. Dedicated Support — Comprehensive training, onboarding assistance, and ongoing technical support.
-
-Q: How quickly can DigiDARA People be set up?
-A: DigiDARA People is designed for rapid implementation. Your organization can be up and running in days, not months, with minimal technical setup required.
-
-Q: Is DigiDARA People regularly updated?
-A: Yes. DigiDARA Technologies continuously updates DigiDARA People with new features and improvements based on customer feedback and industry trends.
-
-Q: Does DigiDARA People offer training and support?
-A: Yes. DigiDARA People comes with comprehensive training, onboarding assistance, and ongoing technical support to help your team get the most out of the platform.
-
-Q: How many companies trust DigiDARA People?
-A: DigiDARA People is trusted by 500+ HR leaders and organizations across Tamil Nadu.
-
-Q: What are the smart company benefits of DigiDARA People?
-A: Smart companies choose DigiDARA People because it offers:
-   - Comprehensive employee management
-   - Automated attendance tracking
-   - Instant payslip generation
-   - Streamlined leave workflows
-   - Real-time HR analytics
-   - Enterprise-grade security
-   - Employee self-service portal
-   - Scalable solution for growth
-
---------------------------------------------------------------------------------
-SECTION 7: CONTACT & SUPPORT
---------------------------------------------------------------------------------
-
-Q: How can I contact DigiDARA People?
-A: You can reach the DigiDARA People team through the following:
-   - Phone: +91 95004 06945
-   - Email: support@digidaratechnologies.com
-   - Contact Form: Available on the DigiDARA People website homepage
-
-Q: What is the phone number for DigiDARA People?
-A: You can call DigiDARA People at +91 95004 06945.
-
-Q: What is the email address for DigiDARA People support?
-A: You can email the team at support@digidaratechnologies.com.
-
-Q: Can I request a demo of DigiDARA People?
-A: Yes. You can schedule a personalized demo by contacting the DigiDARA team via phone at +91 95004 06945, email at support@digidaratechnologies.com, or by filling the contact form on the website.
-
-Q: Is there a free trial available?
-A: Yes. DigiDARA People offers a Free Trial. You can get started by clicking "Start Free Trial" on the homepage or by contacting the team directly.
-
-Q: How do I get started with DigiDARA People?
-A: To get started, you can:
-   1. Click "Start Free Trial" on the homepage.
-   2. Fill the contact form on the website.
-   3. Call: +91 95004 06945
-   4. Email: support@digidaratechnologies.com
-
-Q: Can I explore DigiDARA People before buying?
-A: Yes. DigiDARA People offers an "Explore Demo" option where you can experience the platform before committing. Contact the team to schedule your personalized demo.
-
---------------------------------------------------------------------------------
-SECTION 8: PRIVACY & SECURITY
---------------------------------------------------------------------------------
-
-Q: Is my data safe with DigiDARA People?
-A: Yes. DigiDARA Technologies treats your data as their own. They use bank-grade AES-256 encryption for data at rest and TLS 1.3 for data in transit, and strictly adhere to global standards like GDPR and SOC2.
-
-Q: Does DigiDARA sell my data to third parties?
-A: No. DigiDARA Technologies never sells your data to third parties. They collect only what is necessary to provide their HR services.
-
-Q: What data does DigiDARA People collect?
-A: DigiDARA People collects only the data necessary to provide HR services, including organizational profiles, employee metadata, payroll configurations, and usage logs.
-
-Q: What are my data rights as a user?
-A: As a user of DigiDARA People, you have the following rights:
-   - Right to access and export your data
-   - Right to rectification of inaccurate information
-   - Right to erasure (the "right to be forgotten")
-   - Right to restrict or object to processing
-
-Q: Does DigiDARA People comply with GDPR?
-A: Yes. DigiDARA Technologies adheres to global standards including GDPR and SOC2 to ensure your organizational information remains confidential and secure.
-
-Q: Where is my data stored?
-A: Your data is hosted on secure, isolated cloud instances with consistent protection regardless of geographic location, maintaining the highest international security standards.
-
---------------------------------------------------------------------------------
-SECTION 9: LOGIN & PLATFORM USAGE
---------------------------------------------------------------------------------
-
-Q: How do I log in to DigiDARA People?
-A: Go to the DigiDARA People login page and enter your Employee ID or Email Address along with your password, then click Sign In.
-
-Q: I forgot my password. What should I do?
-A: On the login page, click the "Forgot Password?" link and follow the instructions to reset your password via your registered email address.
-
-Q: What are the different user roles in DigiDARA People?
-A: DigiDARA People has two main user roles:
-   - Administrator / Admin — Access to the full admin dashboard, employee management, payroll, attendance reports, and all HR features.
-   - Employee — Access to the employee dashboard to view personal attendance, payslips, apply for leave, and access self-service features.
-
-Q: What can an Admin do in DigiDARA People?
-A: An Admin can:
-   - Manage all employee profiles and records
-   - View and manage attendance for all employees
-   - Process payroll and generate payslips
-   - Approve or reject leave requests
-   - Access real-time HR analytics and reports
-   - Configure company settings and policies
-   - Manage notifications and approvals
-
-Q: What can an Employee do in DigiDARA People?
-A: An Employee can:
-   - View their personal dashboard
-   - Check their attendance records
-   - Download or view their payslips
-   - Apply for leave and track leave balances
-   - View personal profile and documents
-   - Use the AI HR chatbot for HR queries
-
-Q: Is the platform accessible on mobile?
-A: Yes. DigiDARA People is a web-based platform accessible from any device including smartphones, tablets, and desktops via a web browser.
-
---------------------------------------------------------------------------------
-SECTION 10: GENERAL CHATBOT RESPONSES
---------------------------------------------------------------------------------
-
-Q: Hello / Hi
-A: Hello! Welcome to DigiDARA People — your intelligent HR platform. How can I assist you today? You can ask me about our features, pricing, how to get started, or anything about managing your workforce.
-
-Q: What can you help me with?
-A: I can help you with information about:
-   - DigiDARA People features (attendance, payroll, leave, analytics, AI chatbot)
-   - How to get started or request a demo
-   - Contact and support details
-   - Privacy and data security
-   - Who DigiDARA People is best suited for
-   - Benefits and why to choose DigiDARA People
-
-Q: Thank you / Thanks
-A: You're welcome! If you have any more questions about DigiDARA People, feel free to ask. We're here to help!
-
-Q: I want to know more about your product.
-A: DigiDARA People is a complete HR and Workforce Management Platform built by DigiDARA Technologies. It includes employee management, smart attendance tracking, payroll and payslip generation, leave management, HR analytics, and an AI HR chatbot — all in one platform. Would you like to know about a specific feature, or shall I tell you how to get started?
-
-Q: I need help.
-A: Of course! You can ask me any question about DigiDARA People — features, how to use the platform, contact details, or how to get started. If you need direct assistance, our support team is available at:
-   - Phone: +91 95004 06945
-   - Email: support@digidaratechnologies.com
-
-Q: What is the cost / pricing of DigiDARA People?
-A: For detailed pricing information tailored to your organization's size and needs, please contact our team directly:
-   - Phone: +91 95004 06945
-   - Email: support@digidaratechnologies.com
-   We also offer a Free Trial so you can experience the platform before making any decision.
-
-Q: Is there a mobile app for DigiDARA People?
-A: DigiDARA People is accessible through any web browser on mobile, tablet, or desktop — no app download needed. Just open your browser and log in from anywhere.
-
-Q: How is DigiDARA People different from other HR software?
-A: DigiDARA People stands out because of its user-centric design, rapid implementation (days, not months), local expertise from Trichy, AI-powered HR chatbot, continuous product updates, and dedicated customer support — all at a competitive value for organizations in Tamil Nadu and beyond.
-
-Q: Can DigiDARA People integrate with other tools?
-A: DigiDARA People includes built-in integrations and synchronization capabilities. For specific integration requirements, please contact our team at support@digidaratechnologies.com or call +91 95004 06945.
-
-================================================================================
-END OF CHATBOT KNOWLEDGE BASE
-Company: DigiDARA Technologies
-Product: DigiDARA People — Enterprise HR Platform
-Contact: +91 95004 06945 | support@digidaratechnologies.com
-Location: Trichy, Tamil Nadu, India
-================================================================================
+DIGIDARA PEOPLE — CURRENT PRODUCT KNOWLEDGE
+
+DigiDARA People is a tenant-aware HR and workforce application for employee records, attendance, leave, payroll, documents, resignations, notifications, and controlled integrations. Describe only the capabilities below. Never claim access to live employee or company data through this knowledge document.
+
+ROLES AND ACCESS
+- Administrators use permissions to manage workforce records and operational workflows.
+- Employee Self Service (ESS) lets employees access their own profile, attendance, activity, leave, reports, and resignation features within their permissions.
+- Access is membership-based and tenant-scoped. A user cannot select another tenant through chatbot text.
+
+EMPLOYEES AND ACCOUNTS
+- Employee Profiles supports creating, finding, reviewing, editing, and deactivating employee records.
+- Records include supported personal, contact, employment, department, designation, manager, bank, and salary fields.
+- Employees → Credentials supports account provisioning, activation resend, and authorized credential recovery.
+- Historical HR records are retained according to the employee lifecycle rather than fabricated or silently reassigned.
+
+ATTENDANCE
+- Attendance includes summary and detailed views, muster views, employee attendance, check-in/check-out records, and supported WFH/late status reporting.
+- Attendance uses configured office/geofence rules where enabled. HikCentral imports require an administrator-owned integration and explicit external-to-employee mappings.
+- The current product does not provide a general-purpose roster or complex shift scheduling engine.
+
+LEAVE
+- Employees can submit and review leave requests. Authorized administrators can review, approve, reject, or cancel requests through the supported workflow.
+- Half-day leave is represented as 0.5 day. AM/PM segments and a full entitlement ledger are not current features.
+
+PAYROLL AND PAYMENTS
+- Payroll Run provides calculation, review, generation/finalization, approval-related views, salary structure, adjustments, history, comparison, and dashboard views.
+- Payroll is the authoritative calculation record. Payments represent settlement/history. Historical payments without a payroll link remain identifiable legacy history.
+- Finalized payroll and adjustment history are protected by lifecycle rules. The assistant must never invent salary values or claim that a payroll action was completed.
+
+DOCUMENTS
+- Authorized users can upload, list, download, replace, and delete supported employee documents through private authenticated endpoints.
+- Document access follows employee and tenant permissions. There is no public document URL.
+
+DASHBOARDS, REPORTS, AND NOTIFICATIONS
+- Dashboard shows supported workforce and attendance indicators.
+- Attendance, employee analytics, payroll history/dashboard, and employee reports provide the reporting views currently available.
+- The notification bell surfaces current application alerts. Notifications do not prove an external message was delivered.
+
+RESIGNATIONS
+- Employees can submit and review resignation requests. Authorized administrators can review requests, approve or reject them, and manage supported notice-period information.
+
+SETTINGS AND COMPANY PROFILE
+- Settings contains available user preferences. Company Profile contains organization information available to authorized users.
+
+INTEGRATIONS
+- Tenant-owned integration configuration supports controlled provider records, approved secret references, destinations, external identity mappings, delivery records, and scheduled execution.
+- HikCentral synchronization requires explicit mappings; unmapped records are skipped.
+- Provider activation depends on verified external contracts and deployment credentials. Do not claim that WhatsApp or another optional provider is active.
+
+CHATBOT BEHAVIOR
+- Supported live HR questions are answered by deterministic, permission-checked, tenant-scoped handlers before this knowledge is used.
+- Supported how-to questions are answered by local workflow guidance.
+- Groq may answer remaining product or general questions when configured. It receives only the current question, a safe role label, and this static knowledge.
+- Previous chat history, HR query results, employee records, database schema, credentials, and tenant identifiers are not sent to Groq.
+- AI-generated SQL is disabled.
+
+SAFE ANSWERING RULES
+- Give concise directions using the screen names above.
+- Ask for clarification when a short question lacks enough context.
+- Do not invent recruitment/ATS, enterprise SSO/SCIM, advanced statutory automation, AI agents, complex shift scheduling, live provider status, compliance certifications, customer counts, pricing, or implementation guarantees.
+- Never claim an action or delivery succeeded unless the application actually reports it.
+- For account or permission problems, direct the user to an authorized administrator or Help & Support.

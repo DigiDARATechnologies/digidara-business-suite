@@ -31,17 +31,20 @@ def ask():
         live_result = route_live_data(message, g.tenant_id, has_permission)
         if live_result:
             # Server provenance describes output; it never authorizes browser history.
-            return jsonify(success=True, **live_result, context_policy='internal_only')
+            return jsonify(success=True, **live_result, context_policy='internal_only',
+                           response_mode='deterministic_live_data')
         workflow_result = route_workflow_guidance(message)
         if workflow_result:
-            return jsonify(success=True, **workflow_result, context_policy='internal_only')
+            return jsonify(success=True, **workflow_result, context_policy='internal_only',
+                           response_mode='workflow_guidance')
         result = AIWebsiteAssistant.handle(
             question=message, history=[],
             user_role=str(getattr(g, 'user_role', 'Employee')),
             employee_id=getattr(g, 'employee_id', None),
         )
         return jsonify(success=True, response=result['response'],
-                       intent=result.get('intent', 'UNKNOWN'), context_policy='current_message_only')
+                       intent=result.get('intent', 'UNKNOWN'), context_policy='current_message_only',
+                       response_mode=result.get('response_mode', 'local_fallback'))
     except Exception:
         logger.warning('chatbot_request_failed scope=internal')
         return jsonify(success=False, error='Something went wrong. Please try again.'), 500
@@ -57,7 +60,8 @@ def public_chat():
         # Forged user/assistant/safe labels cannot authorize old private output.
         result = AIWebsiteAssistant.handle(message, [], user_role='Public', employee_id=None)
         return jsonify(success=True, response=result['response'],
-                       intent=result.get('intent', 'PUBLIC_ASSISTANT'), context_policy='current_message_only')
+                       intent=result.get('intent', 'PUBLIC_ASSISTANT'), context_policy='current_message_only',
+                       response_mode=result.get('response_mode', 'local_fallback'))
     except Exception:
         logger.warning('chatbot_request_failed scope=public')
         return jsonify(success=False, error='I could not prepare an answer. Please try again.'), 500

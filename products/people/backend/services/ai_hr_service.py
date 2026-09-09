@@ -178,13 +178,31 @@ def local_service_fallback(question: str, user_role: str) -> str:
             return "Open the Leave section to review your requests or submit a new leave application. Complete the leave type, dates, and reason, then submit it for approval."
         return "Open the Leave or Approvals section to review pending requests, inspect the dates and reason, and approve or reject each request."
     if "attendance" in normalized or "absent" in normalized or "present" in normalized:
-        return "Open the Attendance section to view daily status, check-in and check-out times, total hours, and attendance history. Live totals require the AI data service to reconnect."
+        return "Open the Attendance section to view daily status, check-in and check-out times, total hours, and attendance history. You can also ask a supported live attendance question such as “Who is absent today?”"
     if "salary" in normalized or "payroll" in normalized or "payslip" in normalized:
         if is_employee:
             return "Open My Profile and select Salary Details to review your salary configuration and payroll history."
         return "Open Payroll to calculate, review, generate, or inspect payroll records for the selected month."
     if "profile" in normalized:
         return "Open My Profile, choose the relevant section, select Edit Profile, enter the changes, and select Save Changes."
+    if "employee" in normalized:
+        if is_employee:
+            return "Open My Profile to review your personal and employment information. Contact your administrator for fields you cannot edit."
+        return "Open Employees → Employee Profiles to search, add, review, edit, or deactivate an employee record."
+    if "document" in normalized:
+        return "Open the employee profile and use its Documents section to view or manage authorized employee documents."
+    if "report" in normalized or "analytics" in normalized or "dashboard" in normalized:
+        if is_employee:
+            return "Open My Reports for your available personal reports, or use My Attendance for attendance history."
+        return "Open Dashboard for workforce indicators, Attendance for attendance reports, or Payroll Run for payroll summaries and history."
+    if "setting" in normalized or "company profile" in normalized:
+        return "Open Settings for your account preferences. Authorized administrators can use Company Profile for organization details."
+    if "integration" in normalized or "hikcentral" in normalized:
+        if is_employee:
+            return "Integration configuration is restricted to authorized administrators."
+        return "Integration setup is an administrator operation. Configure tenant-owned connections, destinations, and explicit employee mappings before enabling scheduled synchronization."
+    if "notification" in normalized:
+        return "Use the notification bell to review current alerts and follow the linked item when action is required."
     if "task" in normalized:
         return "Open the Tasks or Activity section to review assigned work, deadlines, and current status."
     if "resign" in normalized:
@@ -219,7 +237,7 @@ class AIWebsiteAssistant:
             question = str(question).strip()[:1000]
             history = []  # Never trust browser provenance, including forged user messages.
             if not question:
-                return {"response": "Please ask me a question!", "intent": "UNKNOWN"}
+                return {"response": "Please ask me a question!", "intent": "UNKNOWN", "response_mode": "local_fallback"}
 
             # Step 1: Detect intent
             intent = detect_intent(question, history)
@@ -236,17 +254,19 @@ class AIWebsiteAssistant:
                 return {
                     "response": "Live HR database questions are temporarily disabled while DigiDARA moves them to audited, tenant-safe tools.",
                     "intent": intent,
-                    "code": "AI_SQL_DISABLED"
+                    "code": "AI_SQL_DISABLED",
+                    "response_mode": "local_fallback"
                 }
 
             else:  # UNKNOWN — use the conversational model instead of a canned refusal.
                 response = generate_knowledge_response(question, history, intent, user_role)
 
-            return {"response": response, "intent": intent}
+            return {"response": response, "intent": intent, "response_mode": "groq"}
 
         except Exception:
             logger.warning('chatbot_response_unavailable')
             return {
                 "response": local_service_fallback(question, user_role),
-                "intent": "UNKNOWN"
+                "intent": "UNKNOWN",
+                "response_mode": "local_fallback"
             }

@@ -206,6 +206,14 @@ WORKFLOW_GUIDANCE = (
     (re.compile(r"\bhow\b.*\b(add|create)\b.*\bemployee\b", re.I), "Open Employees, choose Add Employee, complete the required employment and contact fields, then save and provision access through the approved credentials workflow."),
     (re.compile(r"\bhow\b.*\b(mark|record)\b.*\battendance\b", re.I), "Open Attendance and use the authorized attendance workflow to review or record the employee's daily status."),
     (re.compile(r"\bhow\b.*\b(process|approve|reject)\b.*\bresignation\b", re.I), "Open Resignation Management, review the request and notice details, then use the authorized approve or reject action."),
+    (re.compile(r"\bhow\b.*\b(edit|update)\b.*\bemployee\b", re.I), "Go to Employees → Employee Profiles, select the employee, choose Edit, update the permitted fields, and save the profile."),
+    (re.compile(r"\bhow\b.*\b(deactivate|archive|remove|delete)\b.*\bemployee\b", re.I), "Go to Employees → Employee Profiles, select the employee, and use the available deactivate or remove action. Historical HR records are retained according to the application lifecycle rules."),
+    (re.compile(r"\bhow\b.*\b(view|check)\b.*\b(employee )?documents?\b", re.I), "Open Employees → Employee Profiles, select the employee, and use the Documents section to view or download documents you are authorized to access."),
+    (re.compile(r"\bhow\b.*\b(view|check)\b.*\battendance\b", re.I), "Open Attendance → Attendance Summary for totals or Detailed Attendance for employee-level records, then select the relevant date or period."),
+    (re.compile(r"\bhow\b.*\b(view|check)\b.*\bpayroll\b", re.I), "Open Payroll Run → Payroll History to review prior runs, or use the payroll dashboard and calculation pages for the selected month."),
+    (re.compile(r"\bhow\b.*\b(view|use|open)\b.*\b(reports?|analytics|dashboard)\b", re.I), "Open Dashboard for workforce indicators, Attendance for attendance reports, Employees → Analytics for workforce views, or Payroll Run for payroll summaries."),
+    (re.compile(r"\bhow\b.*\b(configure|manage|set up)\b.*\b(integrations?|hikcentral)\b", re.I), "Use the authorized integration configuration API to create the tenant connection, approve its secret reference, add destinations, and map external identities explicitly before synchronization."),
+    (re.compile(r"\bhow\b.*\b(manage|reset|activate|provision)\b.*\b(credentials?|accounts?|users?)\b", re.I), "Go to Employees → Credentials to provision access, resend activation, or perform an authorized credential recovery action."),
 )
 
 

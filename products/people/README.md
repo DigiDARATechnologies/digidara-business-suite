@@ -149,6 +149,24 @@ Invoke-RestMethod -Method Post -Headers $headers -Uri http://localhost:8080/api/
 
 Repeat only the mapping request for each reviewed identity. Confirm imported data in **Attendance → Attendance Summary** and **Detailed Attendance**, then check `docker compose logs --tail 100 scheduler`. Clear `$password`, `$login`, and `$headers` from the PowerShell session when finished.
 
+## Admin chatbot and optional Groq
+
+The authenticated chatbot keeps a fixed routing order: tenant-scoped live-data intents, local workflow guidance, optional Groq conversation, then a local safe fallback. Employee, attendance, leave, payroll, workforce, and resignation results use fixed parameterized queries with the tenant and permissions established by the backend. Those results are never sent to Groq. The browser sends only the current message, and the backend ignores submitted chat history. AI-generated SQL remains disabled.
+
+Groq is optional. Without `GROQ_API_KEY`, live HR queries and workflow guidance continue to work and other questions receive the local fallback. To enable safe product/general conversation in Docker Compose, add these values to the untracked `products/people/.env` and recreate only the backend:
+
+```dotenv
+GROQ_API_KEY=replace-with-your-runtime-secret
+GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_FALLBACK_MODEL=llama-3.1-8b-instant
+```
+
+```powershell
+docker compose up -d --build --force-recreate backend
+```
+
+Never commit a real key. Compose passes these variables only to the backend; the frontend, browser, and scheduler do not receive them. A provider error, timeout, rate limit, malformed response, or failed fallback model returns local guidance without exposing provider details.
+
 ## Development and validation
 
 ```sh
