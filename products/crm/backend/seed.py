@@ -214,7 +214,7 @@ if __name__ == "__main__":
         app = create_app()
 
     with app.app_context():
-        admin = ensure_user("Digidara Admin", "admin", "admin@digidaratechnologies.com", "Admin@1234", "+919994146080", "admin", "Coimbatore", "management", "DA", "#534AB7")
+        admin = ensure_user("Digidara Admin", "admin", "admin@digidaratechnologies.com", "Admin@1234", "+916369979579", "admin", "Coimbatore", "management", "DA", "#534AB7")
         arjun = ensure_user("Arjun Kumar", "arjun", "arjun@digidaratechnologies.com", "Emp@1234", "+91 98765 11111", "employee", "Coimbatore", "sales", "AK", "#1D9E75")
         sneha = ensure_user("Sneha Thilak", "sneha", "sneha@digidaratechnologies.com", "Emp@1234", "+91 98765 22222", "employee", "Coimbatore", "support", "ST", "#BA7517")
         karthik = ensure_user("Karthik M", "karthik", "karthik@digidaratechnologies.com", "Emp@1234", "+91 98765 33333", "employee", "Coimbatore", "marketing", "KM", "#A32D2D")

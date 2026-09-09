@@ -233,31 +233,40 @@ def assignees():
     return jsonify([u.to_dict() for u in users])
 
 
-def create_task_record(data, actor):
-    task = update_model(Task(created_by=actor.id), data, ALLOWED)
-    if not has_permission(actor, "tasks", "assign"):
-        task.assigned_to = actor.id
+@bp.post("/")
+@permission_required("tasks", "create")
+def create_task():
+    data = request.get_json() or {}
+    user = current_user()
+    task = update_model(Task(created_by=user.id), data, ALLOWED)
+    if not has_permission(user, "tasks", "assign"):
+        task.assigned_to = user.id
     if data.get("due_date"):
         task.due_date = parse_date(data["due_date"])
     for key in ("reminder_at", "meeting_start", "meeting_end"):
         if key in data:
             setattr(task, key, parse_datetime(data[key]) if data.get(key) else None)
     if not task.assigned_to:
-        task.assigned_to = actor.id
+        task.assigned_to = user.id
     if task.recurrence_rule and task.due_date:
         delta = recurrence_delta(task.recurrence_rule)
         task.recurrence_next_due = task.due_date + delta if delta else None
     db.session.add(task)
     db.session.flush()
-    notify_assignment(task, actor)
-    log_activity(actor.id, "task_created", "task", task.id, task.title)
-    return task
+    notify_assignment(task, user)
+    log_activity(user.id, "task_created", "task", task.id, task.title)
+    db.session.commit()
+    return jsonify(task.to_dict()), 201
 
 
-def apply_task_update(task, data, actor):
+@bp.put("/<int:id>")
+@permission_required("tasks", "update")
+def update(id):
+    task = scoped().filter_by(id=id).first_or_404()
+    data = request.get_json() or {}
     old_assigned_to = task.assigned_to
     update_model(task, data, ALLOWED)
-    if not has_permission(actor, "tasks", "assign"):
+    if not has_permission(current_user(), "tasks", "assign"):
         task.assigned_to = old_assigned_to
     if "due_date" in data:
         task.due_date = parse_date(data["due_date"]) if data.get("due_date") else None
@@ -271,34 +280,8 @@ def apply_task_update(task, data, actor):
         task.recurrence_next_due = task.due_date + delta if delta else None
     db.session.flush()
     if task.assigned_to and task.assigned_to != old_assigned_to:
-        notify_assignment(task, actor)
-    log_activity(actor.id, "task_updated", "task", task.id, task.title)
-    return task
-
-
-def complete_task_record(task, actor):
-    if task.dependency_task and task.dependency_task.status != "done":
-        raise ValueError(f"Complete dependency first: {task.dependency_task.title}")
-    task.status = "done"
-    task.completed_at = datetime.utcnow()
-    next_task = create_next_recurrence(task)
-    log_activity(actor.id, "task_completed", "task", task.id, task.title)
-    return task, next_task
-
-
-@bp.post("/")
-@permission_required("tasks", "create")
-def create_task():
-    task = create_task_record(request.get_json() or {}, current_user())
-    db.session.commit()
-    return jsonify(task.to_dict()), 201
-
-
-@bp.put("/<int:id>")
-@permission_required("tasks", "update")
-def update(id):
-    task = scoped().filter_by(id=id).first_or_404()
-    apply_task_update(task, request.get_json() or {}, current_user())
+        notify_assignment(task, current_user())
+    log_activity(current_user().id, "task_updated", "task", task.id, task.title)
     db.session.commit()
     return jsonify(task.to_dict())
 
@@ -317,10 +300,12 @@ def delete(id):
 @permission_required("tasks", "complete")
 def complete(id):
     task = scoped().filter_by(id=id).first_or_404()
-    try:
-        task, next_task = complete_task_record(task, current_user())
-    except ValueError as exc:
-        return jsonify({"message": str(exc)}), 400
+    if task.dependency_task and task.dependency_task.status != "done":
+        return jsonify({"message": f"Complete dependency first: {task.dependency_task.title}"}), 400
+    task.status = "done"
+    task.completed_at = datetime.utcnow()
+    next_task = create_next_recurrence(task)
+    log_activity(current_user().id, "task_completed", "task", task.id, task.title)
     db.session.commit()
     return jsonify(task.to_dict() | {"next_recurring_task": next_task.to_dict() if next_task else None})
 

@@ -5,17 +5,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-
-def required_env(name):
-    value = os.getenv(name)
-    if not value:
-        raise RuntimeError(
-            f"{name} must be set in the environment (.env). "
-            "Refusing to start with an insecure default."
-        )
-    return value
-
-
 RETIRED_GROQ_MODELS = {
     "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
     "llama-3.1-8b-instant": "openai/gpt-oss-20b",
@@ -33,8 +22,8 @@ def mysql_database_url():
 
 
 class Config:
-    SECRET_KEY = required_env("SECRET_KEY")
-    JWT_SECRET_KEY = required_env("JWT_SECRET_KEY")
+    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret")
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-jwt-secret")
     # Access is short lived and may only be renewed inside the 30-minute
     # rolling session window.  A refresh token must never survive for days on
     # a shared CRM workstation.
@@ -80,7 +69,7 @@ class Config:
     AI_FOLLOWUP_TEST_COLD_MINUTES = int(os.getenv("AI_FOLLOWUP_TEST_COLD_MINUTES", "7"))
     AI_FOLLOWUP_SCHEDULER_INTERVAL_SECONDS = max(10, int(os.getenv("AI_FOLLOWUP_SCHEDULER_INTERVAL_SECONDS", "15")))
     WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "")
-    WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
+    WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID") or os.getenv("PHONE_NUMBER_ID", "")
     WHATSAPP_LEAD_TEMPLATE_NAME = os.getenv("WHATSAPP_LEAD_TEMPLATE_NAME", "lead_enquiry_acknowledgement")
     WHATSAPP_LEAD_ASSIGNMENT_TEMPLATE_NAME = os.getenv("WHATSAPP_LEAD_ASSIGNMENT_TEMPLATE_NAME", "staff_lead_assignment")
     WHATSAPP_CUSTOMER_TEMPLATE_NAME = os.getenv("WHATSAPP_CUSTOMER_TEMPLATE_NAME", "customer_conversion_welcome")
@@ -98,6 +87,3 @@ class Config:
     SMTP_PASS = os.getenv("SMTP_PASS") or os.getenv("GMAIL_APP_PASSWORD", "")
     GOOGLE_REVIEW_PLACE_ID = os.getenv("GOOGLE_REVIEW_PLACE_ID", "")
     GOOGLE_REVIEW_API_KEY = os.getenv("GOOGLE_REVIEW_API_KEY", "")
-    RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URL", "memory://")
-    AUTH_LOGIN_RATE_LIMIT = os.getenv("AUTH_LOGIN_RATE_LIMIT", "10 per minute;50 per hour")
-    AUTH_OTP_RATE_LIMIT = os.getenv("AUTH_OTP_RATE_LIMIT", "20 per minute")

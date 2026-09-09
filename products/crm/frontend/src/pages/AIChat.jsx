@@ -30,40 +30,11 @@ function AnswerTable({ table }) {
   </table></div>;
 }
 
-function pendingActionStatusLabel(status) {
-  return {
-    executed: "Done.", cancelled: "Cancelled.",
-    rejected: "You do not have permission to complete this action.",
-    failed: "This action could not be completed.",
-  }[status] || "";
-}
-
-function PendingActionCard({ action, user, busy, onConfirm, onCancel }) {
-  if (!action) return null;
-  const isPending = action.status === "proposed";
-  const canAct = can(user, action.target_page, action.target_action);
-  return <div className={`ai-pending-action ai-pending-action-${action.status}`}>
-    <p className="ai-pending-action-summary">{action.summary}</p>
-    {!!action.diff?.length && <ul className="ai-pending-action-diff">
-      {action.diff.map((change, index) => <li key={`${change.field}-${index}`}>
-        <strong>{change.field}</strong>: {String(change.from ?? "empty")} <IconArrowUp size={12} className="ai-pending-action-arrow" /> {String(change.to ?? "empty")}
-      </li>)}
-    </ul>}
-    {isPending && canAct && <div className="ai-pending-action-buttons">
-      <Button disabled={busy} onClick={() => onConfirm(action.id)}>{busy ? "Working…" : "Confirm"}</Button>
-      <button type="button" className="ai-pending-action-cancel" disabled={busy} onClick={() => onCancel(action.id)}>Cancel</button>
-    </div>}
-    {isPending && !canAct && <small className="ai-pending-action-note">You do not have permission to complete this action.</small>}
-    {!isPending && <small className="ai-pending-action-note">{pendingActionStatusLabel(action.status)}</small>}
-  </div>;
-}
-
-function ChatExchange({ item, user, actionBusyId, onConfirmAction, onCancelAction }) {
+function ChatExchange({ item }) {
   const data = item.structured;
   const sources = (item.sources || "CRM database").split(",").filter(Boolean);
   const points = data?.points?.length ? data.points : (data?.metrics || []).map((metric) => `${metric.label}: ${metric.value}`);
   const sections = data?.sections?.length ? data.sections : (points.length ? [{ title: "Key details", points }] : []);
-  const pendingAction = data?.pending_action;
   return <article className="ai-exchange">
     <div className="ai-user-message"><div className="ai-message-avatar">You</div><div className="ai-user-bubble">{item.prompt}</div></div>
     <div className="ai-assistant-message">
@@ -73,7 +44,6 @@ function ChatExchange({ item, user, actionBusyId, onConfirmAction, onCancelActio
         <p>{item.response}</p>
         {!!sections.length && <div className="ai-answer-sections">{sections.map((section, sectionIndex) => <section key={`${section.title}-${sectionIndex}`}><h4>{section.title}</h4><ul className="ai-answer-points">{(section.points || []).map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul></section>)}</div>}
         <AnswerTable table={data?.table} />
-        {pendingAction && <PendingActionCard action={pendingAction} user={user} busy={actionBusyId === pendingAction.id} onConfirm={onConfirmAction} onCancel={onCancelAction} />}
         {!!data?.notes?.length && <div className="ai-notes">{data.notes.map((note) => <span key={note}>{note}</span>)}</div>}
         <footer className="ai-message-meta"><span><IconDatabase size={14} />{sources.map((source) => sourceNames[source] || source).join(" · ")}</span><span><IconShieldCheck size={14} />{data?.scope || "Authorized records"}</span><time>{formatMessageTime(item.created_at)}</time></footer>
       </div>
@@ -92,7 +62,6 @@ export default function AIChat() {
   const [loadingChat, setLoadingChat] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [toast, setToast] = useState(null);
-  const [actionBusyId, setActionBusyId] = useState(null);
   const endRef = useRef(null);
   const visibleSources = useMemo(() => capabilities.sources.map((source) => sourceNames[source] || source), [capabilities.sources]);
   const activeConversation = conversations.find((item) => item.id === activeId);
@@ -151,31 +120,6 @@ export default function AIChat() {
       .finally(() => setAsking(false));
   };
 
-  const updatePendingActionStatus = (actionId, status) => {
-    setMessages((items) => items.map((item) => (
-      item.structured?.pending_action?.id === actionId
-        ? { ...item, structured: { ...item.structured, pending_action: { ...item.structured.pending_action, status } } }
-        : item
-    )));
-  };
-
-  const confirmAction = (actionId) => {
-    setActionBusyId(actionId);
-    api.post(`/ai-chat/actions/${actionId}/confirm`).then(({ data }) => {
-      updatePendingActionStatus(actionId, data.action.status);
-      setToast({ type: "success", message: "Action completed." });
-    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not complete this action" }))
-      .finally(() => setActionBusyId(null));
-  };
-
-  const cancelAction = (actionId) => {
-    setActionBusyId(actionId);
-    api.post(`/ai-chat/actions/${actionId}/cancel`).then(({ data }) => {
-      updatePendingActionStatus(actionId, data.action.status);
-    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not cancel this action" }))
-      .finally(() => setActionBusyId(null));
-  };
-
   const onComposerKeyDown = (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -216,7 +160,7 @@ export default function AIChat() {
           <div className="ai-starter-grid">{suggestions.map((text) => <button type="button" key={text} disabled={asking} onClick={() => ask(null, text)}>{text}<IconArrowUp size={16} /></button>)}</div>
         </div>}
         {loadingChat && <div className="ai-chat-loading"><IconRobot size={24} /><span>Loading conversation…</span></div>}
-        {!loadingChat && messages.map((item) => <ChatExchange item={item} user={user} actionBusyId={actionBusyId} onConfirmAction={confirmAction} onCancelAction={cancelAction} key={item.id} />)}
+        {!loadingChat && messages.map((item) => <ChatExchange item={item} key={item.id} />)}
         {asking && <div className="ai-thinking"><div className="ai-bot-avatar"><IconSparkles size={18} /></div><span /><span /><span /><small>Analyzing live CRM data…</small></div>}
         <div ref={endRef} />
       </section>

@@ -4,7 +4,7 @@ from flask import Blueprint, jsonify, request
 
 from extensions import db
 from models import (
-    AIActionLog, AIFollowUpHistory, AIInteraction, ActivityLog, Batch, Campaign, CommunicationSummary,
+    AIFollowUpHistory, AIInteraction, ActivityLog, Batch, Campaign, CommunicationSummary,
     Customer, CustomerDocument, CustomerNote, Lead, LoginOtpChallenge, MeetingInvite,
     MessageLog, Notification, Role, RolePermission, SavedView, Task, User, WorkflowRule,
 )
@@ -105,7 +105,6 @@ def delete_employee_records(user_id):
     Notification.query.filter_by(user_id=user_id).delete(synchronize_session=False)
     SavedView.query.filter_by(user_id=user_id).delete(synchronize_session=False)
     AIInteraction.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-    AIActionLog.query.filter_by(requested_by=user_id).delete(synchronize_session=False)
     LoginOtpChallenge.query.filter_by(user_id=user_id).delete(synchronize_session=False)
 
 

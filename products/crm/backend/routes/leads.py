@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from flask import Blueprint, jsonify, request
 from sqlalchemy import func
 from extensions import db
 from models import ActivityLog, Customer, Lead, MessageLog, Task, User
 from permissions import has_permission
+from services.ai_followup_service import STOP_STATUSES, cancel_followups
 from services.email_service import send_email
 from services.lead_acknowledgement_service import send_customer_conversion_welcome, send_lead_acknowledgement
 from services.lead_assignment_service import send_lead_assignment_notification
@@ -21,6 +22,7 @@ ALLOWED = [
     "expected_close_date", "lost_reason", "lost_reason_detail", "assigned_to", "notes", "city"
 ]
 SOURCES = {"website", "chatbot", "whatsapp", "email", "inperson"}
+IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
 def scoped():
@@ -133,6 +135,7 @@ def convert_won_lead_to_customer(lead):
     customer.assigned_to = lead.assigned_to
     customer.notes = lead.notes
     db.session.flush()
+    cancel_followups(lead, "Lead converted to customer", current_user().id)
     if is_new:
         send_customer_welcome(customer, lead)
         log_activity(current_user().id, "lead_converted_to_customer", "customer", customer.id, customer.name)
@@ -141,52 +144,6 @@ def convert_won_lead_to_customer(lead):
 
 def score_lead(lead):
     return score_and_apply_lead(lead)
-
-
-class LeadUpdateRejected(Exception):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.message = message
-        self.status = status
-
-
-def apply_lead_update(lead, data, actor):
-    previous_scoring_signature = lead_scoring_signature(lead)
-    try:
-        data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
-            data.get("status", lead.status),
-            data.get("lost_reason", lead.lost_reason),
-            data.get("lost_reason_detail", lead.lost_reason_detail),
-        )
-    except ValueError as exc:
-        raise LeadUpdateRejected(str(exc)) from exc
-    previous_assignee_id = lead.assigned_to
-    new_assignee = None
-    if "assigned_to" in data:
-        if not has_permission(actor, "leads", "assign"):
-            if str(data.get("assigned_to") or "") != str(lead.assigned_to or actor.id):
-                raise LeadUpdateRejected("Lead assignment permission required", 403)
-            data["assigned_to"] = lead.assigned_to or actor.id
-        else:
-            assignee = assignable_staff(data.get("assigned_to"))
-            if not assignee:
-                raise LeadUpdateRejected("Assigned Staff is required. Select an active staff member.")
-            data["assigned_to"] = assignee.id
-            new_assignee = assignee
-    if data.get("status") == "won" and lead.status != "won" and not has_permission(actor, "leads", "convert"):
-        raise LeadUpdateRejected("Lead conversion permission required", 403)
-    old_status = lead.status
-    normalize_lead(update_model(lead, data, ALLOWED))
-    if new_assignee and previous_assignee_id != lead.assigned_to:
-        send_lead_assignment_notification(lead, new_assignee)
-    if "expected_close_date" in data:
-        lead.expected_close_date = parse_date(data["expected_close_date"]) if data.get("expected_close_date") else None
-    rescore_if_changed(lead, previous_scoring_signature)
-    if lead.status == "won":
-        convert_won_lead_to_customer(lead)
-    run_lead_workflows(lead, old_status, lead.status, actor)
-    log_activity(actor.id, "lead_updated", "lead", lead.id, lead.name)
-    return lead
 
 
 @bp.get("/")
@@ -222,6 +179,12 @@ def list_leads():
         q = q.filter(Lead.expected_close_date >= parse_date(request.args["expected_from"]))
     if request.args.get("expected_to"):
         q = q.filter(Lead.expected_close_date <= parse_date(request.args["expected_to"]))
+    if request.args.get("created_from"):
+        start_date = parse_date(request.args["created_from"])
+        q = q.filter(Lead.created_at >= datetime.combine(start_date, time.min) - IST_OFFSET)
+    if request.args.get("created_to"):
+        end_date = parse_date(request.args["created_to"]) + timedelta(days=1)
+        q = q.filter(Lead.created_at < datetime.combine(end_date, time.min) - IST_OFFSET)
     search = request.args.get("search")
     if search:
         like = f"%{search}%"
@@ -319,6 +282,8 @@ def bulk_update():
                 lead.lost_reason = lost_reason
                 lead.lost_reason_detail = lost_reason_detail
             normalize_lead(lead)
+            if lead.status in STOP_STATUSES and lead.status != "won":
+                cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
             convert_won_lead_to_customer(lead)
         elif action == "tag":
             lead.tag = data.get("value") or lead.tag
@@ -393,10 +358,47 @@ def timeline(id):
 @permission_required("leads", "update")
 def update(id):
     lead = scoped().filter_by(id=id).first_or_404()
+    previous_scoring_signature = lead_scoring_signature(lead)
+    data = request.get_json() or {}
     try:
-        apply_lead_update(lead, request.get_json() or {}, current_user())
-    except LeadUpdateRejected as exc:
-        return jsonify({"message": exc.message}), exc.status
+        data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
+            data.get("status", lead.status),
+            data.get("lost_reason", lead.lost_reason),
+            data.get("lost_reason_detail", lead.lost_reason_detail),
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    actor = current_user()
+    previous_assignee_id = lead.assigned_to
+    new_assignee = None
+    if "assigned_to" in data:
+        if not has_permission(actor, "leads", "assign"):
+            if str(data.get("assigned_to") or "") != str(lead.assigned_to or actor.id):
+                return jsonify({"message": "Lead assignment permission required"}), 403
+            data["assigned_to"] = lead.assigned_to or actor.id
+        else:
+            assignee = assignable_staff(data.get("assigned_to"))
+            if not assignee:
+                return jsonify({"message": "Assigned Staff is required. Select an active staff member."}), 400
+            data["assigned_to"] = assignee.id
+            new_assignee = assignee
+    if data.get("status") == "won" and lead.status != "won" and not has_permission(current_user(), "leads", "convert"):
+        return jsonify({"message": "Lead conversion permission required"}), 403
+    old_status = lead.status
+    normalize_lead(update_model(lead, data, ALLOWED))
+    if lead.status in STOP_STATUSES and lead.status != "won":
+        cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
+    if new_assignee and previous_assignee_id != lead.assigned_to:
+        send_lead_assignment_notification(lead, new_assignee)
+    if "expected_close_date" in data:
+        lead.expected_close_date = parse_date(data["expected_close_date"]) if data.get("expected_close_date") else None
+    rescore_if_changed(lead, previous_scoring_signature)
+    if old_status != "won" and lead.status == "won":
+        convert_won_lead_to_customer(lead)
+    elif lead.status == "won":
+        convert_won_lead_to_customer(lead)
+    run_lead_workflows(lead, old_status, lead.status, current_user())
+    log_activity(current_user().id, "lead_updated", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict())
 

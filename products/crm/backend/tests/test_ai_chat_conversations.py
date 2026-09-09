@@ -141,7 +141,7 @@ class AIChatConversationTestCase(unittest.TestCase):
             headers=self.headers,
         )
 
-        question, context, _conversation_id = planned_answer.call_args_list[-1].args
+        question, context = planned_answer.call_args_list[-1].args
         self.assertEqual(question, "Show those in a table")
         self.assertIn("Which leads need attention?", context[-1]["question"])
 

@@ -8,7 +8,7 @@ import uuid
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import create_access_token, create_refresh_token, get_jwt, get_jwt_identity, jwt_required
 from sqlalchemy import or_
-from extensions import db, limiter
+from extensions import db
 from models import LoginOtpChallenge, Role, User
 from permissions import permission_role, serialize_permissions
 from services.whatsapp_service import send_whatsapp_template
@@ -16,10 +16,6 @@ from services.integration_service import integration_config
 from .utils import current_user, login_required
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
-
-
-def _testing():
-    return current_app.config.get("TESTING", False)
 
 
 def auth_user(user):
@@ -105,7 +101,6 @@ def issue_tokens(user):
 
 
 @bp.post("/login")
-@limiter.limit(lambda: current_app.config["AUTH_LOGIN_RATE_LIMIT"], exempt_when=_testing)
 def login():
     data = request.get_json() or {}
     login_type = str(data.get("login_type") or "").strip().lower()
@@ -173,7 +168,6 @@ def login():
 
 
 @bp.post("/verify-otp")
-@limiter.limit(lambda: current_app.config["AUTH_OTP_RATE_LIMIT"], exempt_when=_testing)
 def verify_otp():
     data = request.get_json() or {}
     challenge_id = str(data.get("challenge_id") or "").strip()
@@ -209,7 +203,6 @@ def verify_otp():
 
 
 @bp.post("/resend-otp")
-@limiter.limit(lambda: current_app.config["AUTH_OTP_RATE_LIMIT"], exempt_when=_testing)
 def resend_otp():
     data = request.get_json() or {}
     challenge_id = str(data.get("challenge_id") or "").strip()

@@ -29,13 +29,7 @@ DigiDARA CRM is a full-stack CRM with a Flask REST API and React/Vite frontend.
 
 ## Current Limitations
 
-- No formal migration framework yet — schema changes are additive SQL statements in `backend/schema.sql` plus a handful of standalone files in `backend/migrations/`, not a versioned migration tool.
+- No formal migration framework yet.
+- No automated test suite yet.
 - Integration secrets are stored in configuration/database fields and should be hardened before production.
 - API responses are not yet standardized across all modules.
-- CRM is single-tenant today. See [`COMMON_ARCHITECTURE_ALIGNMENT.md`](COMMON_ARCHITECTURE_ALIGNMENT.md) for the full data-ownership analysis, single-tenant assumptions, and the prepared entry points for future tenant/SaaS context.
-
-## Testing, CI, and Docker
-
-- Automated backend test suite: `backend/tests/` (unittest), run via `python -m unittest discover -s tests`. See [`TESTING_GUIDE.md`](TESTING_GUIDE.md) for the manual QA checklist and [`CI.md`](CI.md) for what the automated suite covers and how to run it locally.
-- CI: `.github/workflows/crm-ci.yml` runs the backend test suite, a frontend production build, and Docker image builds with boot/health smoke tests on every push/PR touching `products/crm/**`.
-- Docker: `backend/Dockerfile` and `frontend/Dockerfile` each define `dev` and `prod` build targets; `docker-compose.yml` (prod) plus `docker-compose.override.yml` (dev) select between them. See [`CI.md`](CI.md) for build commands.
