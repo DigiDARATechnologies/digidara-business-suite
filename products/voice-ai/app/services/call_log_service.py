@@ -409,6 +409,16 @@ def finalize_call_log(
         except Exception as lead_err:
             print(f"[finalize_call_log] Lead extraction / memory update failed: {lead_err}")
 
+    # Never call CRM before the completed call is durable locally. The outbox
+    # retains a retryable event when the integration gateway is unavailable.
+    if updated_log and str(updated_log.get("call_direction") or "").lower() == "inbound":
+        try:
+            from app.services import crm_outbox_service
+            crm_outbox_service.enqueue_completed_call(conn, updated_log)
+            crm_outbox_service.deliver_pending(conn, limit=1)
+        except Exception as crm_err:
+            print(f"[finalize_call_log] CRM outbox enqueue failed: {type(crm_err).__name__}")
+
     return updated_log
 
 

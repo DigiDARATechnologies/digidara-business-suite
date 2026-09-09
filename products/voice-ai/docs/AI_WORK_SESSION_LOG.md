@@ -2961,3 +2961,47 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-09 -- Inbound receptionist foundation
+
+### Request and scope
+
+- Implement Phase 1 inbound AI receptionist without replacing the existing outbound campaign path.
+
+### Implemented
+
+- Added tenant-scoped `receptionists` configuration with a normalized receiving DID, business identity/greeting, language options, scenario, campaign link, callback/appointment/handoff configuration, and authenticated admin API at `/receptionists`.
+- Reworked `/api/plivo/inbound` to resolve the receiving `To` number to an enabled receptionist before creating a customer or call log. The existing campaign environment variable remains only as an explicitly documented legacy fallback.
+- Inbound logs now persist `call_direction='inbound'` and `receptionist_id`, then use the existing signed answer, language-selection, Realtime, transcript, summary, qualification, recording, and usage paths.
+- Realtime reads the receptionist configuration for inbound greeting/business identity. Retrieval no longer prepends historical customer course context; the caller's current question is the retrieval query.
+- Added a durable idempotent CRM outbox for finalized inbound calls. Delivery requires `CRM_INTEGRATION_URL` and `CRM_INTEGRATION_SIGNING_SECRET`; otherwise events remain pending rather than claiming CRM success.
+- Removed Google Calendar mock-success behavior: unavailable calendar operations now explicitly offer callback.
+- WebSocket Plivo signature validation is secure-by-default in code and `.env.example`.
+
+### Verification
+
+- `python -m compileall -q app`: passed.
+- Focused inbound/realtime/tenant/call-log tests: 116 passed.
+- Full `python -m unittest discover -s tests -q`: 449 tests ran, one skipped, and two pre-existing local import errors in Razorpay (`ModuleNotFoundError: pkg_resources`) prevented a green full run. No test failure was reported.
+
+### Known limits / next steps
+
+- No live inbound test has been placed; Plivo webhook, valid per-tenant signing credentials, DID provisioning, CRM gateway, and calendar credentials need deployment configuration and an end-to-end test.
+- A complete Phase 1 admin UI, real live call transfer, CRM gateway implementation, and operational outbox worker are not yet implemented. The outbox is durable and retryable when invoked but needs a scheduled worker for unattended retries.
+
+## 2026-09-09 -- Local inbound SaaS deployment and Plivo routing
+
+- Rebuilt and recreated the backend from the uncommitted working tree using `docker compose up -d --build backend`; verified `/receptionists`, `/api/plivo/inbound`, and `/api/plivo/answer` in the running OpenAPI document.
+- The additive startup schema process created `receptionists` and `crm_outbox_events` and added `call_logs.receptionist_id`; no existing table or call data was removed.
+- Created one enabled receptionist only after checking that the configured DID had no prior receptionist. It is tenant `1`, receptionist `1`, normalized DID `918031805656`, and active same-tenant campaign `2`.
+- Diagnosed and corrected the Plivo DID routing. `+918031805656` now points only to application `DigiDARA-Inbound-Receptionist` (`28061906202443452`) with Answer URL `https://semi-stranger-gene-chef.trycloudflare.com/api/plivo/inbound`; the previous Contacto PHLO application was not deleted.
+- Added tenant-specific CRM credential resolution and a daemon retry worker. Shared CRM environment values remain compatibility fallback only when that tenant has no encrypted CRM integration record.
+- Verification: focused inbound tests passed (95); full local suite ran 449 tests with 1 skip and only the known local Razorpay `pkg_resources` import failures in two modules. No live inbound call was placed in this step.
+- No commit or push was made.
+
+## 2026-09-09 -- ElevenLabs-only caller audio
+
+- Made ElevenLabs the product-wide caller-facing TTS provider for inbound and outbound English and Tamil calls. OpenAI remains limited to Realtime transcription and reasoning; it no longer supplies telephony playback audio when `VOICE_TTS_PROVIDER=elevenlabs`.
+- Added language-specific ElevenLabs voice configuration: `ELEVENLABS_ENGLISH_VOICE_ID` and `ELEVENLABS_TAMIL_VOICE_ID`. The English ID falls back to the existing `ELEVENLABS_VOICE_ID` only for compatibility.
+- Removed cross-provider TTS fallbacks in the ElevenLabs service and replaced legacy Gemini/OpenAI caller-audio branches, including the Plivo language prompt. A new prompt filename causes an old OpenAI-rendered cached prompt never to be replayed.
+- No commit or push was made.

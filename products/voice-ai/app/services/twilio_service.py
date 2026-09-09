@@ -299,7 +299,6 @@ def pregenerate_first_greetings(
     from app.database.db import get_db_connection
     from app.services import campaign_service
     from app.services.groq_service import generate_response
-    from app.services.gemini_service import text_to_speech
 
     db = get_db_connection()
     try:
@@ -361,19 +360,8 @@ def pregenerate_first_greetings(
 
                 # English → ElevenLabs (faster, better voice quality)
                 # Tamil → Gemini
-                if lang == "english":
-                    try:
-                        from app.services.elevenlabs_service import text_to_speech_elevenlabs
-                        audio_bytes = text_to_speech_elevenlabs(greeting_text)
-                    except Exception as el_err:
-                        print(f"[Greeting] ElevenLabs failed, using configured legacy fallback: {el_err}")
-                        audio_bytes = text_to_speech(greeting_text, language_code=lang_code)
-                else:
-                    audio_bytes = text_to_speech(
-                        greeting_text,
-                        language_code=lang_code,
-                        speaker=TAMIL_TTS_SPEAKER,
-                    )
+                from app.services.elevenlabs_service import text_to_speech_elevenlabs
+                audio_bytes = text_to_speech_elevenlabs(greeting_text, language=lang)
 
                 with open(wav_path, "wb") as f:
                     f.write(audio_bytes)

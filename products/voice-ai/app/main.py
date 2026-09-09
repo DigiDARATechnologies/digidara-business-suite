@@ -23,6 +23,7 @@ from app.api.integrations import router as integrations_router
 from app.api.provisioning import router as provisioning_router
 from app.api.tenant_knowledge import router as tenant_knowledge_router
 from app.api.billing import router as billing_router
+from app.api.receptionists import router as receptionists_router
 
 
 @asynccontextmanager
@@ -36,6 +37,25 @@ async def lifespan(app: FastAPI):
     # ringing -- see realtime_prewarm.py for why.
     from app.services import realtime_prewarm
     realtime_prewarm.bind_event_loop(asyncio.get_running_loop())
+
+    # Retry durable tenant CRM events independently of a later call ending.
+    def _crm_outbox_worker():
+        from app.database.db import get_db_connection
+        from app.services.crm_outbox_service import deliver_pending
+        import time
+        while True:
+            try:
+                db = get_db_connection()
+                try:
+                    deliver_pending(db)
+                finally:
+                    db.close()
+            except Exception as exc:
+                print(f"[CRM outbox] retry worker error: {type(exc).__name__}")
+            time.sleep(60)
+
+    import threading
+    threading.Thread(target=_crm_outbox_worker, daemon=True).start()
 
     # 2. Bootstrap the RAG knowledge base in a background thread so a slow
     #    embedding-model download on first run doesn't block the server from
@@ -176,6 +196,7 @@ app.include_router(integrations_router)
 app.include_router(provisioning_router)
 app.include_router(tenant_knowledge_router)
 app.include_router(billing_router)
+app.include_router(receptionists_router)
 
 
 @app.get("/")

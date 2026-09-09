@@ -17,11 +17,12 @@ from typing import Any, Optional
 from cryptography.fernet import Fernet
 
 KEY_VERSION = "v1"
-PROVIDERS = ("plivo", "openai")
+PROVIDERS = ("plivo", "openai", "crm")
 
 PROVIDER_FIELDS = {
     "plivo": ("auth_id", "auth_token", "from_number"),
     "openai": ("api_key",),
+    "crm": ("endpoint", "signing_secret"),
 }
 
 
@@ -136,3 +137,12 @@ def resolve_openai_api_key(db, tenant_id: Optional[int]) -> Optional[str]:
     """Per-tenant OpenAI API key if configured, else the shared .env value."""
     stored = get_credential(db, tenant_id, "openai") if tenant_id else None
     return (stored or {}).get("api_key") or os.getenv("OPENAI_API_KEY")
+
+
+def resolve_crm_credentials(db, tenant_id: int) -> dict[str, str]:
+    """CRM delivery is tenant-specific; shared env remains legacy fallback."""
+    stored = get_credential(db, tenant_id, "crm") or {}
+    return {
+        "endpoint": (stored.get("endpoint") or os.getenv("CRM_INTEGRATION_URL") or "").strip(),
+        "signing_secret": (stored.get("signing_secret") or os.getenv("CRM_INTEGRATION_SIGNING_SECRET") or "").strip(),
+    }

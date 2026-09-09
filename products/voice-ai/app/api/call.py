@@ -235,12 +235,8 @@ def ensure_tamil_fallback_audio_cache() -> list[str]:
             if os.path.exists(filepath):
                 continue
             try:
-                from app.services.gemini_service import text_to_speech
-                audio_bytes = text_to_speech(
-                    text,
-                    language_code="ta-IN",
-                    speaker=TAMIL_TTS_SPEAKER,
-                )
+                from app.services.elevenlabs_service import text_to_speech_elevenlabs
+                audio_bytes = text_to_speech_elevenlabs(text, language="tamil")
                 with open(filepath, "wb") as f:
                     f.write(audio_bytes)
                 print(f"[TamilFallbackTTS] Cached {key}: {filename}")
@@ -1052,20 +1048,17 @@ async def voice_respond(
             save_conversation(db, customer_id, "assistant", reprompt_text)
             
         audio_url = None
-        if selected_lang == "tamil":
-            audio_url = _cached_tamil_audio_url(text_to_say, webhook_base)
-        else:
-            from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _welcome_tts
-            try:
-                audio_bytes = await _welcome_tts(text_to_say)
-                filename = f"goodbye_timeout_{uuid.uuid4().hex[:8]}.wav"
-                audio_dir = os.path.join(os.getcwd(), "audio_cache")
-                os.makedirs(audio_dir, exist_ok=True)
-                with open(os.path.join(audio_dir, filename), "wb") as f:
-                    f.write(audio_bytes)
-                audio_url = f"{webhook_base}/voice/audio/{filename}"
-            except Exception as e:
-                print("Error TTS Generation failed:", str(e))
+        from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _welcome_tts
+        try:
+            audio_bytes = await _welcome_tts(text_to_say, language=selected_lang)
+            filename = f"goodbye_timeout_{uuid.uuid4().hex[:8]}.wav"
+            audio_dir = os.path.join(os.getcwd(), "audio_cache")
+            os.makedirs(audio_dir, exist_ok=True)
+            with open(os.path.join(audio_dir, filename), "wb") as f:
+                f.write(audio_bytes)
+            audio_url = f"{webhook_base}/voice/audio/{filename}"
+        except Exception as e:
+            print("Error TTS Generation failed:", str(e))
 
         if should_hangup:
             if audio_url:
@@ -1403,17 +1396,11 @@ async def voice_respond(
         selected_lang == "tamil"
         or os.getenv("VOICE_USE_EXTERNAL_TTS", "false").strip().lower() in {"1", "true", "yes", "on"}
     )
-    # English → ElevenLabs
-    # Tamil → Gemini
-    if selected_lang == "tamil":
-        from app.services.gemini_service import text_to_speech_async as _tts_fn
-    else:
-        from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _tts_fn
+    # Both English and Tamil caller audio is synthesized by ElevenLabs.
+    from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _tts_fn
 
     async def text_to_speech_async(text: str, language_code: str = "en-IN") -> bytes:
-        if selected_lang == "tamil":
-            return await _tts_fn(text, language_code=language_code, speaker=TAMIL_TTS_SPEAKER)
-        return await _tts_fn(text)
+        return await _tts_fn(text, language=selected_lang)
 
     from app.services.groq_service import get_cached_response, set_cached_response, generate_response_voice
 
@@ -1770,12 +1757,10 @@ async def media_stream(
                     return
                 print(f"Synthesizing TTS chunk: '{text}'")
                 try:
-                    if lang_code == "ta-IN":
-                        from app.services.gemini_service import text_to_speech_async as _ms_tts
-                        audio_bytes = await _ms_tts(text, language_code=lang_code, speaker=TAMIL_TTS_SPEAKER)
-                    else:
-                        from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _ms_tts
-                        audio_bytes = await _ms_tts(text)
+                    from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _ms_tts
+                    audio_bytes = await _ms_tts(
+                        text, language="tamil" if lang_code == "ta-IN" else "english",
+                    )
                     sr = audio_utils.get_wav_sample_rate(audio_bytes)
                     raw_pcm = audio_utils.wav_to_raw_pcm(audio_bytes)
                     pcm_8k = audio_utils.resample_pcm(raw_pcm, sr, 8000)
@@ -1899,12 +1884,10 @@ async def media_stream(
         if not text.strip() or not stream_sid:
             return
         try:
-            if lang_code == "ta-IN":
-                from app.services.gemini_service import text_to_speech_async as _direct_tts
-                audio_bytes = await _direct_tts(text, language_code=lang_code, speaker=TAMIL_TTS_SPEAKER)
-            else:
-                from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _direct_tts
-                audio_bytes = await _direct_tts(text)
+            from app.services.elevenlabs_service import text_to_speech_elevenlabs_async as _direct_tts
+            audio_bytes = await _direct_tts(
+                text, language="tamil" if lang_code == "ta-IN" else "english",
+            )
 
             sr = audio_utils.get_wav_sample_rate(audio_bytes)
             raw_pcm = audio_utils.wav_to_raw_pcm(audio_bytes)

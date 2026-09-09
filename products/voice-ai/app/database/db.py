@@ -170,6 +170,38 @@ def init_db():
         )
     """)
 
+    # A DID is the tenant boundary for an inbound call.  The campaign link is
+    # deliberately retained: it lets inbound calls reuse the established
+    # Realtime prompt, knowledge, transcript and qualification pipeline.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS receptionists (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            name VARCHAR(100) NOT NULL,
+            enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            business_name VARCHAR(255) NOT NULL,
+            phone_number VARCHAR(40) NOT NULL,
+            phone_number_normalized VARCHAR(32) NOT NULL,
+            greeting TEXT NULL,
+            default_language VARCHAR(20) NOT NULL DEFAULT 'english',
+            allowed_languages JSON NULL,
+            scenario VARCHAR(50) NOT NULL DEFAULT 'general_msme',
+            campaign_id INT NOT NULL,
+            callback_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            appointment_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            human_handoff_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            human_transfer_number VARCHAR(40) NULL,
+            business_hours VARCHAR(500) NULL,
+            after_hours_message TEXT NULL,
+            fallback_message TEXT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_receptionist_did (phone_number_normalized),
+            INDEX idx_receptionist_tenant (tenant_id),
+            FOREIGN KEY (campaign_id) REFERENCES campaigns(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS call_logs (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -448,6 +480,7 @@ def init_db():
         "started_at": "TIMESTAMP NULL",
         "answered_at": "TIMESTAMP NULL",
         "completed_at": "TIMESTAMP NULL",
+        "receptionist_id": "INT NULL",
     }.items():
         if name not in columns:
             cursor.execute(f"ALTER TABLE call_logs ADD COLUMN {name} {definition}")
@@ -600,6 +633,18 @@ def init_db():
             UNIQUE KEY uq_tenant_doc_chunk (tenant_id, doc_id, chunk_index),
             INDEX idx_tenant_lang (tenant_id, lang)
         )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS crm_outbox_events (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
+            event_key VARCHAR(190) NOT NULL UNIQUE, event_type VARCHAR(100) NOT NULL,
+            external_id VARCHAR(100) NOT NULL, payload_json LONGTEXT NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending', attempt_count INT NOT NULL DEFAULT 0,
+            last_error TEXT NULL, next_attempt_at DATETIME NULL, delivered_at DATETIME NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_crm_outbox_retry (status,next_attempt_at),
+            INDEX idx_crm_outbox_tenant (tenant_id,created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """)
 
     # Razorpay subscription billing. plans/subscriptions carry the full

@@ -48,6 +48,9 @@ ELEVENLABS_WS_HOST = "wss://api.elevenlabs.io/v1/text-to-speech"
 # (~75ms claimed first-byte) -- the model this test is specifically
 # evaluating against Sarvam's measured per-sentence synthesis time.
 DEFAULT_MODEL_ID = "eleven_flash_v2_5"
+# Matches the legacy outbound ElevenLabs default.  Deployments can override
+# it with ELEVENLABS_ENGLISH_VOICE_ID without changing code.
+DEFAULT_ENGLISH_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"
 
 # No explicit per-sentence completion event exists on this endpoint (see
 # module docstring) -- this is how long to wait with no new audio chunk
@@ -71,10 +74,27 @@ KEEPALIVE_INTERVAL_SECONDS = 15.0
 
 
 def elevenlabs_tts_enabled() -> bool:
-    return (os.getenv("TAMIL_TTS_PROVIDER") or "").strip().lower() == "elevenlabs"
+    """Whether caller-facing realtime speech must be synthesized by ElevenLabs.
+
+    VOICE_TTS_PROVIDER is the product-wide setting.  The older Tamil-only
+    setting remains a compatibility alias for existing deployments.
+    """
+    provider = (
+        os.getenv("VOICE_TTS_PROVIDER")
+        or os.getenv("TAMIL_TTS_PROVIDER")
+        or ""
+    ).strip().lower()
+    return provider == "elevenlabs"
 
 
-def resolve_elevenlabs_voice_id() -> str:
+def resolve_elevenlabs_voice_id(language: str = "tamil") -> str:
+    """Resolve a language-specific ElevenLabs voice without cross-language reuse."""
+    if language.strip().lower() == "english":
+        return (
+            os.getenv("ELEVENLABS_ENGLISH_VOICE_ID")
+            or os.getenv("ELEVENLABS_VOICE_ID")
+            or DEFAULT_ENGLISH_VOICE_ID
+        ).strip()
     return (os.getenv("ELEVENLABS_TAMIL_VOICE_ID") or "").strip()
 
 
@@ -106,9 +126,11 @@ class ElevenLabsSpeechSession:
         self,
         on_chunk: Callable[[bytes], Awaitable[None]],
         should_continue: Callable[[], bool],
+        language: str = "tamil",
     ) -> None:
         self._on_chunk = on_chunk
         self._should_continue = should_continue
+        self._language = language
         self._ws: Optional[websockets.WebSocketClientProtocol] = None
         self._listen_task: Optional[asyncio.Task] = None
         self._last_chunk_at: Optional[float] = None
@@ -129,9 +151,11 @@ class ElevenLabsSpeechSession:
         api_key = (os.getenv("ELEVENLABS_API_KEY") or "").strip()
         if not api_key:
             raise ElevenLabsStreamingError("ELEVENLABS_API_KEY is not configured")
-        voice_id = resolve_elevenlabs_voice_id()
+        voice_id = resolve_elevenlabs_voice_id(self._language)
         if not voice_id:
-            raise ElevenLabsStreamingError("ELEVENLABS_TAMIL_VOICE_ID is not configured")
+            raise ElevenLabsStreamingError(
+                f"ElevenLabs voice is not configured for {self._language}"
+            )
         url = (
             f"{ELEVENLABS_WS_HOST}/{voice_id}/stream-input"
             f"?model_id={resolve_elevenlabs_model()}&output_format=ulaw_8000"

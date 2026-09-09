@@ -20,7 +20,8 @@ def get_calendar_token() -> str:
 def get_available_slots() -> str:
     """
     Fetches available counseling slots from Google Calendar.
-    If credentials or API fail, falls back to generating mock available slots for demonstration.
+    A provider failure is explicitly unavailable; callers must be offered a
+    callback rather than an invented appointment.
     """
     calendar_id = os.getenv("CALENDAR_ID", "primary")
     try:
@@ -80,34 +81,13 @@ def get_available_slots() -> str:
             else:
                 return "No available slots found in the next 10 days."
     except Exception as e:
-        print(f"[Calendar] Live Google Calendar fetch error (falling back to mock): {str(e)}")
-        
-    # Fallback Mock Slots (Warm & Natural - skipping Saturday & Sunday)
-    now = datetime.datetime.now()
-    slots = []
-    offset = 1
-    while len(slots) < 3 and offset <= 10:
-        day = now + datetime.timedelta(days=offset)
-        offset += 1
-        
-        # Skip Saturday (5) and Sunday (6)
-        if day.weekday() in [5, 6]:
-            continue
-            
-        day_name = day.strftime("%A")
-        slots.append(f"- {day_name} ({day.strftime('%B %d')}): 10:00 AM, 2:00 PM, or 4:00 PM")
-        
-    return (
-        "Here are our available counseling slots:\n" +
-        "\n".join(slots) +
-        "\n\n(To make this live, share your Google Calendar with "
-        "dharshan@upheld-conduit-467507-h2.iam.gserviceaccount.com)"
-    )
+        print(f"[Calendar] Live Google Calendar fetch error: {type(e).__name__}")
+    return "Appointment booking is currently unavailable. I can arrange a callback instead."
 
 def book_appointment(customer_name: str, slot_time_str: str) -> str:
     """
     Creates a calendar event on Google Calendar.
-    Falls back to mock booking if API/credentials fail.
+    Never fabricates a booking when the calendar provider is unavailable.
     """
     calendar_id = os.getenv("CALENDAR_ID", "primary")
     try:
@@ -136,6 +116,5 @@ def book_appointment(customer_name: str, slot_time_str: str) -> str:
             print(f"[Calendar] Live Google Calendar event created successfully for {customer_name} at {slot_time_str}")
             return f"Success! Event booked on Google Calendar for {slot_time_str}."
     except Exception as e:
-        print(f"[Calendar] Live Google Calendar booking error (falling back to mock): {str(e)}")
-        
-    return f"Success! Mock event created for {customer_name} on {slot_time_str}."
+        print(f"[Calendar] Live Google Calendar booking error: {type(e).__name__}")
+    return "Appointment booking is unavailable. Please request a callback instead."

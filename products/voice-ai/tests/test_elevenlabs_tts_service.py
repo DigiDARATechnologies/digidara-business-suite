@@ -18,6 +18,7 @@ from unittest.mock import patch
 import websockets
 
 from app.services.elevenlabs_tts_service import (
+    DEFAULT_ENGLISH_VOICE_ID,
     DEFAULT_MODEL_ID,
     ElevenLabsSpeechSession,
     ElevenLabsStreamingError,
@@ -87,6 +88,7 @@ class ConfigResolutionTests(unittest.TestCase):
             self.assertEqual("abc123", resolve_elevenlabs_voice_id())
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual("", resolve_elevenlabs_voice_id())
+            self.assertEqual(DEFAULT_ENGLISH_VOICE_ID, resolve_elevenlabs_voice_id("english"))
             self.assertEqual(DEFAULT_MODEL_ID, resolve_elevenlabs_model())
         with patch.dict(os.environ, {"ELEVENLABS_MODEL_ID": "eleven_turbo_v2_5"}, clear=True):
             self.assertEqual("eleven_turbo_v2_5", resolve_elevenlabs_model())

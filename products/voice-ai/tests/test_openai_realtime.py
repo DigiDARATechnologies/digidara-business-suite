@@ -102,15 +102,11 @@ class RuntimeConfigurationTests(unittest.TestCase):
             config = _input_transcription_config("tamil", "gpt-4o-transcribe", {})
         self.assertEqual(config["prompt"], "custom ASR hint")
 
-    def test_knowledge_query_keeps_the_customer_course_with_the_latest_question(self):
+    def test_knowledge_query_prioritizes_the_latest_question_over_customer_course(self):
         query = knowledge_query_for_turn(
             "course details", {"investigated_course": "  AI Systems   Engineer  "},
         )
-        self.assertEqual(
-            query,
-            "Customer's recorded enquiry course: AI Systems Engineer\n"
-            "Caller question: course details",
-        )
+        self.assertEqual(query, "course details")
 
     def test_knowledge_query_is_unchanged_when_the_course_is_unknown(self):
         self.assertEqual(knowledge_query_for_turn("fees?", {}), "fees?")
@@ -245,14 +241,13 @@ class RuntimeConfigurationTests(unittest.TestCase):
             source,
         )
 
-    def test_sarvam_tamil_uses_openai_text_output_only(self):
-        """Sarvam owns the Tamil audio, so OpenAI must not spend time
-        generating audio that the bridge immediately discards."""
+    def test_elevenlabs_owns_audio_for_every_language(self):
+        """ElevenLabs owns caller audio, so OpenAI only generates text."""
         with patch.dict(os.environ, {
-            "TAMIL_TTS_PROVIDER": "sarvam",
+            "VOICE_TTS_PROVIDER": "elevenlabs",
         }, clear=True):
             self.assertEqual(response_output_modalities("tamil"), ["text"])
-            self.assertEqual(response_output_modalities("english"), ["audio"])
+            self.assertEqual(response_output_modalities("english"), ["text"])
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(response_output_modalities("tamil"), ["audio"])
 
@@ -648,7 +643,7 @@ class LanguageFlowTests(unittest.TestCase):
         audio_delta_index = source.index('elif kind in {"response.output_audio.delta", "response.audio.delta"}:')
         audio_delta_done_index = source.index('elif kind in {"response.output_audio.done", "response.audio.done"}:')
         audio_delta_block = source[audio_delta_index:audio_delta_done_index]
-        self.assertIn('not (response_language == "tamil" and external_tamil_tts_enabled())', audio_delta_block)
+        self.assertIn("not external_voice_tts_enabled()", audio_delta_block)
 
         # Each completed sentence is ENQUEUED as soon as it's detected in the
         # streaming transcript -- never awaited inline here. sarvam_tts_worker()
@@ -659,8 +654,7 @@ class LanguageFlowTests(unittest.TestCase):
         transcript_done_index = source.index('"response.output_audio_transcript.done",')
         self.assertTrue(delta_index < transcript_done_index < audio_delta_index)
         transcript_delta_block = source[delta_index:transcript_done_index]
-        self.assertIn('response_language == "tamil"', transcript_delta_block)
-        self.assertIn("external_tamil_tts_enabled()", transcript_delta_block)
+        self.assertIn("external_voice_tts_enabled()", transcript_delta_block)
         self.assertIn("extract_complete_sentences(", transcript_delta_block)
         self.assertIn("sarvam_speak_queue.put_nowait(", transcript_delta_block)
         self.assertIn('kind="speak"', transcript_delta_block)
@@ -726,7 +720,7 @@ class LanguageFlowTests(unittest.TestCase):
         created_index = source.index('elif kind == "response.created":')
         next_kind_index = source.index('elif kind == "input_audio_buffer.speech_started":')
         created_block = source[created_index:next_kind_index]
-        self.assertIn("not elevenlabs_tts_enabled()", created_block)
+        self.assertIn("external_voice_tts_enabled()", created_block)
         self.assertIn("sarvam_session is None", created_block)
         self.assertIn("sarvam_session_task is None", created_block)
 
@@ -838,8 +832,7 @@ class LanguageFlowTests(unittest.TestCase):
         created_index = source.index('elif kind == "response.created":')
         next_kind_index = source.index('elif kind == "input_audio_buffer.speech_started":')
         created_block = source[created_index:next_kind_index]
-        self.assertIn('response_language == "tamil"', created_block)
-        self.assertIn("external_tamil_tts_enabled()", created_block)
+        self.assertIn("external_voice_tts_enabled()", created_block)
         self.assertIn("sarvam_session_task = asyncio.create_task(", created_block)
         self.assertIn("new_sarvam_session(", created_block)
 
@@ -867,7 +860,7 @@ class LanguageFlowTests(unittest.TestCase):
         # \b won't match inside "response_language" (no word boundary between
         # "_" and "l"), so this only catches a bare, frozen `language` check.
         self.assertIsNone(re.search(r'\blanguage == "tamil"', sarvam_relevant_source))
-        self.assertIn('response_language == "tamil"', sarvam_relevant_source)
+        self.assertIn("external_voice_tts_enabled()", sarvam_relevant_source)
 
         # A confirmed barge-in must stop the live Sarvam session -- cancelling
         # an asyncio task alone would not stop Sarvam's background thread,
@@ -894,7 +887,8 @@ class LanguageFlowTests(unittest.TestCase):
         source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
         self.assertIn("SELECT name FROM tenants WHERE id=%s", source)
         self.assertIn('_instructions(\n        customer, campaign, language, memory, knowledge, tenant_name,\n    )', source)
-        self.assertIn("_greeting_instruction(customer, language, tenant_name)", source)
+        self.assertIn("_greeting_instruction(", source)
+        self.assertIn("customer, language, tenant_name, receptionist_greeting", source)
 
 
 class TenantNameGreetingTests(unittest.TestCase):

@@ -12,18 +12,15 @@ from html import escape
 import re
 
 import pymysql
-import requests
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from app.database.db import get_db
 from app.services import call_log_service
-from app.services.language_prompt_audio import (
-    language_prompt_tts_payload,
-    normalize_language_prompt_wav,
-)
+from app.services.language_prompt_audio import normalize_language_prompt_wav
 from app.services.plivo_stream import build_answer_xml, build_language_prompt_xml, stream_token
 from app.services.telephony import get_telephony_provider
 from app.services.telephony.status import map_plivo_status
+from app.services import receptionist_service
 
 router = APIRouter(prefix="/api/plivo", tags=["Plivo"])
 
@@ -31,31 +28,23 @@ TERMINAL = {"completed", "busy", "no-answer", "canceled", "failed"}
 
 _LANGUAGE_PROMPT_TEXT = "For English, press 1. தமிழுக்கு, இரண்டை அழுத்தவும்."
 _LANGUAGE_PROMPT_PATH = (
-    Path(__file__).resolve().parents[2] / "static" / "language_prompt_v2.wav"
+    Path(__file__).resolve().parents[2] / "static" / "language_prompt_v3.wav"
 )
 
 
 def _ensure_language_prompt_audio() -> Path:
-    """Render the bilingual DTMF-menu prompt once via OpenAI TTS and cache it on disk.
+    """Render the bilingual DTMF-menu prompt once via ElevenLabs and cache it on disk.
 
     Plivo's own <Speak> engine has no Tamil voice, so this clip is played
     back with <Play> instead of relying on provider-native TTS.
     """
     if _LANGUAGE_PROMPT_PATH.exists() and _LANGUAGE_PROMPT_PATH.stat().st_size > 0:
         return _LANGUAGE_PROMPT_PATH
-    api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
-    if not api_key:
-        raise RuntimeError("OPENAI_API_KEY is not configured; cannot render language prompt audio")
-    response = requests.post(
-        "https://api.openai.com/v1/audio/speech",
-        headers={"Authorization": f"Bearer {api_key}"},
-        json=language_prompt_tts_payload(_LANGUAGE_PROMPT_TEXT),
-        timeout=30,
-    )
-    response.raise_for_status()
+    from app.services.elevenlabs_service import text_to_speech_elevenlabs
+    audio = text_to_speech_elevenlabs(_LANGUAGE_PROMPT_TEXT, language="tamil")
     _LANGUAGE_PROMPT_PATH.parent.mkdir(parents=True, exist_ok=True)
     _LANGUAGE_PROMPT_PATH.write_bytes(
-        normalize_language_prompt_wav(response.content)
+        normalize_language_prompt_wav(audio)
     )
     return _LANGUAGE_PROMPT_PATH
 
@@ -92,7 +81,7 @@ def _tenant_id_for_correlation(db: Any, correlation_id: str | None) -> int | Non
     return int(row["tenant_id"]) if row and row.get("tenant_id") else None
 
 
-async def _signed_form(request: Request, db: Any = None) -> dict[str, Any]:
+async def _signed_form(request: Request, db: Any = None, tenant_id: int | None = None) -> dict[str, Any]:
     form = (
         dict(await request.form())
         if request.method.upper() == "POST"
@@ -103,11 +92,11 @@ async def _signed_form(request: Request, db: Any = None) -> dict[str, Any]:
     }
     dev = (os.getenv("ENVIRONMENT") or "development").lower() == "development"
     if validate or not dev:
-        tenant_id = (
+        resolved_tenant_id = tenant_id if tenant_id is not None else (
             _tenant_id_for_correlation(db, form.get("correlation_id") or request.query_params.get("correlation_id"))
             if db is not None else None
         )
-        provider = get_telephony_provider(db, tenant_id) if tenant_id else get_telephony_provider()
+        provider = get_telephony_provider(db, resolved_tenant_id) if resolved_tenant_id else get_telephony_provider()
         valid = provider.validate_callback(
             method=request.method,
             url=_callback_url(request),
@@ -163,8 +152,19 @@ def _bind(db: pymysql.Connection, correlation_id: str, data: dict[str, Any]) -> 
 async def inbound(
     request: Request, db: pymysql.Connection = Depends(get_db),
 ) -> Response:
-    """Map an inbound Plivo number call into the same CRM and Realtime flow."""
-    data = await _signed_form(request, db)
+    """Resolve a receiving DID to a tenant receptionist and start its call."""
+    unsigned = dict(await request.form()) if request.method.upper() == "POST" else dict(request.query_params)
+    receptionist = receptionist_service.get_receptionist_by_number(db, unsigned.get("To"))
+    # The receiving number is only used to choose the signing key. It is not
+    # trusted until this second pass has verified Plivo's V3 signature.
+    data = await _signed_form(
+        request, db, int(receptionist["tenant_id"]) if receptionist else None,
+    )
+    if receptionist:
+        return await _start_inbound_receptionist(request, db, data, receptionist)
+
+    # Compatibility only for a previously configured single-number rollout.
+    # New production receptionists must use DID routing above.
     campaign_id_raw = (os.getenv("PLIVO_INBOUND_CAMPAIGN_ID") or "").strip()
     if not campaign_id_raw.isdigit():
         xml = (
@@ -187,6 +187,20 @@ async def inbound(
         )
 
     tenant_id = int(campaign["tenant_id"])
+    receptionist = {"tenant_id": tenant_id, "campaign_id": campaign_id, "id": None,
+                    "default_language": (os.getenv("PLIVO_INBOUND_LANGUAGE") or "tamil").strip().lower()}
+    return await _start_inbound_receptionist(request, db, data, receptionist)
+
+
+async def _start_inbound_receptionist(
+    request: Request, db: pymysql.Connection, data: dict[str, Any], receptionist: dict[str, Any],
+) -> Response:
+    """Create the inbound caller/log after signed DID routing has succeeded."""
+    tenant_id = int(receptionist["tenant_id"])
+    campaign_id = int(receptionist["campaign_id"])
+    cursor = db.cursor()
+    if receptionist.get("campaign_tenant_id") not in (None, tenant_id):
+        raise HTTPException(status_code=503, detail="Invalid receptionist campaign ownership")
     phone = str(data.get("From") or "").strip()
     digits = re.sub(r"\D", "", phone)
     cursor.execute(
@@ -201,7 +215,7 @@ async def inbound(
         customer_id = int(customer["id"])
     else:
         email = f"inbound_{digits or os.urandom(6).hex()}@phone.local"
-        language = (os.getenv("PLIVO_INBOUND_LANGUAGE") or "tamil").strip().lower()
+        language = str(receptionist.get("default_language") or "english").strip().lower()
         if language not in {"english", "tamil"}:
             language = "tamil"
         cursor.execute(
@@ -225,8 +239,8 @@ async def inbound(
         )
         cursor.execute(
             """UPDATE call_logs SET call_direction='inbound',
-               answered_at=COALESCE(answered_at,NOW()) WHERE id=%s""",
-            (log["id"],),
+               receptionist_id=%s, answered_at=COALESCE(answered_at,NOW()) WHERE id=%s""",
+            (receptionist.get("id"), log["id"]),
         )
         db.commit()
     else:
@@ -346,10 +360,12 @@ async def ring(
 
 @router.post("/hangup")
 async def hangup(
-    request: Request, correlation_id: str, db: pymysql.Connection = Depends(get_db),
+    request: Request, correlation_id: str | None = None, db: pymysql.Connection = Depends(get_db),
 ) -> dict[str, str]:
     data = await _signed_form(request, db)
-    log = _bind(db, correlation_id, data)
+    # Application-level Plivo hangup URLs have no per-call query string;
+    # bind through the signed CallUUID in that case.
+    log = _bind(db, correlation_id or "", data)
     call_id = str(data.get("CallUUID") or (log or {}).get("provider_call_id") or "")
     status = map_plivo_status(
         data.get("CallStatus") or data.get("DialStatus") or "completed",
@@ -437,7 +453,7 @@ async def stream_status(
 
 @router.post("/fallback")
 async def fallback(
-    request: Request, correlation_id: str, db: pymysql.Connection = Depends(get_db),
+    request: Request, correlation_id: str | None = None, db: pymysql.Connection = Depends(get_db),
 ) -> Response:
     """Plivo lands here when it could not reach /answer at all (e.g. a dead
     tunnel at the moment of pickup). Without this, the call_logs row and the
@@ -445,7 +461,7 @@ async def fallback(
     blocking this lead from ever being retried and stalling the queue.
     """
     data = await _signed_form(request, db)
-    log = _bind(db, correlation_id, data)
+    log = _bind(db, correlation_id or "", data)
     call_id = str(data.get("CallUUID") or (log or {}).get("provider_call_id") or "")
     if log and call_id:
         claimed = _claim_event(db, "fallback", call_id, log["id"], data)

@@ -29,6 +29,7 @@ load_dotenv(
 
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
 DEFAULT_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")  # Rachel
+TAMIL_VOICE_ID = os.getenv("ELEVENLABS_TAMIL_VOICE_ID", "")
 MODEL_ID = os.getenv("ELEVENLABS_MODEL_ID", "eleven_turbo_v2_5")
 
 ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
@@ -48,6 +49,14 @@ def _is_configured() -> bool:
 
 def _cache_key(text: str, voice_id: str) -> str:
     return hashlib.sha1(f"{voice_id}::{text.strip()}".encode()).hexdigest()
+
+
+def _voice_id_for(language: str, explicit_voice_id: Optional[str]) -> str:
+    if explicit_voice_id:
+        return explicit_voice_id
+    if language.strip().lower() == "tamil":
+        return TAMIL_VOICE_ID
+    return os.getenv("ELEVENLABS_ENGLISH_VOICE_ID", "").strip() or DEFAULT_VOICE_ID
 
 
 def _get_sync_client() -> httpx.Client:
@@ -88,17 +97,19 @@ def _build_payload(text: str) -> dict:
 def text_to_speech_elevenlabs(
     text: str,
     voice_id: Optional[str] = None,
+    language: str = "english",
 ) -> bytes:
     """
     Synchronous ElevenLabs TTS via direct httpx — used in background threads
     (greeting pre-generation runs outside the asyncio event loop).
-    Falls back to Sarvam TTS if ElevenLabs is not configured.
+    Never falls back to another provider: caller audio is ElevenLabs-only.
     """
     if not _is_configured():
-        from app.services.sarvam_service import text_to_speech
-        return text_to_speech(text, language_code="en-IN")
+        raise RuntimeError("ELEVENLABS_API_KEY is not configured")
 
-    vid = voice_id or DEFAULT_VOICE_ID
+    vid = _voice_id_for(language, voice_id)
+    if not vid:
+        raise RuntimeError(f"ElevenLabs voice is not configured for {language}")
     key = _cache_key(text, vid)
     if key in _CACHE:
         return _CACHE[key]
@@ -124,23 +135,24 @@ def text_to_speech_elevenlabs(
             raise RuntimeError(f"ElevenLabs API returned {response.status_code}")
     except Exception as e:
         print(f"[ElevenLabs TTS] Error: {e} — falling back to Sarvam")
-        from app.services.sarvam_service import text_to_speech
-        return text_to_speech(text, language_code="en-IN")
+        raise
 
 
 async def text_to_speech_elevenlabs_async(
     text: str,
     voice_id: Optional[str] = None,
+    language: str = "english",
 ) -> bytes:
     """
     Async ElevenLabs TTS via direct httpx — used in the live call loop.
-    Falls back to Sarvam async TTS if ElevenLabs is not configured.
+    Never falls back to another provider: caller audio is ElevenLabs-only.
     """
     if not _is_configured():
-        from app.services.sarvam_service import text_to_speech_async
-        return await text_to_speech_async(text, language_code="en-IN")
+        raise RuntimeError("ELEVENLABS_API_KEY is not configured")
 
-    vid = voice_id or DEFAULT_VOICE_ID
+    vid = _voice_id_for(language, voice_id)
+    if not vid:
+        raise RuntimeError(f"ElevenLabs voice is not configured for {language}")
     key = _cache_key(text, vid)
     if key in _CACHE:
         return _CACHE[key]
@@ -166,8 +178,7 @@ async def text_to_speech_elevenlabs_async(
             raise RuntimeError(f"ElevenLabs API returned {response.status_code}")
     except Exception as e:
         print(f"[ElevenLabs TTS async] Error: {e} — falling back to Sarvam")
-        from app.services.sarvam_service import text_to_speech_async
-        return await text_to_speech_async(text, language_code="en-IN")
+        raise
 
 
 def is_available() -> bool:

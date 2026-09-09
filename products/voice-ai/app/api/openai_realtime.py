@@ -120,8 +120,16 @@ def _instructions(
 
 def _greeting_instruction(
     customer: dict, language: str, tenant_name: str = "DigiDara Technologies",
+    receptionist_greeting: str = "",
 ) -> str:
     """Create the single system-owned opening response."""
+    if receptionist_greeting:
+        return (
+            "Speak now. Give this configured business greeting naturally in "
+            f"the caller's language: {receptionist_greeting}. Do not mention an "
+            "outbound campaign or assume the caller's enquiry. Then ask one short "
+            "open question about how you can help."
+        )
     if language == "english":
         name = (customer.get("name") or "Customer").strip()
         course = (
@@ -223,15 +231,14 @@ def build_turn_detection_config(language: str) -> dict:
 
 
 def response_output_modalities(language: str) -> list[str]:
-    """Use OpenAI text output when an external provider (Sarvam or
-    ElevenLabs) owns Tamil speech.
+    """Use OpenAI text output when ElevenLabs owns caller-facing speech.
 
     In this mode OpenAI's audio was generated solely to obtain its transcript,
     then deliberately discarded before the same words were synthesized
     externally. Text output gives the existing sentence-streaming bridge
     those words directly, avoiding that redundant audio-generation stage.
     """
-    if language == "tamil" and external_tamil_tts_enabled():
+    if external_voice_tts_enabled():
         return ["text"]
     return ["audio"]
 
@@ -265,22 +272,13 @@ SARVAM_RECONNECT_BACKOFF_SECONDS = 0.2
 HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0
 
 
-def external_tamil_tts_enabled() -> bool:
-    """True when Tamil audio is owned by an external streaming TTS provider
-    (Sarvam or ElevenLabs) rather than OpenAI's own native voice.
-    TAMIL_TTS_PROVIDER selects which one; every call site below that used
-    to check sarvam_tts_enabled() now checks this instead, and the actual
-    session object instantiated (new_sarvam_session()) is the only place
-    that picks between SarvamSpeechSession and ElevenLabsSpeechSession --
-    everything else (the queue, the worker, barge-in, connection
-    persistence) only relies on their shared start()/speak()/finish()/
-    stop() interface, not which provider is behind it. Variable/function
-    names below still say "sarvam" for the shared session-lifecycle
-    machinery (queue, worker, acquire/new_*_session) -- renaming all of
-    that was judged a larger, riskier change than this test warrants;
-    what actually varies per-provider is fully isolated to
-    new_sarvam_session()'s single instantiation branch."""
-    return sarvam_tts_enabled() or elevenlabs_tts_enabled()
+def external_voice_tts_enabled() -> bool:
+    """True when ElevenLabs owns all caller-facing speech.
+
+    OpenAI still transcribes and reasons over the call, but never generates
+    the audio played to a caller when this setting is enabled.
+    """
+    return elevenlabs_tts_enabled()
 
 
 def resolve_runtime_metadata(
@@ -294,10 +292,8 @@ def resolve_runtime_metadata(
     must not change a live call's recorded provenance by editing environment
     configuration while it is in progress.
     """
-    if language == "tamil" and elevenlabs_tts_enabled():
+    if elevenlabs_tts_enabled():
         audio_provider = "elevenlabs"
-    elif language == "tamil" and sarvam_tts_enabled():
-        audio_provider = "sarvam"
     else:
         audio_provider = "openai"
     return {
@@ -489,16 +485,12 @@ def contextual_tamil_transcription_prompt(
 
 
 def knowledge_query_for_turn(transcript: str, customer: dict) -> str:
-    """Anchor retrieval to the course recorded for this customer when available."""
-    investigated_course = re.sub(
-        r"\s+", " ", str(customer.get("investigated_course") or "").strip(),
-    )[:160]
-    if not investigated_course:
-        return transcript
-    return (
-        f"Customer's recorded enquiry course: {investigated_course}\n"
-        f"Caller question: {transcript}"
-    )
+    """Return the caller's current question as the retrieval query.
+
+    Customer memory is useful conversational context but must not steer a
+    caller asking about a new course back to their old recorded interest.
+    """
+    return transcript.strip()
 
 
 def _input_transcription_config(
@@ -573,7 +565,7 @@ async def openai_realtime(
     # WebSocket authentication. Strict V3 validation remains opt-in for
     # deployments whose proxy preserves the exact signed upgrade URL.
     validate_websocket_signature = (
-        os.getenv("PLIVO_VALIDATE_WEBSOCKET_SIGNATURES") or "false"
+        os.getenv("PLIVO_VALIDATE_WEBSOCKET_SIGNATURES") or "true"
     ).lower() in {
         "1", "true", "yes", "on",
     }
@@ -665,6 +657,16 @@ async def openai_realtime(
     campaign = campaign_service.get_campaign_by_id(
         db, campaign_id, tenant_id
     ) or {}
+    cursor.execute(
+        """SELECT r.business_name,r.greeting FROM call_logs l
+           JOIN receptionists r ON r.id=l.receptionist_id AND r.tenant_id=l.tenant_id
+           WHERE l.correlation_id=%s AND l.tenant_id=%s""",
+        (correlation_id, tenant_id),
+    )
+    receptionist = cursor.fetchone() or {}
+    if receptionist.get("business_name"):
+        tenant_name = receptionist["business_name"]
+    receptionist_greeting = str(receptionist.get("greeting") or "").strip()
     memory = build_memory_context(get_memory(db, customer_id))
     # Preserve the established English flow. Tamil uses the newer lean,
     # question-specific retrieval path.
@@ -1342,6 +1344,7 @@ async def openai_realtime(
                 if elevenlabs_tts_enabled():
                     session = ElevenLabsSpeechSession(
                         on_chunk=on_chunk, should_continue=should_continue,
+                        language=response_language,
                     )
                 else:
                     session = SarvamSpeechSession(
@@ -2182,7 +2185,9 @@ async def openai_realtime(
                                         "output_modalities": response_output_modalities(
                                             response_language
                                         ),
-                                        "instructions": _greeting_instruction(customer, language, tenant_name),
+                                        "instructions": _greeting_instruction(
+                                            customer, language, tenant_name, receptionist_greeting,
+                                        ),
                                     },
                                 }))
                     elif kind == "media":
@@ -2300,9 +2305,7 @@ async def openai_realtime(
                             f"response_id={current_response_id}"
                         )
                         if (
-                            response_language == "tamil"
-                            and external_tamil_tts_enabled()
-                            and not elevenlabs_tts_enabled()
+                            external_voice_tts_enabled()
                             and sarvam_session is None
                             and sarvam_session_task is None
                         ):
@@ -2587,7 +2590,7 @@ async def openai_realtime(
                             # frozen at call start, but a mid-call switch
                             # (language_switch intent) changes which provider
                             # this turn should actually speak through.
-                            if response_language == "tamil" and external_tamil_tts_enabled():
+                            if external_voice_tts_enabled():
                                 sarvam_sentence_buffer += delta_text
                                 sentences, sarvam_sentence_buffer = extract_complete_sentences(
                                     sarvam_sentence_buffer
@@ -2653,7 +2656,7 @@ async def openai_realtime(
                             assistant_response_sentence_counts.append(sentence_count)
                             transcript_lines.append(f"assistant: {assistant_text}")
                             schedule_persist("assistant", assistant_text, event.get("event_id"))
-                        if response_language == "tamil" and external_tamil_tts_enabled():
+                        if external_voice_tts_enabled():
                             remaining_text = sarvam_sentence_buffer.strip()
                             sarvam_sentence_buffer = ""
                             if remaining_text and not transcript_interrupted:
@@ -2733,7 +2736,7 @@ async def openai_realtime(
                             # any mid-call switch -- not language, which is
                             # frozen at call start and would otherwise miss a
                             # switch into (or out of) Tamil entirely.
-                            and not (response_language == "tamil" and external_tamil_tts_enabled())
+                            and not external_voice_tts_enabled()
                         ):
                             timing_item_id = response_timing_item_ids.get(
                                 event_response_id or ""
