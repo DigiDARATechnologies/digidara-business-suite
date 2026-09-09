@@ -66,7 +66,7 @@ def test_frontend_lockfile_and_node_contract():
     assert 'node-version: "22"' in workflow and 'npm ci' in workflow
 
 
-@pytest.mark.parametrize('document',['README.md','docs/STABLE_BASELINE_V1.md','docs/STABLE_BASELINE_V1_FINDINGS.md','docs/STABLE_BASELINE_V1_RELEASE_CHECKLIST.md'])
+@pytest.mark.parametrize('document',['README.md','docs/STABLE_BASELINE_V1.md','docs/STABLE_BASELINE_V1_FINDINGS.md','docs/STABLE_BASELINE_V1_RELEASE_CHECKLIST.md','docs/PHASE_A_H_COMPLETION.md'])
 def test_required_stable_baseline_documents(document): assert (PRODUCT/document).is_file()
 
 
@@ -80,7 +80,10 @@ def test_finding_matrix_has_every_required_identifier():
     matrix=text(PRODUCT/'docs/STABLE_BASELINE_V1_FINDINGS.md')
     for identifier in [*(f'K{i}' for i in range(1,11)),*(f'N{i}' for i in range(1,21)),*(f'PSC-0{i}' for i in range(1,6))]:
         assert f'| {identifier} |' in matrix
-    assert '31 CLOSED' in matrix and '3 CONTAINED' in matrix and '1 ACCEPTED LIMITATION' in matrix
+    assert '31 CLOSED' in matrix
+    assert '1 CLOSED — REVIEWED ARCHITECTURAL DECISION' in matrix
+    assert '3 CLOSED FOR BASELINE — EXTERNAL ACTIVATION OUT OF SCOPE' in matrix
+    assert '0 CONTAINED' in matrix and '0 ACCEPTED LIMITATION' in matrix
 
 
 def test_release_checklist_has_all_operational_stages():
