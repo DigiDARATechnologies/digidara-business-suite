@@ -6,6 +6,7 @@ node_modules/
 coverage/
 storage/expense-documents/*
 !storage/expense-documents/.gitkeep
+storage/contract-documents/*
 .env
 .env.*
 !.env.example

@@ -14,9 +14,11 @@ coverage/
 .env
 .env.*
 !.env.example
+!.env.docker.example
 **/.env
 **/.env.*
 !**/.env.example
+!**/.env.docker.example
 backups/database/
 
 # Logs and temporary output

@@ -255,25 +255,34 @@ test('authenticated normal user can still create a standard finance record', asy
 
 test('registration is blocked in production and permitted in opted development backend policy', async () => {
   const originalEnvironment = process.env.NODE_ENV;
+  const originalRegistrationEnabled = process.env.REGISTRATION_ENABLED;
   const originalFindOne = User.findOne;
   const originalCreate = User.create;
   try {
     process.env.NODE_ENV = 'production';
+    process.env.REGISTRATION_ENABLED = 'false';
     await withServer(async (baseUrl) => {
-      const blocked = await fetch(`${baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'new-user', email: 'new@example.com', password: 'StrongPassword1' }) });
+      const blocked = await fetch(`${baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'new-user', email: 'new@example.com', password: 'StrongPassword1!' }) });
       assert.equal(blocked.status, 403);
     });
 
     process.env.NODE_ENV = 'development';
+    process.env.REGISTRATION_ENABLED = 'true';
     User.findOne = async () => null;
     User.create = async (values) => ({ id: 2, role: USER_ROLES.USER, phone: null, ...values });
     await withServer(async (baseUrl) => {
-      const created = await fetch(`${baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'new-user', email: 'new@example.com', password: 'StrongPassword1' }) });
+      const created = await fetch(`${baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'new-user', email: 'new@example.com', password: 'StrongPassword1!' }) });
       const body = await created.json();
       assert.equal(created.status, 201);
       assert.equal(body.password, undefined);
     });
-  } finally { process.env.NODE_ENV = originalEnvironment; User.findOne = originalFindOne; User.create = originalCreate; }
+  } finally {
+    process.env.NODE_ENV = originalEnvironment;
+    if (originalRegistrationEnabled === undefined) delete process.env.REGISTRATION_ENABLED;
+    else process.env.REGISTRATION_ENABLED = originalRegistrationEnabled;
+    User.findOne = originalFindOne;
+    User.create = originalCreate;
+  }
 });
 
 test('trusted CORS origin is allowed, untrusted origins are rejected, and security headers are present', async () => {
@@ -328,7 +337,7 @@ test('frontend 401 handling clears session once and registration claims are cons
   assert.match(apiSource, /removeItem\('token'\)/);
   assert.match(apiSource, /redirectingToLogin/);
   assert.doesNotMatch(loginSource, /AES encryption|Bank-grade/i);
-  assert.match(loginSource, /Contact your administrator/i);
+  assert.match(loginSource, /Contact Administrator/i);
 });
 
 test('default administrator seeding has no built-in credential fallback', async () => {
