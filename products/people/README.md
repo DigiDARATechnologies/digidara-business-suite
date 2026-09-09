@@ -153,6 +153,8 @@ Repeat only the mapping request for each reviewed identity. Confirm imported dat
 
 The authenticated chatbot keeps a fixed routing order: tenant-scoped live-data intents, local workflow guidance, optional Groq conversation, then a local safe fallback. Employee, attendance, leave, payroll, workforce, and resignation results use fixed parameterized queries with the tenant and permissions established by the backend. Those results are never sent to Groq. The browser sends only the current message, and the backend ignores submitted chat history. AI-generated SQL remains disabled.
 
+Live-data questions include payroll summaries and employee lists by payroll or paid-settlement state, approved leave overlapping a requested date or month, unique employees with resignation events, and first check-ins after a requested time. For an “every day” late-arrival question, the operational meaning is every day on which that employee has a recorded check-in in the requested period. Data wording such as “Who took leave this month?” stays in the deterministic path; procedural wording such as “How do I approve leave?” stays in local workflow guidance.
+
 Groq is optional. Without `GROQ_API_KEY`, live HR queries and workflow guidance continue to work and other questions receive the local fallback. To enable safe product/general conversation in Docker Compose, add these values to the untracked `products/people/.env` and recreate only the backend:
 
 ```dotenv
