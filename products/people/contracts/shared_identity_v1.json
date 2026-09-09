@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "issuer": "digidara-business-suite",
+  "tenant_id": {"storage": "signed BIGINT", "wire": "canonical positive decimal string"},
+  "workspace": "tenant",
+  "service_token": {
+    "algorithm": "HS256",
+    "required_header": ["alg", "kid"],
+    "required_claims": ["iss", "sub", "aud", "tid", "scope", "iat", "exp", "jti", "ver"],
+    "maximum_lifetime_seconds": 300,
+    "voice_to_crm": {"service_id": "voice", "audience": "crm", "scope": "crm.leads.write"}
+  }
+}
