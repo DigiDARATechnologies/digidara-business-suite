@@ -52,7 +52,10 @@ class LanguagePromptAudioTests(unittest.TestCase):
 
     def test_active_plivo_route_uses_versioned_wav(self):
         source = Path("app/api/plivo.py").read_text(encoding="utf-8")
-        self.assertIn('"language_prompt_v2.wav"', source)
+        # The public endpoint remains v2 for compatibility, while the
+        # internal cache is v3 so an old OpenAI-rendered clip is never reused
+        # after switching the prompt to ElevenLabs.
+        self.assertIn('"language_prompt_v3.wav"', source)
         self.assertIn('@router.get("/language-prompt-v2.wav")', source)
         self.assertIn('media_type="audio/wav"', source)
 
