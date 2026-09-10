@@ -3076,3 +3076,26 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- Google Sheets credentials: removed the single-machine-file dependency
+
+### What was actually achievable here
+
+- Creating a real Google Cloud service account and sharing a Sheet with it is an external action only whoever owns the Google Cloud project can do -- not something this session could provision directly. What's fixed is the code-side reason it could *only* ever work on one specific machine.
+
+### Fix
+
+- `google_sheets_service.py`: new `load_service_account_credentials(scope)`, checked from both `read_sheet_data` and `update_sheet_feedback` (previously each duplicated their own file-only credential loading). Prefers `GOOGLE_SHEETS_CREDENTIALS_JSON` (the service account key's raw JSON content as an env var -- no file needed on disk, works identically in Docker/a cloud host/CI), falls back to the existing `credentials.json`-file lookup for backward compatibility. Raises a clear `GoogleSheetsCredentialsError` naming both options if neither is configured, instead of a confusing exception from inside google-auth.
+- `update_sheet_feedback`'s "credentials missing" case now gets caught by the function's own existing top-level `except Exception` (same as every other failure mode: network error, quota, missing sheet) instead of being a special case that raised past it -- checked both real call sites (`call_log_service.py`, used via a background thread and a direct call already wrapped in its own try/except) and confirmed neither depends on it raising.
+- `.env.example`: documented `GOOGLE_SHEETS_CREDENTIALS_JSON`. `DEPLOYMENT_GUIDE.md`: new "Google Sheets Credential Provisioning" section -- the actual step-by-step (create the service account in Cloud Console, download the JSON key, share the target Sheet with its `client_email` as Editor, enable the Sheets + Drive APIs, set the env var) for whoever has Google Cloud access to follow themselves.
+
+### Verification
+
+- `python -m compileall -q app tests`: clean.
+- New `tests/test_google_sheets_service.py` (5 tests): env var preferred over a file, malformed JSON rejected, falls back to the file lookup when the env var is unset, a clear error when neither is configured, and `update_sheet_feedback` swallows a missing-credential error the same as every other failure (doesn't raise past its callers).
+- Full suite: 466 tests, same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures.
+- Not testable against a real Google Sheet in this session -- no real service account key exists yet to test with. Live verification is the next step once a real key is provisioned.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

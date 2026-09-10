@@ -14,7 +14,19 @@ DigiDARA today runs as a single developer-operated local environment: a local My
 6. Start the backend: `uvicorn app.main:app --reload` (or the project's documented equivalent).
 7. Start the frontend: `npm run dev`.
 8. Start a public tunnel for Plivo webhooks: `cloudflared tunnel --url http://localhost:8000`, then copy the generated `https://<random>.trycloudflare.com` hostname into `.env`'s `WEBHOOK_BASE_URL` and `PLIVO_STREAM_BASE_URL` (the latter with `wss://` implied — the codebase derives the WebSocket scheme from the HTTPS one). **This hostname changes every time the tunnel process restarts** — a stale hostname in `.env` after a tunnel restart is the single most common cause of a live call failing with a Plivo `ValidationError` during development; always confirm the tunnel is currently running and `.env` matches its current hostname before debugging a call-creation failure as anything more exotic.
-9. If testing bulk-calling / Google Sheets write-back, place a Google service-account `credentials.json` in the repository root (never commit it — it is `.gitignore`d) and share the target sheet with that service account's email as an Editor.
+9. If testing bulk-calling / Google Sheets write-back, provision a Google service account (see "Google Sheets Credential Provisioning" below) and either paste its key JSON into `GOOGLE_SHEETS_CREDENTIALS_JSON` in `.env` (recommended) or place a `credentials.json` file in the repository root (never commit it — it is `.gitignore`d).
+
+## Google Sheets Credential Provisioning
+
+Bulk-campaign write-back (call-outcome columns written back to the source sheet) needs a real Google service account -- read access alone degrades gracefully to a public CSV export without one, but writing requires authenticated access. This was previously only possible on whichever one developer's machine happened to already have a `credentials.json` file sitting in the repo root, with no documented way to provision a fresh environment (2026-09-11, closing the gap tracked in [TECHNICAL_DEBT.md](#)). To provision a new environment:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project, then go to **IAM & Admin > Service Accounts > Create Service Account**. Any name/ID is fine (e.g. `digidara-voice-sheets`); no project-level IAM role is needed -- access is granted per-sheet in step 3, not at the project level.
+2. Open the new service account > **Keys > Add Key > Create new key > JSON**. This downloads a JSON file -- treat it as a secret exactly like `JWT_SECRET`, never commit it.
+3. Open the target Google Sheet, click **Share**, and add the service account's `client_email` (from the downloaded JSON, looks like `name@project-id.iam.gserviceaccount.com`) as an **Editor**. Without this step, authentication will succeed but every read/write against that specific sheet will fail with a permissions error -- the service account is a distinct Google identity with no access to any sheet until explicitly shared with it, same as inviting any other collaborator.
+4. Enable the **Google Sheets API** and **Google Drive API** for the project (Cloud Console > APIs & Services > Library) if not already enabled -- `gspread` needs both.
+5. Set `GOOGLE_SHEETS_CREDENTIALS_JSON` in that environment's `.env` to the downloaded file's raw JSON content (paste it as one line). This works identically in local dev, Docker, or any cloud host -- no file needs to exist on disk. `GOOGLE_APPLICATION_CREDENTIALS`/a `credentials.json` file is still supported as a fallback for compatibility with the existing local setup, checked only if the env var is unset.
+
+Each environment (a developer's machine, staging, production) can either share one service account or be issued its own -- a shared one is simplest today given there is only ever one tenant's sheets involved; revisit if this ever needs to be per-tenant.
 
 ## Testing
 
@@ -49,7 +61,7 @@ Not yet present. When introduced, the backend image should:
 
 - Install dependencies from the pinned manifest ([TECHNICAL_DEBT.md](#) closes the prerequisite gap for this).
 - Run as a non-root user.
-- Read all configuration from environment variables, with no local-path assumptions (`find_credentials_file()`'s local-directory search behavior should be reviewed for container-friendliness — an explicit `GOOGLE_APPLICATION_CREDENTIALS` env var pointing at a mounted secret is the container-appropriate path, and is already the first thing that function checks).
+- Read all configuration from environment variables, with no local-path assumptions — `GOOGLE_SHEETS_CREDENTIALS_JSON` (2026-09-11) already gives Google Sheets credentials a container-appropriate path with no mounted file needed at all; `find_credentials_file()`'s local-directory search remains only as a fallback for compatibility with the existing local setup.
 
 ## Environment Variables
 
@@ -59,7 +71,7 @@ Every variable the backend reads should be documented in `.env.example`, includi
 - **Auth:** `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, `ADMIN_BOOTSTRAP_KEY`.
 - **OpenAI:** `OPENAI_API_KEY`, model selection variables, `OPENAI_TRANSCRIBE_AUDIO_INPUT_USD_PER_M` / `OPENAI_TRANSCRIBE_TEXT_OUTPUT_USD_PER_M` (transcription billing rates), `OPENAI_SERVER_VAD_SILENCE_MS_ENGLISH`, and `OPENAI_VAD_EAGERNESS_TAMIL`.
 - **Plivo:** `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN`, `PLIVO_STREAM_TOKEN_SECRET` (falls back to `PLIVO_AUTH_TOKEN` then `JWT_SECRET` if unset — set it explicitly in any real environment rather than relying on the fallback chain), `PLIVO_VALIDATE_SIGNATURES` (default `true`; do not set `false` outside local development), `WEBHOOK_BASE_URL`, `PLIVO_STREAM_BASE_URL`.
-- **Google Sheets:** `GOOGLE_APPLICATION_CREDENTIALS` (path override for `credentials.json`).
+- **Google Sheets:** `GOOGLE_SHEETS_CREDENTIALS_JSON` (recommended -- the service account key's raw JSON content, see "Google Sheets Credential Provisioning" above), or `GOOGLE_APPLICATION_CREDENTIALS` (path override for a `credentials.json` file, checked only if the JSON env var is unset).
 - **Environment mode:** `ENVIRONMENT` (`development` relaxes signature-validation defaults; any other value should be treated as production-grade and does not allow that relaxation).
 
 ## Configuration

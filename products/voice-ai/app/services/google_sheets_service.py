@@ -1,6 +1,7 @@
 import os
 import re
 import csv
+import json
 import requests
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
@@ -83,6 +84,53 @@ def find_credentials_file() -> str:
     return str(Path(os.getcwd()) / "credentials.json")
 
 
+class GoogleSheetsCredentialsError(RuntimeError):
+    """Neither GOOGLE_SHEETS_CREDENTIALS_JSON nor a credentials.json file was available."""
+
+
+def load_service_account_credentials(scope: List[str]) -> Credentials:
+    """Loads the Google service-account credentials used for Sheets access.
+
+    Two provisioning paths, checked in this order:
+
+    1. GOOGLE_SHEETS_CREDENTIALS_JSON -- the service account key's raw JSON
+       content, passed directly as an environment variable value. This is
+       the path every environment other than one specific developer's
+       machine should use: it needs no file on disk at all, which is what
+       actually let bulk-campaign write-back only ever work wherever a
+       literal credentials.json file happened to already exist (see
+       TECHNICAL_DEBT.md). Works identically in Docker, a cloud host, or a
+       CI runner -- anywhere that can set an environment variable.
+    2. A credentials.json file (via GOOGLE_APPLICATION_CREDENTIALS or one of
+       find_credentials_file()'s default locations) -- kept for backward
+       compatibility with the existing local development setup.
+
+    Raises GoogleSheetsCredentialsError with a clear, actionable message if
+    neither is configured, instead of letting a confusing exception from
+    deep inside the google-auth library surface first.
+    """
+    raw_json = (os.getenv("GOOGLE_SHEETS_CREDENTIALS_JSON") or "").strip()
+    if raw_json:
+        try:
+            info = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            raise GoogleSheetsCredentialsError(
+                "GOOGLE_SHEETS_CREDENTIALS_JSON is set but is not valid JSON"
+            ) from exc
+        return Credentials.from_service_account_info(info, scopes=scope)
+
+    cred_file = find_credentials_file()
+    if os.path.exists(cred_file):
+        return Credentials.from_service_account_file(cred_file, scopes=scope)
+
+    raise GoogleSheetsCredentialsError(
+        "No Google service account configured. Set GOOGLE_SHEETS_CREDENTIALS_JSON "
+        "to the service account key's JSON content (recommended -- see "
+        "docs/engineering-handbook/DEPLOYMENT_GUIDE.md), or place a credentials.json "
+        f"file at one of the locations find_credentials_file() checks (tried: {cred_file})."
+    )
+
+
 def normalize_headers(headers: List[str]) -> Dict[str, str]:
     """
     Normalizes sheet headers and maps them to standard fields ('name', 'phone', 'language', 'status').
@@ -132,12 +180,14 @@ def read_sheet_data(sheet_url: str) -> List[Dict[str, Any]]:
     sheet_url = normalize_sheet_url(sheet_url)
     _ensure_time_sync()
     # 1. Try Credentials-based reading via gspread
-    cred_file = find_credentials_file()
     auth_error = None
-    if os.path.exists(cred_file):
+    try:
+        scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
+        creds = load_service_account_credentials(scope)
+    except GoogleSheetsCredentialsError:
+        creds = None
+    if creds is not None:
         try:
-            scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
-            creds = Credentials.from_service_account_file(cred_file, scopes=scope)
             client = gspread.authorize(creds)
             
             # Extract spreadsheet ID or name
@@ -245,20 +295,16 @@ def update_sheet_feedback(sheet_url: str, row_number: int, feedback_data: Dict[s
     """
     sheet_url = normalize_sheet_url(sheet_url)
     _ensure_time_sync()
-    cred_file = find_credentials_file()
-    print(f"[GoogleSheets] Using credentials file: {cred_file}")
-    if not os.path.exists(cred_file):
-        msg = (f"credentials.json not found. Tried: {cred_file}. "
-               f"Cannot update Google Sheet dynamically. Row: {row_number}, URL: {sheet_url}")
-        print(f"[GoogleSheets][ERROR] {msg}")
-        raise RuntimeError(msg)
-
     try:
         scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
         try:
-            creds = Credentials.from_service_account_file(cred_file, scopes=scope)
+            creds = load_service_account_credentials(scope)
+        except GoogleSheetsCredentialsError as e:
+            msg = f"{e} Cannot update Google Sheet dynamically. Row: {row_number}, URL: {sheet_url}"
+            print(f"[GoogleSheets][ERROR] {msg}")
+            raise RuntimeError(msg) from e
         except Exception as e:
-            print(f"[GoogleSheets][ERROR] Failed to load service account credentials from {cred_file}: {e}")
+            print(f"[GoogleSheets][ERROR] Failed to load service account credentials: {e}")
             print(traceback.format_exc())
             raise
 
