@@ -735,13 +735,6 @@ async def openai_realtime(
     # greeting timing out of the per-turn conversational records.
     greeting_item_id: Optional[str] = None
     greeting_timing: dict[str, int] = {}
-    # A live external-TTS greeting emits OpenAI's response.done before its
-    # ElevenLabs audio has finished reaching the caller.  Keep its own byte
-    # clock so the greeting gate is released only after that real playback
-    # duration, not when text generation happens to finish.
-    greeting_audio_sent_bytes = 0
-    greeting_audio_started_at: Optional[float] = None
-    greeting_completion_scheduled = False
     transcript_lines: list[str] = []
     usage_totals = {
         "input_audio": 0,
@@ -1221,12 +1214,8 @@ async def openai_realtime(
                 working unmodified either way."""
                 nonlocal response_item_id, response_audio_sent_bytes, response_last_mark_ms
                 nonlocal first_audio_at, response_latency_started_at
-                nonlocal greeting_audio_sent_bytes, greeting_audio_started_at
                 now = time.monotonic()
-                is_greeting = greeting_item_id is not None and (
-                    response_item_id == greeting_item_id
-                    or playback_item_id == greeting_item_id
-                )
+                is_greeting = greeting_item_id is not None and response_item_id == greeting_item_id
                 # Live external-TTS callbacks are created with this immutable
                 # context.  Greeting replay intentionally has none and keeps
                 # its separate timing record.  Never fall back to
@@ -1268,9 +1257,6 @@ async def openai_realtime(
                     timing.setdefault("terminal_status", "completed")
                 if is_greeting:
                     greeting_timing.setdefault("first_plivo_audio_ms", turn_clock_ms())
-                    if greeting_audio_started_at is None:
-                        greeting_audio_started_at = now
-                    greeting_audio_sent_bytes += len(raw_bytes)
                 # The response currently audible to the caller is this
                 # callback's response, not necessarily the most recently
                 # announced OpenAI response.
@@ -1287,36 +1273,6 @@ async def openai_realtime(
                         stream_sid, playback_mark_name(response_item_id, sent_ms),
                     ))
                     response_last_mark_ms = sent_ms
-
-            def schedule_live_greeting_completion() -> None:
-                """Release the opening-turn gate after live greeting playback.
-
-                Response completion is not audio completion when ElevenLabs
-                owns speech.  The worker calls this only after its final
-                greeting checkpoint has been queued, then the remaining
-                PCMU-duration delay prevents an early caller word from
-                cutting off or being answered during the greeting.
-                """
-                nonlocal greeting_completion_scheduled
-                if (
-                    greeting_completion_scheduled
-                    or greeting_completed.is_set()
-                    or greeting_audio_started_at is None
-                ):
-                    return
-                greeting_completion_scheduled = True
-                total_seconds = greeting_audio_sent_bytes / PCMU_BYTES_PER_MILLISECOND / 1000
-                elapsed_seconds = time.monotonic() - greeting_audio_started_at
-                remaining_seconds = max(0.0, total_seconds - elapsed_seconds)
-
-                async def _complete_after_playback() -> None:
-                    await asyncio.sleep(remaining_seconds)
-                    if not greeting_completed.is_set():
-                        greeting_completed.set()
-
-                completion_task = asyncio.create_task(_complete_after_playback())
-                background_writes.add(completion_task)
-                completion_task.add_done_callback(background_writes.discard)
 
             async def send_final_playback_checkpoint(
                 item_id_for_marks: Optional[str], response_id_for_marks: Optional[str],
@@ -1341,8 +1297,6 @@ async def openai_realtime(
                         playback_mark_name(item_id_for_marks, sent_ms),
                     ))
                     response_last_mark_ms = sent_ms
-                if item_id_for_marks == greeting_item_id:
-                    schedule_live_greeting_completion()
 
             async def new_sarvam_session(
                 response_id: Optional[str] = None,
@@ -2324,7 +2278,6 @@ async def openai_realtime(
                 nonlocal sarvam_session, sarvam_session_task, sarvam_sentence_buffer
                 nonlocal sarvam_anything_queued_this_response
                 nonlocal latest_llm_timing_item_id
-                nonlocal greeting_item_id
                 async for raw in openai_ws:
                     event = json.loads(raw)
                     kind = event.get("type")
@@ -2343,16 +2296,6 @@ async def openai_realtime(
                         response_in_progress = True
                         note_assistant_state_change()
                         current_response_id = (event.get("response") or {}).get("id")
-                        if (
-                            greeting_requested
-                            and not greeting_completed.is_set()
-                            and greeting_item_id is None
-                            and current_response_id
-                        ):
-                            # Tag a live-generated greeting exactly as the
-                            # pre-generated replay path does, so confirmed
-                            # barge-ins and turn validation share one guard.
-                            greeting_item_id = current_response_id
                         if current_response_id and latest_llm_timing_item_id:
                             response_timing_item_ids[current_response_id] = latest_llm_timing_item_id
                             timing_for(latest_llm_timing_item_id)["llm_response_created_ms"] = turn_clock_ms()
@@ -2838,16 +2781,7 @@ async def openai_realtime(
                     elif kind == "response.done":
                         response_in_progress = False
                         note_assistant_state_change()
-                        if (
-                            greeting_requested
-                            and (
-                                greeting_item_id is None
-                                or not external_voice_tts_enabled()
-                            )
-                            and not greeting_completed.is_set()
-                        ):
-                            # Defensive fallback for a greeting that never
-                            # produced a trackable playback item.
+                        if greeting_requested and not greeting_completed.is_set():
                             greeting_completed.set()
                         response = event.get("response") or {}
                         status = response.get("status")

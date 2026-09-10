@@ -3005,9 +3005,3 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Added language-specific ElevenLabs voice configuration: `ELEVENLABS_ENGLISH_VOICE_ID` and `ELEVENLABS_TAMIL_VOICE_ID`. The English ID falls back to the existing `ELEVENLABS_VOICE_ID` only for compatibility.
 - Removed cross-provider TTS fallbacks in the ElevenLabs service and replaced legacy Gemini/OpenAI caller-audio branches, including the Plivo language prompt. A new prompt filename causes an old OpenAI-rendered cached prompt never to be replayed.
 - No commit or push was made.
-
-## 2026-09-09 -- Inbound greeting playback protection
-
-- Root cause from inbound call `156`: the existing greeting interruption guard only identified pre-generated greetings. A normal ElevenLabs greeting received OpenAI `response.done` before its synthesized PCMU audio had finished playing, which released the input gate early and allowed an early caller utterance to interrupt it.
-- Live greetings now receive a greeting playback identity at `response.created`; the gate is released only after the external-TTS worker has completed the greeting and the remaining encoded audio duration has elapsed. Normal post-greeting barge-in behaviour is unchanged.
-- Added a regression assertion covering the live-greeting identity and deferred completion path. Live call verification is still required after deployment.

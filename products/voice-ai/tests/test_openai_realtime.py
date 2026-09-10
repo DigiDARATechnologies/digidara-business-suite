@@ -410,19 +410,6 @@ class LanguageFlowTests(unittest.TestCase):
         set_index = pregenerated_body.index("greeting_completed.set()")
         self.assertLess(sleep_index, set_index)
 
-        # The normal live ElevenLabs greeting must receive the same immunity
-        # as a pregenerated greeting.  OpenAI's response.done is text
-        # generation complete, not caller playback complete, so it cannot
-        # release greeting_completed for an identified greeting item.
-        response_created_index = source.index('elif kind == "response.created":')
-        response_created_end = source.index('elif kind == "input_audio_buffer.speech_started":')
-        response_created_body = source[response_created_index:response_created_end]
-        self.assertIn("greeting_item_id = current_response_id", response_created_body)
-        self.assertIn("schedule_live_greeting_completion()", source)
-        response_done_index = source.index('elif kind == "response.done":')
-        response_done_body = source[response_done_index:source.index("tasks = [", response_done_index)]
-        self.assertIn("greeting_item_id is None", response_done_body)
-
     def test_process_validated_turn_declares_every_name_it_assigns_as_nonlocal(self):
         """A real live call crashed with:
         UnboundLocalError: cannot access local variable 'response_in_progress'
