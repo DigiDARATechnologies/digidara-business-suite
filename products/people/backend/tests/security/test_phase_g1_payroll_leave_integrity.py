@@ -204,7 +204,7 @@ def test_migration_f4_upgrade_rerun_preserves_data(schema_connection):
     cursor.execute("INSERT INTO payments(tenant_id,employee_id,month,net_salary) VALUES (1,901,'2026-01',10)")
     conn.commit(); run_migrations(conn)
     cursor.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version'); before=cursor.fetchall()
-    assert before[-1][0]=='011_phase_g2_attendance_integrity'
+    assert before[-1][0]=='013_company_content_attachments'
     run_migrations(conn); importlib.import_module('migrations.versions.010_phase_g1_payroll_leave_integrity').upgrade(conn); conn.commit()
     cursor.execute('SELECT version,applied_at FROM schema_migrations ORDER BY version'); assert cursor.fetchall()==before
     cursor.execute('SELECT total_days FROM leave_requests'); assert cursor.fetchone()[0]==Decimal('1.00')
