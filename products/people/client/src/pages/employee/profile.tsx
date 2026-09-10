@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/use-auth-hook";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const SELF_FIELDS = new Set(["first_name", "last_name", "phone", "dob", "gender", "blood_group", "marital_status", "nationality", "personal_email", "alt_phone", "emergency_contact", "address_line1", "address_line2", "city", "state", "pincode", "country", "bank_holder", "bank_name", "bank_account", "bank_ifsc", "bank_branch", "account_type"]);
 const ADMIN_FIELDS = new Set([...SELF_FIELDS, ...["email", "department", "designation", "basic_salary", "hra", "allowances", "deductions", "joining_date", "employment_type", "status", "pf_deduction", "tds", "work_location", "shift", "work_days", "weekly_off", "upi_id", "username"]]);
@@ -77,12 +78,18 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
     const [isSaving, setIsSaving] = useState(false);
     const [profileData, setProfileData] = useState<any>(null);
     const [formData, setFormData] = useState<any>({});
+    const [departments, setDepartments] = useState<any[]>([]);
 
     useEffect(() => {
         if (user?.id || params?.id) {
             fetchProfile();
         }
     }, [user?.id, params?.id]);
+
+    useEffect(() => {
+        fetchWithAuth("/api/departments").then(r => r.ok ? r.json() : null)
+            .then(data => setDepartments(data?.data || [])).catch(() => setDepartments([]));
+    }, []);
 
     const fetchProfile = async () => {
         try {
@@ -624,7 +631,10 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("employment_type")} formData={formData} handleChange={handleChange} label="Employment Type" name="employment_type" value={profileData.employment_type || "Full-time"} />
 
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("joining_date")} formData={formData} handleChange={handleChange} label="Date of Joining" name="joining_date" value={profileData.joining_date ? format(new Date(profileData.joining_date), "dd MMMM yyyy") : "—"} />
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("department")} formData={formData} handleChange={handleChange} label="Department" name="department" value={profileData.department || "Not specified"} />
+                                    <div className="min-w-0 w-full space-y-1.5">
+                                        <Label className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Department</Label>
+                                        {isEditing && (user.role === "Administrator" || user.role === "Admin") ? <Select value={formData.department || ""} onValueChange={value => handleChange("department", value)}><SelectTrigger className="h-12 bg-white"><SelectValue placeholder="Select active department" /></SelectTrigger><SelectContent>{departments.map(department => <SelectItem key={department.id} value={department.name}>{department.name}</SelectItem>)}</SelectContent></Select> : <p className="min-w-0 max-w-full text-sm font-medium text-[#1F2937] bg-white/60 p-2.5 rounded-lg border border-[#E5E7EB]">{profileData.department || "Not specified"}</p>}
+                                    </div>
 
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("role")} formData={formData} handleChange={handleChange} label="Role" name="role" value={profileData.role || profileData.designation || "Employee"} readOnly />
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("status")} formData={formData} handleChange={handleChange} label="Status" name="status" value={profileData.status || "Active"} />

@@ -54,6 +54,9 @@ import AdminResignationManagement from "./pages/admin/resignation-management";
 import HelpSupport from "./pages/help-support";
 import PrivacyPolicy from "./pages/privacy";
 import TermsOfService from "./pages/terms";
+import Announcements from "./pages/announcements";
+import Policies from "./pages/policies";
+import Departments from "./pages/departments";
 import { ProtectedRoute } from "./components/protected-route";
 import { Toaster } from "./components/ui/toaster";
 import { Toaster as SonnerToaster } from "sonner";
@@ -122,6 +125,9 @@ function App() {
         <ProtectedRoute path="/benefits" component={Benefits} />
         <ProtectedRoute path="/settings" component={Settings} />
         <ProtectedRoute path="/help-support" component={HelpSupport} />
+        <ProtectedRoute path="/announcements" component={Announcements} />
+        <ProtectedRoute path="/policies" component={Policies} />
+        <ProtectedRoute path="/departments" component={Departments} adminOnly={true} />
 
         {/* Employee Portal Routes */}
         <ProtectedRoute path="/employee/dashboard" component={EmployeeDashboard} />

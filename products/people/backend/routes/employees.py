@@ -198,7 +198,24 @@ def create_employee():
         
         # Clean and validate data with proper types
         phone = str(data.get('phone', '')).strip() if data.get('phone') else ''
-        department = str(data.get('department', 'General')).strip() if data.get('department') else 'General'
+        department_id = data.get('department_id', data.get('departmentId'))
+        department = str(data.get('department', '')).strip()
+        if department_id is not None:
+            if type(department_id) is not int:
+                return jsonify(success=False, message='Invalid department.'), 400
+            cursor.execute("SELECT id,name FROM departments WHERE id=%s AND tenant_id=%s AND is_active=TRUE", (department_id, g.tenant_id))
+            selected_department = cursor.fetchone()
+            if not selected_department:
+                return jsonify(success=False, message='Department not found or inactive.'), 400
+            department, department_id = selected_department['name'], selected_department['id']
+        elif department:
+            cursor.execute("SELECT id,name FROM departments WHERE tenant_id=%s AND LOWER(name)=LOWER(%s) AND is_active=TRUE", (g.tenant_id, department))
+            selected_department = cursor.fetchone()
+            if not selected_department:
+                return jsonify(success=False, message='Select an active department.'), 400
+            department, department_id = selected_department['name'], selected_department['id']
+        else:
+            department, department_id = 'General', None
         designation = str(data.get('designation', data.get('role', 'Employee'))).strip() if data.get('designation') or data.get('role') else 'Employee'
         
         # Convert numeric fields properly
@@ -242,13 +259,13 @@ def create_employee():
         
         query = """
             INSERT INTO employees (
-                tenant_id, first_name, last_name, email, phone, department, designation, basic_salary, status, joining_date, 
+                tenant_id, first_name, last_name, email, phone, department, department_id, designation, basic_salary, status, joining_date,
                 hra, allowances, deductions, employment_type
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
         
         values = (
-            g.tenant_id, first_name, last_name, email, phone, department, designation, 
+            g.tenant_id, first_name, last_name, email, phone, department, department_id, designation,
             basic_salary, status, joining_date, hra, allowances, deductions, employment_type
         )
         
@@ -320,7 +337,24 @@ def update_employee(id):
         if not isinstance(raw, dict):
             return jsonify({'success': False, 'message': 'Expected an object'}), 400
         data = normalize_update_fields(raw)
-        allowed = ADMIN_UPDATE_FIELDS if has_permission('employee.update') else SELF_UPDATE_FIELDS
+        department_id = data.pop('department_id', data.pop('departmentId', raw.get('departmentId')))
+        if department_id is not None:
+            if type(department_id) is not int:
+                return jsonify(success=False, message='Invalid department.'), 400
+            cursor.execute("SELECT id,name FROM departments WHERE id=%s AND tenant_id=%s AND is_active=TRUE", (department_id, g.tenant_id))
+            selected_department = cursor.fetchone()
+            if not selected_department:
+                return jsonify(success=False, message='Department not found or inactive.'), 400
+            data['department_id'] = selected_department['id']
+            data['department'] = selected_department['name']
+        elif 'department' in data:
+            cursor.execute("SELECT id,name FROM departments WHERE tenant_id=%s AND LOWER(name)=LOWER(%s) AND is_active=TRUE", (g.tenant_id, str(data['department']).strip()))
+            selected_department = cursor.fetchone()
+            if not selected_department:
+                return jsonify(success=False, message='Select an active department.'), 400
+            data['department_id'] = selected_department['id']
+            data['department'] = selected_department['name']
+        allowed = (ADMIN_UPDATE_FIELDS | {'department_id'}) if has_permission('employee.update') else SELF_UPDATE_FIELDS
         if set(data) - allowed:
             return jsonify({'success': False, 'message': 'One or more fields are not permitted'}), 403
         if 'role' in data and not has_permission('tenant.settings.update'):
@@ -360,7 +394,7 @@ def update_employee(id):
         
         # 2. Update Employee Table
         fields = [
-            'first_name', 'last_name', 'email', 'phone', 'department', 'designation',
+            'first_name', 'last_name', 'email', 'phone', 'department', 'department_id', 'designation',
             'basic_salary', 'hra', 'allowances', 'deductions', 'joining_date',
             'employment_type', 'status', 'dob', 'gender', 'blood_group', 'marital_status',
             'nationality', 'personal_email', 'alt_phone', 'emergency_contact',

@@ -4,6 +4,8 @@ import pymysql
 from config import Config
 from company_holidays import get_company_holiday
 from datetime import datetime, timedelta
+from routes.content_attachments import attachment_response, remove_upload, save_upload, validate_upload
+from services.audit_service import write_audit
 
 notifications_bp = Blueprint('notifications', __name__)
 
@@ -275,17 +277,115 @@ def mark_as_read(notif_id):
 
 
 @notifications_bp.route('/announcements', methods=['GET'])
+@require_permission('notifications.read')
 def get_announcements():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("SELECT * FROM announcements WHERE tenant_id=%s ORDER BY created_at DESC LIMIT 10", (g.tenant_id,))
+            can_manage = 'announcements.manage' in getattr(g, 'permissions', ()) or '*' in getattr(g, 'permissions', ())
+            query = "SELECT * FROM announcements WHERE tenant_id=%s"
+            if not can_manage:
+                query += " AND status='Published'"
+            cursor.execute(query + " ORDER BY COALESCE(published_at,created_at) DESC LIMIT 20", (g.tenant_id,))
             data = cursor.fetchall()
             return jsonify({"success": True, "data": serialize_dates(data)}), 200
     except Exception as e:
         return jsonify({"success": False, "message": str(e)}), 500
     finally:
         conn.close()
+
+
+def _announcement_body(data):
+    data = data or {}
+    title = str(data.get('title', '')).strip(); message = str(data.get('message', '')).strip()
+    urgency = str(data.get('urgency', 'info')).strip().lower()
+    if not title or len(title) > 255 or not message or len(message) > 20000 or urgency not in ('info', 'warning', 'urgent'):
+        return None
+    return title, message, urgency
+
+
+@notifications_bp.route('/announcements', methods=['POST'])
+@require_permission('announcements.manage')
+def create_announcement():
+    body = _announcement_body(request.get_json(silent=True))
+    if not body: return jsonify(success=False, message='Title, message and valid urgency are required.'), 400
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("INSERT INTO announcements (tenant_id,title,message,urgency,status) VALUES (%s,%s,%s,%s,'Draft')", (g.tenant_id,*body))
+            announcement_id = cursor.lastrowid
+        conn.commit()
+        return jsonify(success=True, data={'id':announcement_id, 'status':'Draft'}), 201
+    except Exception:
+        conn.rollback(); raise
+    finally: conn.close()
+
+
+@notifications_bp.route('/announcements/<int:announcement_id>', methods=['PUT'])
+@require_permission('announcements.manage')
+def update_announcement(announcement_id):
+    body = _announcement_body(request.get_json(silent=True))
+    if not body: return jsonify(success=False, message='Title, message and valid urgency are required.'), 400
+    conn=get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("UPDATE announcements SET title=%s,message=%s,urgency=%s,updated_at=CURRENT_TIMESTAMP WHERE id=%s AND tenant_id=%s", (*body,announcement_id,g.tenant_id))
+            if not cursor.rowcount:return jsonify(success=False,message='Not found'),404
+        conn.commit();return jsonify(success=True)
+    except Exception:
+        conn.rollback();raise
+    finally:conn.close()
+
+
+@notifications_bp.route('/announcements/<int:announcement_id>/published', methods=['PUT'])
+@require_permission('announcements.manage')
+def publish_announcement(announcement_id):
+    published=(request.get_json(silent=True) or {}).get('published')
+    if type(published) is not bool:return jsonify(success=False,message='published must be boolean.'),400
+    conn=get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("UPDATE announcements SET status=%s,published_at=%s,updated_at=CURRENT_TIMESTAMP WHERE id=%s AND tenant_id=%s", ('Published' if published else 'Draft', datetime.now() if published else None, announcement_id,g.tenant_id))
+            if not cursor.rowcount:return jsonify(success=False,message='Not found'),404
+        conn.commit();return jsonify(success=True)
+    except Exception:
+        conn.rollback();raise
+    finally:conn.close()
+
+
+@notifications_bp.route('/announcements/<int:announcement_id>/attachment', methods=['POST'])
+@require_permission('announcements.manage')
+def upload_announcement_attachment(announcement_id):
+    validated, response, status = validate_upload(request.files.get('file'))
+    if response: return response, status
+    name, extension, size = validated; conn = get_db_connection(); cursor = conn.cursor(); stored = None
+    try:
+        cursor.execute("SELECT attachment_path FROM announcements WHERE id=%s AND tenant_id=%s FOR UPDATE", (announcement_id, g.tenant_id)); current = cursor.fetchone()
+        if not current: return jsonify(success=False, message='Not found'), 404
+        stored = save_upload(request.files['file'], extension)
+        cursor.execute("UPDATE announcements SET attachment_name=%s,attachment_path=%s,updated_at=CURRENT_TIMESTAMP WHERE id=%s AND tenant_id=%s", (name, stored, announcement_id, g.tenant_id))
+        conn.commit(); remove_upload(current['attachment_path']); write_audit('announcement.attachment.upload', 'announcement', announcement_id, metadata={'size': size})
+        return jsonify(success=True, data={'attachment_name': name})
+    except Exception:
+        conn.rollback(); remove_upload(stored); raise
+    finally:
+        cursor.close(); conn.close()
+
+
+@notifications_bp.route('/announcements/<int:announcement_id>/attachment', methods=['GET'])
+@require_permission('notifications.read')
+def view_announcement_attachment(announcement_id):
+    can_manage = 'announcements.manage' in getattr(g, 'permissions', ()) or '*' in getattr(g, 'permissions', ())
+    conn = get_db_connection(); cursor = conn.cursor()
+    try:
+        query = "SELECT attachment_name,attachment_path FROM announcements WHERE id=%s AND tenant_id=%s"
+        if not can_manage: query += " AND status='Published'"
+        cursor.execute(query, (announcement_id, g.tenant_id)); item = cursor.fetchone()
+        if not item: return jsonify(success=False, message='Not found'), 404
+        write_audit('announcement.attachment.view', 'announcement', announcement_id)
+        return attachment_response(item['attachment_path'], item['attachment_name'])
+    finally:
+        cursor.close(); conn.close()
 
 
 @notifications_bp.route('/events', methods=['GET'])

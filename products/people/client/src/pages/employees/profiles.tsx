@@ -11,12 +11,14 @@ import { Badge } from "@/components/ui/badge";
 import { Users, Plus, Pencil, Trash2, Loader2, X, Search, UserCheck, UserX, UserPlus, AlertTriangle, FileText } from "lucide-react";
 import { getEmployees, createEmployee, updateEmployee, deleteEmployee } from "@/services/api";
 import { toast } from "sonner";
+import { fetchWithAuth } from "@/lib/fetch-with-auth";
 
 export default function EmployeeProfiles() {
     const [employees, setEmployees] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
+    const [departments, setDepartments] = useState<any[]>([]);
 
     const [modalOpen, setModalOpen] = useState(false);
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -34,7 +36,7 @@ export default function EmployeeProfiles() {
     };
     const [formData, setFormData] = useState(emptyForm);
 
-    useEffect(() => { fetchEmployees(); }, []);
+    useEffect(() => { fetchEmployees(); fetchWithAuth('/api/departments').then(r => r.ok ? r.json() : null).then(v => setDepartments(v?.data || []) ).catch(() => setDepartments([])); }, []);
 
     const fetchEmployees = async () => {
         try {
@@ -463,13 +465,7 @@ export default function EmployeeProfiles() {
                                             <SelectValue placeholder="Select department" />
                                         </SelectTrigger>
                                         <SelectContent className="bg-white border-[#E5E7EB]">
-                                            <SelectItem value="Development">Development</SelectItem>
-                                            <SelectItem value="HR">Human Resources</SelectItem>
-                                            <SelectItem value="Marketing">Marketing</SelectItem>
-                                            <SelectItem value="Design">Design</SelectItem>
-                                            <SelectItem value="Finance">Finance</SelectItem>
-                                            <SelectItem value="Operations">Operations</SelectItem>
-                                            <SelectItem value="Sales">Sales</SelectItem>
+                                            {departments.map(department => <SelectItem key={department.id} value={department.name}>{department.name}</SelectItem>)}
                                         </SelectContent>
                                     </Select>
                                 </div>

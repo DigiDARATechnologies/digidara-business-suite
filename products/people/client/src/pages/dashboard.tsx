@@ -11,6 +11,7 @@ import { format } from "date-fns";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { PublishedAnnouncements } from "@/components/published-announcements";
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -119,6 +120,7 @@ export default function Dashboard() {
   return (
     <Layout>
       <div className="min-w-0 space-y-6 sm:space-y-8 lg:space-y-10">
+        <PublishedAnnouncements />
         <div className="flex min-w-0 flex-col gap-6 md:flex-row md:justify-between md:items-center bg-white p-4 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden group">
           <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#3B82F6]/5 rounded-full blur-[80px] pointer-events-none group-hover:bg-[#3B82F6]/10 transition-colors" />
           <div className="min-w-0">

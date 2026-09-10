@@ -73,7 +73,7 @@ docker compose up -d
 curl --fail http://localhost:8080/api/ready
 ```
 
-The migration runner applies ordered versions once and records them in `schema_migrations`. The current baseline ends at `011_phase_g2_attendance_integrity`. Running it again is safe. Never edit a migration that has been applied, manually insert migration-ledger rows, or point validation commands at a production database unintentionally.
+The migration runner applies ordered versions once and records them in `schema_migrations`. The current baseline ends at `012_phase1_people_completion`. Migration 012 creates tenant-owned Departments and backfills non-empty legacy employee department text into tenant-local department records, retaining the text column for compatibility while `department_id` is authoritative for new assignments. It also adds Draft/Published announcements and tenant-owned company policies. Running migrations again is safe. Never edit a migration that has been applied, manually insert migration-ledger rows, or point validation commands at a production database unintentionally.
 
 Migration 011 intentionally stops when an employee has multiple open self-service check-ins. Review and back up those rows before correcting them; retain the authoritative open session and preserve the disposition of every superseded row. The migration will resume normally after the conflict is removed. See [MySQL migration rehearsal](docs/MYSQL_MIGRATION_REHEARSAL.md) for the disposable fresh/upgrade procedure.
 
@@ -154,6 +154,8 @@ Repeat only the mapping request for each reviewed identity. Confirm imported dat
 The authenticated chatbot keeps a fixed routing order: tenant-scoped live-data intents, local workflow guidance, optional Groq conversation, then a local safe fallback. Employee, attendance, leave, payroll, workforce, and resignation results use fixed parameterized queries with the tenant and permissions established by the backend. Those results are never sent to Groq. The browser sends only the current message, and the backend ignores submitted chat history. AI-generated SQL remains disabled.
 
 Live-data questions include payroll summaries and employee lists by payroll or paid-settlement state, approved leave overlapping a requested date or month, unique employees with resignation events, and first check-ins after a requested time. For an “every day” late-arrival question, the operational meaning is every day on which that employee has a recorded check-in in the requested period. Data wording such as “Who took leave this month?” stays in the deterministic path; procedural wording such as “How do I approve leave?” stays in local workflow guidance.
+
+Company-policy questions such as “What is our leave policy?” use only active, tenant-owned policy records and never send policy content to Groq. If there is no matching active policy, the assistant says so rather than inventing one. General questions such as common policy best practices remain eligible for the optional general assistant. Company administrators and HR administrators can manage Departments, announcement drafts/publication, and policy drafts/publication; employees can read active departments, published announcements, and published policies.
 
 Groq is optional. Without `GROQ_API_KEY`, live HR queries and workflow guidance continue to work and other questions receive the local fallback. To enable safe product/general conversation in Docker Compose, add these values to the untracked `products/people/.env` and recreate only the backend:
 

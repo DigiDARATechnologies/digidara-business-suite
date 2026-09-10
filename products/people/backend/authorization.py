@@ -11,6 +11,7 @@ ROLE_PERMISSIONS = {
         "documents.read", "documents.upload", "documents.delete",
         "tenant.settings.read", "tenant.settings.update",
         "payroll.read", "payroll.manage", "payroll.finalize", "leave.approve", "notifications.read", "reports.read", "integrations.manage",
+        "department.read", "department.manage", "announcements.manage", "policies.read", "policies.manage",
     },
     "HR_ADMIN": {
         "employee.read", "employee.create", "employee.update",
@@ -18,12 +19,14 @@ ROLE_PERMISSIONS = {
         "documents.read", "documents.upload", "documents.delete",
         "tenant.settings.read",
         "payroll.read", "leave.approve", "notifications.read", "reports.read",
+        "department.read", "department.manage", "announcements.manage", "policies.read", "policies.manage",
     },
     "EMPLOYEE": {
         "employee.self.read", "employee.self.update",
         "documents.read", "documents.upload", "documents.delete",
         "tenant.settings.read",
         "payroll.self.read", "notifications.read",
+        "department.read", "policies.read",
     },
 }
 

@@ -31,6 +31,8 @@ from routes.chatbot import chatbot_bp
 from routes.resignation import resignation_bp
 from routes.whatsapp import whatsapp_bp
 from routes.me import me_bp
+from routes.departments import departments_bp
+from routes.policies import policies_bp
 from flask_mail import Mail, Message
 from middleware.auth import register_auth_middleware
 from config import Config
@@ -166,6 +168,8 @@ app.register_blueprint(chatbot_bp, url_prefix='/api/chatbot')
 app.register_blueprint(resignation_bp, url_prefix='/api/resignation')
 app.register_blueprint(whatsapp_bp, url_prefix='/api/whatsapp')
 app.register_blueprint(me_bp, url_prefix='/api/me')
+app.register_blueprint(departments_bp, url_prefix='/api/departments')
+app.register_blueprint(policies_bp, url_prefix='/api/policies')
 
 # ─── Apply tighter rate limit to login endpoint ────────────────────────────────
 @app.after_request

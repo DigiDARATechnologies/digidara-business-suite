@@ -228,7 +228,29 @@ def resignations(kind,text,tenant_id):
     return (f"No {label} found." if not rows else f"{len(rows)} {label}:\n{_names(rows)}")
 
 
+def policy(text, tenant_id):
+    """Return only published tenant policy content; never delegate policy facts to an LLM."""
+    terms = [term for term in re.findall(r"[a-z0-9]{3,}", text.lower()) if term not in {"what", "does", "our", "the", "company", "policy", "show", "about", "with", "from"}]
+    rows = _query("SELECT id,title,content FROM company_policies WHERE tenant_id=%s AND is_published=TRUE ORDER BY updated_at DESC,id DESC LIMIT 50", (tenant_id,))
+    if not rows:
+        return "No active company policies are currently available."
+    matches = [row for row in rows if not terms or any(term in (str(row['title']) + ' ' + str(row['content'])).lower() for term in terms)]
+    if not matches:
+        topic = " ".join(terms[:4]) or "that topic"
+        return f"I couldn't find an active company policy covering {topic}."
+    row = matches[0]
+    return f"{row['title']}\n\n{row['content']}"
+
+
+def _company_policy_question(message):
+    value = message.lower()
+    if "best practice" in value or "common" in value or "general" in value:
+        return False
+    return bool(re.search(r"\b(our|company)\b.*\bpolic|\bpolic(?:y|ies)\b", value))
+
+
 LIVE_DATA_INTENTS = [
+ Intent("company_policy","policies",("policies.read",),_company_policy_question,policy),
  Intent("workforce_summary","dashboard",("reports.read",),lambda s:re.search(r"workforce summary|today.?s hr summary|what.?s happening today",s,re.I),None),
  Intent("attendance_after_time","attendance",("reports.read",),lambda s:re.search(r"\b(came|report(?:s|ed|ing)?|checked in|late)\b.*\bafter\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b",s,re.I),attendance_after),
  Intent("attendance_detailed","attendance",("reports.read",),lambda s:(re.search(r"show today.?s? attendance|show today attendance",s,re.I) or ("today" in s.lower() and "present" in s.lower() and "absent" in s.lower())),lambda s,t:attendance("detailed",s,t)),

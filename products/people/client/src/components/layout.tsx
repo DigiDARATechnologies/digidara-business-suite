@@ -104,6 +104,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { title: "Payroll Run", icon: Receipt, url: "/payroll-run/history", subItems: payrollRunSubItems },
     { title: "Resignations", icon: LogOutIcon, url: "/admin/resignation-management" },
     { title: "Company Profile", icon: Building2, url: "/company-profile" },
+    { title: "Departments", icon: Building2, url: "/departments" },
+    { title: "Announcements", icon: Bell, url: "/announcements" },
+    { title: "Policies", icon: FileText, url: "/policies" },
     { title: "Settings", icon: Settings, url: "/settings" },
   ];
 
@@ -113,6 +116,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { title: "My Attendance", icon: Clock, url: "/employee/attendance" },
     { title: "My Activity", icon: ListChecks, url: "/employee/activity" },
     { title: "Leave & Approvals", icon: Plane, url: "/employee/leave" },
+    { title: "Announcements", icon: Bell, url: "/announcements" },
+    { title: "Policies", icon: FileText, url: "/policies" },
     { title: "My Reports", icon: FileText, url: "/employee/reports" },
     { title: "Resignation", icon: LogOutIcon, url: "/employee/resignation" },
     { title: "Settings", icon: Settings, url: "/settings" },
@@ -259,6 +264,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     '/employee/profile': 'My Profile',
                     '/employee/attendance': 'My Attendance',
                     '/employee/leave': 'Leave & Approvals',
+                    '/announcements': 'Announcements',
+                    '/policies': 'Company Policies',
                     '/employee/apply-leave': 'Apply for Leave',
                     '/employee/reports': 'My Reports',
                     '/help-support': 'Help & Support',

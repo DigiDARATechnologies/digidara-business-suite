@@ -20,6 +20,8 @@ import { useAuth } from "@/hooks/use-auth-hook";
 import { useCheckInReliable, CheckInSession } from "@/hooks/use-checkin-reliable";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { PublishedAnnouncements } from "@/components/published-announcements";
+import { PublishedPolicies } from "@/components/published-policies";
 
 export default function EmployeeDashboard() {
     const { user } = useAuth();
@@ -269,6 +271,10 @@ export default function EmployeeDashboard() {
     const activeSession = todayStatus?.sessions?.find(session => !session.checkout_time);
     return (
         <Layout>
+            <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+                <PublishedAnnouncements />
+                <PublishedPolicies />
+            </div>
             <div className="employee-dashboard-page w-full min-w-0 space-y-6 pb-16 animate-in fade-in duration-500">
                 {/* Header - greeting is shown in the top nav title bar */}
                 <div className="flex min-w-0 flex-col sm:flex-row justify-between items-stretch sm:items-center gap-5 bg-white p-5 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-sm relative overflow-hidden">

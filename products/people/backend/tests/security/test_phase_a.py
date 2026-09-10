@@ -71,6 +71,7 @@ def state(monkeypatch):
         if table != 'schema_migrations': cursor.execute(f'TRUNCATE TABLE `{table}`')
     cursor.execute('SET FOREIGN_KEY_CHECKS=1'); conn.commit(); cursor.close(); conn.close()
     sql("INSERT INTO tenants (id,name,slug) VALUES (1,'A','digidara'),(2,'B','tenant-b')")
+    sql("INSERT INTO departments (tenant_id,name,is_active) VALUES (1,'Support',TRUE),(2,'Support',TRUE)")
     for uid, emp, tenant, role in ((1,101,1,'EMPLOYEE'), (2,102,1,'HR_ADMIN'), (3,103,1,'COMPANY_ADMIN'), (4,201,2,'COMPANY_ADMIN')):
         sql("INSERT INTO employees (id,tenant_id,first_name,last_name,email,status,basic_salary) VALUES (%s,%s,'Test','Worker',%s,'Active',1000)", (emp,tenant,f'user{uid}@example.invalid'))
         sql("INSERT INTO users (id,employee_id,username,email,password_hash,role,account_status) VALUES (%s,%s,%s,%s,%s,%s,'Active')", (uid,emp,f'user{uid}',f'user{uid}@example.invalid',HASH,'Employee' if uid==1 else 'Admin'))
