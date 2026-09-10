@@ -3126,3 +3126,30 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- CI caught what my earlier local verification missed: vite.config.ts moduleResolution
+
+### What happened
+
+- CI (`Voice AI CI` #17, commit `4575d1f`) failed on both "Frontend build (Node 22)" and "Docker image builds" with the same error: `vite.config.ts(1,30): error TS2307: Cannot find module 'vite' or its corresponding type declarations ... Consider updating to 'node16', 'nodenext', or 'bundler'.` Same for `@vitejs/plugin-react`. Backend tests passed.
+
+### Root cause -- a gap in the earlier frontend-upgrade verification, not a new regression
+
+- The frontend dependency upgrade earlier this session (Vite 5→8, `@vitejs/plugin-react` 4→6, `react-router-dom` 6→7) was verified locally with `tsc -b && vite build`, reported as passing clean. That check was against a **stale `tsconfig.node.tsbuildinfo`** left over from before the upgrade -- `tsc -b`'s incremental cache means it does not re-typecheck a file whose own mtime hasn't changed, even when the *node_modules types it resolves against* have. `vite.config.ts` itself was never touched by the upgrade, so `tsc -b` never re-checked it against Vite 8's new types, and the local check was a false positive.
+- CI does a fresh checkout with no `.tsbuildinfo` (correctly gitignored, never committed -- confirmed via `git check-ignore`, so the repository itself was never at risk of shipping this), so it hit the real error: Vite 8 and `@vitejs/plugin-react` 6 restrict their type resolution via package.json `exports`, which `tsconfig.node.json`'s old `"moduleResolution": "Node"` (classic Node resolution) cannot follow -- exactly what TS2307's own suggestion pointed at.
+- Reproduced locally by deleting both `.tsbuildinfo` files and re-running `tsc -b` cold: same two TS2307 errors CI reported, confirming this is the actual cause and not a CI-environment-only quirk.
+
+### Fix
+
+- `tsconfig.node.json`: `"moduleResolution": "Node"` -> `"Bundler"` (the setting Vite's own project scaffolds use for `vite.config.ts`, matching how Vite itself resolves modules). Scoped to this one config -- `tsconfig.app.json` (the actual `src/` application code) already builds clean under classic `"Node"` resolution and was not touched, since nothing there was broken.
+
+### Verification
+
+- Deleted both `.tsbuildinfo` files again and reran `tsc -b` cold: clean, no errors.
+- `npm run build` (`tsc -b && vite build`): clean, produces `dist/` as expected.
+- Backend suite unaffected (frontend-only change): 477 tests, same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip.
+- Not yet re-verified against actual CI -- next push should be watched to confirm both the "Frontend build" and "Docker image builds" jobs go green.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.
