@@ -3059,3 +3059,20 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- Frontend dependency upgrade, resolving all npm advisories
+
+### What happened
+
+- `npm audit` reported 6 vulnerabilities (up from the 5 documented in TECHNICAL_DEBT.md -- a new `baseline-browser-mapping` advisory had appeared). Plain `npm audit fix` closed 2 non-breaking ones. The remaining 4 needed major-version upgrades: Vite 5.4.19 -> 8.3.0, `@vitejs/plugin-react` 4.5.2 -> 6.1.1, `react-router-dom` 6.30.1 -> 7.18.3.
+- Upgraded all three in `package.json`, deleted `package-lock.json`, and ran a fresh `npm install`. `npm audit` now reports **0 vulnerabilities**.
+
+### Verification (not just a successful build)
+
+- `tsc -b && vite build`: clean, zero TypeScript or build errors from either major jump.
+- Actually ran the app in a browser, not just the build: started the Vite dev server, drove it with a real headless-Chromium session (Playwright, since `chromium-cli` wasn't available in this environment -- pointed `executablePath` at an already-cached Chromium build rather than downloading a new one). Screenshotted the login page: full Tailwind styling intact, gradient hero, all form fields render correctly -- not a blank frame. Navigated to `/dashboard` unauthenticated and confirmed it correctly redirects to `/login` (React Router v7 routing/guards still work exactly as before). Checked `console --errors` and page-error listeners: zero uncaught exceptions; the only console output was a pre-existing `favicon.ico` 404 and a Google Sign-In origin-mismatch warning (expected on an unregistered dev port, unrelated to this upgrade).
+- Full backend test suite unaffected by a frontend-only change (not re-run for this entry; see the SSRF fix above for the current backend baseline).
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.
