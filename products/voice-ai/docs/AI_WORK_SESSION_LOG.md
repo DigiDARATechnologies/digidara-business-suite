@@ -3099,3 +3099,30 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- Signup abuse controls: disposable-email blocking (live) + CAPTCHA plumbing (no-op until provisioned)
+
+### What was actually achievable here
+
+- Full bot protection needs a real reCAPTCHA/Turnstile site key registered against an external Google Cloud / Cloudflare account -- not something this session could provision. What's built is everything code-side: a self-contained control that needs no external account, plus generic verification plumbing that activates the moment a real secret is set, with no further code change needed at that point.
+
+### Fix
+
+- New `app/services/signup_abuse_service.py`:
+  - `reject_disposable_email(email)` -- rejects a static, self-contained blocklist of ~28 known disposable/throwaway email domains (mailinator, guerrillamail, 10minutemail, yopmail, etc.). No external dependency, always enforced.
+  - `verify_captcha(token)` -- generic reCAPTCHA v2/v3-or-Cloudflare-Turnstile verification, selected by whichever of `RECAPTCHA_SECRET_KEY` / `TURNSTILE_SECRET_KEY` is set (reCAPTCHA takes priority if both are). With neither configured, this is a deliberate no-op (logs a one-time warning, does not raise) -- it must not hard-block signup before a real secret exists to enforce against.
+- Wired both into `POST /auth/workspaces` (`app/api/auth.py`): a disposable email or a failed/missing CAPTCHA token (once configured) now returns 400 before `workspace_service.create_workspace_with_admin` runs. Added an optional `captcha_token` field to `WorkspaceInput`. Scoped to password-based registration only -- not Google sign-in, since Google has already verified that email.
+- Confirmed existing controls while here: `/auth/workspaces` is already rate-limited at 5/minute per IP (`@limiter.limit("5/minute")`, in place from a prior pass) -- this was a re-check, not a new change.
+- `.env.example` and `DEPLOYMENT_GUIDE.md` ("Signup CAPTCHA Provisioning" section): documented `RECAPTCHA_SECRET_KEY`/`TURNSTILE_SECRET_KEY`, how to register a site with either provider, and that the frontend widget itself is a follow-up once a real site key exists to render it against -- it can't be meaningfully built or tested without one.
+
+### Verification
+
+- `python -m compileall -q app tests`: clean.
+- New `tests/test_signup_abuse_service.py` (9 tests): disposable-domain rejection (incl. case/whitespace), the no-op path when nothing is configured, reCAPTCHA and Turnstile URL selection, success/failure/service-error handling.
+- `tests/test_workspace_onboarding.py`: 2 new tests -- the endpoint rejects a disposable email before provisioning runs, and rejects an unconfigured-CAPTCHA-token request once a secret is set.
+- Full suite: 477 tests (466 -> 477, the 11 new tests above), same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures.
+- Not testable end-to-end against a real CAPTCHA challenge in this session -- no real site key/secret exists yet. Live verification is the next step once one is provisioned and the frontend widget is added.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

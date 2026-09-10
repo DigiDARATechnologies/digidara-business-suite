@@ -1,5 +1,8 @@
+import os
 import unittest
 from unittest.mock import MagicMock, patch
+
+from fastapi import HTTPException
 
 from app.api.auth import WorkspaceInput, create_workspace
 from app.services import workspace_service
@@ -139,6 +142,40 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         self.assertEqual("signed-token", response["token"])
         self.assertEqual("example-company", response["user"]["workspace_slug"])
         provision.assert_called_once()
+
+
+    def test_public_workspace_endpoint_rejects_a_disposable_email(self):
+        payload = WorkspaceInput(
+            tenant_name="Example Company",
+            workspace_slug="example-company",
+            full_name="First Admin",
+            email="admin@mailinator.com",
+            password="long-password",
+        )
+        with patch.object(
+            workspace_service, "create_workspace_with_admin"
+        ) as provision:
+            with self.assertRaises(HTTPException) as ctx:
+                create_workspace(fake_request(), payload, db=MagicMock())
+        self.assertEqual(400, ctx.exception.status_code)
+        provision.assert_not_called()
+
+    def test_public_workspace_endpoint_enforces_captcha_once_configured(self):
+        payload = WorkspaceInput(
+            tenant_name="Example Company",
+            workspace_slug="example-company",
+            full_name="First Admin",
+            email="admin@example.com",
+            password="long-password",
+        )
+        with patch.dict(os.environ, {"RECAPTCHA_SECRET_KEY": "secret"}, clear=True):
+            with patch.object(
+                workspace_service, "create_workspace_with_admin"
+            ) as provision:
+                with self.assertRaises(HTTPException) as ctx:
+                    create_workspace(fake_request(), payload, db=MagicMock())
+        self.assertEqual(400, ctx.exception.status_code)
+        provision.assert_not_called()
 
 
 if __name__ == "__main__":

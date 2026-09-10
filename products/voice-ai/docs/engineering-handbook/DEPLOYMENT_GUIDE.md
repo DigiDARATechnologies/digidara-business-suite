@@ -15,6 +15,7 @@ DigiDARA today runs as a single developer-operated local environment: a local My
 7. Start the frontend: `npm run dev`.
 8. Start a public tunnel for Plivo webhooks: `cloudflared tunnel --url http://localhost:8000`, then copy the generated `https://<random>.trycloudflare.com` hostname into `.env`'s `WEBHOOK_BASE_URL` and `PLIVO_STREAM_BASE_URL` (the latter with `wss://` implied — the codebase derives the WebSocket scheme from the HTTPS one). **This hostname changes every time the tunnel process restarts** — a stale hostname in `.env` after a tunnel restart is the single most common cause of a live call failing with a Plivo `ValidationError` during development; always confirm the tunnel is currently running and `.env` matches its current hostname before debugging a call-creation failure as anything more exotic.
 9. If testing bulk-calling / Google Sheets write-back, provision a Google service account (see "Google Sheets Credential Provisioning" below) and either paste its key JSON into `GOOGLE_SHEETS_CREDENTIALS_JSON` in `.env` (recommended) or place a `credentials.json` file in the repository root (never commit it — it is `.gitignore`d).
+10. Open workspace registration works with no further setup — disposable-email blocking is always on, and CAPTCHA verification is a deliberate no-op until you provision a site key/secret (see "Signup CAPTCHA Provisioning" below); do this before any public, unauthenticated signup exposure.
 
 ## Google Sheets Credential Provisioning
 
@@ -27,6 +28,15 @@ Bulk-campaign write-back (call-outcome columns written back to the source sheet)
 5. Set `GOOGLE_SHEETS_CREDENTIALS_JSON` in that environment's `.env` to the downloaded file's raw JSON content (paste it as one line). This works identically in local dev, Docker, or any cloud host -- no file needs to exist on disk. `GOOGLE_APPLICATION_CREDENTIALS`/a `credentials.json` file is still supported as a fallback for compatibility with the existing local setup, checked only if the env var is unset.
 
 Each environment (a developer's machine, staging, production) can either share one service account or be issued its own -- a shared one is simplest today given there is only ever one tenant's sheets involved; revisit if this ever needs to be per-tenant.
+
+## Signup CAPTCHA Provisioning
+
+Open workspace registration (`POST /auth/workspaces`) has disposable-email blocking on unconditionally (a static domain blocklist, no setup needed), but CAPTCHA verification is a deliberate no-op (logs a warning, does not block signup) until a real site key/secret pair is provisioned -- this is an external account only whoever owns the Google Cloud / Cloudflare account can create (2026-09-11, closing part of the gap tracked in [TECHNICAL_DEBT.md](#); rate limiting, per-tenant isolation, RBAC, and billing entitlements were already done before this). To turn it on, pick **one** of:
+
+- **Google reCAPTCHA** (v2 checkbox or v3 score-based): register a site at the [reCAPTCHA admin console](https://www.google.com/recaptcha/admin), which gives you a site key (goes in the frontend widget) and a secret key. Set `RECAPTCHA_SECRET_KEY` in `.env` to the secret key.
+- **Cloudflare Turnstile**: register a widget in the Cloudflare dashboard under Turnstile, which similarly gives a site key and a secret key. Set `TURNSTILE_SECRET_KEY` in `.env` to the secret key.
+
+Set at most one -- if both are present, `RECAPTCHA_SECRET_KEY` takes priority. Either way, the backend only ever sees a `captcha_token` field on the registration request and posts it to the matching provider's verification endpoint; the frontend widget itself (rendering the checkbox/challenge and producing that token) is a small follow-up once a real site key exists to render it against -- there is no way to build or test that widget without one.
 
 ## Testing
 
@@ -72,6 +82,7 @@ Every variable the backend reads should be documented in `.env.example`, includi
 - **OpenAI:** `OPENAI_API_KEY`, model selection variables, `OPENAI_TRANSCRIBE_AUDIO_INPUT_USD_PER_M` / `OPENAI_TRANSCRIBE_TEXT_OUTPUT_USD_PER_M` (transcription billing rates), `OPENAI_SERVER_VAD_SILENCE_MS_ENGLISH`, and `OPENAI_VAD_EAGERNESS_TAMIL`.
 - **Plivo:** `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN`, `PLIVO_STREAM_TOKEN_SECRET` (falls back to `PLIVO_AUTH_TOKEN` then `JWT_SECRET` if unset — set it explicitly in any real environment rather than relying on the fallback chain), `PLIVO_VALIDATE_SIGNATURES` (default `true`; do not set `false` outside local development), `WEBHOOK_BASE_URL`, `PLIVO_STREAM_BASE_URL`.
 - **Google Sheets:** `GOOGLE_SHEETS_CREDENTIALS_JSON` (recommended -- the service account key's raw JSON content, see "Google Sheets Credential Provisioning" above), or `GOOGLE_APPLICATION_CREDENTIALS` (path override for a `credentials.json` file, checked only if the JSON env var is unset).
+- **Signup CAPTCHA:** `RECAPTCHA_SECRET_KEY` or `TURNSTILE_SECRET_KEY` (see "Signup CAPTCHA Provisioning" above) -- workspace registration allows signup with no CAPTCHA challenge at all until one of these is set.
 - **Environment mode:** `ENVIRONMENT` (`development` relaxes signature-validation defaults; any other value should be treated as production-grade and does not allow that relaxation).
 
 ## Configuration

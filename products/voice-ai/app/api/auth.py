@@ -18,6 +18,7 @@ from app.services.auth_service import (
     verify_google_id_token,
 )
 from app.services import workspace_service
+from app.services import signup_abuse_service
 
 router = APIRouter(tags=["Authentication"])
 
@@ -60,6 +61,7 @@ class WorkspaceInput(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
     email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=190)
     password: str = Field(min_length=10, max_length=128)
+    captcha_token: str | None = None
 
 
 def _require_bootstrap_key(value: str | None) -> None:
@@ -128,6 +130,14 @@ def bootstrap_admin(data: AdminInput, db=Depends(get_db)):
 @limiter.limit("5/minute")
 def create_workspace(request: Request, data: WorkspaceInput, db=Depends(get_db)):
     """Register a workspace and its first administrator."""
+    try:
+        signup_abuse_service.reject_disposable_email(data.email)
+    except signup_abuse_service.DisposableEmailError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        signup_abuse_service.verify_captcha(data.captcha_token)
+    except signup_abuse_service.CaptchaVerificationError as exc:
+        raise HTTPException(400, str(exc)) from exc
     try:
         user = workspace_service.create_workspace_with_admin(
             db,
