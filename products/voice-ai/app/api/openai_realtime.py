@@ -96,6 +96,7 @@ from app.services.conversation_policy_service import (
     is_end_call_intent,
     is_not_interested_intent,
     is_stop_intent,
+    resolve_named_language,
     resolve_realtime_model,
     resolve_realtime_voice,
     should_retrieve_knowledge,
@@ -1988,9 +1989,12 @@ async def openai_realtime(
                     response_latency_started_at = time.monotonic()
 
                 if latest_intent == "language_switch":
-                    response_language = (
-                        "english" if "english" in text.casefold() else "tamil"
-                    )
+                    # resolve_named_language recognises the language name in
+                    # either script -- a bare "english" in text.casefold()
+                    # check here previously missed a Tamil-script request for
+                    # English (e.g. "இங்கிலீஷ்ல பேசு") and silently defaulted
+                    # it to Tamil instead.
+                    response_language = resolve_named_language(text) or "tamil"
                     # The initial session.update (voice/speed) is resolved once
                     # from the customer's starting language and never revisited,
                     # so a mid-call switch previously changed the reply *text*

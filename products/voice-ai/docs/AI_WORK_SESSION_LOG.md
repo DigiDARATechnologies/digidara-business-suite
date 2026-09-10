@@ -3153,3 +3153,27 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- language_switch intent detection now recognises Tamil script for "English"
+
+### The gap
+
+- `classify_intent`'s `requested_language` gate and `openai_realtime.py`'s `response_language` selection both only ever matched the literal ASCII word "english" (Tamil was already covered via "tamil"/"தமிழ்"). A Tamil-script request to switch to English -- e.g. "இங்கிலீஷ்ல பேசு" or "ஆங்கிலத்துல பேசுங்க" -- fell through `requested_language` entirely, so `classify_intent` never even returned `language_switch`, and the compensating voice/speed `session.update` in `openai_realtime.py` never fired at all (not just a text/voice mismatch -- the switch was invisible end to end).
+- Proactive fix, not tied to a specific reported call this time (unlike the earlier "சொல்" verb fix from a real call on 2026-09-05) -- closing a narrow, well-understood P2 item off `TECHNICAL_DEBT.md`.
+
+### Fix
+
+- New `resolve_named_language(text)` in `conversation_policy_service.py`, shared by both call sites: recognises English via `"english"`, `"இங்கிலீஷ்"` (common colloquial transliteration), or the stem `"ஆங்கில"`. Used the stem rather than the bare nominative `"ஆங்கிலம்"` deliberately -- Tamil's oblique/locative case changes the trailing `ம்` to `த்`, so "in English" is `"ஆங்கிலத்தில்"`/`"ஆங்கிலத்துல"`, not `"ஆங்கிலம்ல"`; matching only the dictionary word would have missed every naturally-inflected phrase, which is exactly the class of bug this fix closes.
+- `classify_intent`'s `requested_language` line and `openai_realtime.py`'s `response_language = ...` line both now call `resolve_named_language()` instead of duplicating their own ad hoc word checks.
+
+### Verification
+
+- `python -m compileall -q app tests`: clean.
+- New tests in `test_conversation_policy_service.py`: `resolve_named_language` recognises both scripts for both languages; a Tamil-script English request is classified as `language_switch`.
+- New test in `test_openai_realtime.py` (same source-text-assertion style as the existing `test_language_switch_reconfigures_voice_and_speed_to_match`): confirms the `language_switch` block calls `resolve_named_language`, not the old ASCII-only check.
+- Full suite: 480 tests (477 -> 480), same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures.
+- Live-call-path change: NOT yet verified on a real call -- this touches `openai_realtime.py`'s language-switch handling directly. Flagging per standing practice; needs a real call placing an explicit Tamil-script English-switch request before being considered fully proven.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

@@ -58,10 +58,37 @@ _ACKS = {
     "இல்லை", "சரி", "சரிங்க",
 }
 _SOCIAL = {"hello", "hi", "hey", "வணக்கம்", "ஹலோ", "thanks", "thank you", "நன்றி"}
+_ENGLISH_LANGUAGE_WORDS = (
+    # "ஆங்கில" is the stem, not the bare nominative "ஆங்கிலம்" -- Tamil's
+    # oblique/locative case changes the trailing "ம்" to "த்" ("in English"
+    # becomes "ஆங்கிலத்தில்"/"ஆங்கிலத்துல", not "ஆங்கிலம்ல"), so matching the
+    # stem catches every inflected form instead of only the dictionary word.
+    "english", "இங்கிலீஷ்", "ஆங்கில",
+)
+_TAMIL_LANGUAGE_WORDS = ("tamil", "தமிழ்")
 
 
 def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").casefold()).strip(" .,!?:;")
+
+
+def resolve_named_language(text: str) -> str | None:
+    """Returns "english" or "tamil" if the text names one of the two
+    supported languages, in either English or Tamil script, else None.
+
+    Shared by classify_intent's language_switch detection and
+    openai_realtime.py's response_language selection so both recognise the
+    same language names -- previously response_language was picked via a
+    bare `"english" in text.casefold()` check, which missed a Tamil-script
+    request for English (e.g. "இங்கிலீஷ்ல பேசு") and would silently default
+    it to Tamil instead.
+    """
+    value = _normalise(text)
+    if any(word in value for word in _ENGLISH_LANGUAGE_WORDS):
+        return "english"
+    if any(word in value for word in _TAMIL_LANGUAGE_WORDS):
+        return "tamil"
+    return None
 
 
 def build_shared_conversation_policy(tenant_name: str = "DigiDara Technologies") -> str:
@@ -250,9 +277,7 @@ def classify_intent(text: str, language: str = "english") -> str:
         return "callback"
     if "whatsapp" in value:
         return "whatsapp_request"
-    requested_language = (
-        "english" in value or "tamil" in value or "தமிழ்" in value
-    )
+    requested_language = resolve_named_language(text) is not None
     # Real calls ask for a language switch with "talk"/"சொல்" as often as
     # "speak"/"பேசு" -- e.g. "Can we talk in English?" or "தமிழ்ல சொல்றியா?"
     # (lit. "will you say/tell it in Tamil?"). Both were confirmed missed by

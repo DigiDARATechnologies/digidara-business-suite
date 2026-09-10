@@ -648,6 +648,19 @@ class LanguageFlowTests(unittest.TestCase):
         self.assertIn("resolve_realtime_voice(response_language)", switch_block)
         self.assertIn("resolve_realtime_speed(response_language)", switch_block)
         self.assertIn('"type": "session.update"', switch_block)
+
+    def test_language_switch_resolves_the_named_language_in_either_script(self):
+        """Regression: response_language was previously picked with a bare
+        `"english" in text.casefold()` check, which only ever recognised the
+        ASCII word "english" -- a Tamil-script request for English (e.g.
+        "இங்கிலீஷ்ல பேசு") silently defaulted to Tamil instead. Must use the
+        shared resolve_named_language helper, which also recognises Tamil
+        script (see test_conversation_policy_service.py)."""
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        switch_index = source.index('if latest_intent == "language_switch":')
+        next_intent_index = source.index('if latest_intent == "stop":')
+        switch_block = source[switch_index:next_intent_index]
+        self.assertIn('response_language = resolve_named_language(text) or "tamil"', switch_block)
         self.assertIn("switched_voice", switch_block)
         self.assertIn("switched_speed", switch_block)
 

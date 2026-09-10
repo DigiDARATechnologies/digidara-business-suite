@@ -22,6 +22,7 @@ from app.services.conversation_policy_service import (
     is_repeat_request,
     is_short_acknowledgement,
     is_stop_intent,
+    resolve_named_language,
     should_retrieve_knowledge,
 )
 from app.services.tamil_conversation_service import resolve_realtime_voice
@@ -392,6 +393,22 @@ class IntentPlannerTests(unittest.TestCase):
             ("தமிழ்ல சொல்லு.", "english"),
         ):
             self.assertEqual(classify_intent(text, language), "language_switch", text)
+
+    def test_tamil_script_request_for_english_is_a_switch(self):
+        """Previously only the ASCII word "english" was recognised as naming
+        that language -- a Tamil-script request (e.g. "இங்கிலீஷ்ல பேசு",
+        "ஆங்கிலத்துல பேசுங்க") fell through requested_language entirely and
+        was never even classified as language_switch."""
+        for text in ("இங்கிலீஷ்ல பேசு", "ஆங்கிலத்துல பேசுங்க"):
+            self.assertEqual(classify_intent(text, "tamil"), "language_switch", text)
+            self.assertEqual(resolve_named_language(text), "english", text)
+
+    def test_resolve_named_language_recognises_both_scripts(self):
+        self.assertEqual(resolve_named_language("Speak in English"), "english")
+        self.assertEqual(resolve_named_language("இங்கிலீஷ்ல பேசு"), "english")
+        self.assertEqual(resolve_named_language("Tamil la pesu"), "tamil")
+        self.assertEqual(resolve_named_language("தமிழ்ல பேசு"), "tamil")
+        self.assertIsNone(resolve_named_language("What are the fees?"))
 
     def test_bare_sol_root_without_a_language_name_is_not_a_switch(self):
         """Guards the new "சொல்" trigger: it must only fire alongside an
