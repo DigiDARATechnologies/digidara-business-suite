@@ -271,6 +271,21 @@ SARVAM_RECONNECT_BACKOFF_SECONDS = 0.2
 # -- it does not reopen the conversation or generate any new response.
 HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0
 
+# OpenAI's response.done fires when text generation finishes, not when
+# ElevenLabs has actually finished synthesizing and streaming the audio for
+# it -- on a live (not pre-generated) greeting, that gap left the customer's
+# opening word being processed while the greeting could still be audibly
+# playing. A previous fix (reverted 2026-09-10) tried to time this exactly
+# from playback checkpoints and could end up never releasing the gate at
+# all if a checkpoint didn't fire, permanently ignoring the caller for the
+# rest of the call -- confirmed on real inbound calls 158-166, each ending
+# after ~30s with every real thing the customer said rejected as
+# "greeting_in_progress". This constant is a deliberately simple, always-
+# terminating grace period instead: added on top of the greeting audio
+# already sent by the time response.done fires, never conditioned on any
+# later event.
+GREETING_EXTERNAL_TTS_GRACE_SECONDS = 1.5
+
 
 def external_voice_tts_enabled() -> bool:
     """True when ElevenLabs owns all caller-facing speech.
@@ -2782,7 +2797,37 @@ async def openai_realtime(
                         response_in_progress = False
                         note_assistant_state_change()
                         if greeting_requested and not greeting_completed.is_set():
-                            greeting_completed.set()
+                            if external_voice_tts_enabled() and response_audio_sent_bytes > 0:
+                                # External TTS may still be finishing playback
+                                # of the last queued sentence(s) after
+                                # OpenAI's own generation completes. Wait for
+                                # the audio already sent to finish playing,
+                                # plus a fixed grace buffer for whatever is
+                                # still catching up through the TTS queue --
+                                # this task always runs and always completes
+                                # on its own; nothing else has to happen for
+                                # the gate to release.
+                                elapsed_seconds = time.monotonic() - (first_audio_at or time.monotonic())
+                                estimated_total_seconds = (
+                                    response_audio_sent_bytes / PCMU_BYTES_PER_MILLISECOND / 1000
+                                )
+                                remaining_seconds = (
+                                    max(0.0, estimated_total_seconds - elapsed_seconds)
+                                    + GREETING_EXTERNAL_TTS_GRACE_SECONDS
+                                )
+
+                                async def _release_greeting_after_external_tts() -> None:
+                                    await asyncio.sleep(remaining_seconds)
+                                    if not greeting_completed.is_set():
+                                        greeting_completed.set()
+
+                                completion_task = asyncio.create_task(
+                                    _release_greeting_after_external_tts()
+                                )
+                                background_writes.add(completion_task)
+                                completion_task.add_done_callback(background_writes.discard)
+                            else:
+                                greeting_completed.set()
                         response = event.get("response") or {}
                         status = response.get("status")
                         details = response.get("status_details")

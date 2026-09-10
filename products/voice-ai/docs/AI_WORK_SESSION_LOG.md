@@ -3005,3 +3005,27 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Added language-specific ElevenLabs voice configuration: `ELEVENLABS_ENGLISH_VOICE_ID` and `ELEVENLABS_TAMIL_VOICE_ID`. The English ID falls back to the existing `ELEVENLABS_VOICE_ID` only for compatibility.
 - Removed cross-provider TTS fallbacks in the ElevenLabs service and replaced legacy Gemini/OpenAI caller-audio branches, including the Plivo language prompt. A new prompt filename causes an old OpenAI-rendered cached prompt never to be replayed.
 - No commit or push was made.
+
+## 2026-09-10 -- Root-caused why the reverted greeting fix broke inbound calls, and a safer replacement
+
+### What happened
+
+- After reverting `fab6e60` earlier today, went back to find real evidence of what it actually broke rather than trust the revert alone. Queried `call_logs` for `call_direction='inbound'` and found a cluster of calls (158, 160, 161, 162, 164, 165, 166 -- all 2026-09-09, all while `fab6e60` was live) each lasting ~30 seconds with exactly 1 turn and no `conversation_end_reason`.
+- `turn_latency_stages` for calls 161 and 162 confirmed it precisely: every single stage in both calls shows `validation_outcome=greeting_in_progress, response_path=rejected, terminal_status=abandoned` -- the customer said real things, every one of them was silently discarded as "still in the greeting," for the entire call, until they gave up. Compared against call 168 (2026-09-09, after the trouble stopped) which shows a normal, healthy 14-stage conversation.
+- Root cause: `fab6e60` disabled the immediate `greeting_completed.set()` on `response.done` for any greeting using external TTS, and replaced it with a release gated behind `send_final_playback_checkpoint` being called with `item_id_for_marks == greeting_item_id` -- a condition that apparently never became true for these calls' live/ElevenLabs greeting path. With the immediate fallback disabled and the replacement condition never satisfied, nothing ever set `greeting_completed` -- the gate stayed shut for the rest of the call, every time.
+
+### Fix
+
+- `app/api/openai_realtime.py`, `response.done` handler: when `external_voice_tts_enabled()` and the greeting has already sent some audio, schedule the release via a plain `asyncio.sleep` that starts immediately and always completes on its own -- computed from audio already sent (`response_audio_sent_bytes` / `PCMU_BYTES_PER_MILLISECOND`) plus a fixed `GREETING_EXTERNAL_TTS_GRACE_SECONDS = 1.5` buffer for whatever's still catching up through the TTS queue. Deliberately **not** conditioned on any later event (no checkpoint dependency, no second signal that has to arrive) -- the one thing that has to be true after this incident is that the gate can never fail to open. The non-external-TTS branch (OpenAI's own voice) is unchanged: immediate set, as it always was.
+- New test: `test_live_greeting_with_external_tts_releases_unconditionally`, asserting both branches exist, the external-TTS branch creates its own task off a fixed sleep, and it does not reference `send_final_playback_checkpoint` at all (the thing that didn't fire reliably last time).
+
+### Verification performed
+
+- `python -m compileall -q app tests`: clean.
+- `python -m unittest tests.test_openai_realtime -v`: 75/75 pass.
+- Full suite: 450 tests, same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures.
+- **Not yet verified on a real inbound call** -- the user couldn't place calls today. This fix is designed to be safe-by-construction (unconditional termination) rather than byte-perfect, specifically so a timing miss degrades to "slightly early/late release" instead of "never releases" if the estimate is off in some case not yet seen. Still needs a real inbound call with ElevenLabs voice routing to confirm before treating this as closed.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

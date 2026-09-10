@@ -410,6 +410,41 @@ class LanguageFlowTests(unittest.TestCase):
         set_index = pregenerated_body.index("greeting_completed.set()")
         self.assertLess(sleep_index, set_index)
 
+    def test_live_greeting_with_external_tts_releases_unconditionally(self):
+        """Regression for real inbound calls 158-166 (2026-09-09): a fix that
+        tried to release greeting_completed exactly when ElevenLabs finished
+        playing the greeting (keyed off a later send_final_playback_checkpoint
+        call) never actually fired that checkpoint for these calls, and the
+        response.done fallback had been disabled for exactly this case --
+        the gate never opened, so every real thing the customer said for the
+        rest of the call was rejected as "greeting_in_progress" until they
+        gave up (~30s, 1 turn, no conversation_end_reason, confirmed via
+        turn_latency_stages showing every stage as
+        greeting_in_progress/rejected/abandoned). Reverted 2026-09-10.
+
+        The replacement must schedule its release the moment response.done
+        fires -- via a plain asyncio.sleep that always completes on its own
+        -- not depend on any further event happening later."""
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+
+        done_start = source.index('elif kind == "response.done":')
+        done_body = source[done_start:done_start + 3000]
+
+        self.assertIn("if greeting_requested and not greeting_completed.is_set():", done_body)
+        self.assertIn("if external_voice_tts_enabled() and response_audio_sent_bytes > 0:", done_body)
+        # The non-external-TTS branch must still set the gate immediately --
+        # unchanged from the original, always-correct behavior for a call
+        # using OpenAI's own voice.
+        immediate_set_index = done_body.index("else:\n                                greeting_completed.set()")
+        self.assertGreater(immediate_set_index, 0)
+        # The external-TTS branch must create its own task and never wait on
+        # anything but a fixed sleep -- no dependency on send_final_playback_
+        # checkpoint or any other later call ever happening.
+        self.assertIn("async def _release_greeting_after_external_tts() -> None:", done_body)
+        self.assertIn("await asyncio.sleep(remaining_seconds)", done_body)
+        self.assertIn("asyncio.create_task(\n                                    _release_greeting_after_external_tts()", done_body)
+        self.assertNotIn("send_final_playback_checkpoint", done_body[:1500])
+
     def test_process_validated_turn_declares_every_name_it_assigns_as_nonlocal(self):
         """A real live call crashed with:
         UnboundLocalError: cannot access local variable 'response_in_progress'
