@@ -537,7 +537,7 @@ def init_db():
             user_speech_seconds DECIMAL(10,2) NOT NULL DEFAULT 0,
             assistant_speech_seconds DECIMAL(10,2) NOT NULL DEFAULT 0,
             estimated_cost_usd DECIMAL(12,6) NOT NULL DEFAULT 0,
-            usage_data LONGTEXT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            usage_data JSON NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (call_log_id) REFERENCES call_logs(id) ON DELETE CASCADE,
             INDEX idx_usage_call (call_log_id)
         )
@@ -549,6 +549,17 @@ def init_db():
     ).lower()
     if usage_voice_type and "varchar(100)" not in usage_voice_type:
         cursor.execute("ALTER TABLE realtime_usage MODIFY COLUMN voice_name VARCHAR(100) NULL")
+    cursor.execute("SHOW COLUMNS FROM realtime_usage LIKE 'usage_data'")
+    usage_data_column = cursor.fetchone() or {}
+    usage_data_type = str(
+        usage_data_column.get("Type") or usage_data_column.get("type") or ""
+    ).lower()
+    if usage_data_type and usage_data_type != "json":
+        # Existing installs predate this table storing usage_data as native
+        # JSON (it was LONGTEXT) -- every value written here has always been
+        # json.dumps(...) output (see openai_realtime.py/usage_cost_service.py),
+        # so this upgrade is safe and loses no data.
+        cursor.execute("ALTER TABLE realtime_usage MODIFY COLUMN usage_data JSON NULL")
     cursor.execute("SHOW COLUMNS FROM realtime_usage")
     usage_columns = {column["Field"] for column in cursor.fetchall()}
     for name in ("cached_input_audio_tokens", "cached_input_text_tokens"):

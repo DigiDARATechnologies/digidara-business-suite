@@ -3177,3 +3177,38 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- Four P2 stabilization items: legacy-code clarity, SQL duplication, a column-name investigation, and native JSON columns
+
+### 1. Legacy/exploratory code paths -- clarified in-code, not restructured
+
+- `app/livekit_agent/` re-checked: it now contains only `__init__.py` and `memory_kb.py` -- "most of the folder is dead" from the original debt entry no longer applies, whatever else lived there is already gone.
+- Found while investigating `twilio_service.py`'s one caller: `app/api/call.py`'s `/voice/welcome` handler unconditionally `return`s Plivo-era TwiML partway through, so everything after that -- the ConversationRelay-routing branch, the English Gather/Say path, and the Tamil WAV-pregeneration fallback that calls `twilio_service.pregenerate_first_greetings` -- is unreachable dead code, independent of the module-level legacy status. Recorded as a fresh, separate Future Debt item; deliberately NOT removed here -- that's dead-code cleanup inside a call-path-adjacent file, a larger-blast-radius change than documentation, warranting its own dedicated pass.
+- Added explicit "LEGACY / INACTIVE" banner docstrings to `twilio_service.py` and `conversation_relay.py`, and a "LIVE PRODUCTION CODE despite the folder" banner to `memory_kb.py` plus a clarifying comment in `app/livekit_agent/__init__.py`. Pure documentation -- zero behavioral change.
+
+### 2. Raw SQL column-list duplication -- fixed
+
+- `customer_service.py`'s `get_customer_by_id`, `get_customer_by_email`, and `get_all_customers` each hand-wrote the identical 10-column `customers` select list. Extracted to a `_CUSTOMER_COLUMNS` module constant, used by all three via an f-string (safe: fixed constant, never user input).
+- New `tests/test_customer_service.py` (3 tests, first test file for this service): each function's query is pinned to use the shared constant.
+
+### 3. `estimated_twilio_cost_usd` -- investigated, closed as not a bug
+
+- The debt tracker framed this as a stale naming artifact worth renaming. Investigation (grepping every reference across `app/`) found it's actively **written** by the legacy Twilio webhook (`app/api/webhook.py`'s `/webhook/twilio/recording`, which fetches Twilio's own reported call price) -- correctly named, since it specifically holds a Twilio price. `app/database/db.py`'s migration logic still reads it once as a historical backfill source for pre-Plivo rows, and `call_guardrail_service.py` still falls back to it for those same old rows. Renaming or dropping it would misname a Twilio-specific field, break the legacy webhook's write target, and lose the backfill source. No code changed -- matches this codebase's precedent of investigating a suspected issue and honestly reporting it as a non-issue when the evidence doesn't support the original framing.
+
+### 4. JSON-as-longtext -- fixed
+
+- `call_events.event_data`: zero references anywhere in `app/` -- the table is entirely unused by current code. Fixed in `schema.sql` only (fresh installs); no live data, nothing to migrate.
+- `realtime_usage.usage_data`: actively used, always written as `json.dumps(...)` output, and its one reader (`usage_cost_service._usage_json()`) already handled both a parsed dict and a JSON string. Confirmed empirically that `pymysql.converters.decoders.get(FIELD_TYPE.JSON)` is `None` -- `pymysql` has no special JSON decoder, so a native `JSON` column still comes back as a plain string exactly like `LONGTEXT` did. **Zero required application code changes**, purely a MySQL-side upgrade. Fixed in `schema.sql` (fresh installs) and as a new self-migrating check in `db.py`'s `init_db()` (existing installs auto-upgrade on next backend startup), following the exact `SHOW COLUMNS` / conditional `ALTER TABLE ... MODIFY COLUMN` pattern already used there for `realtime_usage.voice_name`.
+- Updated one pre-existing test (`test_database_metrics_reuse_existing_usage_json` in `test_conversation_policy_service.py`) that was pinned to the literal string `"usage_data LONGTEXT"` in `schema.sql` -- updated to `"usage_data JSON"`.
+
+### Verification
+
+- `python -m compileall -q app tests`: clean.
+- Targeted: `tests.test_customer_service`, `tests.test_tenant_isolation` -- all pass.
+- Full suite: 483 tests (480 -> 483, the 3 new customer_service tests), same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures (after fixing the one pre-existing test's stale LONGTEXT assertion above).
+- The `db.py` self-migrating `usage_data` JSON upgrade check has no dedicated unit test -- matches this codebase's existing precedent (the sibling `voice_name` check it was modeled on is likewise untested at the unit level; DDL migration logic here is only exercised by the skippable `RUN_DB_INTEGRATION_TESTS=1` suite against a real database).
+- Not a live-call-path change -- none of these four touch `openai_realtime.py`'s runtime behavior (the JSON column type change is transparent to Python per the pymysql finding above), so no real-call verification is needed here.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

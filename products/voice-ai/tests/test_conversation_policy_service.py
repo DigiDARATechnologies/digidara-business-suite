@@ -463,7 +463,7 @@ class RuntimeIntegrationTests(unittest.TestCase):
             "short_response_compliance_rate",
         ):
             self.assertIn(metric, source)
-        self.assertIn("usage_data LONGTEXT", schema)
+        self.assertIn("usage_data JSON", schema)
         self.assertIn("followup_required BOOLEAN", schema)
 
 

@@ -378,7 +378,7 @@ CREATE TABLE IF NOT EXISTS call_events (
     call_sid VARCHAR(255) NULL,
     event_type VARCHAR(100) NOT NULL,
     event_source VARCHAR(50) NOT NULL,
-    event_data LONGTEXT NULL,
+    event_data JSON NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (call_log_id) REFERENCES call_logs(id) ON DELETE CASCADE,
     INDEX idx_event_call (call_log_id),
@@ -413,7 +413,7 @@ CREATE TABLE IF NOT EXISTS realtime_usage (
     user_speech_seconds DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     assistant_speech_seconds DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     estimated_cost_usd DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-    usage_data LONGTEXT NULL, -- tokens plus prompt counts, latest intent, interruption and short-response metrics; never full prompts
+    usage_data JSON NULL, -- tokens plus prompt counts, latest intent, interruption and short-response metrics; never full prompts
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (call_log_id) REFERENCES call_logs(id) ON DELETE CASCADE,
     INDEX idx_usage_call (call_log_id)

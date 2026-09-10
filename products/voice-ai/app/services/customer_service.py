@@ -3,6 +3,14 @@ import re
 from typing import List, Optional, Dict, Any
 from app.schemas.customer import CustomerCreate, CustomerUpdate
 
+# The standard column set for a customer record -- shared by every read
+# below so a schema change (e.g. a new column that should be part of the
+# standard select set) only needs updating in one place.
+_CUSTOMER_COLUMNS = (
+    "id, tenant_id, name, email, phone, language, investigated_course, "
+    "internship_or_course, course_duration, created_at"
+)
+
 def row_to_dict(row: Any) -> Dict[str, Any]:
     """Helper to convert a row object to a standard Python dictionary."""
     if not row:
@@ -18,7 +26,7 @@ def get_customer_by_id(
 ) -> Optional[Dict[str, Any]]:
     """Retrieves a single customer by their database ID."""
     cursor = conn.cursor()
-    cursor.execute("SELECT id, tenant_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE id = %s AND tenant_id = %s", (customer_id, tenant_id))
+    cursor.execute(f"SELECT {_CUSTOMER_COLUMNS} FROM customers WHERE id = %s AND tenant_id = %s", (customer_id, tenant_id))
     row = cursor.fetchone()
     if row:
         return row_to_dict(row)
@@ -29,7 +37,7 @@ def get_customer_by_email(
 ) -> Optional[Dict[str, Any]]:
     """Retrieves a single customer by their email address."""
     cursor = conn.cursor()
-    cursor.execute("SELECT id, tenant_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE email = %s AND tenant_id = %s", (email, tenant_id))
+    cursor.execute(f"SELECT {_CUSTOMER_COLUMNS} FROM customers WHERE email = %s AND tenant_id = %s", (email, tenant_id))
     row = cursor.fetchone()
     if row:
         return row_to_dict(row)
@@ -41,7 +49,7 @@ def get_all_customers(
     """Retrieves a list of all customers with pagination."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, tenant_id, name, email, phone, language, investigated_course, internship_or_course, course_duration, created_at FROM customers WHERE tenant_id=%s ORDER BY id DESC LIMIT %s OFFSET %s",
+        f"SELECT {_CUSTOMER_COLUMNS} FROM customers WHERE tenant_id=%s ORDER BY id DESC LIMIT %s OFFSET %s",
         (tenant_id, limit, skip)
     )
     rows = cursor.fetchall()

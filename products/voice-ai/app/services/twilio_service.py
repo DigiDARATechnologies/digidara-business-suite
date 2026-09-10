@@ -1,4 +1,12 @@
 """
+LEGACY / INACTIVE -- not the production call path. Retained for reference
+only; do not extend assuming this runs on a real call. The active path is
+Plivo + OpenAI Realtime (app/api/plivo.py, app/api/openai_realtime.py) --
+see CLAUDE.md and docs/engineering-handbook/TECHNICAL_DEBT.md. The one
+caller of pregenerate_first_greetings() (app/api/call.py's /voice/welcome
+handler) is itself inside code that runs after an unconditional early
+return, so it is unreachable today as well (confirmed 2026-09-11).
+
 Twilio service — outbound call management and greeting pre-generation.
 
 Greeting design (fixed from previous version):

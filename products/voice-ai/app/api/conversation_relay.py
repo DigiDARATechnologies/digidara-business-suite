@@ -1,4 +1,13 @@
 """
+LEGACY / INACTIVE -- not the production call path. Retained for reference
+only; do not extend assuming this runs on a real call. The active path is
+Plivo + OpenAI Realtime (app/api/plivo.py, app/api/openai_realtime.py) --
+see CLAUDE.md and docs/engineering-handbook/TECHNICAL_DEBT.md. The only
+code that would ever route a call to this handler (app/api/call.py's
+/voice/welcome, in its "ENGLISH FAST PATH" block) sits after an
+unconditional early return, so nothing in the live call flow reaches it
+today either (confirmed 2026-09-11).
+
 Twilio ConversationRelay WebSocket handler for English calls.
 
 Why this is faster than Gather/Respond:

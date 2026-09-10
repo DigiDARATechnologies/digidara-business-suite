@@ -1,4 +1,10 @@
 """
+LIVE PRODUCTION CODE despite the folder name -- do not treat as dead just
+because it sits under app/livekit_agent/ (that call path was retired; this
+file was never moved out). search()/get_fast_context() are imported
+directly by app/api/openai_realtime.py and called on every turn of the
+active Plivo + OpenAI Realtime call path. See app/livekit_agent/__init__.py.
+
 In-memory BM25 knowledge base — replaces ChromaDB for the real-time call path.
 Language-specific approved documents with millisecond local retrieval.
 Pure Python stdlib, zero network calls and zero vector-database dependency.
