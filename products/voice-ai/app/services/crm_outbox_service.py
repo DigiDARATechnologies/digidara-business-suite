@@ -8,6 +8,12 @@ from typing import Any
 
 import requests
 
+from app.services.tenant_credentials_service import (
+    UnsafeEndpointError,
+    resolve_crm_credentials,
+    validate_safe_https_endpoint,
+)
+
 
 def enqueue_completed_call(db: Any, call_log: dict) -> int:
     """Persist before delivery; duplicate finalization cannot create a second event."""
@@ -48,11 +54,25 @@ def deliver_pending(db: Any, limit: int = 20) -> int:
     )
     delivered = 0
     for event in cursor.fetchall():
-        from app.services.tenant_credentials_service import resolve_crm_credentials
         credentials = resolve_crm_credentials(db, int(event["tenant_id"]))
         endpoint, secret = credentials["endpoint"], credentials["signing_secret"]
         if not endpoint or not secret:
             # Pending is intentional: no CRM is configured for this tenant.
+            continue
+        try:
+            # Re-checked here, not just at save-time in set_credential: a
+            # hostname's DNS record can change between when a tenant admin
+            # saved it and this delivery attempt (DNS rebinding), and any
+            # endpoint saved before this validation existed was never
+            # checked at all. Never make the request without this passing.
+            validate_safe_https_endpoint(endpoint)
+        except UnsafeEndpointError as exc:
+            cursor.execute(
+                """UPDATE crm_outbox_events SET status='failed',attempt_count=attempt_count+1,
+                   last_error=%s,next_attempt_at=DATE_ADD(NOW(), INTERVAL LEAST(60, POW(2,attempt_count)) MINUTE)
+                   WHERE id=%s""",
+                (f"UnsafeEndpointError: {str(exc)[:300]}", event["id"]),
+            )
             continue
         body = event["payload_json"]
         signature = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()

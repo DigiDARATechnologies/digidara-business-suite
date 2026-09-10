@@ -10,9 +10,12 @@ feature existed.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import socket
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from cryptography.fernet import Fernet
 
@@ -24,6 +27,56 @@ PROVIDER_FIELDS = {
     "openai": ("api_key",),
     "crm": ("endpoint", "signing_secret"),
 }
+
+
+class UnsafeEndpointError(ValueError):
+    """A tenant-configured endpoint is not a safe, external HTTPS destination.
+
+    ValueError so app/api/integrations.py's existing `except ValueError`
+    handler already returns this as a 422 with no route change needed.
+    """
+
+
+def validate_safe_https_endpoint(url: str) -> None:
+    """Reject anything but a publicly-routable https:// URL.
+
+    crm.endpoint is a tenant-admin-controlled value this server later makes
+    a real outbound POST to (crm_outbox_service.deliver_pending), on every
+    completed call and again every 60 seconds forever from the background
+    retry worker in main.py -- with no validation, any tenant admin could
+    point it at cloud metadata (169.254.169.254), localhost, or another
+    internal-only service this server can reach but a tenant admin should
+    never be able to probe (SSRF). Checked here (immediate feedback when
+    the endpoint is saved) and again in deliver_pending immediately before
+    every actual request, since a hostname's DNS record can change between
+    the two -- write-time validation alone is not sufficient.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        raise UnsafeEndpointError("CRM endpoint must be an https:// URL")
+    hostname = parsed.hostname
+    if not hostname:
+        raise UnsafeEndpointError("CRM endpoint must include a hostname")
+    try:
+        addrinfo = socket.getaddrinfo(hostname, None)
+    except socket.gaierror as exc:
+        raise UnsafeEndpointError(
+            f"CRM endpoint hostname could not be resolved: {hostname}"
+        ) from exc
+    for family, _kind, _proto, _canon, sockaddr in addrinfo:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            raise UnsafeEndpointError(
+                f"CRM endpoint resolves to a private/internal address ({ip}) -- "
+                "a publicly reachable https:// URL is required"
+            )
 
 
 class CredentialEncryptionError(Exception):
@@ -60,6 +113,8 @@ def set_credential(db, tenant_id: int, provider: str, fields: dict[str, str]) ->
     clean = {key: (fields.get(key) or "").strip() for key in allowed}
     if not any(clean.values()):
         raise ValueError("At least one credential field must be provided")
+    if provider == "crm" and clean.get("endpoint"):
+        validate_safe_https_endpoint(clean["endpoint"])
     ciphertext = _fernet().encrypt(json.dumps(clean).encode()).decode()
     cursor = db.cursor()
     cursor.execute(

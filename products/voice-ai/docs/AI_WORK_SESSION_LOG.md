@@ -3029,3 +3029,33 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 -- Reviewed the inbound-receptionist/CRM-outbox feature; found and fixed a real SSRF
+
+### What was reviewed
+
+- `app/services/receptionist_service.py`, `app/api/receptionists.py`, `app/schemas/receptionist.py`: tenant isolation is solid -- `create_receptionist`/`update_receptionist` verify `campaign_id` belongs to the caller's own `tenant_id` before allowing the write, and `receptionists.phone_number_normalized` has a genuine DB-level `UNIQUE` constraint, so two tenants can never be routed to by the same inbound DID. No issues found here.
+- `app/services/crm_outbox_service.py`: idempotent (`INSERT IGNORE` keyed on a stable `event_key`), correctly HMAC-signs outbound payloads, reasonable exponential backoff. One real finding below.
+
+### Finding: SSRF via tenant-configurable `crm.endpoint`
+
+- `PUT /integrations/credentials/crm` lets any tenant admin set `endpoint` to an arbitrary string -- `tenant_credentials_service.set_credential` only validated the field *name*, never the URL's destination. `crm_outbox_service.deliver_pending()` then does a real server-side `requests.post(endpoint, ...)` to it, carrying real tenant call data (customer info, summary, lead score).
+- This isn't a rare path: it fires automatically every 60 seconds forever via a background worker (`app/main.py`), and again synchronously right after every single completed call (`call_log_service.py`).
+- A malicious or compromised tenant admin could point `endpoint` at cloud metadata (`169.254.169.254`), localhost, or another internal-only service this server can reach but a tenant admin should never be able to probe -- using this server as an SSRF proxy against infrastructure the attacker couldn't otherwise reach.
+
+### Fix
+
+- `tenant_credentials_service.py`: new `validate_safe_https_endpoint()` -- requires `https://`, resolves the hostname, and rejects the request if *any* resolved address is private/loopback/link-local/reserved/multicast/unspecified. New `UnsafeEndpointError(ValueError)` so the existing `except ValueError` handler in `app/api/integrations.py` already returns it as a 422 with no route change needed.
+- Wired in twice, deliberately: at save-time in `set_credential` (immediate feedback, provider-scoped to `crm`'s `endpoint` field only), and again in `deliver_pending` immediately before every actual request -- a hostname's DNS record can change between the two (DNS rebinding), and any endpoint saved before this fix existed was never checked at all. An unsafe endpoint caught at delivery time marks the event `failed` with the error recorded, same as any other delivery failure -- never silently dropped, never requested.
+- Also moved `resolve_crm_credentials`'s import out of the per-event loop in `deliver_pending` to module level (harmless before, just cleaner).
+
+### Verification
+
+- `python -m compileall -q app tests`: clean.
+- 10 new tests in `test_tenant_credentials_service.py` (rejects private/loopback/link-local/unresolvable/non-https/missing-hostname, accepts a genuine public endpoint, rejects when *any* of multiple resolved addresses is unsafe) + 1 new test in `test_crm_outbox_service.py` (confirms `requests.post` is never called for an unsafe endpoint and the event is marked failed) -- all pass.
+- Full suite: 461 tests, same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures.
+- Not a live-call-path change -- this is credential-management and background-delivery code, testable and verified entirely via the unit suite, no live call needed.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

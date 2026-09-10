@@ -60,6 +60,80 @@ class SetAndGetCredentialTests(unittest.TestCase):
         last_four = cursor.execute.call_args[0][1][4]
         self.assertEqual(last_four, "1234")
 
+    def test_set_credential_rejects_an_unsafe_crm_endpoint(self):
+        """SSRF: crm.endpoint is a tenant-admin-controlled value this server
+        later makes a real outbound POST to on every completed call and
+        every 60s forever (crm_outbox_service). Must be rejected at save
+        time, not just at delivery time."""
+        conn = MagicMock()
+        with patch.dict(os.environ, {"DATA_ENCRYPTION_KEY": TEST_KEY}):
+            with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("169.254.169.254", 443))]):
+                with self.assertRaises(creds.UnsafeEndpointError):
+                    creds.set_credential(
+                        conn, 1, "crm",
+                        {"endpoint": "https://169.254.169.254/latest/meta-data/", "signing_secret": "s"},
+                    )
+
+    def test_set_credential_rejects_non_https_crm_endpoint(self):
+        conn = MagicMock()
+        with patch.dict(os.environ, {"DATA_ENCRYPTION_KEY": TEST_KEY}):
+            with self.assertRaises(creds.UnsafeEndpointError):
+                creds.set_credential(
+                    conn, 1, "crm",
+                    {"endpoint": "http://crm.example.com/webhook", "signing_secret": "s"},
+                )
+
+    def test_set_credential_accepts_a_safe_crm_endpoint(self):
+        conn, cursor = self._conn_returning(None)
+        with patch.dict(os.environ, {"DATA_ENCRYPTION_KEY": TEST_KEY}):
+            with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("8.8.8.8", 443))]):
+                creds.set_credential(
+                    conn, 1, "crm",
+                    {"endpoint": "https://crm.example.com/webhook", "signing_secret": "s"},
+                )
+        cursor.execute.assert_called_once()
+
+
+class ValidateSafeHttpsEndpointTests(unittest.TestCase):
+    def test_rejects_private_ipv4(self):
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("10.0.0.5", 443))]):
+            with self.assertRaises(creds.UnsafeEndpointError):
+                creds.validate_safe_https_endpoint("https://internal.example.com/hook")
+
+    def test_rejects_loopback(self):
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]):
+            with self.assertRaises(creds.UnsafeEndpointError):
+                creds.validate_safe_https_endpoint("https://localhost/hook")
+
+    def test_rejects_link_local_metadata_address(self):
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("169.254.169.254", 443))]):
+            with self.assertRaises(creds.UnsafeEndpointError):
+                creds.validate_safe_https_endpoint("https://metadata.example.com/hook")
+
+    def test_rejects_when_any_resolved_address_is_unsafe(self):
+        """A hostname resolving to multiple addresses must be rejected if
+        even one of them is private -- not just whichever comes first."""
+        with patch("socket.getaddrinfo", return_value=[
+            (2, 1, 6, "", ("8.8.8.8", 443)),
+            (2, 1, 6, "", ("10.0.0.5", 443)),
+        ]):
+            with self.assertRaises(creds.UnsafeEndpointError):
+                creds.validate_safe_https_endpoint("https://multi-homed.example.com/hook")
+
+    def test_rejects_unresolvable_hostname(self):
+        import socket
+        with patch("socket.getaddrinfo", side_effect=socket.gaierror("not found")):
+            with self.assertRaises(creds.UnsafeEndpointError):
+                creds.validate_safe_https_endpoint("https://does-not-exist.invalid/hook")
+
+    def test_rejects_missing_hostname(self):
+        with self.assertRaises(creds.UnsafeEndpointError):
+            creds.validate_safe_https_endpoint("https:///no-host")
+
+    def test_accepts_a_public_https_endpoint(self):
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("8.8.8.8", 443))]):
+            creds.validate_safe_https_endpoint("https://crm.example.com/webhook")  # does not raise
+
 
 class ResolveCredentialFallbackTests(unittest.TestCase):
     def test_resolve_plivo_falls_back_to_env_when_nothing_stored(self):
