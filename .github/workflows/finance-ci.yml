@@ -46,11 +46,21 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
+      - name: Run Migrations
+        run: npm run migrate:up
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: rootpassword
+          DB_NAME: digidara_finance
+
       - name: Run Backend Tests
         run: npm test
         env:
+          TZ: Asia/Kolkata
           JWT_SECRET: ci_secret_that_is_at_least_32_characters_long_for_testing
-          DB_HOST: localhost
+          DB_HOST: 127.0.0.1
           DB_PORT: 3306
           DB_USER: root
           DB_PASSWORD: rootpassword
