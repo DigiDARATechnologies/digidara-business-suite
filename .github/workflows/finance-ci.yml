@@ -1,0 +1,96 @@
+name: Finance CI
+
+on:
+  push:
+    branches:
+      - product/finance
+    paths:
+      - 'products/finance/**'
+      - '.github/workflows/finance-ci.yml'
+  pull_request:
+    paths:
+      - 'products/finance/**'
+      - '.github/workflows/finance-ci.yml'
+
+jobs:
+  backend-checks:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: products/finance/backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: products/finance/backend/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Backend Tests
+        run: npm test
+        env:
+          JWT_SECRET: ci_secret_that_is_at_least_32_characters_long_for_testing
+          DB_HOST: localhost
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: rootpassword
+          DB_NAME: digidara_finance
+
+  frontend-checks:
+    name: Frontend Lint & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: products/finance/frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: products/finance/frontend/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Lint Frontend
+        run: npm run lint
+
+      - name: Build Frontend
+        run: npm run build
+
+  docker-checks:
+    name: Docker Build Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Backend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: products/finance/backend
+          file: products/finance/backend/Dockerfile
+          push: false
+          tags: digidara-finance-backend:ci
+
+      - name: Build Frontend Docker Image
+        uses: docker/build-push-action@v6
+        with:
+          context: products/finance/frontend
+          file: products/finance/frontend/Dockerfile
+          push: false
+          tags: digidara-finance-frontend:ci
