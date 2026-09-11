@@ -30,6 +30,7 @@ export default function DashboardPage() {
   const [tenant, setTenant] = useState<TenantInfo | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
+  const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
 
   function refreshUsage(sessionToken: string) {
     fetchUsageSummary(sessionToken)
@@ -113,7 +114,44 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8">
+      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-8 lg:flex-row lg:items-start">
+        <aside className="w-full shrink-0 lg:sticky lg:top-24 lg:w-72">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
+            <p className="px-3 pb-3 pt-2 text-xs font-bold uppercase tracking-wider text-slate-400">Automation tools</p>
+            <nav className="flex flex-col gap-1">
+              {[
+                { value: "website" as AgentChannel, label: "Website AI Chatbot Builder", detail: "Build your website assistant", icon: "W" },
+                { value: "whatsapp" as AgentChannel, label: "WhatsApp AI Automation", detail: "Automate WhatsApp replies", icon: "WA" },
+                { value: "instagram" as AgentChannel, label: "Instagram Automation", detail: "Manage Instagram messages", icon: "IG" },
+                { value: "messenger" as AgentChannel, label: "Facebook Messenger", detail: "Automate Messenger chats", icon: "M" },
+              ].map((item) => {
+                const active = activeChannel === item.value;
+                const count = agents.filter((agent) => agent.channel === item.value).length;
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => {
+                      setActiveChannel(item.value);
+                      setSelectedAgentId(null);
+                      setShowForm(false);
+                    }}
+                    className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left transition ${active ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/10" : "text-slate-600 hover:bg-slate-50"}`}
+                  >
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${active ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-500"}`}>{item.icon}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold">{item.label}</span>
+                      <span className={`block truncate text-xs ${active ? "text-indigo-500" : "text-slate-400"}`}>{item.detail}</span>
+                    </span>
+                    <span className={`text-xs font-bold ${active ? "text-indigo-600" : "text-slate-400"}`}>{count}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Automation workspace</h1>
@@ -160,7 +198,7 @@ export default function DashboardPage() {
           </Card>
         ) : (
           <div className="flex flex-col gap-6">
-            {CHANNELS.map((channel) => {
+            {CHANNELS.filter((channel) => channel.value === activeChannel).map((channel) => {
               const channelAgents = agents.filter((agent) => agent.channel === channel.value);
               return (
                 <section key={channel.value} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
@@ -259,6 +297,7 @@ export default function DashboardPage() {
             onFinish={() => setSelectedAgentId(null)}
           />
         )}
+        </div>
       </main>
     </div>
   );
