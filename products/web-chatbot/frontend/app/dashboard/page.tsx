@@ -116,10 +116,27 @@ export default function DashboardPage() {
       <main className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Your agents</h1>
-            <p className="text-sm text-slate-500">Create and manage the AI agents for your business.</p>
+            <h1 className="text-2xl font-bold text-slate-900">Automation workspace</h1>
+            <p className="text-sm text-slate-500">Manage every automation from one place, separated by channel.</p>
           </div>
           {!showForm && <Button onClick={() => setShowForm(true)}>+ Create Agent</Button>}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 sm:grid-cols-4">
+          {CHANNELS.map((channel) => {
+            const count = agents.filter((agent) => agent.channel === channel.value).length;
+            return (
+              <div key={channel.value} className="rounded-xl bg-slate-50 px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-800">{channel.label}</span>
+                  <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-indigo-600 ring-1 ring-slate-200">
+                    {count}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">{count === 1 ? "automation" : "automations"}</p>
+              </div>
+            );
+          })}
         </div>
 
         {showForm && token && (
@@ -142,38 +159,56 @@ export default function DashboardPage() {
             )}
           </Card>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {agents.map((agent) => {
-              const isSelected = selectedAgentId === agent.id;
-              const tokens = usage?.agents.find((a) => a.agent_id === agent.id)?.tokens_this_month ?? 0;
+          <div className="flex flex-col gap-6">
+            {CHANNELS.map((channel) => {
+              const channelAgents = agents.filter((agent) => agent.channel === channel.value);
               return (
-                <button
-                  key={agent.id}
-                  onClick={() => setSelectedAgentId(isSelected ? null : agent.id)}
-                  className={`group flex flex-col gap-3 rounded-2xl border bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
-                    isSelected ? "border-indigo-500 ring-2 ring-indigo-500/20" : "border-slate-200/80"
-                  }`}
-                >
-                  <div className="flex items-start justify-between">
-                    <span
-                      className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold text-white shadow-sm"
-                      style={{ backgroundColor: agent.brand_color || "#4f46e5" }}
-                    >
-                      {agent.name.charAt(0).toUpperCase()}
-                    </span>
-                    <ChannelBadge channel={agent.channel} label={CHANNELS.find((c) => c.value === agent.channel)?.label ?? agent.channel} />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-slate-900">{agent.name}</p>
-                    <p className="text-sm text-slate-500">{agent.tone}</p>
-                  </div>
-                  <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-400">
-                    <span>{formatTokens(tokens)} tokens this month</span>
-                    <span className="font-medium text-indigo-600 transition group-hover:translate-x-0.5">
-                      {isSelected ? "Hide" : "Manage →"}
+                <section key={channel.value} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+                  <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div>
+                      <h2 className="font-semibold text-slate-900">{channel.label} automation</h2>
+                      <p className="text-xs text-slate-500">Configure the agent and connection dedicated to {channel.label}.</p>
+                    </div>
+                    <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+                      {channelAgents.length} {channelAgents.length === 1 ? "agent" : "agents"}
                     </span>
                   </div>
-                </button>
+                  {channelAgents.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
+                      No {channel.label} automation yet.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {channelAgents.map((agent) => {
+                        const isSelected = selectedAgentId === agent.id;
+                        const tokens = usage?.agents.find((a) => a.agent_id === agent.id)?.tokens_this_month ?? 0;
+                        return (
+                          <button
+                            key={agent.id}
+                            onClick={() => setSelectedAgentId(isSelected ? null : agent.id)}
+                            className={`group flex flex-col gap-3 rounded-2xl border p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
+                              isSelected ? "border-indigo-500 bg-indigo-50/40 ring-2 ring-indigo-500/20" : "border-slate-200/80 bg-slate-50/40"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between">
+                              <span className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: agent.brand_color || "#4f46e5" }}>
+                                {agent.name.charAt(0).toUpperCase()}
+                              </span>
+                              <span className="text-xs font-medium text-indigo-600">{isSelected ? "Open" : "Manage →"}</span>
+                            </div>
+                            <div>
+                              <p className="font-semibold text-slate-900">{agent.name}</p>
+                              <p className="text-sm text-slate-500">{agent.tone}</p>
+                            </div>
+                            <div className="mt-auto border-t border-slate-200/70 pt-3 text-xs text-slate-400">
+                              {formatTokens(tokens)} tokens this month
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
               );
             })}
           </div>
