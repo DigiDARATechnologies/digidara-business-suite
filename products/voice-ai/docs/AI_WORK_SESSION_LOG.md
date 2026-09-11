@@ -3212,3 +3212,28 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- Diagnosed inbound/outbound call failures, auto-synced Plivo's stale inbound webhook URLs
+
+### What was actually broken (three unrelated issues, diagnosed one at a time)
+
+1. **ElevenLabs TTS quota exhausted** (0/10000 credits) -- calls connected but the AI could produce no speech at all, so they got hung up immediately. Not a code issue; user topped up the ElevenLabs account directly.
+2. **Outbound calls rejected at the carrier level** (`hangup_cause_name: "Rejected"`/3020 and `"Internal Error From Carrier"`/3080, `hangup_source: Carrier`/`Error`, zero ring duration) -- confirmed via Plivo's own Call Detail Record API, not our webhook data. Affected two different destination numbers from the same `from_number`, ruling out a single-number DND block; the number's own Plivo-side status (`compliance_status: accepted`, `active: true`, `voice_enabled: true`) is fine. Concluded this is a carrier/regulatory-side issue outside this codebase -- handed the user a ready-to-send diagnostic package (call UUIDs, hangup causes, before/after timing) for Plivo support, since Plivo's own docs say carrier-level causes beyond "recipient declined" need their support team's internal visibility.
+3. **Inbound calls failing silently even with a fully correct, freshly-restarted backend** -- root-caused by comparing the Plivo Application's actual configured `answer_url`/`fallback_answer_url`/`hangup_url` (fetched via Plivo's API) against `.env`'s current `WEBHOOK_BASE_URL`: they had drifted. Plivo stores these URLs on its own Application resource at provisioning time; nothing in this codebase ever pushed a changed `WEBHOOK_BASE_URL` back to Plivo, so every Cloudflare tunnel restart silently broke inbound until someone manually updated Plivo's dashboard/API by hand.
+
+### Fix (item 3 -- the only one fixable in code)
+
+- New `sync_inbound_webhook_urls()` in `app/services/plivo_provisioning_service.py`: looks up `PLIVO_FROM_NUMBER`'s linked Plivo Application, compares its current answer/fallback/hangup URLs against what `WEBHOOK_BASE_URL` should produce, and calls Plivo's update API only if they differ. A no-op (returns `None`) if Plivo credentials, `PLIVO_FROM_NUMBER`, or `WEBHOOK_BASE_URL` aren't all configured.
+- Wired into `app/main.py`'s `lifespan` startup as a new daemon-thread step (matching the existing RAG/memory-KB init pattern), so every backend restart self-heals this drift with zero manual steps.
+
+### Verification
+
+- `python -m compileall -q app tests`: clean.
+- New `SyncInboundWebhookUrlsTests` (5 tests) in `test_plivo_provisioning_service.py`: no-op paths (missing from_number/webhook base url/credentials), updates when stale, skips the API call when already in sync -- all Plivo SDK calls mocked, matching this file's existing no-real-network-request convention.
+- Full suite: 488 tests (483 -> 488), same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures.
+- **Live end-to-end proof, not just mocked tests:** manually fixed the real, currently-broken Application via Plivo's API first (unblocking the user immediately), then deliberately broke it again (pointed it at `https://example.com/...`), restarted the real `voice-ai-backend-1` container, and confirmed the startup log printed `"Plivo inbound webhook URLs updated to match WEBHOOK_BASE_URL"` and Plivo's API confirmed the URLs were correctly restored to the current tunnel hostname. This is as close to a real-call verification as is possible without placing an actual phone call.
+- Not yet confirmed by an actual real inbound phone call -- the user should still place one to fully confirm, per standing practice for any live-call-path-adjacent change.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.

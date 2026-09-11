@@ -197,6 +197,57 @@ def _ensure_subaccount(db, tenant_id: int) -> dict:
     return credentials
 
 
+def sync_inbound_webhook_urls() -> Optional[dict]:
+    """Keep the main-account Plivo Application's answer/fallback/hangup URLs
+    pointed at the current WEBHOOK_BASE_URL.
+
+    Plivo stores these URLs on its own Application resource, set once when
+    the number/application was first configured -- a changed WEBHOOK_BASE_URL
+    (e.g. a Cloudflare Quick Tunnel hostname, which changes every restart)
+    never reaches Plivo on its own just because .env changed. Without this,
+    inbound calls silently fail against a dead hostname even though .env and
+    the running backend are both correct (found and fixed by hand 2026-09-11,
+    see TECHNICAL_DEBT.md "Ephemeral development ingress").
+
+    A no-op, returning None, if Plivo credentials, PLIVO_FROM_NUMBER, or
+    WEBHOOK_BASE_URL aren't all configured -- callers should treat that as
+    "nothing to sync", not an error. Only calls Plivo's update API when the
+    URLs are actually out of sync.
+    """
+    from_number = (os.getenv("PLIVO_FROM_NUMBER") or "").strip().lstrip("+")
+    base = (os.getenv("WEBHOOK_BASE_URL") or "").strip().rstrip("/")
+    if not (from_number and base):
+        return None
+    try:
+        client = _main_account_client()
+    except ProvisioningError:
+        return None
+
+    number = client.numbers.get(from_number)
+    application_uri = getattr(number, "application", None) or ""
+    app_id = application_uri.rstrip("/").rsplit("/", 1)[-1]
+    if not app_id:
+        return None
+
+    application = client.applications.get(app_id)
+    desired = {
+        "answer_url": f"{base}/api/plivo/inbound",
+        "fallback_answer_url": f"{base}/api/plivo/fallback",
+        "hangup_url": f"{base}/api/plivo/hangup",
+    }
+    current = {key: getattr(application, key, None) for key in desired}
+    if current == desired:
+        return {"app_id": app_id, "changed": False}
+
+    client.applications.update(
+        app_id,
+        answer_url=desired["answer_url"], answer_method="POST",
+        fallback_answer_url=desired["fallback_answer_url"], fallback_method="POST",
+        hangup_url=desired["hangup_url"], hangup_method="POST",
+    )
+    return {"app_id": app_id, "changed": True, **desired}
+
+
 def provision_number(db, tenant_id: int, number: str, compliance_application_id: str) -> dict:
     """Buy a specific, customer-chosen number and hand it off to the org's subaccount.
 

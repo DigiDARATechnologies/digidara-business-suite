@@ -105,6 +105,31 @@ async def lifespan(app: FastAPI):
 
     threading.Thread(target=_init_memory_kb, daemon=True).start()
 
+    # 5. Keep Plivo's own copy of the inbound webhook URLs (answer/fallback/
+    #    hangup) pointed at the current WEBHOOK_BASE_URL. Plivo stores these
+    #    on its Application resource, set once at provisioning time -- .env
+    #    changing (e.g. a new Cloudflare Quick Tunnel hostname after a
+    #    restart) never reaches Plivo by itself, so without this inbound
+    #    calls silently fail against a dead hostname. See TECHNICAL_DEBT.md
+    #    "Ephemeral development ingress".
+    def _sync_plivo_inbound_urls():
+        try:
+            from app.services.plivo_provisioning_service import sync_inbound_webhook_urls
+            result = sync_inbound_webhook_urls()
+            if result is None:
+                print("[Startup] Plivo inbound webhook URL sync skipped (not fully configured).")
+            elif result["changed"]:
+                print(
+                    f"[Startup] Plivo inbound webhook URLs updated to match "
+                    f"WEBHOOK_BASE_URL (application {result['app_id']})."
+                )
+            else:
+                print("[Startup] Plivo inbound webhook URLs already in sync.")
+        except Exception as e:
+            print(f"[Startup] Plivo inbound webhook URL sync failed: {e}")
+
+    threading.Thread(target=_sync_plivo_inbound_urls, daemon=True).start()
+
     yield
 
 

@@ -5,6 +5,7 @@ request, and in particular nothing here ever calls the real numbers.buy(),
 which has a real recurring cost on the live account.
 """
 
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -181,6 +182,81 @@ class ProvisionNumberTests(unittest.TestCase):
         ), patch.object(provisioning, "_main_account_client", return_value=fake_client):
             with self.assertRaises(provisioning.ProvisioningError):
                 provisioning.provision_number(conn, 3, "918031452648", "compliance-abc")
+
+
+class SyncInboundWebhookUrlsTests(unittest.TestCase):
+    """Plivo stores answer/fallback/hangup URLs on its own Application
+    resource -- a changed WEBHOOK_BASE_URL in .env never reaches Plivo on
+    its own. This is the auto-sync added 2026-09-11 after that exact gap
+    left inbound calls hitting a dead Cloudflare Quick Tunnel hostname even
+    though .env and the running backend were both already correct."""
+
+    def _env(self, **overrides):
+        base = {
+            "PLIVO_FROM_NUMBER": "918031805656",
+            "WEBHOOK_BASE_URL": "https://current-tunnel.trycloudflare.com",
+        }
+        base.update(overrides)
+        return patch.dict(os.environ, base, clear=False)
+
+    def test_is_a_noop_when_from_number_is_unset(self):
+        with self._env(PLIVO_FROM_NUMBER=""):
+            self.assertIsNone(provisioning.sync_inbound_webhook_urls())
+
+    def test_is_a_noop_when_webhook_base_url_is_unset(self):
+        with self._env(WEBHOOK_BASE_URL=""):
+            self.assertIsNone(provisioning.sync_inbound_webhook_urls())
+
+    def test_is_a_noop_when_plivo_credentials_are_missing(self):
+        with self._env():
+            with patch.object(
+                provisioning, "_main_account_client",
+                side_effect=provisioning.ProvisioningError("no creds"),
+            ):
+                self.assertIsNone(provisioning.sync_inbound_webhook_urls())
+
+    def test_updates_the_application_when_urls_are_stale(self):
+        fake_client = MagicMock()
+        fake_client.numbers.get.return_value = SimpleNamespace(
+            application="/v1/Account/MAXXXX/Application/APPID123/"
+        )
+        fake_client.applications.get.return_value = SimpleNamespace(
+            answer_url="https://old-dead-tunnel.trycloudflare.com/api/plivo/inbound",
+            fallback_answer_url="https://old-dead-tunnel.trycloudflare.com/api/plivo/fallback",
+            hangup_url="https://old-dead-tunnel.trycloudflare.com/api/plivo/hangup",
+        )
+        with self._env():
+            with patch.object(provisioning, "_main_account_client", return_value=fake_client):
+                result = provisioning.sync_inbound_webhook_urls()
+
+        self.assertTrue(result["changed"])
+        self.assertEqual("APPID123", result["app_id"])
+        fake_client.applications.update.assert_called_once_with(
+            "APPID123",
+            answer_url="https://current-tunnel.trycloudflare.com/api/plivo/inbound",
+            answer_method="POST",
+            fallback_answer_url="https://current-tunnel.trycloudflare.com/api/plivo/fallback",
+            fallback_method="POST",
+            hangup_url="https://current-tunnel.trycloudflare.com/api/plivo/hangup",
+            hangup_method="POST",
+        )
+
+    def test_skips_the_update_call_when_already_in_sync(self):
+        fake_client = MagicMock()
+        fake_client.numbers.get.return_value = SimpleNamespace(
+            application="/v1/Account/MAXXXX/Application/APPID123/"
+        )
+        fake_client.applications.get.return_value = SimpleNamespace(
+            answer_url="https://current-tunnel.trycloudflare.com/api/plivo/inbound",
+            fallback_answer_url="https://current-tunnel.trycloudflare.com/api/plivo/fallback",
+            hangup_url="https://current-tunnel.trycloudflare.com/api/plivo/hangup",
+        )
+        with self._env():
+            with patch.object(provisioning, "_main_account_client", return_value=fake_client):
+                result = provisioning.sync_inbound_webhook_urls()
+
+        self.assertFalse(result["changed"])
+        fake_client.applications.update.assert_not_called()
 
 
 if __name__ == "__main__":
