@@ -26,10 +26,24 @@ import {
   launchWhatsAppEmbeddedSignup,
   WhatsAppConnection as WhatsAppConnectionType,
 } from "../../lib/whatsapp";
+import {
+  connectMessenger,
+  disconnectMessenger,
+  getMessengerConnection,
+  launchMessengerLogin,
+  MessengerConnection as MessengerConnectionType,
+} from "../../lib/messenger";
+import {
+  connectInstagram,
+  disconnectInstagram,
+  getInstagramConnection,
+  launchInstagramLogin,
+  InstagramConnection as InstagramConnectionType,
+} from "../../lib/instagram";
 import { Button, Card, FieldError, Input, Label, Select, Spinner, Textarea } from "../../components/ui";
 
 type ChatBubble = { sender: "visitor" | "agent"; text: string };
-type StepId = "knowledge" | "branding" | "leads" | "chat" | "embed" | "whatsapp" | "finish";
+type StepId = "knowledge" | "branding" | "leads" | "chat" | "embed" | "whatsapp" | "messenger" | "instagram" | "finish";
 
 const WEBSITE_STEPS: { id: StepId; label: string }[] = [
   { id: "knowledge", label: "Knowledge" },
@@ -43,6 +57,18 @@ const WHATSAPP_STEPS: { id: StepId; label: string }[] = [
   { id: "knowledge", label: "Knowledge" },
   { id: "chat", label: "Test chat" },
   { id: "whatsapp", label: "Connect WhatsApp" },
+];
+
+const MESSENGER_STEPS: { id: StepId; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "chat", label: "Test chat" },
+  { id: "messenger", label: "Connect Messenger" },
+];
+
+const INSTAGRAM_STEPS: { id: StepId; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "chat", label: "Test chat" },
+  { id: "instagram", label: "Connect Instagram" },
 ];
 
 const OTHER_CHANNEL_STEPS: { id: StepId; label: string }[] = [
@@ -67,7 +93,11 @@ export default function AgentWorkspace({
   onFinish?: () => void;
 }) {
   const steps =
-    agent.channel === "website" ? WEBSITE_STEPS : agent.channel === "whatsapp" ? WHATSAPP_STEPS : OTHER_CHANNEL_STEPS;
+    agent.channel === "website" ? WEBSITE_STEPS
+    : agent.channel === "whatsapp" ? WHATSAPP_STEPS
+    : agent.channel === "messenger" ? MESSENGER_STEPS
+    : agent.channel === "instagram" ? INSTAGRAM_STEPS
+    : OTHER_CHANNEL_STEPS;
   const [stepIndex, setStepIndex] = useState(0);
   const [maxStep, setMaxStep] = useState(0);
   const [direction, setDirection] = useState<"forward" | "backward">("forward");
@@ -107,6 +137,8 @@ export default function AgentWorkspace({
         {currentId === "chat" && <TestChatPanel token={token} agent={agent} onMessageSent={onMessageSent} />}
         {currentId === "embed" && <EmbedPanel agent={agent} widgetKey={widgetKey} />}
         {currentId === "whatsapp" && <WhatsAppPanel token={token} agent={agent} />}
+        {currentId === "messenger" && <MessengerPanel token={token} agent={agent} />}
+        {currentId === "instagram" && <InstagramPanel token={token} agent={agent} />}
         {currentId === "finish" && <FinishPanel channel={agent.channel} />}
       </div>
 
@@ -116,7 +148,7 @@ export default function AgentWorkspace({
         </Button>
         {isLast ? (
           <Button onClick={() => onFinish?.()}>
-            {agent.channel === "website" || agent.channel === "whatsapp" ? "Done — back to agents" : "Finish"}
+            {agent.channel === "website" || agent.channel === "whatsapp" || agent.channel === "messenger" || agent.channel === "instagram" ? "Done — back to agents" : "Finish"}
           </Button>
         ) : (
           <Button onClick={goNext}>Next →</Button>
@@ -403,6 +435,156 @@ function WhatsAppPanel({ token, agent }: { token: string; agent: Agent }) {
           </>
         )}
 
+        <FieldError>{error}</FieldError>
+      </div>
+    </Card>
+  );
+}
+
+function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
+  const [connection, setConnection] = useState<MessengerConnectionType | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showTestMode, setShowTestMode] = useState(false);
+  const [pageId, setPageId] = useState("");
+  const [pageName, setPageName] = useState("");
+  const [accessToken, setAccessToken] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    getMessengerConnection(token, agent.id).then(setConnection)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load connection status"))
+      .finally(() => setLoading(false));
+  }, [token, agent.id]);
+
+  async function handleLogin() {
+    setError(null); setConnecting(true);
+    try {
+      const result = await launchMessengerLogin();
+      setConnection(await connectMessenger(token, agent.id, { code: result.code, page_id: result.pageId }));
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleTestConnect(e: FormEvent) {
+    e.preventDefault(); setError(null); setConnecting(true);
+    try {
+      setConnection(await connectMessenger(token, agent.id, { access_token: accessToken.trim(), page_id: pageId.trim(), page_name: pageName.trim() || undefined }));
+      setAccessToken(""); setPageId(""); setPageName(""); setShowTestMode(false);
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleDisconnect() {
+    setError(null);
+    try { await disconnectMessenger(token, agent.id); setConnection({ connected: false, page_id: null, page_name: null, connected_at: null }); }
+    catch (err) { setError(err instanceof Error ? err.message : "Failed to disconnect"); }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={<span className="text-xl font-bold">m</span>}
+        title="Connect Messenger"
+        subtitle="Link a Facebook Page so this agent can chat with visitors on Messenger."
+      />
+      <div className="flex flex-col gap-5 p-6">
+        {loading ? <div className="flex items-center gap-2 text-sm text-slate-400"><Spinner className="h-4 w-4" /> Checking connection status...</div>
+        : connection?.connected ? (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
+            <div><p className="text-sm font-semibold text-emerald-800">Connected</p><p className="text-sm text-emerald-700">{connection.page_name || connection.page_id}</p></div>
+            <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
+          </div>
+        ) : <>
+          <div className="flex flex-col gap-2">
+            <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Messenger"}</Button>
+            <p className="text-xs text-slate-400">Opens Facebook Login and connects a Page you manage.</p>
+          </div>
+          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test Page token</button>
+          {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div><Label htmlFor="messenger-page-id">Page ID</Label><Input id="messenger-page-id" required value={pageId} onChange={(e) => setPageId(e.target.value)} /></div>
+            <div><Label htmlFor="messenger-page-name">Page name (optional)</Label><Input id="messenger-page-name" value={pageName} onChange={(e) => setPageName(e.target.value)} /></div>
+            <div><Label htmlFor="messenger-token">Page access token</Label><Input id="messenger-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
+            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test Page</Button>
+          </form>}
+        </>}
+        <FieldError>{error}</FieldError>
+      </div>
+    </Card>
+  );
+}
+
+function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
+  const [connection, setConnection] = useState<InstagramConnectionType | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showTestMode, setShowTestMode] = useState(false);
+  const [pageId, setPageId] = useState("");
+  const [accessToken, setAccessToken] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    getInstagramConnection(token, agent.id).then(setConnection)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load connection status"))
+      .finally(() => setLoading(false));
+  }, [token, agent.id]);
+
+  async function handleLogin() {
+    setError(null); setConnecting(true);
+    try {
+      const result = await launchInstagramLogin();
+      setConnection(await connectInstagram(token, agent.id, { code: result.code, page_id: result.pageId }));
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleTestConnect(e: FormEvent) {
+    e.preventDefault(); setError(null); setConnecting(true);
+    try {
+      setConnection(await connectInstagram(token, agent.id, { access_token: accessToken.trim(), page_id: pageId.trim() }));
+      setAccessToken(""); setPageId(""); setShowTestMode(false);
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleDisconnect() {
+    setError(null);
+    try { await disconnectInstagram(token, agent.id); setConnection({ connected: false, ig_account_id: null, ig_username: null, page_id: null, connected_at: null }); }
+    catch (err) { setError(err instanceof Error ? err.message : "Failed to disconnect"); }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={<span className="text-xl font-bold">ig</span>}
+        title="Connect Instagram"
+        subtitle="Link an Instagram Professional (Business or Creator) account so this agent can chat with visitors on Instagram."
+      />
+      <div className="flex flex-col gap-5 p-6">
+        {loading ? <div className="flex items-center gap-2 text-sm text-slate-400"><Spinner className="h-4 w-4" /> Checking connection status...</div>
+        : connection?.connected ? (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
+            <div><p className="text-sm font-semibold text-emerald-800">Connected</p><p className="text-sm text-emerald-700">@{connection.ig_username || connection.ig_account_id}</p></div>
+            <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
+          </div>
+        ) : <>
+          <div className="flex flex-col gap-2">
+            <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Instagram"}</Button>
+            <p className="text-xs text-slate-400">Opens Facebook Login and connects the Instagram Professional account linked to a Page you manage.</p>
+          </div>
+          <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
+            <strong>Not a Professional account yet?</strong> In Instagram, go to Settings &gt; Account type and tools &gt;
+            Switch to professional account, then link it to your Facebook Page before connecting.
+          </div>
+          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test Page token</button>
+          {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div><Label htmlFor="instagram-page-id">Page ID</Label><Input id="instagram-page-id" required value={pageId} onChange={(e) => setPageId(e.target.value)} /></div>
+            <div><Label htmlFor="instagram-token">Page access token</Label><Input id="instagram-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
+            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test Page</Button>
+          </form>}
+        </>}
         <FieldError>{error}</FieldError>
       </div>
     </Card>

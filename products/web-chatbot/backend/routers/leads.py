@@ -1,16 +1,33 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from auth import AuthenticatedUser, current_user
 from database import get_db
 from models import Agent, Conversation, Lead, Tenant
-from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse
+from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse, LeadOut
 
 logger = logging.getLogger("digidara.leads")
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
+
+
+@router.get("", response_model=list[LeadOut])
+def list_leads(
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> list[Lead]:
+    """Return the current tenant's newest captured leads for the dashboard."""
+    statement = (
+        select(Lead)
+        .where(Lead.tenant_id == user.tenant_id)
+        .order_by(Lead.created_at.desc())
+        .limit(limit)
+    )
+    return list(db.scalars(statement))
 
 
 def _validate_and_extract(

@@ -114,6 +114,10 @@ export type EmbeddedSignupResult = { code: string; phoneNumberId: string; wabaId
  * WhatsAppPanel for testing before that's fully in place).
  */
 export function launchWhatsAppEmbeddedSignup(): Promise<EmbeddedSignupResult> {
+  const configId = process.env.NEXT_PUBLIC_META_CONFIG_ID;
+  if (!configId) {
+    return Promise.reject(new Error("WhatsApp signup configuration is missing. Set NEXT_PUBLIC_META_CONFIG_ID and rebuild the frontend."));
+  }
   return loadFacebookSdk(META_APP_ID).then(
     () =>
       new Promise<EmbeddedSignupResult>((resolve, reject) => {
@@ -147,10 +151,10 @@ export function launchWhatsAppEmbeddedSignup(): Promise<EmbeddedSignupResult> {
             resolve({ code, phoneNumberId: signupData.phone_number_id, wabaId: signupData.waba_id });
           },
           {
+            config_id: configId,
             response_type: "code",
             override_default_response_type: true,
             extras: { sessionInfoVersion: "3" },
-            scope: "whatsapp_business_management,whatsapp_business_messaging",
           }
         );
       })

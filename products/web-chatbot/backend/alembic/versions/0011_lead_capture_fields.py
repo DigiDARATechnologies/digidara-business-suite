@@ -26,12 +26,22 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("agents", sa.Column("lead_capture_fields", sa.JSON(), nullable=True))
-    op.add_column("leads", sa.Column("custom_fields", sa.JSON(), nullable=True))
-
     conn = op.get_bind()
+    # MySQL DDL commits immediately, so a failed migration can leave columns
+    # behind even though Alembic has not recorded the revision yet.
+    inspector = sa.inspect(conn)
+    agent_columns = {column["name"] for column in inspector.get_columns("agents")}
+    lead_columns = {column["name"] for column in inspector.get_columns("leads")}
+    if "lead_capture_fields" not in agent_columns:
+        op.add_column("agents", sa.Column("lead_capture_fields", sa.JSON(), nullable=True))
+    if "custom_fields" not in lead_columns:
+        op.add_column("leads", sa.Column("custom_fields", sa.JSON(), nullable=True))
+
+    legacy_columns = ["lead_capture_name", "lead_capture_email", "lead_capture_phone"]
+    # A previous attempt may already have dropped some of the legacy columns.
+    selections = [name if name in agent_columns else f"'required' AS {name}" for name in legacy_columns]
     rows = conn.execute(
-        sa.text("SELECT id, lead_capture_name, lead_capture_email, lead_capture_phone FROM agents")
+        sa.text("SELECT id, " + ", ".join(selections) + " FROM agents WHERE lead_capture_fields IS NULL")
     ).fetchall()
     for row in rows:
         fields = [
@@ -44,10 +54,12 @@ def upgrade() -> None:
             {"fields": json.dumps(fields), "id": row.id},
         )
 
-    op.drop_constraint("ck_agents_lead_capture_modes", "agents", type_="check")
-    op.drop_column("agents", "lead_capture_name")
-    op.drop_column("agents", "lead_capture_email")
-    op.drop_column("agents", "lead_capture_phone")
+    checks = {check["name"] for check in sa.inspect(conn).get_check_constraints("agents")}
+    if "ck_agents_lead_capture_modes" in checks:
+        op.drop_constraint("ck_agents_lead_capture_modes", "agents", type_="check")
+    for name in legacy_columns:
+        if name in agent_columns:
+            op.drop_column("agents", name)
 
 
 def downgrade() -> None:

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { Agent, AgentChannel, createAgent, listAgents } from "../../lib/agents";
 import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
+import { Lead, listLeads } from "../../lib/leads";
 import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
 import { Button, Card, ChannelBadge, FieldError, Input, Label, Logo, Select, Spinner, Textarea } from "../../components/ui";
 import AgentWorkspace from "./AgentWorkspace";
@@ -27,6 +28,8 @@ export default function DashboardPage() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [tenant, setTenant] = useState<TenantInfo | null>(null);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
 
   function refreshUsage(sessionToken: string) {
     fetchUsageSummary(sessionToken)
@@ -34,6 +37,16 @@ export default function DashboardPage() {
       .catch(() => {
         /* non-critical; leave stale/absent usage rather than blocking the dashboard */
       });
+  }
+
+  function refreshLeads(sessionToken: string) {
+    setLoadingLeads(true);
+    listLeads(sessionToken)
+      .then(setLeads)
+      .catch(() => {
+        // Leads are non-critical to loading the rest of the dashboard.
+      })
+      .finally(() => setLoadingLeads(false));
   }
 
   useEffect(() => {
@@ -44,14 +57,15 @@ export default function DashboardPage() {
     }
     setToken(sessionToken);
 
-    Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken)])
-      .then(([currentUser, agentList, tenantData]) => {
+    Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken), listLeads(sessionToken)])
+      .then(([currentUser, agentList, tenantData, leadList]) => {
         if (!currentUser) {
           router.push("/login?redirect=/dashboard");
           return;
         }
         setUser(currentUser);
         setAgents(agentList);
+        setLeads(leadList);
         if (tenantData) setTenant(tenantData);
         refreshUsage(sessionToken);
       })
@@ -164,6 +178,39 @@ export default function DashboardPage() {
             })}
           </div>
         )}
+
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+            <div>
+              <h2 className="font-semibold text-slate-900">Recent leads</h2>
+              <p className="text-xs text-slate-500">Contacts captured from website and WhatsApp conversations.</p>
+            </div>
+            <Button variant="secondary" className="px-3 py-1.5" onClick={() => token && refreshLeads(token)} loading={loadingLeads}>
+              Refresh
+            </Button>
+          </div>
+          {leads.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-slate-500">No leads yet. A new WhatsApp message will appear here automatically.</p>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {leads.map((lead) => (
+                <div key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-900">{lead.name || lead.phone || "WhatsApp visitor"}</p>
+                    <p className="mt-0.5 truncate text-sm text-slate-500">
+                      {[lead.email, lead.phone].filter(Boolean).join(" · ") || "Contact details not provided"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <ChannelBadge channel={lead.channel} label={lead.channel.charAt(0).toUpperCase() + lead.channel.slice(1)} />
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">{lead.stage}</span>
+                    <span className="text-xs text-slate-400">{new Date(lead.created_at).toLocaleString()}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
 
         {selectedAgent && token && (
           <AgentWorkspace

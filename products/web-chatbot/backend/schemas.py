@@ -234,6 +234,25 @@ class LeadCaptureResponse(BaseModel):
     conversation_id: str
 
 
+class LeadOut(BaseModel):
+    """A dashboard-safe view of a captured lead.
+
+    The access token and message history never form part of this response.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    conversation_id: str
+    name: str | None
+    email: str | None
+    phone: str | None
+    custom_fields: dict | None
+    stage: str
+    channel: str
+    created_at: datetime
+
+
 class WhatsAppConnectRequest(BaseModel):
     """Body for POST /api/agents/{id}/whatsapp/connect.
 
@@ -265,4 +284,48 @@ class WhatsAppConnectionOut(BaseModel):
     display_phone_number: str | None = None
     phone_number_id: str | None = None
     waba_id: str | None = None
+    connected_at: datetime | None = None
+
+
+class MessengerConnectRequest(BaseModel):
+    code: str | None = None
+    access_token: str | None = None
+    page_id: str = Field(min_length=1, max_length=64)
+    page_name: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def check_exactly_one_credential(self) -> "MessengerConnectRequest":
+        if not self.code and not self.access_token:
+            raise ValueError("Provide either 'code' (Facebook Login) or 'access_token' (manual/test).")
+        if self.code and self.access_token:
+            raise ValueError("Provide only one of 'code' or 'access_token', not both.")
+        return self
+
+
+class MessengerConnectionOut(BaseModel):
+    connected: bool
+    page_id: str | None = None
+    page_name: str | None = None
+    connected_at: datetime | None = None
+
+
+class InstagramConnectRequest(BaseModel):
+    code: str | None = None
+    access_token: str | None = None
+    page_id: str = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def check_exactly_one_credential(self) -> "InstagramConnectRequest":
+        if not self.code and not self.access_token:
+            raise ValueError("Provide either 'code' (Facebook Login) or 'access_token' (manual/test).")
+        if self.code and self.access_token:
+            raise ValueError("Provide only one of 'code' or 'access_token', not both.")
+        return self
+
+
+class InstagramConnectionOut(BaseModel):
+    connected: bool
+    ig_account_id: str | None = None
+    ig_username: str | None = None
+    page_id: str | None = None
     connected_at: datetime | None = None

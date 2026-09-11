@@ -189,3 +189,37 @@ class WhatsAppConnection(Base):
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     display_phone_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class MessengerConnection(Base):
+    __tablename__ = "messenger_connections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, unique=True)
+    # Facebook Page IDs are globally unique. This is the webhook routing and
+    # tenant-isolation boundary, equivalent to WhatsApp's phone_number_id.
+    page_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    # Fernet-encrypted (see crypto_utils.py) — never store or log in plaintext.
+    page_access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    page_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class InstagramConnection(Base):
+    __tablename__ = "instagram_connections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, unique=True)
+    # Instagram-scoped account IDs are globally unique. This is the webhook
+    # routing and tenant-isolation boundary, equivalent to Messenger's
+    # page_id and WhatsApp's phone_number_id.
+    ig_account_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    # The Facebook Page the Instagram professional account is linked to.
+    # Needed to re-derive/refresh the connection; not itself the routing key.
+    page_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Fernet-encrypted (see crypto_utils.py) — never store or log in plaintext.
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    ig_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())

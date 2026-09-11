@@ -13,6 +13,8 @@ COPY . .
 # NEXT_PUBLIC_* values are embedded by Next.js during the build.
 ARG NEXT_PUBLIC_API_URL=http://localhost:8000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_META_CONFIG_ID
+ENV NEXT_PUBLIC_META_CONFIG_ID=$NEXT_PUBLIC_META_CONFIG_ID
 RUN npm run build
 
 # next.config.ts sets output: "standalone", which produces a minimal

@@ -14,8 +14,10 @@ from starlette.responses import Response
 from routers.agents import router as agents_router
 from routers.auth import router as auth_router
 from routers.chat import router as chat_router
+from routers.instagram import router as instagram_router
 from routers.knowledge import router as knowledge_router
 from routers.leads import router as leads_router
+from routers.messenger import router as messenger_router
 from routers.usage import router as usage_router
 from routers.whatsapp import router as whatsapp_router
 from routers.widget import router as widget_router
@@ -72,6 +74,8 @@ app.include_router(chat_router)
 app.include_router(leads_router)
 app.include_router(usage_router)
 app.include_router(whatsapp_router)
+app.include_router(messenger_router)
+app.include_router(instagram_router)
 app.include_router(widget_router)
 
 
