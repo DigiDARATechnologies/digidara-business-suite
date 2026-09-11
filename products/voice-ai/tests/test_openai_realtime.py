@@ -1106,6 +1106,35 @@ class ExternalTtsIdentityAndEndLifecycleTests(unittest.TestCase):
         self.assertLess(playback_wait_index, grace_sleep_index)
         self.assertLess(grace_sleep_index, terminate_call_index)
 
+    def test_hangup_grants_a_longer_floor_when_no_audio_has_been_sent_yet(self):
+        """Regression from real calls 173/174 (2026-09-11): the farewell is
+        almost always the response with zero audio sent so far (its own
+        response.created resets response_audio_sent_bytes to 0). In that
+        case closing_playback_complete can never fire at all -- the
+        playedStream handler that sets it requires response_last_mark_ms > 0,
+        which needs at least one audio chunk already sent -- so the wait
+        always fell through to its old 1.5s floor, then the fixed 2.0s
+        trailing grace: 3.5s total. On both real calls, ElevenLabs never got
+        a chance to even start streaming the farewell's audio in that
+        window (tts_first_audio_ms was never recorded at all), and the call
+        hung up on total silence despite the farewell text being correctly
+        persisted to the transcript. The floor used when sent_ms == 0 must
+        be meaningfully larger than the floor used once audio is already
+        flowing."""
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        self.assertIn("FAREWELL_FIRST_AUDIO_GRACE_SECONDS = 6.0", source)
+        hangup_index = source.index("async def graceful_customer_hangup() -> None:")
+        next_def_index = source.index("\n            async def ", hangup_index + 1)
+        hangup_block = source[hangup_index:next_def_index]
+        self.assertIn(
+            "1.5 if sent_ms > 0 else FAREWELL_FIRST_AUDIO_GRACE_SECONDS",
+            hangup_block,
+        )
+        self.assertIn(
+            "timeout=min(max(remaining_seconds + 1.25, minimum_wait_seconds), 12.0)",
+            hangup_block,
+        )
+
 
 class TurnOutcomeTests(unittest.TestCase):
     """Fix 2: every started turn must resolve to a terminal_status, even

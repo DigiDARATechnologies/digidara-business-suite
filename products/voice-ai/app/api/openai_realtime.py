@@ -272,6 +272,23 @@ SARVAM_RECONNECT_BACKOFF_SECONDS = 0.2
 # -- it does not reopen the conversation or generate any new response.
 HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0
 
+# graceful_customer_hangup's wait for closing_playback_complete can never
+# actually be *signalled* when the final response (almost always the
+# farewell) has sent zero audio so far: the playedStream handler that sets
+# it requires response_last_mark_ms > 0, which needs at least one audio
+# chunk already sent -- there is no mark yet to catch up to. In that case
+# the wait always falls through to its floor, previously 1.5s, then the
+# fixed HANGUP_TRAILING_AUDIO_GRACE_SECONDS on top -- 3.5s total. That is
+# not reliably enough time for a fresh external-TTS connection plus its
+# first-audio round trip, so the farewell text could be persisted to the
+# transcript while its audio never played and the call simply went silent
+# before hanging up. Confirmed via real calls 173/174 (2026-09-11): both
+# had a farewell classified no_audio_produced, tts_first_audio_ms never
+# recorded at all, with the call otherwise healthy. Used only as this
+# wait's floor when zero audio has been sent yet; the already-sending-audio
+# case is untouched.
+FAREWELL_FIRST_AUDIO_GRACE_SECONDS = 6.0
+
 # OpenAI's response.done fires when text generation finishes, not when
 # ElevenLabs has actually finished synthesizing and streaming the audio for
 # it -- on a live (not pre-generated) greeting, that gap left the customer's
@@ -989,10 +1006,18 @@ async def openai_realtime(
                 remaining_seconds = max(
                     0.0, (sent_ms - response_audio_played_ms) / 1000
                 )
+                # No audio sent yet means closing_playback_complete can never
+                # fire (see FAREWELL_FIRST_AUDIO_GRACE_SECONDS above) -- give
+                # a real TTS connection + first-audio round trip a chance
+                # instead of the much shorter floor used once audio is
+                # already flowing.
+                minimum_wait_seconds = (
+                    1.5 if sent_ms > 0 else FAREWELL_FIRST_AUDIO_GRACE_SECONDS
+                )
                 try:
                     await asyncio.wait_for(
                         closing_playback_complete.wait(),
-                        timeout=min(max(remaining_seconds + 1.25, 1.5), 12.0),
+                        timeout=min(max(remaining_seconds + 1.25, minimum_wait_seconds), 12.0),
                     )
                 except asyncio.TimeoutError:
                     # Provider checkpoint delivery is best-effort. The timeout

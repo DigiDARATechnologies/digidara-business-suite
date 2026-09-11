@@ -3237,3 +3237,28 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-11 (continued) -- Root-caused and fixed the farewell audio sometimes never playing before hangup
+
+### The bug, found by analyzing real call telemetry
+
+- User reported "ending was not perfect on both in and outbound calls" after reviewing today's first two fully-successful calls (174 outbound, 173 inbound) post-carrier-issue.
+- Read both transcripts: both ended with a clean-looking farewell line ("thank you, bye"). But `schedule_persist("assistant", assistant_text, ...)` (openai_realtime.py) writes assistant text to the transcript purely on text-generation completion -- it has no dependency on whether the audio for that text ever actually played. A clean-looking transcript is not proof the caller heard anything.
+- Cross-referenced each call's `realtime_usage.usage_data.turn_latency_stages` against `call_lifecycle.termination_timestamp_ms`: on both calls, the very last tracked turn (the farewell, by timing) has `"terminal_status": "no_audio_produced"` and `tts_first_audio_ms` never recorded at all -- meaning ElevenLabs never got to send back a single audio byte before the call hung up.
+- Traced why: `graceful_customer_hangup()` waits for a `closing_playback_complete` event before hanging up, with a timeout floor of 1.5s, then a fixed 2.0s trailing grace (`HANGUP_TRAILING_AUDIO_GRACE_SECONDS`) -- 3.5s total. But `closing_playback_complete` is only ever `.set()` from the Plivo `playedStream` handler, gated on `response_last_mark_ms > 0` -- which requires at least one audio chunk to have already been sent. Since `response_audio_sent_bytes` resets to 0 at the start of every new response (including the farewell's own `response.created`), and the farewell is the very last response of the call, this event can structurally *never* fire for it -- the wait always silently times out at its floor, regardless of whether ElevenLabs is still mid-synthesis. 3.5s is not reliable enough time for a fresh TTS connection plus first-audio round trip (especially on the newly created ElevenLabs account from earlier today), so the farewell's audio could still be in flight when the task group tears down and the TTS worker gets cancelled.
+
+### Fix
+
+- New `FAREWELL_FIRST_AUDIO_GRACE_SECONDS = 6.0` constant in `openai_realtime.py`, used as `graceful_customer_hangup()`'s wait floor **only** when `response_audio_sent_bytes` is still 0 (nothing sent yet for the final response) -- the already-sending-audio case keeps its existing 1.5s floor and computed remaining-time logic untouched. Still bounded by the existing 12.0s ceiling. New combined worst case for a from-cold farewell: 6.0s + 2.0s trailing grace = 8.0s, versus 3.5s before.
+- Deliberately scoped to just this one floor value -- did not touch the surrounding, already-fragile hangup-timing logic (this exact function has its own history of prior regressions, per its inline comments referencing call 144 and call 128).
+
+### Verification
+
+- `python -m compileall -q app tests`: clean.
+- New `test_hangup_grants_a_longer_floor_when_no_audio_has_been_sent_yet` in `test_openai_realtime.py`, matching this file's existing source-text-assertion pattern for this exact function (see the neighboring `test_hangup_waits_for_trailing_audio_before_disconnecting`, itself a call-144 regression test).
+- Full suite: 489 tests (488 -> 489), same 2 pre-existing local-only `razorpay`/`pkg_resources` errors, 1 skip, no new failures.
+- **Live-call-path change, NOT yet verified on a real call.** This is grounded in real call telemetry (calls 173/174) rather than a hunch, but the fix itself has not been exercised on an actual call yet -- needs a real call that reaches a farewell to confirm the audio now reliably plays before hangup.
+
+### Commit/push status
+
+- Committed to `product/voice-ai`, pending push confirmation.
