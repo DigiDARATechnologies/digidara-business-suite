@@ -44,6 +44,9 @@ class Config:
     WEBSITE_DB_NAME = os.getenv("WEBSITE_DB_NAME", "")
     CRM_INTEGRATION_API_KEY = os.getenv("CRM_INTEGRATION_API_KEY", "")
     CRM_INTEGRATION_SIGNING_SECRET = os.getenv("CRM_INTEGRATION_SIGNING_SECRET", "")
+    # Shared login: must match People's PEOPLE_CRM_SSO_SECRET exactly. Empty
+    # disables the /api/auth/sso endpoint entirely (opt-in infrastructure).
+    PEOPLE_CRM_SSO_SECRET = os.getenv("PEOPLE_CRM_SSO_SECRET", "")
     INTEGRATION_ALLOWED_SOURCES = [
         value.strip().lower()
         for value in os.getenv("INTEGRATION_ALLOWED_SOURCES", "whatsapp,chatbot,website,google_form,voice_ai").split(",")

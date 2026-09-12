@@ -5,6 +5,7 @@ import re
 import secrets
 import uuid
 
+import jwt
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import create_access_token, create_refresh_token, get_jwt, get_jwt_identity, jwt_required
 from sqlalchemy import or_
@@ -165,6 +166,68 @@ def login():
     challenge.meta_message_id = meta_message_id(result)
     db.session.commit()
     return jsonify(otp_response(challenge)), 202
+
+
+@bp.post("/sso")
+def sso_login():
+    """Shared login: accept a short-lived token minted by People right
+    after a real login there, and recognize the same person here without
+    asking them to log in a second time. See
+    products/people/backend/crm_sso.py::issue_crm_sso_token for the
+    sending side.
+
+    Deliberately bypasses OTP -- People already verified this person with
+    a real password; requiring CRM's own OTP on top would defeat the point
+    of "shared login," and an SSO-provisioned user has no phone number on
+    file to send one to anyway.
+    """
+    if not current_app.config["PEOPLE_CRM_SSO_SECRET"]:
+        return jsonify({"message": "Shared login is not configured."}), 503
+
+    token = (request.get_json(silent=True) or {}).get("token", "")
+    try:
+        claims = jwt.decode(
+            token,
+            current_app.config["PEOPLE_CRM_SSO_SECRET"],
+            algorithms=["HS256"],
+            audience="crm",
+        )
+    except jwt.PyJWTError:
+        return jsonify({"message": "Invalid or expired shared-login token."}), 401
+    if claims.get("iss") != "people":
+        return jsonify({"message": "Invalid or expired shared-login token."}), 401
+
+    email = str(claims.get("email") or "").strip().lower()
+    if not email:
+        return jsonify({"message": "Invalid or expired shared-login token."}), 401
+
+    user = User.query.filter(User.email == email).with_for_update().first()
+    if user is None:
+        # First time this person has ever reached CRM via shared login --
+        # provision an account rather than reject them. Admin-shaped People
+        # roles map to CRM's own "admin"; everything else to "employee",
+        # matching the User model's own default for a plain signup.
+        # People's raw tenant_memberships.role values (see products/people/
+        # backend/migrations/versions/001_phase1_saas_foundation.py) --
+        # not its display-string "Administrator"/"Employee".
+        people_role = str(claims.get("role") or "").strip().upper()
+        crm_role = "admin" if people_role in {"PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN"} else "employee"
+        user = User(
+            name=claims.get("name") or email,
+            email=email,
+            role=crm_role,
+            is_active=1,
+            otp_enabled=0,  # no phone on file for an SSO-only account
+        )
+        user.set_password(secrets.token_urlsafe(32))  # never used -- SSO only
+        db.session.add(user)
+        db.session.flush()
+    elif not user.is_active:
+        return jsonify({"message": "This account has been suspended. Contact admin."}), 403
+
+    payload = issue_tokens(user)
+    db.session.commit()
+    return jsonify(payload)
 
 
 @bp.post("/verify-otp")
