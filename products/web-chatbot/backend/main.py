@@ -67,6 +67,30 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(SmartCORSMiddleware)
 
+
+def _crm_outbox_worker() -> None:
+    import time
+
+    from database import SessionLocal
+    from crm_outbox_service import deliver_pending
+
+    while True:
+        try:
+            db = SessionLocal()
+            try:
+                deliver_pending(db)
+            finally:
+                db.close()
+        except Exception as exc:
+            print(f"[CRM outbox] retry worker error: {type(exc).__name__}")
+        time.sleep(60)
+
+
+if os.environ.get("DIGIDARA_SKIP_BACKGROUND_WORKERS") != "1":
+    import threading
+
+    threading.Thread(target=_crm_outbox_worker, daemon=True).start()
+
 app.include_router(auth_router)
 app.include_router(agents_router)
 app.include_router(knowledge_router)
