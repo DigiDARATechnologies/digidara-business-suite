@@ -3262,3 +3262,31 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai`, pending push confirmation.
+
+## 2026-09-12 -- Fixed a hardcoded `lead_category` in the Voice AI -> CRM outbox payload
+
+### Context
+
+- This follows a separate AI coding session (using Cline) that reworked `crm_outbox_service.py` to align with CRM's actual signed-push receiver contract (correct auth headers/signature scheme, added `name`/`phone`/`email`/`service` fields, etc.) -- that work landed as local commit `8e5136c` on `product/voice-ai`, not yet pushed at the time this entry was written.
+- An independent forensic review of that work (code-level, not just the commit message) found the new payload unconditionally set `"lead_category": "course"` for every call, even though the code already fetches `customers.internship_or_course` in the same query and never used it for this field. CRM's receiver accepts `course|internship|business`, so every internship enquiry pushed through Voice AI would have been silently mislabeled as a course lead.
+
+### Fix
+
+- `crm_outbox_service.py::_build_payload`: `lead_category` is now `"internship"` when `customers.internship_or_course` contains "internship" (case-insensitive), else `"course"` (unchanged default). No behavior change for course enquiries or for the many customers where this field is blank/unset.
+- Also fixed a dangling doc reference in the same file's module docstring -- it pointed at `docs/integration/VOICE_TO_CRM_IMPLEMENTATION.md`, a file that does not exist anywhere in the repo; repointed to `docs/integration/INTEGRATION_CONTRACTS.md`, which does exist and documents this same wire contract.
+- Deliberately did not touch anything else in this session's broader integration-audit findings (CRM's missing rate limiting, web-chatbot's fail-open WhatsApp signature check, the still-unpushed state of this commit) -- those are separate, tracked items.
+
+### Known, unfixed limitation
+
+- Voice AI's `customers` record has no signal at all for a "business" enquiry (unlike CRM's own `business_requirement`/`business_name` fields) -- a general-MSME business call will still be categorized as `"course"` by default. Fixing that would require capturing a new signal during the call itself, out of scope for this fix.
+
+### Verification
+
+- `python -m py_compile app/services/crm_outbox_service.py tests/test_crm_outbox_service.py`: clean.
+- New test `test_lead_category_reflects_internship_interest_instead_of_always_course` in `test_crm_outbox_service.py`; targeted file: 13/13 pass (was 12).
+- Full suite: 499 tests (498 -> 499), same 2 pre-existing local-only `razorpay`/`pkg_resources` import errors, 1 skip, zero new failures.
+- Not a live-call-path change (it only affects the shape of a payload queued for CRM delivery, not call handling itself) -- no real-call verification needed for this specific fix.
+
+### Commit/push status
+
+- Committed to `product/voice-ai` as a new commit on top of the existing local `8e5136c`. Pushed to `origin/product/voice-ai` along with `8e5136c` (see commit hashes in git history).

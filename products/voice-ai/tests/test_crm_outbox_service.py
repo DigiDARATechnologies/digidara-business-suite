@@ -78,6 +78,17 @@ class CrmOutboxEnqueueTests(unittest.TestCase):
         self.assertTrue(payload["followup_required"])
         self.assertEqual("2026-09-14T00:00:00Z", payload["followup_date"])
 
+    def test_lead_category_reflects_internship_interest_instead_of_always_course(self):
+        """Regression: lead_category used to be hardcoded to "course" for every
+        call regardless of customers.internship_or_course, silently mislabeling
+        internship enquiries in CRM."""
+        self.db.cursor.return_value.fetchone.return_value = dict(
+            CUSTOMER, internship_or_course="Internship"
+        )
+        crm_outbox_service.enqueue_completed_call(self.db, dict(CALL_LOG))
+        payload = json.loads(self._insert_params()[1][3])
+        self.assertEqual("internship", payload["lead_category"])
+
     def test_transcript_is_never_sent_to_crm(self):
         log = dict(CALL_LOG, transcript="full raw conversation transcript")
         crm_outbox_service.enqueue_completed_call(self.db, log)

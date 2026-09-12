@@ -1,6 +1,6 @@
 """Durable, idempotent delivery of completed Voice calls to the CRM gateway.
 
-Wire contract (see docs/integration/VOICE_TO_CRM_IMPLEMENTATION.md):
+Wire contract (see docs/integration/INTEGRATION_CONTRACTS.md):
 
     POST <per-tenant CRM endpoint>
     X-CRM-API-Key:     <CRM_INTEGRATION_API_KEY>
@@ -59,6 +59,13 @@ def _build_payload(customer: dict, call_log: dict) -> dict:
     event_key = f"voice.call.completed:{call_log['id']}"
     investigated_course = (customer.get("investigated_course") or "").strip()
     internship_or_course = (customer.get("internship_or_course") or "").strip()
+    # CRM's lead_category is course|internship|business (routes/integrations.py
+    # CATEGORIES). Voice AI's customer record only distinguishes course vs.
+    # internship today -- there is no business-enquiry signal captured on a
+    # call yet, so that case isn't detected here and still falls through to
+    # "course" (unchanged behaviour, not a regression: previously *every*
+    # call was hardcoded to "course" regardless of this field).
+    lead_category = "internship" if "internship" in internship_or_course.lower() else "course"
     return {
         # Envelope
         "event_id": event_key,
@@ -76,7 +83,7 @@ def _build_payload(customer: dict, call_log: dict) -> dict:
         "phone": customer["phone"],
         "email": customer.get("email") or None,
         "service": investigated_course or internship_or_course or "Voice Call",
-        "lead_category": "course",
+        "lead_category": lead_category,
         "course_name": investigated_course or None,
         # Call / qualification context; CRM folds these into lead notes.
         "qualification_summary": call_log.get("quick_summary") or call_log.get("summary"),
