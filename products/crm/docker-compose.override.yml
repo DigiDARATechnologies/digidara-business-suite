@@ -1,0 +1,17 @@
+services:
+  backend:
+    build:
+      target: dev
+    volumes:
+      - ./backend:/app
+    environment:
+      FLASK_DEBUG: "1"
+
+  frontend:
+    build:
+      target: dev
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports: !override
+      - "5173:5173"

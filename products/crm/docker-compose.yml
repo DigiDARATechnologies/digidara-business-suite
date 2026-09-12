@@ -1,0 +1,84 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init/01-create-databases.sql:/docker-entrypoint-initdb.d/01-create-databases.sql:ro
+      - ./backend/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
+    ports:
+      # Host-side 3307 avoids clashing with a locally-running MySQL server on
+      # the default 3306; containers still reach this service at mysql:3306.
+      - "3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_PASSWORD}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # These override the plain DB_* / BOT_DB_* values from .env (which are
+      # tuned for connecting to localhost outside Docker) so the backend talks
+      # to the mysql service and reads its own database, not the bot's.
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: digidara_crm12
+      BOT_DB_HOST: mysql
+      BOT_DB_PORT: "3306"
+      BOT_DB_NAME: digidara_bot
+    ports:
+      - "5002:5002"
+
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:5002/api}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile.bot
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # bot_updated.py reads the same plain DB_* names as the backend does
+      # for its own (different) database -- override here so it connects to
+      # digidara_bot inside the mysql service instead of colliding with the
+      # backend's digidara_crm12 (both would otherwise read identical DB_*
+      # values from the shared .env below).
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: digidara_bot
+      # Container-to-container push target, overriding the external
+      # production URL configured in .env for non-Docker use.
+      CRM_API_URL: http://backend:5002/api/integrations/leads
+    volumes:
+      - ./bot_knowledge.txt:/app/knowledge.txt
+    ports:
+      - "3002:3002"
+
+volumes:
+  mysql_data:
