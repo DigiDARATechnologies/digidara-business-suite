@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from auth import AuthenticatedUser, current_user
+from crm_outbox_service import deliver_pending, enqueue_lead
 from database import get_db
 from models import Agent, Conversation, Lead, Tenant
 from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse, LeadOut
@@ -151,5 +152,16 @@ def capture_lead(body: LeadCaptureRequest, db: Session = Depends(get_db)) -> Lea
         tenant.id,
         len(cleaned_answers),
     )
+
+    # Push to CRM after the lead itself is safely committed locally -- never
+    # let a CRM hiccup affect lead capture. enqueue_lead persists a durable,
+    # idempotent outbox row; the immediate deliver_pending attempt is just
+    # for low latency, the background worker in main.py retries regardless.
+    try:
+        synced_lead = existing_lead if existing_lead is not None else lead
+        enqueue_lead(db, tenant, synced_lead)
+        deliver_pending(db, limit=1)
+    except Exception:
+        logger.exception("CRM outbox enqueue/delivery failed for lead in conversation %s", conversation.id)
 
     return LeadCaptureResponse(conversation_id=conversation.id)
