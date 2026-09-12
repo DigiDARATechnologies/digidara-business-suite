@@ -1,0 +1,212 @@
+import hashlib
+import hmac
+import json
+import os
+import time
+import unittest
+from unittest.mock import patch
+
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
+os.environ["SECRET_KEY"] = "test-voice-secret-key-over-32-bytes"
+os.environ["JWT_SECRET_KEY"] = "test-voice-jwt-key-over-32-bytes!!"
+
+from app import create_app
+from extensions import db
+from models import Lead
+
+API_KEY = "voice-api-key"
+SIGNING_SECRET = "voice-signing-secret"
+
+
+class VoiceAILeadIntegrationTestCase(unittest.TestCase):
+    """Receiver-side tests for Voice AI -> CRM pushes.
+
+    Contract: POST /api/integrations/leads with X-CRM-API-Key,
+    X-CRM-Timestamp and X-CRM-Signature = HMAC-SHA256(secret, "ts." + body);
+    idempotent upsert keyed on (source_system, external_id).
+    """
+
+    def setUp(self):
+        self.app = create_app()
+        self.app.config.update(
+            TESTING=True,
+            CRM_INTEGRATION_API_KEY=API_KEY,
+            CRM_INTEGRATION_SIGNING_SECRET=SIGNING_SECRET,
+            INTEGRATION_ALLOWED_SOURCES=["voice_ai", "website", "chatbot", "whatsapp", "google_form"],
+            GROQ_API_KEY="",
+        )
+        self.context = self.app.app_context()
+        self.context.push()
+        db.drop_all()
+        db.create_all()
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        db.session.remove()
+        db.drop_all()
+        self.context.pop()
+
+    def signed_headers(self, body, timestamp=None, secret=SIGNING_SECRET, api_key=API_KEY, signature=None):
+        timestamp = timestamp or str(int(time.time()))
+        if signature is None:
+            signature = hmac.new(
+                secret.encode(),
+                timestamp.encode() + b"." + body,
+                hashlib.sha256,
+            ).hexdigest()
+        return {
+            "Content-Type": "application/json",
+            "X-CRM-API-Key": api_key,
+            "X-CRM-Timestamp": timestamp,
+            "X-CRM-Signature": signature,
+        }
+
+    def post(self, payload, **header_kwargs):
+        body = json.dumps(payload, separators=(",", ":")).encode()
+        return self.client.post("/api/integrations/leads", data=body, headers=self.signed_headers(body, **header_kwargs))
+
+    def voice_payload(self, **overrides):
+        payload = {
+            "event_id": "voice.call.completed:1",
+            "event_type": "voice.call.completed",
+            "source_system": "voice_ai",
+            "source": "inperson",
+            "external_id": "voice-ai:call:1",
+            "external_created_at": "2026-09-12T10:44:00Z",
+            "tenant_id": 1,
+            "name": "Priya",
+            "phone": "919876543210",
+            "email": "priya@example.com",
+            "service": "GenAI Course",
+            "lead_category": "course",
+            "course_name": "GenAI Course",
+            "summary": "Wanted course fee details; callback on Monday",
+            "lead_score": 80,
+            "outcome": "callback_requested",
+        }
+        payload.update(overrides)
+        return payload
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_voice_call_event_creates_lead(self, acknowledgement):
+        response = self.post(self.voice_payload())
+        self.assertEqual(response.status_code, 201)
+        lead = Lead.query.one()
+        self.assertEqual(lead.source_system, "voice_ai")
+        self.assertEqual(lead.source, "inperson")
+        self.assertEqual(lead.external_id, "voice-ai:call:1")
+        self.assertEqual(lead.name, "Priya")
+        self.assertEqual(lead.phone, "919876543210")
+        self.assertEqual(lead.email, "priya@example.com")
+        self.assertEqual(lead.course_name, "GenAI Course")
+        self.assertEqual(lead.status, "new")
+        self.assertIsNotNone(lead.ai_scored_at)
+        acknowledgement.assert_called_once()
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_duplicate_delivery_updates_same_lead(self, acknowledgement):
+        first = self.post(self.voice_payload(summary="First call summary"))
+        self.assertEqual(first.status_code, 201)
+        second = self.post(self.voice_payload(summary="Second call summary"))
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.get_json()["created"], 0)
+        self.assertEqual(second.get_json()["updated"], 1)
+        self.assertEqual(1, Lead.query.count())
+        self.assertIn("Second call summary", Lead.query.one().notes)
+
+    def test_missing_phone_is_skipped(self):
+        response = self.post(self.voice_payload(phone=""))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["skipped"][0]["reason"], "Phone is required")
+        self.assertEqual(0, Lead.query.count())
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_missing_name_falls_back_to_voice_ai_caller(self, acknowledgement):
+        response = self.post(self.voice_payload(name=""))
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Lead.query.one().name, "Voice AI Caller")
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_voice_call_context_is_mapped_into_notes(self, acknowledgement):
+        response = self.post(self.voice_payload(
+            qualification="qualified",
+            qualification_summary="Course fee enquiry; follow-up Monday",
+            followup_required=True,
+            followup_date="2026-09-14",
+            event_id="voice.call.completed:42",
+            call_reference="plivo-call-abc",
+        ))
+        self.assertEqual(response.status_code, 201)
+        lead = Lead.query.one()
+        # Voice's call qualification is a call outcome, NOT the educational
+        # qualification column.
+        self.assertIsNone(lead.qualification)
+        notes = lead.notes
+        self.assertIn("Call summary:", notes)
+        self.assertIn("Qualification: qualified", notes)
+        self.assertIn("Qualification summary: Course fee enquiry", notes)
+        self.assertIn("Lead score: 80", notes)
+        self.assertIn("Outcome: callback_requested", notes)
+        self.assertIn("Follow-up required: True", notes)
+        self.assertIn("Follow-up date: 2026-09-14", notes)
+        self.assertIn("Voice event: voice.call.completed:42", notes)
+        self.assertIn("Call reference: plivo-call-abc", notes)
+
+    def test_invalid_api_key_rejected(self):
+        response = self.post(self.voice_payload(), api_key="wrong-key")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(0, Lead.query.count())
+
+    def test_expired_timestamp_rejected(self):
+        response = self.post(self.voice_payload(), timestamp=str(int(time.time()) - 400))
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json()["message"], "Integration timestamp expired")
+
+    def test_invalid_signature_rejected(self):
+        body = json.dumps(self.voice_payload(), separators=(",", ":")).encode()
+        response = self.client.post(
+            "/api/integrations/leads",
+            data=body,
+            headers=self.signed_headers(body, signature="0" * 64),
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.get_json()["message"], "Invalid integration signature")
+
+    def test_wrong_signing_secret_rejected(self):
+        response = self.post(self.voice_payload(), secret="a-completely-different-secret")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(0, Lead.query.count())
+
+    def test_disallowed_source_system_is_skipped(self):
+        response = self.post(self.voice_payload(source_system="fax", external_id="voice-ai:call:9"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["skipped"][0]["reason"], "Source system is not allowed")
+        self.assertEqual(0, Lead.query.count())
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_phone_matching_updates_existing_lead(self, acknowledgement):
+        """Existing (phone, source) matching behaviour is preserved."""
+        existing = Lead(name="Old Name", phone="919876543210", service="Course Enquiry",
+                        source="inperson", source_system="legacy_import", external_id="old-1")
+        db.session.add(existing)
+        db.session.commit()
+        response = self.post(self.voice_payload(external_id="voice-ai:call:7"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["updated"], 1)
+        self.assertEqual(1, Lead.query.count())
+        lead = Lead.query.one()
+        self.assertEqual(lead.name, "Priya")
+        self.assertEqual(lead.source_system, "voice_ai")
+        self.assertEqual(lead.external_id, "voice-ai:call:7")
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_transcript_is_never_stored(self, acknowledgement):
+        response = self.post(self.voice_payload(transcript="RAW TRANSCRIPT BODY"))
+        self.assertEqual(response.status_code, 201)
+        notes = Lead.query.one().notes
+        self.assertNotIn("RAW TRANSCRIPT BODY", notes)
+
+
+if __name__ == "__main__":
+    unittest.main()

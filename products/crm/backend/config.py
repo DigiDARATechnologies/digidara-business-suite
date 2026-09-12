@@ -46,7 +46,7 @@ class Config:
     CRM_INTEGRATION_SIGNING_SECRET = os.getenv("CRM_INTEGRATION_SIGNING_SECRET", "")
     INTEGRATION_ALLOWED_SOURCES = [
         value.strip().lower()
-        for value in os.getenv("INTEGRATION_ALLOWED_SOURCES", "whatsapp,chatbot,website,google_form").split(",")
+        for value in os.getenv("INTEGRATION_ALLOWED_SOURCES", "whatsapp,chatbot,website,google_form,voice_ai").split(",")
         if value.strip()
     ]
     CRM_AGENCY_ID = int(os.getenv("CRM_AGENCY_ID", "2"))

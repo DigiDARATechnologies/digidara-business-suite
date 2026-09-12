@@ -229,6 +229,34 @@ def google_form_payload(data):
     return canonical
 
 
+VOICE_NOTE_FIELDS = (
+    ("Qualification", "qualification"),
+    ("Qualification summary", "qualification_summary"),
+    ("Call summary", "summary"),
+    ("Lead score", "lead_score"),
+    ("Outcome", "outcome"),
+    ("Follow-up required", "followup_required"),
+    ("Follow-up date", "followup_date"),
+    ("Voice event", "event_id"),
+    ("Call reference", "call_reference"),
+)
+
+
+def _voice_call_notes(existing_notes, data):
+    """Fold Voice AI call context into lead notes (additive, voice_ai only).
+
+    The sender's own `notes`/`message` (already in existing_notes) stay first;
+    every present Voice AI field is appended as a labelled line so the Lead
+    Dashboard shows who called, what was discussed, and what happens next.
+    """
+    parts = [existing_notes] if existing_notes else []
+    for label, key in VOICE_NOTE_FIELDS:
+        value = clean(data.get(key))
+        if value:
+            parts.append(f"{label}: {value}")
+    return "\n".join(parts) or None
+
+
 def normalize_payload(data):
     source_system = clean(data.get("source_system") or data.get("source") or "whatsapp").lower()
     allowed_sources = current_app.config.get("INTEGRATION_ALLOWED_SOURCES") or ["whatsapp", "chatbot", "website"]
@@ -248,7 +276,11 @@ def normalize_payload(data):
         category = "business" if clean(data.get("business_requirement") or data.get("business_name")) else "course"
     status = clean(data.get("status") or "new").lower()
     lead = {
-        "name": clean(data.get("name") or data.get("full_name") or ("Google Form Lead" if source_system == "google_form" else "WhatsApp User")),
+        "name": clean(data.get("name") or data.get("full_name") or (
+            "Google Form Lead" if source_system == "google_form"
+            else "Voice AI Caller" if source_system == "voice_ai"
+            else "WhatsApp User"
+        )),
         "phone": clean(data.get("phone") or data.get("mobile") or data.get("whatsapp_number")),
         "email": clean(data.get("email")) or None,
         "company": clean(data.get("company") or data.get("business_name")) or None,
@@ -273,6 +305,13 @@ def normalize_payload(data):
             assume_ist=source_system == "google_form",
         ),
     }
+    if source_system == "voice_ai":
+        # Voice AI call context (docs/integration/VOICE_TO_CRM_IMPLEMENTATION.md):
+        # the caller's call summary/score/outcome are informational and belong
+        # in notes + the integration activity log, never in lead columns that
+        # carry different meaning (e.g. `qualification` is educational here).
+        lead["notes"] = _voice_call_notes(lead["notes"], data)
+        lead["qualification"] = None
     if not lead["phone"]:
         raise ValueError("Phone is required")
     affirmative = {"1", "true", "yes", "y", "consent", "agreed", "i agree"}
