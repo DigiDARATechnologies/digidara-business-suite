@@ -3290,3 +3290,35 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Committed to `product/voice-ai` as a new commit on top of the existing local `8e5136c`. Pushed to `origin/product/voice-ai` along with `8e5136c` (see commit hashes in git history).
+
+## 2026-09-12 (continued) -- Real cross-process E2E verification: Voice AI -> CRM lead push actually works
+
+### What was done
+
+- After pushing the Voice AI sender fix (`1f3e7a2`, on top of `8e5136c`) and the CRM receiver fix (`519fe38`), ran the actual cross-process E2E harness (`tests/e2e/run_voice_crm_e2e.py`, written by an earlier Cline session but never previously executed) to get real proof rather than trust the commit messages.
+- Brought up CRM's real stack locally (`docker compose up -d mysql backend` in the CRM worktree) and exposed it over HTTPS via a Cloudflare Quick Tunnel (Voice AI's SSRF guard requires a public https:// endpoint by design, so a bare localhost URL cannot be used).
+- Ran `setup` (created an isolated `e2e-voice-crm` tenant/customer/call_log and a per-tenant CRM credential row), then `deliver` (the real outbox worker code path making a real signed HTTP POST through the tunnel).
+
+### Two real, pre-existing bugs found and fixed along the way (both operational config/data issues, NOT code bugs in the integration itself)
+
+1. **CRM's local `.env` explicitly set `INTEGRATION_ALLOWED_SOURCES`**, overriding the code's new default (which the pushed fix adds `voice_ai` to). Because Python's `os.getenv(KEY, default)` always prefers an explicitly-set env var over the default, the code fix had **zero effect** until `voice_ai` was also appended to this env var's actual value. **This is a real deployment risk worth flagging**: any environment (staging/production included) that already has this variable explicitly set will silently ignore the code-level allow-list change unless someone also updates the env var there.
+2. **The local CRM dev database's `leads` table (and others) predated several recent CRM migrations** (AI follow-up sequences, workflow automation, channel integrations, etc.), causing an unrelated `Unknown column 'leads.ai_followup_stop_reason'` error that poisoned the request. Fixed by running the 10 outstanding files in `backend/migrations/` in chronological order (each uses an idempotent `add_column_if_missing`/`add_index_if_missing` stored-procedure pattern, safe to re-run). One migration (`20260717_ai_chat_groq.sql`, the sole non-idempotent file) was checked and confirmed already applied, so skipped.
+
+### Result -- real, verified end to end
+
+- CRM responded `201 Created` (not a mocked/simulated response -- confirmed in `crm-backend-1`'s own container logs).
+- Queried CRM's actual MySQL database directly (not through any app-level API) and found the real row: `Lead id=9, name="Priya E2E", phone=919876543210, email=priya.e2e@example.com, service="GenAI Course", lead_category="course", source="inperson", source_system="voice_ai", external_id="voice-ai:call:176", status="new"`.
+- `notes` correctly contains every folded call-context field ("Qualification summary: ...", "Call summary: ...", "Lead score: 80", "Outcome: callback_requested", "Follow-up required: True", "Follow-up date: 2026-09-14", "Voice event: voice.call.completed:176", "Call reference: e2e-provider-call-001").
+- `qualification` column is `NULL` as intended (correctly not overwritten by the call's qualification status -- see the earlier `519fe38` entry for why this column collision matters).
+- This is the first time this integration has been proven with a real cross-process request, a real signature, a real tunnel, and a real database row -- not a mock, not a unit test, not a commit message claim.
+
+### Cleanup / current state
+
+- Cloudflare tunnel stopped after the test.
+- CRM's `mysql`/`backend` containers left running locally (useful for further testing); Voice AI's containers were not started for this test (the E2E script ran directly against the app code via Python, using the host's already-running native MySQL).
+- Test data intentionally left in place as verifiable proof: Voice AI tenant slug `e2e-voice-crm` (tenant_id 20) and CRM `leads.id=9` -- both clearly named/labelled as test data, not real customer data.
+- The `.env` changes made to unblock this (appending `voice_ai` to `INTEGRATION_ALLOWED_SOURCES`) are local-only and were not committed -- `.env` is not tracked by git. **Someone still needs to make the equivalent change wherever CRM is actually deployed**, or this fix will not take effect there either (see bug #1 above).
+
+### Commit/push status
+
+- No new commits from this entry -- this was verification only, using code already pushed in `1f3e7a2` (voice-ai) and `519fe38` (crm).
