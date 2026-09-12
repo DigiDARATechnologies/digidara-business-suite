@@ -10,6 +10,7 @@ from session_security import issue_session, exchange_session, revoke_user_sessio
 from authorization import require_permission
 from config import Config
 from services.audit_service import write_audit, close_safely
+from crm_sso import issue_crm_sso_token
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -102,11 +103,17 @@ def login():
                         full_name = f"{emp['first_name']} {emp.get('last_name', '')}".strip()
 
             conn.commit()
+            # Shared login: a short-lived token CRM's /api/auth/sso accepts to
+            # recognize this same person there, without asking them to log in
+            # again. None when PEOPLE_CRM_SSO_SECRET isn't configured -- the
+            # frontend simply doesn't show an "Open CRM" link in that case.
+            crm_sso_token = issue_crm_sso_token(user['email'], full_name, role)
             return jsonify({
                 "token":          tokens["token"],
                 "refresh_token":  tokens["refresh_token"],
                 "role":           response_role,
                 "redirect":       redirect_path,
+                "crm_sso_token":  crm_sso_token,
                 "user": {
                     "id":          user['id'],
                     "employee_id": user['employee_id'],
