@@ -1,0 +1,55 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./client";
+
+export interface Plan {
+  code: string;
+  name: string;
+  price_inr_paise: number;
+  monthly_call_limit: number;
+  seat_limit: number;
+}
+
+export interface Subscription {
+  plan_code: string;
+  subscription_status: string;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+}
+
+interface CheckoutResult {
+  razorpay_subscription_id: string;
+  razorpay_key_id: string;
+  plan_code: string;
+}
+
+const PLANS_KEY = ["billing", "plans"] as const;
+const SUBSCRIPTION_KEY = ["billing", "subscription"] as const;
+
+export function usePlans() {
+  return useQuery({
+    queryKey: PLANS_KEY,
+    queryFn: async () => (await api.get<Plan[]>("/billing/plans")).data,
+  });
+}
+
+export function useSubscription() {
+  return useQuery({
+    queryKey: SUBSCRIPTION_KEY,
+    queryFn: async () => (await api.get<Subscription>("/billing/subscription")).data,
+  });
+}
+
+export function useCheckout() {
+  return useMutation({
+    mutationFn: async (planCode: string) =>
+      (await api.post<CheckoutResult>("/billing/checkout", { plan_code: planCode })).data,
+  });
+}
+
+export function useCancelSubscription() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => (await api.post<Subscription>("/billing/cancel")).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: SUBSCRIPTION_KEY }),
+  });
+}

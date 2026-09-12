@@ -1,0 +1,29 @@
+# DigiDARA backend (FastAPI + raw SQL via PyMySQL). Not a change to the
+# application itself -- this packages the same code the local venv already
+# runs (see app/requirements.txt, pinned 2026-08-05).
+FROM python:3.11-slim AS backend
+
+# gcc/build tools cover the handful of dependencies (e.g. chromadb's
+# transitive C extensions) that don't ship a prebuilt wheel for every
+# platform; removed from the final layer via apt's own cache cleanup.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc g++ curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /srv/app
+
+COPY app/requirements.txt ./app/requirements.txt
+RUN pip install --no-cache-dir -r app/requirements.txt
+
+# Application code only -- .dockerignore excludes venv/, node_modules/,
+# scripts/, .env, and other local-only or secret content.
+COPY app ./app
+COPY schema.sql ./schema.sql
+COPY migrations ./migrations
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -f http://localhost:8000/ || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

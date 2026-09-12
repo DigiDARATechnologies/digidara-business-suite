@@ -1,0 +1,772 @@
+import os
+import re
+import pymysql
+import pymysql.cursors
+from typing import Generator, Optional
+from dotenv import load_dotenv
+
+load_dotenv(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env")), override=True)
+
+# Load database configuration from environment
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_PORT = int(os.getenv("DB_PORT", "3306"))
+DB_USER = os.getenv("DB_USER", "root")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+DB_NAME = os.getenv("DB_NAME", "digidara_voice_ai")
+if not re.fullmatch(r"[A-Za-z0-9_]+", DB_NAME):
+    raise RuntimeError("DB_NAME may contain only letters, numbers, and underscores")
+
+
+def _ssl_config() -> Optional[dict]:
+    """TLS config for a managed MySQL provider (RDS, PlanetScale, Aiven, ...).
+
+    Local/self-hosted MySQL (the default, e.g. DB_HOST=localhost) needs
+    none of this, so both env vars are opt-in and this returns None
+    unchanged for that case. DB_SSL_CA points at a specific provider CA
+    bundle when one is required; DB_SSL_REQUIRED=true alone uses certifi's
+    public CA bundle, which covers providers (PlanetScale, most RDS setups)
+    that terminate TLS with a publicly-trusted certificate.
+    """
+    ca_path = os.getenv("DB_SSL_CA", "").strip()
+    if ca_path:
+        return {"ca": ca_path}
+    if (os.getenv("DB_SSL_REQUIRED", "") or "").strip().lower() in {"1", "true", "yes", "on"}:
+        import certifi
+        return {"ca": certifi.where()}
+    return None
+
+
+def init_db():
+    """Initializes the MySQL database and creates tables if they do not exist.
+
+    Assumes tenants/tenant_id terminology (Business Suite canonical model).
+    An existing database created before 2026-09-05 still has the legacy
+    organizations/organization_id names and MUST run
+    migrations/20260905_tenant_terminology_up.sql before this code is
+    deployed against it -- this function's own CREATE TABLE IF NOT EXISTS /
+    ADD COLUMN IF NOT EXISTS checks look for `tenants` and `tenant_id` by
+    name, so running them against an unmigrated database would create a
+    second, empty `tenants` table alongside the real, populated
+    `organizations` table instead of recognizing them as the same entity.
+    """
+    # Connect without a database name to create the database if it doesn't exist
+    ssl_config = _ssl_config()
+    conn = pymysql.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        user=DB_USER,
+        password=DB_PASSWORD,
+        **({"ssl": ssl_config} if ssl_config is not None else {}),
+    )
+    cursor = conn.cursor()
+    cursor.execute(f"CREATE DATABASE IF NOT EXISTS {DB_NAME}")
+    conn.commit()
+    conn.close()
+
+    # Connect to the created database to define tables
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tenants (
+            id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(180) NOT NULL,
+            slug VARCHAR(100) NOT NULL UNIQUE, status VARCHAR(30) NOT NULL DEFAULT 'active',
+            plan_code VARCHAR(50) NOT NULL DEFAULT 'professional',
+            monthly_call_limit INT NOT NULL DEFAULT 10000,
+            data_retention_days INT NOT NULL DEFAULT 90,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""INSERT INTO tenants (id,name,slug) VALUES
+        (1,'DigiDara Technologies','digidara') ON DUPLICATE KEY UPDATE name=VALUES(name)""")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS app_users (
+            id INT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
+            email VARCHAR(190) NOT NULL, password_hash VARCHAR(255) NULL,
+            full_name VARCHAR(150) NOT NULL, role_code VARCHAR(30) NOT NULL DEFAULT 'agent',
+            is_active BOOLEAN NOT NULL DEFAULT TRUE, mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            failed_login_attempts INT NOT NULL DEFAULT 0, locked_until DATETIME NULL,
+            last_login_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_user_tenant_email (tenant_id,email)
+        )
+    """)
+    # Canonical Business Suite membership model. Voice AI's auth still
+    # resolves a user's active tenant from app_users.tenant_id unchanged;
+    # this table makes multi-tenant membership representable later without
+    # a further migration (see migrations/20260905_tenant_terminology_up.sql).
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_memberships (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            user_id INT NOT NULL,
+            tenant_id INT NOT NULL,
+            role_code VARCHAR(30) NOT NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_membership_user_tenant (user_id, tenant_id),
+            INDEX idx_membership_tenant (tenant_id),
+            FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE,
+            FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+        )
+    """)
+    cursor.execute("""
+        INSERT IGNORE INTO tenant_memberships (user_id, tenant_id, role_code, status)
+        SELECT id, tenant_id, role_code, 'active' FROM app_users
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS assistant_chat_messages (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL DEFAULT 1,
+            user_id INT NOT NULL,
+            role VARCHAR(20) NOT NULL,
+            message TEXT NOT NULL,
+            page_path VARCHAR(255) NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_assistant_chat_user_created (user_id,created_at)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS customers (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            name VARCHAR(100) NOT NULL,
+            email VARCHAR(100) NOT NULL,
+            phone VARCHAR(20),
+            language VARCHAR(50) NULL,
+            investigated_course VARCHAR(255) NULL,
+            internship_or_course VARCHAR(100) NULL,
+            course_duration VARCHAR(100) NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_customer_tenant_email (tenant_id,email)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS campaigns (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            campaign_name VARCHAR(255) NOT NULL,
+            objective TEXT NOT NULL,
+            ai_prompt TEXT NOT NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            customer_id INT NOT NULL,
+            call_sid VARCHAR(255) NULL,
+            event_id VARCHAR(255) NULL UNIQUE,
+            speaker VARCHAR(20) NOT NULL,
+            message TEXT NOT NULL,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # A DID is the tenant boundary for an inbound call.  The campaign link is
+    # deliberately retained: it lets inbound calls reuse the established
+    # Realtime prompt, knowledge, transcript and qualification pipeline.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS receptionists (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            name VARCHAR(100) NOT NULL,
+            enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            business_name VARCHAR(255) NOT NULL,
+            phone_number VARCHAR(40) NOT NULL,
+            phone_number_normalized VARCHAR(32) NOT NULL,
+            greeting TEXT NULL,
+            default_language VARCHAR(20) NOT NULL DEFAULT 'english',
+            allowed_languages JSON NULL,
+            scenario VARCHAR(50) NOT NULL DEFAULT 'general_msme',
+            campaign_id INT NOT NULL,
+            callback_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            appointment_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            human_handoff_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            human_transfer_number VARCHAR(40) NULL,
+            business_hours VARCHAR(500) NULL,
+            after_hours_message TEXT NULL,
+            fallback_message TEXT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_receptionist_did (phone_number_normalized),
+            INDEX idx_receptionist_tenant (tenant_id),
+            FOREIGN KEY (campaign_id) REFERENCES campaigns(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS call_logs (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            customer_id INT NOT NULL,
+            campaign_id INT NOT NULL,
+            tenant_id INT NOT NULL,
+            call_sid VARCHAR(255),
+            status VARCHAR(50) NOT NULL,
+                duration INT DEFAULT 0,
+                transcript TEXT NULL,
+                summary TEXT NULL,
+                stt_confidence_avg FLOAT NULL,
+                tts_provider VARCHAR(40) DEFAULT 'openai',
+                stt_provider VARCHAR(40) NULL,
+                llm_provider VARCHAR(40) NULL,
+                voice_provider VARCHAR(40) NULL,
+                realtime_model VARCHAR(100) NULL,
+                transcription_model VARCHAR(100) NULL,
+                avg_response_latency_ms INT NULL,
+            sheet_url VARCHAR(500) NULL,
+            sheet_row INT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (customer_id) REFERENCES customers (id),
+            FOREIGN KEY (campaign_id) REFERENCES campaigns (id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS customer_memory (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            customer_id INT NOT NULL UNIQUE,
+            name VARCHAR(100) NULL,
+            intent TEXT NULL,
+            previous_questions TEXT NULL,
+            lead_status VARCHAR(50) NULL,
+            summary TEXT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS lead_qualifications (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            call_log_id INT NOT NULL,
+            customer_id INT NOT NULL,
+            extracted_name VARCHAR(100) NULL,
+            extracted_phone VARCHAR(50) NULL,
+            company VARCHAR(255) NULL,
+            requirement TEXT NULL,
+            budget VARCHAR(100) NULL,
+            timeline VARCHAR(100) NULL,
+            lead_score INT DEFAULT 0,
+            qualification VARCHAR(20) DEFAULT 'unqualified',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (call_log_id) REFERENCES call_logs (id) ON DELETE CASCADE,
+            FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE
+        )
+    """)
+    
+    # Check and add columns in case the table already existed without them
+    cursor.execute("SHOW COLUMNS FROM customers")
+    cust_columns = [col["Field"] for col in cursor.fetchall()]
+    if "tenant_id" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN tenant_id INT NOT NULL DEFAULT 1")
+    cursor.execute("SHOW INDEX FROM customers")
+    customer_indexes = cursor.fetchall()
+    email_only_unique_indexes = {
+        row["Key_name"] for row in customer_indexes
+        if not row["Non_unique"] and row["Column_name"] == "email"
+        and sum(1 for item in customer_indexes if item["Key_name"] == row["Key_name"]) == 1
+    }
+    for index_name in email_only_unique_indexes:
+        if not re.fullmatch(r"[A-Za-z0-9_]+", index_name):
+            raise RuntimeError("Unsafe customer index name")
+        cursor.execute(f"ALTER TABLE customers DROP INDEX `{index_name}`")
+    cursor.execute("SHOW INDEX FROM customers WHERE Key_name='uq_customer_tenant_email'")
+    if not cursor.fetchone():
+        cursor.execute(
+            "CREATE UNIQUE INDEX uq_customer_tenant_email "
+            "ON customers(tenant_id,email)"
+        )
+    if "consent_status" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN consent_status VARCHAR(30) NOT NULL DEFAULT 'unknown'")
+    if "consent_at" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN consent_at DATETIME NULL")
+    if "do_not_call" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN do_not_call BOOLEAN NOT NULL DEFAULT FALSE")
+    if "deleted_at" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN deleted_at DATETIME NULL")
+    if "language" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN language VARCHAR(50) NULL")
+    if "investigated_course" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN investigated_course VARCHAR(255) NULL")
+    if "internship_or_course" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN internship_or_course VARCHAR(100) NULL")
+    if "course_duration" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN course_duration VARCHAR(100) NULL")
+
+    cursor.execute("SHOW COLUMNS FROM campaigns")
+    campaign_columns = [col["Field"] for col in cursor.fetchall()]
+    if "tenant_id" not in campaign_columns:
+        cursor.execute("ALTER TABLE campaigns ADD COLUMN tenant_id INT NOT NULL DEFAULT 1")
+    if "status" not in campaign_columns:
+        cursor.execute(
+            "ALTER TABLE campaigns ADD COLUMN status VARCHAR(30) NOT NULL DEFAULT 'active'"
+        )
+    cursor.execute("SHOW INDEX FROM campaigns WHERE Key_name='idx_campaign_status'")
+    if not cursor.fetchone():
+        cursor.execute(
+            "CREATE INDEX idx_campaign_status ON campaigns(tenant_id,status)"
+        )
+
+    cursor.execute("SHOW COLUMNS FROM call_logs")
+    columns = [col["Field"] for col in cursor.fetchall()]
+    if "tenant_id" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN tenant_id INT NOT NULL DEFAULT 1")
+    if "consent_verified" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN consent_verified BOOLEAN NOT NULL DEFAULT FALSE")
+    if "recording_retention_until" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN recording_retention_until DATETIME NULL")
+    if "campaign_id" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN campaign_id INT NULL")
+    if "status" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN status VARCHAR(50) NULL")
+    if "call_status" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN call_status VARCHAR(50) NULL")
+    if "lead_score" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN lead_score INT NULL")
+    if "lead_status" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN lead_status VARCHAR(50) NULL")
+    if "qualification" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN qualification VARCHAR(20) NULL DEFAULT 'unqualified'")
+    if "quick_summary" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN quick_summary VARCHAR(500) NULL")
+    else:
+        cursor.execute("SHOW COLUMNS FROM call_logs LIKE 'quick_summary'")
+        quick_summary_column = cursor.fetchone() or {}
+        quick_summary_type = str(
+            quick_summary_column.get("Type")
+            or quick_summary_column.get("type")
+            or ""
+        ).lower()
+        if quick_summary_type and "varchar(500)" not in quick_summary_type:
+            cursor.execute("ALTER TABLE call_logs MODIFY COLUMN quick_summary VARCHAR(500) NULL")
+    if "call_path" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN call_path VARCHAR(20) NULL DEFAULT 'gather'")
+    if "duration" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN duration INT DEFAULT 0")
+    if "transcript" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN transcript TEXT NULL")
+    if "summary" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN summary TEXT NULL")
+    if "stt_confidence_avg" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN stt_confidence_avg FLOAT NULL")
+    if "tts_provider" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN tts_provider VARCHAR(40) DEFAULT 'openai'")
+    if "stt_provider" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN stt_provider VARCHAR(40) NULL")
+    if "llm_provider" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN llm_provider VARCHAR(40) NULL")
+    if "voice_provider" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN voice_provider VARCHAR(40) NULL")
+    if "realtime_model" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN realtime_model VARCHAR(100) NULL")
+    if "transcription_model" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN transcription_model VARCHAR(100) NULL")
+    if "avg_response_latency_ms" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN avg_response_latency_ms INT NULL")
+    if "first_response_latency_ms" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN first_response_latency_ms INT NULL")
+    if "maximum_response_latency_ms" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN maximum_response_latency_ms INT NULL")
+    if "language" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN language VARCHAR(20) NOT NULL DEFAULT 'english'")
+    if "realtime_voice" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN realtime_voice VARCHAR(100) NULL")
+    else:
+        # Custom OpenAI voice IDs can be longer than built-in voice names.
+        cursor.execute("SHOW COLUMNS FROM call_logs LIKE 'realtime_voice'")
+        realtime_voice_column = cursor.fetchone() or {}
+        realtime_voice_type = str(
+            realtime_voice_column.get("Type")
+            or realtime_voice_column.get("type")
+            or ""
+        ).lower()
+        if realtime_voice_type and "varchar(100)" not in realtime_voice_type:
+            cursor.execute("ALTER TABLE call_logs MODIFY COLUMN realtime_voice VARCHAR(100) NULL")
+    if "voice_style_profile" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN voice_style_profile VARCHAR(80) NULL")
+    if "knowledge_profile" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN knowledge_profile VARCHAR(80) NULL")
+    if "conversation_profile" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN conversation_profile VARCHAR(80) NULL")
+    if "conversation_end_reason" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN conversation_end_reason VARCHAR(80) NULL")
+    if "turn_gate_profile" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN turn_gate_profile VARCHAR(80) NULL")
+    if "estimated_openai_cost_usd" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN estimated_openai_cost_usd DECIMAL(12,6) NOT NULL DEFAULT 0")
+    if "estimated_twilio_cost_usd" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN estimated_twilio_cost_usd DECIMAL(12,6) NOT NULL DEFAULT 0")
+    if "stream_sid" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN stream_sid VARCHAR(255) NULL")
+        columns.append("stream_sid")
+    if "recording_sid" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN recording_sid VARCHAR(255) NULL")
+        columns.append("recording_sid")
+    for name, definition in {
+        "provider": "VARCHAR(32) NOT NULL DEFAULT 'plivo'",
+        "provider_request_id": "VARCHAR(255) NULL",
+        "provider_call_id": "VARCHAR(255) NULL",
+        "provider_stream_id": "VARCHAR(255) NULL",
+        "provider_recording_id": "VARCHAR(255) NULL",
+        "provider_status": "VARCHAR(64) NULL",
+        "stream_status": "VARCHAR(64) NULL",
+        "correlation_id": "VARCHAR(64) NULL",
+        "provider_metadata": "LONGTEXT NULL",
+        "estimated_telephony_cost_usd": "DECIMAL(12,6) NOT NULL DEFAULT 0",
+        "provider_bill_duration_seconds": "INT NOT NULL DEFAULT 0",
+    }.items():
+        if name not in columns:
+            cursor.execute(f"ALTER TABLE call_logs ADD COLUMN {name} {definition}")
+    cursor.execute("""UPDATE call_logs SET provider='twilio',provider_call_id=call_sid,
+        provider_stream_id=stream_sid,provider_recording_id=recording_sid,
+        estimated_telephony_cost_usd=estimated_twilio_cost_usd
+        WHERE (provider IS NULL OR provider='' OR provider='plivo')
+          AND (call_sid LIKE 'CA%' OR estimated_twilio_cost_usd > 0)""")
+    cursor.execute("""CREATE TABLE IF NOT EXISTS provider_callback_events (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        provider VARCHAR(32) NOT NULL,event_type VARCHAR(100) NOT NULL,
+        event_key VARCHAR(255) NOT NULL,call_log_id INT NULL,payload LONGTEXT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_provider_callback (provider,event_type,event_key),
+        INDEX idx_provider_callback_call (call_log_id),
+        FOREIGN KEY (call_log_id) REFERENCES call_logs(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""")
+    cursor.execute("SHOW INDEX FROM call_logs WHERE Key_name='uq_call_provider_id'")
+    if not cursor.fetchone():
+        cursor.execute(
+            "CREATE UNIQUE INDEX uq_call_provider_id ON call_logs(provider,provider_call_id)"
+        )
+    cursor.execute("SHOW INDEX FROM call_logs WHERE Key_name='uq_call_correlation'")
+    if not cursor.fetchone():
+        cursor.execute(
+            "CREATE UNIQUE INDEX uq_call_correlation ON call_logs(correlation_id)"
+        )
+    cursor.execute("SHOW INDEX FROM call_logs WHERE Key_name='idx_call_provider_request'")
+    if not cursor.fetchone():
+        cursor.execute(
+            "CREATE INDEX idx_call_provider_request ON call_logs(provider,provider_request_id)"
+        )
+    if "failure_reason" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN failure_reason TEXT NULL")
+    if "outcome" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN outcome VARCHAR(100) NULL")
+    if "sheet_url" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN sheet_url VARCHAR(500) NULL")
+    if "sheet_row" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN sheet_row INT NULL")
+    if "created_at" not in columns:
+        cursor.execute("ALTER TABLE call_logs ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+    for name, definition in {
+        "input_audio_tokens": "INT NOT NULL DEFAULT 0",
+        "output_audio_tokens": "INT NOT NULL DEFAULT 0",
+        "input_text_tokens": "INT NOT NULL DEFAULT 0",
+        "output_text_tokens": "INT NOT NULL DEFAULT 0",
+        "total_turns": "INT NOT NULL DEFAULT 0",
+        "interruption_count": "INT NOT NULL DEFAULT 0",
+        "false_turn_count": "INT NOT NULL DEFAULT 0",
+        "recording_sid": "VARCHAR(255) NULL",
+        "recording_status": "VARCHAR(40) NULL",
+        "recording_duration_seconds": "INT NOT NULL DEFAULT 0",
+        "recording_channels": "INT NOT NULL DEFAULT 2",
+        "started_at": "TIMESTAMP NULL",
+        "answered_at": "TIMESTAMP NULL",
+        "completed_at": "TIMESTAMP NULL",
+        "receptionist_id": "INT NULL",
+    }.items():
+        if name not in columns:
+            cursor.execute(f"ALTER TABLE call_logs ADD COLUMN {name} {definition}")
+
+    # A server restart or missed provider callback must never leave a call live forever.
+    cursor.execute("""UPDATE call_logs SET status='failed', call_status='failed',
+        failure_reason=COALESCE(failure_reason,'Recovered stale call after missing final callback'),
+        duration=GREATEST(COALESCE(duration,0), TIMESTAMPDIFF(SECOND,created_at,NOW()))
+        WHERE COALESCE(call_status,status) IN ('initiated','queued','ringing','in-progress','ongoing')
+          AND created_at < NOW() - INTERVAL 2 HOUR""")
+
+    cursor.execute("SHOW COLUMNS FROM conversations")
+    conversation_columns = [col["Field"] for col in cursor.fetchall()]
+    if "created_at" not in conversation_columns:
+        cursor.execute("ALTER TABLE conversations ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+    if "call_sid" not in conversation_columns:
+        cursor.execute("ALTER TABLE conversations ADD COLUMN call_sid VARCHAR(255) NULL AFTER customer_id")
+    if "event_id" not in conversation_columns:
+        cursor.execute("ALTER TABLE conversations ADD COLUMN event_id VARCHAR(255) NULL AFTER call_sid")
+    cursor.execute("SHOW INDEX FROM conversations WHERE Key_name = 'uq_conversations_event_id'")
+    if not cursor.fetchone():
+        cursor.execute("ALTER TABLE conversations ADD UNIQUE INDEX uq_conversations_event_id (event_id)")
+    cursor.execute("SHOW INDEX FROM conversations WHERE Key_name = 'idx_conversations_call_turns'")
+    if not cursor.fetchone():
+        cursor.execute("CREATE INDEX idx_conversations_call_turns ON conversations (call_sid, id)")
+    cursor.execute("UPDATE conversations SET speaker = 'user' WHERE speaker = 'customer'")
+
+    cursor.execute("SHOW COLUMNS FROM customer_memory")
+    memory_columns = [col["Field"] for col in cursor.fetchall()]
+    if "name" not in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory ADD COLUMN name VARCHAR(100) NULL")
+    if "intent" not in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory ADD COLUMN intent TEXT NULL")
+    if "previous_questions" not in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory ADD COLUMN previous_questions TEXT NULL")
+    if "lead_status" not in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory ADD COLUMN lead_status VARCHAR(50) NULL")
+    if "summary" not in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory ADD COLUMN summary TEXT NULL")
+    if "memory_summary" in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory MODIFY COLUMN memory_summary TEXT NULL")
+    if "updated_at" not in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP")
+    if "created_at" not in memory_columns:
+        cursor.execute("ALTER TABLE customer_memory ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS realtime_usage (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, call_log_id INT NOT NULL,
+            model_name VARCHAR(100) NOT NULL, voice_name VARCHAR(100) NULL,
+            input_audio_tokens INT NOT NULL DEFAULT 0, output_audio_tokens INT NOT NULL DEFAULT 0,
+            input_text_tokens INT NOT NULL DEFAULT 0, output_text_tokens INT NOT NULL DEFAULT 0,
+            cached_input_audio_tokens INT NOT NULL DEFAULT 0, cached_input_text_tokens INT NOT NULL DEFAULT 0,
+            user_speech_seconds DECIMAL(10,2) NOT NULL DEFAULT 0,
+            assistant_speech_seconds DECIMAL(10,2) NOT NULL DEFAULT 0,
+            estimated_cost_usd DECIMAL(12,6) NOT NULL DEFAULT 0,
+            usage_data JSON NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (call_log_id) REFERENCES call_logs(id) ON DELETE CASCADE,
+            INDEX idx_usage_call (call_log_id)
+        )
+    """)
+    cursor.execute("SHOW COLUMNS FROM realtime_usage LIKE 'voice_name'")
+    usage_voice_column = cursor.fetchone() or {}
+    usage_voice_type = str(
+        usage_voice_column.get("Type") or usage_voice_column.get("type") or ""
+    ).lower()
+    if usage_voice_type and "varchar(100)" not in usage_voice_type:
+        cursor.execute("ALTER TABLE realtime_usage MODIFY COLUMN voice_name VARCHAR(100) NULL")
+    cursor.execute("SHOW COLUMNS FROM realtime_usage LIKE 'usage_data'")
+    usage_data_column = cursor.fetchone() or {}
+    usage_data_type = str(
+        usage_data_column.get("Type") or usage_data_column.get("type") or ""
+    ).lower()
+    if usage_data_type and usage_data_type != "json":
+        # Existing installs predate this table storing usage_data as native
+        # JSON (it was LONGTEXT) -- every value written here has always been
+        # json.dumps(...) output (see openai_realtime.py/usage_cost_service.py),
+        # so this upgrade is safe and loses no data.
+        cursor.execute("ALTER TABLE realtime_usage MODIFY COLUMN usage_data JSON NULL")
+    cursor.execute("SHOW COLUMNS FROM realtime_usage")
+    usage_columns = {column["Field"] for column in cursor.fetchall()}
+    for name in ("cached_input_audio_tokens", "cached_input_text_tokens"):
+        if name not in usage_columns:
+            cursor.execute(
+                f"ALTER TABLE realtime_usage ADD COLUMN {name} "
+                "INT NOT NULL DEFAULT 0"
+            )
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
+            actor_user_id INT NULL, action VARCHAR(100) NOT NULL,
+            resource_type VARCHAR(80) NULL, resource_id VARCHAR(100) NULL,
+            request_id VARCHAR(64) NULL, ip_address VARCHAR(45) NULL,
+            user_agent VARCHAR(500) NULL, result VARCHAR(30) NOT NULL DEFAULT 'success',
+            metadata_json JSON NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_audit_tenant_created (tenant_id,created_at)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_sessions (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL,
+            refresh_token_hash CHAR(64) NOT NULL UNIQUE, expires_at DATETIME NOT NULL,
+            revoked_at DATETIME NULL, ip_address VARCHAR(45) NULL,
+            user_agent VARCHAR(500) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_session_expiry (user_id,expires_at,revoked_at)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS suppression_list (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
+            phone_hash CHAR(64) NOT NULL, reason VARCHAR(100) NOT NULL DEFAULT 'customer_opt_out',
+            source VARCHAR(80) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_suppression_tenant_phone (tenant_id,phone_hash)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS bulk_upload_rows (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            upload_id CHAR(36) NOT NULL, tenant_id INT NOT NULL, campaign_id INT NOT NULL,
+            row_index INT NOT NULL, name VARCHAR(100) NULL, phone VARCHAR(30) NULL,
+            language VARCHAR(20) NULL, investigated_course VARCHAR(255) NULL,
+            internship_or_course VARCHAR(100) NULL, course_duration VARCHAR(100) NULL,
+            status VARCHAR(30) NOT NULL DEFAULT '', source_filename VARCHAR(255) NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_upload_row (upload_id,row_index),
+            INDEX idx_upload_status (upload_id,status),
+            INDEX idx_upload_tenant (tenant_id,upload_id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS plivo_compliance_applications (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            plivo_compliance_id VARCHAR(64) NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'pending',
+            country_iso VARCHAR(5) NOT NULL DEFAULT 'IN',
+            number_type VARCHAR(20) NOT NULL DEFAULT 'local',
+            business_name VARCHAR(255) NULL, business_email VARCHAR(190) NULL,
+            provisioned_number VARCHAR(30) NULL, subaccount_auth_id VARCHAR(64) NULL,
+            raw_response LONGTEXT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_compliance_tenant (tenant_id),
+            INDEX idx_compliance_plivo_id (plivo_compliance_id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS knowledge_chunks (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            lang VARCHAR(5) NOT NULL DEFAULT 'en',
+            collection VARCHAR(50) NOT NULL,
+            doc_id VARCHAR(190) NOT NULL,
+            chunk_index INT NOT NULL,
+            chunk_text MEDIUMTEXT NOT NULL,
+            metadata_json TEXT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_tenant_doc_chunk (tenant_id, doc_id, chunk_index),
+            INDEX idx_tenant_lang (tenant_id, lang)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS crm_outbox_events (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
+            event_key VARCHAR(190) NOT NULL UNIQUE, event_type VARCHAR(100) NOT NULL,
+            external_id VARCHAR(100) NOT NULL, payload_json LONGTEXT NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending', attempt_count INT NOT NULL DEFAULT 0,
+            last_error TEXT NULL, next_attempt_at DATETIME NULL, delivered_at DATETIME NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_crm_outbox_retry (status,next_attempt_at),
+            INDEX idx_crm_outbox_tenant (tenant_id,created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+
+    # Razorpay subscription billing. plans/subscriptions carry the full
+    # lifecycle; tenants.subscription_status/current_period_end are a
+    # denormalized copy kept in sync by the webhook handler so the per-call
+    # entitlement check (telephony_service.start_outbound_call) never needs
+    # an extra join on its hot path.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS plans (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            code VARCHAR(50) NOT NULL UNIQUE,
+            name VARCHAR(100) NOT NULL,
+            price_inr_paise INT NOT NULL,
+            monthly_call_limit INT NOT NULL,
+            seat_limit INT NOT NULL DEFAULT 1,
+            razorpay_plan_id VARCHAR(64) NULL,
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+    """)
+    # Placeholder pricing only -- must be reviewed and replaced with real
+    # tiers/prices before any live payment is taken.
+    cursor.execute("""
+        INSERT INTO plans (code,name,price_inr_paise,monthly_call_limit,seat_limit) VALUES
+            ('starter','Starter',999900,500,2),
+            ('growth','Growth',2999900,2000,5),
+            ('scale','Scale',7999900,10000,20)
+        ON DUPLICATE KEY UPDATE name=VALUES(name)
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS subscriptions (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            plan_code VARCHAR(50) NOT NULL,
+            razorpay_subscription_id VARCHAR(64) NULL UNIQUE,
+            razorpay_customer_id VARCHAR(64) NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'created',
+            current_period_start DATETIME NULL,
+            current_period_end DATETIME NULL,
+            cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_subscriptions_tenant (tenant_id)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS payment_webhook_events (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            razorpay_event_id VARCHAR(64) NOT NULL UNIQUE,
+            event_type VARCHAR(100) NOT NULL,
+            payload_json LONGTEXT NULL,
+            processed_at TIMESTAMP NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    cursor.execute("SHOW COLUMNS FROM tenants")
+    tenant_columns = [col["Field"] for col in cursor.fetchall()]
+    if "razorpay_customer_id" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN razorpay_customer_id VARCHAR(64) NULL")
+    if "subscription_status" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN subscription_status VARCHAR(30) NOT NULL DEFAULT 'trialing'")
+    if "current_period_start" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_start DATETIME NULL")
+    if "current_period_end" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_end DATETIME NULL")
+
+    # Pre-generated campaign Q&A bank: an LLM writes a bank of likely
+    # question/answer pairs once, when a campaign is saved, grounded only in
+    # that tenant's own approved knowledge (never invented fees/
+    # guarantees). A live call matches the caller's actual question against
+    # this bank (BM25, same mechanism as app/livekit_agent/memory_kb.py) and
+    # speaks the pre-written answer directly on a good match, skipping live
+    # LLM generation for exactly the questions campaigns see over and over
+    # (fees, duration, mode, syllabus, admission process, ...) -- live
+    # generation remains the fallback for anything that doesn't match well.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS campaign_qa_pairs (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            campaign_id INT NOT NULL,
+            question_ta MEDIUMTEXT NOT NULL,
+            question_en MEDIUMTEXT NOT NULL,
+            answer_ta MEDIUMTEXT NOT NULL,
+            answer_en MEDIUMTEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_campaign_qa_campaign (tenant_id, campaign_id)
+        )
+    """)
+
+    conn.commit()
+    conn.close()
+
+def get_db_connection() -> pymysql.Connection:
+    """Creates and returns a connection to the MySQL database with dict cursor factory."""
+    ssl_config = _ssl_config()
+    return pymysql.connect(
+        host=DB_HOST,
+        port=DB_PORT,
+        user=DB_USER,
+        password=DB_PASSWORD,
+        database=DB_NAME,
+        cursorclass=pymysql.cursors.DictCursor,
+        **({"ssl": ssl_config} if ssl_config is not None else {}),
+    )
+
+def get_db() -> Generator[pymysql.Connection, None, None]:
+    """Dependency generator that yields a database connection and ensures it is closed after use."""
+    conn = get_db_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()

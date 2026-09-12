@@ -1,0 +1,48 @@
+# DigiDARA Business Suite -- root-level ignore rules shared by every
+# product under products/*. Added while migrating the Voice AI product
+# (products/voice-ai), which previously carried its own equivalent
+# .gitignore as a standalone repository; no root-level .gitignore
+# existed here before, so nothing was overwritten. Individual products
+# may still keep a scoped .gitignore for patterns specific to them.
+
+# Environment
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+.envrc
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+venv/
+.venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / frontend
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Runtime data, credentials, and generated files
+logs/
+*.log
+*.sqlite3
+credentials.json
+
+# IDE / editor
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

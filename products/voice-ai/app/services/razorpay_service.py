@@ -1,0 +1,71 @@
+"""Thin wrapper around the official Razorpay SDK.
+
+Card capture happens entirely on Razorpay's own hosted Checkout widget --
+this backend only ever sees a subscription/customer id and webhook
+payloads, never raw card data.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+from typing import Any
+
+import razorpay
+
+
+class RazorpayNotConfiguredError(Exception):
+    """RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set."""
+
+
+def _client() -> razorpay.Client:
+    key_id = (os.getenv("RAZORPAY_KEY_ID") or "").strip()
+    key_secret = (os.getenv("RAZORPAY_KEY_SECRET") or "").strip()
+    if not key_id or not key_secret:
+        raise RazorpayNotConfiguredError("RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET are not configured")
+    return razorpay.Client(auth=(key_id, key_secret))
+
+
+def key_id() -> str:
+    """The publishable key id the frontend needs to open Checkout.js."""
+    return (os.getenv("RAZORPAY_KEY_ID") or "").strip()
+
+
+def create_customer(name: str, email: str) -> dict[str, Any]:
+    return _client().customer.create({"name": name, "email": email, "fail_existing": "0"})
+
+
+def create_subscription(razorpay_plan_id: str, customer_id: str, total_count: int = 120) -> dict[str, Any]:
+    """total_count=120 (~10 years of monthly cycles) -- Razorpay subscriptions
+    require a finite count; cancellation is handled via cancel_subscription,
+    not by letting this run out."""
+    return _client().subscription.create({
+        "plan_id": razorpay_plan_id,
+        "customer_notify": 1,
+        "total_count": total_count,
+        "notes": {"razorpay_customer_id": customer_id},
+    })
+
+
+def cancel_subscription(razorpay_subscription_id: str, cancel_at_cycle_end: bool = True) -> dict[str, Any]:
+    return _client().subscription.cancel(
+        razorpay_subscription_id, {"cancel_at_cycle_end": 1 if cancel_at_cycle_end else 0}
+    )
+
+
+def verify_webhook_signature(payload: bytes, signature: str) -> bool:
+    """Mirrors the existing Plivo V3 HMAC check in app/api/plivo.py: verify
+    before touching anything, return False (never raise) on any mismatch or
+    misconfiguration so the caller can uniformly reject with 403.
+
+    Implemented as raw HMAC-SHA256 (Razorpay's documented webhook algorithm)
+    rather than via the SDK client, since verifying a webhook only needs the
+    webhook secret -- it must not also require the unrelated payment API
+    key/secret pair to be configured.
+    """
+    secret = (os.getenv("RAZORPAY_WEBHOOK_SECRET") or "").strip()
+    if not secret or not signature:
+        return False
+    expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)

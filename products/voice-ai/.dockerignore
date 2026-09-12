@@ -1,0 +1,34 @@
+# Never bake real secrets into an image -- containers get config via
+# docker-compose's env_file/environment at run time instead.
+.env
+.env.*
+!.env.example
+credentials.json
+
+# Local Python virtualenv and caches -- the backend image installs its
+# own dependencies fresh from app/requirements.txt.
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Local Node install and build output -- the frontend image runs its
+# own npm ci/build inside the container.
+node_modules/
+dist/
+
+# Git metadata, editor/OS cruft, and this session's own scratch/spike
+# output -- never part of either image.
+.git/
+.github/
+.vscode/
+.idea/
+*.log
+scripts/
+sarvam_spike_output/
+
+# Docs, tests, and other content neither image needs at runtime.
+docs/
+tests/
+*.md
