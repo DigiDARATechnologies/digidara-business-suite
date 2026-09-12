@@ -25,7 +25,7 @@ PROVIDERS = ("plivo", "openai", "crm")
 PROVIDER_FIELDS = {
     "plivo": ("auth_id", "auth_token", "from_number"),
     "openai": ("api_key",),
-    "crm": ("endpoint", "signing_secret"),
+    "crm": ("endpoint", "api_key", "signing_secret"),
 }
 
 
@@ -199,5 +199,6 @@ def resolve_crm_credentials(db, tenant_id: int) -> dict[str, str]:
     stored = get_credential(db, tenant_id, "crm") or {}
     return {
         "endpoint": (stored.get("endpoint") or os.getenv("CRM_INTEGRATION_URL") or "").strip(),
+        "api_key": (stored.get("api_key") or os.getenv("CRM_INTEGRATION_API_KEY") or "").strip(),
         "signing_secret": (stored.get("signing_secret") or os.getenv("CRM_INTEGRATION_SIGNING_SECRET") or "").strip(),
     }
