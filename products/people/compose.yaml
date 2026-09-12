@@ -75,6 +75,9 @@ services:
       PG_DB: ${PG_DB:-hikcentral}
       PG_USER: ${PG_USER:-}
       PG_PASS: ${PG_PASS:-}
+      # Shared login: opt-in, empty means the feature is simply off. Must
+      # match CRM's PEOPLE_CRM_SSO_SECRET exactly.
+      PEOPLE_CRM_SSO_SECRET: ${PEOPLE_CRM_SSO_SECRET:-}
     volumes:
       - private_documents:/app/backend/private_uploads/documents
       - profile_pictures:/app/backend/private_uploads/profile_pictures

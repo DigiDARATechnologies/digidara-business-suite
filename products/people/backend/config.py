@@ -18,7 +18,14 @@ class Config:
     
     # JWT Secret Configuration (Used for both encoding and decoding)
     JWT_SECRET = os.environ.get('JWT_SECRET') or ('local-only-jwt-secret' if ENVIRONMENT == 'development' else None)
-    
+
+    # Shared login: a short-lived token minted here after a real login,
+    # verified by CRM's /api/auth/sso to recognize the same person without
+    # a second login. Must match CRM's PEOPLE_CRM_SSO_SECRET exactly.
+    PEOPLE_CRM_SSO_SECRET = os.environ.get('PEOPLE_CRM_SSO_SECRET') or (
+        'local-only-people-crm-sso-secret' if ENVIRONMENT == 'development' else None
+    )
+
     # Default Admin Credentials (Internal seeding only)
     ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL')
     ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
