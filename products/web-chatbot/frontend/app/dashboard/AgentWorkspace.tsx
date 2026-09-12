@@ -1,0 +1,1798 @@
+"use client";
+
+import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  Agent,
+  DEFAULT_LEAD_CAPTURE_FIELDS,
+  LeadCaptureField,
+  LeadFieldMode,
+  LeadFieldType,
+  QuickQuestion,
+  updateAgent,
+  uploadAgentAvatar,
+} from "../../lib/agents";
+import { sendTestChatMessage } from "../../lib/chat";
+import {
+  deleteKnowledgeSource,
+  KnowledgeSource,
+  listKnowledgeSources,
+  uploadKnowledgeFile,
+  uploadKnowledgeText,
+} from "../../lib/knowledge";
+import {
+  connectWhatsApp,
+  disconnectWhatsApp,
+  getWhatsAppConnection,
+  launchWhatsAppEmbeddedSignup,
+  WhatsAppConnection as WhatsAppConnectionType,
+} from "../../lib/whatsapp";
+import {
+  connectMessenger,
+  disconnectMessenger,
+  getMessengerConnection,
+  launchMessengerLogin,
+  MessengerConnection as MessengerConnectionType,
+} from "../../lib/messenger";
+import {
+  connectInstagram,
+  disconnectInstagram,
+  getInstagramConnection,
+  launchInstagramLogin,
+  InstagramConnection as InstagramConnectionType,
+} from "../../lib/instagram";
+import { Button, Card, FieldError, Input, Label, Select, Spinner, Textarea } from "../../components/ui";
+
+type ChatBubble = { sender: "visitor" | "agent"; text: string };
+type StepId = "knowledge" | "branding" | "leads" | "chat" | "embed" | "whatsapp" | "messenger" | "instagram" | "finish";
+
+const WEBSITE_STEPS: { id: StepId; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "branding", label: "Branding" },
+  { id: "leads", label: "Lead capture" },
+  { id: "chat", label: "Test chat" },
+  { id: "embed", label: "Go live" },
+];
+
+const WHATSAPP_STEPS: { id: StepId; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "chat", label: "Test chat" },
+  { id: "whatsapp", label: "Connect WhatsApp" },
+];
+
+const MESSENGER_STEPS: { id: StepId; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "chat", label: "Test chat" },
+  { id: "messenger", label: "Connect Messenger" },
+];
+
+const INSTAGRAM_STEPS: { id: StepId; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "chat", label: "Test chat" },
+  { id: "instagram", label: "Connect Instagram" },
+];
+
+const OTHER_CHANNEL_STEPS: { id: StepId; label: string }[] = [
+  { id: "knowledge", label: "Knowledge" },
+  { id: "chat", label: "Test chat" },
+  { id: "finish", label: "Finish" },
+];
+
+export default function AgentWorkspace({
+  token,
+  agent,
+  widgetKey,
+  onMessageSent,
+  onAgentUpdated,
+  onFinish,
+}: {
+  token: string;
+  agent: Agent;
+  widgetKey: string | null;
+  onMessageSent?: () => void;
+  onAgentUpdated?: (updated: Agent) => void;
+  onFinish?: () => void;
+}) {
+  const steps =
+    agent.channel === "website" ? WEBSITE_STEPS
+    : agent.channel === "whatsapp" ? WHATSAPP_STEPS
+    : agent.channel === "messenger" ? MESSENGER_STEPS
+    : agent.channel === "instagram" ? INSTAGRAM_STEPS
+    : OTHER_CHANNEL_STEPS;
+  const [stepIndex, setStepIndex] = useState(0);
+  const [maxStep, setMaxStep] = useState(0);
+  const [direction, setDirection] = useState<"forward" | "backward">("forward");
+
+  // Start a fresh run of the wizard whenever a different agent is opened.
+  useEffect(() => {
+    setStepIndex(0);
+    setMaxStep(0);
+  }, [agent.id]);
+
+  function goTo(index: number) {
+    if (index < 0 || index > steps.length - 1 || index > maxStep) return;
+    setDirection(index > stepIndex ? "forward" : "backward");
+    setStepIndex(index);
+  }
+
+  function goNext() {
+    const next = Math.min(stepIndex + 1, steps.length - 1);
+    setDirection("forward");
+    setStepIndex(next);
+    setMaxStep((m) => Math.max(m, next));
+  }
+
+  const currentId = steps[stepIndex].id;
+  const isLast = stepIndex === steps.length - 1;
+
+  return (
+    <div className="flex flex-col gap-6 animate-fade-in-up">
+      <Card className="p-5">
+        <Stepper steps={steps} currentStep={stepIndex} maxStep={maxStep} onStepClick={goTo} />
+      </Card>
+
+      <div key={currentId} className={direction === "forward" ? "animate-slide-in-right" : "animate-slide-in-left"}>
+        {currentId === "knowledge" && <KnowledgePanel token={token} agent={agent} />}
+        {currentId === "branding" && <BrandingPanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
+        {currentId === "leads" && <LeadCapturePanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
+        {currentId === "chat" && <TestChatPanel token={token} agent={agent} onMessageSent={onMessageSent} />}
+        {currentId === "embed" && <EmbedPanel agent={agent} widgetKey={widgetKey} />}
+        {currentId === "whatsapp" && <WhatsAppPanel token={token} agent={agent} />}
+        {currentId === "messenger" && <MessengerPanel token={token} agent={agent} />}
+        {currentId === "instagram" && <InstagramPanel token={token} agent={agent} />}
+        {currentId === "finish" && <FinishPanel channel={agent.channel} />}
+      </div>
+
+      <div className="flex items-center justify-between">
+        <Button variant="secondary" onClick={() => goTo(stepIndex - 1)} disabled={stepIndex === 0}>
+          ← Back
+        </Button>
+        {isLast ? (
+          <Button onClick={() => onFinish?.()}>
+            {agent.channel === "website" || agent.channel === "whatsapp" || agent.channel === "messenger" || agent.channel === "instagram" ? "Done — back to agents" : "Finish"}
+          </Button>
+        ) : (
+          <Button onClick={goNext}>Next →</Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Stepper({
+  steps,
+  currentStep,
+  maxStep,
+  onStepClick,
+}: {
+  steps: { id: StepId; label: string }[];
+  currentStep: number;
+  maxStep: number;
+  onStepClick: (index: number) => void;
+}) {
+  return (
+    <div className="flex items-center">
+      {steps.map((step, i) => {
+        const isDone = i < currentStep;
+        const isActive = i === currentStep;
+        const isClickable = i <= maxStep && i !== currentStep;
+        return (
+          <div key={step.id} className="flex flex-1 items-center last:flex-none">
+            <button
+              type="button"
+              onClick={() => isClickable && onStepClick(i)}
+              disabled={!isClickable}
+              className={`flex flex-col items-center gap-1.5 ${isClickable ? "cursor-pointer" : "cursor-default"}`}
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition ${
+                  isActive
+                    ? "bg-gradient-to-br from-indigo-500 to-fuchsia-500 text-white shadow-md shadow-indigo-600/30"
+                    : isDone
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-200 text-slate-500"
+                }`}
+              >
+                {isDone ? (
+                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                    <path
+                      fillRule="evenodd"
+                      d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                ) : (
+                  i + 1
+                )}
+              </span>
+              <span
+                className={`hidden whitespace-nowrap text-xs font-medium sm:block ${
+                  isActive ? "text-indigo-700" : isDone ? "text-slate-600" : "text-slate-400"
+                }`}
+              >
+                {step.label}
+              </span>
+            </button>
+            {i < steps.length - 1 && (
+              <div className={`mx-2 h-0.5 flex-1 rounded transition-colors ${i < currentStep ? "bg-indigo-500" : "bg-slate-200"}`} />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function FinishPanel({ channel }: { channel: string }) {
+  const channelLabel = channel.charAt(0).toUpperCase() + channel.slice(1);
+  return (
+    <Card className="flex flex-col items-center gap-3 p-10 text-center">
+      <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 to-fuchsia-50 text-indigo-500 ring-1 ring-inset ring-indigo-600/10">
+        <svg className="h-7 w-7" viewBox="0 0 20 20" fill="currentColor">
+          <path
+            fillRule="evenodd"
+            d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z"
+            clipRule="evenodd"
+          />
+        </svg>
+      </span>
+      <p className="font-semibold text-slate-900">Your agent is ready</p>
+      <p className="max-w-sm text-sm text-slate-500">
+        Use the test chat step to try it out. {channelLabel} integration is coming soon — we&apos;ll let you know
+        as soon as you can connect this agent to {channelLabel} directly.
+      </p>
+    </Card>
+  );
+}
+
+function WhatsAppPanel({ token, agent }: { token: string; agent: Agent }) {
+  const [connection, setConnection] = useState<WhatsAppConnectionType | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showTestMode, setShowTestMode] = useState(false);
+
+  const [testPhoneNumberId, setTestPhoneNumberId] = useState("");
+  const [testWabaId, setTestWabaId] = useState("");
+  const [testAccessToken, setTestAccessToken] = useState("");
+  const [testDisplayNumber, setTestDisplayNumber] = useState("");
+
+  function refresh() {
+    setLoading(true);
+    setError(null);
+    getWhatsAppConnection(token, agent.id)
+      .then(setConnection)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load connection status"))
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(refresh, [token, agent.id]);
+
+  async function handleEmbeddedSignup() {
+    setError(null);
+    setConnecting(true);
+    try {
+      const result = await launchWhatsAppEmbeddedSignup();
+      const updated = await connectWhatsApp(token, agent.id, {
+        code: result.code,
+        phone_number_id: result.phoneNumberId,
+        waba_id: result.wabaId,
+      });
+      setConnection(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Connection failed. Please try again.");
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function handleTestConnect(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setConnecting(true);
+    try {
+      const updated = await connectWhatsApp(token, agent.id, {
+        access_token: testAccessToken.trim(),
+        phone_number_id: testPhoneNumberId.trim(),
+        waba_id: testWabaId.trim(),
+        display_phone_number: testDisplayNumber.trim() || undefined,
+      });
+      setConnection(updated);
+      // Don't leave a pasted secret sitting in component state longer than needed.
+      setTestAccessToken("");
+      setTestPhoneNumberId("");
+      setTestWabaId("");
+      setTestDisplayNumber("");
+      setShowTestMode(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Connection failed. Check the values and try again.");
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function handleDisconnect() {
+    setError(null);
+    try {
+      await disconnectWhatsApp(token, agent.id);
+      setConnection({ connected: false, display_phone_number: null, phone_number_id: null, waba_id: null, connected_at: null });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to disconnect");
+    }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.29-1.39a9.87 9.87 0 004.75 1.21h.01c5.46 0 9.9-4.45 9.9-9.9C21.96 6.45 17.5 2 12.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.36-.51.06-1.05.29-3.51-.73-2.96-1.23-4.85-4.23-5-4.43-.14-.19-1.2-1.6-1.2-3.05 0-1.46.76-2.17 1.03-2.47.27-.29.6-.36.8-.36.2 0 .4 0 .58.01.19.01.44-.07.68.53.24.6.83 2.06.9 2.21.07.15.11.32.02.51-.09.19-.14.3-.28.46-.14.16-.29.36-.42.48-.14.13-.28.28-.12.55.16.27.71 1.16 1.51 1.88 1.04.93 1.91 1.22 2.19 1.36.28.14.44.12.6-.07.16-.19.68-.79.86-1.06.18-.27.36-.22.6-.13.24.09 1.53.72 1.79.85.26.13.44.19.5.3.06.11.06.6-.18 1.28z" />
+          </svg>
+        }
+        title="Connect WhatsApp"
+        subtitle="Link a WhatsApp Business number so this agent can chat with customers on WhatsApp."
+      />
+
+      <div className="flex flex-col gap-5 p-6">
+        {loading ? (
+          <div className="flex items-center gap-2 text-sm text-slate-400">
+            <Spinner className="h-4 w-4" /> Checking connection status...
+          </div>
+        ) : connection?.connected ? (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
+            <div className="min-w-0">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-800">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Connected
+              </p>
+              <p className="mt-0.5 truncate text-sm text-emerald-700">
+                {connection.display_phone_number || connection.phone_number_id}
+              </p>
+            </div>
+            <Button variant="secondary" onClick={handleDisconnect} className="shrink-0">
+              Disconnect
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-col gap-2">
+              <Button onClick={handleEmbeddedSignup} loading={connecting}>
+                {connecting ? "Connecting..." : "Connect WhatsApp"}
+              </Button>
+              <p className="text-xs text-slate-400">
+                Opens Meta&apos;s secure signup popup. Requires a Facebook Business account that manages a WhatsApp
+                Business number.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
+              <strong>Not yet approved for customer numbers?</strong> Meta&apos;s{" "}
+              <code className="rounded bg-amber-100/80 px-1 py-0.5 font-mono">whatsapp_business_management</code>{" "}
+              review can take time. Until it&apos;s approved, use{" "}
+              <button
+                type="button"
+                onClick={() => setShowTestMode((s) => !s)}
+                className="font-semibold underline underline-offset-2"
+              >
+                test mode
+              </button>{" "}
+              below with your app&apos;s free WhatsApp test number to verify the whole flow end to end.
+            </div>
+
+            {showTestMode && (
+              <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <p className="text-xs text-slate-500">
+                  From the Meta App Dashboard: <strong>WhatsApp → API Setup</strong>. Copy the test number&apos;s
+                  Phone number ID, WhatsApp Business Account ID, and temporary access token.
+                </p>
+                <div>
+                  <Label htmlFor="wa-test-phone-id">Phone number ID</Label>
+                  <Input
+                    id="wa-test-phone-id"
+                    type="text"
+                    required
+                    value={testPhoneNumberId}
+                    onChange={(e) => setTestPhoneNumberId(e.target.value)}
+                    placeholder="e.g. 109876543210987"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wa-test-waba-id">WhatsApp Business Account ID</Label>
+                  <Input
+                    id="wa-test-waba-id"
+                    type="text"
+                    required
+                    value={testWabaId}
+                    onChange={(e) => setTestWabaId(e.target.value)}
+                    placeholder="e.g. 123456789012345"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wa-test-token">Temporary access token</Label>
+                  <Input
+                    id="wa-test-token"
+                    type="password"
+                    required
+                    value={testAccessToken}
+                    onChange={(e) => setTestAccessToken(e.target.value)}
+                    placeholder="EAAG..."
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="wa-test-display">Display number (optional)</Label>
+                  <Input
+                    id="wa-test-display"
+                    type="text"
+                    value={testDisplayNumber}
+                    onChange={(e) => setTestDisplayNumber(e.target.value)}
+                    placeholder="+1 555 000 0000"
+                  />
+                </div>
+                <Button type="submit" variant="secondary" loading={connecting} className="self-start">
+                  {connecting ? "Connecting..." : "Connect test number"}
+                </Button>
+              </form>
+            )}
+          </>
+        )}
+
+        <FieldError>{error}</FieldError>
+      </div>
+    </Card>
+  );
+}
+
+function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
+  const [connection, setConnection] = useState<MessengerConnectionType | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showTestMode, setShowTestMode] = useState(false);
+  const [pageId, setPageId] = useState("");
+  const [pageName, setPageName] = useState("");
+  const [accessToken, setAccessToken] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    getMessengerConnection(token, agent.id).then(setConnection)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load connection status"))
+      .finally(() => setLoading(false));
+  }, [token, agent.id]);
+
+  async function handleLogin() {
+    setError(null); setConnecting(true);
+    try {
+      const result = await launchMessengerLogin();
+      setConnection(await connectMessenger(token, agent.id, { code: result.code, page_id: result.pageId }));
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleTestConnect(e: FormEvent) {
+    e.preventDefault(); setError(null); setConnecting(true);
+    try {
+      setConnection(await connectMessenger(token, agent.id, { access_token: accessToken.trim(), page_id: pageId.trim(), page_name: pageName.trim() || undefined }));
+      setAccessToken(""); setPageId(""); setPageName(""); setShowTestMode(false);
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleDisconnect() {
+    setError(null);
+    try { await disconnectMessenger(token, agent.id); setConnection({ connected: false, page_id: null, page_name: null, connected_at: null }); }
+    catch (err) { setError(err instanceof Error ? err.message : "Failed to disconnect"); }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={<span className="text-xl font-bold">m</span>}
+        title="Connect Messenger"
+        subtitle="Link a Facebook Page so this agent can chat with visitors on Messenger."
+      />
+      <div className="flex flex-col gap-5 p-6">
+        {loading ? <div className="flex items-center gap-2 text-sm text-slate-400"><Spinner className="h-4 w-4" /> Checking connection status...</div>
+        : connection?.connected ? (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
+            <div><p className="text-sm font-semibold text-emerald-800">Connected</p><p className="text-sm text-emerald-700">{connection.page_name || connection.page_id}</p></div>
+            <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
+          </div>
+        ) : <>
+          <div className="flex flex-col gap-2">
+            <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Messenger"}</Button>
+            <p className="text-xs text-slate-400">Opens Facebook Login and connects a Page you manage.</p>
+          </div>
+          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test Page token</button>
+          {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div><Label htmlFor="messenger-page-id">Page ID</Label><Input id="messenger-page-id" required value={pageId} onChange={(e) => setPageId(e.target.value)} /></div>
+            <div><Label htmlFor="messenger-page-name">Page name (optional)</Label><Input id="messenger-page-name" value={pageName} onChange={(e) => setPageName(e.target.value)} /></div>
+            <div><Label htmlFor="messenger-token">Page access token</Label><Input id="messenger-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
+            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test Page</Button>
+          </form>}
+        </>}
+        <FieldError>{error}</FieldError>
+      </div>
+    </Card>
+  );
+}
+
+function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
+  const [connection, setConnection] = useState<InstagramConnectionType | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showTestMode, setShowTestMode] = useState(false);
+  const [pageId, setPageId] = useState("");
+  const [accessToken, setAccessToken] = useState("");
+
+  useEffect(() => {
+    setLoading(true);
+    getInstagramConnection(token, agent.id).then(setConnection)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load connection status"))
+      .finally(() => setLoading(false));
+  }, [token, agent.id]);
+
+  async function handleLogin() {
+    setError(null); setConnecting(true);
+    try {
+      const result = await launchInstagramLogin();
+      setConnection(await connectInstagram(token, agent.id, { code: result.code, page_id: result.pageId }));
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleTestConnect(e: FormEvent) {
+    e.preventDefault(); setError(null); setConnecting(true);
+    try {
+      setConnection(await connectInstagram(token, agent.id, { access_token: accessToken.trim(), page_id: pageId.trim() }));
+      setAccessToken(""); setPageId(""); setShowTestMode(false);
+    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function handleDisconnect() {
+    setError(null);
+    try { await disconnectInstagram(token, agent.id); setConnection({ connected: false, ig_account_id: null, ig_username: null, page_id: null, connected_at: null }); }
+    catch (err) { setError(err instanceof Error ? err.message : "Failed to disconnect"); }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={<span className="text-xl font-bold">ig</span>}
+        title="Connect Instagram"
+        subtitle="Link an Instagram Professional (Business or Creator) account so this agent can chat with visitors on Instagram."
+      />
+      <div className="flex flex-col gap-5 p-6">
+        {loading ? <div className="flex items-center gap-2 text-sm text-slate-400"><Spinner className="h-4 w-4" /> Checking connection status...</div>
+        : connection?.connected ? (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
+            <div><p className="text-sm font-semibold text-emerald-800">Connected</p><p className="text-sm text-emerald-700">@{connection.ig_username || connection.ig_account_id}</p></div>
+            <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
+          </div>
+        ) : <>
+          <div className="flex flex-col gap-2">
+            <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Instagram"}</Button>
+            <p className="text-xs text-slate-400">Opens Facebook Login and connects the Instagram Professional account linked to a Page you manage.</p>
+          </div>
+          <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
+            <strong>Not a Professional account yet?</strong> In Instagram, go to Settings &gt; Account type and tools &gt;
+            Switch to professional account, then link it to your Facebook Page before connecting.
+          </div>
+          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test Page token</button>
+          {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div><Label htmlFor="instagram-page-id">Page ID</Label><Input id="instagram-page-id" required value={pageId} onChange={(e) => setPageId(e.target.value)} /></div>
+            <div><Label htmlFor="instagram-token">Page access token</Label><Input id="instagram-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
+            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test Page</Button>
+          </form>}
+        </>}
+        <FieldError>{error}</FieldError>
+      </div>
+    </Card>
+  );
+}
+
+function PanelHeader({ icon, title, subtitle }: { icon: React.ReactNode; title: string; subtitle: string }) {
+  return (
+    <div className="flex items-start gap-3 border-b border-slate-100 bg-slate-50/40 px-5 py-4">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-50 to-fuchsia-50 text-indigo-600 ring-1 ring-inset ring-indigo-600/10">
+        {icon}
+      </span>
+      <div>
+        <h3 className="font-semibold text-slate-900">{title}</h3>
+        <p className="text-xs text-slate-500">{subtitle}</p>
+      </div>
+    </div>
+  );
+}
+
+function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
+  const [sources, setSources] = useState<KnowledgeSource[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pastedText, setPastedText] = useState("");
+  const [sourceName, setSourceName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  function refresh() {
+    setLoading(true);
+    listKnowledgeSources(token, agent.id)
+      .then(setSources)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load knowledge"))
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(refresh, [token, agent.id]);
+
+  async function handlePasteSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setUploading(true);
+    try {
+      await uploadKnowledgeText(token, agent.id, pastedText, sourceName);
+      setPastedText("");
+      setSourceName("");
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setUploading(true);
+    try {
+      await uploadKnowledgeFile(token, agent.id, file);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleDelete(name: string) {
+    setError(null);
+    try {
+      await deleteKnowledgeSource(token, agent.id, name);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    }
+  }
+
+  return (
+    <Card className="flex flex-col overflow-hidden">
+      <PanelHeader
+        icon={
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path d="M2 4.5A2.5 2.5 0 014.5 2h6.879a2.5 2.5 0 011.767.732l1.122 1.121A2.5 2.5 0 0115.121 4.5H15.5A2.5 2.5 0 0118 7v6.5A2.5 2.5 0 0115.5 16h-11A2.5 2.5 0 012 13.5v-9z" />
+          </svg>
+        }
+        title="Knowledge base"
+        subtitle="Give this agent context to answer from."
+      />
+
+      <div className="flex flex-col gap-4 p-5">
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading}
+          className="flex flex-col items-center gap-1 rounded-xl border-2 border-dashed border-slate-200 px-4 py-6 text-center transition hover:border-indigo-300 hover:bg-indigo-50/40 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <svg className="h-6 w-6 text-slate-400" viewBox="0 0 20 20" fill="currentColor">
+            <path
+              fillRule="evenodd"
+              d="M10 3a.75.75 0 01.75.75v6.69l2.22-2.22a.75.75 0 111.06 1.06l-3.5 3.5a.75.75 0 01-1.06 0l-3.5-3.5a.75.75 0 111.06-1.06l2.22 2.22V3.75A.75.75 0 0110 3zM3.5 13.5a.75.75 0 01.75.75v1a.75.75 0 00.75.75h10a.75.75 0 00.75-.75v-1a.75.75 0 011.5 0v1a2.25 2.25 0 01-2.25 2.25h-10A2.25 2.25 0 012.75 15.25v-1a.75.75 0 01.75-.75z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span className="text-sm font-medium text-slate-600">Upload a PDF or .txt file</span>
+          <span className="text-xs text-slate-400">Click to browse</span>
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.txt,application/pdf,text/plain"
+          onChange={handleFileChange}
+          disabled={uploading}
+          className="hidden"
+        />
+
+        <div className="flex items-center gap-3 text-xs text-slate-400">
+          <div className="h-px flex-1 bg-slate-200" />
+          or paste text
+          <div className="h-px flex-1 bg-slate-200" />
+        </div>
+
+        <form onSubmit={handlePasteSubmit} className="flex flex-col gap-2">
+          <Input
+            type="text"
+            placeholder="Source name (optional)"
+            value={sourceName}
+            onChange={(e) => setSourceName(e.target.value)}
+          />
+          <Textarea
+            rows={4}
+            placeholder="Paste an FAQ or reference text here..."
+            value={pastedText}
+            onChange={(e) => setPastedText(e.target.value)}
+          />
+          <Button type="submit" variant="secondary" loading={uploading} disabled={!pastedText.trim()} className="self-start">
+            {uploading ? "Uploading..." : "Add to knowledge base"}
+          </Button>
+        </form>
+
+        <FieldError>{error}</FieldError>
+
+        <div>
+          <Label className="mb-2">Uploaded sources</Label>
+          {loading ? (
+            <div className="flex items-center gap-2 text-sm text-slate-400">
+              <Spinner className="h-3.5 w-3.5" /> Loading...
+            </div>
+          ) : sources.length === 0 ? (
+            <p className="text-sm text-slate-400">Nothing uploaded yet.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100">
+              {sources.map((s) => (
+                <li key={s.source_name} className="flex items-center justify-between gap-3 bg-slate-50/50 px-3 py-2 text-sm">
+                  <span className="truncate text-slate-700">
+                    {s.source_name}{" "}
+                    <span className="text-slate-400">
+                      ({s.chunk_count} chunk{s.chunk_count === 1 ? "" : "s"})
+                    </span>
+                  </span>
+                  <button
+                    onClick={() => handleDelete(s.source_name)}
+                    className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                    aria-label={`Remove ${s.source_name}`}
+                  >
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path
+                        fillRule="evenodd"
+                        d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.808a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function TestChatPanel({
+  token,
+  agent,
+  onMessageSent,
+}: {
+  token: string;
+  agent: Agent;
+  onMessageSent?: () => void;
+}) {
+  const [visitorId] = useState(() => `test-${crypto.randomUUID()}`);
+  const [messages, setMessages] = useState<ChatBubble[]>([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, sending]);
+
+  async function handleSend(e: FormEvent) {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text) return;
+    setError(null);
+    setInput("");
+    setMessages((prev) => [...prev, { sender: "visitor", text }]);
+    setSending(true);
+    try {
+      const res = await sendTestChatMessage(token, agent.id, visitorId, text);
+      setMessages((prev) => [...prev, { sender: "agent", text: res.reply }]);
+      onMessageSent?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to get a reply");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <Card className="flex flex-col overflow-hidden">
+      <PanelHeader
+        icon={
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path
+              fillRule="evenodd"
+              d="M10 2c-4.42 0-8 2.91-8 6.5 0 1.75.87 3.34 2.28 4.5-.09.72-.32 1.68-.98 2.6a.5.5 0 00.54.77c1.35-.34 2.4-.94 3.1-1.42.65.15 1.34.23 2.06.23 4.42 0 8-2.91 8-6.5S14.42 2 10 2z"
+              clipRule="evenodd"
+            />
+          </svg>
+        }
+        title={`Test chat with ${agent.name}`}
+        subtitle="Try it out before connecting a real channel."
+      />
+
+      <div ref={scrollRef} className="thin-scrollbar flex h-80 flex-col gap-3 overflow-y-auto p-5">
+        {messages.length === 0 && (
+          <p className="m-auto text-center text-sm text-slate-400">Say hello to start the conversation.</p>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} className={`flex ${m.sender === "visitor" ? "justify-end" : "justify-start"}`}>
+            <div
+              className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
+                m.sender === "visitor"
+                  ? "rounded-br-sm bg-indigo-600 text-white"
+                  : "rounded-bl-sm bg-slate-100 text-slate-800"
+              }`}
+            >
+              {m.text}
+            </div>
+          </div>
+        ))}
+        {sending && (
+          <div className="flex justify-start">
+            <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm bg-slate-100 px-4 py-2.5">
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.3s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.15s]" />
+              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-slate-100 p-4">
+        <FieldError>{error}</FieldError>
+        <form onSubmit={handleSend} className="flex gap-2">
+          <Input
+            type="text"
+            placeholder="Type a message..."
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            className="flex-1"
+          />
+          <Button type="submit" disabled={sending || !input.trim()} aria-label="Send message" className="px-4">
+            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path d="M3.105 2.289a.75.75 0 00-.826.95l1.414 4.925A1.5 1.5 0 005.135 9.25h6.115a.75.75 0 010 1.5H5.135a1.5 1.5 0 00-1.442 1.086l-1.414 4.926a.75.75 0 00.826.95 28.897 28.897 0 0015.293-7.155.75.75 0 000-1.114A28.897 28.897 0 003.105 2.289z" />
+            </svg>
+          </Button>
+        </form>
+      </div>
+    </Card>
+  );
+}
+
+function EmbedPanel({ agent, widgetKey }: { agent: Agent; widgetKey: string | null }) {
+  const [copied, setCopied] = useState(false);
+
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const widgetSrc =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/widget.js`
+      : "/widget.js";
+
+  const colorAttr = agent.brand_color ? `\n  data-color="${agent.brand_color}"` : "";
+  const welcomeAttr = agent.welcome_message
+    ? `\n  data-welcome="${agent.welcome_message.replace(/"/g, "&quot;")}"`
+    : "";
+
+  const snippet =
+    widgetKey
+      ? `<script\n  src="${widgetSrc}"\n  data-agent-id="${agent.id}"\n  data-widget-key="${widgetKey}"\n  data-api-url="${apiUrl}"\n  data-bot-name="${agent.name}"${colorAttr}${welcomeAttr}\n  async\n></script>`
+      : "Loading…";
+
+  function handleCopy() {
+    if (!widgetKey) return;
+    navigator.clipboard.writeText(snippet).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path
+              fillRule="evenodd"
+              d="M6.28 5.22a.75.75 0 010 1.06L2.56 10l3.72 3.72a.75.75 0 01-1.06 1.06L.97 10.53a.75.75 0 010-1.06l4.25-4.25a.75.75 0 011.06 0zm7.44 0a.75.75 0 011.06 0l4.25 4.25a.75.75 0 010 1.06l-4.25 4.25a.75.75 0 01-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 010-1.06zM11.377 2.011a.75.75 0 01.612.867l-2.5 14.5a.75.75 0 01-1.478-.255l2.5-14.5a.75.75 0 01.866-.612z"
+              clipRule="evenodd"
+            />
+          </svg>
+        }
+        title="Embed on your website"
+        subtitle="Paste this snippet into your site's HTML, just before the closing </body> tag."
+      />
+
+      <div className="flex flex-col gap-4 p-5">
+        <div className="relative">
+          <pre className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-700 select-all">
+            {snippet}
+          </pre>
+          <button
+            onClick={handleCopy}
+            disabled={!widgetKey}
+            className="absolute right-3 top-3 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {copied ? (
+              <>
+                <svg className="h-3.5 w-3.5 text-emerald-500" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
+                </svg>
+                Copied!
+              </>
+            ) : (
+              <>
+                <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M7 3.5A1.5 1.5 0 018.5 2h3.879a1.5 1.5 0 011.06.44l3.122 3.12A1.5 1.5 0 0117 6.622V12.5a1.5 1.5 0 01-1.5 1.5h-1v-3.379a3 3 0 00-.879-2.121L10.5 5.379A3 3 0 008.379 4.5H7v-1z" />
+                  <path d="M4.5 6A1.5 1.5 0 003 7.5v9A1.5 1.5 0 004.5 18h7a1.5 1.5 0 001.5-1.5v-5.879a1.5 1.5 0 00-.44-1.06L9.44 6.439A1.5 1.5 0 008.378 6H4.5z" />
+                </svg>
+                Copy
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Optional attributes</p>
+          <ul className="flex flex-col gap-1 text-xs text-slate-600">
+            <li><code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-indigo-700">data-color</code> — primary colour (hex, e.g. <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">#4f46e5</code>)</li>
+            <li><code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-indigo-700">data-position</code> — <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">right</code> (default) or <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">left</code></li>
+            <li><code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-indigo-700">data-welcome</code> — opening message shown before the visitor types</li>
+          </ul>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+const PRESET_ICONS: { id: string; label: string; render: (cls?: string) => React.ReactNode }[] = [
+  {
+    id: "chat",
+    label: "Chat",
+    render: (cls = "h-4 w-4") => (
+      <svg className={cls} viewBox="0 0 20 20" fill="currentColor">
+        <path fillRule="evenodd" d="M10 2c-4.418 0-8 2.91-8 6.5 0 1.75.87 3.34 2.28 4.5-.09.72-.32 1.68-.98 2.6a.5.5 0 00.54.77c1.35-.34 2.4-.94 3.1-1.42.65.15 1.34.23 2.06.23 4.418 0 8-2.91 8-6.5S14.418 2 10 2z" clipRule="evenodd" />
+      </svg>
+    ),
+  },
+  {
+    id: "star",
+    label: "Star",
+    render: (cls = "h-4 w-4") => (
+      <svg className={cls} viewBox="0 0 20 20" fill="currentColor">
+        <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+      </svg>
+    ),
+  },
+  {
+    id: "heart",
+    label: "Heart",
+    render: (cls = "h-4 w-4") => (
+      <svg className={cls} viewBox="0 0 20 20" fill="currentColor">
+        <path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" />
+      </svg>
+    ),
+  },
+  {
+    id: "zap",
+    label: "Zap",
+    render: (cls = "h-4 w-4") => (
+      <svg className={cls} viewBox="0 0 20 20" fill="currentColor">
+        <path fillRule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.381z" clipRule="evenodd" />
+      </svg>
+    ),
+  },
+  {
+    id: "bell",
+    label: "Bell",
+    render: (cls = "h-4 w-4") => (
+      <svg className={cls} viewBox="0 0 20 20" fill="currentColor">
+        <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
+      </svg>
+    ),
+  },
+  {
+    id: "globe",
+    label: "Globe",
+    render: (cls = "h-4 w-4") => (
+      <svg className={cls} viewBox="0 0 20 20" fill="currentColor">
+        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM4.332 7.027A7.01 7.01 0 003.06 10c0 .828.143 1.623.407 2.361.64-.176 1.458-.361 2.373-.361.378 0 .762.032 1.146.096-.062-.82-.096-1.67-.096-2.548 0-.54.013-1.07.039-1.586-.884.053-1.764.2-2.597.465zm1.536 6.368A5.512 5.512 0 0010 15.5c1.47 0 2.795-.576 3.774-1.517-.66-.35-1.562-.647-2.67-.803a19.78 19.78 0 01-2.208 0c-1.108.156-2.01.453-2.67.803zm8.304-4.887a18.33 18.33 0 00-.039-1.586c-.833-.265-1.713-.412-2.597-.465.026.516.039 1.046.039 1.586 0 .878-.034 1.728-.096 2.548.384-.064.768-.096 1.146-.096.915 0 1.733.185 2.373.361.264-.738.407-1.533.407-2.361 0-1.07-.265-2.077-.733-2.987z" clipRule="evenodd" />
+      </svg>
+    ),
+  },
+];
+
+function BrandingPanel({
+  token,
+  agent,
+  onUpdated,
+}: {
+  token: string;
+  agent: Agent;
+  onUpdated?: (updated: Agent) => void;
+}) {
+  const [name, setName] = useState(agent.name);
+  const [welcomeMessage, setWelcomeMessage] = useState(agent.welcome_message || "");
+  const [quickQuestions, setQuickQuestions] = useState<QuickQuestion[]>(agent.quick_questions || []);
+  const [brandColor, setBrandColor] = useState(agent.brand_color || "#4f46e5");
+  const [avatarPreset, setAvatarPreset] = useState<string | null>(agent.avatar_preset || null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(agent.avatar_url || null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarFilePreview, setAvatarFilePreview] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setName(agent.name);
+    setWelcomeMessage(agent.welcome_message || "");
+    setQuickQuestions(agent.quick_questions || []);
+    setBrandColor(agent.brand_color || "#4f46e5");
+    setAvatarPreset(agent.avatar_preset || null);
+    setAvatarUrl(agent.avatar_url || null);
+    setAvatarFile(null);
+    setAvatarFilePreview(null);
+    setError(null);
+  }, [agent.id, agent.name, agent.welcome_message, agent.quick_questions, agent.brand_color, agent.avatar_preset, agent.avatar_url]);
+
+  function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setAvatarFile(file);
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      setAvatarFilePreview(evt.target?.result as string);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleRemoveCustomAvatar() {
+    setAvatarFile(null);
+    setAvatarFilePreview(null);
+    setAvatarUrl(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  function handleSelectPreset(presetId: string) {
+    if (avatarPreset === presetId) {
+      setAvatarPreset(null);
+    } else {
+      setAvatarPreset(presetId);
+    }
+  }
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSavedSuccess(false);
+
+    try {
+      let currentAgent = agent;
+      if (avatarFile) {
+        currentAgent = await uploadAgentAvatar(token, agent.id, avatarFile);
+        setAvatarUrl(currentAgent.avatar_url);
+        setAvatarFile(null);
+        setAvatarFilePreview(null);
+      }
+
+      const questionsList = quickQuestions
+        .map((q) => ({ question: q.question.trim(), purpose: q.purpose?.trim() || null }))
+        .filter((q) => q.question)
+        .slice(0, 5);
+
+      const patch: Partial<Agent> = {
+        name: name.trim() || agent.name,
+        welcome_message: welcomeMessage.trim() || null,
+        quick_questions: questionsList.length ? questionsList : null,
+        brand_color: brandColor || "#4f46e5",
+        avatar_preset: avatarPreset || null,
+      };
+
+      if (!avatarFile && avatarUrl === null && agent.avatar_url !== null) {
+        patch.avatar_url = null;
+      }
+
+      const updated = await updateAgent(token, agent.id, patch);
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+      onUpdated?.(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save branding");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Active avatar resolution for preview
+  const activeCustomSrc = avatarFilePreview || avatarUrl;
+  const activePreset = PRESET_ICONS.find((p) => p.id === avatarPreset);
+  const initialLetter = (name.trim() || "A")[0].toUpperCase();
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path d="M10 2a6 6 0 00-6 6v3.586l-.707.707A1 1 0 004 14h12a1 1 0 00.707-1.707L16 11.586V8a6 6 0 00-6-6zM10 18a3 3 0 01-3-3h6a3 3 0 01-3 3z" />
+          </svg>
+        }
+        title="Bot branding & configuration"
+        subtitle="Customize your bot's name, greeting, avatar, and color. Updates reflect live in the widget."
+      />
+
+      <div className="grid grid-cols-1 gap-8 p-6 lg:grid-cols-2">
+        {/* Left column: Configuration Form */}
+        <form onSubmit={handleSave} className="flex flex-col gap-5">
+          <div>
+            <Label htmlFor="bot-name">Bot display name</Label>
+            <Input
+              id="bot-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Support Assistant"
+              required
+            />
+            <p className="mt-1 text-xs text-slate-400">Shown in the widget header and tab title.</p>
+          </div>
+
+          <div>
+            <Label htmlFor="welcome-msg">Welcome greeting message</Label>
+            <Textarea
+              id="welcome-msg"
+              rows={3}
+              value={welcomeMessage}
+              onChange={(e) => setWelcomeMessage(e.target.value)}
+              placeholder="Hi! How can I help you today?"
+            />
+            <p className="mt-1 text-xs text-slate-400">Sent automatically when a visitor first opens the widget.</p>
+          </div>
+
+          <div>
+            <Label>Quick questions (up to 5)</Label>
+            <p className="mb-2 text-xs text-slate-400">
+              Shown as clickable suggestion chips before the visitor sends their first message. &quot;Purpose&quot;
+              is an internal note only — visitors never see it and it&apos;s never sent to the AI.
+            </p>
+            <div className="flex flex-col gap-2">
+              {quickQuestions.map((q, i) => (
+                <div key={i} className="flex items-start gap-2">
+                  <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Input
+                      type="text"
+                      value={q.question}
+                      onChange={(e) =>
+                        setQuickQuestions((prev) =>
+                          prev.map((item, idx) => (idx === i ? { ...item, question: e.target.value } : item))
+                        )
+                      }
+                      placeholder="Question text, e.g. What are your hours?"
+                    />
+                    <Input
+                      type="text"
+                      value={q.purpose ?? ""}
+                      onChange={(e) =>
+                        setQuickQuestions((prev) =>
+                          prev.map((item, idx) => (idx === i ? { ...item, purpose: e.target.value } : item))
+                        )
+                      }
+                      placeholder="Purpose / internal note (optional)"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQuickQuestions((prev) => prev.filter((_, idx) => idx !== i))}
+                    className="mt-1 shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                    aria-label="Remove question"
+                  >
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path
+                        fillRule="evenodd"
+                        d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.808a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              ))}
+              {quickQuestions.length === 0 && (
+                <p className="rounded-xl border border-dashed border-slate-200 px-4 py-4 text-center text-xs text-slate-400">
+                  No quick questions yet — the widget will fall back to a generic default list.
+                </p>
+              )}
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() =>
+                setQuickQuestions((prev) =>
+                  prev.length >= 5 ? prev : [...prev, { question: "", purpose: "" }]
+                )
+              }
+              disabled={quickQuestions.length >= 5}
+              className="mt-2"
+            >
+              + Add question
+            </Button>
+          </div>
+
+          <div>
+            <Label>Primary brand color</Label>
+            <div className="flex items-center gap-3">
+              <input
+                type="color"
+                value={brandColor}
+                onChange={(e) => setBrandColor(e.target.value)}
+                className="h-10 w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                aria-label="Pick color"
+              />
+              <Input
+                type="text"
+                value={brandColor}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val.startsWith("#") || val === "") setBrandColor(val);
+                  else setBrandColor("#" + val);
+                }}
+                maxLength={7}
+                placeholder="#4f46e5"
+                className="w-32 font-mono uppercase"
+              />
+              <span className="text-xs text-slate-400">Accent for header, bubble & user messages</span>
+            </div>
+          </div>
+
+          <div>
+            <Label>Bot avatar</Label>
+            <p className="mb-2 text-xs text-slate-500">Pick a preset icon or upload a custom image (custom image takes precedence).</p>
+
+            {/* Custom Avatar Upload */}
+            <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Custom Image</span>
+              <div className="mt-2.5 flex items-center gap-3">
+                {activeCustomSrc ? (
+                  <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white shadow-sm">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={activeCustomSrc} alt="Custom avatar preview" className="h-full w-full object-cover" />
+                  </div>
+                ) : (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-dashed border-slate-300 bg-slate-100 text-xs text-slate-400">
+                    None
+                  </div>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:bg-slate-50"
+                    >
+                      {activeCustomSrc ? "Replace image" : "Upload image"}
+                    </button>
+                    {activeCustomSrc && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveCustomAvatar}
+                        className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-100"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-400">PNG, JPG, WebP, GIF under 5 MB</span>
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleFileSelected}
+                  className="hidden"
+                />
+              </div>
+            </div>
+
+            {/* Preset Icons */}
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Preset Icons</span>
+              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {PRESET_ICONS.map((p) => {
+                  const isSelected = avatarPreset === p.id && !activeCustomSrc;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleSelectPreset(p.id)}
+                      className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 text-xs transition ${
+                        isSelected
+                          ? "border-indigo-600 bg-indigo-50/70 text-indigo-700 shadow-sm"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <div
+                        className="flex h-8 w-8 items-center justify-center rounded-lg"
+                        style={{ backgroundColor: isSelected ? brandColor : "#f1f5f9", color: isSelected ? "#fff" : "#64748b" }}
+                      >
+                        {p.render("h-4 w-4")}
+                      </div>
+                      <span className="text-[11px] font-medium">{p.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <FieldError>{error}</FieldError>
+
+          <div className="flex items-center gap-3 pt-2">
+            <Button type="submit" loading={saving}>
+              {saving ? "Saving..." : "Save branding"}
+            </Button>
+            {savedSuccess && (
+              <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
+                <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
+                </svg>
+                Changes saved!
+              </span>
+            )}
+          </div>
+        </form>
+
+        {/* Right column: Live Widget Preview */}
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-6">
+          <div className="mb-3 flex w-full max-w-[320px] items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Live Preview</span>
+            <span className="flex items-center gap-1 text-[11px] text-emerald-600">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Real-time
+            </span>
+          </div>
+
+          {/* Mini Mock Widget Window */}
+          <div className="relative w-full max-w-[320px] overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xl transition-all">
+            {/* Header */}
+            <div
+              className="flex items-center gap-2.5 px-4 py-3 text-white transition-colors duration-200"
+              style={{ backgroundColor: brandColor }}
+            >
+              {/* Avatar */}
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/25 text-xs font-bold text-white shadow-inner">
+                {activeCustomSrc ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={activeCustomSrc} alt="Avatar" className="h-full w-full object-cover" />
+                ) : activePreset ? (
+                  activePreset.render("h-4 w-4 text-white")
+                ) : (
+                  initialLetter
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-semibold leading-tight">{name || "Assistant"}</div>
+                <div className="text-[10px] text-white/80">Typically replies instantly</div>
+              </div>
+              <div className="rounded p-1 text-white/80">
+                <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Chat Messages */}
+            <div className="flex h-56 flex-col gap-2.5 overflow-y-auto bg-slate-50/50 p-3.5 text-xs">
+              {/* Welcome message */}
+              <div className="flex justify-start">
+                <div className="max-w-[85%] rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-slate-800 shadow-sm border border-slate-100">
+                  {welcomeMessage || "Hi! How can I help you today?"}
+                </div>
+              </div>
+
+              {/* Sample visitor message */}
+              <div className="flex justify-end">
+                <div
+                  className="max-w-[85%] rounded-2xl rounded-br-sm px-3 py-2 text-white shadow-sm transition-colors duration-200"
+                  style={{ backgroundColor: brandColor }}
+                >
+                  What are your business hours?
+                </div>
+              </div>
+
+              {/* Sample bot response */}
+              <div className="flex justify-start">
+                <div className="max-w-[85%] rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-slate-800 shadow-sm border border-slate-100">
+                  We are available Monday to Friday, 9am to 6pm!
+                </div>
+              </div>
+            </div>
+
+            {/* Input Bar */}
+            <div className="flex items-center gap-2 border-t border-slate-100 bg-white p-2.5">
+              <div className="flex-1 rounded-lg border border-slate-200 bg-slate-50/50 px-2.5 py-1.5 text-[11px] text-slate-400">
+                Type a message...
+              </div>
+              <div
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-white shadow-sm transition-colors duration-200"
+                style={{ backgroundColor: brandColor }}
+              >
+                <svg className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M3.105 2.289a.75.75 0 00-.826.95l1.414 4.925A1.5 1.5 0 005.135 9.25h6.115a.75.75 0 010 1.5H5.135a1.5 1.5 0 00-1.442 1.086l-1.414 4.926a.75.75 0 00.826.95 28.897 28.897 0 0015.293-7.155.75.75 0 000-1.114A28.897 28.897 0 003.105 2.289z" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="bg-slate-50 py-1 text-center text-[9px] text-slate-400">
+              Powered by Digidara
+            </div>
+          </div>
+
+          {/* Launcher Bubble Preview */}
+          <div className="mt-4 flex items-center gap-2 text-xs text-slate-400">
+            <span>Launcher Bubble:</span>
+            <div
+              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full text-white shadow-md transition-transform hover:scale-105"
+              style={{ backgroundColor: brandColor }}
+            >
+              {activeCustomSrc ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={activeCustomSrc} alt="Avatar bubble" className="h-full w-full object-cover" />
+              ) : activePreset ? (
+                activePreset.render("h-4 w-4 text-white")
+              ) : (
+                <svg className="h-4 w-4 fill-white" viewBox="0 0 24 24">
+                  <path d="M20 2H4a2 2 0 00-2 2v13a2 2 0 002 2h3l3 3 3-3h5a2 2 0 002-2V4a2 2 0 00-2-2z" />
+                </svg>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* LeadCapturePanel                                                     */
+/* ------------------------------------------------------------------ */
+
+const FIELD_MODES: { value: LeadFieldMode; label: string; desc: string }[] = [
+  { value: "required", label: "Required", desc: "Visitor must fill this in" },
+  { value: "optional", label: "Optional", desc: "Shown but skippable" },
+  { value: "hidden",   label: "Hidden",   desc: "Not shown at all" },
+];
+
+function ModeSelector({
+  value,
+  onChange,
+}: {
+  value: LeadFieldMode;
+  onChange: (v: LeadFieldMode) => void;
+}) {
+  return (
+    <div className="flex gap-1.5">
+      {FIELD_MODES.map((m) => (
+        <button
+          key={m.value}
+          type="button"
+          title={m.desc}
+          onClick={() => onChange(m.value)}
+          className={`rounded-lg border px-3 py-1 text-xs font-medium transition ${
+            value === m.value
+              ? "border-indigo-600 bg-indigo-600 text-white shadow-sm"
+              : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
+          }`}
+        >
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const FIELD_TYPES: { value: LeadFieldType; label: string; placeholder: string }[] = [
+  { value: "text", label: "Text", placeholder: "Short answer" },
+  { value: "email", label: "Email", placeholder: "you@example.com" },
+  { value: "phone", label: "Phone", placeholder: "+1 555 000 0000" },
+  { value: "number", label: "Number", placeholder: "0" },
+];
+
+function LeadFormPreview({
+  fields,
+  brandColor,
+  botName,
+  avatarSrc,
+  avatarPreset,
+}: {
+  fields: LeadCaptureField[];
+  brandColor: string;
+  botName: string;
+  avatarSrc: string | null;
+  avatarPreset: string | null;
+}) {
+  const initialLetter = (botName.trim() || "A")[0].toUpperCase();
+  const activePreset = PRESET_ICONS.find((p) => p.id === avatarPreset);
+  const visibleFields = fields.filter((f) => f.mode !== "hidden");
+  const allHidden = visibleFields.length === 0;
+
+  const fieldStyle =
+    "w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-400 mb-1.5";
+
+  return (
+    <div className="relative w-full max-w-[320px] overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xl">
+      {/* Header */}
+      <div
+        className="flex items-center gap-2.5 px-4 py-3 text-white transition-colors duration-200"
+        style={{ backgroundColor: brandColor }}
+      >
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/25 text-xs font-bold text-white shadow-inner">
+          {avatarSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={avatarSrc} alt="Avatar" className="h-full w-full object-cover" />
+          ) : activePreset ? (
+            activePreset.render("h-4 w-4 text-white")
+          ) : (
+            initialLetter
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs font-semibold leading-tight">{botName || "Assistant"}</div>
+          <div className="text-[10px] text-white/80">Online &middot; AI-Powered</div>
+        </div>
+        <div className="rounded p-1 text-white/80">
+          <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+          </svg>
+        </div>
+      </div>
+
+      {/* Conversational preview — matches how the widget actually asks now */}
+      <div className="flex flex-col p-4">
+        {allHidden ? (
+          <p className="py-4 text-center text-[11px] text-slate-400">
+            All fields hidden — the widget never asks for details.
+          </p>
+        ) : (
+          <>
+            <p className="mb-3 text-[11px] text-slate-500">
+              Asked conversationally, one at a time, right after the visitor&apos;s first message:
+            </p>
+            <div className="flex flex-col gap-1.5">
+              {visibleFields.map((f, i) => (
+                <div key={f.key} className="flex items-center gap-2">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[9px] font-semibold text-slate-500">
+                    {i + 1}
+                  </span>
+                  <div className={`${fieldStyle} mb-0 flex-1 truncate`}>
+                    {FIELD_TYPES.find((t) => t.value === f.type)?.placeholder ?? "Answer"}
+                    <span className="text-slate-300"> — {f.label || "Untitled"}</span>
+                  </div>
+                  {f.mode === "optional" && (
+                    <span className="shrink-0 text-[9px] font-medium text-slate-400">optional</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="bg-slate-50 py-1 text-center text-[9px] text-slate-400">
+        Powered by Digidara
+      </div>
+    </div>
+  );
+}
+
+function makeFieldKey(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `field_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+function LeadCapturePanel({
+  token,
+  agent,
+  onUpdated,
+}: {
+  token: string;
+  agent: Agent;
+  onUpdated?: (updated: Agent) => void;
+}) {
+  const [fields, setFields] = useState<LeadCaptureField[]>(
+    agent.lead_capture_fields && agent.lead_capture_fields.length
+      ? agent.lead_capture_fields
+      : DEFAULT_LEAD_CAPTURE_FIELDS
+  );
+  const [saving, setSaving] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Keep local state in sync when a different agent is selected
+  useEffect(() => {
+    setFields(
+      agent.lead_capture_fields && agent.lead_capture_fields.length
+        ? agent.lead_capture_fields
+        : DEFAULT_LEAD_CAPTURE_FIELDS
+    );
+    setError(null);
+  }, [agent.id, agent.lead_capture_fields]);
+
+  const activeBrandColor = agent.brand_color || "#4f46e5";
+  const activeAvatarSrc = agent.avatar_url || null;
+
+  function updateField(key: string, patch: Partial<LeadCaptureField>) {
+    setFields((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
+  }
+
+  function addField() {
+    if (fields.length >= 8) return;
+    setFields((prev) => [...prev, { key: makeFieldKey(), label: "", type: "text", mode: "required" }]);
+  }
+
+  function removeField(key: string) {
+    setFields((prev) => prev.filter((f) => f.key !== key));
+  }
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSavedSuccess(false);
+
+    const cleaned = fields.filter((f) => f.label.trim());
+    if (cleaned.length === 0) {
+      setError("Add at least one field, or hide/remove all of them by leaving this list empty on purpose.");
+      setSaving(false);
+      return;
+    }
+
+    try {
+      const updated = await updateAgent(token, agent.id, { lead_capture_fields: cleaned });
+      setFields(cleaned);
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+      onUpdated?.(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save lead capture settings");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path d="M10 9a3 3 0 100-6 3 3 0 000 6zM6 8a2 2 0 11-4 0 2 2 0 014 0zM1.49 15.326a.78.78 0 01-.358-.442 3 3 0 014.308-3.516 6.484 6.484 0 00-1.905 3.959c-.023.222-.014.442.025.654a4.97 4.97 0 01-2.07-.655zM16.44 15.98a4.97 4.97 0 002.07-.654.78.78 0 00.357-.442 3 3 0 00-4.308-3.517 6.484 6.484 0 011.907 3.96 2.32 2.32 0 01-.026.654zM18 8a2 2 0 11-4 0 2 2 0 014 0zM5.304 16.19a.844.844 0 01-.277-.71 5 5 0 019.947 0 .843.843 0 01-.277.71A6.975 6.975 0 0110 18a6.974 6.974 0 01-4.696-1.81z" />
+          </svg>
+        }
+        title="Lead capture settings"
+        subtitle="Define any custom fields you want. Asked conversationally after the visitor's first message — never before."
+      />
+
+      <div className="grid grid-cols-1 gap-8 p-6 lg:grid-cols-2">
+        {/* Left: field configuration */}
+        <form onSubmit={handleSave} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
+            {fields.map((f) => (
+              <div key={f.key} className="flex flex-col gap-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3">
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="text"
+                    value={f.label}
+                    onChange={(e) => updateField(f.key, { label: e.target.value })}
+                    placeholder="Field label, e.g. Company name"
+                    className="flex-1"
+                  />
+                  <Select
+                    value={f.type}
+                    onChange={(e) => updateField(f.key, { type: e.target.value as LeadFieldType })}
+                    className="w-32"
+                  >
+                    {FIELD_TYPES.map((t) => (
+                      <option key={t.value} value={t.value}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <button
+                    type="button"
+                    onClick={() => removeField(f.key)}
+                    className="shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                    aria-label={`Remove ${f.label || "field"}`}
+                  >
+                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path
+                        fillRule="evenodd"
+                        d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.808a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                <ModeSelector value={f.mode} onChange={(mode) => updateField(f.key, { mode })} />
+              </div>
+            ))}
+
+            {fields.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
+                No fields configured — the widget will never ask for visitor details.
+              </p>
+            )}
+          </div>
+
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={addField}
+            disabled={fields.length >= 8}
+            className="self-start"
+          >
+            + Add field
+          </Button>
+
+          <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
+            <strong>Tip:</strong> Remove every field to skip lead capture entirely — visitors go straight to chat.
+          </div>
+
+          <FieldError>{error}</FieldError>
+
+          <div className="flex items-center gap-3 pt-1">
+            <Button type="submit" loading={saving}>
+              {saving ? "Saving..." : "Save settings"}
+            </Button>
+            {savedSuccess && (
+              <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
+                <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
+                </svg>
+                Changes saved!
+              </span>
+            )}
+          </div>
+        </form>
+
+        {/* Right: live form preview */}
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-6">
+          <div className="mb-3 flex w-full max-w-[320px] items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Widget Preview</span>
+            <span className="flex items-center gap-1 text-[11px] text-emerald-600">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Real-time
+            </span>
+          </div>
+          <LeadFormPreview
+            fields={fields}
+            brandColor={activeBrandColor}
+            botName={agent.name}
+            avatarSrc={activeAvatarSrc}
+            avatarPreset={agent.avatar_preset}
+          />
+        </div>
+      </div>
+    </Card>
+  );
+}

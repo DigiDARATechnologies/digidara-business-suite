@@ -1,0 +1,225 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def uuid_string() -> str:
+    return str(uuid.uuid4())
+
+
+class Tenant(Base):
+    __tablename__ = "tenants"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    plan: Mapped[str] = mapped_column(String(50), nullable=False, default="free")
+    # Safe to expose in a widget script; never use the internal tenant id publicly.
+    widget_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, default=lambda: uuid.uuid4().hex)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+    users: Mapped[list["User"]] = relationship(back_populates="tenant")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(255), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(50), nullable=False, default="owner")
+
+    tenant: Mapped["Tenant"] = relationship(back_populates="users")
+
+
+class Agent(Base):
+    __tablename__ = "agents"
+    __table_args__ = (
+        CheckConstraint("channel IN ('website', 'whatsapp', 'messenger', 'instagram')", name="ck_agents_channel"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False, default="website")
+    tone: Mapped[str] = mapped_column(String(255), nullable=False)
+    rules: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    business_hours: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Widget branding — all nullable so existing agents are unaffected.
+    welcome_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    brand_color: Mapped[str | None] = mapped_column(String(7), nullable=True)   # "#rrggbb"
+    avatar_preset: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Stores a base64 PNG data-URI ("data:image/png;base64,...") after Pillow resize.
+    # NULL when no custom avatar is set. Overrides avatar_preset when present.
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Configurable pre-chat fields shown in the widget before the visitor
+    # chats, e.g. [{"key": "name", "label": "Name", "type": "text", "mode":
+    # "required"}, ...]. NULL falls back to schemas.DEFAULT_LEAD_CAPTURE_FIELDS
+    # (the classic Name/Email/Phone set) everywhere it's consumed.
+    lead_capture_fields: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    # Up to 5 suggested-question chips shown in the widget before the visitor
+    # sends a message: [{"question": "...", "purpose": "..."}]. `purpose` is
+    # an internal-only note, never shown to visitors or sent to the AI.
+    # NULL/empty falls back to a generic default list in widget.js.
+    quick_questions: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+
+
+class KnowledgeChunk(Base):
+    __tablename__ = "knowledge_chunks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(JSON, nullable=False)
+    # Which embedding model produced `embedding`. NULL means the chunk predates
+    # this column — run scripts/reembed_knowledge.py to backfill it. Retrieval
+    # skips chunks whose vector dimension doesn't match the current query
+    # embedding, so a stale model here silently drops that chunk from RAG
+    # results instead of corrupting the similarity search.
+    embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, index=True)
+    channel: Mapped[str] = mapped_column(String(50), nullable=False, default="widget")
+    visitor_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    __table_args__ = (CheckConstraint("sender IN ('visitor', 'agent')", name="ck_messages_sender"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), nullable=False, index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    sender: Mapped[str] = mapped_column(String(20), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Microsecond precision (vs. the whole-second precision elsewhere) because
+    # message order within a conversation drives what the AI provider sees as
+    # chat history, and a plain DATETIME can tie multiple messages to the
+    # same second under real request latency.
+    created_at: Mapped[datetime] = mapped_column(MySQLDateTime(fsp=6), nullable=False, default=utcnow)
+
+
+class TokenUsage(Base):
+    __tablename__ = "token_usages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, index=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), nullable=False, index=True)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class Lead(Base):
+    __tablename__ = "leads"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "conversation_id", name="uq_leads_tenant_conversation"),
+        CheckConstraint("stage IN ('New', 'Contacted', 'Qualified', 'Won', 'Lost')", name="ck_leads_stage"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), nullable=False, index=True)
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Every submitted pre-chat answer, keyed by the agent's lead_capture_fields
+    # `key` (e.g. {"name": "Ada", "budget": "$500/mo"}) — flexible storage for
+    # any custom field set, independent of the fixed name/email/phone columns
+    # above (which are best-effort populated from type-matching answers for
+    # convenience/back-compat).
+    custom_fields: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    stage: Mapped[str] = mapped_column(String(20), nullable=False, default="New")
+    channel: Mapped[str] = mapped_column(String(50), nullable=False, default="widget")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    # CRM integration placeholders — kept NULL until a CRM is connected.
+    # crm_synced_at: timestamp of the last successful push to the external CRM.
+    # crm_external_id: the ID assigned by the external CRM (e.g. HubSpot contact ID).
+    crm_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    crm_external_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+
+
+class WhatsAppConnection(Base):
+    __tablename__ = "whatsapp_connections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    # One WhatsApp number per agent. Unique so re-connecting overwrites
+    # rather than creates a second row.
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, unique=True)
+    # Meta's phone number ID is globally unique across every WhatsApp
+    # Business Account on the platform — this is what the inbound webhook
+    # uses to route a message to the right tenant/agent, and the DB-level
+    # UNIQUE constraint here is what guarantees two tenants can never end up
+    # mapped to the same number.
+    phone_number_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    waba_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Fernet-encrypted (see crypto_utils.py) — never store or log in plaintext.
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    display_phone_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class MessengerConnection(Base):
+    __tablename__ = "messenger_connections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, unique=True)
+    # Facebook Page IDs are globally unique. This is the webhook routing and
+    # tenant-isolation boundary, equivalent to WhatsApp's phone_number_id.
+    page_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    # Fernet-encrypted (see crypto_utils.py) — never store or log in plaintext.
+    page_access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    page_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class InstagramConnection(Base):
+    __tablename__ = "instagram_connections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, unique=True)
+    # Instagram-scoped account IDs are globally unique. This is the webhook
+    # routing and tenant-isolation boundary, equivalent to Messenger's
+    # page_id and WhatsApp's phone_number_id.
+    ig_account_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    # The Facebook Page the Instagram professional account is linked to.
+    # Needed to re-derive/refresh the connection; not itself the routing key.
+    page_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Fernet-encrypted (see crypto_utils.py) — never store or log in plaintext.
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    ig_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
