@@ -1,0 +1,151 @@
+name: digidara-people
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - internal
+
+  mysql:
+    image: mysql:8.4
+    # Migration 004 installs refresh-session revocation triggers. The local
+    # application user owns this disposable schema, so allow trigger creation
+    # while MySQL binary logging is enabled.
+    command: ["--log-bin-trust-function-creators=1"]
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-digidara_people}
+      MYSQL_USER: ${DB_USER:-digidara}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - internal
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
+      TRUSTED_PROXY_HOPS: "1"
+      RATELIMIT_STORAGE_URI: redis://redis:6379/0
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: ${DB_USER:-digidara}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-digidara_people}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      ACCOUNT_ACTIVATION_URL: ${ACCOUNT_ACTIVATION_URL:-http://localhost:8080/activate-account}
+      MAIL_SERVER: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-}
+      PRIVATE_DOCUMENT_ROOT: /app/backend/private_uploads/documents
+      PROFILE_PICTURE_ROOT: /app/backend/private_uploads/profile_pictures
+      AI_SQL_ENABLED: "false"
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      GROQ_FALLBACK_MODEL: ${GROQ_FALLBACK_MODEL:-llama-3.1-8b-instant}
+      LEGACY_INTEGRATION_OWNER_SLUG: ${LEGACY_INTEGRATION_OWNER_SLUG:-digidara}
+      PG_HOST: ${PG_HOST:-}
+      PG_PORT: ${PG_PORT:-5432}
+      PG_DB: ${PG_DB:-hikcentral}
+      PG_USER: ${PG_USER:-}
+      PG_PASS: ${PG_PASS:-}
+    volumes:
+      - private_documents:/app/backend/private_uploads/documents
+      - profile_pictures:/app/backend/private_uploads/profile_pictures
+    expose:
+      - "5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - internal
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command: ["python", "scheduler.py"]
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      APP_ENV: production
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: ${DB_USER:-digidara}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_NAME: ${DB_NAME:-digidara_people}
+      LEGACY_INTEGRATION_OWNER_SLUG: ${LEGACY_INTEGRATION_OWNER_SLUG:-digidara}
+      PG_HOST: ${PG_HOST:-}
+      PG_PORT: ${PG_PORT:-5432}
+      PG_DB: ${PG_DB:-hikcentral}
+      PG_USER: ${PG_USER:-}
+      PG_PASS: ${PG_PASS:-}
+      HIKCENTRAL_SYNC_INTERVAL_MINUTES: ${HIKCENTRAL_SYNC_INTERVAL_MINUTES:-30}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
+      TRUSTED_PROXY_HOPS: "1"
+      RATELIMIT_STORAGE_URI: redis://redis:6379/0
+    depends_on:
+      mysql:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - internal
+
+volumes:
+  mysql_data:
+  private_documents:
+  profile_pictures:
+
+networks:
+  internal:
+    driver: bridge

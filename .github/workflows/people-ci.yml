@@ -1,0 +1,180 @@
+name: DigiDARA People CI
+
+on:
+  push:
+    branches:
+      - product/people
+    paths:
+      - products/people/**
+      - .github/workflows/people-ci.yml
+  pull_request:
+    paths:
+      - products/people/**
+      - .github/workflows/people-ci.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: people-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: products/people
+
+env:
+  APP_ENV: testing
+  SECRET_KEY: ci-only-flask-secret-not-for-production
+  JWT_SECRET: ci-only-jwt-secret-not-for-production-00
+  DB_HOST: 127.0.0.1
+  DB_PORT: "3306"
+  DB_USER: people_ci
+  DB_PASSWORD: people-ci-database-password
+  DB_NAME: digidara_people_ci
+  MYSQL_ROOT_PASSWORD: people-ci-root-password
+  ADMIN_EMAIL: ci-admin@example.invalid
+  ADMIN_PASSWORD: people-ci-admin-password
+  CORS_ORIGINS: http://localhost:8080
+  PRIVATE_DOCUMENT_ROOT: /tmp/digidara-people-ci/documents
+  PROFILE_PICTURE_ROOT: /tmp/digidara-people-ci/profile-pictures
+  AI_SQL_ENABLED: "false"
+  PG_HOST: hikcentral.invalid
+  PG_PORT: "5432"
+  PG_DB: hikcentral_ci
+  PG_USER: people_ci
+  PG_PASS: people-ci-hikcentral-placeholder
+
+jobs:
+  application:
+    name: Application validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      phase-a-mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: phase-a-disposable-only
+          MYSQL_DATABASE: people_phase_a_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+      rate-limit-redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: products/people/backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install --requirement backend/requirements.txt
+
+      - name: Configure disposable MySQL for schema-owner trigger creation
+        env:
+          MYSQL_SERVICE_ID: ${{ job.services.phase-a-mysql.id }}
+        run: |
+          # Match Compose: migrations create session-revocation triggers as a non-root owner.
+          docker exec -e MYSQL_PWD=phase-a-disposable-only "$MYSQL_SERVICE_ID" \
+            mysql -uroot -e "SET GLOBAL log_bin_trust_function_creators = 1;"
+
+      - name: Verify disposable Redis
+        env:
+          REDIS_SERVICE_ID: ${{ job.services.rate-limit-redis.id }}
+        run: docker exec "$REDIS_SERVICE_ID" redis-cli ping | grep -Fx PONG
+
+      - name: Compile backend
+        run: python -m compileall -q backend
+
+      - name: Import backend application
+        working-directory: products/people/backend
+        run: python -c "import app; print('backend import ok')"
+
+      - name: Run backend test suite
+        env:
+          PHASE_A_MYSQL_TEST_PORT: "3306"
+        run: python -m pytest -q
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: products/people/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build production frontend
+        run: npm run build
+
+      - name: Test client session lifecycle
+        run: node --experimental-strip-types --test client/tests/session-client.test.mjs client/tests/phase-c-session.test.mjs client/tests/phase-d-chat-privacy.test.mjs
+
+  security:
+    name: Configuration safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Reject tracked secrets, backups, and private uploads
+        run: |
+          set -euo pipefail
+          tracked_files="$(git ls-files .)"
+          prohibited="$(printf '%s\n' "$tracked_files" | grep -Ei '(^|/)\.env($|\.)|\.(pem|key|p12|pfx)$|(^|/)(private_uploads|uploads)(/|$)|(^|/).*(dump|backup).*(\.sql|\.gz|\.zip|\.tar)$' || true)"
+          prohibited="$(printf '%s\n' "$prohibited" | grep -Ev '(^|/)\.env\.example$' || true)"
+          if [[ -n "$prohibited" ]]; then
+            echo "Prohibited secret, backup, or private-data paths are tracked:"
+            printf '%s\n' "$prohibited"
+            exit 1
+          fi
+
+          if git grep -IlE -- '-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----' -- . >/dev/null; then
+            echo "A tracked People file contains a private-key marker."
+            exit 1
+          fi
+
+      - name: Verify deterministic AI SQL protection
+        run: |
+          set -euo pipefail
+          grep -Eq '^[[:space:]]+AI_SQL_ENABLED: "false"$' compose.yaml
+          grep -Fq "AI_SQL_ENABLED = os.environ.get('AI_SQL_ENABLED', 'false')" backend/config.py
+
+  docker:
+    name: Docker validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Validate Compose configuration
+        run: docker compose -f compose.yaml config --quiet
+
+      - name: Build backend image
+        run: docker build --file backend/Dockerfile --tag digidara-people-backend:ci .
+
+      - name: Build frontend image
+        run: docker build --file Dockerfile.frontend --tag digidara-people-frontend:ci .

@@ -1,0 +1,62 @@
+DIGIDARA PEOPLE — CURRENT PRODUCT KNOWLEDGE
+
+DigiDARA People is a tenant-aware HR and workforce application for employee records, attendance, leave, payroll, documents, resignations, notifications, and controlled integrations. Describe only the capabilities below. Never claim access to live employee or company data through this knowledge document.
+
+ROLES AND ACCESS
+- Administrators use permissions to manage workforce records and operational workflows.
+- Employee Self Service (ESS) lets employees access their own profile, attendance, activity, leave, reports, and resignation features within their permissions.
+- Access is membership-based and tenant-scoped. A user cannot select another tenant through chatbot text.
+
+EMPLOYEES AND ACCOUNTS
+- Employee Profiles supports creating, finding, reviewing, editing, and deactivating employee records.
+- Records include supported personal, contact, employment, department, designation, manager, bank, and salary fields.
+- Employees → Credentials supports account provisioning, activation resend, and authorized credential recovery.
+- Historical HR records are retained according to the employee lifecycle rather than fabricated or silently reassigned.
+
+ATTENDANCE
+- Attendance includes summary and detailed views, muster views, employee attendance, check-in/check-out records, and supported WFH/late status reporting.
+- Attendance uses configured office/geofence rules where enabled. HikCentral imports require an administrator-owned integration and explicit external-to-employee mappings.
+- The current product does not provide a general-purpose roster or complex shift scheduling engine.
+
+LEAVE
+- Employees can submit and review leave requests. Authorized administrators can review, approve, reject, or cancel requests through the supported workflow.
+- Half-day leave is represented as 0.5 day. AM/PM segments and a full entitlement ledger are not current features.
+
+PAYROLL AND PAYMENTS
+- Payroll Run provides calculation, review, generation/finalization, approval-related views, salary structure, adjustments, history, comparison, and dashboard views.
+- Payroll is the authoritative calculation record. Payments represent settlement/history. Historical payments without a payroll link remain identifiable legacy history.
+- Finalized payroll and adjustment history are protected by lifecycle rules. The assistant must never invent salary values or claim that a payroll action was completed.
+
+DOCUMENTS
+- Authorized users can upload, list, download, replace, and delete supported employee documents through private authenticated endpoints.
+- Document access follows employee and tenant permissions. There is no public document URL.
+
+DASHBOARDS, REPORTS, AND NOTIFICATIONS
+- Dashboard shows supported workforce and attendance indicators.
+- Attendance, employee analytics, payroll history/dashboard, and employee reports provide the reporting views currently available.
+- The notification bell surfaces current application alerts. Notifications do not prove an external message was delivered.
+
+RESIGNATIONS
+- Employees can submit and review resignation requests. Authorized administrators can review requests, approve or reject them, and manage supported notice-period information.
+
+SETTINGS AND COMPANY PROFILE
+- Settings contains available user preferences. Company Profile contains organization information available to authorized users.
+
+INTEGRATIONS
+- Tenant-owned integration configuration supports controlled provider records, approved secret references, destinations, external identity mappings, delivery records, and scheduled execution.
+- HikCentral synchronization requires explicit mappings; unmapped records are skipped.
+- Provider activation depends on verified external contracts and deployment credentials. Do not claim that WhatsApp or another optional provider is active.
+
+CHATBOT BEHAVIOR
+- Supported live HR questions are answered by deterministic, permission-checked, tenant-scoped handlers before this knowledge is used.
+- Supported how-to questions are answered by local workflow guidance.
+- Groq may answer remaining product or general questions when configured. It receives only the current question, a safe role label, and this static knowledge.
+- Previous chat history, HR query results, employee records, database schema, credentials, and tenant identifiers are not sent to Groq.
+- AI-generated SQL is disabled.
+
+SAFE ANSWERING RULES
+- Give concise directions using the screen names above.
+- Ask for clarification when a short question lacks enough context.
+- Do not invent recruitment/ATS, enterprise SSO/SCIM, advanced statutory automation, AI agents, complex shift scheduling, live provider status, compliance certifications, customer counts, pricing, or implementation guarantees.
+- Never claim an action or delivery succeeded unless the application actually reports it.
+- For account or permission problems, direct the user to an authorized administrator or Help & Support.

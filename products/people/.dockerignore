@@ -1,0 +1,34 @@
+.git
+.github
+.codex
+.agents
+.env
+*.env
+!.env.example
+node_modules
+dist
+backend/__pycache__
+backend/.pytest_cache
+backend/private_uploads
+**/*.py[cod]
+**/*.log
+**/*.pem
+**/*.key
+**/*.p12
+**/.coverage
+**/htmlcov
+docs
+
+# Environment variants and database backups
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
+*.sql
+**/*.sql
+
+# Local Python virtual environments
+.venv/
+venv/
+**/.venv/
+**/venv/

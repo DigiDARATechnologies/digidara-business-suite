@@ -1,0 +1,2053 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Outfit:wght@100..900&display=swap');
+@import "./styles/theme.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ═══════════════════════════════════════════════════════════
+   DIGIDARA PEOPLE — BLUE & WHITE PROFESSIONAL THEME
+   Clean, premium SaaS interface
+═══════════════════════════════════════════════════════════ */
+
+@layer base {
+
+  /* ─── GLOBAL BASE ───────────────────────────────────── */
+  html {
+    font-size: 17px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body,
+  #root {
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    min-height: 100vh;
+    font-family: 'Inter', sans-serif;
+    font-size: 1rem;
+    line-height: 1.6;
+    letter-spacing: -0.01em;
+  }
+
+  /* ─── HEADINGS use Outfit ─────────────────────── */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  .font-display {
+    font-family: 'Outfit', sans-serif;
+  }
+
+  /* ─── SIDEBAR ─────────────────────────────────────────────── */
+  .sidebar,
+  [data-sidebar="sidebar"] {
+    background: linear-gradient(180deg, #1E3A8A 0%, #1E40AF 60%, #1D4ED8 100%) !important;
+    color: #FFFFFF !important;
+    border-right: none !important;
+    box-shadow: 4px 0 20px rgba(30, 58, 138, 0.15) !important;
+  }
+
+  .sidebar *,
+  [data-sidebar="sidebar"] * {
+    color: #BFDBFE !important;
+  }
+
+  .sidebar a,
+  .sidebar button,
+  .sidebar [role="button"],
+  [data-sidebar="sidebar"] a,
+  [data-sidebar="sidebar"] button {
+    color: #BFDBFE !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    font-family: 'Inter', sans-serif !important;
+    border-radius: 10px !important;
+    transition: all 0.18s ease !important;
+  }
+
+  .sidebar a:hover,
+  .sidebar button:hover,
+  [data-sidebar="sidebar"] a:hover,
+  [data-sidebar="sidebar"] button:hover {
+    background-color: rgba(255, 255, 255, 0.10) !important;
+    color: #FFFFFF !important;
+  }
+
+  .sidebar [data-active="true"],
+  .sidebar .active,
+  [data-sidebar="sidebar"] [data-active="true"] {
+    background-color: rgba(255, 255, 255, 0.15) !important;
+    color: #FFFFFF !important;
+    font-weight: 600 !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15) !important;
+  }
+
+  /* Sidebar icons */
+  .sidebar svg,
+  [data-sidebar="sidebar"] svg {
+    color: #93C5FD !important;
+  }
+
+  .sidebar [data-active="true"] svg,
+  [data-sidebar="sidebar"] [data-active="true"] svg {
+    color: #FFFFFF !important;
+  }
+
+  /* ─── CARDS ──────────────────────────────────────────────── */
+  .card,
+  .box,
+  .panel,
+  .dashboard-card,
+  .shadcn-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px !important;
+    color: var(--text-primary) !important;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06) !important;
+    transition: box-shadow 0.2s ease, transform 0.2s ease !important;
+  }
+
+  .card:hover,
+  .dashboard-card:hover {
+    box-shadow: 0 6px 24px rgba(37, 99, 235, 0.12) !important;
+    transform: translateY(-1px) !important;
+  }
+
+  .card-value,
+  .stat-number {
+    font-size: 28px !important;
+    font-weight: 800 !important;
+    color: var(--heading) !important;
+  }
+
+  /* ─── TABLES ─────────────────────────────────────────────── */
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    color: var(--text-primary) !important;
+    background-color: var(--bg-card) !important;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  thead {
+    background: var(--bg-secondary) !important;
+  }
+
+  th {
+    color: var(--text-primary) !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    padding: 1rem 1.5rem !important;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    border-bottom: 2px solid var(--border) !important;
+  }
+
+  td {
+    padding: 1rem 1.5rem !important;
+    border-bottom: 1px solid var(--border) !important;
+    font-size: 16px !important;
+    color: var(--text-primary) !important;
+  }
+
+  tr:hover td {
+    background-color: var(--bg-secondary) !important;
+  }
+
+  /* Stable layout for the Approvals Monitor Active Requests table. */
+  .approvals-active-table {
+    table-layout: fixed !important;
+    min-width: 1120px;
+  }
+
+  .approvals-active-table th {
+    padding: 1.5rem 2rem !important;
+    vertical-align: middle !important;
+    font-size: 0.6875rem !important;
+    line-height: 1rem !important;
+    white-space: nowrap;
+  }
+
+  .approvals-active-table td {
+    padding: 2rem !important;
+    vertical-align: middle !important;
+    font-size: 0.75rem !important;
+    line-height: 1.25rem !important;
+  }
+
+  .approvals-active-table th:nth-child(1) { width: 20%; }
+  .approvals-active-table th:nth-child(2) { width: 20%; }
+  .approvals-active-table th:nth-child(3) { width: 24%; }
+  .approvals-active-table th:nth-child(4) { width: 14%; }
+  .approvals-active-table th:nth-child(5) { width: 22%; }
+
+  .approvals-active-table td:nth-child(3) {
+    overflow-wrap: anywhere;
+  }
+
+  .approvals-active-table .approvals-leave-date-column {
+    text-align: left !important;
+    vertical-align: middle !important;
+    white-space: nowrap;
+  }
+
+  .approvals-active-table .approvals-leave-date-display {
+    display: inline-grid !important;
+    grid-template-columns: 1rem max-content max-content max-content;
+    min-width: max-content;
+    min-height: 1.5rem;
+    align-items: center !important;
+    justify-content: start;
+    column-gap: 0.5rem;
+    white-space: nowrap;
+    line-height: 1.25rem !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .approvals-active-table .approvals-leave-date-display svg {
+    display: block;
+    width: 1rem;
+    height: 1rem;
+    align-self: center;
+  }
+
+  .approvals-active-table .approvals-leave-date-value,
+  .approvals-active-table .approvals-leave-date-arrow {
+    display: block;
+    line-height: 1.25rem !important;
+  }
+
+  .approvals-active-table .approvals-leave-date-arrow {
+    opacity: 0.35;
+  }
+
+  .approvals-active-table button {
+    padding: 0.55rem 1rem !important;
+    font-size: 0.625rem !important;
+    white-space: nowrap;
+  }
+
+  /* Stable layout for the Activities page tracking table. */
+  .activities-tracking-table {
+    table-layout: fixed !important;
+    min-width: 920px;
+  }
+
+  .activities-tracking-table th {
+    padding: 1rem 1.25rem !important;
+    vertical-align: middle !important;
+    font-size: 0.75rem !important;
+    line-height: 1rem !important;
+    white-space: nowrap;
+  }
+
+  .activities-tracking-table td {
+    padding: 1.25rem !important;
+    vertical-align: middle !important;
+    font-size: 0.875rem !important;
+    line-height: 1.25rem !important;
+  }
+
+  .activities-tracking-table th:nth-child(1) { width: 18%; }
+  .activities-tracking-table th:nth-child(2) { width: 25%; }
+  .activities-tracking-table th:nth-child(3) { width: 18%; }
+  .activities-tracking-table th:nth-child(4) { width: 14%; }
+  .activities-tracking-table th:nth-child(5) { width: 25%; }
+
+  .activities-tracking-table td:nth-child(2),
+  .activities-tracking-table td:nth-child(5) {
+    overflow-wrap: anywhere;
+  }
+
+  .activities-tracking-table .activities-deadline-column {
+    text-align: left !important;
+    vertical-align: middle !important;
+    white-space: nowrap;
+  }
+
+  .activities-tracking-table .activity-deadline-display {
+    display: inline-flex !important;
+    width: auto;
+    min-width: max-content;
+    min-height: 1.5rem;
+    align-items: center !important;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    white-space: nowrap;
+    line-height: 1.25rem !important;
+  }
+
+  .activities-tracking-table .activity-deadline-display svg {
+    display: block;
+    flex: 0 0 auto;
+    align-self: center;
+  }
+
+  .activities-tracking-table .activity-deadline-display span {
+    display: block;
+    line-height: 1.25rem !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Stable layout for the Detailed Attendance activity table. */
+  .attendance-activity-table {
+    table-layout: fixed !important;
+    width: 100% !important;
+    min-width: 1480px !important;
+  }
+
+  .attendance-activity-table th {
+    padding: 0.875rem 0.75rem !important;
+    vertical-align: middle !important;
+    font-size: 0.625rem !important;
+    line-height: 1rem !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .attendance-activity-table td {
+    min-width: 0;
+    padding: 1.25rem 0.75rem !important;
+    vertical-align: middle !important;
+    line-height: 1.25rem !important;
+  }
+
+  .attendance-activity-table th:nth-child(1) { width: 16%; }
+  .attendance-activity-table th:nth-child(2) { width: 13%; }
+  .attendance-activity-table th:nth-child(3) { width: 10%; }
+  .attendance-activity-table th:nth-child(4) { width: 9%; }
+  .attendance-activity-table th:nth-child(5) { width: 9%; }
+  .attendance-activity-table th:nth-child(6) { width: 10%; }
+  .attendance-activity-table th:nth-child(7) { width: 11%; }
+  .attendance-activity-table th:nth-child(8) { width: 14%; }
+  .attendance-activity-table th:nth-child(9) { width: 8%; }
+
+  .attendance-activity-table td:nth-child(8) {
+    overflow-wrap: anywhere;
+  }
+
+  .attendance-activity-table td:nth-child(7) > div {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* ─── BUTTONS ─────────────────────────────────────────────── */
+  button,
+  .btn {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 10px !important;
+    padding: 0.55rem 1.2rem !important;
+    transition: all 0.18s ease !important;
+    letter-spacing: 0.01em !important;
+  }
+
+  button[variant="primary"],
+  .btn-primary {
+    background: linear-gradient(135deg, #2563EB, #1D4ED8) !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28) !important;
+  }
+
+  button[variant="primary"]:hover,
+  .btn-primary:hover {
+    background: linear-gradient(135deg, #1D4ED8, #1E40AF) !important;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4) !important;
+    transform: translateY(-1px) !important;
+  }
+
+  button[variant="secondary"],
+  .btn-secondary {
+    background-color: #EFF6FF !important;
+    color: #1E40AF !important;
+    border: 1px solid #BFDBFE !important;
+  }
+
+  button[variant="secondary"]:hover,
+  .btn-secondary:hover {
+    background-color: #DBEAFE !important;
+  }
+
+  /* ─── STATUS BADGES ───────────────────────────────────────── */
+  .status-success,
+  .text-success,
+  .status-present {
+    background-color: rgba(22, 163, 74, 0.08) !important;
+    color: #15803D !important;
+    border: 1px solid rgba(22, 163, 74, 0.2) !important;
+  }
+
+  .status-warning,
+  .text-warning,
+  .status-on-leave {
+    background-color: rgba(217, 119, 6, 0.08) !important;
+    color: #B45309 !important;
+    border: 1px solid rgba(217, 119, 6, 0.2) !important;
+  }
+
+  .status-danger,
+  .text-danger,
+  .status-absent,
+  .status-rejected {
+    background-color: rgba(220, 38, 38, 0.08) !important;
+    color: #B91C1C !important;
+    border: 1px solid rgba(220, 38, 38, 0.2) !important;
+  }
+
+  .status-approved {
+    background-color: rgba(22, 163, 74, 0.08) !important;
+    color: #15803D !important;
+    border: 1px solid rgba(22, 163, 74, 0.2) !important;
+  }
+
+  .status-pending {
+    background-color: rgba(217, 119, 6, 0.08) !important;
+    color: #B45309 !important;
+    border: 1px solid rgba(217, 119, 6, 0.2) !important;
+  }
+
+  .status-badge {
+    padding: 0.25rem 0.85rem !important;
+    border-radius: 9999px !important;
+    font-weight: 700 !important;
+    font-size: 13px !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.05em !important;
+  }
+
+  /* ─── INPUT FIELDS ────────────────────────────────────────── */
+  input,
+  textarea,
+  select,
+  .input {
+    background-color: var(--bg-card) !important;
+    border: 1.5px solid var(--border) !important;
+    color: var(--text-primary) !important;
+    border-radius: 10px !important;
+    padding: 0.7rem 1rem !important;
+    font-size: 16px !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+  }
+
+  input:focus,
+  textarea:focus,
+  select:focus {
+    border-color: #2563EB !important;
+    outline: none !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #94A3B8 !important;
+  }
+
+  /* Keep search icons and input text aligned despite the global input padding. */
+  svg.lucide-search.absolute {
+    left: 0.875rem !important;
+    top: 50% !important;
+    transform: translateY(-50%) !important;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  svg.lucide-search.absolute + input {
+    padding-left: 2.75rem !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: normal !important;
+  }
+
+  .credentials-search-field svg.lucide-search {
+    left: 1rem !important;
+  }
+
+  .credentials-search-field svg.lucide-search.absolute + input {
+    height: 3rem !important;
+    padding-left: 3.25rem !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: normal !important;
+  }
+
+  .credentials-last-login-column {
+    min-width: 10.5rem;
+    text-align: left !important;
+    vertical-align: middle !important;
+    white-space: nowrap;
+  }
+
+  .salary-history-search-field svg.lucide-search {
+    left: 1rem !important;
+  }
+
+  .salary-history-search-field svg.lucide-search.absolute + input {
+    height: 2.75rem !important;
+    padding-left: 3.25rem !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: normal !important;
+  }
+
+  .activity-deadline-field {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .activity-deadline-field .activity-deadline-input {
+    display: block !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 2.75rem !important;
+    min-height: 2.75rem !important;
+    padding-left: 2.75rem !important;
+    padding-right: 0.875rem !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    line-height: 1.25rem !important;
+    font-family: inherit !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .activity-deadline-field .activity-deadline-input::-webkit-date-and-time-value,
+  .activity-deadline-field .activity-deadline-input::-webkit-datetime-edit {
+    display: flex;
+    min-height: 100%;
+    align-items: center;
+    padding: 0;
+    text-align: left;
+  }
+
+  /* ─── PAGE BACKGROUNDS ────────────────────────────────────── */
+  .page-container,
+  .dashboard,
+  main,
+  .app,
+  .layout {
+    background-color: var(--bg-main) !important;
+    min-height: 100vh;
+  }
+
+  /* ─── ACCENT SECTIONS ─────────────────────────────────────── */
+  .bg-accent,
+  .accent-section {
+    background-color: #EFF6FF !important;
+    border: 1px solid #DBEAFE !important;
+  }
+
+  /* ─── GRADIENT HEADER BANNERS ─────────────────────────────── */
+  .page-header,
+  .header-banner {
+    background: linear-gradient(135deg, #1E3A8A 0%, #2563EB 50%, #3B82F6 100%) !important;
+    color: #FFFFFF !important;
+  }
+
+  .page-header *,
+  .header-banner * {
+    color: #FFFFFF !important;
+  }
+
+  /* ─── DIVIDERS ────────────────────────────────────────────── */
+  hr, .divider {
+    border-color: #DBEAFE !important;
+  }
+}
+
+/* ─── SCROLLBAR ─────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F0F4FF;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #BFDBFE;
+  border-radius: 10px;
+  transition: background 0.2s;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #60A5FA;
+}
+
+/* ─── MICRO ANIMATIONS ──────────────────────────────────────── */
+@keyframes slideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.card,
+.dashboard-card {
+  animation: slideInUp 0.25s ease both;
+}
+
+/* ─── FOCUS RINGS (Accessibility) ───────────────────────────── */
+*:focus-visible {
+  outline: 2px solid #2563EB !important;
+  outline-offset: 2px !important;
+}
+
+.force-white-text,
+.force-white-text * {
+  color: #ffffff !important;
+}
+
+/* ─── DARK THEME COMPATIBILITY ─────────────────────────────────────────────
+   Older pages use fixed light-theme utility colors. Keep those pages readable
+   when the midnight theme swaps the shared application surfaces to dark. */
+.midnight {
+  color-scheme: dark;
+}
+
+.midnight body,
+.midnight #root {
+  background-color: var(--bg-main) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Light surfaces become dark surfaces throughout pages and portal content. */
+.midnight :where(
+  .bg-white,
+  [class~="bg-white/30"],
+  [class~="bg-white/40"],
+  [class~="bg-white/50"],
+  [class~="bg-white/60"],
+  [class~="bg-white/70"],
+  [class~="bg-white/80"],
+  [class~="bg-white/90"],
+  .bg-slate-50,
+  .bg-slate-100,
+  .bg-slate-200,
+  .bg-gray-50,
+  .bg-gray-100,
+  .bg-gray-200,
+  .bg-stone-50,
+  [class~="bg-slate-50/30"],
+  [class~="bg-slate-50/50"],
+  [class~="bg-gray-50/30"],
+  [class~="bg-gray-50/50"],
+  [class~="bg-[#F8F6F1]"],
+  [class~="bg-[#F8F6F1]/40"],
+  [class~="bg-[#F8F6F1]/50"],
+  [class~="bg-[#F8F6F1]/60"],
+  [class~="bg-[#F8F6F1]/90"],
+  [class~="bg-[#F9FAFB]"],
+  [class~="bg-[#F3F4F6]"],
+  [class~="bg-[#F3F4F6]/30"],
+  [class~="bg-[#E2E8F0]"],
+  [class~="bg-[#FDFDFD]"],
+  [class~="bg-[#FAFAFA]"],
+  [class~="bg-[#EDE7DC]"]
+) {
+  background-color: var(--bg-card) !important;
+}
+
+.midnight :where(
+  .bg-blue-50, .bg-blue-100,
+  .bg-indigo-50, .bg-indigo-100,
+  .bg-emerald-50, .bg-emerald-100,
+  .bg-green-50, .bg-green-100,
+  .bg-amber-50, .bg-amber-100,
+  .bg-orange-50, .bg-orange-100,
+  .bg-red-50, .bg-red-100,
+  .bg-rose-50, .bg-rose-100,
+  .bg-purple-50, .bg-purple-100,
+  .bg-cyan-50, .bg-cyan-100
+) {
+  background-color: var(--bg-secondary) !important;
+}
+
+/* Fixed dark foregrounds become high-contrast dark-theme foregrounds. */
+.midnight :where(
+  [class~="text-[#1F2937]"],
+  [class~="text-[#0F172A]"],
+  [class~="text-[#111827]"],
+  [class~="text-[#1A1A1A]"],
+  [class~="text-[#334155]"],
+  [class~="text-[#374151]"],
+  [class~="text-[#4B5563]"],
+  [class~="text-[#4A5568]"],
+  .text-slate-700, .text-slate-800, .text-slate-900, .text-slate-950,
+  .text-gray-700, .text-gray-800, .text-gray-900,
+  .text-stone-700, .text-stone-800, .text-stone-900,
+  .text-neutral-700, .text-neutral-800, .text-neutral-900,
+  .text-zinc-700, .text-zinc-800, .text-zinc-900,
+  .text-black
+) {
+  color: var(--heading) !important;
+}
+
+.midnight :where(
+  [class~="text-[#6B7280]"],
+  [class~="text-[#64748B]"],
+  [class~="text-[#475569]"],
+  [class~="text-[#9CA3AF]"],
+  [class~="text-[#94A3B8]"],
+  .text-slate-400, .text-slate-500, .text-slate-600,
+  .text-gray-400, .text-gray-500, .text-gray-600,
+  .text-stone-400, .text-stone-500, .text-stone-600,
+  .text-neutral-400, .text-neutral-500, .text-neutral-600,
+  .text-zinc-400, .text-zinc-500, .text-zinc-600,
+  [class~="text-[#6B7280]/20"],
+  [class~="text-[#6B7280]/40"],
+  [class~="text-[#6B7280]/50"],
+  .text-muted-foreground
+) {
+  color: var(--text-secondary) !important;
+}
+
+/* Preserve semantic colors while lifting their contrast on dark surfaces. */
+.midnight :where([class~="text-[#2563EB]"], [class~="text-[#1D4ED8]"], [class~="text-[#3B82F6]"], [class~="text-[#3B82F6]/60"], [class~="text-[#3B82F6]/80"], .text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900) {
+  color: #60A5FA !important;
+}
+
+.midnight :where(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900) {
+  color: #A5B4FC !important;
+}
+
+.midnight :where([class~="text-[#16A34A]"], [class~="text-[#059669]"], [class~="text-[#22C55E]"], [class~="text-[#22C55E]/70"], [class~="text-[#22C55E]/80"], .text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-green-600, .text-green-700, .text-green-800, .text-green-900) {
+  color: #6EE7B7 !important;
+}
+
+.midnight :where([class~="text-[#F59E0B]"], [class~="text-[#D97706]"], [class~="text-[#FCD34D]"], .text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900) {
+  color: #FCD34D !important;
+}
+
+.midnight :where([class~="text-[#DC2626]"], [class~="text-[#EF4444]"], [class~="text-[#EF4444]/60"], [class~="text-[#EF4444]/80"], .text-red-600, .text-red-700, .text-red-800, .text-red-900, .text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900) {
+  color: #FDA4AF !important;
+}
+
+.midnight :where([class~="text-[#A855F7]"], .text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900) {
+  color: #D8B4FE !important;
+}
+
+.midnight :where([class~="text-[#00bcd4]"], [class~="text-[#00BCD4]"], .text-cyan-600, .text-cyan-700, .text-cyan-800, .text-cyan-900) {
+  color: #67E8F9 !important;
+}
+
+/* Replace light-theme borders and separators with the theme border. */
+.midnight :where(
+  [class~="border-[#E5E7EB]"],
+  [class~="border-[#E2E8F0]"],
+  [class~="border-[#F1F5F9]"],
+  .border-slate-100, .border-slate-200, .border-slate-300,
+  .border-gray-100, .border-gray-200, .border-gray-300,
+  .border-stone-100, .border-stone-200, .border-stone-300
+) {
+  border-color: var(--border) !important;
+}
+
+/* Light gradient stops also need to follow the midnight surface palette. */
+.midnight [class~="from-[#FFFFFF]"] {
+  --tw-gradient-from: var(--bg-card) var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: rgb(14 27 49 / 0) var(--tw-gradient-to-position) !important;
+}
+
+.midnight [class~="to-[#F8F6F1]"] {
+  --tw-gradient-to: var(--bg-card) var(--tw-gradient-to-position) !important;
+}
+
+.midnight :where(.from-blue-50, .from-indigo-50, .from-red-50, .from-purple-50, .from-green-50) {
+  --tw-gradient-from: var(--bg-secondary) var(--tw-gradient-from-position) !important;
+  --tw-gradient-to: rgb(19 36 64 / 0) var(--tw-gradient-to-position) !important;
+}
+
+.midnight .to-indigo-50 {
+  --tw-gradient-to: var(--bg-secondary) var(--tw-gradient-to-position) !important;
+}
+
+.midnight .via-white {
+  --tw-gradient-to: rgb(14 27 49 / 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-stops: var(--tw-gradient-from), var(--bg-card) var(--tw-gradient-via-position), var(--tw-gradient-to) !important;
+}
+
+/* Shared semantic components previously kept their light-theme foregrounds. */
+.midnight :where(.status-success, .status-approved, .text-success, .status-present) {
+  background-color: rgb(16 185 129 / 0.14) !important;
+  color: #6EE7B7 !important;
+  border-color: rgb(52 211 153 / 0.3) !important;
+}
+
+.midnight :where(.status-warning, .status-pending, .status-on-leave) {
+  background-color: rgb(245 158 11 / 0.14) !important;
+  color: #FCD34D !important;
+  border-color: rgb(251 191 36 / 0.3) !important;
+}
+
+.midnight :where(.status-danger, .status-rejected, .status-absent) {
+  background-color: rgb(244 63 94 / 0.14) !important;
+  color: #FDA4AF !important;
+  border-color: rgb(251 113 133 / 0.3) !important;
+}
+
+.midnight :where(.bg-accent, .accent-section) {
+  background-color: var(--bg-secondary) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+.midnight :where(hr, .divider) {
+  border-color: var(--border) !important;
+}
+
+/* Keep interactive hover states readable; variant utility names are separate
+   class tokens and are not covered by the base-color mappings above. */
+.midnight :where(
+  [class~="hover:text-[#1F2937]"]:hover,
+  [class~="hover:text-[#0F172A]"]:hover
+) {
+  color: var(--heading) !important;
+}
+
+.midnight [class~="hover:text-[#6B7280]"]:hover {
+  color: var(--text-secondary) !important;
+}
+
+.midnight :where(
+  [class~="hover:text-[#2563EB]"]:hover,
+  [class~="hover:text-[#1D4ED8]"]:hover,
+  [class~="hover:text-[#3B82F6]"]:hover,
+  [class~="hover:text-[#3B82F6]/80"]:hover
+) {
+  color: #60A5FA !important;
+}
+
+.midnight [class~="hover:text-[#16A34A]"]:hover {
+  color: #6EE7B7 !important;
+}
+
+.midnight [class~="hover:text-[#DC2626]"]:hover {
+  color: #FDA4AF !important;
+}
+
+.midnight .group:hover :where(
+  [class~="group-hover:text-[#1F2937]"],
+  [class~="group-hover:text-[#0F172A]"]
+) {
+  color: var(--heading) !important;
+}
+
+.midnight .group:hover :where(
+  [class~="group-hover:text-[#2563EB]"],
+  [class~="group-hover:text-[#3B82F6]"]
+) {
+  color: #60A5FA !important;
+}
+
+.midnight :where(
+  [class~="hover:bg-white"]:hover,
+  [class~="hover:bg-slate-50"]:hover,
+  [class~="hover:bg-slate-100"]:hover,
+  [class~="hover:bg-gray-50"]:hover,
+  [class~="hover:bg-gray-50/30"]:hover,
+  [class~="hover:bg-gray-100"]:hover,
+  [class~="hover:bg-[#F8F6F1]"]:hover,
+  [class~="hover:bg-[#F9FAFB]"]:hover,
+  [class~="hover:bg-[#E2E8F0]"]:hover
+) {
+  background-color: var(--bg-secondary) !important;
+}
+
+.midnight .group:hover [class~="group-hover:bg-white"] {
+  background-color: var(--bg-secondary) !important;
+}
+
+/* Charts use SVG attributes and inline tooltip styles rather than text classes. */
+.midnight :where(.recharts-text, .recharts-cartesian-axis-tick-value) {
+  fill: var(--text-secondary) !important;
+}
+
+.midnight .recharts-default-tooltip {
+  background-color: var(--bg-card) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+.midnight :where(.recharts-tooltip-label, .recharts-tooltip-item, .recharts-legend-item-text) {
+  color: var(--text-primary) !important;
+}
+
+.midnight ::selection {
+  background: #2563EB;
+  color: #FFFFFF;
+}
+
+/* Keep Settings controls stable when global button defaults are reordered by
+   a production build or rendered at a different viewport width. */
+.settings-page .settings-apply-button {
+  padding: 0.55rem 1.5rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+}
+
+.settings-page .settings-menu-button {
+  padding: 0 !important;
+}
+
+.settings-page .settings-nav-button {
+  padding: 1rem 1.25rem !important;
+  font-size: 0.625rem !important;
+  line-height: 1rem !important;
+}
+
+.settings-page .settings-mobile-nav-button {
+  padding: 0.75rem 1rem !important;
+  font-size: 0.625rem !important;
+  line-height: 1rem !important;
+}
+
+.settings-page .settings-security-button {
+  padding: 0.65rem 1.25rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1.1rem !important;
+}
+
+.settings-page .settings-password-input {
+  padding-right: 3.25rem !important;
+}
+
+.settings-page .settings-password-toggle {
+  position: absolute !important;
+  top: 50% !important;
+  right: 0.5rem !important;
+  z-index: 2;
+  display: inline-flex !important;
+  width: 2.25rem !important;
+  height: 2.25rem !important;
+  align-items: center;
+  justify-content: center;
+  transform: translateY(-50%) !important;
+  border: 0 !important;
+  border-radius: 0.625rem !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  padding: 0 !important;
+}
+
+.settings-page .settings-password-toggle:hover {
+  background: var(--bg-secondary) !important;
+  color: #2563EB !important;
+}
+
+.settings-page .settings-password-toggle:focus-visible {
+  outline: 2px solid #2563EB !important;
+  outline-offset: 1px;
+}
+
+.settings-page .settings-password-toggle svg {
+  display: block !important;
+  width: 1.125rem !important;
+  height: 1.125rem !important;
+  stroke: currentColor;
+}
+
+.settings-page .settings-theme-button {
+  padding: 1.25rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+}
+
+/* Keep employee dashboard card actions compact and consistent even though
+   generic buttons elsewhere in the app use larger global defaults. */
+.employee-dashboard-page .employee-dashboard-action {
+  padding: 0.4rem 0.75rem !important;
+  font-size: 0.625rem !important;
+  line-height: 1rem !important;
+}
+
+/* Keep Salary Paid History geometry stable regardless of global production
+   table and button rule ordering. */
+.salary-history-page {
+  min-width: 0;
+}
+
+.salary-history-page .salary-history-header-actions {
+  align-items: center;
+}
+
+.salary-history-page .salary-history-header-action {
+  min-height: 2.75rem !important;
+  padding: 0.55rem 1rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+  white-space: nowrap;
+}
+
+.salary-history-page .salary-history-filter-select {
+  min-height: 2.75rem !important;
+  padding: 0 0.75rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+
+.payroll-history-table {
+  width: 100%;
+  min-width: 67.5rem;
+  table-layout: fixed !important;
+}
+
+.payroll-history-table th {
+  height: 3.5rem !important;
+  padding: 0.875rem !important;
+  vertical-align: middle !important;
+  font-size: 0.9375rem !important;
+  line-height: 1.25rem !important;
+  font-weight: 800 !important;
+  white-space: nowrap;
+  background: #F8FAFC !important;
+}
+
+.payroll-history-table td {
+  height: 4.5rem;
+  padding: 1rem !important;
+  vertical-align: middle !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+
+.payroll-history-table th:nth-child(1) { width: 16.25rem; }
+.payroll-history-table th:nth-child(2) { width: 8.125rem; }
+.payroll-history-table th:nth-child(3) { width: 9.375rem; }
+.payroll-history-table th:nth-child(4) { width: 9.375rem; }
+.payroll-history-table th:nth-child(5) { width: 9.375rem; }
+.payroll-history-table th:nth-child(6) { width: 7.5rem; }
+.payroll-history-table th:nth-child(7) { width: 7.5rem; }
+
+.payroll-history-table td:nth-child(2),
+.payroll-history-table td:nth-child(5) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.payroll-history-table th:nth-child(2),
+.payroll-history-table td:nth-child(2),
+.payroll-history-table th:nth-child(5),
+.payroll-history-table td:nth-child(5),
+.payroll-history-table th:nth-child(6),
+.payroll-history-table td:nth-child(6),
+.payroll-history-table th:nth-child(7),
+.payroll-history-table td:nth-child(7) {
+  text-align: center !important;
+}
+
+.payroll-history-table th:nth-child(3),
+.payroll-history-table td:nth-child(3),
+.payroll-history-table th:nth-child(4),
+.payroll-history-table td:nth-child(4) {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.payroll-history-table .salary-history-employee {
+  max-width: 14.25rem;
+}
+
+.payroll-history-table .salary-history-status {
+  min-width: 5.5rem;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.payroll-history-table .salary-history-icon-action {
+  width: 2rem !important;
+  min-width: 2rem !important;
+  height: 2rem !important;
+  min-height: 2rem !important;
+  padding: 0 !important;
+}
+
+@media (max-width: 639px) {
+  .salary-history-page .salary-history-header-action {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .salary-history-page .salary-history-filter-select {
+    width: 100% !important;
+  }
+
+  .salary-history-page .salary-history-filters > span {
+    width: 100%;
+    margin-left: 0 !important;
+    text-align: right;
+  }
+}
+
+/* Activities cards keep the same internal rhythm regardless of text wrapping
+   or global production button styles. */
+.activities-page .activity-summary-card > div:last-child {
+  display: flex;
+  min-width: 0;
+  min-height: 100%;
+  flex-direction: column;
+}
+
+.activities-page .activity-summary-card > div:last-child > p:last-child {
+  margin-top: auto !important;
+  padding-top: 0.5rem;
+}
+
+.activities-page .activity-assign-button {
+  padding: 0.65rem 1rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+
+.activities-page .activity-status-badge {
+  display: inline-flex;
+  min-width: 5.5rem;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+  font-weight: 700 !important;
+}
+
+/* Keep Company Profile controls at the same scale as the rest of the app.
+   These scoped rules override the legacy global form-control sizing. */
+.company-profile-page .company-profile-action {
+  padding: 0.6rem 1.5rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+}
+
+.company-profile-page input,
+.company-profile-page textarea {
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+
+/* Keep the employee Resignation page aligned when legacy global form and
+   button styles are emitted in a different order by a deployment. */
+.resignation-page,
+.resignation-page .resignation-form-card,
+.resignation-page .resignation-history-card,
+.resignation-page .resignation-form,
+.resignation-page .resignation-field {
+  min-width: 0;
+}
+
+.resignation-page .resignation-field > label {
+  display: block;
+  margin: 0 !important;
+  line-height: 1.25rem !important;
+}
+
+.resignation-page .resignation-textarea {
+  display: block !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 0.75rem 0.875rem !important;
+  overflow-wrap: break-word;
+  font-family: inherit !important;
+  font-size: 0.875rem !important;
+  line-height: 1.375rem !important;
+  resize: none !important;
+}
+
+.resignation-page .resignation-checkbox {
+  box-sizing: border-box !important;
+  width: 1rem !important;
+  min-width: 1rem !important;
+  height: 1rem !important;
+  min-height: 1rem !important;
+  margin-top: 0.125rem !important;
+  padding: 0 !important;
+  border-radius: 0.25rem !important;
+}
+
+.resignation-page .resignation-confirmation > span,
+.resignation-page .resignation-notice > div,
+.resignation-page .resignation-status-banner > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resignation-page .resignation-status-badge {
+  flex-shrink: 0;
+  justify-content: center;
+  white-space: nowrap;
+  line-height: 1rem !important;
+}
+
+.resignation-page .resignation-action {
+  min-height: 2.75rem !important;
+  padding: 0.6rem 1.5rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+  white-space: nowrap;
+}
+
+.resignation-page .resignation-history-item p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resignation-page .resignation-notice-date {
+  min-height: 2rem;
+  line-height: 1rem !important;
+}
+
+.resignation-page .resignation-notice-date svg {
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .resignation-page .resignation-status-banner .resignation-status-badge {
+    margin-left: 3rem;
+  }
+
+  .resignation-page .resignation-actions > .resignation-action {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+/* Normalize the admin Activity Deadline field and table column across browser
+   engines and production CSS ordering. */
+.activities-page .activity-deadline-field {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 2.75rem;
+  align-items: center;
+}
+
+.activities-page .activity-deadline-field > svg {
+  position: absolute !important;
+  z-index: 2;
+  top: 50% !important;
+  left: 0.875rem !important;
+  width: 1rem;
+  height: 1rem;
+  transform: translateY(-50%) !important;
+  pointer-events: none;
+}
+
+.activities-page .activity-deadline-input {
+  display: block !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 2.75rem !important;
+  min-height: 2.75rem !important;
+  margin: 0 !important;
+  padding: 0 2.5rem 0 2.75rem !important;
+  font-family: inherit !important;
+  font-size: 0.875rem !important;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25rem !important;
+  text-align: left !important;
+}
+
+.activities-page .activity-deadline-input::-webkit-date-and-time-value,
+.activities-page .activity-deadline-input::-webkit-datetime-edit {
+  display: flex;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  align-items: center;
+  text-align: left;
+}
+
+.activities-page .activity-deadline-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  right: 0.75rem;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.activities-page .activities-tracking-table {
+  width: 100% !important;
+  min-width: 62.5rem;
+  table-layout: fixed !important;
+}
+
+.activities-page .activities-tracking-table th:nth-child(1) { width: 11.25rem; }
+.activities-page .activities-tracking-table th:nth-child(2) { width: 16.25rem; }
+.activities-page .activities-tracking-table th:nth-child(3) { width: 11.25rem; }
+.activities-page .activities-tracking-table th:nth-child(4) { width: 9.375rem; }
+.activities-page .activities-tracking-table th:nth-child(5) { width: 14.375rem; }
+
+.activities-page .activities-tracking-table .activities-deadline-column {
+  box-sizing: border-box;
+  padding: 1.25rem !important;
+  vertical-align: middle !important;
+  text-align: left !important;
+  white-space: nowrap;
+}
+
+.activities-page .activities-tracking-table th.activities-deadline-column {
+  padding-top: 1rem !important;
+  padding-bottom: 1rem !important;
+}
+
+.activities-page .activities-tracking-table .activity-deadline-display {
+  display: inline-grid !important;
+  grid-template-columns: 1rem max-content;
+  min-width: max-content;
+  min-height: 1.5rem;
+  margin: 0;
+  align-items: center !important;
+  justify-content: start;
+  column-gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25rem !important;
+  white-space: nowrap;
+}
+
+.activities-page .activities-tracking-table .activity-deadline-display > svg,
+.activities-page .activities-tracking-table .activity-deadline-display > span {
+  display: block;
+  align-self: center;
+  margin: 0;
+  line-height: 1.25rem !important;
+}
+
+/* Keep the Salary Records search icon visible above global input styles. */
+.salary-records-search-field {
+  position: relative;
+  min-width: 0;
+}
+
+.salary-records-search-field > svg.lucide-search {
+  position: absolute !important;
+  z-index: 2;
+  display: block !important;
+  top: 50% !important;
+  left: 0.875rem !important;
+  width: 1rem;
+  height: 1rem;
+  transform: translateY(-50%) !important;
+  color: #6B7280 !important;
+  pointer-events: none;
+}
+
+.salary-records-search-field > input {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  padding-left: 2.75rem !important;
+}
+
+/* Keep Employee Payments inside one card without horizontal scrolling.
+   Records become labelled cards within the same box when space is limited. */
+.employee-payments-page,
+.employee-payments-page .salary-records-card,
+.employee-payments-page .salary-records-table-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.employee-payments-page .salary-records-card {
+  isolation: isolate;
+  container: salary-records / inline-size;
+}
+
+.employee-payments-page .salary-records-table-wrap,
+.employee-payments-page .salary-records-table-wrap > div {
+  overflow: hidden !important;
+}
+
+.employee-payments-page .salary-records-table {
+  width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed !important;
+}
+
+.employee-payments-page .salary-records-table th,
+.employee-payments-page .salary-records-table td {
+  min-width: 0 !important;
+  padding-right: 0.65rem !important;
+  padding-left: 0.65rem !important;
+  overflow-wrap: anywhere;
+}
+
+.employee-payments-page .salary-records-table th:nth-child(1) { width: 6%; }
+.employee-payments-page .salary-records-table th:nth-child(2) { width: 18%; }
+.employee-payments-page .salary-records-table th:nth-child(3) { width: 11%; }
+.employee-payments-page .salary-records-table th:nth-child(4) { width: 11%; }
+.employee-payments-page .salary-records-table th:nth-child(5) { width: 12%; }
+.employee-payments-page .salary-records-table th:nth-child(6) { width: 10%; }
+.employee-payments-page .salary-records-table th:nth-child(7) { width: 12%; }
+.employee-payments-page .salary-records-table th:nth-child(8) { width: 20%; }
+
+.employee-payments-page .salary-record-actions {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(4.75rem, 0.8fr) minmax(6rem, 1fr);
+}
+
+.employee-payments-page .salary-records-row td {
+  padding-top: 0.85rem !important;
+  padding-bottom: 0.85rem !important;
+}
+
+.employee-payments-page .salary-record-edit-action,
+.employee-payments-page .salary-record-pay-action,
+.employee-payments-page .salary-record-paid-action {
+  min-width: 0 !important;
+  overflow: hidden;
+  font-size: 0.78rem !important;
+  line-height: 1rem !important;
+  text-overflow: ellipsis;
+}
+
+@container salary-records (max-width: 66rem) {
+  .employee-payments-page .salary-records-table,
+  .employee-payments-page .salary-records-table tbody {
+    display: block;
+  }
+
+  .employee-payments-page .salary-records-table-header {
+    display: none;
+  }
+
+  .employee-payments-page .salary-records-table tbody {
+    padding: 0.75rem;
+    background: #F8FAFC;
+  }
+
+  .employee-payments-page .salary-records-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 0.75rem;
+    overflow: hidden;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 1rem;
+    background: #FFFFFF;
+    box-shadow: 0 8px 20px -18px rgb(15 23 42 / 0.5);
+  }
+
+  .employee-payments-page .salary-records-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .employee-payments-page .salary-records-row td {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border-bottom: 1px solid #EEF2F7 !important;
+    text-align: right !important;
+  }
+
+  .employee-payments-page .salary-records-row td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    color: #64748B;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1rem;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  .employee-payments-page .salary-records-row td:nth-child(2),
+  .employee-payments-page .salary-records-row td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .employee-payments-page .salary-records-row td:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .employee-payments-page .salary-record-actions {
+    max-width: 20rem;
+  }
+
+  .employee-payments-page .salary-records-message-row {
+    display: block;
+    overflow: hidden;
+    border: 1px solid #E2E8F0;
+    border-radius: 1rem;
+    background: #FFFFFF;
+  }
+
+  .employee-payments-page .salary-records-message-row td {
+    display: block;
+    width: 100%;
+    border: 0 !important;
+  }
+}
+
+@container salary-records (max-width: 42rem) {
+  .employee-payments-page .salary-records-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .employee-payments-page .salary-records-row td,
+  .employee-payments-page .salary-records-row td:nth-child(2),
+  .employee-payments-page .salary-records-row td:last-child {
+    grid-column: 1;
+  }
+
+  .employee-payments-page .salary-records-row td:last-child {
+    align-items: flex-start;
+    flex-direction: column;
+    text-align: left !important;
+  }
+
+  .employee-payments-page .salary-record-actions {
+    max-width: none;
+  }
+}
+
+/* Stabilize the Detailed Attendance date-range card across native date-input
+   implementations and global form-control styles. */
+.attendance-detailed-page .attendance-date-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  align-items: stretch;
+}
+
+.attendance-detailed-page .attendance-date-card:focus-within {
+  border-color: #2563EB !important;
+  box-shadow: 0 0 0 2px rgb(37 99 235 / 0.18);
+}
+
+.attendance-detailed-page .attendance-date-field {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 3rem;
+  align-items: center;
+}
+
+.attendance-detailed-page .attendance-date-icon {
+  position: absolute !important;
+  z-index: 2;
+  top: 50% !important;
+  left: 0.875rem !important;
+  width: 1rem;
+  height: 1rem;
+  transform: translateY(-50%) !important;
+  pointer-events: none;
+}
+
+.attendance-detailed-page .attendance-date-input {
+  display: block !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 3rem !important;
+  min-height: 3rem !important;
+  margin: 0 !important;
+  padding: 0 2.25rem 0 2.625rem !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-family: inherit !important;
+  font-size: 0.75rem !important;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25rem !important;
+  text-align: left !important;
+}
+
+.attendance-detailed-page .attendance-date-input:focus {
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.attendance-detailed-page .attendance-date-input::-webkit-date-and-time-value,
+.attendance-detailed-page .attendance-date-input::-webkit-datetime-edit {
+  display: flex;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  align-items: center;
+  text-align: left;
+}
+
+.attendance-detailed-page .attendance-date-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  right: 0.625rem;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.attendance-detailed-page .attendance-date-divider {
+  display: flex;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid #E5E7EB;
+  border-left: 1px solid #E5E7EB;
+  line-height: 1rem !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .attendance-detailed-page .attendance-date-divider {
+    min-height: 1.75rem;
+    border-top: 1px solid #E5E7EB;
+    border-right: 0;
+    border-bottom: 1px solid #E5E7EB;
+    border-left: 0;
+  }
+}
+
+/* High-contrast search controls across every page. Keep this after the legacy
+   global placeholder and icon rules so production bundle ordering cannot
+   reduce search readability. */
+svg.lucide-search {
+  color: #2563EB !important;
+  opacity: 1 !important;
+}
+
+input[type="search"],
+input[placeholder*="search" i],
+input[placeholder*="filter" i],
+input[cmdk-input] {
+  color: #111827 !important;
+  caret-color: #2563EB;
+  font-size: 0.875rem !important;
+  font-weight: 600;
+  line-height: 1.25rem !important;
+}
+
+input[type="search"]::placeholder,
+input[placeholder*="search" i]::placeholder,
+input[placeholder*="filter" i]::placeholder,
+input[cmdk-input]::placeholder {
+  color: #334155 !important;
+  opacity: 1 !important;
+  font-size: 0.875rem !important;
+  font-weight: 600;
+}
+
+:where(div, label):has(> input[type="search"]:focus) > svg.lucide-search,
+:where(div, label):has(> input[placeholder*="search" i]:focus) > svg.lucide-search,
+:where(div, label):has(> input[placeholder*="filter" i]:focus) > svg.lucide-search {
+  color: #1D4ED8 !important;
+}
+
+/* Employee Directory fits its card at every width. On narrower content areas,
+   rows become labelled cards instead of requiring horizontal scrolling. */
+.employee-directory-card {
+  isolation: isolate;
+  container: employee-directory / inline-size;
+}
+
+.employee-directory-table-wrap {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.employee-directory-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.employee-directory-table th,
+.employee-directory-table td {
+  vertical-align: middle !important;
+  overflow-wrap: anywhere;
+}
+
+/* Stable Employee Management layout across deployments. */
+.employee-management-page,
+.employee-management-page .employee-directory-card,
+.employee-management-page .employee-directory-filters,
+.employee-management-page .employee-directory-search {
+  min-width: 0;
+}
+
+.employee-management-page .employee-management-primary-action {
+  min-height: 2.75rem !important;
+  padding: 0.625rem 1.25rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+  white-space: nowrap;
+}
+
+.employee-management-page .employee-management-summary-card {
+  align-items: center;
+}
+
+.employee-management-page .employee-management-summary-card > div:first-child {
+  flex-shrink: 0;
+}
+
+.employee-management-page .employee-management-summary-card p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.employee-management-page .employee-directory-search {
+  width: 18rem;
+  max-width: 100%;
+}
+
+.employee-management-page .employee-directory-search > input {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 2.5rem !important;
+  min-height: 2.5rem !important;
+  padding: 0 0.875rem 0 2.5rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+
+.employee-management-page .employee-directory-status-filter {
+  box-sizing: border-box !important;
+  height: 2.5rem !important;
+  min-height: 2.5rem !important;
+  padding: 0 0.75rem !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+
+.employee-management-page .employee-directory-table {
+  width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed !important;
+  border-collapse: separate;
+  border-spacing: 0 0.5rem;
+  padding: 0 0.75rem 0.75rem;
+  background: #F8FAFC;
+}
+
+.employee-management-page .employee-directory-table th {
+  height: 2.75rem !important;
+  padding: 0.625rem 0.75rem !important;
+  vertical-align: middle !important;
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+  white-space: normal;
+}
+
+.employee-management-page .employee-directory-table td {
+  height: auto;
+  padding: 0.8rem 0.75rem !important;
+  vertical-align: middle !important;
+  font-size: 0.875rem !important;
+  line-height: 1.25rem !important;
+}
+
+.employee-management-page .employee-directory-table th:nth-child(1) { width: 28%; }
+.employee-management-page .employee-directory-table th:nth-child(2) { width: 19%; }
+.employee-management-page .employee-directory-table th:nth-child(3) { width: 13%; }
+.employee-management-page .employee-directory-table th:nth-child(4) { width: 16%; }
+.employee-management-page .employee-directory-table th:nth-child(5) { width: 10%; }
+.employee-management-page .employee-directory-table th:nth-child(6) { width: 14%; }
+
+.employee-management-page .employee-directory-table td:nth-child(1) > div,
+.employee-management-page .employee-directory-table td:nth-child(1) > div > div:last-child {
+  min-width: 0;
+}
+
+.employee-management-page .employee-directory-table td:nth-child(1) p {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.employee-management-page .employee-directory-id {
+  display: inline-flex;
+  margin-bottom: 0.2rem;
+  border-radius: 9999px;
+  background: #EEF2FF;
+  padding: 0.1rem 0.45rem;
+  color: #4F46E5;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1rem;
+}
+
+.employee-management-page .employee-directory-role p {
+  margin: 0;
+  color: #1E293B;
+  font-size: 0.82rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.employee-management-page .employee-directory-role span {
+  display: block;
+  margin-top: 0.15rem;
+  color: #64748B;
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.employee-management-page .employee-directory-table th:last-child,
+.employee-management-page .employee-directory-table td:last-child {
+  text-align: right !important;
+}
+
+.employee-management-page .employee-directory-table td:last-child > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.employee-management-page .employee-directory-action {
+  display: inline-flex;
+  width: 2.125rem;
+  min-width: 2.125rem;
+  height: 2.125rem !important;
+  min-height: 2.125rem !important;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 0.65rem !important;
+  padding: 0 !important;
+  background: #FFFFFF !important;
+  box-shadow: 0 4px 10px -8px rgb(15 23 42 / 0.45);
+  font-size: 0.75rem !important;
+  line-height: 1rem !important;
+  white-space: nowrap;
+}
+
+.employee-management-page .employee-directory-action-view {
+  width: auto;
+  min-width: 4.25rem;
+  gap: 0.35rem;
+  border-color: transparent !important;
+  background: linear-gradient(135deg, #4F46E5, #2563EB) !important;
+  color: #FFFFFF !important;
+}
+
+.employee-management-page .employee-directory-action-view:hover {
+  background: linear-gradient(135deg, #4338CA, #1D4ED8) !important;
+}
+
+.employee-management-page .employee-directory-action-payroll {
+  color: #059669 !important;
+}
+
+.employee-management-page .employee-directory-action-edit {
+  color: #4F46E5 !important;
+}
+
+.employee-management-page .employee-directory-action-remove {
+  color: #DC2626 !important;
+}
+
+.employee-management-page .employee-directory-action-payroll:hover {
+  border-color: #A7F3D0 !important;
+  background: #ECFDF5 !important;
+}
+
+.employee-management-page .employee-directory-action-edit:hover {
+  border-color: #C7D2FE !important;
+  background: #EEF2FF !important;
+}
+
+.employee-management-page .employee-directory-action-remove:hover {
+  border-color: #FECACA !important;
+  background: #FEF2F2 !important;
+}
+
+@media (max-width: 639px) {
+  .employee-management-page .employee-management-primary-action,
+  .employee-management-page .employee-directory-search,
+  .employee-management-page .employee-directory-status-filter {
+    width: 100% !important;
+  }
+
+  .employee-management-page .employee-management-primary-action {
+    justify-content: center;
+  }
+}
+
+.employee-management-page .employee-directory-table-header th {
+  border: 0 !important;
+  background: transparent !important;
+  color: #64748B !important;
+  font-weight: 800 !important;
+}
+
+.employee-management-page .employee-directory-table-header th:last-child {
+  border-right: 0 !important;
+}
+
+.employee-management-page .employee-directory-row td {
+  border-top: 1px solid #E2E8F0 !important;
+  border-right: 0 !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+  background: #FFFFFF !important;
+}
+
+.employee-management-page .employee-directory-row td:first-child {
+  border-left: 3px solid #6366F1 !important;
+  border-radius: 0.85rem 0 0 0.85rem;
+}
+
+.employee-management-page .employee-directory-row td:last-child {
+  border-right: 1px solid #E2E8F0 !important;
+  border-radius: 0 0.85rem 0.85rem 0;
+}
+
+.employee-management-page .employee-directory-row:hover td {
+  border-color: #C7D2FE !important;
+  background: #F8FAFF !important;
+}
+
+.employee-management-page .employee-directory-row td:last-child {
+  border-right: 1px solid #E2E8F0 !important;
+}
+
+.employee-management-page .employee-directory-table td:nth-child(3),
+.employee-management-page .employee-directory-table td:nth-child(4) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.employee-management-page .employee-directory-table td:nth-child(3) {
+  font-variant-numeric: tabular-nums;
+}
+
+@container employee-directory (max-width: 56rem) {
+  .employee-management-page .employee-directory-table,
+  .employee-management-page .employee-directory-table tbody {
+    display: block;
+  }
+
+  .employee-management-page .employee-directory-table-header {
+    display: none;
+  }
+
+  .employee-management-page .employee-directory-table tbody {
+    padding: 0.75rem;
+    background: #F8FAFC;
+  }
+
+  .employee-management-page .employee-directory-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 0.75rem;
+    overflow: hidden;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 1rem;
+    background: #FFFFFF;
+    box-shadow: 0 8px 20px -18px rgb(15 23 42 / 0.5);
+  }
+
+  .employee-management-page .employee-directory-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .employee-management-page .employee-directory-row td {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.75rem;
+    border-right: 0 !important;
+    border-bottom: 1px solid #EEF2F7 !important;
+    background: #FFFFFF !important;
+    text-align: left !important;
+  }
+
+  .employee-management-page .employee-directory-row td::before {
+    content: attr(data-label);
+    width: 6.5rem;
+    flex: 0 0 6.5rem;
+    color: #64748B;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1rem;
+    text-transform: uppercase;
+  }
+
+  .employee-management-page .employee-directory-row td:nth-child(1),
+  .employee-management-page .employee-directory-row td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .employee-management-page .employee-directory-row td:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .employee-management-page .employee-directory-row td:last-child > div {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .employee-management-page .employee-directory-table td[colspan] {
+    display: block;
+    width: 100%;
+    border: 0 !important;
+  }
+
+  .employee-management-page .employee-directory-empty-row {
+    display: block;
+    overflow: hidden;
+    border: 1px solid #E2E8F0;
+    border-radius: 1rem;
+    background: #FFFFFF;
+  }
+}
+
+@container employee-directory (max-width: 40rem) {
+  .employee-management-page .employee-directory-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .employee-management-page .employee-directory-row td,
+  .employee-management-page .employee-directory-row td:nth-child(1),
+  .employee-management-page .employee-directory-row td:last-child {
+    grid-column: 1;
+  }
+
+  .employee-management-page .employee-directory-row td:last-child {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .employee-management-page .employee-directory-row td:last-child::before {
+    width: auto;
+    flex-basis: auto;
+  }
+
+  .employee-management-page .employee-directory-row td:last-child > div {
+    flex-wrap: wrap;
+  }
+}

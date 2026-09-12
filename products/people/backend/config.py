@@ -1,0 +1,147 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Load backend settings first, then use the root file for missing values.
+backend_env = Path(__file__).resolve().parent / '.env'
+root_env = Path(__file__).resolve().parents[1] / '.env'
+if backend_env.exists():
+    load_dotenv(dotenv_path=backend_env, override=False)
+if root_env.exists():
+    load_dotenv(dotenv_path=root_env, override=False)
+
+class Config:
+    ENVIRONMENT = os.environ.get('APP_ENV', os.environ.get('FLASK_ENV', 'development')).lower()
+    # ─── Security ─────────────────────────────────────────────────────────────
+    # Standard fallback handled safely
+    SECRET_KEY = os.environ.get('SECRET_KEY') or ('local-only-flask-secret' if ENVIRONMENT == 'development' else None)
+    
+    # JWT Secret Configuration (Used for both encoding and decoding)
+    JWT_SECRET = os.environ.get('JWT_SECRET') or ('local-only-jwt-secret' if ENVIRONMENT == 'development' else None)
+    
+    # Default Admin Credentials (Internal seeding only)
+    ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL')
+    ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
+    
+    # ─── Database configuration ───────────────────────────────────────────────
+    _db_url = os.environ.get('DATABASE_URL', '')
+    if _db_url.startswith('mysql://') and not os.environ.get('DB_HOST'):
+        # Parse mysql://user:password@host:port/dbname
+        _temp = _db_url.replace('mysql://', '')
+        _auth, _host_db = _temp.split('@')
+        _user, _password = _auth.split(':')
+        _host_port, _db_name = _host_db.split('/')
+        if ':' in _host_port:
+            _host, _port = _host_port.split(':')
+        else:
+            _host = _host_port
+            _port = 3306
+        
+        DB_HOST = _host
+        DB_USER = _user
+        DB_PASSWORD = _password
+        DB_NAME = _db_name
+        DB_PORT = int(_port)
+    else:
+        DB_HOST = os.environ.get('DB_HOST', 'localhost')
+        DB_USER = os.environ.get('DB_USER', 'root')
+        DB_PASSWORD = os.environ.get('DB_PASSWORD', '')
+        DB_NAME = os.environ.get('DB_NAME', 'hrms')
+        DB_PORT = int(os.environ.get('DB_PORT', 3306))
+
+    # ─── PostgreSQL (HikCentral) configuration ────────────────────────────────
+    PG_HOST = os.environ.get('PG_HOST', 'localhost')
+    PG_USER = os.environ.get('PG_USER', 'admin')
+    PG_PASSWORD = os.environ.get('PG_PASS', '')
+    PG_NAME = os.environ.get('PG_DB', 'hikcentral')
+    PG_PORT = int(os.environ.get('PG_PORT', 5432))
+
+    # WhatsApp Cloud API configuration
+    WHATSAPP_TOKEN = os.environ.get('WHATSAPP_TOKEN')
+    PHONE_NUMBER_ID = os.environ.get('PHONE_NUMBER_ID')
+    VERIFY_TOKEN = os.environ.get('VERIFY_TOKEN')
+    WHATSAPP_API_VERSION = os.environ.get('WHATSAPP_API_VERSION', 'v20.0')
+    WHATSAPP_LEAVE_TEMPLATE = os.environ.get('WHATSAPP_LEAVE_TEMPLATE', 'leave_application_alert')
+    WHATSAPP_ATTENDANCE_TEMPLATE = os.environ.get('WHATSAPP_ATTENDANCE_TEMPLATE', 'digidara_people_attendence')
+    WHATSAPP_TEMPLATE_LANGUAGE = os.environ.get('WHATSAPP_TEMPLATE_LANGUAGE', 'en_US')
+    WHATSAPP_LEAVE_NOTIFY_TO = os.environ.get('WHATSAPP_LEAVE_NOTIFY_TO')
+    WHATSAPP_ATTENDANCE_NOTIFY_TO = os.environ.get('WHATSAPP_ATTENDANCE_NOTIFY_TO')
+    COMPANY_NAME = os.environ.get('COMPANY_NAME', 'DigiDARA Technologies Private Limited')
+    AI_SQL_ENABLED = os.environ.get('AI_SQL_ENABLED', 'false').lower() in ('1', 'true', 'yes')
+    # N13: The one tenant slug that owns the legacy HikCentral integration.
+    LEGACY_INTEGRATION_OWNER_SLUG = os.environ.get('LEGACY_INTEGRATION_OWNER_SLUG', 'digidara')
+    CORS_ORIGINS = os.environ.get('CORS_ORIGINS', '')
+    TRUSTED_PROXY_CIDRS = os.environ.get('TRUSTED_PROXY_CIDRS', '')
+    TRUSTED_PROXY_HOPS = int(os.environ.get('TRUSTED_PROXY_HOPS', '1'))
+    RATELIMIT_STORAGE_URI = os.environ.get('RATELIMIT_STORAGE_URI', 'memory://')
+    APP_TIMEZONE = os.environ.get('APP_TIMEZONE', 'Asia/Kolkata')
+
+    @classmethod
+    def validate(cls):
+        if cls.ENVIRONMENT in ('production', 'prod'):
+            missing = [name for name in ('SECRET_KEY', 'JWT_SECRET', 'DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME') if not getattr(cls, name)]
+            if missing:
+                raise RuntimeError(f"Missing required production configuration: {', '.join(missing)}")
+            if len(cls.JWT_SECRET) < 32 or len(cls.SECRET_KEY) < 32:
+                raise RuntimeError("Production SECRET_KEY and JWT_SECRET must each be at least 32 characters")
+            placeholders=('replace-with','changeme','change-me','local-only')
+            if any(str(value).lower().startswith(marker) for value in (cls.SECRET_KEY,cls.JWT_SECRET,cls.DB_PASSWORD) for marker in placeholders):
+                raise RuntimeError("Production configuration contains a placeholder credential")
+            if cls.RATELIMIT_STORAGE_URI.startswith('memory://'):
+                raise RuntimeError("Production requires a shared RATELIMIT_STORAGE_URI")
+            if cls.TRUSTED_PROXY_HOPS != 1 or not cls.TRUSTED_PROXY_CIDRS:
+                raise RuntimeError("Production requires one explicitly trusted proxy hop and TRUSTED_PROXY_CIDRS")
+            if '*' in [origin.strip() for origin in cls.CORS_ORIGINS.split(',')]:
+                raise RuntimeError("Production CORS_ORIGINS cannot contain wildcard origins")
+            from zoneinfo import ZoneInfo
+            ZoneInfo(cls.APP_TIMEZONE)
+
+# ============================================================
+# OFFICE LOCATION CONFIGURATION (Tiruchirappalli)
+# no.8 peruiyasamy towers, scnd floor, Sathiram bus stand near
+# ============================================================
+OFFICE_LOCATION = {
+    'latitude': 10.8315,       # Trichy Office Latitude
+    'longitude': 78.6937,      # Trichy Office Longitude
+    'address': 'Main Office - Tiruchirappalli'
+}
+
+# Geofencing radius in meters
+ALLOWED_RADIUS_METERS = 100  # Updated to 100m as per user request
+
+# ⚠️ ENABLING GPS CHECK - bypassed so remote testers can use the app naturally
+BYPASS_GEOFENCING = False
+
+# GPS Accuracy Settings
+GPS_CONFIG = {
+    'enable_high_accuracy': True,  # Use GPS instead of WiFi/cell
+    'timeout_ms': 15000,          # Maximum time to get location (ms)
+    'maximum_age_ms': 0,          # Don't use cached location
+    'min_accuracy_meters': 50     # Reject if accuracy worse than this
+}
+
+# ============================================================
+# HELPER FUNCTIONS
+# ============================================================
+
+def get_office_coordinates():
+    """Get office latitude and longitude"""
+    return OFFICE_LOCATION['latitude'], OFFICE_LOCATION['longitude']
+
+def get_allowed_radius():
+    """Get allowed check-in radius in meters"""
+    return ALLOWED_RADIUS_METERS
+
+def get_gps_config():
+    """Get GPS configuration settings"""
+    return GPS_CONFIG
+
+def get_bypass_geofencing():
+    """Check if geofencing should be bypassed (for testing)"""
+    # Try to get from environment first, default to the variable in this file
+    env_bypass = os.environ.get('BYPASS_GEOFENCING', '').lower()
+    if env_bypass in ('true', '1', 'yes'):
+        return True
+    elif env_bypass in ('false', '0', 'no'):
+        return False
+    return BYPASS_GEOFENCING
