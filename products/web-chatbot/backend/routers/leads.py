@@ -1,6 +1,10 @@
+import hmac
 import logging
+import os
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,15 +35,51 @@ def list_leads(
     return list(db.scalars(statement))
 
 
+class SyncTriggerRequest(BaseModel):
+    # Only read/required on the CRM-initiated (X-Sync-Api-Key) path, where
+    # there's no logged-in user session to infer a tenant from. Ignored
+    # entirely on the normal user-session path.
+    tenant_id: str | None = None
+
+
+def _resolve_sync_tenant_id(
+    body: SyncTriggerRequest | None,
+    authorization: str | None,
+    x_sync_api_key: str | None,
+    db: Session,
+) -> str:
+    """Two ways to trigger a sync: a signed-in dashboard user (scoped to
+    their own tenant automatically), or CRM itself calling in with a
+    shared service key (the "Sync Chatbot Leads" button living in CRM's
+    own UI instead) -- in which case CRM must say which tenant it means.
+    The service key, when present and configured, takes priority and is
+    checked with a constant-time comparison to avoid a timing side-channel.
+    """
+    configured_key = (os.getenv("CRM_SYNC_TRIGGER_API_KEY") or "").strip()
+    if configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key):
+        if not (body and body.tenant_id):
+            raise HTTPException(422, "tenant_id is required when authenticating with X-Sync-Api-Key")
+        return body.tenant_id
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Missing bearer token")
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=authorization[7:].strip())
+    user = current_user(credentials=credentials, db=db)
+    return user.tenant_id
+
+
 @router.post("/sync-crm")
 def sync_crm_now(
+    body: SyncTriggerRequest | None = None,
+    authorization: str | None = Header(default=None),
+    x_sync_api_key: str | None = Header(default=None, alias="X-Sync-Api-Key"),
     db: Session = Depends(get_db),
-    user: AuthenticatedUser = Depends(current_user),
 ) -> dict:
-    """Manually deliver this tenant's pending CRM events now, instead of
-    waiting on a schedule -- there is no background worker; delivery only
-    ever happens when a signed-in user explicitly asks for it here."""
-    delivered = deliver_pending(db, tenant_id=user.tenant_id)
+    """Manually deliver pending CRM events now, instead of waiting on a
+    schedule -- there is no background worker; delivery only ever happens
+    when this is explicitly called, either from the chatbot's own
+    dashboard or from CRM's "Sync Chatbot Leads" button."""
+    tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
+    delivered = deliver_pending(db, tenant_id=tenant_id)
     return {"delivered": delivered}
 
 

@@ -53,6 +53,18 @@ class Config:
         if value.strip()
     ]
     CRM_AGENCY_ID = int(os.getenv("CRM_AGENCY_ID", "2"))
+    # "Sync Voice AI Leads" / "Sync Chatbot Leads" buttons: CRM calling OUT
+    # to trigger a manual delivery on that product's own side, using a
+    # shared key (must match that product's own CRM_SYNC_TRIGGER_API_KEY
+    # exactly) plus the specific tenant to sync -- each of those products
+    # is multi-tenant, CRM is not, so CRM must say which tenant it means.
+    # Empty URL disables that product's sync button entirely.
+    VOICE_AI_SYNC_URL = os.getenv("VOICE_AI_SYNC_URL", "")
+    VOICE_AI_SYNC_API_KEY = os.getenv("VOICE_AI_SYNC_API_KEY", "")
+    VOICE_AI_SYNC_TENANT_ID = os.getenv("VOICE_AI_SYNC_TENANT_ID", "")
+    CHATBOT_SYNC_URL = os.getenv("CHATBOT_SYNC_URL", "")
+    CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
+    CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL = RETIRED_GROQ_MODELS.get(
         os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
