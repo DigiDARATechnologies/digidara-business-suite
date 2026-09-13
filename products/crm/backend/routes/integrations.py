@@ -5,11 +5,13 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
+import requests
 from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import ActivityLog, Lead, User
+from routes.utils import login_required
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 
@@ -415,3 +417,50 @@ def receive_lead():
         return jsonify({"message": "Duplicate external lead id received"}), 409
 
     return jsonify({"created": created, "updated": updated, "skipped": skipped, "items": items}), 201 if created else 200
+
+
+def _trigger_product_sync(product_label, url, api_key, tenant_id):
+    """Calls a source product's own manual-sync endpoint (POST
+    /integrations/crm/sync on Voice AI, POST /api/leads/sync-crm on the
+    chatbot) using the shared service key, instead of that product
+    pushing to CRM on its own -- see the "no automatic push" decision
+    behind both of those endpoints. Never raises; every failure mode
+    (not configured, unreachable, rejected) becomes a normal JSON
+    response so the dashboard button always gets something to show.
+    """
+    if not (url and api_key and tenant_id):
+        return jsonify({"message": f"{product_label} sync is not configured."}), 503
+    try:
+        response = requests.post(
+            url,
+            json={"tenant_id": tenant_id},
+            headers={"X-Sync-Api-Key": api_key, "Content-Type": "application/json"},
+            timeout=15,
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        current_app.logger.warning("%s sync trigger failed: %s", product_label, exc)
+        return jsonify({"message": f"Could not reach {product_label}.", "detail": str(exc)[:300]}), 502
+    return jsonify(response.json()), 200
+
+
+@bp.post("/sync/voice-ai")
+@login_required
+def sync_voice_ai():
+    """"Sync Voice AI Leads" button: trigger Voice AI to deliver its
+    pending CRM events now."""
+    cfg = current_app.config
+    return _trigger_product_sync(
+        "Voice AI", cfg["VOICE_AI_SYNC_URL"], cfg["VOICE_AI_SYNC_API_KEY"], cfg["VOICE_AI_SYNC_TENANT_ID"]
+    )
+
+
+@bp.post("/sync/chatbot")
+@login_required
+def sync_chatbot():
+    """"Sync Chatbot Leads" button: trigger the website chatbot to deliver
+    its pending CRM events now."""
+    cfg = current_app.config
+    return _trigger_product_sync(
+        "Web Chatbot", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], cfg["CHATBOT_SYNC_TENANT_ID"]
+    )
