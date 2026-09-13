@@ -40,3 +40,14 @@ def upsert_credential(
 def remove_credential(provider: str, admin=Depends(current_admin), db=Depends(get_db)):
     creds.delete_credential(db, admin["tenant_id"], provider)
     return {"message": f"{provider.capitalize()} credentials removed; using shared defaults"}
+
+
+@router.post("/crm/sync")
+def sync_crm_now(admin=Depends(current_admin), db=Depends(get_db)):
+    """Manually deliver this tenant's pending CRM events now, instead of
+    waiting on a schedule -- there is no background worker; delivery only
+    ever happens when an admin explicitly asks for it here."""
+    from app.services import crm_outbox_service
+
+    delivered = crm_outbox_service.deliver_pending(db, tenant_id=admin["tenant_id"])
+    return {"delivered": delivered}

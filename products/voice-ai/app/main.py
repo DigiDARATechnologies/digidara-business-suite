@@ -38,24 +38,14 @@ async def lifespan(app: FastAPI):
     from app.services import realtime_prewarm
     realtime_prewarm.bind_event_loop(asyncio.get_running_loop())
 
-    # Retry durable tenant CRM events independently of a later call ending.
-    def _crm_outbox_worker():
-        from app.database.db import get_db_connection
-        from app.services.crm_outbox_service import deliver_pending
-        import time
-        while True:
-            try:
-                db = get_db_connection()
-                try:
-                    deliver_pending(db)
-                finally:
-                    db.close()
-            except Exception as exc:
-                print(f"[CRM outbox] retry worker error: {type(exc).__name__}")
-            time.sleep(60)
-
-    import threading
-    threading.Thread(target=_crm_outbox_worker, daemon=True).start()
+    # CRM delivery is manual-trigger-only, by design: nothing pushes to CRM
+    # on its own. A completed call still enqueues a durable, local outbox
+    # row (crm_outbox_service.enqueue_completed_call, called from
+    # call_log_service.py), but actually sending it requires an explicit
+    # admin action -- POST /integrations/crm/sync (see app/api/
+    # integrations.py). There is deliberately no background worker here
+    # anymore; do not reintroduce one without checking this is still
+    # wanted.
 
     # 2. Bootstrap the RAG knowledge base in a background thread so a slow
     #    embedding-model download on first run doesn't block the server from

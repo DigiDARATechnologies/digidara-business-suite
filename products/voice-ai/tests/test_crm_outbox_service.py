@@ -161,6 +161,23 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
         # The signed body is the exact persisted payload_json bytes.
         self.assertEqual(payload_json.encode(), kwargs["data"])
 
+    def test_deliver_pending_with_a_tenant_id_scopes_the_select_to_that_tenant(self):
+        """A manual "sync now" click (POST /integrations/crm/sync) must
+        never be able to deliver another tenant's events as a side effect."""
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = []
+        crm_outbox_service.deliver_pending(conn, tenant_id=9)
+        sql, params = conn.cursor.return_value.execute.call_args.args
+        self.assertIn("tenant_id=%s", sql)
+        self.assertIn(9, params)
+
+    def test_deliver_pending_without_a_tenant_id_keeps_the_original_unscoped_query(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = []
+        crm_outbox_service.deliver_pending(conn)
+        sql, params = conn.cursor.return_value.execute.call_args.args
+        self.assertNotIn("tenant_id=%s", sql)
+
     def test_modified_body_would_fail_receiver_signature_check(self):
         """Tampering with the body after signing must invalidate the signature."""
         payload_json = json.dumps({"external_id": "voice-ai:call:77"})
