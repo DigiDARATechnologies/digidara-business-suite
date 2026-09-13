@@ -31,6 +31,18 @@ def list_leads(
     return list(db.scalars(statement))
 
 
+@router.post("/sync-crm")
+def sync_crm_now(
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> dict:
+    """Manually deliver this tenant's pending CRM events now, instead of
+    waiting on a schedule -- there is no background worker; delivery only
+    ever happens when a signed-in user explicitly asks for it here."""
+    delivered = deliver_pending(db, tenant_id=user.tenant_id)
+    return {"delivered": delivered}
+
+
 def _validate_and_extract(
     agent: Agent, answers: dict[str, str]
 ) -> tuple[dict[str, str], str | None, str | None, str | None]:
@@ -153,15 +165,15 @@ def capture_lead(body: LeadCaptureRequest, db: Session = Depends(get_db)) -> Lea
         len(cleaned_answers),
     )
 
-    # Push to CRM after the lead itself is safely committed locally -- never
-    # let a CRM hiccup affect lead capture. enqueue_lead persists a durable,
-    # idempotent outbox row; the immediate deliver_pending attempt is just
-    # for low latency, the background worker in main.py retries regardless.
+    # Enqueue locally only -- this never sends anything to CRM by itself.
+    # Delivery is manual-trigger-only: a signed-in user explicitly asks for
+    # a sync via POST /api/leads/sync-crm, which is the only thing that
+    # calls crm_outbox_service.deliver_pending. Do not add an automatic
+    # delivery call here without checking this is still wanted.
     try:
         synced_lead = existing_lead if existing_lead is not None else lead
         enqueue_lead(db, tenant, synced_lead)
-        deliver_pending(db, limit=1)
     except Exception:
-        logger.exception("CRM outbox enqueue/delivery failed for lead in conversation %s", conversation.id)
+        logger.exception("CRM outbox enqueue failed for lead in conversation %s", conversation.id)
 
     return LeadCaptureResponse(conversation_id=conversation.id)

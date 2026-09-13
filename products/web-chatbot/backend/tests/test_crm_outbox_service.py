@@ -26,7 +26,7 @@ def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
 import crm_outbox_service
 from database import Base
 from models import Agent, Conversation, CrmOutboxEvent, Lead, Tenant
-from routers.leads import capture_lead
+from routers.leads import capture_lead, sync_crm_now
 from schemas import LeadCaptureRequest
 
 API_KEY = "crm-api-key-123"
@@ -220,7 +220,11 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
             "CRM_INTEGRATION_SIGNING_SECRET": SIGNING_SECRET,
         },
     )
-    def test_capturing_a_lead_with_a_phone_pushes_to_crm(self):
+    def test_capturing_a_lead_with_a_phone_enqueues_but_never_calls_crm(self):
+        """Delivery is manual-trigger-only: capturing a lead must never, by
+        itself, make an outbound call to CRM -- only POST /api/leads/sync-crm
+        (or the background... there is no background worker, on purpose)
+        does that."""
         body = LeadCaptureRequest(
             agent_id=self.agent.id,
             widget_key="widget-key-1",
@@ -228,12 +232,88 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
             answers={"name": "Priya", "email": "priya@example.com", "phone": "919876543210"},
         )
         with patch("crm_outbox_service.httpx.post") as post:
-            post.return_value = MagicMock(status_code=201)
             capture_lead(body, self.db)
 
+        post.assert_not_called()
+        lead = self.db.scalar(select(Lead))
+        self.assertIsNone(lead.crm_synced_at)
+        event = self.db.scalar(select(CrmOutboxEvent))
+        self.assertEqual("pending", event.status)
+
+    @patch.dict(
+        os.environ,
+        {
+            "CRM_INTEGRATION_URL": "https://crm.example.com/api/integrations/leads",
+            "CRM_INTEGRATION_API_KEY": API_KEY,
+            "CRM_INTEGRATION_SIGNING_SECRET": SIGNING_SECRET,
+        },
+    )
+    def test_sync_crm_now_delivers_what_capture_enqueued(self):
+        """The two-step, explicit flow this is meant to replace the old
+        automatic one with: capture (enqueues only), then a deliberate
+        POST /api/leads/sync-crm call (delivers)."""
+        body = LeadCaptureRequest(
+            agent_id=self.agent.id,
+            widget_key="widget-key-1",
+            visitor_id="visitor-1",
+            answers={"name": "Priya", "email": "priya@example.com", "phone": "919876543210"},
+        )
+        with patch("crm_outbox_service.httpx.post") as post:
+            capture_lead(body, self.db)
+            post.assert_not_called()  # still true right after capture
+
+            post.return_value = MagicMock(status_code=201)
+            result = sync_crm_now(self.db, self.tenant_user())
+
         post.assert_called_once()
+        self.assertEqual({"delivered": 1}, result)
         lead = self.db.scalar(select(Lead))
         self.assertIsNotNone(lead.crm_synced_at)
+
+    def tenant_user(self):
+        class _User:
+            tenant_id = self.tenant.id
+
+        return _User()
+
+    def test_sync_crm_now_only_delivers_the_calling_tenants_events(self):
+        other_tenant = Tenant(name="Other Co", widget_key="widget-key-2")
+        self.db.add(other_tenant)
+        self.db.flush()
+        other_agent = Agent(tenant_id=other_tenant.id, name="Other Bot", channel="website", tone="friendly")
+        self.db.add(other_agent)
+        self.db.commit()
+
+        with patch("crm_outbox_service.httpx.post"):
+            capture_lead(
+                LeadCaptureRequest(
+                    agent_id=self.agent.id, widget_key="widget-key-1", visitor_id="v1",
+                    answers={"name": "A", "email": "a@example.com", "phone": "919000000001"},
+                ),
+                self.db,
+            )
+            capture_lead(
+                LeadCaptureRequest(
+                    agent_id=other_agent.id, widget_key="widget-key-2", visitor_id="v2",
+                    answers={"name": "B", "email": "b@example.com", "phone": "919000000002"},
+                ),
+                self.db,
+            )
+
+        with patch.dict(
+            os.environ,
+            {
+                "CRM_INTEGRATION_URL": "https://crm.example.com/api/integrations/leads",
+                "CRM_INTEGRATION_API_KEY": API_KEY,
+                "CRM_INTEGRATION_SIGNING_SECRET": SIGNING_SECRET,
+            },
+        ), patch("crm_outbox_service.httpx.post", return_value=MagicMock(status_code=201)) as post:
+            result = sync_crm_now(self.db, self.tenant_user())
+
+        self.assertEqual({"delivered": 1}, result)
+        post.assert_called_once()
+        other_lead = self.db.scalar(select(Lead).where(Lead.tenant_id == other_tenant.id))
+        self.assertIsNone(other_lead.crm_synced_at)
 
     def test_capturing_a_lead_with_phone_made_optional_and_omitted_never_calls_crm(self):
         """CRM requires a phone; when an agent has configured phone as

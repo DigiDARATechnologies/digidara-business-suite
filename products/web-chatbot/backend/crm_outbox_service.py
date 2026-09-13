@@ -137,9 +137,16 @@ def _crm_signature(secret: str, timestamp: str, body: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
 
 
-def deliver_pending(db: Session, limit: int = 20) -> int:
+def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None) -> int:
     """Attempt pending/failed events whose retry time has passed. Failures
-    remain observable and retryable -- never silently dropped."""
+    remain observable and retryable -- never silently dropped.
+
+    Delivery is manual-trigger-only (no background worker calls this on a
+    timer -- see main.py) -- a signed-in tenant user explicitly asks for a
+    sync via POST /api/leads/sync-crm. `tenant_id`, when given, scopes
+    delivery to that tenant only, so one tenant's manual "sync now" click
+    can never push another tenant's data as a side effect.
+    """
     endpoint = (os.getenv("CRM_INTEGRATION_URL") or "").strip()
     api_key = (os.getenv("CRM_INTEGRATION_API_KEY") or "").strip()
     secret = (os.getenv("CRM_INTEGRATION_SIGNING_SECRET") or "").strip()
@@ -153,14 +160,10 @@ def deliver_pending(db: Session, limit: int = 20) -> int:
         return 0
 
     now = datetime.now(timezone.utc)
-    events = (
-        db.scalars(
-            select(CrmOutboxEvent)
-            .where(CrmOutboxEvent.status.in_(["pending", "failed"]))
-            .order_by(CrmOutboxEvent.created_at)
-            .limit(limit)
-        )
-    ).all()
+    query = select(CrmOutboxEvent).where(CrmOutboxEvent.status.in_(["pending", "failed"]))
+    if tenant_id is not None:
+        query = query.where(CrmOutboxEvent.tenant_id == tenant_id)
+    events = db.scalars(query.order_by(CrmOutboxEvent.created_at).limit(limit)).all()
 
     delivered = 0
     for event in events:
