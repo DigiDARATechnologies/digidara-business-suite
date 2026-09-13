@@ -62,9 +62,9 @@ class SetAndGetCredentialTests(unittest.TestCase):
 
     def test_set_credential_rejects_an_unsafe_crm_endpoint(self):
         """SSRF: crm.endpoint is a tenant-admin-controlled value this server
-        later makes a real outbound POST to on every completed call and
-        every 60s forever (crm_outbox_service). Must be rejected at save
-        time, not just at delivery time."""
+        later makes a real outbound POST to whenever an admin manually
+        triggers a sync (crm_outbox_service, POST /integrations/crm/sync).
+        Must be rejected at save time, not just at delivery time."""
         conn = MagicMock()
         with patch.dict(os.environ, {"DATA_ENCRYPTION_KEY": TEST_KEY}):
             with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("169.254.169.254", 443))]):

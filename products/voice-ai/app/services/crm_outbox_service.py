@@ -126,14 +126,29 @@ def _crm_signature(secret: str, timestamp: str, body: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
 
 
-def deliver_pending(db: Any, limit: int = 20) -> int:
-    """Attempt pending events. Failures remain observable and retryable."""
+def deliver_pending(db: Any, limit: int = 20, tenant_id: int | None = None) -> int:
+    """Attempt pending events. Failures remain observable and retryable.
+
+    Delivery is manual-trigger-only (no background worker calls this on a
+    timer -- see app/main.py) -- an admin explicitly asks for a sync via
+    POST /integrations/crm/sync. `tenant_id`, when given, scopes delivery
+    to that tenant only, so one tenant's manual "sync now" click can never
+    push another tenant's data as a side effect.
+    """
     cursor = db.cursor()
-    cursor.execute(
-        """SELECT * FROM crm_outbox_events WHERE status IN ('pending','failed')
-           AND (next_attempt_at IS NULL OR next_attempt_at<=NOW()) ORDER BY id LIMIT %s""",
-        (limit,),
-    )
+    if tenant_id is not None:
+        cursor.execute(
+            """SELECT * FROM crm_outbox_events WHERE status IN ('pending','failed')
+               AND (next_attempt_at IS NULL OR next_attempt_at<=NOW()) AND tenant_id=%s
+               ORDER BY id LIMIT %s""",
+            (tenant_id, limit),
+        )
+    else:
+        cursor.execute(
+            """SELECT * FROM crm_outbox_events WHERE status IN ('pending','failed')
+               AND (next_attempt_at IS NULL OR next_attempt_at<=NOW()) ORDER BY id LIMIT %s""",
+            (limit,),
+        )
     delivered = 0
     for event in cursor.fetchall():
         credentials = resolve_crm_credentials(db, int(event["tenant_id"]))
