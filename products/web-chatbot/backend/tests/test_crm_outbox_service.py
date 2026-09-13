@@ -263,18 +263,26 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
             post.assert_not_called()  # still true right after capture
 
             post.return_value = MagicMock(status_code=201)
-            result = sync_crm_now(self.db, self.tenant_user())
+            result = self.sync_via_service_key(self.tenant.id)
 
         post.assert_called_once()
         self.assertEqual({"delivered": 1}, result)
         lead = self.db.scalar(select(Lead))
         self.assertIsNotNone(lead.crm_synced_at)
 
-    def tenant_user(self):
-        class _User:
-            tenant_id = self.tenant.id
+    def sync_via_service_key(self, tenant_id):
+        """Drives sync_crm_now the way CRM's own "Sync Chatbot Leads"
+        button does -- a shared service key plus an explicit tenant_id,
+        rather than a real user JWT (exercised separately, in
+        test_sync_crm_service_key.py)."""
+        from routers.leads import SyncTriggerRequest
 
-        return _User()
+        with patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": "test-only-sync-key"}):
+            return sync_crm_now(
+                body=SyncTriggerRequest(tenant_id=tenant_id),
+                x_sync_api_key="test-only-sync-key",
+                db=self.db,
+            )
 
     def test_sync_crm_now_only_delivers_the_calling_tenants_events(self):
         other_tenant = Tenant(name="Other Co", widget_key="widget-key-2")
@@ -308,7 +316,7 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
                 "CRM_INTEGRATION_SIGNING_SECRET": SIGNING_SECRET,
             },
         ), patch("crm_outbox_service.httpx.post", return_value=MagicMock(status_code=201)) as post:
-            result = sync_crm_now(self.db, self.tenant_user())
+            result = self.sync_via_service_key(self.tenant.id)
 
         self.assertEqual({"delivered": 1}, result)
         post.assert_called_once()
