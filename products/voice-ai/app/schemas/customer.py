@@ -32,6 +32,7 @@ class CustomerUpdate(BaseModel):
 
 class CustomerResponse(CustomerBase):
     id: int
+    source: str = Field("outbound", description="How this customer first reached the system: 'inbound' (called a receptionist DID) or 'outbound' (added manually, via a campaign sheet, or dialed as part of a campaign)")
     created_at: str
 
     class Config:
@@ -43,6 +44,7 @@ class CustomerResponse(CustomerBase):
                 "email": "jane.doe@example.com",
                 "phone": "+1234567890",
                 "language": "english",
+                "source": "outbound",
                 "created_at": "2026-06-03 00:00:00"
             }
         }

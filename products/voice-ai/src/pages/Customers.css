@@ -2,6 +2,30 @@
   @apply mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between;
 }
 
+.source-filter-tabs {
+  @apply mb-4 flex w-fit gap-1 rounded-lg bg-slate-100 p-1;
+}
+
+.source-filter-tab {
+  @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-semibold text-slate-500 transition-colors;
+}
+
+.source-filter-tab.active {
+  @apply bg-white text-slate-900 shadow-sm;
+}
+
+.source-filter-count {
+  @apply rounded-full bg-slate-200 px-1.5 py-0.5 text-xs font-bold text-slate-600;
+}
+
+.source-filter-tab.active .source-filter-count {
+  @apply bg-indigo-100 text-indigo-700;
+}
+
+.customers-table .type-cell {
+  white-space: nowrap;
+}
+
 .customer-mobile-card {
   @apply rounded-lg border border-slate-100 bg-white p-4 shadow-sm md:hidden;
 }

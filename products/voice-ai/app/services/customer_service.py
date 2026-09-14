@@ -8,7 +8,7 @@ from app.schemas.customer import CustomerCreate, CustomerUpdate
 # standard select set) only needs updating in one place.
 _CUSTOMER_COLUMNS = (
     "id, tenant_id, name, email, phone, language, investigated_course, "
-    "internship_or_course, course_duration, created_at"
+    "internship_or_course, course_duration, source, created_at"
 )
 
 def row_to_dict(row: Any) -> Dict[str, Any]:
