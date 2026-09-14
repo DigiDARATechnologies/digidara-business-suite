@@ -219,8 +219,8 @@ async def _start_inbound_receptionist(
         if language not in {"english", "tamil"}:
             language = "tamil"
         cursor.execute(
-            """INSERT INTO customers(tenant_id,name,email,phone,language)
-               VALUES (%s,'Inbound caller',%s,%s,%s)""",
+            """INSERT INTO customers(tenant_id,name,email,phone,language,source)
+               VALUES (%s,'Inbound caller',%s,%s,%s,'inbound')""",
             (tenant_id, email, phone or None, language),
         )
         db.commit()

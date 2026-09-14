@@ -139,6 +139,7 @@ def init_db():
             investigated_course VARCHAR(255) NULL,
             internship_or_course VARCHAR(100) NULL,
             course_duration VARCHAR(100) NULL,
+            source VARCHAR(20) NOT NULL DEFAULT 'outbound',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             UNIQUE KEY uq_customer_tenant_email (tenant_id,email)
         )
@@ -301,6 +302,21 @@ def init_db():
         cursor.execute("ALTER TABLE customers ADD COLUMN internship_or_course VARCHAR(100) NULL")
     if "course_duration" not in cust_columns:
         cursor.execute("ALTER TABLE customers ADD COLUMN course_duration VARCHAR(100) NULL")
+    customers_source_just_added = "source" not in cust_columns
+    if customers_source_just_added:
+        # Which channel first brought this customer in -- 'inbound' (they
+        # called a receptionist DID) or 'outbound' (added manually, via a
+        # campaign sheet, or called as part of a campaign). Set explicitly
+        # at creation time going forward (app/api/plivo.py for inbound; the
+        # column default covers every other, outbound, creation path).
+        # Backfilling existing rows needs call_logs.call_direction, which
+        # this same function only guarantees exists further down (see
+        # customers_source_just_added below) -- a customer's own campaign_id
+        # is NOT a safe signal on its own: a receptionist's campaign_id is
+        # reused for its prompt/config, but the very same campaign can also
+        # run real outbound dials, so "used a receptionist's campaign"
+        # wrongly caught genuine outbound customers too.
+        cursor.execute("ALTER TABLE customers ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'outbound'")
 
     cursor.execute("SHOW COLUMNS FROM campaigns")
     campaign_columns = [col["Field"] for col in cursor.fetchall()]
@@ -481,9 +497,37 @@ def init_db():
         "answered_at": "TIMESTAMP NULL",
         "completed_at": "TIMESTAMP NULL",
         "receptionist_id": "INT NULL",
+        # Set to 'inbound' by app/api/plivo.py for a receptionist-answered
+        # call; every other call (manual, campaign, sheet-driven) keeps the
+        # default. This column already existed live but, until now, was
+        # never declared here -- a fresh database never got it, so the
+        # first real inbound call against one would fail with an unknown
+        # column error at the UPDATE in plivo.py.
+        "call_direction": "VARCHAR(20) NOT NULL DEFAULT 'outbound'",
     }.items():
         if name not in columns:
             cursor.execute(f"ALTER TABLE call_logs ADD COLUMN {name} {definition}")
+
+    if customers_source_just_added:
+        # Backfill for rows that existed before customers.source did. Must
+        # run here, not in the customers block above -- call_direction is
+        # only guaranteed to exist on call_logs as of the ADD COLUMN loop
+        # just above this line.
+        cursor.execute("""
+            UPDATE customers c
+            JOIN call_logs cl ON cl.customer_id = c.id AND cl.call_direction = 'inbound'
+            SET c.source = 'inbound'
+        """)
+        # Customers who called in but whose call never got as far as a
+        # call_logs row (e.g. the call failed before logging) have no
+        # call_direction to match -- fall back to the name/email pattern
+        # app/api/plivo.py has always used for auto-created inbound callers.
+        cursor.execute("""
+            UPDATE customers
+            SET source = 'inbound'
+            WHERE source = 'outbound'
+              AND (name = 'Inbound caller' OR email LIKE 'inbound\\_%@phone.local')
+        """)
 
     # A server restart or missed provider callback must never leave a call live forever.
     cursor.execute("""UPDATE call_logs SET status='failed', call_status='failed',

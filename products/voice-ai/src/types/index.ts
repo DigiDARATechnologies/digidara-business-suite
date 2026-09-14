@@ -7,10 +7,11 @@ export interface Customer {
   investigated_course?: string | null;
   internship_or_course?: string | null;
   course_duration?: string | null;
+  source: "inbound" | "outbound";
   created_at: string;
 }
 
-export type CustomerPayload = Omit<Customer, "id" | "created_at">;
+export type CustomerPayload = Omit<Customer, "id" | "created_at" | "source">;
 
 export interface Campaign {
   id: number;

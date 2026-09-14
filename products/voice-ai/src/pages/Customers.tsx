@@ -44,6 +44,7 @@ export function Customers() {
   const deleteCustomer = useDeleteCustomer();
   const startCall = useStartCall();
   const [search, setSearch] = useState(searchParams.get("search") || "");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "inbound" | "outbound">("all");
   const [editing, setEditing] = useState<Customer | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<CustomerPayload>(emptyCustomer);
@@ -59,13 +60,29 @@ export function Customers() {
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
-    return (customers.data || []).filter((customer) =>
-      [customer.name, customer.email, customer.phone || "", customer.language || ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(term)
-    );
-  }, [customers.data, search]);
+    return (customers.data || [])
+      .filter((customer) => sourceFilter === "all" || customer.source === sourceFilter)
+      .filter((customer) =>
+        [customer.name, customer.email, customer.phone || "", customer.language || ""]
+          .join(" ")
+          .toLowerCase()
+          .includes(term)
+      );
+  }, [customers.data, search, sourceFilter]);
+
+  const sourceCounts = useMemo(() => {
+    const counts = { all: 0, inbound: 0, outbound: 0 };
+    (customers.data || []).forEach((customer) => {
+      counts.all += 1;
+      counts[customer.source] += 1;
+    });
+    return counts;
+  }, [customers.data]);
+
+  function selectSourceFilter(next: "all" | "inbound" | "outbound") {
+    setSourceFilter(next);
+    setPage(1);
+  }
 
   const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -164,6 +181,22 @@ export function Customers() {
       </div>
 
       <Card>
+        <div className="source-filter-tabs" role="tablist" aria-label="Filter customers by source">
+          {(["all", "inbound", "outbound"] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={sourceFilter === key}
+              className={`source-filter-tab ${sourceFilter === key ? "active" : ""}`}
+              onClick={() => selectSourceFilter(key)}
+            >
+              {key === "all" ? "All" : key === "inbound" ? "Inbound" : "Outbound"}
+              <span className="source-filter-count">{sourceCounts[key]}</span>
+            </button>
+          ))}
+        </div>
+
         <div className="customers-toolbar">
           <label className="relative w-full md:max-w-sm">
             <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
@@ -178,6 +211,7 @@ export function Customers() {
               <tr>
                 <th>Name</th>
                 <th>Phone</th>
+                <th className="type-cell">Type</th>
                 <th>Language</th>
                 {showCourseFields && <th>Course</th>}
                 <th>Lead</th>
@@ -192,6 +226,11 @@ export function Customers() {
                     <p className="text-xs text-slate-500">{customer.email}</p>
                   </td>
                   <td>{customer.phone || "--"}</td>
+                  <td className="type-cell">
+                    <Badge tone={customer.source === "inbound" ? "blue" : "gray"}>
+                      {customer.source === "inbound" ? "Inbound" : "Outbound"}
+                    </Badge>
+                  </td>
                   <td>{customer.language || "--"}</td>
                   {showCourseFields && <td>{customer.investigated_course || "--"}</td>}
                   <td>
@@ -226,7 +265,12 @@ export function Customers() {
         <div className="space-y-3 md:hidden">
           {paged.map((customer) => (
             <article className="customer-mobile-card" key={customer.id}>
-              <p className="font-bold">{customer.name}</p>
+              <div className="flex items-center justify-between">
+                <p className="font-bold">{customer.name}</p>
+                <Badge tone={customer.source === "inbound" ? "blue" : "gray"}>
+                  {customer.source === "inbound" ? "Inbound" : "Outbound"}
+                </Badge>
+              </div>
               <p className="text-sm text-slate-500">{customer.email}</p>
               <p className="mt-2 text-sm">{customer.phone || "--"} · {customer.language || "--"}</p>
               <div className="mt-3 flex gap-2">
