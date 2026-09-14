@@ -28,18 +28,28 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      # LOCAL DEV: reach the one shared MySQL already running on the host
+      # instead of this file's own `db` service, to avoid a separate MySQL
+      # server per product. Mirrors Voice AI's and CRM's docker-compose.yml.
+      # DATABASE_URL_DOCKER_LOCAL lives only in .env (gitignored) -- never a
+      # literal connection string here, so this file stays safe to commit.
+      # Revert to `${DATABASE_URL_DOCKER}` + the depends_on block above for
+      # the original dockerized DB.
+      DATABASE_URL: ${DATABASE_URL_DOCKER_LOCAL}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
     ports:
-      - "8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
+      # Remapped from 8000 -> 8001 (local dev only): Voice AI's backend
+      # already uses 8000 on this machine.
+      - "8001:8000"
 
   frontend:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8001}
     restart: unless-stopped
     ports:
       - "3000:3000"

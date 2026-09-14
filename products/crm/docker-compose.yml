@@ -23,21 +23,23 @@ services:
       context: ./backend
       target: prod
     restart: unless-stopped
-    depends_on:
-      mysql:
-        condition: service_healthy
     env_file:
       - .env
     environment:
-      # These override the plain DB_* / BOT_DB_* values from .env (which are
-      # tuned for connecting to localhost outside Docker) so the backend talks
-      # to the mysql service and reads its own database, not the bot's.
-      DB_HOST: mysql
+      # LOCAL DEV: reach the one shared MySQL already running on the host
+      # instead of this file's own `mysql` service, to avoid running a
+      # second, separate MySQL server just for CRM. Mirrors Voice AI's and
+      # Web Chatbot's docker-compose.yml. Revert to `mysql` + the
+      # depends_on block above if you want CRM's own dockerized DB.
+      DB_HOST: host.docker.internal
       DB_PORT: "3306"
       DB_NAME: digidara_crm12
-      BOT_DB_HOST: mysql
+      BOT_DB_HOST: host.docker.internal
       BOT_DB_PORT: "3306"
-      BOT_DB_NAME: digidara_bot
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
     ports:
       - "5002:5002"
 
