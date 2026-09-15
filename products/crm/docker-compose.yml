@@ -31,10 +31,10 @@ services:
       # second, separate MySQL server just for CRM. Mirrors Voice AI's and
       # Web Chatbot's docker-compose.yml. Revert to `mysql` + the
       # depends_on block above if you want CRM's own dockerized DB.
-      DB_HOST: host.docker.internal
+      DB_HOST: shared-mysql
       DB_PORT: "3306"
       DB_NAME: digidara_crm12
-      BOT_DB_HOST: host.docker.internal
+      BOT_DB_HOST: shared-mysql
       BOT_DB_PORT: "3306"
     extra_hosts:
       - "host.docker.internal:host-gateway"

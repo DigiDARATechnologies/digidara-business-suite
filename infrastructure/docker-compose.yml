@@ -1,0 +1,26 @@
+services:
+  shared-mysql:
+    image: mysql:8.0
+    container_name: shared-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: Hemarahith1!
+    ports:
+      - "3307:3306"
+    volumes:
+      - shared-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-pHemarahith1!"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  shared-redis:
+    image: redis:7.4-alpine
+    container_name: shared-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+volumes:
+  shared-mysql-data:

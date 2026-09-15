@@ -14,7 +14,7 @@ services:
     env_file:
       - .env
     environment:
-      DB_HOST: host.docker.internal
+      DB_HOST: shared-mysql
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # Docker Desktop resolves host.docker.internal to both an IPv4 and an
