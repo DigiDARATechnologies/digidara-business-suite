@@ -1,26 +1,4 @@
 services:
-  db:
-    image: mysql:8.4
-    restart: unless-stopped
-    environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-    ports:
-      # Host-side port only, so this doesn't collide with a local MySQL
-      # install on 3306. The backend always reaches this over the internal
-      # docker network as db:3306, unaffected by this mapping.
-      - "3307:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-
   backend:
     build:
       context: ./backend
@@ -28,22 +6,16 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      # LOCAL DEV: reach the one shared MySQL already running on the host
-      # instead of this file's own `db` service, to avoid a separate MySQL
-      # server per product. Mirrors Voice AI's and CRM's docker-compose.yml.
-      # DATABASE_URL_DOCKER_LOCAL lives only in .env (gitignored) -- never a
-      # literal connection string here, so this file stays safe to commit.
-      # Revert to `${DATABASE_URL_DOCKER}` + the depends_on block above for
-      # the original dockerized DB.
       DATABASE_URL: ${DATABASE_URL_DOCKER_LOCAL}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
     ports:
-      # Remapped from 8000 -> 8001 (local dev only): Voice AI's backend
-      # already uses 8000 on this machine.
       - "8001:8000"
+    networks:
+      - chatbot-net
+      - digidara-shared-net
 
   frontend:
     build:
@@ -55,6 +27,12 @@ services:
       - "3000:3000"
     depends_on:
       - backend
+    networks:
+      - chatbot-net
+      - digidara-shared-net
 
-volumes:
-  mysql_data:
+networks:
+  chatbot-net:
+    driver: bridge
+  digidara-shared-net:
+    external: true

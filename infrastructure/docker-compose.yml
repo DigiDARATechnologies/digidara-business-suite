@@ -1,0 +1,40 @@
+name: digidara-infrastructure
+
+services:
+  shared-mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-Hemarahith1!}
+    ports:
+      - "3307:3306"
+    volumes:
+      - shared_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_PASSWORD:-Hemarahith1!}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - digidara-shared-net
+
+  shared-redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - digidara-shared-net
+
+networks:
+  digidara-shared-net:
+    name: digidara-shared-net
+    driver: bridge
+
+volumes:
+  shared_mysql_data:
