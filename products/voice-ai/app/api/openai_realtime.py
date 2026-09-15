@@ -517,13 +517,34 @@ def contextual_tamil_transcription_prompt(
     )
 
 
-def knowledge_query_for_turn(transcript: str, customer: dict) -> str:
+def knowledge_query_for_turn(
+    transcript: str, customer: dict, recent_assistant_text: str = "",
+) -> str:
     """Return the caller's current question as the retrieval query.
 
-    Customer memory is useful conversational context but must not steer a
-    caller asking about a new course back to their old recorded interest.
+    Customer memory (their old recorded interest, from a previous call) must
+    not steer a caller asking about a new course back to a stale profile --
+    that's still true and this never touches `customer`. But a bare
+    follow-up in THIS call ("syllabus-ah sollunga") has no course name of
+    its own for BM25 to match against, even though the assistant's own
+    immediately-preceding turn just named one (e.g. "Digital Marketing
+    internship-ah fees, duration, syllabus..."). Folding in that one prior
+    assistant turn -- live context from this same call, not a stored
+    profile -- is what lets a short follow-up still retrieve the right
+    course's content instead of an unrelated top BM25 match.
     """
-    return transcript.strip()
+    query = transcript.strip()
+    recent_assistant_text = (recent_assistant_text or "").strip()
+    if recent_assistant_text:
+        # The caller's own words are the actual intent and must keep
+        # outscoring whatever else the assistant's prior turn mentioned --
+        # e.g. the assistant offering "fees, duration, syllabus or
+        # enrollment" as a menu must not let "fees" out-rank "syllabus"
+        # just because the caller only picked one of those words. Repeating
+        # the live transcript gives its terms roughly double BM25 weight
+        # against the appended context.
+        query = f"{query} {query} (Assistant had just said: {recent_assistant_text[-200:]})"
+    return query
 
 
 def _input_transcription_config(
@@ -1880,7 +1901,9 @@ async def openai_realtime(
                     if should_retrieve_knowledge(transcript, response_language):
                         timing["rag_started_ms"] = turn_clock_ms()
                         turn_knowledge = search_knowledge(
-                            knowledge_query_for_turn(transcript, customer),
+                            knowledge_query_for_turn(
+                                transcript, customer, recent_assistant_text,
+                            ),
                             lang="ta" if response_language == "tamil" else "en",
                             top_k=3,
                             min_score=0.2,

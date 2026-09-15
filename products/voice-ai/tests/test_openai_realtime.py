@@ -111,6 +111,22 @@ class RuntimeConfigurationTests(unittest.TestCase):
     def test_knowledge_query_is_unchanged_when_the_course_is_unknown(self):
         self.assertEqual(knowledge_query_for_turn("fees?", {}), "fees?")
 
+    def test_knowledge_query_folds_in_the_live_prior_assistant_turn(self):
+        """A bare follow-up ("syllabus?") has no course name of its own to
+        retrieve against -- but the assistant's own immediately-preceding
+        turn in THIS call just named one. That's live in-call context, not
+        the caller's stale recorded profile interest (which the two tests
+        above confirm stays excluded), so it's safe to fold in."""
+        query = knowledge_query_for_turn(
+            "syllabus?", {}, "Digital Marketing course pathi kekkanuma?",
+        )
+        self.assertIn("syllabus?", query)
+        self.assertIn("Digital Marketing course pathi kekkanuma?", query)
+
+    def test_knowledge_query_ignores_empty_recent_assistant_text(self):
+        self.assertEqual(knowledge_query_for_turn("fees?", {}, ""), "fees?")
+        self.assertEqual(knowledge_query_for_turn("fees?", {}, "   "), "fees?")
+
     def test_contextual_transcription_prompt_is_unchanged_before_any_turn(self):
         customer = {"investigated_course": "AI Systems Engineer"}
         self.assertEqual(
