@@ -12,7 +12,7 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from app.services import call_log_service, groq_service
+from app.services import call_log_service, crm_outbox_service, groq_service
 
 
 def _mock_db(existing_row):
@@ -152,6 +152,37 @@ class CallbackRequestTrackingTests(unittest.TestCase):
         self.assertEqual(True, params[9])
         self.assertEqual("2026-08-24", params[10])
         self.assertEqual("yes", params[12])
+
+
+class CrmOutboxEnqueueGatingTests(unittest.TestCase):
+    """Real regression: a completed call used to only reach the CRM outbox
+    at all if it was inbound -- every outbound call (the AI calling a
+    lead, not a lead calling in) was silently dropped before ever
+    becoming a pending sync event, so CRM's "Sync Voice AI Leads" button
+    correctly reported nothing to sync when in fact nothing had ever been
+    queued. Both directions are real conversations worth syncing."""
+
+    def _analysis(self):
+        return json.dumps({
+            "summary": "s", "quick_summary": "q", "lead_score": 50,
+            "lead_status": "interested", "qualification": "warm",
+            "status": "completed", "followup_date": "N/A",
+            "joining_date": "N/A", "reminder_consent": "not_asked",
+        })
+
+    def test_outbound_completed_call_is_enqueued(self):
+        db, cursor = _mock_db(_base_row(call_direction="outbound"))
+        with patch.object(groq_service, "analyze_conversation", return_value=self._analysis()), \
+             patch.object(crm_outbox_service, "enqueue_completed_call") as enqueue:
+            call_log_service.finalize_call_log(db, "sid-out", "completed", 90, transcript="user: hi\nassistant: hi")
+        enqueue.assert_called_once()
+
+    def test_inbound_completed_call_is_still_enqueued(self):
+        db, cursor = _mock_db(_base_row(call_direction="inbound"))
+        with patch.object(groq_service, "analyze_conversation", return_value=self._analysis()), \
+             patch.object(crm_outbox_service, "enqueue_completed_call") as enqueue:
+            call_log_service.finalize_call_log(db, "sid-in", "completed", 90, transcript="user: hi\nassistant: hi")
+        enqueue.assert_called_once()
 
 
 if __name__ == "__main__":
