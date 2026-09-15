@@ -88,6 +88,10 @@ export default function Dashboard() {
     <div className="grid dashboard-charts"><CategoryPerformance data={data.owner.category_performance || []} /><ConversionByLine data={data.owner.category_performance || []} /><LeadTrend className="wide" data={data.owner.monthly_trend || []} months={trendMonths} onMonthsChange={setTrendMonths} /></div>
     <div className="dashboard-section-heading"><div><span>Business decision insights</span><h2>Where growth comes from and where leads are lost</h2></div><p>Use source quality and loss patterns to guide marketing and sales decisions.</p></div>
     <div className="grid dashboard-insights"><SourcePerformance data={data.owner.source_performance || []} /><LossIntelligence data={data.owner.loss_reasons || []} /></div>
+    {!isStaff && <>
+      <div className="dashboard-section-heading"><div><span>Team</span><h2>Staff performance</h2></div><p>Leads won and outstanding work, ranked by results.</p></div>
+      <StaffPerformance data={data.owner.staff_performance || []} />
+    </>}
     <PipelineSnapshot data={data.owner.pipeline_snapshot || []} />
   </div>;
 }
@@ -104,6 +108,10 @@ function ConversionByLine({ data }) {
 
 function LeadTrend({ data, months, onMonthsChange, className = "" }) {
   return <Card className={`dashboard-chart-card ${className}`}><div className="dashboard-chart-head"><div><h2>{months}-month lead movement</h2><p className="chart-note">See whether new enquiries are growing and how wins compare with losses.</p></div><label className="dashboard-month-filter"><span>Period</span><select value={months} onChange={(event) => onMonthsChange(Number(event.target.value))} aria-label="Lead movement period"><option value={3}>Last 3 months</option><option value={6}>Last 6 months</option><option value={12}>Last 12 months</option></select></label></div><ResponsiveContainer width="100%" height={300}><LineChart data={data} margin={{ top: 12, right: 12, left: -14, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={{ stroke: "var(--border-strong)" }} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "var(--ink)", fontWeight: 800 }} /><Legend wrapperStyle={{ color: "var(--text2)", fontSize: 12 }} /><Line type="monotone" dataKey="leads" name="Leads Added" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} /><Line type="monotone" dataKey="won" name="Won" stroke="var(--teal)" strokeWidth={3} dot={{ r: 4 }} /><Line type="monotone" dataKey="lost" name="Lost" stroke="var(--red)" strokeWidth={3} dot={{ r: 4 }} /></LineChart></ResponsiveContainer></Card>;
+}
+
+function StaffPerformance({ data }) {
+  return <Card className="owner-insight-card"><h2>Lead Closing Performance</h2><p className="chart-note">Leads assigned, won and overdue tasks per staff member.</p><div className="insight-table-head"><span>Staff</span><span>Leads</span><span>Won</span><span>Win Rate</span></div><div className="insight-list">{data.map((row) => <Link className="insight-row" to={`/leads?assigned_to=${row.id}`} key={row.id}><strong>{row.name}{row.overdue_tasks > 0 && ` (${row.overdue_tasks} overdue)`}</strong><span>{row.leads_assigned}</span><span>{row.leads_won}</span><div className="insight-rate"><b>{row.win_rate}%</b><div><i style={{ width: `${Math.min(row.win_rate, 100)}%` }} /></div></div></Link>)}{!data.length && <div className="insight-empty">No staff-assigned leads yet.</div>}</div></Card>;
 }
 
 function SourcePerformance({ data }) {

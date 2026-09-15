@@ -306,6 +306,29 @@ def owner_overview():
         "share": round(int(pipeline_counts.get(key, 0) or 0) / max(pipeline_total, 1) * 100, 1),
     } for key, label in pipeline_order]
 
+    # Comparing staff against each other is management-level information --
+    # only computed (and only ever returned) for admins, never for a staff
+    # member's own request, whose `leads`/`tasks` querysets above are
+    # already scoped to just their own records anyway.
+    staff_performance = []
+    if user.role == "admin":
+        for staff in User.query.filter(User.is_active == 1, User.role != "admin").order_by(User.name).all():
+            assigned = Lead.query.filter(Lead.assigned_to == staff.id)
+            assigned_count = assigned.count()
+            assigned_won = assigned.filter_by(status="won").count()
+            staff_performance.append({
+                "id": staff.id,
+                "name": staff.name,
+                "department": staff.department or "—",
+                "leads_assigned": assigned_count,
+                "open_leads": assigned.filter(Lead.status.in_(open_statuses)).count(),
+                "leads_won": assigned_won,
+                "leads_lost": assigned.filter_by(status="lost").count(),
+                "win_rate": round(assigned_won / max(assigned_count, 1) * 100, 1),
+                "overdue_tasks": Task.query.filter(Task.assigned_to == staff.id, Task.status != "done", Task.due_date < today).count(),
+            })
+        staff_performance.sort(key=lambda row: (row["leads_won"], row["win_rate"]), reverse=True)
+
     return jsonify({
         "total_leads": total,
         "academic_leads": academic["total"],
@@ -340,6 +363,7 @@ def owner_overview():
         "cold_leads": leads.filter_by(tag="cold").filter(Lead.status.in_(open_statuses)).count(),
         "ai_followups": scoped_metrics(user),
         "ai_followup_performance": scoped_performance(user),
+        "staff_performance": staff_performance,
     })
 
 

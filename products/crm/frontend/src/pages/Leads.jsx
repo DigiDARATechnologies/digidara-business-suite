@@ -167,6 +167,7 @@ export default function Leads() {
       search: searchParams.get("search") || "",
       source: searchParams.get("source") || "",
       status: searchParams.get("status") || "",
+      assigned_to: searchParams.get("assigned_to") || "",
       segment: searchParams.get("segment") || "",
       stage: searchParams.get("stage") || "",
       lead_category: searchParams.get("lead_category") || "",

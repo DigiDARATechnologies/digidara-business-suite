@@ -417,6 +417,21 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(admin_response.status_code, 200)
         self.assertEqual(admin_response.get_json()["total_leads"], 2)
 
+    def test_staff_performance_is_admin_only(self):
+        """Comparing staff against each other is management-level
+        information -- a staff member's own dashboard request must never
+        receive it, even though their own leads/tasks are otherwise
+        correctly visible to them."""
+        db.session.add(Lead(name="Staff Perf Lead", phone="9000000007", service="Course", assigned_to=self.staff.id, status="won"))
+        db.session.commit()
+
+        staff_response = self.client.get("/api/reports/owner-overview", headers=self.staff_headers)
+        admin_response = self.client.get("/api/reports/owner-overview", headers=self.admin_headers)
+
+        self.assertEqual(staff_response.get_json()["staff_performance"], [])
+        admin_rows = admin_response.get_json()["staff_performance"]
+        self.assertTrue(any(row["id"] == self.staff.id and row["leads_won"] == 1 for row in admin_rows))
+
 
 if __name__ == "__main__":
     unittest.main()
