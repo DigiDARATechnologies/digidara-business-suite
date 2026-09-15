@@ -415,7 +415,13 @@ def finalize_call_log(
     # the only thing that calls crm_outbox_service.deliver_pending. Do not
     # add an automatic delivery call here without checking this is still
     # wanted.
-    if updated_log and str(updated_log.get("call_direction") or "").lower() == "inbound":
+    #
+    # Every completed call is a real conversation worth syncing as a CRM
+    # lead, whether the caller rang in or the AI called them as part of a
+    # campaign -- this used to be inbound-only (call_direction had no
+    # tracked meaning yet when this was first written); outbound calls
+    # were being silently dropped before ever reaching the outbox.
+    if updated_log:
         try:
             from app.services import crm_outbox_service
             crm_outbox_service.enqueue_completed_call(conn, updated_log)
