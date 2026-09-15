@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Users, Plus, Pencil, Trash2, Loader2, X, Search, UserCheck, UserX, UserPlus, AlertTriangle, FileText } from "lucide-react";
-import { getEmployees, createEmployee, updateEmployee, deleteEmployee } from "@/services/api";
+import { getEmployeesPage, createEmployee, updateEmployee, deleteEmployee } from "@/services/api";
 import { toast } from "sonner";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 
@@ -17,7 +17,11 @@ export default function EmployeeProfiles() {
     const [employees, setEmployees] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState("");
+    const [debouncedQuery, setDebouncedQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
+    const [departmentFilter, setDepartmentFilter] = useState("all");
+    const [serverPage, setServerPage] = useState(1);
+    const [paginationMeta, setPaginationMeta] = useState({ total: 0, total_pages: 1, page: 1, page_size: 100 });
     const [departments, setDepartments] = useState<any[]>([]);
 
     const [modalOpen, setModalOpen] = useState(false);
@@ -36,13 +40,34 @@ export default function EmployeeProfiles() {
     };
     const [formData, setFormData] = useState(emptyForm);
 
-    useEffect(() => { fetchEmployees(); fetchWithAuth('/api/departments').then(r => r.ok ? r.json() : null).then(v => setDepartments(v?.data || []) ).catch(() => setDepartments([])); }, []);
+    useEffect(() => { fetchWithAuth('/api/departments').then(r => r.ok ? r.json() : null).then(v => setDepartments(v?.data || []) ).catch(() => setDepartments([])); }, []);
+
+    // Server-side search debounce: avoid one request per keystroke
+    useEffect(() => {
+        const timer = setTimeout(() => setDebouncedQuery(searchQuery.trim()), 300);
+        return () => clearTimeout(timer);
+    }, [searchQuery]);
+
+    // Any filter change resets to the first page
+    useEffect(() => { setServerPage(1); }, [debouncedQuery, statusFilter, departmentFilter]);
 
     const fetchEmployees = async () => {
         try {
             setLoading(true);
-            const data = await getEmployees();
-            setEmployees(data);
+            // Server-side search/filter: name/email/designation/ID via search,
+            // department via department_id, Active/Inactive via status. "On
+            // Leave" is a derived display status without a stored column, so it
+            // stays a client-side complement on the default server result.
+            const serverStatus = statusFilter === "Active" || statusFilter === "Inactive" ? statusFilter : undefined;
+            const result = await getEmployeesPage({
+                search: debouncedQuery || undefined,
+                department_id: departmentFilter !== "all" ? Number(departmentFilter) : undefined,
+                status: serverStatus,
+                page: serverPage,
+                page_size: 100
+            });
+            setEmployees(result.data || []);
+            if (result.pagination) setPaginationMeta(result.pagination);
         } catch (err: any) {
             toast.error(err.message || "Failed to load employees");
         } finally {
@@ -50,21 +75,16 @@ export default function EmployeeProfiles() {
         }
     };
 
-    // Exclude terminated employees and apply search/status filter, explicitly forcing Ascending order
+    // Refetch from the server whenever filters or pagination change
+    useEffect(() => { fetchEmployees(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [debouncedQuery, statusFilter, departmentFilter, serverPage]);
+
+    // Server already applied search/department/status; keep the Terminated
+    // exclusion and the derived "On Leave" display filter client-side.
     const filteredEmployees = employees.filter((emp: any) => {
         if (emp.status === "Terminated") return false;
-        if (statusFilter !== "all" && emp.status !== statusFilter) return false;
-        if (searchQuery) {
-            const q = searchQuery.toLowerCase();
-            return (
-                (emp.name || "").toLowerCase().includes(q) ||
-                (emp.email || "").toLowerCase().includes(q) ||
-                (emp.department || "").toLowerCase().includes(q) ||
-                (emp.role || "").toLowerCase().includes(q)
-            );
-        }
+        if (statusFilter === "On Leave" && emp.status !== "On Leave") return false;
         return true;
-    }).sort((a: any, b: any) => Number(a.id) - Number(b.id));
+    });
 
     const activeEmployees = employees.filter(e => e.status !== "Terminated");
     const activeCount = activeEmployees.filter(e => e.status === "Active").length;
@@ -270,7 +290,7 @@ export default function EmployeeProfiles() {
                                         Employee Directory
                                     </CardTitle>
                                     <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700">
-                                        {filteredEmployees.length} records
+                                        {paginationMeta.total} records
                                     </span>
                                 </div>
                                 <p className="mt-1 text-xs font-medium text-[#6B7280]">
@@ -299,6 +319,17 @@ export default function EmployeeProfiles() {
                                     <option value="Active">Active</option>
                                     <option value="On Leave">On Leave</option>
                                     <option value="Inactive">Inactive</option>
+                                </select>
+                                {/* Department Filter (server-side via department_id) */}
+                                <select
+                                    value={departmentFilter}
+                                    onChange={e => setDepartmentFilter(e.target.value)}
+                                    className="employee-directory-department-filter w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-44"
+                                >
+                                    <option value="all">All Departments</option>
+                                    {departments.filter((d: any) => d.is_active).map((d: any) => (
+                                        <option key={d.id} value={d.id}>{d.name}</option>
+                                    ))}
                                 </select>
                             </div>
                         </div>
@@ -417,6 +448,34 @@ export default function EmployeeProfiles() {
                                 </TableBody>
                             </table>
                         </div>
+{/* Server-side pagination footer: operates on the filtered result set */}
+                        {paginationMeta.total_pages > 1 && (
+                            <div className="employee-directory-pagination flex items-center justify-between border-t border-[#F3F4F6] px-6 py-4">
+                                <p className="text-xs font-semibold text-[#6B7280]">
+                                    Showing {filteredEmployees.length} of {paginationMeta.total} employees (page {paginationMeta.page} of {paginationMeta.total_pages})
+                                </p>
+                                <div className="flex gap-2">
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={serverPage <= 1 || loading}
+                                        onClick={() => setServerPage(p => Math.max(1, p - 1))}
+                                        aria-label="Previous page"
+                                    >
+                                        Previous
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={serverPage >= paginationMeta.total_pages || loading}
+                                        onClick={() => setServerPage(p => p + 1)}
+                                        aria-label="Next page"
+                                    >
+                                        Next
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
                     </CardContent>
                 </Card>
 

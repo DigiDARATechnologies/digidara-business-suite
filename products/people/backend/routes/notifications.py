@@ -337,6 +337,22 @@ def update_announcement(announcement_id):
     finally:conn.close()
 
 
+@notifications_bp.route('/announcements/<int:announcement_id>', methods=['DELETE'])
+@require_permission('announcements.manage')
+def delete_announcement(announcement_id):
+    conn=get_db_connection(); cursor=conn.cursor(); removed=None
+    try:
+        cursor.execute("SELECT attachment_path FROM announcements WHERE id=%s AND tenant_id=%s FOR UPDATE", (announcement_id, g.tenant_id)); item=cursor.fetchone()
+        if not item: return jsonify(success=False, message='Not found'), 404
+        cursor.execute("DELETE FROM announcements WHERE id=%s AND tenant_id=%s", (announcement_id, g.tenant_id))
+        conn.commit(); removed=item['attachment_path']; write_audit('announcement.delete', 'announcement', announcement_id)
+        return jsonify(success=True)
+    except Exception:
+        conn.rollback(); raise
+    finally:
+        remove_upload(removed); cursor.close(); conn.close()
+
+
 @notifications_bp.route('/announcements/<int:announcement_id>/published', methods=['PUT'])
 @require_permission('announcements.manage')
 def publish_announcement(announcement_id):

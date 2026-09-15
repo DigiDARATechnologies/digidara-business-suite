@@ -53,10 +53,60 @@ export async function fetchAPI<T>(endpoint: string, options: RequestInit = {}): 
 
 /**
  * Get all employees
+ * @param params - Optional server-side search/filter parameters
  * @returns Array of employees
  */
-export async function getEmployees(): Promise<Employee[]> {
-  return fetchAPI<Employee[]>('/employees');
+export async function getEmployees(params?: {
+  search?: string;
+  department_id?: number;
+  role?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<Employee[]> {
+  const query = new URLSearchParams();
+  if (params?.search) query.set('search', params.search);
+  if (params?.department_id) query.set('department_id', String(params.department_id));
+  if (params?.role) query.set('role', params.role);
+  if (params?.status) query.set('status', params.status);
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.page_size) query.set('page_size', String(params.page_size));
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return fetchAPI<Employee[]>(`/employees${suffix}`);
+}
+
+/**
+ * Get employees with pagination metadata for server-filtered directories
+ * @returns Object with data array and pagination metadata
+ */
+export async function getEmployeesPage(params?: {
+  search?: string;
+  department_id?: number;
+  role?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ data: Employee[]; pagination: { page: number; page_size: number; total: number; total_pages: number } }> {
+  const query = new URLSearchParams();
+  if (params?.search) query.set('search', params.search);
+  if (params?.department_id) query.set('department_id', String(params.department_id));
+  if (params?.role) query.set('role', params.role);
+  if (params?.status) query.set('status', params.status);
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.page_size) query.set('page_size', String(params.page_size));
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+
+  try {
+    const response = await fetchWithAuth(`${API_BASE_URL}/employees${suffix}`);
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || result.message || `HTTP error! status: ${response.status}`);
+    }
+    return { data: result.data as Employee[], pagination: result.pagination };
+  } catch (error) {
+    console.error(`API Error [GET] /employees${suffix}:`, error);
+    throw error;
+  }
 }
 
 /**

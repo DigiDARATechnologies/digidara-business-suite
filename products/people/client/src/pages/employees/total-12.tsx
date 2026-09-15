@@ -9,14 +9,23 @@ import { getEmployees, Employee } from "@/services/api";
 
 export default function TotalEmployees12() {
     const [searchTerm, setSearchTerm] = useState("");
+    const [debouncedSearch, setDebouncedSearch] = useState("");
     const [employees, setEmployees] = useState<Employee[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+
+    // Server-side search debounce: avoid one request per keystroke
+    useEffect(() => {
+        const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+        return () => clearTimeout(timer);
+    }, [searchTerm]);
 
     useEffect(() => {
         const fetchEmployees = async () => {
             try {
                 setIsLoading(true);
-                const data = await getEmployees();
+                // Search executes on the server (name/email/designation/ID), so
+                // results are not limited to a client-filtered first page.
+                const data = await getEmployees({ search: debouncedSearch || undefined, page_size: 200 });
                 setEmployees(data || []);
             } catch (error) {
                 console.error("Error fetching employees:", error);
@@ -26,13 +35,10 @@ export default function TotalEmployees12() {
         };
 
         fetchEmployees();
-    }, []);
+    }, [debouncedSearch]);
 
-    const filteredEmployees = employees.filter(emp => 
-        emp.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        emp.role.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        emp.department.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    // Server already applied the search; render the returned rows directly.
+    const filteredEmployees = employees;
 
     return (
         <Layout>

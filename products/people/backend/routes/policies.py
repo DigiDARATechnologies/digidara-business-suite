@@ -74,6 +74,22 @@ def set_policy_published(policy_id):
     finally:close_safely(cursor,conn)
 
 
+@policies_bp.route("/<int:policy_id>", methods=["DELETE"])
+@require_permission("policies.manage")
+def delete_policy(policy_id):
+    conn=get_db_connection(); cursor=conn.cursor(dictionary=True); removed=None
+    try:
+        cursor.execute("SELECT attachment_path FROM company_policies WHERE id=%s AND tenant_id=%s FOR UPDATE", (policy_id,g.tenant_id)); item=cursor.fetchone()
+        if not item: return jsonify(success=False,message="Not found"),404
+        cursor.execute("DELETE FROM company_policies WHERE id=%s AND tenant_id=%s", (policy_id,g.tenant_id))
+        conn.commit(); removed=item["attachment_path"]; write_audit("policy.delete","company_policy",policy_id)
+        return jsonify(success=True)
+    except Exception:
+        conn.rollback(); raise
+    finally:
+        remove_upload(removed); close_safely(cursor,conn)
+
+
 @policies_bp.route("/<int:policy_id>/attachment", methods=["POST"])
 @require_permission("policies.manage")
 def upload_policy_attachment(policy_id):

@@ -1,5 +1,6 @@
 """Deterministic, tenant-scoped live HRMS answers. No generated SQL."""
 import calendar
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -8,6 +9,8 @@ from zoneinfo import ZoneInfo
 
 from company_holidays import get_company_holiday
 from db import get_db_connection
+
+logger = logging.getLogger(__name__)
 
 
 def today_local():
@@ -38,6 +41,18 @@ def parse_period(text, today=None):
     return {"start": start, "end": end, "month": start.strftime("%Y-%m"), "label": start.strftime("%B %Y")}
 
 
+_DATE_PERIOD_HINTS = ("today", "yesterday", "tomorrow", "this week", "last week",
+                      "this month", "last month", "monthly", "january", "february",
+                      "march", "april", "june", "july", "august", "september",
+                      "october", "november", "december")
+
+
+def _has_date_period(text):
+    """True when the message mentions a date period the handlers resolve."""
+    value = text.lower()
+    return any(hint in value for hint in _DATE_PERIOD_HINTS)
+
+
 def _money(value):
     return f"₹{float(value or 0):,.2f}"
 
@@ -65,6 +80,30 @@ def _query(sql, params, one=False):
         cursor.close(); conn.close()
 
 
+def _month_label(month_value):
+    """'2026-09' -> 'September 2026' (payroll/attendance month strings)."""
+    parts = str(month_value).split("-")
+    return date(int(parts[0]), int(parts[1]), 1).strftime("%B %Y")
+
+
+def _recent_months(count, today=None):
+    """Oldest-first 'YYYY-MM' month strings ending with the current month."""
+    today = today or today_local()
+    months = []; year, month = today.year, today.month
+    for _ in range(count):
+        months.append(f"{year:04d}-{month:02d}"); month -= 1
+        if month == 0: year, month = year - 1, 12
+    months.reverse(); return months
+
+
+def _months_back_start(count, today=None):
+    """First day of the month `count - 1` months before the current month."""
+    today = today or today_local()
+    year, month = today.year, today.month; month -= count - 1
+    while month <= 0: month += 12; year -= 1
+    return date(year, month, 1)
+
+
 @dataclass(frozen=True)
 class Intent:
     name: str
@@ -80,6 +119,7 @@ def _allowed(intent, can):
 
 def attendance(kind, text, tenant_id):
     period = parse_period(text); target = period["start"]
+    target_label = "Today's" if target == today_local() else target.isoformat()
     if target == today_local() and get_company_holiday(target):
         holiday = get_company_holiday(target)
         return f"Today is a company holiday ({holiday['name']}), so nobody is counted as absent."
@@ -98,10 +138,10 @@ def attendance(kind, text, tenant_id):
             state_params = params + ((target,) if state in ("absent", "leave") else ())
             rows = _query("SELECT DISTINCT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,e.department " + base + conditions[state] + " ORDER BY employee_name LIMIT 50", state_params)
             sections.append(f"{heading} ({len(rows)}):\n" + (_names(rows) if rows else "• None"))
-        return "Today's Detailed Attendance\n\n" + "\n\n".join(sections)
+        return f"{target_label} Detailed Attendance\n\n" + "\n\n".join(sections)
     if kind == "summary":
         row = _query("""SELECT COUNT(DISTINCT e.id) total, COUNT(DISTINCT CASE WHEN LOWER(TRIM(a.status)) IN ('present','active','wfh','late') THEN e.id END) present, COUNT(DISTINCT CASE WHEN LOWER(TRIM(a.status))='late' THEN e.id END) late, COUNT(DISTINCT CASE WHEN l.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late')) THEN e.id END) on_leave, COUNT(DISTINCT CASE WHEN l.id IS NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late')) THEN e.id END) absent """ + base, (target,target)+params, True)
-        return f"Today's Attendance Summary\n\nEmployees: {row['total']}\nPresent: {row['present']}\nAbsent: {row['absent']}\nLate: {row['late']}\nOn leave: {row['on_leave']}"
+        return f"{target_label} Attendance Summary\n\nEmployees: {row['total']}\nPresent: {row['present']}\nAbsent: {row['absent']}\nLate: {row['late']}\nOn leave: {row['on_leave']}"
     query_params = params + ((target,) if kind in ("absent", "leave") else ())
     rows = _query("SELECT DISTINCT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department " + base + conditions[kind] + " ORDER BY employee_name LIMIT 50", query_params)
     noun = {"absent":"absent", "present":"present", "late":"late", "wfh":"working from home", "leave":"on leave"}[kind]
@@ -163,6 +203,43 @@ def employees(kind, text, tenant_id):
     return (f"No {status.lower()} employees found." if not rows else f"{len(rows)} {status.lower()} employees:\n{_names(rows)}")
 
 
+def headcount_growth(text, tenant_id):
+    """Monthly new-joiner counts for the last 6 months plus current headcount."""
+    today = today_local(); months = _recent_months(6); start = _months_back_start(6)
+    rows = _query("SELECT DATE_FORMAT(joining_date,'%Y-%m') month,COUNT(*) joiners FROM employees "
+                  "WHERE tenant_id=%s AND joining_date >= %s AND joining_date <= %s "
+                  "GROUP BY DATE_FORMAT(joining_date,'%Y-%m') ORDER BY month", (tenant_id, start, today))
+    joiners = {r["month"]: int(r["joiners"]) for r in rows}
+    total = _query("SELECT COUNT(*) total FROM employees WHERE tenant_id=%s AND status!='Terminated'", (tenant_id,), True)
+    lines = ["Headcount growth (last 6 months):"]
+    lines.extend(f"• {_month_label(m)}: {joiners.get(m, 0)} new joiner{'s' if joiners.get(m, 0) != 1 else ''}" for m in months)
+    lines.append(f"Current headcount: {total['total']} active/non-terminated employees.")
+    return "\n".join(lines)
+
+
+def employee_exits(text, tenant_id):
+    """Employees who have left (inactive or terminated status)."""
+    rows = _query("SELECT id employee_id,CONCAT(first_name,' ',last_name) employee_name,"
+                  "department,designation,status FROM employees "
+                  "WHERE tenant_id=%s AND LOWER(status) IN ('inactive','terminated') "
+                  "ORDER BY first_name,last_name LIMIT 50", (tenant_id,))
+    if not rows:
+        return "No employees have exited (no inactive or terminated records)."
+    return (f"{len(rows)} employee{' has' if len(rows) == 1 else 's have'} exited "
+            f"(inactive or terminated):\n{_names(rows)}")
+
+
+def employees_active_vs_inactive(text, tenant_id):
+    """Side-by-side active and inactive headcounts."""
+    rows = _query("SELECT LOWER(status) status,COUNT(*) total FROM employees "
+                  "WHERE tenant_id=%s AND LOWER(status) IN ('active','inactive') "
+                  "GROUP BY LOWER(status)", (tenant_id,))
+    counts = {r["status"]: int(r["total"]) for r in rows}
+    return (f"Active vs inactive employees:\n"
+            f"Active: {counts.get('active', 0)}\n"
+            f"Inactive: {counts.get('inactive', 0)}")
+
+
 def employee_search(text, tenant_id):
     match=re.search(r"(?:find employee|details for)\s+(.+)$",text,re.I); name=(match.group(1).strip() if match else "")
     rows=_query("SELECT id,CONCAT(first_name,' ',last_name) employee_name,department,designation,status,joining_date FROM employees WHERE tenant_id=%s AND CONCAT(first_name,' ',last_name) LIKE %s ORDER BY first_name,last_name LIMIT 10",(tenant_id,f"%{name}%"))
@@ -172,7 +249,7 @@ def employee_search(text, tenant_id):
 
 
 def department_search(text, tenant_id):
-    match=re.search(r"employees in\s+(.+)$",text,re.I); department=match.group(1).strip()
+    match=re.search(r"employees in\s+(.+)$",text,re.I); department=re.sub(r" department$", "", match.group(1).strip(), flags=re.I)
     rows=_query("SELECT CONCAT(first_name,' ',last_name) employee_name,department,designation FROM employees WHERE tenant_id=%s AND LOWER(department)=LOWER(%s) AND status!='Terminated' ORDER BY first_name,last_name LIMIT 50",(tenant_id,department))
     return (f"No employees were found in {department}." if not rows else f"{len(rows)} employees in {department}:\n{_names(rows)}")
 
@@ -188,6 +265,143 @@ def leave(kind,text,tenant_id):
     label="pending leave requests" if kind=="pending" else ("on leave today" if p['start']==p['end']==today_local() else f"on approved leave during {p['label']}")
     if re.search(r"\b(how many|count)\b",text.lower()):return f"There {'is' if len(rows)==1 else 'are'} {len(rows)} {label}."
     return (f"There are no {label}." if not rows else f"{len(rows)} employees/requests {label}:\n{_names(rows)}")
+
+
+def leave_ranking(text, tenant_id):
+    """Rank employees by approved leave days inside the requested period."""
+    p = parse_period(text)
+    rows = _query("SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,"
+                  "COUNT(l.id) requests,COALESCE(SUM(l.total_days),0) total_days "
+                  "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                  "WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='approved' AND l.start_date<=%s AND l.end_date>=%s "
+                  "GROUP BY e.id,e.first_name,e.last_name,e.department "
+                  "ORDER BY total_days DESC,employee_name LIMIT 10", (tenant_id, p["end"], p["start"]))
+    if not rows:
+        return f"No approved leave was found during {p['label']}."
+    listing = "\n".join(
+        str(index + 1) + ". " + str(r["employee_name"]) + (f" ({r['department']})" if r.get("department") else "")
+        + " - " + str(r["total_days"]) + (" day" if r["total_days"] == 1 else " days") + " across "
+        + str(r["requests"]) + (" request" if r["requests"] == 1 else " requests")
+        for index, r in enumerate(rows))
+    heading = ("Leave by employee" if re.search(r"\bby\s+employee\b|\bemployee[\s-]?wise\b", text, re.I)
+               else "Leave ranking - highest leave count")
+    return heading + " during " + p["label"] + ":\n" + listing
+
+
+def leave_trend(text, tenant_id):
+    """Approved leave volume per month over the last 6 months."""
+    rows = _query("SELECT DATE_FORMAT(l.start_date,'%Y-%m') month,COUNT(*) requests,COALESCE(SUM(l.total_days),0) total_days "
+                  "FROM leave_requests l WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='approved' AND l.start_date >= %s "
+                  "GROUP BY DATE_FORMAT(l.start_date,'%Y-%m') ORDER BY month", (tenant_id, _months_back_start(6)))
+    if not rows:
+        return "No approved leave was found for the last 6 months."
+    listing = "\n".join(f"• {_month_label(r['month'])}: {r['total_days']} day{'s' if r['total_days'] != 1 else ''} "
+                        f"across {r['requests']} request{'s' if r['requests'] != 1 else ''}" for r in rows)
+    return "Leave trend - approved leave days per month (last 6 months):\n" + listing
+
+
+def leave_by_department(text, tenant_id):
+    """Approved leave days grouped by department inside the requested period."""
+    p = parse_period(text)
+    rows = _query("SELECT COALESCE(NULLIF(e.department,''),'Unassigned') department,"
+                  "COUNT(l.id) requests,COALESCE(SUM(l.total_days),0) total_days "
+                  "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                  "WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='approved' AND l.start_date<=%s AND l.end_date>=%s "
+                  "GROUP BY COALESCE(NULLIF(e.department,''),'Unassigned') ORDER BY total_days DESC,department",
+                  (tenant_id, p["end"], p["start"]))
+    if not rows:
+        return f"No approved leave was found during {p['label']}."
+    listing = "\n".join(f"• {r['department']}: {r['total_days']} day{'s' if r['total_days'] != 1 else ''} "
+                        f"across {r['requests']} request{'s' if r['requests'] != 1 else ''}" for r in rows)
+    return f"Department leave report for {p['label']}:\n{listing}"
+
+
+def leave_upcoming(text, tenant_id):
+    """Approved leave requests starting today or later."""
+    today = today_local()
+    rows = _query("SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,l.leave_type "
+                  "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                  "WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='approved' AND l.start_date>=%s AND l.end_date>=%s "
+                  "ORDER BY l.start_date,e.first_name LIMIT 50", (tenant_id, today, today))
+    if re.search(r"\bhow many\b", text.lower()):
+        return f"There {'is' if len(rows) == 1 else 'are'} {len(rows)} upcoming approved leaves."
+    return ("There are no upcoming approved leaves." if not rows
+            else f"{len(rows)} upcoming approved leave{'s' if len(rows) != 1 else ''}:\n{_names(rows)}")
+
+
+def leave_rejected(text, tenant_id):
+    """Rejected leave requests (no period filter, mirroring pending handling)."""
+    rows = _query("SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,"
+                  "e.department,l.leave_type,l.start_date,l.end_date,l.total_days "
+                  "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                  "WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='rejected' "
+                  "ORDER BY l.start_date,e.first_name LIMIT 50", (tenant_id,))
+    if re.search(r"\bhow many\b", text.lower()):
+        return f"There {'is' if len(rows) == 1 else 'are'} {len(rows)} rejected leave requests."
+    return ("There are no rejected leave requests." if not rows
+            else f"{len(rows)} rejected leave request{'s' if len(rows) != 1 else ''}:\n{_names(rows)}")
+
+
+def leave_long(text, tenant_id):
+    """Approved leaves of 5+ days overlapping the requested period."""
+    p = parse_period(text)
+    rows = _query("SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,"
+                  "e.department,l.leave_type,l.total_days "
+                  "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                  "WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='approved' AND l.total_days >= 5 "
+                  "AND l.start_date<=%s AND l.end_date>=%s "
+                  "ORDER BY l.total_days DESC,l.start_date LIMIT 50", (tenant_id, p["end"], p["start"]))
+    if not rows:
+        return f"No approved leaves of 5 or more days were found during {p['label']}."
+    listing = "\n".join("• " + str(r["employee_name"])
+                        + (f" ({r['department']})" if r.get("department") else "")
+                        + " — " + str(r["total_days"]) + " days"
+                        + (f" ({r['leave_type']})" if r.get("leave_type") else "")
+                        for r in rows)
+    return f"Long leaves (5+ days) during {p['label']}:\n{listing}"
+
+
+def leave_analytics(text, tenant_id):
+    """Consolidated leave analytics for the requested period."""
+    p = parse_period(text)
+    summary = _query("SELECT SUM(LOWER(TRIM(l.status))='approved') approved_count,"
+                     "COALESCE(SUM(CASE WHEN LOWER(TRIM(l.status))='approved' THEN l.total_days END),0) approved_days,"
+                     "SUM(LOWER(TRIM(l.status))='pending') pending_count,"
+                     "SUM(LOWER(TRIM(l.status))='rejected') rejected_count "
+                     "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                     "WHERE l.tenant_id=%s AND l.start_date<=%s AND l.end_date>=%s",
+                     (tenant_id, p["end"], p["start"]), True)
+    departments = _query("SELECT COALESCE(NULLIF(e.department,''),'Unassigned') department,"
+                         "COALESCE(SUM(l.total_days),0) total_days "
+                         "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                         "WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='approved' "
+                         "AND l.start_date<=%s AND l.end_date>=%s "
+                         "GROUP BY COALESCE(NULLIF(e.department,''),'Unassigned') "
+                         "ORDER BY total_days DESC,department LIMIT 5", (tenant_id, p["end"], p["start"]))
+    top = _query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,"
+                 "COALESCE(SUM(l.total_days),0) total_days "
+                 "FROM leave_requests l JOIN employees e ON e.id=l.employee_id AND e.tenant_id=l.tenant_id "
+                 "WHERE l.tenant_id=%s AND LOWER(TRIM(l.status))='approved' "
+                 "AND l.start_date<=%s AND l.end_date>=%s "
+                 "GROUP BY e.id,e.first_name,e.last_name,e.department "
+                 "ORDER BY total_days DESC,employee_name LIMIT 5", (tenant_id, p["end"], p["start"]))
+    lines = [f"Leave Analytics — {p['label']}",
+             f"Approved: {int(summary['approved_count'] or 0)} requests / "
+             f"{int(summary['approved_days'] or 0)} days",
+             f"Pending: {int(summary['pending_count'] or 0)} requests",
+             f"Rejected: {int(summary['rejected_count'] or 0)} requests"]
+    if departments:
+        lines.append("")
+        lines.append("Approved leave by department:")
+        lines.extend(f"• {r['department']}: {int(r['total_days'])} days" for r in departments)
+    if top:
+        lines.append("")
+        lines.append("Top employees by approved leave:")
+        lines.extend(f"{index + 1}. {r['employee_name']}"
+                     + (f" ({r['department']})" if r.get("department") else "")
+                     + " — " + str(int(r["total_days"])) + " days"
+                     for index, r in enumerate(top))
+    return "\n".join(lines)
 
 
 def payroll(text,tenant_id,kind="summary"):
@@ -216,16 +430,441 @@ def payroll(text,tenant_id,kind="summary"):
     return f"{p['label']} Payroll Summary\n\nEmployees / records: {row['record_count']}\nGenerated / finalized: {int(row['generated_count'] or 0)}\nPending: {int(row['pending_count'] or 0)}\nGross payroll: {_money(row['gross'])}\nTotal deductions: {_money(row['total_deductions'])}\nNet payroll: {_money(row['net'])}"
 
 
+def _payroll_top_rows(tenant_id, month, limit, lowest=False):
+    return _query("SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,"
+                  "SUM(p.net_salary) net_salary "
+                  "FROM payroll p JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id "
+                  "WHERE p.tenant_id=%s AND p.month=%s "
+                  "GROUP BY e.id,e.first_name,e.last_name,e.department "
+                  "ORDER BY net_salary " + ("ASC" if lowest else "DESC") + ",employee_name LIMIT "
+                  + str(int(limit)), (tenant_id, month))
+
+
+def _payroll_department_rows(tenant_id, month):
+    return _query("SELECT COALESCE(NULLIF(e.department,''),'Unassigned') department,"
+                  "COUNT(*) records,COALESCE(SUM(p.net_salary),0) net "
+                  "FROM payroll p JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id "
+                  "WHERE p.tenant_id=%s AND p.month=%s "
+                  "GROUP BY COALESCE(NULLIF(e.department,''),'Unassigned') ORDER BY net DESC,department", (tenant_id, month))
+
+
+def _ranked_people(rows, amount_key):
+    return "\n".join(
+        str(index + 1) + ". " + str(r["employee_name"]) + (f" ({r['department']})" if r.get("department") else "")
+        + " — " + _money(r[amount_key])
+        for index, r in enumerate(rows))
+
+
+def payroll_top(text, tenant_id):
+    """Highest/lowest paid employees and salary ranking for the period month."""
+    p = parse_period(text)
+    lowest = bool(re.search(r"\b(?:lowest|bottom|minimum|least)\b", text, re.I))
+    match = re.search(r"\btop\s+(\d{1,2})\b", text, re.I)
+    if match:
+        limit = max(1, min(int(match.group(1)), 50))
+    elif re.search(r"\brank(?:ing)?\b", text, re.I):
+        limit = 10
+    elif re.search(r"\bemployees\b", text, re.I):
+        limit = 5
+    else:
+        limit = 1
+    rows = _payroll_top_rows(tenant_id, p["month"], limit, lowest=lowest)
+    if not rows:
+        return f"No payroll records were found for {p['label']}."
+    if limit == 1 and len(rows) == 1:
+        label = "Lowest paid employee" if lowest else "Highest paid employee"
+        return f"{label} for {p['label']}:\n{_ranked_people(rows, 'net_salary')}"
+    label = "Lowest paid employees" if lowest else "Top paid employees"
+    return f"{label} for {p['label']}:\n{_ranked_people(rows, 'net_salary')}"
+
+
+def payroll_by_department(text, tenant_id):
+    """Net payroll grouped by department for the period month."""
+    p = parse_period(text)
+    rows = _payroll_department_rows(tenant_id, p["month"])
+    if not rows:
+        return f"No payroll records were found for {p['label']}."
+    listing = "\n".join(f"• {r['department']}: {_money(r['net'])} ({r['records']} "
+                        f"record{'s' if r['records'] != 1 else ''})" for r in rows)
+    return f"Payroll by department for {p['label']}:\n{listing}"
+
+
+def payroll_trend(text, tenant_id):
+    """Net payroll totals for the last 6 months."""
+    months = _recent_months(6)
+    rows = _query("SELECT month,COUNT(*) records,COALESCE(SUM(net_salary),0) net FROM payroll "
+                  "WHERE tenant_id=%s AND month IN (" + ",".join(["%s"] * len(months)) + ") "
+                  "GROUP BY month ORDER BY month", (tenant_id, *months))
+    if not rows:
+        return "No payroll records were found for the last 6 months."
+    listing = "\n".join(f"• {_month_label(r['month'])}: {_money(r['net'])} ({r['records']} "
+                        f"record{'s' if r['records'] != 1 else ''})" for r in rows)
+    return "Payroll trend (last 6 months):\n" + listing
+
+
+def payroll_comparison(text, tenant_id):
+    """Current-month payroll versus the previous month, with the delta."""
+    today = today_local()
+    current_start = today.replace(day=1)
+    prev_end = current_start - timedelta(days=1); prev_start = prev_end.replace(day=1)
+    current_month = current_start.strftime("%Y-%m"); prev_month = prev_start.strftime("%Y-%m")
+    rows = _query("SELECT month,COUNT(*) records,COALESCE(SUM(net_salary),0) net FROM payroll "
+                  "WHERE tenant_id=%s AND month IN (%s,%s) GROUP BY month", (tenant_id, current_month, prev_month))
+    by_month = {r["month"]: r for r in rows}
+    current = by_month.get(current_month) or {"records": 0, "net": 0}
+    previous = by_month.get(prev_month) or {"records": 0, "net": 0}
+    delta = float(current["net"]) - float(previous["net"])
+    if delta > 0: change = f"higher by {_money(delta)}"
+    elif delta < 0: change = f"lower by {_money(abs(delta))}"
+    else: change = "unchanged"
+    return (f"Payroll comparison — {current_start.strftime('%B %Y')} vs {prev_start.strftime('%B %Y')}:\n"
+            f"{current_start.strftime('%B %Y')}: {_money(current['net'])} ({current['records']} records)\n"
+            f"{prev_start.strftime('%B %Y')}: {_money(previous['net'])} ({previous['records']} records)\n"
+            f"Change: {change}")
+
+
+def payroll_total_paid(text, tenant_id):
+    """Total disbursed salary for the period month from the payments ledger."""
+    p = parse_period(text)
+    row = _query("SELECT COUNT(*) payment_count,COALESCE(SUM(net_salary),0) total FROM payments "
+                 "WHERE tenant_id=%s AND month=%s AND LOWER(status)='paid'", (tenant_id, p["month"]), True)
+    if not row or not row["payment_count"]:
+        return f"No salary payments were disbursed in {p['label']}."
+    return (f"Total salary disbursed in {p['label']}: {_money(row['total'])} across "
+            f"{row['payment_count']} paid payment{'s' if row['payment_count'] != 1 else ''}.")
+
+
+def payroll_generated_today(text, tenant_id):
+    """Payroll records created today with their net total."""
+    today = today_local()
+    row = _query("SELECT COUNT(*) record_count,COALESCE(SUM(net_salary),0) net,"
+                 "COALESCE(SUM(LOWER(status)='pending'),0) pending "
+                 "FROM payroll WHERE tenant_id=%s AND DATE(created_at)=%s", (tenant_id, today), True)
+    label = today.strftime("%B %d, %Y")
+    if not row or not row["record_count"]:
+        return f"No payroll records were generated today ({label})."
+    return (f"Payroll generated today ({label}): {row['record_count']} "
+            f"record{'s' if row['record_count'] != 1 else ''} totaling {_money(row['net'])} "
+            f"({int(row['pending'] or 0)} still pending).")
+
+
+def payroll_analytics_report(text, tenant_id):
+    """Consolidated payroll analytics: summary, department split, top earners."""
+    p = parse_period(text)
+    summary = _query("SELECT COUNT(*) record_count,SUM(LOWER(status) IN ('generated','paid','finalized')) generated_count,"
+                     "SUM(LOWER(status)='pending') pending_count,"
+                     "COALESCE(SUM(basic_salary+hra+allowances),0) gross,"
+                     "COALESCE(SUM(pf_deduction+tds+deductions),0) total_deductions,"
+                     "COALESCE(SUM(net_salary),0) net "
+                     "FROM payroll WHERE tenant_id=%s AND month=%s", (tenant_id, p["month"]), True)
+    if not summary or not summary["record_count"]:
+        return f"No payroll records have been generated for {p['label']} yet."
+    lines = [f"{p['label']} Payroll Analytics",
+             f"Employees / records: {summary['record_count']}",
+             f"Generated / finalized: {int(summary['generated_count'] or 0)}",
+             f"Pending: {int(summary['pending_count'] or 0)}",
+             f"Gross payroll: {_money(summary['gross'])}",
+             f"Total deductions: {_money(summary['total_deductions'])}",
+             f"Net payroll: {_money(summary['net'])}"]
+    departments = _payroll_department_rows(tenant_id, p["month"])
+    if departments:
+        lines.append("")
+        lines.append("Payroll by department:")
+        lines.extend(f"• {r['department']}: {_money(r['net'])}" for r in departments)
+    top = _payroll_top_rows(tenant_id, p["month"], 5)
+    if top:
+        lines.append("")
+        lines.append("Top paid employees:")
+        lines.append(_ranked_people(top, "net_salary"))
+    return "\n".join(lines)
+
+
 def resignations(kind,text,tenant_id):
     p=parse_period(text)
-    if kind=="notice": clause="LOWER(r.status)='approved' AND r.notice_period_end_date>=CURDATE()"; params=(tenant_id,)
+    # Status lifecycle: Pending -> Notice Period (admin approve) -> Resigned
+    # (scheduler auto-process); Pending -> Rejected. "Approved" resignations
+    # are therefore rows in Notice Period or Resigned state ('approved' kept
+    # for legacy rows).
+    if kind=="notice": clause="LOWER(TRIM(r.status))='notice period' AND r.notice_period_end_date>=CURDATE()"; params=(tenant_id,)
     elif kind=="month": clause="r.applied_date BETWEEN %s AND %s"; params=(tenant_id,p['start'],p['end'])
-    else: clause="LOWER(r.status)='pending'"; params=(tenant_id,)
+    elif kind=="relieved": clause="LOWER(TRIM(r.status)) IN ('resigned','relieved')"; params=(tenant_id,)
+    elif kind=="approved": clause="LOWER(TRIM(r.status)) IN ('approved','notice period','resigned')"; params=(tenant_id,)
+    elif kind=="rejected": clause="LOWER(TRIM(r.status))='rejected'"; params=(tenant_id,)
+    else: clause="LOWER(TRIM(r.status))='pending'"; params=(tenant_id,)
     rows=_query("SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,r.status,r.applied_date,r.notice_period_end_date FROM resignation_requests r JOIN employees e ON e.id=r.employee_id AND e.tenant_id=r.tenant_id WHERE r.tenant_id=%s AND "+clause+" ORDER BY r.applied_date DESC,r.id DESC LIMIT 50",params)
-    if kind == "month": rows = _unique_employees(rows)
-    label="serving notice" if kind=="notice" else "resignations"
+    if kind in ("month", "approved", "relieved"): rows = _unique_employees(rows)
+    label=("serving notice" if kind=="notice" else "approved resignations" if kind=="approved"
+           else "relieved employees" if kind=="relieved"
+           else "rejected resignations" if kind=="rejected"
+           else "pending resignations" if kind=="pending" else "resignations")
     if re.search(r"\bhow many\b",text.lower()):return f"There are {len(rows)} {label}."
     return (f"No {label} found." if not rows else f"{len(rows)} {label}:\n{_names(rows)}")
+
+
+def resignation_analytics(text, tenant_id):
+    """Resignation funnel: applied this month plus counts by lifecycle status."""
+    p = parse_period(text)
+    row = _query("SELECT SUM(LOWER(TRIM(status))='pending') pending_count,"
+                 "SUM(LOWER(TRIM(status)) IN ('approved','notice period','resigned')) approved_count,"
+                 "SUM(LOWER(TRIM(status))='rejected') rejected_count,"
+                 "SUM(applied_date BETWEEN %s AND %s) applied_month "
+                 "FROM resignation_requests WHERE tenant_id=%s",
+                 (p["start"], p["end"], tenant_id), True)
+    return (f"Resignation analytics — {p['label']}\n\n"
+            f"Applied this month: {int(row['applied_month'] or 0)}\n"
+            f"Pending: {int(row['pending_count'] or 0)}\n"
+            f"Approved: {int(row['approved_count'] or 0)}\n"
+            f"Rejected: {int(row['rejected_count'] or 0)}")
+
+
+def resignation_attrition_trend(text, tenant_id):
+    """Monthly attrition (approved resignations) against new joiners, last 6 months."""
+    start = _months_back_start(6)
+    exits = _query("SELECT DATE_FORMAT(r.applied_date,'%Y-%m') month,COUNT(*) exits "
+                   "FROM resignation_requests r WHERE r.tenant_id=%s "
+                   "AND LOWER(TRIM(r.status)) IN ('approved','notice period','resigned') "
+                   "AND r.applied_date >= %s GROUP BY DATE_FORMAT(r.applied_date,'%Y-%m')",
+                   (tenant_id, start))
+    joiners = _query("SELECT DATE_FORMAT(joining_date,'%Y-%m') month,COUNT(*) joiners FROM employees "
+                     "WHERE tenant_id=%s AND joining_date >= %s AND joining_date <= %s "
+                     "GROUP BY DATE_FORMAT(joining_date,'%Y-%m') ORDER BY month",
+                     (tenant_id, start, today_local()))
+    exit_map = {r["month"]: int(r["exits"]) for r in exits}
+    joiner_map = {r["month"]: int(r["joiners"]) for r in joiners}
+    lines = ["Attrition trend (last 6 months):"]
+    lines.extend(f"• {_month_label(m)}: {exit_map.get(m, 0)} exits, {joiner_map.get(m, 0)} joiners"
+                 for m in _recent_months(6))
+    return "\n".join(lines)
+
+
+def _tenant_identity_fallback(text, tenant_id):
+    """Own-tenant registered identity (the `tenants` row) when the detailed
+    company profile has not been saved yet. Reads only the session tenant."""
+    tenant = _query("SELECT name,slug,country,timezone,currency FROM tenants WHERE id=%s",
+                    (tenant_id,), True)
+    value = text.lower()
+    if re.search(r"\bshift\s+(?:configuration|timings?|hours)\b|\bworking\s+hours?\b", value):
+        return ("No shift configuration has been set for this organization yet. "
+                "Save shift hours in Settings → Company Profile and ask again.")
+    if re.search(r"\bbranches\b|\bbranch offices?\b|\blocations?\b", value):
+        message = "Branch and location details are not tracked separately in the system."
+        if tenant:
+            message += f" Registered organization: {tenant['name']}"
+            if tenant.get("country"):
+                message += f" ({tenant['country']})"
+            message += "."
+        return message + " Save the head-office address in Settings → Company Profile."
+    lines = ["No company profile has been configured for this organization yet."]
+    if tenant:
+        lines.append(f"Organization: {tenant['name']}")
+        if tenant.get("country"):
+            lines.append(f"Country: {tenant['country']}")
+        if tenant.get("timezone"):
+            lines.append(f"Timezone: {tenant['timezone']}")
+        if tenant.get("currency"):
+            lines.append(f"Currency: {tenant['currency']}")
+    lines.append("Open Settings → Company Profile, complete the details and save, "
+                 "then ask again.")
+    return "\n".join(lines)
+
+
+def company_info(text, tenant_id):
+    """Tenant-scoped company profile facts from the company_profile record."""
+    row = _query("SELECT company_name,address,contact,tax_id,support_email,shift_start,shift_end FROM company_profile WHERE tenant_id=%s ORDER BY id DESC LIMIT 1", (tenant_id,), True)
+    if not row:
+        return _tenant_identity_fallback(text, tenant_id)
+    value = text.lower()
+    if re.search(r"\bbranches\b|\bbranch offices?\b|\blocations?\b", value):
+        return ("Branch and location details are not tracked separately in the system. "
+                "Registered office address on file: " + str(row.get("address") or "not set") + ".")
+    if re.search(r"\bshift\s+(?:configuration|timings?|hours)\b|\bworking\s+hours?\b", value):
+        if row.get("shift_start") and row.get("shift_end"):
+            return ("Shift configuration / working hours:\n"
+                    "Shift start: " + str(row["shift_start"])[:5] + "\n"
+                    "Shift end: " + str(row["shift_end"])[:5])
+        return "No shift configuration has been set for this organization yet."
+    lines = ["Company: " + str(row.get("company_name") or "")]
+    if row.get("address"): lines.append("Address: " + str(row["address"]))
+    if row.get("contact"): lines.append("Contact: " + str(row["contact"]))
+    if row.get("tax_id"): lines.append("Tax ID: " + str(row["tax_id"]))
+    if row.get("support_email"): lines.append("Support email: " + str(row["support_email"]))
+    if row.get("shift_start") and row.get("shift_end"):
+        lines.append("Shift hours: " + str(row["shift_start"])[:5] + " - " + str(row["shift_end"])[:5])
+    return "\n".join(lines)
+
+
+def attendance_ranking(kind, text, tenant_id):
+    """Rank employees by recorded absent/late days inside the requested period."""
+    p = parse_period(text)
+    status_value = "absent" if kind == "absent" else "late"
+    rows = _query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name, e.department, COUNT(a.id) days FROM attendance a JOIN employees e ON e.id=a.employee_id AND e.tenant_id=a.tenant_id WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s AND LOWER(TRIM(a.status))=%s GROUP BY e.id,e.first_name,e.last_name,e.department ORDER BY days DESC, employee_name LIMIT 10", (tenant_id, p["start"], p["end"], status_value))
+    noun = "absent" if kind == "absent" else "late"
+    if not rows:
+        return "No " + noun + " attendance records were found during " + p["label"] + "."
+    listing = "\n".join(str(index + 1) + ". " + str(r["employee_name"]) + " (" + str(r.get("department") or "-") + ") - " + str(r["days"]) + (" day" if r["days"] == 1 else " days") for index, r in enumerate(rows))
+    return "Attendance ranking - most " + noun + " employees during " + p["label"] + ":\n" + listing
+
+
+def attendance_ranking_least(kind, text, tenant_id):
+    """Rank employees by fewest absence/late days (or punctuality) in the period."""
+    p = parse_period(text)
+    if kind == "punctual":
+        column = "SUM(LOWER(TRIM(a.status))='late')"; heading = "Most punctual employees"
+        noun = "late day"
+    elif kind == "least_late":
+        column = "SUM(LOWER(TRIM(a.status))='late')"; heading = "Employees with the fewest late days"
+        noun = "late day"
+    else:
+        column = "SUM(LOWER(TRIM(a.status))='absent')"; heading = "Employees with the fewest absences"
+        noun = "absence"
+    rows = _query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,"
+                  "COUNT(a.id) recorded_days," + column + " days "
+                  "FROM attendance a JOIN employees e ON e.id=a.employee_id AND e.tenant_id=a.tenant_id "
+                  "WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s "
+                  "GROUP BY e.id,e.first_name,e.last_name,e.department "
+                  "HAVING COUNT(a.id)>0 ORDER BY days ASC,recorded_days DESC,employee_name LIMIT 10",
+                  (tenant_id, p["start"], p["end"]))
+    if not rows:
+        return f"No attendance records were found during {p['label']}."
+    listing = "\n".join(str(index + 1) + ". " + str(r["employee_name"])
+                        + (f" ({r['department']})" if r.get("department") else "")
+                        + " - " + str(r["days"]) + " " + noun + ("" if r["days"] == 1 else "s")
+                        for index, r in enumerate(rows))
+    return heading + " during " + p["label"] + ":\n" + listing
+
+
+def attendance_trend(text, tenant_id):
+    """Monthly present/absent/late attendance counts for the last 6 months."""
+    rows = _query("SELECT DATE_FORMAT(a.date,'%Y-%m') month,"
+                  "SUM(LOWER(TRIM(a.status)) IN ('present','active','wfh','late')) present,"
+                  "SUM(LOWER(TRIM(a.status))='absent') absent,"
+                  "SUM(LOWER(TRIM(a.status))='late') late "
+                  "FROM attendance a WHERE a.tenant_id=%s AND a.date >= %s "
+                  "GROUP BY DATE_FORMAT(a.date,'%Y-%m') ORDER BY month", (tenant_id, _months_back_start(6)))
+    if not rows:
+        return "No attendance records were found for the last 6 months."
+    listing = "\n".join(f"• {_month_label(r['month'])}: {int(r['present'] or 0)} present, "
+                        f"{int(r['absent'] or 0)} absent, {int(r['late'] or 0)} late" for r in rows)
+    return "Attendance trend (last 6 months):\n" + listing
+
+
+def attendance_by_department(text, tenant_id):
+    """Present/absent/late attendance volume grouped by department for the period."""
+    p = parse_period(text)
+    rows = _query("SELECT COALESCE(NULLIF(e.department,''),'Unassigned') department,"
+                  "SUM(LOWER(TRIM(a.status)) IN ('present','active','wfh','late')) present,"
+                  "SUM(LOWER(TRIM(a.status))='absent') absent,"
+                  "SUM(LOWER(TRIM(a.status))='late') late "
+                  "FROM attendance a JOIN employees e ON e.id=a.employee_id AND e.tenant_id=a.tenant_id "
+                  "WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s "
+                  "GROUP BY COALESCE(NULLIF(e.department,''),'Unassigned') ORDER BY department",
+                  (tenant_id, p["start"], p["end"]))
+    if not rows:
+        return f"No attendance records were found during {p['label']}."
+    listing = "\n".join(f"• {r['department']}: {int(r['present'] or 0)} present, "
+                        f"{int(r['absent'] or 0)} absent, {int(r['late'] or 0)} late" for r in rows)
+    return f"Attendance by department for {p['label']}:\n{listing}"
+
+
+def attendance_comparison(text, tenant_id):
+    """Current-month attendance volumes versus the previous month."""
+    today = today_local()
+    current_start = today.replace(day=1)
+    prev_end = current_start - timedelta(days=1); prev_start = prev_end.replace(day=1)
+    current_end = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+    rows = _query("SELECT DATE_FORMAT(a.date,'%Y-%m') month,"
+                  "SUM(LOWER(TRIM(a.status)) IN ('present','active','wfh','late')) present,"
+                  "SUM(LOWER(TRIM(a.status))='absent') absent,"
+                  "SUM(LOWER(TRIM(a.status))='late') late "
+                  "FROM attendance a WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s "
+                  "GROUP BY DATE_FORMAT(a.date,'%Y-%m') ORDER BY month",
+                  (tenant_id, prev_start, current_end))
+    by_month = {r["month"]: r for r in rows}
+    current = by_month.get(current_start.strftime("%Y-%m")) or {}
+    previous = by_month.get(prev_start.strftime("%Y-%m")) or {}
+
+    def _cmp_line(label, row):
+        return (f"{label}: {int(row.get('present') or 0)} present, "
+                f"{int(row.get('absent') or 0)} absent, {int(row.get('late') or 0)} late")
+    return ("Attendance comparison:\n"
+            + _cmp_line(current_start.strftime("%B %Y") + " (to date)", current) + "\n"
+            + _cmp_line(prev_start.strftime("%B %Y"), previous))
+
+
+def _shift_hours(tenant_id):
+    """Configured shift length in hours from company_profile (default 9)."""
+    row = _query("SELECT shift_start,shift_end FROM company_profile WHERE tenant_id=%s "
+                 "ORDER BY id DESC LIMIT 1", (tenant_id,), True)
+    try:
+        start = str(row.get("shift_start") or "")[:5] if row else ""
+        end = str(row.get("shift_end") or "")[:5] if row else ""
+        sh, sm = (int(part) for part in start.split(":")) if start else (9, 0)
+        eh, em = (int(part) for part in end.split(":")) if end else (18, 0)
+        hours = (eh * 60 + em - sh * 60 - sm) / 60.0
+        return (hours if hours > 0 else 9.0), (start or "09:00"), (end or "18:00")
+    except (ValueError, AttributeError):
+        return 9.0, "09:00", "18:00"
+
+
+def attendance_overtime(text, tenant_id):
+    """Overtime hours per employee (recorded day hours beyond the configured shift)."""
+    p = parse_period(text)
+    shift_hours, shift_start, shift_end = _shift_hours(tenant_id)
+    rows = _query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,"
+                  "SUM(GREATEST(COALESCE(a.total_hours,0) - %s, 0)) overtime_hours,"
+                  "SUM(a.total_hours > %s) overtime_days "
+                  "FROM attendance a JOIN employees e ON e.id=a.employee_id AND e.tenant_id=a.tenant_id "
+                  "WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s "
+                  "GROUP BY e.id,e.first_name,e.last_name,e.department "
+                  "HAVING overtime_days > 0 ORDER BY overtime_hours DESC,employee_name LIMIT 10",
+                  (shift_hours, shift_hours, tenant_id, p["start"], p["end"]))
+    if not rows:
+        return (f"No overtime was recorded during {p['label']} "
+                f"(shift {shift_start}-{shift_end}).")
+    listing = "\n".join(
+        str(index + 1) + ". " + str(r["employee_name"])
+        + (f" ({r['department']})" if r.get("department") else "")
+        + " — " + str(round(float(r["overtime_hours"] or 0), 2)) + " overtime hours across "
+        + str(int(r["overtime_days"] or 0)) + (" day" if int(r["overtime_days"] or 0) == 1 else " days")
+        for index, r in enumerate(rows))
+    return (f"Overtime report for {p['label']} (shift {shift_start}-{shift_end}):\n{listing}")
+
+
+def attendance_shift_report(text, tenant_id):
+    """Shift configuration plus on-time/late/absent day distribution for the period."""
+    p = parse_period(text)
+    _, shift_start, shift_end = _shift_hours(tenant_id)
+    row = _query("SELECT COUNT(*) records,"
+                 "SUM(LOWER(TRIM(a.status)) IN ('present','active','wfh')) on_time,"
+                 "SUM(LOWER(TRIM(a.status))='late') late,"
+                 "SUM(LOWER(TRIM(a.status))='absent') absent "
+                 "FROM attendance a WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s",
+                 (tenant_id, p["start"], p["end"]), True)
+    return (f"Shift report for {p['label']}\n\n"
+            f"Shift hours: {shift_start} - {shift_end}\n"
+            f"On-time days: {int(row['on_time'] or 0)}\n"
+            f"Late days: {int(row['late'] or 0)}\n"
+            f"Absent days: {int(row['absent'] or 0)}")
+
+
+def attendance_anomalies(text, tenant_id):
+    """Worked days with a missing check-in or check-out timestamp in the period."""
+    p = parse_period(text)
+    rows = _query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,a.date,"
+                  "a.check_in_time,a.check_out_time "
+                  "FROM attendance a JOIN employees e ON e.id=a.employee_id AND e.tenant_id=a.tenant_id "
+                  "WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s "
+                  "AND LOWER(TRIM(a.status)) IN ('present','active','late') "
+                  "AND (a.check_in_time IS NULL OR a.check_out_time IS NULL) "
+                  "ORDER BY a.date,e.first_name LIMIT 10", (tenant_id, p["start"], p["end"]))
+    if not rows:
+        return f"No attendance anomalies were found during {p['label']}."
+    listing = "\n".join(
+        "• " + str(r["employee_name"]) + (f" ({r['department']})" if r.get("department") else "")
+        + " — " + str(r["date"]) + ": "
+        + ("missing check-in" if r.get("check_in_time") is None else "missing check-out")
+        for r in rows)
+    return f"Attendance anomalies during {p['label']}:\n{listing}"
 
 
 def policy(text, tenant_id):
@@ -249,39 +888,161 @@ def _company_policy_question(message):
     return bool(re.search(r"\b(our|company)\b.*\bpolic|\bpolic(?:y|ies)\b", value))
 
 
+def _pending_count(table, status_clause, params):
+    row = _query(f"SELECT COUNT(*) total FROM {table} WHERE " + status_clause, params, True)
+    return int((row or {}).get("total") or 0)
+
+
+def hr_dashboard_report(tenant_id, can):
+    """Consolidated executive HR dashboard. Sections follow the same permission
+    model as the underlying live intents (workforce_summary pattern)."""
+    today = today_local()
+    total = _query("SELECT COUNT(*) total FROM employees WHERE tenant_id=%s AND status!='Terminated'", (tenant_id,), True)
+    snapshot = _query("SELECT COUNT(DISTINCT CASE WHEN LOWER(TRIM(a.status)) IN ('present','active','wfh','late') THEN e.id END) present,"
+                      "COUNT(DISTINCT CASE WHEN LOWER(TRIM(a.status))='late' THEN e.id END) late,"
+                      "COUNT(DISTINCT CASE WHEN l.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late')) THEN e.id END) on_leave,"
+                      "COUNT(DISTINCT CASE WHEN l.id IS NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late')) THEN e.id END) absent "
+                      "FROM employees e LEFT JOIN attendance a ON a.employee_id=e.id AND a.tenant_id=e.tenant_id AND a.date=%s "
+                      "LEFT JOIN leave_requests l ON l.employee_id=e.id AND l.tenant_id=e.tenant_id AND LOWER(TRIM(l.status))='approved' AND %s BETWEEN l.start_date AND l.end_date "
+                      "WHERE e.tenant_id=%s AND LOWER(TRIM(e.status))='active'", (today, today, today, today, tenant_id), True)
+    parts = ["HR Dashboard",
+             f"Total Employees: {int(total['total'])}\n"
+             f"Present: {int(snapshot['present'] or 0)}\n"
+             f"Absent: {int(snapshot['absent'] or 0)}\n"
+             f"On Leave: {int(snapshot['on_leave'] or 0)}\n"
+             f"Late: {int(snapshot['late'] or 0)}"]
+    if can("leave.approve") or can("reports.read"):
+        pending_leave = _pending_count("leave_requests", "tenant_id=%s AND LOWER(TRIM(status))='pending'", (tenant_id,))
+        parts.append(f"Pending Leave Requests: {pending_leave}\nPending Approvals: {pending_leave}")
+    if can("employee.read") or can("reports.read"):
+        pending_resignations = _pending_count("resignation_requests", "tenant_id=%s AND LOWER(status)='pending'", (tenant_id,))
+        parts.append(f"Pending Resignations: {pending_resignations}")
+    if can("payroll.read") or can("reports.read"):
+        month = today.strftime("%Y-%m")
+        payroll_row = _query("SELECT SUM(LOWER(status) IN ('generated','paid','finalized')) generated_count,"
+                             "SUM(LOWER(status)='pending') pending_count "
+                             "FROM payroll WHERE tenant_id=%s AND month=%s", (tenant_id, month), True)
+        parts.append(f"Payroll Generated: {int((payroll_row or {}).get('generated_count') or 0)}\n"
+                     f"Payroll Pending: {int((payroll_row or {}).get('pending_count') or 0)}")
+    month_start = today.replace(day=1)
+    month_end = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+    joiners = _query("SELECT COUNT(*) total FROM employees WHERE tenant_id=%s AND joining_date BETWEEN %s AND %s",
+                     (tenant_id, month_start, month_end), True)
+    parts.append(f"New Joiners This Month: {int(joiners['total'])}")
+    return "\n\n".join(parts)
+
+
+def hr_alerts_report(tenant_id, can):
+    """Executive alerts: counts that typically need attention today."""
+    today = today_local()
+    month_start = today.replace(day=1)
+    alerts = []
+    if can("employee.read") or can("reports.read"):
+        pending_resignations = _pending_count("resignation_requests", "tenant_id=%s AND LOWER(status)='pending'", (tenant_id,))
+        alerts.append(f"• Pending resignations: {pending_resignations}")
+    if can("leave.approve") or can("reports.read"):
+        pending_leave = _pending_count("leave_requests", "tenant_id=%s AND LOWER(TRIM(status))='pending'", (tenant_id,))
+        alerts.append(f"• Pending leave approvals: {pending_leave}")
+    if can("reports.read"):
+        repeated = _query("SELECT COUNT(*) total FROM (SELECT a.employee_id FROM attendance a "
+                          "WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s AND LOWER(TRIM(a.status))='absent' "
+                          "GROUP BY a.employee_id HAVING COUNT(*) >= 2) repeated_absences",
+                          (tenant_id, month_start, today), True)
+        alerts.append(f"• Employees absent multiple days: {int((repeated or {}).get('total') or 0)}")
+    if can("payroll.read") or can("reports.read"):
+        pending_payroll = _pending_count("payroll", "tenant_id=%s AND month=%s AND LOWER(status)='pending'",
+                                         (tenant_id, month_start.strftime("%Y-%m")))
+        alerts.append(f"• Payroll pending: {pending_payroll}")
+    if not alerts:
+        return "No alerts are available for your permissions."
+    return "HR Alerts\n\n" + "\n".join(alerts)
+
+
 LIVE_DATA_INTENTS = [
  Intent("company_policy","policies",("policies.read",),_company_policy_question,policy),
  Intent("workforce_summary","dashboard",("reports.read",),lambda s:re.search(r"workforce summary|today.?s hr summary|what.?s happening today",s,re.I),None),
+ Intent("hr_dashboard","dashboard",("reports.read",),lambda s:re.search(r"\b(?:hr|workforce|management|organization|organisation)\s+dashboard\b|\b(?:organization|organisation)\s+summary\b|\bdaily\s+hr\s+report\b|\bexecutive\s+summary\b|\boperational\s+health\b",s,re.I),None),
+ Intent("hr_alerts","dashboard",("reports.read",),lambda s:re.search(r"\bneeds?\s+attention\b|\b(?:hr|workforce)\s+alerts?\b|\bcritical\s+(?:issues|actions)\b|\bworkforce\s+risks?\b",s,re.I),None),
+ Intent("company_profile","company",("tenant.settings.read",),lambda s:("company profile" in s.lower() or "organization profile" in s.lower() or "about company" in s.lower() or "about the company" in s.lower() or "company information" in s.lower() or "company details" in s.lower() or "company info" in s.lower() or (re.search(r"\bbranches\b|\bbranch offices?\b|\blocations?\b|\bworking\s+hours?\b|\bshift\s+(?:configuration|timings?|hours)\b",s,re.I) and "policy" not in s.lower() and "handbook" not in s.lower())),company_info),
  Intent("attendance_after_time","attendance",("reports.read",),lambda s:re.search(r"\b(came|report(?:s|ed|ing)?|checked in|late)\b.*\bafter\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b",s,re.I),attendance_after),
- Intent("attendance_detailed","attendance",("reports.read",),lambda s:(re.search(r"show today.?s? attendance|show today attendance",s,re.I) or ("today" in s.lower() and "present" in s.lower() and "absent" in s.lower())),lambda s,t:attendance("detailed",s,t)),
+ Intent("attendance_detailed","attendance",("reports.read",),lambda s:(re.search(r"show today.?s? attendance|show today attendance",s,re.I) or (_has_date_period(s) and "present" in s.lower() and "absent" in s.lower())),lambda s,t:attendance("detailed",s,t)),
  Intent("attendance_summary","attendance",("reports.read",),lambda s:re.search(r"(?:today.?s|attendance) (?:attendance )?summary|show today.?s attendance|^today.?s attendance$",s,re.I),lambda s,t:attendance("summary",s,t)),
- Intent("attendance_late","attendance",("reports.read",),lambda s:"late" in s.lower() and "today" in s.lower(),lambda s,t:attendance("late",s,t)),
- Intent("attendance_wfh","attendance",("reports.read",),lambda s:re.search(r"\b(wfh|work(?:ing)? from home|remote work)\b",s,re.I) and "today" in s.lower(),lambda s,t:attendance("wfh",s,t)),
- Intent("attendance_present","attendance",("reports.read",),lambda s:"present" in s.lower() and "today" in s.lower(),lambda s,t:attendance("present",s,t)),
- Intent("attendance_absent","attendance",("reports.read",),lambda s:("absent" in s.lower() or "not checked in" in s.lower()) and "today" in s.lower(),lambda s,t:attendance("absent",s,t)),
- Intent("employee_departments","employees",("employee.read","reports.read"),lambda s:"each department" in s.lower(),lambda s,t:employees("departments",s,t)),
- Intent("employee_department","employees",("employee.read",),lambda s:re.search(r"show employees in .+",s,re.I),department_search),
+ Intent("attendance_ranking_least","attendance",("reports.read",),lambda s:re.search(r"\bpunctual\b|\bleast\s+(?:absent|late|absence|lateness)\b",s,re.I),lambda s,t:attendance_ranking_least("punctual" if "punctual" in s.lower() else ("least_late" if "late" in s.lower() else "least_absent"),s,t)),
+ Intent("attendance_trend","attendance",("reports.read",),lambda s:("attendance" in s.lower() and "trend" in s.lower()),attendance_trend),
+ Intent("attendance_by_department","attendance",("reports.read",),lambda s:("attendance" in s.lower() and re.search(r"\bdepartments?\b",s,re.I)),attendance_by_department),
+ Intent("attendance_comparison","attendance",("reports.read",),lambda s:("attendance" in s.lower() and re.search(r"\bcompar",s,re.I)),attendance_comparison),
+ Intent("attendance_overtime","attendance",("reports.read",),lambda s:("overtime" in s.lower() and "policy" not in s.lower() and "handbook" not in s.lower()),attendance_overtime),
+ Intent("attendance_shift_report","attendance",("reports.read",),lambda s:(re.search(r"\bshifts?\b",s,re.I) and re.search(r"\breports?\b",s,re.I) and "policy" not in s.lower() and "handbook" not in s.lower()),attendance_shift_report),
+ Intent("attendance_anomalies","attendance",("reports.read",),lambda s:(re.search(r"\banomal",s,re.I) and "policy" not in s.lower() and "handbook" not in s.lower()),attendance_anomalies),
+ Intent("attendance_freq_absent","attendance",("reports.read",),lambda s:("frequent" in s.lower() or "frequently" in s.lower() or "highest" in s.lower() or "ranking" in s.lower() or "rank" in s.lower() or "most absent" in s.lower()) and ("absent" in s.lower() or "absentee" in s.lower() or "attendance" in s.lower()),lambda s,t:attendance_ranking("absent",s,t)),
+ Intent("attendance_freq_late","attendance",("reports.read",),lambda s:"late" in s.lower() and ("frequent" in s.lower() or "frequently" in s.lower() or ("attendance" in s.lower() and "report" in s.lower()) or "most late" in s.lower()),lambda s,t:attendance_ranking("late",s,t)),
+ Intent("attendance_late","attendance",("reports.read",),lambda s:"late" in s.lower() and _has_date_period(s),lambda s,t:attendance("late",s,t)),
+ Intent("attendance_wfh","attendance",("reports.read",),lambda s:re.search(r"\b(wfh|work(?:ing)? from home|remote work)\b",s,re.I) and (_has_date_period(s) or "report" in s.lower()),lambda s,t:attendance("wfh",s,t)),
+ Intent("attendance_present","attendance",("reports.read",),lambda s:"present" in s.lower() and _has_date_period(s),lambda s,t:attendance("present",s,t)),
+ Intent("attendance_absent","attendance",("reports.read",),lambda s:("absent" in s.lower() or "not checked in" in s.lower()) and _has_date_period(s),lambda s,t:attendance("absent",s,t)),
+ Intent("attendance_report","attendance",("reports.read",),lambda s:("attendance" in s.lower() or "day-wise" in s.lower() or "daily" in s.lower() or "timesheet" in s.lower() or "register" in s.lower()),lambda s,t:attendance("detailed",s,t)),
+ # Payroll department split must win over the employee headcount listing for
+ # queries like "payroll by department" (requires a payroll/salary noun, so
+ # headcount questions like "employees by department" are unaffected).
+ Intent("payroll_by_department","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and re.search(r"\bdepartments?\b",s,re.I),payroll_by_department),
+ # Same precedence rule for the department leave report ("leave by department").
+ Intent("leave_department_report","leave",("leave.approve","reports.read"),lambda s:re.search(r"\bdepartments?\b",s,re.I) and ("leave" in s.lower() or "pto" in s.lower()),lambda s,t:leave_by_department(s,t)),
+ Intent("employee_departments","employees",("employee.read","reports.read"),lambda s:(re.search(r"\b(show|view|list|available)\b.*\bdepartments?\b|\bdepartments?\b.*\b(list|available|summary|headcount|wise|listings?)\b",s,re.I) or "each department" in s.lower() or "by department" in s.lower()),lambda s,t:employees("departments",s,t)),
+ Intent("employee_department","employees",("employee.read",),lambda s:re.search(r"employees? in (.+)$",s,re.I),department_search),
  Intent("employee_search","employees",("employee.read",),lambda s:re.search(r"(?:find employee|details for)\s+.+",s,re.I),employee_search),
- Intent("employee_joined","employees",("employee.read","reports.read"),lambda s:"joined" in s.lower(),lambda s,t:employees("joined",s,t)),
+ Intent("employee_joined","employees",("employee.read","reports.read"),lambda s:("joined" in s.lower() or "joiners" in s.lower() or "new hire" in s.lower() or "new hires" in s.lower()),lambda s,t:employees("joined",s,t)),
+ Intent("employee_active_vs_inactive","employees",("employee.read","reports.read"),lambda s:(re.search(r"\bactive\b",s,re.I) and "inactive" in s.lower()),employees_active_vs_inactive),
  Intent("employee_inactive","employees",("employee.read",),lambda s:"inactive employees" in s.lower(),lambda s,t:employees("inactive",s,t)),
  Intent("employee_active","employees",("employee.read",),lambda s:"active employees" in s.lower(),lambda s,t:employees("active",s,t)),
  Intent("employee_count","employees",("employee.read","reports.read"),lambda s:re.search(r"employee count|employee summary|how many employees do we have",s,re.I),lambda s,t:employees("count",s,t)),
+ Intent("employee_headcount_growth","employees",("employee.read","reports.read"),lambda s:(("headcount" in s.lower() or "workforce" in s.lower()) and ("growth" in s.lower() or "trend" in s.lower())),headcount_growth),
+ Intent("employee_distribution","employees",("employee.read","reports.read"),lambda s:("distribution" in s.lower() and re.search(r"\b(?:employees?|workforce|staff|headcount|departments?|teams?)\b",s,re.I)),lambda s,t:employees("departments",s,t)),
+ Intent("employee_exits","employees",("employee.read","reports.read"),lambda s:bool(re.search(r"\bexits\b|\bexited\b|\b(?:employee|staff)\s+exits?\b",s,re.I)),employee_exits),
  Intent("leave_balance","leave",("leave.approve","reports.read"),lambda s:"leave balance" in s.lower(),lambda s,t:leave("balance",s,t)),
  Intent("leave_pending","leave",("leave.approve",),lambda s:"pending leave" in s.lower(),lambda s,t:leave("pending",s,t)),
+ Intent("leave_requests","leave",("leave.approve",),lambda s:re.search(r"\bleave requests?\b",s,re.I),lambda s,t:leave("pending",s,t)),
+ Intent("pending_approvals","approvals",("leave.approve",),lambda s:re.search(r"\bpending approvals?\b|\bapprovals?\s+pending\b|\bawaiting (?:my )?approval\b|\bshow\s+approvals?\b",s,re.I),lambda s,t:leave("pending",s,t)),
  Intent("leave_summary","leave",("leave.approve","reports.read"),lambda s:"leave summary" in s.lower(),lambda s,t:leave("approved",s,t)),
+ Intent("leave_ranking","leave",("leave.approve","reports.read"),lambda s:(re.search(r"\b(?:highest|most|ranking|rank|top|maximum)\b",s,re.I) or re.search(r"\bleave\s+by\s+employee\b|\bleave\s+employee\s+wise\b",s,re.I)) and ("leave" in s.lower() or "pto" in s.lower()) and "balance" not in s.lower(),leave_ranking),
+ Intent("leave_trend","leave",("leave.approve","reports.read"),lambda s:"trend" in s.lower() and ("leave" in s.lower() or "pto" in s.lower() or "vacation" in s.lower() or "time off" in s.lower()),leave_trend),
+ Intent("leave_upcoming","leave",("leave.approve","reports.read"),lambda s:re.search(r"\bupcoming\b",s,re.I) and ("leave" in s.lower() or "pto" in s.lower() or "vacation" in s.lower() or "time off" in s.lower()),leave_upcoming),
+ Intent("leave_rejected","leave",("leave.approve","reports.read"),lambda s:re.search(r"\brejected\s+(?:leaves?|leave|pto)\b|\bleaves?\s+rejected\b",s,re.I),leave_rejected),
+ Intent("leave_analytics","leave",("leave.approve","reports.read"),lambda s:("analytics" in s.lower() and ("leave" in s.lower() or "pto" in s.lower() or "vacation" in s.lower() or "time off" in s.lower())),leave_analytics),
+ Intent("leave_long","leave",("leave.approve","reports.read"),lambda s:(bool(re.search(r"\blong\s+leaves?\b|\bextended\s+leaves?\b|\blong\s+term\s+leaves?\b",s,re.I)) and "policy" not in s.lower() and "handbook" not in s.lower()),leave_long),
  Intent("leave_taken","leave",("leave.approve","reports.read"),lambda s:re.search(r"\b(?:who|which employees?|employees?)\b.*\b(?:take|takes|took|on)\s+leave\b",s,re.I),lambda s,t:leave("approved",s,t)),
  Intent("leave_approved","leave",("leave.approve","reports.read"),lambda s:("on leave" in s.lower() or "approved leave" in s.lower()),lambda s,t:leave("approved",s,t)),
+ Intent("leave_today","leave",("leave.approve","reports.read"),lambda s:re.search(r"\bleaves?\s+today\b|\btoday'?s?\s+leaves?\b",s,re.I),lambda s,t:leave("approved",s,t)),
+ Intent("leave_status","leave",("leave.approve","reports.read"),lambda s:re.search(r"\bleave status\b",s,re.I),lambda s,t:leave("approved",s,t) if "today" in s.lower() else leave("pending",s,t)),
+ Intent("leave_report","leave",("leave.approve","reports.read"),lambda s:("leave" in s.lower() or "pto" in s.lower() or "vacation" in s.lower() or "time off" in s.lower()) and not any(t in s.lower() for t in ("policy","document","handbook")),lambda s,t:leave("pending",s,t) if "pending" in s.lower() else leave("approved",s,t)),
+ Intent("payroll_generated_today","payroll",("payroll.read",),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and re.search(r"\bgenerated\b",s,re.I) and re.search(r"\btoday\b",s,re.I),payroll_generated_today),
+ Intent("payroll_top_paid","payroll",("payroll.read","reports.read"),lambda s:re.search(r"\b(?:highest|top)\b.{0,20}\bpaid\b|\b(?:highest|top)\b.{0,20}\bsalar|\bsalary\s+rank(?:ing)?\b|\brank(?:ing)?\b.{0,20}\bsalar|\bsalar.{0,20}\brank(?:ing)?\b|\b(?:lowest|bottom|minimum|least)\b.{0,20}\bpaid\b|\b(?:lowest|bottom|minimum)\b.{0,20}\bsalar",s,re.I),payroll_top),
+ Intent("payroll_trend","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and "trend" in s.lower(),payroll_trend),
+ Intent("payroll_comparison","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and re.search(r"\bcompar(?:e|es|ed|ing|ison|isons)?\b|\bvs\.?\b|\bversus\b",s,re.I),payroll_comparison),
+ Intent("payroll_analytics","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and "analytics" in s.lower(),payroll_analytics_report),
+ Intent("payroll_total_paid","payroll",("payroll.read",),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and re.search(r"\bhow\s+much\b",s,re.I),payroll_total_paid),
  Intent("payroll_paid_employees","payroll",("payroll.read",),lambda s:re.search(r"\b(?:got|was|were)\s+paid\b|\bpaid\s+(?:salary\s+)?employees?\b|\breceived\s+(?:their\s+)?salary\b|\bsalary\s+(?:was\s+)?paid\b",s,re.I),lambda s,t:payroll(s,t,"paid")),
  Intent("payroll_record_employees","payroll",("payroll.read",),lambda s:re.search(r"\b(?:who|which employees?)\b.*\bgot\s+salary\b|\bwhose\s+payroll\b|\bpayroll\s+(?:was\s+)?generated\b|\bgenerated\s+payroll\b",s,re.I),lambda s,t:payroll(s,t,"records")),
- Intent("payroll","payroll",("payroll.read","reports.read"),lambda s:"payroll" in s.lower() and re.search(r"show|summary|how many|total|pending|which|what",s,re.I),payroll),
- Intent("resignation_notice","resignation",("employee.read","reports.read"),lambda s:"serving notice" in s.lower(),lambda s,t:resignations("notice",s,t)),
- Intent("resignation_month","resignation",("employee.read","reports.read"),lambda s:re.search(r"\b(?:resignation|resigned)\b",s,re.I) and "month" in s.lower(),lambda s,t:resignations("month",s,t)),
- Intent("resignation_pending","resignation",("employee.read","reports.read"),lambda s:"pending resignation" in s.lower(),lambda s,t:resignations("pending",s,t)),
+ Intent("payroll_pending","payroll",("payroll.read",),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and "pending" in s.lower(),lambda s,t:payroll(s,t,"pending")),
+ Intent("payroll_paid_report","payroll",("payroll.read",),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and ("paid" in s.lower() or "disburse" in s.lower()) and "pending" not in s.lower(),lambda s,t:payroll(s,t,"paid")),
+ Intent("payroll_detail","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and ("detailed" in s.lower() or "employee wise" in s.lower() or "employee-wise" in s.lower() or "per employee" in s.lower() or "by employee" in s.lower() or "breakdown" in s.lower() or "details" in s.lower() or ("employees" in s.lower() and "list" in s.lower())),lambda s,t:payroll(s,t,"records")),
+ Intent("payroll","payroll",("payroll.read","reports.read"),lambda s: (re.search(r"\bpayroll\b",s,re.I) and re.search(r"\b(?:show|summary|how many|total|pending|which|what|reports?|details?|information|status|this|current|today|month)\b",s,re.I)) or re.search(r"\bsalar(?:y|ies)\b[^\n]*\b(?:this|current|today|month|reports?|details?|information|status|summary)\b",s,re.I),payroll),
+ Intent("payroll_report","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and _has_date_period(s),payroll),
+ Intent("resignation_notice","resignation",("employee.read","reports.read"),lambda s:("serving notice" in s.lower() or ("notice" in s.lower() and "employ" in s.lower())),lambda s,t:resignations("notice",s,t)),
+ Intent("resignation_month","resignation",("employee.read","reports.read"),lambda s:re.search(r"\b(?:resignations?|resigned)\b",s,re.I) and "month" in s.lower(),lambda s,t:resignations("month",s,t)),
+ Intent("resignation_pending","resignation",("employee.read","reports.read"),lambda s:("pending resignation" in s.lower() or "pending resignations" in s.lower() or "resignation pending" in s.lower() or "resignations pending" in s.lower()),lambda s,t:resignations("pending",s,t)),
+ Intent("resignation_approved","resignation",("employee.read","reports.read"),lambda s:(re.search(r"\b(?:approved|accepted|completed|relieved)\b",s,re.I) and ("resignation" in s.lower() or "resigned" in s.lower() or "relieved" in s.lower())),lambda s,t:resignations("relieved" if re.search(r"\b(?:relieved|completed|resigned)\b",s,re.I) else "approved",s,t)),
+ Intent("resignation_rejected","resignation",("employee.read","reports.read"),lambda s:bool(re.search(r"\brejected\s+resignations?\b|\bresignations?\s+rejected\b",s,re.I)),lambda s,t:resignations("rejected",s,t)),
+ Intent("resignation_analytics","resignation",("employee.read","reports.read"),lambda s:("analytics" in s.lower() and ("resignation" in s.lower() or "resigned" in s.lower() or "attrition" in s.lower())),resignation_analytics),
+ Intent("resignation_attrition_trend","resignation",("employee.read","reports.read"),lambda s:"attrition" in s.lower(),resignation_attrition_trend),
+ Intent("resignation_list","resignation",("employee.read","reports.read"),lambda s:("resignation" in s.lower() or "resigned" in s.lower()),lambda s,t:resignations("pending",s,t)),
+ Intent("employee_list","employees",("employee.read","reports.read"),lambda s:("employee" in s.lower() or "staff" in s.lower() or "workforce" in s.lower() or "colleagues" in s.lower()) and ("list" in s.lower() or "directory" in s.lower() or "all" in s.lower() or ("employee" in s.lower() and "details" in s.lower())),lambda s,t:employees("active",s,t)),
 ]
 
 
 def route_live_data(message, tenant_id, can):
-    if re.search(r"\bhow (?!many\b).*\b(payroll|leave|attendance|employee|resignation)\b|\b(?:steps?|process)\b.*\b(payroll|leave|attendance|employee|resignation)\b",message,re.I): return None
+    # "how much ..." is a data question ("how much salary was paid this month");
+    # only other how-questions ("how do I ...") are workflow guidance.
+    if re.search(r"\bhow (?!many\b|much\b).*\b(payroll|leave|attendance|employee|resignation)\b|\b(?:steps?|process)\b.*\b(payroll|leave|attendance|employee|resignation)\b|\bwhere\b.*\b(?:view|check|find|see)\b",message,re.I): return None
     for intent in LIVE_DATA_INTENTS:
         if intent.matcher(message):
             if not _allowed(intent,can): return {"response":f"You don't have permission to view {intent.domain} information.","intent":intent.name,"authorized":False}
@@ -290,6 +1051,10 @@ def route_live_data(message, tenant_id, can):
                 if can("leave.approve"):parts.append(leave("pending",message,tenant_id))
                 if can("payroll.read") or can("reports.read"):parts.append(payroll("payroll summary this month",tenant_id))
                 response="\n\n".join(parts)
+            elif intent.name=="hr_dashboard":
+                response=hr_dashboard_report(tenant_id,can)
+            elif intent.name=="hr_alerts":
+                response=hr_alerts_report(tenant_id,can)
             else: response=intent.handler(message,tenant_id)
             return {"response":response,"intent":intent.name,"authorized":True}
     return None
@@ -309,6 +1074,14 @@ WORKFLOW_GUIDANCE = (
     (re.compile(r"\bhow\b.*\b(view|use|open)\b.*\b(reports?|analytics|dashboard)\b", re.I), "Open Dashboard for workforce indicators, Attendance for attendance reports, Employees → Analytics for workforce views, or Payroll Run for payroll summaries."),
     (re.compile(r"\bhow\b.*\b(configure|manage|set up)\b.*\b(integrations?|hikcentral)\b", re.I), "Use the authorized integration configuration API to create the tenant connection, approve its secret reference, add destinations, and map external identities explicitly before synchronization."),
     (re.compile(r"\bhow\b.*\b(manage|reset|activate|provision)\b.*\b(credentials?|accounts?|users?)\b", re.I), "Go to Employees → Credentials to provision access, resend activation, or perform an authorized credential recovery action."),
+    (re.compile(r"\bhow\b.*\b(change|modify)\b.*\bemployee\b", re.I), "Go to Employees → Employee Profiles, select the employee, choose Edit, update the permitted fields, and save the profile."),
+    (re.compile(r"\bhow\b.*\b(create|add|write|draft|publish)\b.*\bpolic(?:y|ies)\b", re.I), "Open Policies, draft the policy content, review it carefully, then publish it using the authorized policy workflow."),
+    (re.compile(r"\bhow\b.*\b(create|add|publish|post|share)\b.*\bannouncements?\b", re.I), "Open Announcements, compose the message, then publish it using the authorized announcement workflow."),
+    (re.compile(r"\bhow\b.*\b(apply|request|book|cancel|withdraw|reject)\b.*\bleave\b", re.I), "Open Leave, submit a new request or cancel an existing one using the authorized leave workflow, then track its approval status."),
+    (re.compile(r"\bhow\b.*\b(password|passcode)\b", re.I), "Use the authorized credential recovery flow to verify your identity and reset your password, or ask an administrator to reset it for you."),
+    (re.compile(r"\bhow\b.*\b(add|invite|send)\b.*\b(users?|accounts?)\b", re.I), "Go to Employees → Credentials to add an account, send an activation invite, and provision the employee’s access."),
+    (re.compile(r"\bhow\b.*\b(payslips?|salary\s+slips?|salary\s+breakup)\b", re.I), "Open My Profile → Salary Details to view your payslip, salary break-up, and payroll history for the selected month."),
+    (re.compile(r"\bhow\b.*\b(timesheets?|time\s+sheets?)\b", re.I), "Open Timesheets, record your entries for the period, and submit them using the authorized timesheet workflow."),
 )
 
 

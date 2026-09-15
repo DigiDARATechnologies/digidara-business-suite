@@ -1,0 +1,107 @@
+"""P2.4: single AI Gateway for /api/chatbot/ask and /api/admin-ai/chat.
+
+Routing order: classifier -> operational (chatbot_live_data) -> workflow
+guidance -> knowledge (UnifiedAIService). Adapters only build context and map
+response contracts; no routing logic lives in routes/.
+"""
+import logging
+
+from services import chatbot_live_data
+from services.query_classifier import classify_query
+from services.ai.unified_ai_service import UnifiedAIService
+
+logger = logging.getLogger(__name__)
+
+OPERATIONAL_NO_DATA = "No operational data is available for that request right now."
+
+
+def get_unified_service() -> UnifiedAIService:
+    """Seam for tests and adapters: shared knowledge-gateway instance."""
+    return _UNIFIED
+
+
+_UNIFIED = UnifiedAIService()
+
+
+class AIGatewayService:
+    """Classify once, route once: operational, workflow, or knowledge."""
+
+    def handle_query(self, message: str, tenant_id, permissions_check,
+                     live_data_fn=None, workflow_fn=None, unified_fn=None):
+        """Route one message.
+
+        ``live_data_fn``/``workflow_fn``/``unified_fn`` are adapter-supplied
+        seams (module attribute reads at call time) so tests and adapters that
+        patch their own module names keep intercepting; defaults are the
+        canonical chatbot_live_data / unified-gateway implementations.
+        """
+        logger.info("[AI_GATEWAY] message=%r tenant_id=%s", message[:200], tenant_id)
+        is_operational, domain = classify_query(message)
+        logger.info("[CLASSIFIER] operational=%s domain=%s", is_operational, domain)
+
+        if is_operational:
+            return self._live(message, tenant_id, permissions_check, domain,
+                              live_data_fn or chatbot_live_data.route_live_data)
+
+        guidance = (workflow_fn or chatbot_live_data.route_workflow_guidance)(message)
+        if guidance:
+            logger.info("[AI_GATEWAY] route=workflow_guidance intent=%s", guidance.get("intent"))
+            return {"route": "workflow_guidance", "response_mode": "workflow_guidance",
+                    "response": guidance["response"], "intent": guidance.get("intent"),
+                    "source_type": "workflow_guidance"}
+
+        return self._knowledge(message, tenant_id,
+                               unified_fn or get_unified_service)
+
+    # ── Operational route ────────────────────────────────────────────────
+    def _live(self, message, tenant_id, permissions_check, domain, live_data_fn):
+        logger.info("[LIVE_DATA] handler=route_live_data domain=%s", domain)
+        try:
+            result = live_data_fn(message, tenant_id, permissions_check)
+        except Exception as exc:
+            logger.warning("[LIVE_DATA] handler_failed domain=%s error=%s", domain, exc)
+            result = None
+            failed = True
+        else:
+            failed = False
+        if result:
+            logger.info("[LIVE_DATA] answered intent=%s", result.get("intent"))
+            return {"route": "live_data", "response_mode": "deterministic_live_data",
+                    "response": result["response"], "intent": result.get("intent"),
+                    "authorized": result.get("authorized", True),
+                    "source_type": "live_data"}
+        logger.info("[LIVE_DATA] no data domain=%s failed=%s", domain, failed)
+        return {"route": "live_data", "response_mode": "operational_no_data",
+                "response": OPERATIONAL_NO_DATA, "intent": domain,
+                "authorized": True, "source_type": "live_data"}
+
+    # ── Knowledge route ──────────────────────────────────────────────────
+    def _knowledge(self, message, tenant_id, unified_fn):
+        logger.info("[UNIFIED_RAG] message=%r", message[:200])
+        try:
+            result = unified_fn().handle_query(message, tenant_id)
+        except Exception as exc:
+            logger.warning("[UNIFIED_RAG] gateway_failed error=%s", exc)
+            return {"route": "fallback", "response_mode": "knowledge_miss",
+                    "source_type": None}
+        if not isinstance(result, dict):
+            # Defensive: a misbehaving seam returned a non-mapping; treat as miss
+            # rather than propagating into a 500 (tests patch this seam loosely).
+            logger.warning("[UNIFIED_RAG] non_dict_result type=%s", type(result).__name__)
+            return {"route": "fallback", "response_mode": "knowledge_miss",
+                    "source_type": None}
+        if result.get("success") and result.get("confidence", 0) > 0 and result.get("sources"):
+            sources = result["sources"]
+            logger.info("[UNIFIED_RAG] answered source=%s confidence=%s",
+                        sources[0].get("type"), result.get("confidence"))
+            return {"route": "knowledge", "response_mode": "unified_rag",
+                    "success": True, "answer": result["answer"],
+                    "confidence": result.get("confidence"), "sources": sources,
+                    "source_type": sources[0].get("type"), "intent": result.get("intent"),
+                    "intent_confidence": result.get("intent_confidence")}
+        logger.info("[UNIFIED_RAG] no grounded knowledge for message")
+        return {"route": "fallback", "response_mode": "knowledge_miss",
+                "source_type": None, "success": result.get("success", True),
+                "answer": result.get("answer"), "confidence": 0.0, "sources": [],
+                "intent": result.get("intent"),
+                "intent_confidence": result.get("intent_confidence")}
