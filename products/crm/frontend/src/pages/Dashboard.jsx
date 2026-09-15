@@ -49,6 +49,14 @@ export default function Dashboard() {
       <KpiCard label="Academic Lost" value={data.owner.academic_lost || 0} sub={`${data.owner.academic_loss_rate || 0}% of academic leads`} color="red" to="/leads?status=lost&segment=academic" />
       <KpiCard label="Project Lost" value={data.owner.project_lost || 0} sub={`${data.owner.project_loss_rate || 0}% of project leads`} color="red" to="/leads?status=lost&segment=project" />
     </div>
+    <div className="dashboard-section-heading"><div><span>Today's operations</span><h2>{isStaff ? "What needs your attention today" : "What needs attention today"}</h2></div><p>Computed from the same lead and task records this dashboard already tracks.</p></div>
+    <div className="owner-kpi-grid">
+      <KpiCard label="Today's Tasks" value={data.owner.tasks_today || 0} sub="Due today, not yet completed" to="/tasks?filter=today" />
+      <KpiCard label="Overdue Tasks" value={data.owner.overdue_tasks || 0} sub="Past their due date" color="red" to="/tasks?filter=overdue" />
+      <KpiCard label="Completed Today" value={data.owner.completed_today || 0} sub="Tasks finished today" color="teal" to="/tasks?filter=completed" />
+      <KpiCard label="Unassigned Leads" value={data.owner.unassigned_leads || 0} sub="Open leads with no owner" color="amber" to="/leads?stage=open" />
+      <KpiCard label="Stale Leads" value={data.owner.stale_leads || 0} sub="No contact in 7+ days" color="amber" to="/leads?stage=open" />
+    </div>
     <div className="dashboard-section-heading"><div><span>AI follow-up operations</span><h2>{isStaff ? "Your automated lead sequences" : "Organization follow-up health"}</h2></div><p>Accepted messages are tracked separately from confirmed delivery and reads.</p></div>
     <div className="owner-kpi-grid">
       <KpiCard label="Active Sequences" value={data.owner.ai_followups?.active_leads || 0} to="/ai-followups" />
