@@ -72,6 +72,10 @@ _TA_QUERY_EXPANSIONS = {
     "contact": "தொடர்பு தொலைபேசி whatsapp email",
     "phone": "தொலைபேசி contact",
     "whatsapp": "வாட்ஸ்அப் whatsapp தொடர்பு",
+    "email": "email மெயில் contact support",
+    "மேல் ஐடி": "email மெயில் contact support",
+    "ஈமெயில்": "email மெயில் contact support",
+    "இமெயில்": "email மெயில் contact support",
     "course": "கோர்ஸ் பயிற்சி training course",
     "courses": "கோர்ஸ் பயிற்சி training course",
     "details": "விவரம் டீடெயில்ஸ் details",
@@ -82,6 +86,9 @@ _TA_QUERY_EXPANSIONS = {
     "demo": "டெமோ demo book enroll register",
     "join": "சேர்வது சேர enroll register join",
     "seranum": "சேரணும் சேர்வது enroll register join",
+    "enrol": "enrollment application form join register",
+    "enroll": "enrollment application form join register",
+    "என்ரோல்": "enrollment application form join register",
     "batch": "batch வகுப்பு timing date",
     "timing": "timing நேரம் batch date",
     "online": "online இணையவழி mode",
@@ -130,10 +137,51 @@ def _expand_query(query: str, lang: str = "en") -> str:
     return f"{query} {' '.join(extra)}".strip()
 
 
+_COURSE_TOPIC_HINTS = {
+    "digital marketing": "digital_marketing",
+    "genai": "genai_agentic",
+    "agentic": "genai_agentic",
+    "generative": "genai_agentic",
+    "data science": "data_science",
+    "machine learning": "ai_ml",
+    "ai ml": "ai_ml",
+    "python full stack": "python_fullstack",
+    "full stack": "python_fullstack",
+    "ai for managers": "ai_managers",
+    "ai managers": "ai_managers",
+    "business leaders": "ai_managers",
+}
+
+
+def _course_topic_hint(query: str) -> Optional[str]:
+    """A specific course name mentioned anywhere in the query (loanwords
+    like "Digital Marketing" survive Tamil ASR in Latin script -- see
+    _TA_QUERY_EXPANSIONS's own docstring) -- so a "syllabus" question in a
+    multi-course conversation can be pinned to the ONE course's doc
+    instead of just the whole courses collection, where a generic doc
+    (business masterclass, registration links, ...) can still outscore
+    the specific one on raw term overlap alone.
+    """
+    lowered = (query or "").lower()
+    for hint, topic in _COURSE_TOPIC_HINTS.items():
+        if hint in lowered:
+            return topic
+    return None
+
+
 def _preferred_collections(query: str, lang: str = "en") -> List[str]:
     if _normalize_lang(lang) != "ta":
         return []
     lowered = (query or "").lower()
+    # knowledge_query_for_turn folds the assistant's prior turn in as
+    # "(Assistant had just said: ...)" at the end of the query -- decisive,
+    # exclusionary overrides below must only look at what the CALLER just
+    # asked, not at that appended context. Otherwise a caller asking about
+    # something else entirely (enrollment, say) right after the assistant
+    # happened to mention "syllabus" would get hard-filtered to the
+    # courses collection and the real enrollment-steps doc excluded
+    # outright -- a real regression this caused on a live call.
+    current_turn = lowered.split("(assistant had just said:", 1)[0]
     # "syllabus" is a decisive, unambiguous signal: the caller wants course
     # topic content specifically, full stop -- even in a turn that also
     # carries "fees"/"internship"/etc. from a menu the assistant just
@@ -142,7 +190,7 @@ def _preferred_collections(query: str, lang: str = "en") -> List[str]:
     # preferred collection gets stops discriminating between them, so the
     # actual course-topic doc can still lose to pricing/internship-overview
     # docs. Short-circuit past the broader multi-collection scoring below.
-    if any(word in lowered for word in ["syllabus", "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்"]):
+    if any(word in current_turn for word in ["syllabus", "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்"]):
         return ["courses"]
     preferences = []
     if any(word in lowered for word in ["internship", "இன்டர்ன", "இண்டர்ன"]):
@@ -155,10 +203,16 @@ def _preferred_collections(query: str, lang: str = "en") -> List[str]:
     ]):
         preferences.append("pricing")
     if any(word in lowered for word in [
-        "contact", "phone", "whatsapp", "office", "enga", "where",
+        "contact", "phone", "whatsapp", "office", "enga", "where", "email",
         "முகவரி", "தொடர்பு", "ஆபிஸ்", "டைமிங்", "வொர்க்கிங்",
+        "மேல் ஐடி", "ஈமெயில்", "இமெயில்",
     ]):
         preferences.append("contact")
+    if any(word in lowered for word in [
+        "enroll", "enrol", "register", "application",
+        "சேர", "சேர்வது", "சேரணும்", "என்ரோல்", "ரெஜிஸ்டர்",
+    ]):
+        preferences.append("enrollment")
     if any(word in lowered for word in [
         "course", "courses", "duration", "syllabus", "batch", "timing",
         "online", "offline", "maasam", "naal", "beginner", "fresher",
@@ -382,7 +436,15 @@ def search(
     lang_key = _normalize_lang(lang)
     index = get_index(lang_key, tenant_id, db)
     expanded_query = _expand_query(query, lang_key)
-    results = index.query(expanded_query, top_k=max(top_k * 4, top_k))
+    # Wide net, not just top_k*4: every additional query-expansion entry
+    # this file has ever gained has, at least once, pushed the one
+    # relevant-but-not-top-scoring document (its collection dominated by
+    # some unrelated inflated term, e.g. "enrollment" mentioned once
+    # outscoring the real course-topic doc) out of a narrower candidate
+    # pool before the collection filter below even got a chance to see
+    # it. A tenant's corpus here is realistically dozens of documents, so
+    # scanning generously more of it costs nothing measurable.
+    results = index.query(expanded_query, top_k=max(top_k * 4, top_k, 60))
     preferred = _preferred_collections(query, lang_key)
     if preferred:
         # A strong signal like "syllabus" means the caller wants THAT
@@ -397,6 +459,18 @@ def search(
         # a real result into silence.
         in_preferred = [item for item in results if item[1].collection in preferred]
         results = in_preferred if in_preferred else results
+        # Within the preferred collection, a specific course name mentioned
+        # in the query (surviving Tamil ASR as English loanwords -- see
+        # _course_topic_hint) pins the result to THAT course's own doc.
+        # Without this, a generic courses-collection doc (business
+        # masterclass, registration links, ...) can still outscore the one
+        # doc that actually answers a multi-course conversation's syllabus
+        # question, since raw BM25 term overlap doesn't know which course
+        # the caller meant.
+        topic = _course_topic_hint(query)
+        if topic:
+            in_topic = [item for item in results if topic in item[1].id]
+            results = in_topic if in_topic else results
         results = sorted(results, key=lambda item: item[0], reverse=True)
     results = results[:top_k]
     if not results:
