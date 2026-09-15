@@ -99,6 +99,25 @@ class TamilKnowledgeParityTests(unittest.TestCase):
         self.assertIn("chatbot", search("business ku whatsapp chatbot pannuveengala?", "ta", top_k=1).lower())
         self.assertIn("lead flux", search("Lead Flux enna product?", "ta", top_k=1).lower())
 
+    def test_real_tamil_script_voice_queries_retrieve_the_right_fact(self):
+        """Real Plivo calls transcribe speech into TAMIL SCRIPT ("கோர்ஸ்"),
+        never the Latin spelling ("course") the Tanglish tests above cover --
+        a caller asking these exact questions got "I don't have that"
+        instead of a real answer because query expansion only recognized
+        the Latin form. See app/livekit_agent/memory_kb.py's
+        _TA_QUERY_EXPANSIONS / _preferred_collections Tamil-script entries."""
+        self.assertIn(
+            "ஆறு முக்கிய courses", search("வேற என்ன கோர்ஸ்லாம் ஆஃபர் பண்றாங்க?", "ta")
+        )
+        self.assertIn(
+            "9:30", search("ஆபிஸ் டைமிங் என்ன?", "ta", top_k=1)
+        )
+        # Disambiguating *which* course's syllabus from a short follow-up
+        # (no repeated course name) needs conversation-aware retrieval, not
+        # just vocabulary coverage -- out of scope here. This only pins
+        # down that a syllabus question no longer returns nothing at all.
+        self.assertTrue(search("சில்லபஸ் என்ன இருக்கு?", "ta", top_k=1))
+
 
 if __name__ == "__main__":
     unittest.main()

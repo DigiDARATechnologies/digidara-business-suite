@@ -100,6 +100,22 @@ _TA_QUERY_EXPANSIONS = {
     "leadflux": "Lead Flux product lead tracking high intent conversion",
     "founder": "founder Senthil Rajamarthandan நிறுவனர்",
     "iso": "ISO certification quality information security service management",
+    # Tamil-script forms of the same concepts above. Real calls run through
+    # Tamil speech-to-text, which transliterates loanwords into Tamil script
+    # ("கோர்ஸ்", not "course") -- the English-spelled keys above never match
+    # that, so the query never picks up the English terms (course, syllabus,
+    # office, timing, ...) that the KB documents themselves are written
+    # with, and BM25 finds nothing at all. Keyed on the bare stem so it
+    # substring-matches every suffixed/colloquial form (கோர்ஸ்கள், கோர்ஸ்லாம்,
+    # கோர்ஸை, ...).
+    "கோர்ஸ்": "course courses training program கோர்ஸ் பயிற்சி",
+    "இன்டர்ன்ஷிப்": "internship project இன்டர்ன்ஷிப்",
+    "இண்டர்ன்ஷிப்": "internship project இன்டர்ன்ஷிப்",
+    "சில்லபஸ்": "syllabus topics modules பாடத்திட்டம்",
+    "சிலபஸ்": "syllabus topics modules பாடத்திட்டம்",
+    "ஆபிஸ்": "office location address முகவரி",
+    "டைமிங்": "timing hours business hours batch date நேரம்",
+    "வொர்க்கிங்": "working hours business hours timing நேரம்",
 }
 
 
@@ -128,12 +144,16 @@ def _preferred_collections(query: str, lang: str = "en") -> List[str]:
         "evvalavu", "kaasu", "கட்டணம்", "விலை", "காசு", "எவ்வளவு",
     ]):
         preferences.append("pricing")
-    if any(word in lowered for word in ["contact", "phone", "whatsapp", "office", "enga", "where", "முகவரி", "தொடர்பு"]):
+    if any(word in lowered for word in [
+        "contact", "phone", "whatsapp", "office", "enga", "where",
+        "முகவரி", "தொடர்பு", "ஆபிஸ்", "டைமிங்", "வொர்க்கிங்",
+    ]):
         preferences.append("contact")
     if any(word in lowered for word in [
         "course", "courses", "duration", "syllabus", "batch", "timing",
         "online", "offline", "maasam", "naal", "beginner", "fresher",
         "basic", "கோர்ஸ்", "பயிற்சி", "மாதம்", "ஆரம்பநிலை",
+        "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்", "இன்டர்ன்ஷிப்", "இண்டர்ன்ஷிப்",
     ]):
         preferences.append("courses")
     if any(word in lowered for word in [
