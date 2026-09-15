@@ -11,6 +11,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const isStaff = user?.role !== "admin";
   const [data, setData] = useState({ owner: {} });
+  const [activity, setActivity] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [trendMonths, setTrendMonths] = useState(6);
@@ -25,8 +26,14 @@ export default function Dashboard() {
       api.post("/communication/sync-whatsapp-leads").catch(() => null),
       api.post("/external-sources/sync-website-leads").catch(() => null),
     ] : [])
-      .then(() => api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }))
-      .then(({ data: owner }) => setData({ owner }))
+      .then(() => Promise.all([
+        api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }),
+        api.get("/reports/activity").catch(() => ({ data: [] })),
+      ]))
+      .then(([{ data: owner }, { data: recentActivity }]) => {
+        setData({ owner });
+        setActivity(recentActivity || []);
+      })
       .catch(() => setError("Dashboard data could not be loaded."))
       .finally(() => setLoading(false));
   };
@@ -57,6 +64,7 @@ export default function Dashboard() {
       <KpiCard label="Unassigned Leads" value={data.owner.unassigned_leads || 0} sub="Open leads with no owner" color="amber" to="/leads?stage=open" />
       <KpiCard label="Stale Leads" value={data.owner.stale_leads || 0} sub="No contact in 7+ days" color="amber" to="/leads?stage=open" />
     </div>
+    <RecentActivity data={activity} isStaff={isStaff} />
     <div className="dashboard-section-heading"><div><span>AI follow-up operations</span><h2>{isStaff ? "Your automated lead sequences" : "Organization follow-up health"}</h2></div><p>Accepted messages are tracked separately from confirmed delivery and reads.</p></div>
     <div className="owner-kpi-grid">
       <KpiCard label="Active Sequences" value={data.owner.ai_followups?.active_leads || 0} to="/ai-followups" />
@@ -108,6 +116,33 @@ function ConversionByLine({ data }) {
 
 function LeadTrend({ data, months, onMonthsChange, className = "" }) {
   return <Card className={`dashboard-chart-card ${className}`}><div className="dashboard-chart-head"><div><h2>{months}-month lead movement</h2><p className="chart-note">See whether new enquiries are growing and how wins compare with losses.</p></div><label className="dashboard-month-filter"><span>Period</span><select value={months} onChange={(event) => onMonthsChange(Number(event.target.value))} aria-label="Lead movement period"><option value={3}>Last 3 months</option><option value={6}>Last 6 months</option><option value={12}>Last 12 months</option></select></label></div><ResponsiveContainer width="100%" height={300}><LineChart data={data} margin={{ top: 12, right: 12, left: -14, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={{ stroke: "var(--border-strong)" }} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "var(--ink)", fontWeight: 800 }} /><Legend wrapperStyle={{ color: "var(--text2)", fontSize: 12 }} /><Line type="monotone" dataKey="leads" name="Leads Added" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} /><Line type="monotone" dataKey="won" name="Won" stroke="var(--teal)" strokeWidth={3} dot={{ r: 4 }} /><Line type="monotone" dataKey="lost" name="Lost" stroke="var(--red)" strokeWidth={3} dot={{ r: 4 }} /></LineChart></ResponsiveContainer></Card>;
+}
+
+function formatActivityTime(value) {
+  if (!value) return "Not available";
+  // Backend timestamps are stored in UTC but serialized without a timezone.
+  const timestamp = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "Not available";
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+function RecentActivity({ data, isStaff }) {
+  return <Card className="owner-insight-card">
+    <h2>Recent Activity</h2>
+    <p className="chart-note">{isStaff ? "The last things you did in the CRM." : "The last things anyone did in the CRM, most recent first."}</p>
+    <div className="insight-list">
+      {data.map((row) => <div className="activity-row" key={row.id}>
+        <strong>{row.actor}</strong> {sentenceLabel(row.action)}{row.entity_name ? <> &mdash; <em>{row.entity_name}</em></> : null}
+        <time>{formatActivityTime(row.created_at)}</time>
+      </div>)}
+      {!data.length && <div className="insight-empty">No recent activity recorded yet.</div>}
+    </div>
+  </Card>;
 }
 
 function StaffPerformance({ data }) {

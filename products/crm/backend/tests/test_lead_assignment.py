@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import AIFollowUpHistory, CompanySettings, Lead, MessageLog, RolePermission, User
+from models import ActivityLog, AIFollowUpHistory, CompanySettings, Lead, MessageLog, RolePermission, User
 from services.ai_service import generate_followup_message
 from services.lead_assignment_service import send_lead_assignment_notification
 from routes.ai_followups import skip_reason
@@ -431,6 +431,22 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(staff_response.get_json()["staff_performance"], [])
         admin_rows = admin_response.get_json()["staff_performance"]
         self.assertTrue(any(row["id"] == self.staff.id and row["leads_won"] == 1 for row in admin_rows))
+
+    def test_recent_activity_is_scoped_to_the_caller_for_non_admins(self):
+        db.session.add_all([
+            ActivityLog(user_id=self.staff.id, action="lead_updated", entity_name="My Own Action"),
+            ActivityLog(user_id=self.admin.id, action="lead_updated", entity_name="Someone Elses Action"),
+            ActivityLog(user_id=None, action="ai_followup_skipped", entity_name="System Action"),
+        ])
+        db.session.commit()
+
+        staff_response = self.client.get("/api/reports/activity", headers=self.staff_headers)
+        admin_response = self.client.get("/api/reports/activity", headers=self.admin_headers)
+
+        staff_names = {row["entity_name"] for row in staff_response.get_json()}
+        admin_names = {row["entity_name"] for row in admin_response.get_json()}
+        self.assertEqual(staff_names, {"My Own Action"})
+        self.assertEqual(admin_names, {"My Own Action", "Someone Elses Action", "System Action"})
 
 
 if __name__ == "__main__":

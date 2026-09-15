@@ -515,7 +515,9 @@ def monthly_trend():
 @bp.get("/activity")
 @permission_required("dashboard", "view")
 def activity():
-    return jsonify([x.to_dict() for x in ActivityLog.query.order_by(ActivityLog.created_at.desc()).limit(10).all()])
+    user = current_user()
+    query = ActivityLog.query if user.role == "admin" else ActivityLog.query.filter(ActivityLog.user_id == user.id)
+    return jsonify([x.to_dict() for x in query.order_by(ActivityLog.created_at.desc()).limit(10).all()])
 
 
 @bp.get("/export")

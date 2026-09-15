@@ -88,6 +88,10 @@
 .loss-bar { grid-column: 1 / -1; }
 .loss-bar i { background: var(--red); }
 .insight-empty { display: grid; min-height: 180px; place-items: center; color: var(--text2); font-size: 13px; text-align: center; }
+.activity-row { padding: 9px 10px; border-top: 1px solid var(--border); color: var(--text2); font-size: 12px; line-height: 1.5; }
+.activity-row:first-child { border-top: none; }
+.activity-row strong { color: var(--ink); }
+.activity-row time { display: block; margin-top: 2px; color: var(--text3); font-size: 11px; }
 .pipeline-snapshot-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .pipeline-snapshot-head h2 { margin-bottom: 5px; }
 .pipeline-snapshot-head p { margin: 0; color: var(--text2); font-size: 13px; }
