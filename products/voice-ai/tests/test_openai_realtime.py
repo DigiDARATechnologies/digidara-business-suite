@@ -29,6 +29,77 @@ from app.api.openai_realtime import (
 )
 
 
+class KnowledgeRetrievalEndToEndTests(unittest.TestCase):
+    """knowledge_query_for_turn (this file) feeding memory_kb.search is
+    the actual live-call path -- these reproduce real failing calls from
+    2026-09-15 end to end, not just one function or the other in
+    isolation, since the bugs found that day were each in how the two
+    combine (query-folding diluting the signal, a hard filter excluding
+    an unrelated collection, an inflated candidate pushing the right doc
+    out of the pool) rather than in either function alone."""
+
+    def test_syllabus_follow_up_gets_the_right_courses_specific_syllabus(self):
+        from app.livekit_agent.memory_kb import search
+
+        query = knowledge_query_for_turn(
+            "எனக்கு syllabus பற்றி தெரிஞ்சிக்கணும்.",
+            {},
+            "சரி, சொல்லுங்க—Digital Marketing internship பற்றி உங்களுக்கு "
+            "fees, duration, syllabus, அல்லது enrollment எந்த விஷயம் "
+            "தெரிந்தாகணும்?",
+        )
+        result = search(query, lang="ta", tenant_id=1, db=None).lower()
+        self.assertIn("content creation", result)
+
+    def test_syllabus_follow_up_disambiguates_between_two_ai_courses(self):
+        """"AI and Machine Learning" and "Generative and Agentic AI" both
+        contain the word "AI" -- a syllabus follow-up in the Agentic AI
+        conversation must not accidentally retrieve the AI/ML course's
+        syllabus just because they share that token."""
+        from app.livekit_agent.memory_kb import search
+
+        query = knowledge_query_for_turn(
+            "எனக்கு கொஞ்சம் டீடெய்ல்டான ஒரு சில்லபஸ் என்ன சொல்ல முடியுமா?",
+            {},
+            "Generative and Agentic AI ஒரு core program, பொதுவாக மூன்று "
+            "மாதம்; hands-on labs, projects, certificate, recordings, "
+            "placement support, online/offline/hybrid options உண்டு.",
+        )
+        result = search(query, lang="ta", tenant_id=1, db=None).lower()
+        self.assertIn("prompt engineering", result)
+
+    def test_enrollment_question_is_not_excluded_by_a_prior_syllabus_mention(self):
+        """Real regression: the syllabus hard-filter (previous test) must
+        only look at what the caller just asked, not at the folded-in
+        assistant context -- otherwise a caller asking about enrollment
+        right after the assistant happened to say "syllabus" gets
+        hard-filtered to the courses collection and the real
+        enrollment-steps doc excluded outright."""
+        from app.livekit_agent.memory_kb import search
+
+        query = knowledge_query_for_turn(
+            "எப்படின்னா அப்பா enrol பன்றது?",
+            {},
+            "Syllabus-ல் ML basics, supervised/unsupervised learning, deep "
+            "learning, neural networks, model training மற்றும் deployment "
+            "வரும்.",
+        )
+        result = search(query, lang="ta", tenant_id=1, db=None).lower()
+        self.assertIn("enquiry form", result)
+
+    def test_email_id_request_retrieves_the_contact_document(self):
+        from app.livekit_agent.memory_kb import search
+
+        query = knowledge_query_for_turn(
+            "உங்களோட மேல் ஐடியே எனக்கு ஷேர் பண்ண முடியுமா?",
+            {},
+            "நீங்க WhatsApp அல்லது call மூலம் +91 95004 06945 தொடர்பு "
+            "கொள்ளலாம்.",
+        )
+        result = search(query, lang="ta", tenant_id=1, db=None)
+        self.assertIn("support@digidaratechnologies.com", result)
+
+
 class PlaybackMarkTests(unittest.TestCase):
     def test_mark_round_trip_keeps_item_and_position(self):
         name = playback_mark_name("item_abc123", 1480)
