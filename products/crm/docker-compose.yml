@@ -1,23 +1,4 @@
 services:
-  mysql:
-    image: mysql:8.0
-    restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
-    volumes:
-      - mysql_data:/var/lib/mysql
-      - ./docker/mysql/init/01-create-databases.sql:/docker-entrypoint-initdb.d/01-create-databases.sql:ro
-      - ./backend/schema.sql:/docker-entrypoint-initdb.d/02-schema.sql:ro
-    ports:
-      # Host-side 3307 avoids clashing with a locally-running MySQL server on
-      # the default 3306; containers still reach this service at mysql:3306.
-      - "3307:3306"
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_PASSWORD}"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
   backend:
     build:
       context: ./backend
@@ -31,10 +12,10 @@ services:
       # second, separate MySQL server just for CRM. Mirrors Voice AI's and
       # Web Chatbot's docker-compose.yml. Revert to `mysql` + the
       # depends_on block above if you want CRM's own dockerized DB.
-      DB_HOST: host.docker.internal
+      DB_HOST: shared-mysql
       DB_PORT: "3306"
       DB_NAME: digidara_crm12
-      BOT_DB_HOST: host.docker.internal
+      BOT_DB_HOST: shared-mysql
       BOT_DB_PORT: "3306"
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -42,6 +23,9 @@ services:
       - net.ipv6.conf.all.disable_ipv6=1
     ports:
       - "5002:5002"
+    networks:
+      - crm-net
+      - digidara-shared-net
 
   frontend:
     build:
@@ -54,33 +38,32 @@ services:
       - backend
     ports:
       - "8080:80"
+    networks:
+      - crm-net
+      - digidara-shared-net
 
   bot:
     build:
       context: .
       dockerfile: Dockerfile.bot
     restart: unless-stopped
-    depends_on:
-      mysql:
-        condition: service_healthy
     env_file:
       - .env
     environment:
-      # bot_updated.py reads the same plain DB_* names as the backend does
-      # for its own (different) database -- override here so it connects to
-      # digidara_bot inside the mysql service instead of colliding with the
-      # backend's digidara_crm12 (both would otherwise read identical DB_*
-      # values from the shared .env below).
-      DB_HOST: mysql
+      DB_HOST: shared-mysql
       DB_PORT: "3306"
       DB_NAME: digidara_bot
-      # Container-to-container push target, overriding the external
-      # production URL configured in .env for non-Docker use.
       CRM_API_URL: http://backend:5002/api/integrations/leads
     volumes:
       - ./bot_knowledge.txt:/app/knowledge.txt
     ports:
       - "3002:3002"
+    networks:
+      - crm-net
+      - digidara-shared-net
 
-volumes:
-  mysql_data:
+networks:
+  crm-net:
+    driver: bridge
+  digidara-shared-net:
+    external: true
