@@ -82,6 +82,8 @@ export default function Dashboard() {
       <KpiCard label="Won Leads" value={data.owner.won_leads || 0} sub="Successfully converted to customers" color="teal" to="/leads?status=won" />
       <KpiCard label="Open Leads" value={data.owner.open_leads || 0} sub="New, contacted and qualified" color="amber" to="/leads?stage=open" />
       <KpiCard label="Hot Open Leads" value={data.owner.hot_leads || 0} sub="Priority opportunities to contact" color="red" to="/leads?tag=hot&stage=open" />
+      <KpiCard label="Warm Open Leads" value={data.owner.warm_leads || 0} sub="Engaged, needs nurturing" color="amber" to="/leads?tag=warm&stage=open" />
+      <KpiCard label="Cold Open Leads" value={data.owner.cold_leads || 0} sub="Low engagement so far" to="/leads?tag=cold&stage=open" />
     </div>
     <div className="grid dashboard-charts"><CategoryPerformance data={data.owner.category_performance || []} /><ConversionByLine data={data.owner.category_performance || []} /><LeadTrend className="wide" data={data.owner.monthly_trend || []} months={trendMonths} onMonthsChange={setTrendMonths} /></div>
     <div className="dashboard-section-heading"><div><span>Business decision insights</span><h2>Where growth comes from and where leads are lost</h2></div><p>Use source quality and loss patterns to guide marketing and sales decisions.</p></div>
