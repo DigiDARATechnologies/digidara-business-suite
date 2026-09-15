@@ -3,6 +3,7 @@ name: digidara-infrastructure
 services:
   shared-mysql:
     image: mysql:8.0
+    container_name: shared-mysql
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-Hemarahith1!}
@@ -20,6 +21,7 @@ services:
 
   shared-redis:
     image: redis:7.4-alpine
+    container_name: shared-redis
     restart: unless-stopped
     ports:
       - "6379:6379"
