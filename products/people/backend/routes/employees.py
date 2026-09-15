@@ -47,11 +47,71 @@ def get_employees():
         page, page_size = 1, 100
     offset = (page - 1) * page_size
 
+    # Optional server-side search/filter support:
+    # ?search=<term>&department_id=<int>&role=<designation>&status=<Active|Inactive>
+    # Every condition is a developer-controlled SQL fragment appended to the
+    # WHERE clause; user input is bound exclusively through query parameters.
+    conditions = ["e.tenant_id = %s"]
+    params = [g.tenant_id]
+
+    status_value = request.args.get('status', '')
+    if status_value:
+        if status_value not in ('Active', 'Inactive'):
+            return jsonify({'success': False, 'message': "Status must be 'Active' or 'Inactive'."}), 400
+        conditions.append("LOWER(e.status) = %s")
+        params.append(status_value.lower())
+    else:
+        # Existing default visibility is preserved: Active employees only.
+        conditions.append("e.status = 'Active'")
+
+    department_value = request.args.get('department_id', '')
+    if department_value:
+        if not department_value.isdigit() or int(department_value) <= 0:
+            return jsonify({'success': False, 'message': 'department_id must be a positive integer.'}), 400
+        # Tenant scoping comes from the shared WHERE fragment, so a department
+        # that exists in another tenant simply yields an empty result here
+        # instead of leaking its existence.
+        conditions.append("e.department_id = %s")
+        params.append(int(department_value))
+
+    role_value = request.args.get('role', '')
+    if role_value:
+        role_value = role_value.strip()
+        if not role_value or len(role_value) > 100:
+            return jsonify({'success': False, 'message': 'Role must contain 1 to 100 characters.'}), 400
+        # Business role is employees.designation; LOWER() comparison follows
+        # the existing project convention (departments/chatbot lookups).
+        conditions.append("LOWER(e.designation) = LOWER(%s)")
+        params.append(role_value)
+
+    search_value = (request.args.get('search', '') or '').strip()
+    if search_value:
+        if len(search_value) > 100:
+            return jsonify({'success': False, 'message': 'Search must contain at most 100 characters.'}), 400
+        # Escape SQL LIKE wildcards so user input stays data: backslash first,
+        # then % and _, matching MySQL's default LIKE escape character.
+        like_pattern = '%' + search_value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+        search_parts = [
+            "CONCAT(e.first_name, ' ', e.last_name) LIKE %s",
+            "e.email LIKE %s",
+            "e.designation LIKE %s",
+        ]
+        search_params = [like_pattern, like_pattern, like_pattern]
+        # Numeric terms additionally match an exact employee ID; arbitrary
+        # text is never interpreted as an ID.
+        if search_value.isdigit():
+            search_parts.append("e.id = %s")
+            search_params.append(int(search_value))
+        conditions.append("(" + " OR ".join(search_parts) + ")")
+        params.extend(search_params)
+
+    where_clause = " AND ".join(conditions)
+
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
 
-    # Total count for pagination metadata
-    cursor.execute("SELECT COUNT(*) AS total FROM employees WHERE tenant_id=%s AND status='Active'", (g.tenant_id,))
+    # Total count reflects every filter so pagination operates on the filtered set
+    cursor.execute("SELECT COUNT(*) AS total FROM employees e WHERE " + where_clause, tuple(params))
     total = cursor.fetchone()['total']
 
     cursor.execute("""
@@ -61,10 +121,10 @@ def get_employees():
                e.employment_type, e.profile_picture, COALESCE(NULLIF(e.designation, ''), CASE WHEN c.role='EMPLOYEE' THEN 'Employee' WHEN c.role IS NOT NULL THEN 'Admin' END) AS role
         FROM employees e
         LEFT JOIN tenant_memberships c ON e.id = c.employee_id AND e.tenant_id=c.tenant_id
-        WHERE e.tenant_id = %s AND e.status='Active'
+        WHERE """ + where_clause + """
         ORDER BY e.id ASC
         LIMIT %s OFFSET %s
-    """, (g.tenant_id, page_size, offset))
+    """, tuple(params) + (page_size, offset))
     emps = cursor.fetchall()
     close_safely(cursor, conn)
     

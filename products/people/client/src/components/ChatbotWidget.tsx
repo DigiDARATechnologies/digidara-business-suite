@@ -263,6 +263,14 @@ function ChatbotSession({
             body: JSON.stringify({ message: trimmed }),
             signal: controller.signal,
           });
+        } else if (userRole?.toLowerCase() === "admin" || userRole?.toLowerCase() === "administrator") {
+          // Admin AI uses the dedicated Admin AI endpoint
+          res = await fetchWithAuth("/api/admin-ai/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: trimmed }),
+            signal: controller.signal,
+          });
         } else {
           res = await fetchWithAuth("/api/chatbot/ask", {
             method: "POST",
@@ -274,9 +282,20 @@ function ChatbotSession({
 
         const data = await res.json();
         if (!isCurrent()) return;
-        const responseText = res.ok && data.success && typeof data.response === "string"
-          ? data.response.trim()
-          : `⚠️ ${data.error || "Something went wrong. Please try again."}`;
+        
+        // Handle different response formats from different endpoints
+        let responseText: string;
+        if (userRole?.toLowerCase() === "admin" || userRole?.toLowerCase() === "administrator") {
+          // Admin AI endpoint returns { success, answer, source_type, source_name }
+          responseText = res.ok && data.success && typeof data.answer === "string"
+            ? data.answer.trim()
+            : `⚠️ ${data.error || "Something went wrong. Please try again."}`;
+        } else {
+          // Chatbot endpoint returns { success, response }
+          responseText = res.ok && data.success && typeof data.response === "string"
+            ? data.response.trim()
+            : `⚠️ ${data.error || "Something went wrong. Please try again."}`;
+        }
 
         setMessages((current) => [
           ...current,
