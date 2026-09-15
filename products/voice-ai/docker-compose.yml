@@ -4,28 +4,19 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     restart: unless-stopped
-    # Reuses your existing .env as-is (never baked into the image -- see
-    # .dockerignore) so every already-configured provider key keeps
-    # working unchanged. DB_HOST is overridden below to reach the MySQL
-    # server already running on your machine (the same one holding your
-    # real tenants/campaigns/call history) via Docker Desktop's
-    # host.docker.internal, instead of spinning up a second, empty
-    # database in its own container.
     env_file:
       - .env
     environment:
-      DB_HOST: host.docker.internal
+      DB_HOST: shared-mysql
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Docker Desktop resolves host.docker.internal to both an IPv4 and an
-    # IPv6 address; the IPv6 one isn't actually routable in this network,
-    # and PyMySQL's DNS lookup can pick it, causing a "Network is
-    # unreachable" connection failure. Disabling IPv6 makes getaddrinfo()
-    # return only the working IPv4 address.
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
     ports:
       - "8000:8000"
+    networks:
+      - voice-ai-net
+      - digidara-shared-net
 
   frontend:
     build:
@@ -39,3 +30,12 @@ services:
       - "5173:80"
     depends_on:
       - backend
+    networks:
+      - voice-ai-net
+      - digidara-shared-net
+
+networks:
+  voice-ai-net:
+    driver: bridge
+  digidara-shared-net:
+    external: true
