@@ -113,10 +113,33 @@ class TamilKnowledgeParityTests(unittest.TestCase):
             "9:30", search("ஆபிஸ் டைமிங் என்ன?", "ta", top_k=1)
         )
         # Disambiguating *which* course's syllabus from a short follow-up
-        # (no repeated course name) needs conversation-aware retrieval, not
-        # just vocabulary coverage -- out of scope here. This only pins
-        # down that a syllabus question no longer returns nothing at all.
+        # with no course name of its own needs the live in-call context
+        # from app/api/openai_realtime.py's knowledge_query_for_turn (see
+        # test_openai_realtime.py), not just vocabulary coverage -- a bare
+        # query in isolation, as here, can only be expected to not go
+        # silent, not to pick one specific course.
         self.assertTrue(search("சில்லபஸ் என்ன இருக்கு?", "ta", top_k=1))
+
+    def test_syllabus_question_wins_over_a_same_turn_pricing_mention(self):
+        """Reproduces a real failing call: the assistant's own prior turn
+        offered a menu ("fees, duration, syllabus, or enrollment"), the
+        caller picked syllabus, and knowledge_query_for_turn folds both
+        turns together -- so the query contains "fees" too, even though
+        the caller didn't ask about fees. Plain BM25 let the pricing
+        document's inflated score bury the actual course-syllabus content;
+        _preferred_collections must hard-filter to "courses" here, not
+        just nudge the ranking, or this regresses back to no syllabus
+        answer at all."""
+        query = (
+            "எனக்கு syllabus பற்றி தெரிஞ்சிக்கணும். "
+            "எனக்கு syllabus பற்றி தெரிஞ்சிக்கணும். "
+            "(Assistant had just said: சரி, சொல்லுங்க—Digital Marketing "
+            "internship பற்றி உங்களுக்கு fees, duration, syllabus, அல்லது "
+            "enrollment எந்த விஷயம் தெரிந்தாகணும்?)"
+        )
+        result = search(query, "ta", tenant_id=1, db=None).lower()  # tenant 1 = DigiDARA's own workspace
+        self.assertIn("social media", result)
+        self.assertNotIn("fixed fees publish", result)
 
 
 if __name__ == "__main__":

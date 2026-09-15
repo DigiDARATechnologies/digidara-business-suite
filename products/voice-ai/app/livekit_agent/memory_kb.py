@@ -134,6 +134,16 @@ def _preferred_collections(query: str, lang: str = "en") -> List[str]:
     if _normalize_lang(lang) != "ta":
         return []
     lowered = (query or "").lower()
+    # "syllabus" is a decisive, unambiguous signal: the caller wants course
+    # topic content specifically, full stop -- even in a turn that also
+    # carries "fees"/"internship"/etc. from a menu the assistant just
+    # offered. Without this override, those broader words each add their
+    # own collection preference too, and the flat +3.0 boost every
+    # preferred collection gets stops discriminating between them, so the
+    # actual course-topic doc can still lose to pricing/internship-overview
+    # docs. Short-circuit past the broader multi-collection scoring below.
+    if any(word in lowered for word in ["syllabus", "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்"]):
+        return ["courses"]
     preferences = []
     if any(word in lowered for word in ["internship", "இன்டர்ன", "இண்டர்ன"]):
         preferences.append("internships")
@@ -375,11 +385,19 @@ def search(
     results = index.query(expanded_query, top_k=max(top_k * 4, top_k))
     preferred = _preferred_collections(query, lang_key)
     if preferred:
-        results = sorted(
-            results,
-            key=lambda item: item[0] + (3.0 if item[1].collection in preferred else 0.0),
-            reverse=True,
-        )
+        # A strong signal like "syllabus" means the caller wants THAT
+        # collection specifically -- a same-turn mention of an unrelated
+        # word (the assistant's own prior menu offering "fees" alongside
+        # "syllabus", say) can otherwise out-score it under plain BM25,
+        # since a soft additive boost is too small to overcome a large raw
+        # score gap. Hard-filter to just the preferred collection(s)
+        # whenever they actually have a candidate, instead of merely
+        # re-ranking around the noise; fall back to the full list only if
+        # the preferred collection has nothing at all, so this never turns
+        # a real result into silence.
+        in_preferred = [item for item in results if item[1].collection in preferred]
+        results = in_preferred if in_preferred else results
+        results = sorted(results, key=lambda item: item[0], reverse=True)
     results = results[:top_k]
     if not results:
         return ""
