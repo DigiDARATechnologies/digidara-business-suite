@@ -830,8 +830,8 @@ function LeadForm({ form, set, save, editing, onCancel, courseOptions, internshi
           {form.lead_category === "internship" && <label className="field wide"><span>Internship Name</span><select value={form.internship_name || ""} onChange={(e) => set("internship_name", e.target.value)} required><option value="">Select internship</option>{internshipOptions.map((internship) => <option value={internship} key={internship}>{internship}</option>)}</select></label>}
           {isBusiness && <label className="field wide"><span>Client / Company Name</span><input value={form.business_name || ""} onChange={(e) => set("business_name", e.target.value)} required /></label>}
           {isBusiness && <label className="field wide"><span>Services</span><select value={form.business_requirement || ""} onChange={(e) => set("business_requirement", e.target.value)} required><option value="">Select service</option>{businessServices.map((service) => <option value={service} key={service}>{service}</option>)}</select></label>}
-          <label className="field"><span>Destination</span><input value={form.destination || ""} onChange={(e) => set("destination", e.target.value)} placeholder="Optional destination" /></label>
-          <label className="field"><span>Travel / start date</span><input type="date" value={form.travel_date || ""} onChange={(e) => set("travel_date", e.target.value)} /></label>
+          {isBusiness && <label className="field"><span>Destination</span><input value={form.destination || ""} onChange={(e) => set("destination", e.target.value)} placeholder="Where the service will be delivered" /></label>}
+          <label className="field"><span>{isBusiness ? "Expected Service Date" : "Preferred Start Date"}</span><input type="date" value={form.travel_date || ""} onChange={(e) => set("travel_date", e.target.value)} /></label>
         </div>
       </div>
 
