@@ -255,6 +255,12 @@ export default function ApprovalsMonitor() {
                                                                     Completed
                                                                 </div>
                                                             )}
+                                                            {String(leave.status || '').toLowerCase() !== 'pending' && (leave.approved_by_name || leave.approved_at || leave.rejected_at) && (
+                                                                <p className="mt-1 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider">
+                                                                    {leave.approved_by_name ? `${String(leave.status).toLowerCase() === 'rejected' ? 'Rejected' : 'Approved'} by ${leave.approved_by_name}` : ''}
+                                                                    {leave.approved_at ? ` · ${String(leave.approved_at).slice(0, 16).replace('T', ' ')}` : leave.rejected_at ? ` · ${String(leave.rejected_at).slice(0, 16).replace('T', ' ')}` : ''}
+                                                                </p>
+                                                            )}
                                                         </div>
                                                     </TableCell>
                                                 </TableRow>

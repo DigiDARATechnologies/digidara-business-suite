@@ -20,6 +20,7 @@ export default function EmployeeProfiles() {
     const [debouncedQuery, setDebouncedQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("all");
     const [departmentFilter, setDepartmentFilter] = useState("all");
+    const [sortBy, setSortBy] = useState("");
     const [serverPage, setServerPage] = useState(1);
     const [paginationMeta, setPaginationMeta] = useState({ total: 0, total_pages: 1, page: 1, page_size: 100 });
     const [departments, setDepartments] = useState<any[]>([]);
@@ -36,6 +37,7 @@ export default function EmployeeProfiles() {
         phone: "", department: "", role: "",
         joiningDate: new Date().toISOString().split('T')[0], status: "Active",
         upiId: "",
+        bankName: "", bankAccount: "", bankIfsc: "",
         basic_salary: "0", hra: "0", allowances: "0", pf_deduction: "0", tds: "0"
     };
     const [formData, setFormData] = useState(emptyForm);
@@ -49,7 +51,7 @@ export default function EmployeeProfiles() {
     }, [searchQuery]);
 
     // Any filter change resets to the first page
-    useEffect(() => { setServerPage(1); }, [debouncedQuery, statusFilter, departmentFilter]);
+    useEffect(() => { setServerPage(1); }, [debouncedQuery, statusFilter, departmentFilter, sortBy]);
 
     const fetchEmployees = async () => {
         try {
@@ -59,10 +61,13 @@ export default function EmployeeProfiles() {
             // Leave" is a derived display status without a stored column, so it
             // stays a client-side complement on the default server result.
             const serverStatus = statusFilter === "Active" || statusFilter === "Inactive" ? statusFilter : undefined;
+            const [sortField, sortDirection] = sortBy ? sortBy.split("-") : [];
             const result = await getEmployeesPage({
                 search: debouncedQuery || undefined,
                 department_id: departmentFilter !== "all" ? Number(departmentFilter) : undefined,
                 status: serverStatus,
+                sort: sortField || undefined,
+                order: sortDirection || undefined,
                 page: serverPage,
                 page_size: 100
             });
@@ -76,7 +81,7 @@ export default function EmployeeProfiles() {
     };
 
     // Refetch from the server whenever filters or pagination change
-    useEffect(() => { fetchEmployees(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [debouncedQuery, statusFilter, departmentFilter, serverPage]);
+    useEffect(() => { fetchEmployees(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [debouncedQuery, statusFilter, departmentFilter, serverPage, sortBy]);
 
     // Server already applied search/department/status; keep the Terminated
     // exclusion and the derived "On Leave" display filter client-side.
@@ -330,6 +335,21 @@ export default function EmployeeProfiles() {
                                     {departments.filter((d: any) => d.is_active).map((d: any) => (
                                         <option key={d.id} value={d.id}>{d.name}</option>
                                     ))}
+                                </select>
+                                {/* Sort (server-side; empty value = default ID order) */}
+                                <select
+                                    value={sortBy}
+                                    onChange={e => setSortBy(e.target.value)}
+                                    className="employee-directory-sort w-full text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400 sm:w-44"
+                                    aria-label="Sort employees"
+                                >
+                                    <option value="">Sort: Employee ID</option>
+                                    <option value="name-asc">Name A → Z</option>
+                                    <option value="name-desc">Name Z → A</option>
+                                    <option value="joining-desc">Newest joiners</option>
+                                    <option value="joining-asc">Longest serving</option>
+                                    <option value="email-asc">Email A → Z</option>
+                                    <option value="department-asc">Department A → Z</option>
                                 </select>
                             </div>
                         </div>

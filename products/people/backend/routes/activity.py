@@ -1,11 +1,13 @@
 from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
+import logging
 import mysql.connector
 import datetime
 from authorization import can_access_employee, has_permission
 
 activity_bp = Blueprint('activity', __name__)
+logger = logging.getLogger(__name__)
 
 # --- ADMIN: ASSIGN TASK (Step 2) ---
 @activity_bp.route('', methods=['POST'])
@@ -35,8 +37,9 @@ def assign_task():
         cursor.close()
         conn.close()
         return jsonify({"success": True, "message": "Task assigned successfully"}), 201
-    except mysql.connector.Error as err:
-        return jsonify({"success": False, "message": str(err)}), 500
+    except mysql.connector.Error:
+        logger.exception('task_assign_failed')
+        return jsonify({"success": False, "message": "Unable to assign the task right now."}), 500
 
 # --- EMPLOYEE: GET MY TASKS (Step 3) ---
 @activity_bp.route('/employee/<int:employee_id>', methods=['GET'])
@@ -68,8 +71,9 @@ def get_employee_tasks(employee_id):
                 task['is_overdue'] = False
                 
         return jsonify({"success": True, "data": tasks}), 200
-    except mysql.connector.Error as err:
-        return jsonify({"success": False, "message": str(err)}), 500
+    except mysql.connector.Error:
+        logger.exception('employee_tasks_failed')
+        return jsonify({"success": False, "message": "Unable to load tasks right now."}), 500
 
 # --- EMPLOYEE: MARK AS DONE (Step 4 & 5) ---
 @activity_bp.route('/<int:task_id>/complete', methods=['PUT'])
@@ -99,8 +103,9 @@ def complete_task(task_id):
         cursor.close()
         conn.close()
         return jsonify({"success": True, "message": "Task marked as completed"}), 200
-    except mysql.connector.Error as err:
-        return jsonify({"success": False, "message": str(err)}), 500
+    except mysql.connector.Error:
+        logger.exception('task_complete_failed')
+        return jsonify({"success": False, "message": "Unable to update the task right now."}), 500
 
 # --- ADMIN: VIEW ALL ACTIVITIES (Step 5) ---
 @activity_bp.route('/admin/all', methods=['GET'])
@@ -132,5 +137,6 @@ def get_all_activities():
                 activity['is_overdue'] = False
                 
         return jsonify({"success": True, "data": activities}), 200
-    except mysql.connector.Error as err:
-        return jsonify({"success": False, "message": str(err)}), 500
+    except mysql.connector.Error:
+        logger.exception('admin_activities_failed')
+        return jsonify({"success": False, "message": "Unable to load activities right now."}), 500

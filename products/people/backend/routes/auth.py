@@ -1,6 +1,7 @@
 from services.password_policy import valid_password, hash_password, PASSWORD_ERROR
 from flask import Blueprint, request, jsonify, g
 import bcrypt
+import logging
 import os
 import secrets
 import hashlib
@@ -52,23 +53,18 @@ def login():
             user = cursor.fetchone()
 
             if not user:
-                print(f"DEBUG: Login failed - User not found for: {email}")
                 write_audit("auth.login.failure", "session", result="FAILURE", metadata={"reason": "invalid_credentials"})
                 # Generic message to avoid user enumeration
                 return jsonify({"error": "Invalid credentials. Please try again."}), 401
 
             if user['account_status'] != 'Active':
-                print(f"DEBUG: Login failed - Account {email} is {user['account_status']}")
                 return jsonify({"error": "This account has been suspended. Contact admin."}), 403
 
             if not bcrypt.checkpw(password.encode('utf-8'), user['password_hash'].encode('utf-8')):
-                print(f"DEBUG: Login failed - Password mismatch for: {email}")
                 write_audit("auth.login.failure", "session", result="FAILURE", metadata={"reason": "invalid_credentials"})
                 return jsonify({"error": "Invalid credentials. Please try again."}), 401
 
-            print(f"DEBUG: Login success for: {email}")
             role          = str(user['role']).strip()
-            print(f"LOGIN USER ROLE (from DB): {role}")
             redirect_path = "/dashboard" if role.lower() == "admin" else "/employee/dashboard"
             
             cursor.execute("""
@@ -126,14 +122,14 @@ def login():
                 }
             }), 200
 
-        except Exception as e:
-            print(f"Error during login: {e}")
+        except Exception:
+            logging.getLogger(__name__).warning('login_unexpected_error')
             return jsonify({"error": "Internal server error"}), 500
         finally:
             close_safely(locals().get('cursor'), conn)
 
-    except Exception as e:
-        print(f"Critical error in login route: {e}")
+    except Exception:
+        logging.getLogger(__name__).warning('login_unexpected_error')
         return jsonify({"error": "Internal server error"}), 500
 
 
@@ -360,9 +356,9 @@ def assign_credentials():
             # ✅ SECURITY FIX: Never return plaintext password in response
         }), 201
 
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        print(f"Error assigning credentials: {e}")
+        logging.getLogger(__name__).exception('credentials_assign_failed')
         return jsonify({"error": "Internal server error"}), 500
     finally:
         close_safely(cursor, conn)
@@ -371,13 +367,11 @@ def assign_credentials():
 @auth_bp.route('/credentials', methods=['GET'])
 @require_permission("employee.read")
 def get_credentials():
-    print("--- DEBUG: Starting /api/credentials fetch ---")
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
         import datetime
         today = datetime.date.today().strftime('%Y-%m-%d')
-        print(f"--- DEBUG: Fetching for date {today} ---")
         # Fetch credentials with today's attendance times
         query = """
             SELECT 
@@ -427,8 +421,8 @@ def get_credentials():
                 user['check_out_time'] = None
                 
         return jsonify({"success": True, "data": users}), 200
-    except Exception as e:
-        print(f"Error fetching credentials: {e}")
+    except Exception:
+        logging.getLogger(__name__).exception('credentials_fetch_failed')
         return jsonify({"success": False, "message": "Failed to fetch credentials"}), 500
     finally:
         close_safely(cursor, conn)
@@ -538,10 +532,10 @@ def update_credentials(user_id):
             revoke_user_sessions(cursor, user_id, 'identity_or_account_revocation')
         conn.commit()
         return jsonify({"success": True, "message": "Credentials updated successfully"}), 200
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        print("Credential update failed")
-        return jsonify({"success": False, "message": str(e)}), 500
+        logging.getLogger(__name__).exception('credentials_update_failed')
+        return jsonify({"success": False, "message": "Credential update could not be completed. Please try again."}), 500
     finally:
         close_safely(cursor, conn)
 
@@ -579,8 +573,9 @@ def change_password():
         revoke_user_sessions(cursor, user_id, 'password_event_global_revocation')
         conn.commit()
         return jsonify({"success": True, "message": "Password changed successfully"}), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logging.getLogger(__name__).exception('admin_password_update_failed')
+        return jsonify({"success": False, "message": "Password change could not be completed. Please try again."}), 500
     finally:
         close_safely(cursor, conn)
 
@@ -610,9 +605,9 @@ def delete_credentials(user_id):
         revoke_user_sessions(cursor, user_id)
         conn.commit()
         return jsonify({"success": True, "message": "Access revoked successfully"}), 200
-    except Exception as e:
-        print(f"Error revoking access: {e}")
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logging.getLogger(__name__).exception('access_revocation_failed')
+        return jsonify({"success": False, "message": "Access revocation could not be completed. Please try again."}), 500
     finally:
         close_safely(cursor, conn)
 

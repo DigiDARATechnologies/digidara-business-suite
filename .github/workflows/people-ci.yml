@@ -178,3 +178,50 @@ jobs:
 
       - name: Build frontend image
         run: docker build --file Dockerfile.frontend --tag digidara-people-frontend:ci .
+
+      # Proves the production startup path (scripts/start-backend.sh ->
+      # migrations.runner) applies the full chain inside the real image.
+      - name: Start disposable MySQL for image migration check
+        run: |
+          docker network create people-docker-ci
+          docker run -d --name people-docker-ci-mysql \
+            --network people-docker-ci \
+            -e MYSQL_ROOT_PASSWORD=phase-a-disposable-only \
+            -e MYSQL_DATABASE=people_phase_a_test \
+            mysql:8.4 --log-bin-trust-function-creators=1
+          for i in $(seq 1 40); do
+            if docker exec people-docker-ci-mysql mysqladmin ping --silent; then
+              echo "mysqld ready"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "MySQL did not become ready" >&2
+          exit 1
+
+      - name: Verify the image applies every migration on startup
+        run: |
+          docker run --rm -i --network people-docker-ci \
+            -e DB_HOST=people-docker-ci-mysql -e DB_PORT=3306 \
+            -e DB_USER=root -e DB_PASSWORD=phase-a-disposable-only \
+            -e DB_NAME=people_phase_a_test \
+            digidara-people-backend:ci python - <<'PY'
+          from db import get_db_connection
+          from migrations.runner import run_migrations, latest_version
+          run_migrations()
+          run_migrations()  # idempotency: second pass must be a no-op
+          conn = get_db_connection(); cursor = conn.cursor()
+          cursor.execute("SELECT version FROM schema_migrations ORDER BY version")
+          applied = [row[0] for row in cursor.fetchall()]
+          expected = latest_version()
+          print("applied:", applied)
+          print("expected latest:", expected)
+          assert applied == sorted(applied), "migration versions out of order"
+          assert len(applied) == len(set(applied)), "duplicate migration versions"
+          assert applied[-1] == expected, f"latest applied {applied[-1]} != expected {expected}"
+          print("migration chain ok")
+          PY
+
+      - name: Stop disposable MySQL
+        if: always()
+        run: docker rm -f people-docker-ci-mysql || true

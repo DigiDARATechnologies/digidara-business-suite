@@ -10,7 +10,7 @@ from flask import request, jsonify, g
 from functools import wraps
 from config import Config
 from db import get_db_connection
-from authorization import ROLE_PERMISSIONS, require_permission
+from authorization import ROLE_PERMISSIONS
 from session_security import session_is_current, family_is_active, security_event
 
 
@@ -33,7 +33,6 @@ PUBLIC_ROUTES = {
     ("POST", "/api/reset-password-now"),
     ("POST", "/api/activate-account"),
     ("POST", "/api/contact"),
-    ("POST", "/api/chatbot/chat"),
     ("POST", "/api/chatbot/public"),
     ("GET",  "/api/whatsapp/webhook"),
     ("POST", "/api/whatsapp/webhook"),
@@ -51,13 +50,11 @@ def is_public(method: str, path: str) -> bool:
     
     # Exact match check
     if (method, path) in PUBLIC_ROUTES:
-        print(f"DEBUG: Whitelist Match (Exact): {method} {path}")
         return True
     
     # Prefix check
     for prefix in PUBLIC_PREFIXES:
         if path.startswith(prefix):
-            print(f"DEBUG: Whitelist Match (Prefix): {path} starts with {prefix}")
             return True
             
     return False
@@ -106,7 +103,6 @@ def register_auth_middleware(app):
             }), 401
 
         try:
-            print(f"--- [AUTH] Decoding Token... ---")
             payload = jwt.decode(
                 token,
                 get_jwt_secret(),
@@ -157,11 +153,9 @@ def register_auth_middleware(app):
             g.employee_id = membership.get("employee_id")
             g.user_role = membership["role"]
             g.permissions = frozenset(ROLE_PERMISSIONS.get(g.user_role, set()))
-            print(f"--- [AUTH] Token Decoded. Role: {repr(g.user_role)} ---")
             return None 
 
         except jwt.ExpiredSignatureError:
-            print(f"--- [AUTH] Token Expired ---")
             return jsonify({
                 "success": False,
                 "error": "Token expired",
@@ -174,10 +168,3 @@ def register_auth_middleware(app):
                 "error": "Invalid authentication token.",
                 "code": "INVALID_TOKEN"
             }), 401
-
-
-# ─── Role Decorator (optional, for admin-only routes) ────────────────────────
-
-def require_admin(f):
-    """Compatibility alias while routes migrate to named permissions."""
-    return require_permission("employee.read")(f)

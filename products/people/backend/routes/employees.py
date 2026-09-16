@@ -6,6 +6,7 @@ from decimal import Decimal
 import datetime
 import bcrypt
 import hashlib
+import logging
 import secrets
 from authorization import can_access_employee, has_permission, require_permission
 from services.audit_service import write_audit, close_safely
@@ -34,6 +35,21 @@ def normalize_update_fields(data):
     return {aliases.get(key, key): value for key, value in data.items()}
 
 
+# Allow-list for user-controlled sorting on the employee directory. Values are
+# developer-controlled SQL fragments; user input only selects the key and the
+# direction, never raw SQL. e.id is always appended as a stable tiebreaker so
+# pagination stays deterministic regardless of sort choice.
+SORTABLE_COLUMNS = {
+    'id': 'e.id',
+    'name': "CONCAT(e.first_name, ' ', e.last_name)",
+    'email': 'e.email',
+    'department': 'e.department',
+    'designation': 'e.designation',
+    'joining_date': 'e.joining_date',
+    'status': 'e.status',
+}
+
+
 # --- EMPLOYEE PROFILE ---
 @employees_bp.route('', methods=['GET'])
 @employees_bp.route('/', methods=['GET'])
@@ -46,6 +62,19 @@ def get_employees():
     except (ValueError, TypeError):
         page, page_size = 1, 100
     offset = (page - 1) * page_size
+
+    # Optional server-side sorting: ?sort=<key>&order=<asc|desc>. Defaults
+    # preserve the historical ORDER BY e.id ASC contract when unspecified.
+    sort_key = (request.args.get('sort') or '').strip().lower()
+    order_key = (request.args.get('order') or 'asc').strip().lower()
+    if sort_key and sort_key not in SORTABLE_COLUMNS:
+        return jsonify({'success': False, 'message': 'Invalid sort field.'}), 400
+    if order_key not in ('asc', 'desc'):
+        return jsonify({'success': False, 'message': "Order must be 'asc' or 'desc'."}), 400
+    if sort_key:
+        order_clause = f"ORDER BY {SORTABLE_COLUMNS[sort_key]} {order_key.upper()}, e.id ASC"
+    else:
+        order_clause = "ORDER BY e.id ASC"
 
     # Optional server-side search/filter support:
     # ?search=<term>&department_id=<int>&role=<designation>&status=<Active|Inactive>
@@ -122,7 +151,7 @@ def get_employees():
         FROM employees e
         LEFT JOIN tenant_memberships c ON e.id = c.employee_id AND e.tenant_id=c.tenant_id
         WHERE """ + where_clause + """
-        ORDER BY e.id ASC
+        """ + order_clause + """
         LIMIT %s OFFSET %s
     """, tuple(params) + (page_size, offset))
     emps = cursor.fetchall()
@@ -240,11 +269,6 @@ def create_employee():
     cursor = conn.cursor(dictionary=True)
     
     try:
-        # Log incoming request
-        print(f"=== CREATE EMPLOYEE REQUEST ===")
-
-        print(f"joiningDate from request: {data.get('joiningDate')}")
-        
         # Validate required fields - accept camelCase or snake_case
         first_name = str(data.get('firstName', data.get('first_name', ''))).strip()
         last_name = str(data.get('lastName', data.get('last_name', ''))).strip()
@@ -309,12 +333,9 @@ def create_employee():
                 from dateutil import parser
                 dt = parser.parse(str(joining_date_raw))
                 joining_date = dt.strftime('%Y-%m-%d')
-            except Exception as e:
-                print(f"Joining date parsing error: {e}")
+            except Exception:
                 joining_date = joining_date_raw
-        
-        print(f"Processed joining_date: {joining_date}")
-        
+
         employment_type = str(data.get('employmentType', data.get('employment_type', 'Full-time'))).strip() if data.get('employmentType') or data.get('employment_type') else 'Full-time'
         
         query = """
@@ -328,8 +349,6 @@ def create_employee():
             g.tenant_id, first_name, last_name, email, phone, department, department_id, designation,
             basic_salary, status, joining_date, hra, allowances, deductions, employment_type
         )
-        
-        print(f"Executing INSERT with joining_date value: {joining_date}")
         
         cursor.execute(query, values)
         new_id = cursor.lastrowid
@@ -452,7 +471,6 @@ def update_employee(id):
             return jsonify({'success': False, 'message': 'Invalid role'}), 400
         if 'status' in data and data['status'] not in ('Active', 'Inactive', 'Suspended', 'Terminated', 'Resigned'):
             return jsonify({'success': False, 'message': 'Invalid employment status'}), 400
-        print(f"=== [DEBUG] UPDATE EMPLOYEE {id} START ===")
 
         # 1. Pre-define all necessary variables to avoid NameError
         email_val = data.get('email')
@@ -487,8 +505,7 @@ def update_employee(id):
                 from dateutil import parser
                 dt = parser.parse(str(val))
                 return dt.strftime('%Y-%m-%d')
-            except Exception as e:
-                print(f"Date parsing warning: {val} -> {e}")
+            except Exception:
                 return val # Fallback to original
         
         for f in fields:
@@ -519,7 +536,6 @@ def update_employee(id):
         if update_parts:
             query = f"UPDATE employees SET {', '.join(update_parts)} WHERE id=%s AND tenant_id=%s"
             values.extend((id, g.tenant_id))
-            print(f"[DEBUG] Executing Employee Update: {query}")
             cursor.execute(query, values)
             
         # 3. Update Users Table
@@ -540,7 +556,6 @@ def update_employee(id):
             if user_updates:
                 user_query = f"UPDATE users u JOIN tenant_memberships tm ON tm.user_id=u.id SET {', '.join(user_updates)} WHERE u.employee_id=%s AND tm.tenant_id=%s"
                 user_params.extend((id, g.tenant_id))
-                print(f"[DEBUG] Executing User Update: {user_query}")
                 cursor.execute(user_query, tuple(user_params))
 
                 # N2: Identity change revokes old sessions
@@ -558,9 +573,8 @@ def update_employee(id):
         # 4. Fetch Result
         cursor.execute("SELECT * FROM employees WHERE id = %s AND tenant_id=%s", (id, g.tenant_id))
         updated_emp = cursor.fetchone()
-        
-        
-        print(f"=== [DEBUG] UPDATE EMPLOYEE {id} SUCCESS ===")
+
+
         from decimal import Decimal
         transformed_emp = {
             key: float(value) if isinstance(value, Decimal) else value
@@ -576,10 +590,10 @@ def update_employee(id):
             'data': transformed_emp
         })
         
-    except Exception as e:
+    except Exception:
         if conn: conn.rollback()
-        print(f"!!! [DEBUG] UPDATE ERROR: {str(e)}")
-        return jsonify({'success': False, 'message': f"Backend Error: {str(e)}"}), 400
+        logging.getLogger(__name__).exception('employee_update_failed')
+        return jsonify({'success': False, 'message': 'Employee update could not be completed. Please review the submitted values.'}), 400
 
     finally:
         close_safely(cursor, conn)
@@ -677,8 +691,8 @@ def get_stats():
                 'company_holiday': today_holiday,
             }
         })
-    except Exception as e:
-        print(f"Error in get_stats: {e}")
+    except Exception:
+        logging.getLogger(__name__).exception('employee_stats_failed')
         return jsonify({
             'success': True,  # Return empty stats instead of error to keep dashboard stable
             'data': {
@@ -723,9 +737,10 @@ def update_password():
         conn.commit()
         return jsonify({'success': True, 'message': 'Password updated successfully'})
         
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        return jsonify({'success': False, 'message': str(e)}), 500
+        logging.getLogger(__name__).exception('employee_password_update_failed')
+        return jsonify({'success': False, 'message': 'Password update could not be completed. Please try again.'}), 500
     finally:
         close_safely(cursor, conn)
 

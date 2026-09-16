@@ -9,6 +9,11 @@ from session_security import credential_version
 from middleware.auth import register_auth_middleware
 
 
+def _utcnow():
+    # datetime.UTC requires Python 3.11; keep the suite runnable on 3.10+.
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
 class Cursor:
     def __init__(self, rows): self.rows = rows
     def execute(self, _sql, _params): pass
@@ -24,7 +29,7 @@ class Connection:
 
 
 def _token():
-    return jwt.encode({"user_id": 7, "membership_id": 3, "session_id": "test-family", "credential_version": credential_version("test-hash"), "exp": datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)}, Config.JWT_SECRET, algorithm="HS256")
+    return jwt.encode({"user_id": 7, "membership_id": 3, "session_id": "test-family", "credential_version": credential_version("test-hash"), "exp": _utcnow() + datetime.timedelta(minutes=5)}, Config.JWT_SECRET, algorithm="HS256")
 
 
 def _app():

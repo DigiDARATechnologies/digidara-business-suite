@@ -269,7 +269,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     '/employee/apply-leave': 'Apply for Leave',
                     '/employee/reports': 'My Reports',
                     '/help-support': 'Help & Support',
-                    '/loan-advance': 'Finance Engine',
                     '/notifications': 'Notifications',
                   };
                   return titleMap[location] || location.substring(1).replace(/-/g, ' ').replace(/\//g, ' › ');

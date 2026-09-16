@@ -86,7 +86,6 @@ export function useCreateLeaveRequest() {
     
     const mutateAsync = async (values: any) => {
         setIsPending(true);
-        console.log("Submitting Leave Request:", values);
         try {
             const payload = {
                 employee_id: values.employeeId || user?.employee_id || user?.id,

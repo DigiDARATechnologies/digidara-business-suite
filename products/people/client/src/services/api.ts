@@ -63,6 +63,8 @@ export async function getEmployees(params?: {
   status?: string;
   page?: number;
   page_size?: number;
+  sort?: string;
+  order?: string;
 }): Promise<Employee[]> {
   const query = new URLSearchParams();
   if (params?.search) query.set('search', params.search);
@@ -71,6 +73,8 @@ export async function getEmployees(params?: {
   if (params?.status) query.set('status', params.status);
   if (params?.page) query.set('page', String(params.page));
   if (params?.page_size) query.set('page_size', String(params.page_size));
+  if (params?.sort) query.set('sort', params.sort);
+  if (params?.order) query.set('order', params.order);
   const suffix = query.toString() ? `?${query.toString()}` : '';
   return fetchAPI<Employee[]>(`/employees${suffix}`);
 }
@@ -86,6 +90,8 @@ export async function getEmployeesPage(params?: {
   status?: string;
   page?: number;
   page_size?: number;
+  sort?: string;
+  order?: string;
 }): Promise<{ data: Employee[]; pagination: { page: number; page_size: number; total: number; total_pages: number } }> {
   const query = new URLSearchParams();
   if (params?.search) query.set('search', params.search);
@@ -94,6 +100,8 @@ export async function getEmployeesPage(params?: {
   if (params?.status) query.set('status', params.status);
   if (params?.page) query.set('page', String(params.page));
   if (params?.page_size) query.set('page_size', String(params.page_size));
+  if (params?.sort) query.set('sort', params.sort);
+  if (params?.order) query.set('order', params.order);
   const suffix = query.toString() ? `?${query.toString()}` : '';
 
   try {
