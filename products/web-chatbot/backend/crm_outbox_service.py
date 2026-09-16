@@ -11,12 +11,11 @@ confirmed working end-to-end for Voice AI on 2026-09-12):
 The signed body is the exact raw JSON persisted in
 crm_outbox_events.payload_json, so what was authorized is what is retried.
 
-Scope note: unlike Voice AI's tenant_credentials_service, there is no
-per-tenant CRM credential store here yet -- CRM_INTEGRATION_URL/API_KEY/
-SIGNING_SECRET are process-wide env vars (same names Voice AI's env
-fallback already uses). Every tenant's leads go to the same CRM endpoint.
-Fine for a single-CRM-customer deployment; revisit if/when Web Chatbot
-needs true per-tenant CRM routing.
+CRM credentials are resolved per-tenant via crm_credentials_service:
+a tenant with its own stored endpoint/api_key/signing_secret uses those;
+a tenant with none configured falls back to the shared CRM_INTEGRATION_URL/
+API_KEY/SIGNING_SECRET env vars (same names Voice AI's env fallback also
+uses), so a single-CRM-customer deployment keeps working unchanged.
 
 Deliberately does NOT send `lead_category` -- Voice AI's and WhatsApp's
 senders both hardcoded it to "course", silently mislabeling every
@@ -29,39 +28,21 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from crm_credentials_service import UnsafeEndpointError, resolve_crm_credentials, validate_safe_https_endpoint
 from models import CrmOutboxEvent, Lead, Tenant
 
 SOURCE_SYSTEM = "chatbot"
 # Already in CRM's default INTEGRATION_ALLOWED_SOURCES -- no receiver-side
 # change needed for this source, unlike voice_ai.
 CRM_SOURCE = "chatbot"
-
-
-class UnsafeEndpointError(Exception):
-    pass
-
-
-def _validate_endpoint(url: str) -> None:
-    """Lightweight defense-in-depth: require https. Full DNS/private-IP
-    validation (like Voice AI's validate_safe_https_endpoint) is not
-    implemented here because this endpoint is a single process-wide env
-    var an operator sets, not a per-tenant, admin-editable value -- the
-    higher-risk case that guard exists for. Revisit if this ever becomes
-    tenant-configurable.
-    """
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname:
-        raise UnsafeEndpointError("CRM_INTEGRATION_URL must be a valid https:// URL")
 
 
 def _iso_utc(value: datetime | None) -> str | None:
@@ -107,6 +88,12 @@ def enqueue_lead(db: Session, tenant: Tenant, lead: Lead) -> str | None:
     """Persist before delivery; re-capturing the same lead cannot create a
     second event. Returns the new event id, or None if skipped (no phone --
     CRM requires one, so enqueueing would just retry forever)."""
+    if lead.tenant_id != tenant.id:
+        # Defense in depth: this should be structurally impossible given how
+        # callers resolve tenant and lead together (both come from the same
+        # widget-key-resolved tenant), but never let a mismatch silently
+        # write a cross-tenant outbox event -- fail safely instead.
+        raise ValueError(f"Lead {lead.id} belongs to tenant {lead.tenant_id}, not {tenant.id}")
     if not (lead.phone or "").strip():
         return None
 
@@ -146,19 +133,14 @@ def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None) 
     sync via POST /api/leads/sync-crm. `tenant_id`, when given, scopes
     delivery to that tenant only, so one tenant's manual "sync now" click
     can never push another tenant's data as a side effect.
+
+    Credentials are resolved per-event from that event's own tenant_id
+    (crm_credentials_service.resolve_crm_credentials) -- a tenant with its
+    own stored CRM credentials uses those; one with none configured falls
+    back to the shared env vars. This also means two tenants due for
+    delivery in the same call can legitimately go to two different CRM
+    endpoints.
     """
-    endpoint = (os.getenv("CRM_INTEGRATION_URL") or "").strip()
-    api_key = (os.getenv("CRM_INTEGRATION_API_KEY") or "").strip()
-    secret = (os.getenv("CRM_INTEGRATION_SIGNING_SECRET") or "").strip()
-    if not (endpoint and api_key and secret):
-        # Pending is intentional: CRM integration is not configured at all.
-        return 0
-
-    try:
-        _validate_endpoint(endpoint)
-    except UnsafeEndpointError:
-        return 0
-
     now = datetime.now(timezone.utc)
     query = select(CrmOutboxEvent).where(CrmOutboxEvent.status.in_(["pending", "failed"]))
     if tenant_id is not None:
@@ -168,6 +150,27 @@ def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None) 
     delivered = 0
     for event in events:
         if event.next_attempt_at is not None and event.next_attempt_at.replace(tzinfo=timezone.utc) > now:
+            continue
+
+        creds = resolve_crm_credentials(db, event.tenant_id)
+        endpoint, api_key, secret = creds["endpoint"], creds["api_key"], creds["signing_secret"]
+        if not (endpoint and api_key and secret):
+            # Not configured for this event's tenant (no stored credential
+            # and no shared env fallback) -- leave pending, untouched.
+            continue
+
+        try:
+            # Re-validated immediately before every request, not just at
+            # credential-save time, since a hostname's DNS record can
+            # change between the two (DNS rebinding).
+            validate_safe_https_endpoint(endpoint)
+        except UnsafeEndpointError as exc:
+            event.status = "failed"
+            event.attempt_count += 1
+            event.last_error = f"UnsafeEndpointError: {str(exc)[:300]}"
+            backoff_minutes = min(60, 2 ** event.attempt_count)
+            event.next_attempt_at = datetime.now(timezone.utc) + timedelta(minutes=backoff_minutes)
+            db.add(event)
             continue
 
         body = event.payload_json.encode("utf-8")
@@ -186,7 +189,7 @@ def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None) 
             event.delivered_at = datetime.now(timezone.utc)
             event.last_error = None
             lead = db.get(Lead, event.lead_id)
-            if lead is not None:
+            if lead is not None and lead.tenant_id == event.tenant_id:
                 lead.crm_synced_at = datetime.now(timezone.utc)
                 lead.crm_external_id = event.external_id
             delivered += 1

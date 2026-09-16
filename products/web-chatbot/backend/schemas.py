@@ -253,6 +253,28 @@ class LeadOut(BaseModel):
     created_at: datetime
 
 
+class CrmCredentialUpdate(BaseModel):
+    """Body for PUT /api/crm-credentials.
+
+    A partial update: an omitted/blank field keeps whatever this tenant
+    already had stored for it (so rotating just api_key doesn't blank out
+    a previously-saved endpoint). At least one field must be non-blank.
+    """
+
+    endpoint: str | None = None
+    api_key: str | None = None
+    signing_secret: str | None = None
+
+
+class CrmCredentialStatus(BaseModel):
+    """Masked status only -- never the endpoint/api_key/signing_secret
+    themselves."""
+
+    configured: bool
+    last_four: str | None = None
+    rotated_at: str | None = None
+
+
 class WhatsAppConnectRequest(BaseModel):
     """Body for POST /api/agents/{id}/whatsapp/connect.
 
@@ -292,6 +314,7 @@ class MessengerConnectRequest(BaseModel):
     access_token: str | None = None
     page_id: str = Field(min_length=1, max_length=64)
     page_name: str | None = Field(default=None, max_length=255)
+    redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def check_exactly_one_credential(self) -> "MessengerConnectRequest":
@@ -313,6 +336,7 @@ class InstagramConnectRequest(BaseModel):
     code: str | None = None
     access_token: str | None = None
     page_id: str = Field(min_length=1, max_length=64)
+    redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def check_exactly_one_credential(self) -> "InstagramConnectRequest":

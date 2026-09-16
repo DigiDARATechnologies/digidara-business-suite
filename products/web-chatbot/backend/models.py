@@ -195,6 +195,31 @@ class CrmOutboxEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 
+class CrmCredential(Base):
+    """Tenant-specific CRM delivery credentials (endpoint/api_key/signing
+    secret), encrypted at rest. One row per tenant (enforced by the unique
+    constraint on tenant_id). A tenant with no row here falls back to the
+    shared CRM_INTEGRATION_* environment variables -- see
+    crm_credentials_service.resolve_crm_credentials -- so existing
+    single-CRM deployments keep working unchanged until a tenant opts into
+    its own credentials.
+    """
+
+    __tablename__ = "crm_credentials"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, unique=True, index=True)
+    # Fernet-encrypted (crypto_utils.py) JSON blob:
+    # {"endpoint": ..., "api_key": ..., "signing_secret": ...}.
+    # Never store or log any field of this in plaintext.
+    credential_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
+    # Last 4 characters of api_key, for a masked "configured" display only --
+    # never the full secret.
+    last_four: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    rotated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
 class WhatsAppConnection(Base):
     __tablename__ = "whatsapp_connections"
 

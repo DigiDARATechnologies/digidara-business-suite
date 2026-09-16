@@ -48,7 +48,9 @@ def connect_instagram(
 
     try:
         if body.code:
-            page_token, _discovered_name = exchange_code_for_page_token(body.code, body.page_id)
+            page_token, _discovered_name = exchange_code_for_page_token(
+                body.code, body.page_id, redirect_uri=body.redirect_uri
+            )
         else:
             page_token = body.access_token
         ig_account = fetch_instagram_business_account(body.page_id, page_token)

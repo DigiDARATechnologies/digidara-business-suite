@@ -47,7 +47,9 @@ def connect_messenger(
 
     try:
         if body.code:
-            page_token, discovered_name = exchange_code_for_page_token(body.code, body.page_id)
+            page_token, discovered_name = exchange_code_for_page_token(
+                body.code, body.page_id, redirect_uri=body.redirect_uri
+            )
         else:
             page_token, discovered_name = body.access_token, None
         page_name = body.page_name or discovered_name or fetch_page_name(body.page_id, page_token)

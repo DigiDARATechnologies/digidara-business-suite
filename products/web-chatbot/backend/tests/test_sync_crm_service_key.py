@@ -12,8 +12,20 @@ os.environ["WHATSAPP_TOKEN_ENCRYPTION_KEY"] = "u62tJnSSkMvGZPkM8wAZqHm2vKkCBIbOL
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import Session
+
+
+@compiles(MySQLDateTime, "sqlite")
+def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
+    return "DATETIME"
+
 
 from auth import AuthenticatedUser
+from database import Base
+from models import Tenant
 from routers.leads import SyncTriggerRequest, sync_crm_now
 
 API_KEY = "test-only-sync-trigger-key-000000000000"
@@ -85,6 +97,47 @@ class SyncCrmNowServiceKeyTests(unittest.TestCase):
                 sync_crm_now(body=SyncTriggerRequest(tenant_id="tenant-99"), x_sync_api_key="", authorization=None, db=db)
         self.assertEqual(401, ctx.exception.status_code)
         mocked.assert_not_called()
+
+
+class SyncCrmNowServiceKeyNonexistentTenantTests(unittest.TestCase):
+    """The service key only proves the caller is CRM -- it says nothing
+    about which tenant to sync, so a supplied tenant_id that doesn't
+    correspond to a real tenant must be rejected before any data is
+    touched, not silently scope a query to zero rows."""
+
+    def setUp(self):
+        self.engine = create_engine("sqlite://")
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.real_tenant = Tenant(name="Real Tenant")
+        self.db.add(self.real_tenant)
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+
+    @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
+    def test_nonexistent_tenant_id_is_rejected(self):
+        with patch("routers.leads.deliver_pending") as mocked:
+            with self.assertRaises(HTTPException) as ctx:
+                sync_crm_now(
+                    body=SyncTriggerRequest(tenant_id="does-not-exist"),
+                    x_sync_api_key=API_KEY,
+                    db=self.db,
+                )
+        self.assertEqual(404, ctx.exception.status_code)
+        mocked.assert_not_called()
+
+    @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
+    def test_real_tenant_id_is_accepted(self):
+        with patch("routers.leads.deliver_pending", return_value=0) as mocked:
+            result = sync_crm_now(
+                body=SyncTriggerRequest(tenant_id=self.real_tenant.id),
+                x_sync_api_key=API_KEY,
+                db=self.db,
+            )
+        mocked.assert_called_once_with(self.db, tenant_id=self.real_tenant.id)
+        self.assertEqual({"delivered": 0}, result)
 
 
 if __name__ == "__main__":
