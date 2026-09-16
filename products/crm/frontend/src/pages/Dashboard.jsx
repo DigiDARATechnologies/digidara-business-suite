@@ -11,6 +11,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const isStaff = user?.role !== "admin";
   const [data, setData] = useState({ owner: {} });
+  const [activity, setActivity] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [trendMonths, setTrendMonths] = useState(6);
@@ -25,8 +26,14 @@ export default function Dashboard() {
       api.post("/communication/sync-whatsapp-leads").catch(() => null),
       api.post("/external-sources/sync-website-leads").catch(() => null),
     ] : [])
-      .then(() => api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }))
-      .then(({ data: owner }) => setData({ owner }))
+      .then(() => Promise.all([
+        api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }),
+        api.get("/reports/activity").catch(() => ({ data: [] })),
+      ]))
+      .then(([{ data: owner }, { data: recentActivity }]) => {
+        setData({ owner });
+        setActivity(recentActivity || []);
+      })
       .catch(() => setError("Dashboard data could not be loaded."))
       .finally(() => setLoading(false));
   };
@@ -49,6 +56,15 @@ export default function Dashboard() {
       <KpiCard label="Academic Lost" value={data.owner.academic_lost || 0} sub={`${data.owner.academic_loss_rate || 0}% of academic leads`} color="red" to="/leads?status=lost&segment=academic" />
       <KpiCard label="Project Lost" value={data.owner.project_lost || 0} sub={`${data.owner.project_loss_rate || 0}% of project leads`} color="red" to="/leads?status=lost&segment=project" />
     </div>
+    <div className="dashboard-section-heading"><div><span>Today's operations</span><h2>{isStaff ? "What needs your attention today" : "What needs attention today"}</h2></div><p>Computed from the same lead and task records this dashboard already tracks.</p></div>
+    <div className="owner-kpi-grid">
+      <KpiCard label="Today's Tasks" value={data.owner.tasks_today || 0} sub="Due today, not yet completed" to="/tasks?filter=today" />
+      <KpiCard label="Overdue Tasks" value={data.owner.overdue_tasks || 0} sub="Past their due date" color="red" to="/tasks?filter=overdue" />
+      <KpiCard label="Completed Today" value={data.owner.completed_today || 0} sub="Tasks finished today" color="teal" to="/tasks?filter=completed" />
+      <KpiCard label="Unassigned Leads" value={data.owner.unassigned_leads || 0} sub="Open leads with no owner" color="amber" to="/leads?stage=open" />
+      <KpiCard label="Stale Leads" value={data.owner.stale_leads || 0} sub="No contact in 7+ days" color="amber" to="/leads?stage=open" />
+    </div>
+    <RecentActivity data={activity} isStaff={isStaff} />
     <div className="dashboard-section-heading"><div><span>AI follow-up operations</span><h2>{isStaff ? "Your automated lead sequences" : "Organization follow-up health"}</h2></div><p>Accepted messages are tracked separately from confirmed delivery and reads.</p></div>
     <div className="owner-kpi-grid">
       <KpiCard label="Active Sequences" value={data.owner.ai_followups?.active_leads || 0} to="/ai-followups" />
@@ -74,10 +90,16 @@ export default function Dashboard() {
       <KpiCard label="Won Leads" value={data.owner.won_leads || 0} sub="Successfully converted to customers" color="teal" to="/leads?status=won" />
       <KpiCard label="Open Leads" value={data.owner.open_leads || 0} sub="New, contacted and qualified" color="amber" to="/leads?stage=open" />
       <KpiCard label="Hot Open Leads" value={data.owner.hot_leads || 0} sub="Priority opportunities to contact" color="red" to="/leads?tag=hot&stage=open" />
+      <KpiCard label="Warm Open Leads" value={data.owner.warm_leads || 0} sub="Engaged, needs nurturing" color="amber" to="/leads?tag=warm&stage=open" />
+      <KpiCard label="Cold Open Leads" value={data.owner.cold_leads || 0} sub="Low engagement so far" to="/leads?tag=cold&stage=open" />
     </div>
     <div className="grid dashboard-charts"><CategoryPerformance data={data.owner.category_performance || []} /><ConversionByLine data={data.owner.category_performance || []} /><LeadTrend className="wide" data={data.owner.monthly_trend || []} months={trendMonths} onMonthsChange={setTrendMonths} /></div>
     <div className="dashboard-section-heading"><div><span>Business decision insights</span><h2>Where growth comes from and where leads are lost</h2></div><p>Use source quality and loss patterns to guide marketing and sales decisions.</p></div>
     <div className="grid dashboard-insights"><SourcePerformance data={data.owner.source_performance || []} /><LossIntelligence data={data.owner.loss_reasons || []} /></div>
+    {!isStaff && <>
+      <div className="dashboard-section-heading"><div><span>Team</span><h2>Staff performance</h2></div><p>Leads won and outstanding work, ranked by results.</p></div>
+      <StaffPerformance data={data.owner.staff_performance || []} />
+    </>}
     <PipelineSnapshot data={data.owner.pipeline_snapshot || []} />
   </div>;
 }
@@ -94,6 +116,37 @@ function ConversionByLine({ data }) {
 
 function LeadTrend({ data, months, onMonthsChange, className = "" }) {
   return <Card className={`dashboard-chart-card ${className}`}><div className="dashboard-chart-head"><div><h2>{months}-month lead movement</h2><p className="chart-note">See whether new enquiries are growing and how wins compare with losses.</p></div><label className="dashboard-month-filter"><span>Period</span><select value={months} onChange={(event) => onMonthsChange(Number(event.target.value))} aria-label="Lead movement period"><option value={3}>Last 3 months</option><option value={6}>Last 6 months</option><option value={12}>Last 12 months</option></select></label></div><ResponsiveContainer width="100%" height={300}><LineChart data={data} margin={{ top: 12, right: 12, left: -14, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={{ stroke: "var(--border-strong)" }} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "var(--ink)", fontWeight: 800 }} /><Legend wrapperStyle={{ color: "var(--text2)", fontSize: 12 }} /><Line type="monotone" dataKey="leads" name="Leads Added" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} /><Line type="monotone" dataKey="won" name="Won" stroke="var(--teal)" strokeWidth={3} dot={{ r: 4 }} /><Line type="monotone" dataKey="lost" name="Lost" stroke="var(--red)" strokeWidth={3} dot={{ r: 4 }} /></LineChart></ResponsiveContainer></Card>;
+}
+
+function formatActivityTime(value) {
+  if (!value) return "Not available";
+  // Backend timestamps are stored in UTC but serialized without a timezone.
+  const timestamp = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "Not available";
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+function RecentActivity({ data, isStaff }) {
+  return <Card className="owner-insight-card">
+    <h2>Recent Activity</h2>
+    <p className="chart-note">{isStaff ? "The last things you did in the CRM." : "The last things anyone did in the CRM, most recent first."}</p>
+    <div className="insight-list">
+      {data.map((row) => <div className="activity-row" key={row.id}>
+        <strong>{row.actor}</strong> {sentenceLabel(row.action)}{row.entity_name ? <> &mdash; <em>{row.entity_name}</em></> : null}
+        <time>{formatActivityTime(row.created_at)}</time>
+      </div>)}
+      {!data.length && <div className="insight-empty">No recent activity recorded yet.</div>}
+    </div>
+  </Card>;
+}
+
+function StaffPerformance({ data }) {
+  return <Card className="owner-insight-card"><h2>Lead Closing Performance</h2><p className="chart-note">Leads assigned, won and overdue tasks per staff member.</p><div className="insight-table-head"><span>Staff</span><span>Leads</span><span>Won</span><span>Win Rate</span></div><div className="insight-list">{data.map((row) => <Link className="insight-row" to={`/leads?assigned_to=${row.id}`} key={row.id}><strong>{row.name}{row.overdue_tasks > 0 && ` (${row.overdue_tasks} overdue)`}</strong><span>{row.leads_assigned}</span><span>{row.leads_won}</span><div className="insight-rate"><b>{row.win_rate}%</b><div><i style={{ width: `${Math.min(row.win_rate, 100)}%` }} /></div></div></Link>)}{!data.length && <div className="insight-empty">No staff-assigned leads yet.</div>}</div></Card>;
 }
 
 function SourcePerformance({ data }) {
