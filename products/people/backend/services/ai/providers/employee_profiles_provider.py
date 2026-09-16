@@ -30,9 +30,11 @@ class EmployeeProfilesProvider(BaseProvider):
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
         try:
-            # Get employee directory info
+            # Get employee directory info. The employees table stores
+            # first_name/last_name (there is no physical `name` column), so the
+            # display name is composed here and referenced by its alias.
             cursor.execute(
-                "SELECT id, name, email, designation, department, phone, status "
+                "SELECT id, CONCAT(first_name, ' ', last_name) AS name, email, designation, department, phone "
                 "FROM employees "
                 "WHERE tenant_id=%s AND status='Active' "
                 "ORDER BY name LIMIT 50",

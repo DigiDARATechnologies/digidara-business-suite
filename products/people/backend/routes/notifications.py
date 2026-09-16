@@ -1,5 +1,6 @@
 from authorization import require_permission
 from flask import Blueprint, jsonify, request, g
+import logging
 import pymysql
 from config import Config
 from company_holidays import get_company_holiday
@@ -217,10 +218,9 @@ def get_admin_notifications():
             "unread": sum(1 for n in notifications if not n["is_read"])
         }), 200
 
-    except Exception as e:
-        print(f"[Notifications Error]: {e}")
-        import traceback; traceback.print_exc()
-        return jsonify({"success": False, "message": str(e), "data": []}), 500
+    except Exception:
+        logging.getLogger(__name__).exception('notifications_failed')
+        return jsonify({"success": False, "message": "Notifications are temporarily unavailable.", "data": []}), 500
     finally:
         conn.close()
 
@@ -260,8 +260,9 @@ def get_unread_count():
                     count += 1  # Attendance notification counts as 1
 
         return jsonify({"success": True, "data": count}), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logging.getLogger(__name__).exception('attendance_notification_failed')
+        return jsonify({"success": False, "message": "Notification count is temporarily unavailable."}), 500
     finally:
         conn.close()
 
@@ -289,8 +290,9 @@ def get_announcements():
             cursor.execute(query + " ORDER BY COALESCE(published_at,created_at) DESC LIMIT 20", (g.tenant_id,))
             data = cursor.fetchall()
             return jsonify({"success": True, "data": serialize_dates(data)}), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logging.getLogger(__name__).exception('announcements_fetch_failed')
+        return jsonify({"success": False, "message": "Announcements are temporarily unavailable."}), 500
     finally:
         conn.close()
 
@@ -412,7 +414,8 @@ def get_events():
             cursor.execute("SELECT * FROM events WHERE tenant_id=%s AND event_date>=CURDATE() ORDER BY event_date ASC LIMIT 10", (g.tenant_id,))
             data = cursor.fetchall()
             return jsonify({"success": True, "data": serialize_dates(data)}), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logging.getLogger(__name__).exception('events_fetch_failed')
+        return jsonify({"success": False, "message": "Events are temporarily unavailable."}), 500
     finally:
         conn.close()

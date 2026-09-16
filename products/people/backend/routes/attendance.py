@@ -4,6 +4,7 @@ from db import get_db_connection
 from datetime import datetime, date, timedelta
 from calendar import monthrange
 from collections import defaultdict
+import logging
 from authorization import can_access_employee
 from company_holidays import (
     company_holiday_dates,
@@ -232,9 +233,9 @@ def get_monthly_attendance_summary():
                 'employees': rows,
             }
         }), 200
-    except Exception as e:
-        print(f"Error in monthly attendance summary: {e}")
-        return jsonify({'success': False, 'message': str(e), 'data': None}), 500
+    except Exception:
+        logging.getLogger(__name__).exception('monthly_attendance_summary_failed')
+        return jsonify({'success': False, 'message': 'Monthly attendance summary is temporarily unavailable.', 'data': None}), 500
     finally:
         cursor.close()
         conn.close()
@@ -320,11 +321,11 @@ def get_summary():
                 'company_holiday': today_holiday,
             }
         })
-    except Exception as e:
-        print(f"Error in get_summary: {e}")
+    except Exception:
+        logging.getLogger(__name__).exception('attendance_summary_failed')
         return jsonify({
             'success': False,
-            'message': str(e),
+            'message': 'Attendance summary is temporarily unavailable.',
             'data': {
                 'total_employees': 0, 'present_today': 0, 'absent_today': 0, 'on_leave': 0, 'wfh': 0
             }
@@ -363,7 +364,6 @@ def get_detailed_attendance():
     """
     
     if is_range:
-        print(f"DEBUG: Detailed Attendance Requested. Range: {start_date} to {end_date}")
         if start_date and end_date:
             cursor.execute(query + " WHERE a.tenant_id=%s AND a.date >= %s AND a.date <= %s ORDER BY a.date DESC, e.first_name ASC", (g.tenant_id, start_date, end_date))
         elif start_date:
@@ -371,10 +371,8 @@ def get_detailed_attendance():
         elif end_date:
             cursor.execute(query + " WHERE a.tenant_id=%s AND a.date <= %s ORDER BY a.date DESC, e.first_name ASC", (g.tenant_id, end_date))
     elif date_filter:
-        print(f"DEBUG: Detailed Attendance Requested. target_date={target_date}")
         cursor.execute(query + " WHERE a.tenant_id=%s AND a.date=%s ORDER BY a.date DESC", (g.tenant_id, target_date))
     else:
-        print(f"DEBUG: Detailed Attendance Requested. target_date={target_date} (DEFAULT)")
         cursor.execute(query + " WHERE a.tenant_id=%s ORDER BY a.date DESC LIMIT 100", (g.tenant_id,))
         
     data = cursor.fetchall()
@@ -400,15 +398,7 @@ def get_detailed_attendance():
     """, (g.tenant_id, target_date, g.tenant_id))
     
     missing_employees = cursor.fetchall()
-    
-    # DEBUG: Massive print to help diagnose
-    print("\n" + "="*50)
-    print(f"ATTENDANCE DEBUG for {target_date}")
-    print(f"Total Missing/Absent Found: {len(missing_employees)}")
-    for m in missing_employees:
-        print(f" -> MISSING: ID {m['id']} | Name: {m['first_name']} | Status: {m['employee_status']}")
-    print("="*50 + "\n")
-    
+
     # 3. Check for leaves for these missing employees
     # Fix: Case-insensitive and trim status for robustness
     cursor.execute("""
@@ -416,7 +406,6 @@ def get_detailed_attendance():
         WHERE LOWER(TRIM(status))='approved' AND %s BETWEEN start_date AND end_date AND tenant_id=%s
     """, (target_date, g.tenant_id))
     employees_on_leave = [r['employee_id'] for r in cursor.fetchall()]
-    print(f"DEBUG: Found {len(employees_on_leave)} employees on approved leave today")
     
     virtual_records = []
     for emp in missing_employees:

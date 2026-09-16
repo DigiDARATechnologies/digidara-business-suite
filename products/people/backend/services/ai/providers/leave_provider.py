@@ -21,23 +21,19 @@ class LeaveProvider(BaseProvider):
         return "leave"
     
     def retrieve(self, query: str, tenant_id: int) -> Optional[Dict[str, Any]]:
-        """Retrieve leave-related information matching the query."""
+        """Retrieve leave-related information matching the query.
+
+        Leave entitlements are answered from published leave-related company
+        policies. The legacy ``leave_types`` master table does not exist in
+        this schema and is intentionally not queried (querying it made every
+        retrieval fail silently).
+        """
         query_text = self._normalize_query(query)
         query_tokens = self._tokenize(query_text)
-        
+
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
         try:
-            # Get leave types
-            cursor.execute(
-                "SELECT id, leave_type, default_days, description, is_active "
-                "FROM leave_types "
-                "WHERE tenant_id=%s AND is_active=TRUE "
-                "ORDER BY leave_type LIMIT 20",
-                (tenant_id,)
-            )
-            leave_types = cursor.fetchall()
-            
             # Get leave policy from company_policies
             cursor.execute(
                 "SELECT id, title, content "
@@ -48,29 +44,12 @@ class LeaveProvider(BaseProvider):
                 (tenant_id,)
             )
             leave_policies = cursor.fetchall()
-            
-            if not leave_types and not leave_policies:
+
+            if not leave_policies:
                 return None
-            
+
             chunks = []
-            
-            for lt in leave_types:
-                name = lt.get("leave_type", "") or ""
-                desc = lt.get("description", "") or ""
-                days = lt.get("default_days", "")
-                full_text = f"{name} {desc} leave {days}"
-                score = self._compute_relevance_score(query_tokens, full_text) if query_tokens else 0.5
-                if score > 0.1 or not query_tokens:
-                    chunks.append({
-                        "text": f"Leave Type: {name}\nDefault Days: {days}\nDescription: {desc}",
-                        "metadata": {
-                            "id": lt["id"],
-                            "leave_type": name,
-                            "default_days": str(days) if days else None,
-                        },
-                        "score": round(score if query_tokens else 0.5, 4),
-                    })
-            
+
             for pol in leave_policies:
                 title = pol.get("title", "") or ""
                 content = pol.get("content", "") or ""

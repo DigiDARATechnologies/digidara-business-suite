@@ -94,13 +94,11 @@ export default function EmployeeApplyLeave() {
                 contact_number: contact
             };
 
-            console.log("📦 [LEAVE_APPLY] Sending Payload:", values);
             setStatusText("Connecting to server...");
 
             const result = await createLeave.mutateAsync(values);
-            console.log("✅ [LEAVE_APPLY] Success:", result);
 
-            setStatusText("Success! Logging result...");
+            setStatusText("Success! Preparing your confirmation...");
             setIsSubmitted(true);
             toast.success("Leave application sent successfully!");
             
