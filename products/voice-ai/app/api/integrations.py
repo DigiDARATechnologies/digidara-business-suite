@@ -35,6 +35,10 @@ def list_credentials(admin=Depends(current_admin), db=Depends(get_db)):
 def upsert_credential(
     provider: str, data: CredentialInput, admin=Depends(current_admin), db=Depends(get_db),
 ):
+    if provider == "google_calendar":
+        # Calendar credentials are OAuth artifacts, never admin-supplied API
+        # fields. The /calendar connect/callback lifecycle is the sole writer.
+        raise HTTPException(405, "Use the Google Calendar OAuth connection flow")
     try:
         creds.set_credential(db, admin["tenant_id"], provider, data.fields)
     except creds.UnknownProviderError as exc:

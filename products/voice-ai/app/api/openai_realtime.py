@@ -18,7 +18,7 @@ import websockets
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database.db import get_db_connection
-from app.services import call_log_service, campaign_qa_service, campaign_service, realtime_prewarm
+from app.services import call_log_service, calendar_service, campaign_qa_service, campaign_service, realtime_prewarm
 from app.services.conversation_service import save_conversation
 from app.services.conversation_end import (
     farewell_instruction,
@@ -712,7 +712,7 @@ async def openai_realtime(
         db, campaign_id, tenant_id
     ) or {}
     cursor.execute(
-        """SELECT r.business_name,r.greeting FROM call_logs l
+        """SELECT r.business_name,r.greeting,r.appointment_enabled FROM call_logs l
            JOIN receptionists r ON r.id=l.receptionist_id AND r.tenant_id=l.tenant_id
            WHERE l.correlation_id=%s AND l.tenant_id=%s""",
         (correlation_id, tenant_id),
@@ -1740,6 +1740,31 @@ async def openai_realtime(
                                 "required": ["reason"],
                             },
                         },
+                        {
+                            "type": "function",
+                            "name": "check_calendar_availability",
+                            "description": (
+                                "Use only after the caller has supplied a specific date and time for an "
+                                "appointment. Check the tenant's connected calendar before offering the slot. "
+                                "This creates a short-lived server proposal. Do not say a slot is booked; ask for explicit confirmation next."
+                            ),
+                            "parameters": {"type": "object", "properties": {
+                                "start_time": {"type": "string", "description": "ISO-8601 requested start time"},
+                                "end_time": {"type": "string", "description": "ISO-8601 requested end time"},
+                            }, "required": ["start_time", "end_time"]},
+                        },
+                        {
+                            "type": "function",
+                            "name": "confirm_calendar_booking",
+                            "description": (
+                                "Use only after availability was returned and the caller then explicitly confirmed "
+                                "that exact slot. Never call for a tentative request, silence, ambiguity, or a "
+                                "caller decline. It creates the calendar event."
+                            ),
+                            "parameters": {"type": "object", "properties": {
+                                "proposal_id": {"type": "string", "description": "Opaque proposal ID returned by availability"},
+                            }, "required": ["proposal_id"]},
+                        },
                     ],
                     "tool_choice": "auto",
                 },
@@ -2580,7 +2605,48 @@ async def openai_realtime(
                         sarvam_anything_queued_this_response = False
                     elif kind == "response.output_item.done":
                         done_item = event.get("item") or {}
-                        if done_item.get("type") == "function_call" and done_item.get("name") == "end_call":
+                        if done_item.get("type") == "function_call" and done_item.get("name") in {"check_calendar_availability", "confirm_calendar_booking"}:
+                            call_id = done_item.get("call_id") or ""
+                            tool_name = done_item.get("name")
+                            try:
+                                if not receptionist.get("appointment_enabled"):
+                                    raise calendar_service.CalendarError(
+                                        "Appointment booking is not enabled for this receptionist", "not_enabled"
+                                    )
+                                args = json.loads(done_item.get("arguments") or "{}")
+                                if tool_name == "check_calendar_availability":
+                                    cur = db.cursor()
+                                    cur.execute("SELECT id FROM call_logs WHERE call_sid=%s ORDER BY id DESC LIMIT 1", (call_sid,))
+                                    log_row = cur.fetchone()
+                                    key_material = f"{tenant_id}:{call_sid or 'pending'}:{args['start_time']}:{args['end_time']}"
+                                    result = calendar_service.create_proposal(
+                                        db, tenant_id, customer_id, (log_row or {}).get("id"),
+                                        "Voice appointment", args["start_time"], args["end_time"],
+                                        hashlib.sha256(key_material.encode()).hexdigest(),
+                                    )
+                                else:
+                                    # Stable within this tenant and exact booking context. The calendar service's
+                                    # unique key makes retried realtime function calls safe.
+                                    cur = db.cursor()
+                                    cur.execute("SELECT id FROM call_logs WHERE call_sid=%s ORDER BY id DESC LIMIT 1", (call_sid,))
+                                    log_row = cur.fetchone()
+                                    result = calendar_service.confirm_proposal(
+                                        db, tenant_id, customer_id, (log_row or {}).get("id"), args["proposal_id"],
+                                    )
+                                    if result.get("status") == "confirmed" and call_sid:
+                                        cur.execute("""UPDATE call_logs SET summary=CONCAT(COALESCE(summary,''), %s)
+                                                       WHERE call_sid=%s""", ("\nAppointment confirmed: " + str(result["appointment_id"]), call_sid))
+                                        db.commit()
+                            except (KeyError, calendar_service.CalendarError) as exc:
+                                result = {"ok": False, "error": str(exc), "category": getattr(exc, "category", "invalid_request")}
+                            await openai_ws.send(json.dumps({"type": "conversation.item.create", "item": {
+                                "type": "function_call_output", "call_id": call_id, "output": json.dumps(result),
+                            }}))
+                            await openai_ws.send(json.dumps({"type": "response.create", "response": {
+                                "output_modalities": response_output_modalities(response_language),
+                                "instructions": "Use the calendar tool result accurately. If unavailable or failed, explain briefly and ask for another slot. Never claim a booking unless status is confirmed.",
+                            }}))
+                        elif done_item.get("type") == "function_call" and done_item.get("name") == "end_call":
                             call_id = done_item.get("call_id") or ""
                             try:
                                 args = json.loads(done_item.get("arguments") or "{}")

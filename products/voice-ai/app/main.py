@@ -24,6 +24,7 @@ from app.api.provisioning import router as provisioning_router
 from app.api.tenant_knowledge import router as tenant_knowledge_router
 from app.api.billing import router as billing_router
 from app.api.receptionists import router as receptionists_router
+from app.api.calendar import router as calendar_router
 
 
 @asynccontextmanager
@@ -212,6 +213,7 @@ app.include_router(provisioning_router)
 app.include_router(tenant_knowledge_router)
 app.include_router(billing_router)
 app.include_router(receptionists_router)
+app.include_router(calendar_router)
 
 
 @app.get("/")
