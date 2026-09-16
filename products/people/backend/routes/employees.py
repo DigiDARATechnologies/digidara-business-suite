@@ -356,14 +356,14 @@ def create_employee():
         activation_token = secrets.token_urlsafe(32)
         hashed_pw = hash_password(secrets.token_urlsafe(32))
         cursor.execute("""
-            INSERT INTO users (employee_id,username,email,password_hash,role,account_status)
-            VALUES (%s,%s,%s,%s,'Employee','Suspended')
-        """, (new_id, base_user, email, hashed_pw))
+            INSERT INTO users (tenant_id, employee_id,username,email,password_hash,role,account_status)
+            VALUES (%s,%s,%s,%s,%s,'Employee','Suspended')
+        """, (g.tenant_id, new_id, base_user, email, hashed_pw))
         user_id = cursor.lastrowid
         cursor.execute("""
-            INSERT INTO employee_credentials (employee_id,username,password,role,account_status)
-            VALUES (%s,%s,%s,'Employee','Suspended')
-        """, (new_id, base_user, hashed_pw))
+            INSERT INTO employee_credentials (tenant_id,employee_id,username,password,role,account_status)
+            VALUES (%s,%s,%s,%s,'Employee','Suspended')
+        """, (g.tenant_id, new_id, base_user, hashed_pw))
         cursor.execute("""
             INSERT INTO tenant_memberships (tenant_id,user_id,employee_id,role,status)
             VALUES (%s,%s,%s,'EMPLOYEE','ACTIVATION_REQUIRED')
@@ -477,6 +477,16 @@ def update_employee(id):
         role_val = data.get('role') if has_permission("tenant.settings.update") else None
         username_val = data.get('username')
         
+        # 1b. Tenant-scoped identity uniqueness: work emails and usernames are
+        # unique per workspace, so the same address may exist in other tenants.
+        if email_val or username_val:
+            cursor.execute(
+                "SELECT u.id FROM users u WHERE u.tenant_id = %s AND u.employee_id <> %s "
+                "AND (LOWER(u.email) = LOWER(%s) OR LOWER(u.username) = LOWER(%s))",
+                (g.tenant_id, id, email_val or '', username_val or ''))
+            if cursor.fetchone():
+                return jsonify({'success': False, 'message': 'Email or username already in use in this workspace'}), 409
+
         # 2. Update Employee Table
         fields = [
             'first_name', 'last_name', 'email', 'phone', 'department', 'department_id', 'designation',

@@ -42,15 +42,41 @@ def login():
 
         try:
             cursor = conn.cursor(dictionary=True)
-            query  = "SELECT * FROM users WHERE LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s)"
-            params = [email, email]
-
+            tenant_slug = str(data.get('tenant_slug') or '').strip().lower()
+            identifier_filter = "(LOWER(u.email) = LOWER(%s) OR LOWER(u.username) = LOWER(%s)"
+            identifier_params = [email, email]
             if email.isdigit():
-                query += " OR employee_id = %s"
-                params.append(int(email))
+                identifier_filter += " OR u.employee_id = %s"
+                identifier_params.append(int(email))
+            identifier_filter += ")"
 
-            cursor.execute(query + " FOR UPDATE", tuple(params))
-            user = cursor.fetchone()
+            if tenant_slug:
+                cursor.execute(
+                    "SELECT u.* FROM users u JOIN tenants t ON t.id = u.tenant_id "
+                    "WHERE t.slug = %s AND " + identifier_filter + " FOR UPDATE",
+                    [tenant_slug] + identifier_params)
+                user = cursor.fetchone()
+            else:
+                cursor.execute(
+                    "SELECT u.id FROM users u WHERE " + identifier_filter,
+                    tuple(identifier_params))
+                if len(cursor.fetchall()) > 1:
+                    cursor.execute(
+                        "SELECT t.name, t.slug FROM users u JOIN tenants t ON t.id = u.tenant_id "
+                        "WHERE " + identifier_filter,
+                        tuple(identifier_params))
+                    workspaces = [{'name': r['name'], 'slug': r['slug']} for r in cursor.fetchall()]
+                    return jsonify({
+                        "success": False,
+                        "error": "This email is used by multiple workspaces. Select your workspace to continue.",
+                        "code": "TENANT_REQUIRED",
+                        "workspaces": workspaces
+                    }), 409
+                cursor.execute(
+                    "SELECT u.* FROM users u WHERE " + identifier_filter + " FOR UPDATE",
+                    tuple(identifier_params))
+                user = cursor.fetchone()
+
 
             if not user:
                 write_audit("auth.login.failure", "session", result="FAILURE", metadata={"reason": "invalid_credentials"})
@@ -318,9 +344,16 @@ def assign_credentials():
 
     try:
         cursor = conn.cursor(dictionary=True)
-        cursor.execute("SELECT id FROM users WHERE email=%s OR username=%s", (email, username))
+        cursor.execute(
+            "SELECT id FROM users WHERE tenant_id=%s AND (email=%s OR username=%s)",
+            (g.tenant_id, email, username))
         if cursor.fetchone():
-            return jsonify({"error": "Username or email already exists"}), 400
+            return jsonify({"error": "Username or email already exists in this workspace"}), 400
+        cursor.execute(
+            "SELECT id FROM employees WHERE tenant_id=%s AND email=%s",
+            (g.tenant_id, email))
+        if cursor.fetchone():
+            return jsonify({"error": "An employee with this email already exists in this workspace"}), 400
 
         parts      = name.split(' ', 1)
         first_name = parts[0]
@@ -334,8 +367,8 @@ def assign_credentials():
         password_hash = hash_password(password)
 
         cursor.execute(
-            "INSERT INTO users (employee_id, username, email, password_hash, role, account_status) VALUES (%s,%s,%s,%s,%s,%s)",
-            (employee_id, username, email, password_hash, role, status)
+            "INSERT INTO users (tenant_id, employee_id, username, email, password_hash, role, account_status) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (g.tenant_id, employee_id, username, email, password_hash, role, status)
         )
         user_id = cursor.lastrowid
         membership_role = 'COMPANY_ADMIN' if str(role).lower() in ('admin', 'administrator') else 'EMPLOYEE'

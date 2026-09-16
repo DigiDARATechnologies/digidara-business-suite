@@ -14,7 +14,7 @@ def phase_c(state, monkeypatch):
     # Complete both tenants' role matrices without changing Phase A/B fixtures.
     for uid, emp, role in ((5, 202, 'HR_ADMIN'), (6, 203, 'EMPLOYEE')):
         state['sql']("INSERT INTO employees (id,tenant_id,first_name,last_name,email,status) VALUES (%s,2,'Synthetic','Worker',%s,'Active')", (emp, f'user{uid}@example.invalid'))
-        state['sql']("INSERT INTO users (id,employee_id,username,email,password_hash,role,account_status) VALUES (%s,%s,%s,%s,%s,'Employee','Active')", (uid, emp, f'user{uid}', f'user{uid}@example.invalid', HASH))
+        state['sql']("INSERT INTO users (tenant_id,id,employee_id,username,email,password_hash,role,account_status) VALUES (2,%s,%s,%s,%s,%s,'Employee','Active')", (uid, emp, f'user{uid}', f'user{uid}@example.invalid', HASH))
         state['sql']("INSERT INTO tenant_memberships (id,tenant_id,user_id,employee_id,role,status) VALUES (%s,2,%s,%s,%s,'ACTIVE')", (uid, uid, emp, role))
     alerts = []
     monkeypatch.setattr(WhatsAppService, 'send_leave_application_alert', lambda data: alerts.append(data) or (True, 'mocked'))

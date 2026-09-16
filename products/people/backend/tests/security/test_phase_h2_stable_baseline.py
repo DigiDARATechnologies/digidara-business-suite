@@ -94,4 +94,4 @@ def test_release_checklist_has_all_operational_stages():
 
 def test_no_new_migration_for_documentation_phase():
     versions=sorted(path.name for path in (PRODUCT/'backend/migrations/versions').glob('[0-9][0-9][0-9]_*.py'))
-    assert versions[-1]=='014_phase1_hardening.py'
+    assert versions[-1]=='015_multi_tenant_identity.py'
