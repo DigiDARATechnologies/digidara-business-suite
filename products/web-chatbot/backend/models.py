@@ -170,6 +170,31 @@ class Lead(Base):
     crm_external_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
 
 
+class CrmOutboxEvent(Base):
+    """Durable, idempotent delivery of captured leads to the CRM's signed
+    lead-push receiver (POST /api/integrations/leads). Mirrors the shape
+    and retry semantics of Voice AI's crm_outbox_service.py -- write the
+    event locally first, then attempt delivery; a failed/unreachable CRM
+    never loses the lead, it just keeps retrying with backoff.
+    """
+
+    __tablename__ = "crm_outbox_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    lead_id: Mapped[str] = mapped_column(ForeignKey("leads.id"), nullable=False, index=True)
+    event_key: Mapped[str] = mapped_column(String(190), nullable=False, unique=True)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(190), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
 class WhatsAppConnection(Base):
     __tablename__ = "whatsapp_connections"
 

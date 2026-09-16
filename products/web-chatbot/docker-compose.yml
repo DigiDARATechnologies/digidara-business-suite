@@ -1,26 +1,4 @@
 services:
-  db:
-    image: mysql:8.4
-    restart: unless-stopped
-    environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE}
-      MYSQL_USER: ${MYSQL_USER}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-    ports:
-      # Host-side port only, so this doesn't collide with a local MySQL
-      # install on 3306. The backend always reaches this over the internal
-      # docker network as db:3306, unaffected by this mapping.
-      - "3307:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-
   backend:
     build:
       context: ./backend
@@ -28,20 +6,24 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      DATABASE_URL: ${DATABASE_URL_DOCKER}
+      DATABASE_URL: ${DATABASE_URL_DOCKER_LOCAL}
       PUBLIC_APP_BASE_URL: ${PUBLIC_APP_BASE_URL:-http://localhost:3000}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-${PUBLIC_APP_BASE_URL:-http://localhost:3000}}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
     ports:
-      - "8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
+      - "8001:8000"
+    networks:
+      - chatbot-net
+      - digidara-shared-net
 
   frontend:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8001}
         PUBLIC_APP_BASE_URL: ${PUBLIC_APP_BASE_URL:-http://localhost:3000}
         NEXT_PUBLIC_APP_BASE_URL: ${PUBLIC_APP_BASE_URL:-http://localhost:3000}
     environment:
@@ -52,6 +34,12 @@ services:
       - "3000:3000"
     depends_on:
       - backend
+    networks:
+      - chatbot-net
+      - digidara-shared-net
 
-volumes:
-  mysql_data:
+networks:
+  chatbot-net:
+    driver: bridge
+  digidara-shared-net:
+    external: true
