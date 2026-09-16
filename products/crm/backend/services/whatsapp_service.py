@@ -5,6 +5,7 @@ import requests
 from flask import current_app
 from extensions import db
 from models import CompanySettings
+from routes.utils import current_tenant_id
 from services.integration_service import integration_config
 
 
@@ -18,7 +19,7 @@ def whatsapp_recipient(value):
 
 
 def whatsapp_credentials():
-    settings = db.session.get(CompanySettings, 1)
+    settings = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     configured = integration_config("whatsapp")
     token = (
         current_app.config.get("WHATSAPP_ACCESS_TOKEN")

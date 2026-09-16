@@ -12,20 +12,20 @@ from services.ai_service import summarize_communication
 from services.email_service import send_email
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
-from .utils import current_user, permission_required
+from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("communication", __name__, url_prefix="/api/communication")
 
 
 def scoped_customers():
     user = current_user()
-    query = Customer.query.filter(Customer.lead_id.isnot(None))
+    query = Customer.query.filter(Customer.tenant_id == current_tenant_id(), Customer.lead_id.isnot(None))
     return query if has_permission(user, "leads", "assign") else query.filter(Customer.assigned_to == user.id)
 
 
 def scoped_leads():
     user = current_user()
-    query = Lead.query
+    query = Lead.query.filter(Lead.tenant_id == current_tenant_id())
     return query if has_permission(user, "leads", "assign") else query.filter(Lead.assigned_to == user.id)
 
 
@@ -36,7 +36,7 @@ def scoped_person(recipient_type, recipient_id):
         return scoped_leads().filter(Lead.id == recipient_id).first_or_404()
     if recipient_type == "employee":
         user = current_user()
-        query = User.query.filter(User.id == recipient_id) if has_permission(user, "leads", "assign") else User.query.filter(User.id == user.id)
+        query = User.query.filter(User.tenant_id == current_tenant_id(), User.id == recipient_id) if has_permission(user, "leads", "assign") else User.query.filter(User.tenant_id == current_tenant_id(), User.id == user.id)
         return query.first_or_404()
     return None
 
@@ -159,9 +159,9 @@ def upsert_whatsapp_lead(row, actor_id):
         return None, "missing_phone"
 
     external_id = lead_external_id(phone)
-    lead = Lead.query.filter_by(source_system="whatsapp_bot", external_id=external_id).first()
+    lead = Lead.query.filter_by(tenant_id=current_tenant_id(), source_system="whatsapp_bot", external_id=external_id).first()
     if not lead:
-        lead = Lead.query.filter_by(phone=normalized_phone, source="whatsapp").first()
+        lead = Lead.query.filter_by(tenant_id=current_tenant_id(), phone=normalized_phone, source="whatsapp").first()
 
     is_new = lead is None
     if is_new:
@@ -174,6 +174,7 @@ def upsert_whatsapp_lead(row, actor_id):
             tag="new",
             status="new",
             assigned_to=actor_id,
+            tenant_id=current_tenant_id(),
         )
         db.session.add(lead)
 
@@ -203,6 +204,7 @@ def upsert_whatsapp_lead(row, actor_id):
         entity_id=lead.id,
         entity_name=lead.name,
         meta=external_id,
+        tenant_id=lead.tenant_id,
     ))
     return lead, "created" if is_new else "updated"
 
@@ -229,7 +231,7 @@ def quick_send():
         result = send_whatsapp_template(person.phone, template_used, language, [person.name, service, body])
     else:
         result = send_whatsapp(person.phone, body)
-    log = MessageLog(recipient_type=rtype, recipient_id=rid, recipient_name=person.name, channel=channel, message_body=body, template_used=template_used, status=message_status(result))
+    log = MessageLog(recipient_type=rtype, recipient_id=rid, recipient_name=person.name, channel=channel, message_body=body, template_used=template_used, status=message_status(result), tenant_id=person.tenant_id)
     db.session.add(log)
     db.session.commit()
     return jsonify(log.to_dict()), 201
@@ -273,6 +275,7 @@ def bulk_whatsapp():
             message_body=message,
             template_used=template,
             status=status,
+            tenant_id=person.tenant_id,
         )
         db.session.add(log)
         logs.append(log)
@@ -333,7 +336,7 @@ def customer_recipients():
 @permission_required("communication", "view")
 def logs():
     user = current_user()
-    query = MessageLog.query
+    query = MessageLog.query.filter(MessageLog.tenant_id == current_tenant_id())
     recipient_type = (request.args.get("recipient_type") or "").strip()
     if recipient_type:
         query = query.filter(MessageLog.recipient_type == recipient_type)
@@ -353,7 +356,7 @@ def logs():
 @permission_required("communication", "view")
 def summaries():
     user = current_user()
-    query = CommunicationSummary.query
+    query = CommunicationSummary.query.filter(CommunicationSummary.tenant_id == current_tenant_id())
     if not has_permission(user, "leads", "assign"):
         customer_ids = scoped_customers().with_entities(Customer.id)
         lead_ids = scoped_leads().with_entities(Lead.id)
@@ -376,7 +379,7 @@ def create_summary():
     person = scoped_person(rtype, rid)
     if not person:
         return jsonify({"message": "Recipient type must be customer, lead, or employee"}), 400
-    q = MessageLog.query.filter_by(recipient_type=rtype, recipient_id=rid)
+    q = MessageLog.query.filter_by(tenant_id=person.tenant_id, recipient_type=rtype, recipient_id=rid)
     if channel != "Mixed":
         q = q.filter_by(channel=channel)
     messages = q.order_by(MessageLog.sent_at.desc()).limit(30).all()
@@ -393,6 +396,7 @@ def create_summary():
         message_count=len(messages),
         model=result["model"],
         created_by=current_user().id,
+        tenant_id=person.tenant_id,
     )
     db.session.add(row)
     db.session.commit()

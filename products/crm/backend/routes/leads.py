@@ -12,7 +12,7 @@ from services.lead_scoring_service import lead_scoring_signature, rescore_if_cha
 from services.lost_reason_service import canonical_lost_reason, validate_lost_reason
 from services.whatsapp_service import send_whatsapp
 from services.workflow_service import run_lead_workflows
-from .utils import current_user, log_activity, permission_required, parse_date, update_model
+from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, update_model
 
 bp = Blueprint("leads", __name__, url_prefix="/api/leads")
 ALLOWED = [
@@ -30,7 +30,7 @@ IST_OFFSET = timedelta(hours=5, minutes=30)
 
 def scoped():
     user = current_user()
-    q = Lead.query
+    q = Lead.query.filter(Lead.tenant_id == current_tenant_id())
     return q if user.role == "admin" else q.filter(Lead.assigned_to == user.id)
 
 
@@ -148,7 +148,7 @@ def convert_won_lead_to_customer(lead):
     customer = Customer.query.filter_by(lead_id=lead.id).first()
     is_new = customer is None
     if not customer:
-        customer = Customer(lead_id=lead.id)
+        customer = Customer(lead_id=lead.id, tenant_id=lead.tenant_id)
         db.session.add(customer)
     customer.name = lead.name
     customer.phone = lead.phone
@@ -247,6 +247,7 @@ def leads_overview():
 @permission_required("leads", "assign")
 def assignees():
     rows = User.query.filter(
+        User.tenant_id == current_tenant_id(),
         User.is_active == 1,
         User.role != "admin",
     ).order_by(User.name.asc()).all()
@@ -350,7 +351,7 @@ def create_lead():
     else:
         assigned_staff = actor
         data["assigned_to"] = actor.id
-    lead = normalize_lead(update_model(Lead(), data, ALLOWED))
+    lead = normalize_lead(update_model(Lead(tenant_id=current_tenant_id()), data, ALLOWED))
     normalize_consent(lead, data, actor.id)
     if "expected_close_date" in data:
         lead.expected_close_date = parse_date(data["expected_close_date"]) if data.get("expected_close_date") else None
@@ -377,8 +378,8 @@ def detail(id):
 @permission_required("leads", "view")
 def timeline(id):
     lead = scoped().filter_by(id=id).first_or_404()
-    messages = MessageLog.query.filter_by(recipient_type="lead", recipient_id=lead.id).order_by(MessageLog.sent_at.desc()).limit(20).all()
-    activity = ActivityLog.query.filter_by(entity_type="lead", entity_id=lead.id).order_by(ActivityLog.created_at.desc()).limit(20).all()
+    messages = MessageLog.query.filter_by(tenant_id=lead.tenant_id, recipient_type="lead", recipient_id=lead.id).order_by(MessageLog.sent_at.desc()).limit(20).all()
+    activity = ActivityLog.query.filter_by(tenant_id=lead.tenant_id, entity_type="lead", entity_id=lead.id).order_by(ActivityLog.created_at.desc()).limit(20).all()
     items = [{
         "kind": "lead",
         "title": "Lead created",

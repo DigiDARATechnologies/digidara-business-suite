@@ -7,6 +7,7 @@ class AIInteraction(db.Model):
     __tablename__ = "ai_interactions"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     conversation_id = db.Column(db.String(64), index=True)
     conversation_title = db.Column(db.String(160))

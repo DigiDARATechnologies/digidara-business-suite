@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import ActivityLog, AIFollowUpHistory, CompanySettings, Lead, MessageLog, RolePermission, User
+from models import ActivityLog, AIFollowUpHistory, CompanySettings, Lead, MessageLog, RolePermission, Tenant, User
 from services.ai_service import generate_followup_message
 from services.lead_assignment_service import send_lead_assignment_notification
 from routes.ai_followups import skip_reason
@@ -26,10 +26,12 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
-        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1)
-        self.staff = User(name="Sales Staff", email="staff@example.com", phone="9000000099", role="staff", department="sales", is_active=1)
-        self.inactive = User(name="Inactive Staff", email="inactive@example.com", role="staff", is_active=0)
+        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
+        self.staff = User(name="Sales Staff", email="staff@example.com", phone="9000000099", role="staff", department="sales", is_active=1, tenant_id=1)
+        self.inactive = User(name="Inactive Staff", email="inactive@example.com", role="staff", is_active=0, tenant_id=1)
         for user in (self.admin, self.staff, self.inactive):
             user.set_password("Password@123")
             db.session.add(user)
@@ -111,7 +113,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
         send_template.return_value = {"ok": True, "data": {"messages": [{"id": "wamid.test"}]}}
         lead = Lead(
             name="Priya", phone="9888877777", service="GenAI Course", course_name="GenAI Course",
-            lead_category="course", tag="hot", assigned_to=self.staff.id,
+            lead_category="course", tag="hot", assigned_to=self.staff.id, tenant_id=1,
         )
         db.session.add(lead)
         db.session.flush()
@@ -131,7 +133,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     @patch("routes.leads.send_lead_assignment_notification")
     def test_reassignment_notifies_only_when_assignee_changes(self, assignment_notification):
-        lead = Lead(name="Reassign Me", phone="9000000088", service="Course", assigned_to=self.inactive.id)
+        lead = Lead(name="Reassign Me", phone="9000000088", service="Course", assigned_to=self.inactive.id, tenant_id=1)
         db.session.add(lead)
         db.session.commit()
 
@@ -149,8 +151,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     @patch("routes.leads.send_lead_assignment_notification")
     def test_bulk_assignment_notifies_each_new_assignee_once(self, assignment_notification):
-        already_assigned = Lead(name="Already Assigned", phone="9000000077", service="Course", assigned_to=self.staff.id)
-        newly_assigned = Lead(name="Newly Assigned", phone="9000000066", service="Project", assigned_to=self.inactive.id)
+        already_assigned = Lead(name="Already Assigned", phone="9000000077", service="Course", assigned_to=self.staff.id, tenant_id=1)
+        newly_assigned = Lead(name="Newly Assigned", phone="9000000066", service="Project", assigned_to=self.inactive.id, tenant_id=1)
         db.session.add_all([already_assigned, newly_assigned])
         db.session.commit()
 
@@ -165,7 +167,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(assignment_notification.call_args.args[0].id, newly_assigned.id)
 
     def test_lost_status_requires_a_standard_why_lost_category(self):
-        lead = Lead(name="Potential Loss", phone="9000000065", service="Course", assigned_to=self.staff.id)
+        lead = Lead(name="Potential Loss", phone="9000000065", service="Course", assigned_to=self.staff.id, tenant_id=1)
         db.session.add(lead)
         db.session.commit()
 
@@ -184,7 +186,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(selected.get_json()["lost_reason"], "Payment too high")
 
     def test_other_loss_category_requires_and_preserves_details(self):
-        lead = Lead(name="Other Loss", phone="9000000064", service="Course", assigned_to=self.staff.id)
+        lead = Lead(name="Other Loss", phone="9000000064", service="Course", assigned_to=self.staff.id, tenant_id=1)
         db.session.add(lead)
         db.session.commit()
 
@@ -205,8 +207,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     def test_dashboard_combines_legacy_loss_keywords_into_categories(self):
         db.session.add_all([
-            Lead(name="Legacy Budget", phone="9000000063", service="Course", assigned_to=self.staff.id, status="lost", lost_reason="Budget issue"),
-            Lead(name="Current Price", phone="9000000062", service="Course", assigned_to=self.staff.id, status="lost", lost_reason="Payment too high"),
+            Lead(name="Legacy Budget", phone="9000000063", service="Course", assigned_to=self.staff.id, status="lost", lost_reason="Budget issue", tenant_id=1),
+            Lead(name="Current Price", phone="9000000062", service="Course", assigned_to=self.staff.id, status="lost", lost_reason="Payment too high", tenant_id=1),
         ])
         db.session.commit()
 
@@ -245,7 +247,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
         }
         lead = Lead(
             name="Notes Lead", phone="9000000055", service="AI Course",
-            notes="Asked for course fees", assigned_to=self.staff.id,
+            notes="Asked for course fees", assigned_to=self.staff.id, tenant_id=1,
         )
         db.session.add(lead)
         db.session.commit()
@@ -265,9 +267,9 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.app.config["GROQ_API_KEY"] = ""
         lead = Lead(
             name="Priya", phone="9000000044", service="GenAI Course",
-            notes="Requested the weekend batch details", assigned_to=self.staff.id,
+            notes="Requested the weekend batch details", assigned_to=self.staff.id, tenant_id=1,
         )
-        settings = CompanySettings(ai_followup_llm_model="llama-3.3-70b-versatile")
+        settings = CompanySettings(ai_followup_llm_model="llama-3.3-70b-versatile", tenant_id=1)
 
         first = generate_followup_message(lead, "", settings, variation_index=0)["message"]
         second = generate_followup_message(lead, "", settings, variation_index=1)["message"]
@@ -279,14 +281,14 @@ class LeadAssignmentTestCase(unittest.TestCase):
     def test_automatic_acknowledgement_does_not_block_scheduled_followup(self):
         lead = Lead(
             name="Automation Test", phone="9000000043", service="GenAI Course",
-            assigned_to=self.staff.id,
+            assigned_to=self.staff.id, tenant_id=1,
         )
         db.session.add(lead)
         db.session.flush()
         db.session.add(MessageLog(
             recipient_type="lead", recipient_id=lead.id, recipient_name=lead.name,
             channel="WhatsApp", message_body="Enquiry received",
-            template_used=self.app.config["WHATSAPP_LEAD_TEMPLATE_NAME"], status="sent",
+            template_used=self.app.config["WHATSAPP_LEAD_TEMPLATE_NAME"], status="sent", tenant_id=1,
         ))
         db.session.commit()
 
@@ -295,15 +297,15 @@ class LeadAssignmentTestCase(unittest.TestCase):
         db.session.add(MessageLog(
             recipient_type="lead", recipient_id=lead.id, recipient_name=lead.name,
             channel="WhatsApp", message_body="Manual salesperson message",
-            template_used=None, status="sent",
+            template_used=None, status="sent", tenant_id=1,
         ))
         db.session.commit()
 
         self.assertEqual(skip_reason(lead), "Recent salesperson communication exists")
 
     def test_staff_can_list_and_open_only_assigned_leads(self):
-        own = Lead(name="My Lead", phone="9000000001", service="Course", assigned_to=self.staff.id)
-        other = Lead(name="Other Lead", phone="9000000002", service="Project", assigned_to=self.inactive.id)
+        own = Lead(name="My Lead", phone="9000000001", service="Course", assigned_to=self.staff.id, tenant_id=1)
+        other = Lead(name="Other Lead", phone="9000000002", service="Project", assigned_to=self.inactive.id, tenant_id=1)
         db.session.add_all([own, other])
         db.session.commit()
 
@@ -322,12 +324,12 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(other_followups.status_code, 404)
 
     def test_ai_followup_workbench_and_mutations_are_scoped_to_assigned_leads(self):
-        own = Lead(name="My Follow-up", phone="9000000011", service="Course", assigned_to=self.staff.id)
-        other = Lead(name="Private Follow-up", phone="9000000012", service="Project", assigned_to=self.inactive.id)
+        own = Lead(name="My Follow-up", phone="9000000011", service="Course", assigned_to=self.staff.id, tenant_id=1)
+        other = Lead(name="Private Follow-up", phone="9000000012", service="Project", assigned_to=self.inactive.id, tenant_id=1)
         db.session.add_all([own, other])
         db.session.flush()
-        own_history = AIFollowUpHistory(lead_id=own.id, user_id=self.staff.id, generated_message="Own", idempotency_key="own-history")
-        other_history = AIFollowUpHistory(lead_id=other.id, user_id=self.inactive.id, generated_message="Other", idempotency_key="other-history")
+        own_history = AIFollowUpHistory(lead_id=own.id, user_id=self.staff.id, generated_message="Own", idempotency_key="own-history", tenant_id=1)
+        other_history = AIFollowUpHistory(lead_id=other.id, user_id=self.inactive.id, generated_message="Other", idempotency_key="other-history", tenant_id=1)
         db.session.add_all([own_history, other_history])
         db.session.commit()
 
@@ -343,12 +345,12 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(self.client.post(f"/api/ai-followups/history/{other_history.id}/send", headers=self.staff_headers).status_code, 404)
 
     def test_sent_ai_followup_cannot_be_sent_twice(self):
-        lead = Lead(name="Sent Lead", phone="9000000013", service="Course", assigned_to=self.staff.id)
+        lead = Lead(name="Sent Lead", phone="9000000013", service="Course", assigned_to=self.staff.id, tenant_id=1)
         db.session.add(lead)
         db.session.flush()
         history = AIFollowUpHistory(
             lead_id=lead.id, user_id=self.staff.id, generated_message="Already sent",
-            status="sent", delivery_status="sent", idempotency_key="already-sent",
+            status="sent", delivery_status="sent", idempotency_key="already-sent", tenant_id=1,
         )
         db.session.add(history)
         db.session.commit()
@@ -360,14 +362,14 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     def test_staff_scheduled_run_is_scoped_to_assigned_leads(self):
         db.session.add(RolePermission(role="staff", page_key="ai_followups", action="run", allowed=1))
-        settings = CompanySettings(id=1, ai_followups_enabled=True, ai_followup_max_count=6)
+        settings = CompanySettings(id=1, ai_followups_enabled=True, ai_followup_max_count=6, tenant_id=1)
         own = Lead(
             name="My Due Lead", phone="9000000014", service="Course", assigned_to=self.staff.id,
-            notes="Do not contact", ai_followup_enabled=True, ai_next_followup_at=datetime(2020, 1, 1),
+            notes="Do not contact", ai_followup_enabled=True, ai_next_followup_at=datetime(2020, 1, 1), tenant_id=1,
         )
         other = Lead(
             name="Other Due Lead", phone="9000000015", service="Project", assigned_to=self.inactive.id,
-            notes="Do not contact", ai_followup_enabled=True, ai_next_followup_at=datetime(2020, 1, 1),
+            notes="Do not contact", ai_followup_enabled=True, ai_next_followup_at=datetime(2020, 1, 1), tenant_id=1,
         )
         db.session.add_all([settings, own, other])
         db.session.commit()
@@ -393,8 +395,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertTrue(permissions["leads"]["assign"])
         self.assertTrue(permissions["reports"]["view"])
 
-        own = Lead(name="Still Mine", phone="9000000005", service="Course", assigned_to=self.staff.id)
-        other = Lead(name="Still Hidden", phone="9000000006", service="Course", assigned_to=self.inactive.id)
+        own = Lead(name="Still Mine", phone="9000000005", service="Course", assigned_to=self.staff.id, tenant_id=1)
+        other = Lead(name="Still Hidden", phone="9000000006", service="Course", assigned_to=self.inactive.id, tenant_id=1)
         db.session.add_all([own, other])
         db.session.commit()
         listing = self.client.get("/api/leads/", headers=self.staff_headers)
@@ -402,8 +404,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     def test_staff_dashboard_uses_only_assigned_leads(self):
         db.session.add_all([
-            Lead(name="My Won Lead", phone="9000000003", service="Course", assigned_to=self.staff.id, status="won", lead_category="course"),
-            Lead(name="Other Lost Lead", phone="9000000004", service="Project", assigned_to=self.inactive.id, status="lost", lead_category="business"),
+            Lead(name="My Won Lead", phone="9000000003", service="Course", assigned_to=self.staff.id, status="won", lead_category="course", tenant_id=1),
+            Lead(name="Other Lost Lead", phone="9000000004", service="Project", assigned_to=self.inactive.id, status="lost", lead_category="business", tenant_id=1),
         ])
         db.session.commit()
 
@@ -422,7 +424,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
         information -- a staff member's own dashboard request must never
         receive it, even though their own leads/tasks are otherwise
         correctly visible to them."""
-        db.session.add(Lead(name="Staff Perf Lead", phone="9000000007", service="Course", assigned_to=self.staff.id, status="won"))
+        db.session.add(Lead(name="Staff Perf Lead", phone="9000000007", service="Course", assigned_to=self.staff.id, status="won", tenant_id=1))
         db.session.commit()
 
         staff_response = self.client.get("/api/reports/owner-overview", headers=self.staff_headers)
@@ -434,9 +436,9 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     def test_recent_activity_is_scoped_to_the_caller_for_non_admins(self):
         db.session.add_all([
-            ActivityLog(user_id=self.staff.id, action="lead_updated", entity_name="My Own Action"),
-            ActivityLog(user_id=self.admin.id, action="lead_updated", entity_name="Someone Elses Action"),
-            ActivityLog(user_id=None, action="ai_followup_skipped", entity_name="System Action"),
+            ActivityLog(user_id=self.staff.id, action="lead_updated", entity_name="My Own Action", tenant_id=1),
+            ActivityLog(user_id=self.admin.id, action="lead_updated", entity_name="Someone Elses Action", tenant_id=1),
+            ActivityLog(user_id=None, action="ai_followup_skipped", entity_name="System Action", tenant_id=1),
         ])
         db.session.commit()
 

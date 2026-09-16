@@ -8,7 +8,7 @@ os.environ["JWT_SECRET_KEY"] = "test-integration-jwt-key-over-32-bytes"
 
 from app import create_app
 from extensions import db
-from models import Integration
+from models import Integration, Tenant
 from services.email_service import email_credentials
 from services.whatsapp_service import whatsapp_credentials
 
@@ -29,6 +29,8 @@ class IntegrationServiceTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
     def tearDown(self):
         db.session.remove()
@@ -45,7 +47,7 @@ class IntegrationServiceTestCase(unittest.TestCase):
                 "api_key": "test-api-key",
                 "api_url": "https://graph.facebook.com/v19.0",
                 "sender_number": "957554507448611",
-            },
+            }, tenant_id=1,
         ))
         db.session.commit()
 
@@ -67,7 +69,7 @@ class IntegrationServiceTestCase(unittest.TestCase):
                 "smtp_port": 587,
                 "from_email": "sender@example.com",
                 "app_password": "abcd efgh ijkl mnop",
-            },
+            }, tenant_id=1,
         ))
         db.session.commit()
 
@@ -85,7 +87,7 @@ class IntegrationServiceTestCase(unittest.TestCase):
             type="whatsapp",
             is_active=True,
             agency_id=99,
-            config={"api_key": "wrong-agency", "sender_number": "123"},
+            config={"api_key": "wrong-agency", "sender_number": "123"}, tenant_id=1,
         ))
         db.session.commit()
 

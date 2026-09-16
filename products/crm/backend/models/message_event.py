@@ -7,6 +7,7 @@ class MessageEvent(db.Model):
     __tablename__ = "message_events"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     agency_id = db.Column(db.Integer, index=True)
     provider_message_id = db.Column(db.String(190), index=True)
     campaign_recipient_id = db.Column(db.Integer, db.ForeignKey("campaign_recipients.id", ondelete="SET NULL"), index=True)

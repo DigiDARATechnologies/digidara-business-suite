@@ -6,6 +6,7 @@ class CommunicationSummary(db.Model):
     __tablename__ = "communication_summaries"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     recipient_type = db.Column(db.Text, nullable=False)
     recipient_id = db.Column(db.Integer, nullable=False)
     recipient_name = db.Column(db.Text)

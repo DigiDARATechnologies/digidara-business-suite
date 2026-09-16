@@ -12,7 +12,7 @@ from app import create_app
 from extensions import db
 from models import (
     AIInteraction, ActivityLog, Campaign, Customer, Lead, MessageLog, Notification,
-    SavedView, Task, User, WorkflowRule,
+    SavedView, Task, Tenant, User, WorkflowRule,
 )
 
 
@@ -24,9 +24,11 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
-        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1)
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
+        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         self.admin.set_password("Admin@1234")
-        self.employee = User(name="Delete Me", email="delete.me@example.com", role="staff", is_active=1)
+        self.employee = User(name="Delete Me", email="delete.me@example.com", role="staff", is_active=1, tenant_id=1)
         self.employee.set_password("Staff@1234")
         db.session.add_all([self.admin, self.employee])
         db.session.commit()
@@ -40,26 +42,26 @@ class EmployeeDeletionTestCase(unittest.TestCase):
 
     def test_delete_physically_removes_employee_and_preserves_business_records(self):
         employee_id = self.employee.id
-        lead = Lead(name="Owned Lead", phone="9000000301", service="Course", assigned_to=employee_id)
+        lead = Lead(name="Owned Lead", phone="9000000301", service="Course", assigned_to=employee_id, tenant_id=1)
         db.session.add(lead)
         db.session.flush()
         customer = Customer(
             lead_id=lead.id, name="Owned Customer", phone="9000000301", service="Course",
-            assigned_to=employee_id,
+            assigned_to=employee_id, tenant_id=1,
         )
-        task = Task(title="Owned Task", assigned_to=employee_id, created_by=employee_id)
+        task = Task(title="Owned Task", assigned_to=employee_id, created_by=employee_id, tenant_id=1)
         campaign = Campaign(
             name="Owned Campaign", channel="email", audience="leads", message_body="Hello",
-            created_by=employee_id,
+            created_by=employee_id, tenant_id=1,
         )
-        workflow = WorkflowRule(name="Owned Workflow", actions="[]", created_by=employee_id)
+        workflow = WorkflowRule(name="Owned Workflow", actions="[]", created_by=employee_id, tenant_id=1)
         db.session.add_all([
             customer, task, campaign, workflow,
-            ActivityLog(user_id=employee_id, action="updated lead", entity_type="lead", entity_id=lead.id),
-            MessageLog(recipient_type="employee", recipient_id=employee_id, recipient_name="Delete Me", channel="WhatsApp"),
-            Notification(user_id=employee_id, title="Personal notification"),
-            SavedView(user_id=employee_id, module="leads", name="My view", filters="{}"),
-            AIInteraction(user_id=employee_id, prompt="My prompt", response="My response"),
+            ActivityLog(user_id=employee_id, action="updated lead", entity_type="lead", entity_id=lead.id, tenant_id=1),
+            MessageLog(recipient_type="employee", recipient_id=employee_id, recipient_name="Delete Me", channel="WhatsApp", tenant_id=1),
+            Notification(user_id=employee_id, title="Personal notification", tenant_id=1),
+            SavedView(user_id=employee_id, module="leads", name="My view", filters="{}", tenant_id=1),
+            AIInteraction(user_id=employee_id, prompt="My prompt", response="My response", tenant_id=1),
         ])
         db.session.commit()
 

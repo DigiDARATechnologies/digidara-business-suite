@@ -6,6 +6,7 @@ class Lead(db.Model):
     __tablename__ = "leads"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     name = db.Column(db.Text, nullable=False)
     phone = db.Column(db.Text, nullable=False)
     email = db.Column(db.Text)

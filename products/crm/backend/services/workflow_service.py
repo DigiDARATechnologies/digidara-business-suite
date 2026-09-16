@@ -54,16 +54,16 @@ def conditions_match(lead, conditions):
 def notification_user(action, lead):
     target = action.get("target", "assignee")
     if target == "specific_user":
-        return User.query.get(action.get("user_id"))
+        return User.query.filter_by(id=action.get("user_id"), tenant_id=lead.tenant_id).first()
     if lead.assigned_to:
-        return User.query.get(lead.assigned_to)
+        return User.query.filter_by(id=lead.assigned_to, tenant_id=lead.tenant_id).first()
     return None
 
 
 def execute_action(action, lead, actor_user):
     action_type = action.get("type")
     if action_type == "assign_to_user":
-        user = User.query.get(action.get("user_id"))
+        user = User.query.filter_by(id=action.get("user_id"), tenant_id=lead.tenant_id).first()
         if not user or not user.is_active:
             raise ValueError("Assign action user_id is invalid")
         lead.assigned_to = user.id
@@ -75,7 +75,7 @@ def execute_action(action, lead, actor_user):
             raise ValueError("Notification target user is invalid")
         title = render_template(action.get("title") or "Workflow notification", lead)
         body = render_template(action.get("body") or f"Lead {lead.name} matched a workflow rule.", lead)
-        db.session.add(Notification(user_id=user.id, type="workflow", title=title, body=body))
+        db.session.add(Notification(user_id=user.id, type="workflow", title=title, body=body, tenant_id=lead.tenant_id))
         return f"Notification created for {user.name}"
 
     if action_type == "send_whatsapp":
@@ -89,6 +89,7 @@ def execute_action(action, lead, actor_user):
             message_body=body,
             template_used="Workflow automation",
             status=message_status(result),
+            tenant_id=lead.tenant_id,
         ))
         if not result.get("ok") and not result.get("skipped"):
             raise ValueError(result.get("error") or "WhatsApp send failed")
@@ -106,6 +107,7 @@ def execute_action(action, lead, actor_user):
             message_body=body,
             template_used="Workflow automation",
             status=message_status(result),
+            tenant_id=lead.tenant_id,
         ))
         if not result.get("ok") and not result.get("skipped"):
             raise ValueError(result.get("error") or "Email send failed")
@@ -121,11 +123,13 @@ def record_run(rule, lead, status, detail):
         entity_id=lead.id,
         status=status,
         detail=detail,
+        tenant_id=rule.tenant_id,
     ))
 
 
 def run_lead_workflows(lead, old_status, new_status, actor_user):
     rules = WorkflowRule.query.filter_by(
+        tenant_id=lead.tenant_id,
         entity_type="lead",
         trigger_type="status_changed",
         is_active=1,

@@ -7,7 +7,7 @@ from flask import Blueprint, jsonify
 from extensions import db
 from models import ActivityLog, Lead
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
-from .utils import current_user, permission_required
+from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("external_sources", __name__, url_prefix="/api/external-sources")
 
@@ -133,12 +133,12 @@ def upsert_website_lead(table_name, row, actor_id):
     fields = map_website_lead(table_name, row)
     if not fields["phone"]:
         return None, "missing_phone_or_email"
-    lead = Lead.query.filter_by(source_system=fields["source_system"], external_id=fields["external_id"]).first()
+    lead = Lead.query.filter_by(tenant_id=current_tenant_id(), source_system=fields["source_system"], external_id=fields["external_id"]).first()
     if not lead:
-        lead = Lead.query.filter_by(phone=fields["phone"], source=fields["source"]).first()
+        lead = Lead.query.filter_by(tenant_id=current_tenant_id(), phone=fields["phone"], source=fields["source"]).first()
     is_new = lead is None
     if is_new:
-        lead = Lead()
+        lead = Lead(tenant_id=current_tenant_id())
         db.session.add(lead)
     previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
     apply_lead_fields(lead, fields, actor_id)
@@ -151,6 +151,7 @@ def upsert_website_lead(table_name, row, actor_id):
         entity_id=lead.id,
         entity_name=lead.name,
         meta=fields["external_id"],
+        tenant_id=lead.tenant_id,
     ))
     return lead, "created" if is_new else "updated"
 

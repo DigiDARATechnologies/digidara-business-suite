@@ -7,7 +7,7 @@ from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
 from services.whatsapp_service import whatsapp_credentials
-from .utils import admin_required, current_user, login_required, log_activity, permission_required
+from .utils import admin_required, current_tenant_id, current_user, login_required, log_activity, permission_required
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
 
@@ -32,9 +32,9 @@ DAY_KEYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def row():
-    settings = CompanySettings.query.get(1)
+    settings = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     if not settings:
-        settings = CompanySettings(id=1)
+        settings = CompanySettings(tenant_id=current_tenant_id())
         db.session.add(settings)
         db.session.commit()
     return settings
@@ -171,7 +171,7 @@ def update_company():
     for key, value in clean.items():
         setattr(settings, key, value)
     user = current_user()
-    log_activity(user.id, "updated CRM settings", "settings", 1, settings.company_name)
+    log_activity(user.id, "updated CRM settings", "settings", settings.id, settings.company_name)
     db.session.commit()
     return jsonify(public_company(settings))
 
@@ -219,7 +219,7 @@ def update_integrations():
             "app_password": str(data.get("gmail_app_password") or "").strip() or current.get("app_password"),
         })
     user = current_user()
-    log_activity(user.id, f"updated {provider.replace('_', ' ')} integration", "settings", 1, provider)
+    log_activity(user.id, f"updated {provider.replace('_', ' ')} integration", "settings", settings.id, provider)
     db.session.commit()
     return jsonify(integration_payload(settings))
 
@@ -238,7 +238,12 @@ def permission_response():
     for item in rows:
         if item.updated_at and (item.role not in last_updates or item.updated_at > last_updates[item.role]):
             last_updates[item.role] = item.updated_at
-    user_counts = dict(db.session.query(User.role, db.func.count(User.id)).group_by(User.role).all())
+    user_counts = dict(
+        db.session.query(User.role, db.func.count(User.id))
+        .filter(User.tenant_id == current_tenant_id())
+        .group_by(User.role)
+        .all()
+    )
     user_counts["staff"] = user_counts.get("staff", 0) + user_counts.get("employee", 0)
     permissions = {}
     roles = role_definitions(include_inactive=True)

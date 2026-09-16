@@ -2,7 +2,7 @@ import json
 from flask import Blueprint, jsonify, request
 from extensions import db
 from models import User, WorkflowRule, WorkflowRuleRun
-from .utils import current_user, log_activity, permission_required, update_model
+from .utils import current_tenant_id, current_user, log_activity, permission_required, tenant_get_or_404, update_model
 
 bp = Blueprint("workflows", __name__, url_prefix="/api/workflows")
 ALLOWED = ["name", "description", "entity_type", "trigger_type", "trigger_config", "conditions", "actions", "is_active"]
@@ -28,7 +28,7 @@ def normalize(rule, data):
 @bp.get("/")
 @permission_required("workflows", "view")
 def list_rules():
-    rows = WorkflowRule.query.order_by(WorkflowRule.created_at.desc()).all()
+    rows = WorkflowRule.query.filter(WorkflowRule.tenant_id == current_tenant_id()).order_by(WorkflowRule.created_at.desc()).all()
     return jsonify([row.to_dict() for row in rows])
 
 
@@ -38,7 +38,7 @@ def create_rule():
     data = request.get_json() or {}
     if not data.get("name"):
         return jsonify({"message": "Rule name is required"}), 400
-    rule = normalize(WorkflowRule(created_by=current_user().id), data)
+    rule = normalize(WorkflowRule(created_by=current_user().id, tenant_id=current_tenant_id()), data)
     db.session.add(rule)
     db.session.flush()
     log_activity(current_user().id, "workflow_rule_created", "workflow_rule", rule.id, rule.name)
@@ -49,7 +49,7 @@ def create_rule():
 @bp.put("/<int:id>")
 @permission_required("workflows", "manage")
 def update_rule(id):
-    rule = WorkflowRule.query.get_or_404(id)
+    rule = tenant_get_or_404(WorkflowRule, id)
     data = request.get_json() or {}
     normalize(rule, data)
     log_activity(current_user().id, "workflow_rule_updated", "workflow_rule", rule.id, rule.name)
@@ -60,9 +60,9 @@ def update_rule(id):
 @bp.delete("/<int:id>")
 @permission_required("workflows", "manage")
 def delete_rule(id):
-    rule = WorkflowRule.query.get_or_404(id)
+    rule = tenant_get_or_404(WorkflowRule, id)
     name = rule.name
-    WorkflowRuleRun.query.filter_by(rule_id=id).delete()
+    WorkflowRuleRun.query.filter_by(tenant_id=rule.tenant_id, rule_id=id).delete()
     db.session.delete(rule)
     log_activity(current_user().id, "workflow_rule_deleted", "workflow_rule", id, name)
     db.session.commit()
@@ -72,7 +72,7 @@ def delete_rule(id):
 @bp.post("/<int:id>/toggle")
 @permission_required("workflows", "manage")
 def toggle_rule(id):
-    rule = WorkflowRule.query.get_or_404(id)
+    rule = tenant_get_or_404(WorkflowRule, id)
     rule.is_active = 0 if rule.is_active else 1
     log_activity(current_user().id, "workflow_rule_toggled", "workflow_rule", rule.id, rule.name)
     db.session.commit()
@@ -82,15 +82,15 @@ def toggle_rule(id):
 @bp.get("/<int:id>/runs")
 @permission_required("workflows", "view")
 def rule_runs(id):
-    WorkflowRule.query.get_or_404(id)
+    rule = tenant_get_or_404(WorkflowRule, id)
     page = int(request.args.get("page", 1))
     per_page = int(request.args.get("per_page", 20))
-    rows = WorkflowRuleRun.query.filter_by(rule_id=id).order_by(WorkflowRuleRun.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    rows = WorkflowRuleRun.query.filter_by(tenant_id=rule.tenant_id, rule_id=id).order_by(WorkflowRuleRun.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
     return jsonify({"items": [row.to_dict() for row in rows.items], "total": rows.total, "page": page})
 
 
 @bp.get("/assignable-users")
 @permission_required("workflows", "view")
 def assignable_users():
-    users = User.query.filter_by(is_active=1).order_by(User.name).all()
+    users = User.query.filter_by(tenant_id=current_tenant_id(), is_active=1).order_by(User.name).all()
     return jsonify([u.to_dict() for u in users])

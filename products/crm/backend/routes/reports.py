@@ -6,7 +6,7 @@ from sqlalchemy import case, func, or_
 from extensions import db
 from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
-from .utils import current_user, permission_required
+from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
 OPEN_STATUSES = ("new", "contacted", "qualified")
@@ -14,17 +14,20 @@ OPEN_STATUSES = ("new", "contacted", "qualified")
 
 def scoped_leads(user=None):
     user = user or current_user()
-    return Lead.query if user.role == "admin" else Lead.query.filter(Lead.assigned_to == user.id)
+    q = Lead.query.filter(Lead.tenant_id == current_tenant_id())
+    return q if user.role == "admin" else q.filter(Lead.assigned_to == user.id)
 
 
 def scoped_customers(user=None):
     user = user or current_user()
-    return Customer.query if user.role == "admin" else Customer.query.filter(Customer.assigned_to == user.id)
+    q = Customer.query.filter(Customer.tenant_id == current_tenant_id())
+    return q if user.role == "admin" else q.filter(Customer.assigned_to == user.id)
 
 
 def scoped_tasks(user=None):
     user = user or current_user()
-    return Task.query if user.role == "admin" else Task.query.filter(Task.assigned_to == user.id)
+    q = Task.query.filter(Task.tenant_id == current_tenant_id())
+    return q if user.role == "admin" else q.filter(Task.assigned_to == user.id)
 
 
 def loss_reason_breakdown(query, total_lost, limit=None):
@@ -151,16 +154,16 @@ def owner_report_data(period_value="90", user=None):
     if user.role != "admin":
         staff_users = [user]
     else:
-        staff_users = User.query.filter(User.is_active == 1, User.role != "admin").order_by(User.name).all()
+        staff_users = User.query.filter(User.tenant_id == current_tenant_id(), User.is_active == 1, User.role != "admin").order_by(User.name).all()
     for owner in staff_users:
         assigned = leads.filter(Lead.assigned_to == owner.id)
         assigned_count = assigned.count()
         assigned_won = assigned.filter(Lead.status == "won").count()
         employee_stale = assigned.filter(Lead.status.in_(OPEN_STATUSES), func.coalesce(Lead.last_contacted, Lead.created_at) < stale_cutoff).count()
         never_contacted = assigned.filter(Lead.status.in_(OPEN_STATUSES), Lead.last_contacted.is_(None)).count()
-        open_tasks = Task.query.filter(Task.assigned_to == owner.id, Task.status != "done").count()
-        employee_overdue = Task.query.filter(Task.assigned_to == owner.id, Task.status != "done", Task.due_date < today).count()
-        completed = Task.query.filter(Task.assigned_to == owner.id, Task.status == "done")
+        open_tasks = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status != "done").count()
+        employee_overdue = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status != "done", Task.due_date < today).count()
+        completed = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status == "done")
         completed = period_query(completed, Task.completed_at, start).count()
         employees.append({
             "id": owner.id, "name": owner.name, "department": owner.department or "—",
@@ -233,9 +236,12 @@ def owner_overview():
     today = date.today()
     month_start = today.replace(day=1)
     open_statuses = ["new", "contacted", "qualified"]
-    leads = Lead.query if user.role == "admin" else Lead.query.filter(Lead.assigned_to == user.id)
-    customers = Customer.query if user.role == "admin" else Customer.query.filter(Customer.assigned_to == user.id)
-    tasks = Task.query if user.role == "admin" else Task.query.filter(Task.assigned_to == user.id)
+    leads = Lead.query.filter(Lead.tenant_id == current_tenant_id())
+    leads = leads if user.role == "admin" else leads.filter(Lead.assigned_to == user.id)
+    customers = Customer.query.filter(Customer.tenant_id == current_tenant_id())
+    customers = customers if user.role == "admin" else customers.filter(Customer.assigned_to == user.id)
+    tasks = Task.query.filter(Task.tenant_id == current_tenant_id())
+    tasks = tasks if user.role == "admin" else tasks.filter(Task.assigned_to == user.id)
     category_rows = leads.with_entities(
         Lead.lead_category,
         func.count(Lead.id),
@@ -452,7 +458,7 @@ def source_conversions():
         Lead.source,
         func.count(Customer.id),
         func.coalesce(func.sum(Customer.value), 0),
-        ).join(Customer, Customer.lead_id == Lead.id).group_by(Lead.source).all()
+        ).join(Customer, Customer.lead_id == Lead.id).filter(Customer.tenant_id == current_tenant_id()).group_by(Lead.source).all()
     }
     result = []
     for source, total, won, pipeline_value in lead_rows:
@@ -497,12 +503,12 @@ def employee_performance():
     if user.role != "admin":
         staff_users = [user]
     else:
-        staff_users = User.query.filter(User.is_active == 1, User.role != "admin").order_by(User.name).all()
+        staff_users = User.query.filter(User.tenant_id == current_tenant_id(), User.is_active == 1, User.role != "admin").order_by(User.name).all()
     rows = []
     for u in staff_users:
-        assigned = scoped_leads(user).filter_by(assigned_to=u.id).count() if user.role != "admin" else Lead.query.filter_by(assigned_to=u.id).count()
-        won = (scoped_leads(user) if user.role != "admin" else Lead.query).filter_by(assigned_to=u.id, status="won").count()
-        done = Task.query.filter_by(assigned_to=u.id, status="done").count()
+        assigned = scoped_leads(user).filter_by(assigned_to=u.id).count() if user.role != "admin" else Lead.query.filter_by(assigned_to=u.id, tenant_id=current_tenant_id()).count()
+        won = (scoped_leads(user) if user.role != "admin" else Lead.query.filter_by(tenant_id=current_tenant_id())).filter_by(assigned_to=u.id, status="won").count()
+        done = Task.query.filter_by(assigned_to=u.id, status="done", tenant_id=current_tenant_id()).count()
         rows.append({"name": u.name, "leads_assigned": assigned, "leads_won": won, "tasks_completed": done, "win_rate": round(won / max(assigned, 1) * 100, 1)})
     return jsonify(rows)
 
@@ -528,7 +534,7 @@ def monthly_trend():
 @permission_required("dashboard", "view")
 def activity():
     user = current_user()
-    query = ActivityLog.query
+    query = ActivityLog.query.filter(ActivityLog.tenant_id == current_tenant_id())
     if user.role != "admin":
         query = query.filter(ActivityLog.user_id == user.id)
     return jsonify([x.to_dict() for x in query.order_by(ActivityLog.created_at.desc()).limit(10).all()])

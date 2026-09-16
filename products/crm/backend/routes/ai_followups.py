@@ -13,7 +13,7 @@ from services.ai_service import generate_followup_message
 from services.email_service import send_email
 from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
-from .utils import current_user, log_activity, parse_datetime, permission_required
+from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
 ACTIVE_STATUSES = ["new", "contacted", "qualified"]
@@ -21,7 +21,7 @@ ACTIVE_STATUSES = ["new", "contacted", "qualified"]
 
 def visible_lead(lead_id):
     user = current_user()
-    query = Lead.query.filter(Lead.id == lead_id)
+    query = Lead.query.filter(Lead.tenant_id == current_tenant_id(), Lead.id == lead_id)
     if user.role != "admin":
         query = query.filter(Lead.assigned_to == user.id)
     return query.first_or_404()
@@ -29,20 +29,20 @@ def visible_lead(lead_id):
 
 def scoped_leads(user=None):
     user = user or current_user()
-    query = Lead.query
+    query = Lead.query.filter(Lead.tenant_id == current_tenant_id())
     return query if user.role == "admin" else query.filter(Lead.assigned_to == user.id)
 
 
 def scoped_history(user=None):
     user = user or current_user()
-    query = AIFollowUpHistory.query.join(Lead, AIFollowUpHistory.lead_id == Lead.id)
+    query = AIFollowUpHistory.query.filter(AIFollowUpHistory.tenant_id == current_tenant_id()).join(Lead, AIFollowUpHistory.lead_id == Lead.id)
     return query if user.role == "admin" else query.filter(Lead.assigned_to == user.id)
 
 
 def settings_row():
-    row = db.session.get(CompanySettings, 1)
+    row = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     if not row:
-        row = CompanySettings(id=1)
+        row = CompanySettings(tenant_id=current_tenant_id())
         db.session.add(row)
         db.session.flush()
     return row
@@ -112,6 +112,7 @@ def create_history(lead, settings, status, delivery_status="pending", message=No
         stopped_reason=skip if status in {"stopped", "cancelled"} else None,
         stopped_at=datetime.utcnow() if status in {"stopped", "cancelled"} else None,
         scheduled_for=moment, automation_mode=automation_mode, idempotency_key=key,
+        tenant_id=lead.tenant_id,
     )
     db.session.add(row)
     db.session.flush()
@@ -139,7 +140,7 @@ def generate_for_lead(lead, settings, automation_mode="manual", history=None):
     history.delivery_status = "pending"
     history.template_id = template.id if template else None
     history.template_text = template.template_body if template else None
-    db.session.add(AIFollowUpPromptLog(followup_id=history.id, lead_id=lead.id, model=result["model"], prompt=result["prompt"], response=result["message"], status=result["status"], error=result["error"]))
+    db.session.add(AIFollowUpPromptLog(followup_id=history.id, lead_id=lead.id, model=result["model"], prompt=result["prompt"], response=result["message"], status=result["status"], error=result["error"], tenant_id=lead.tenant_id))
     return history
 
 
@@ -147,7 +148,7 @@ def upsert_attempt_log(history, lead, channel, message, template_used, result):
     details = provider_details(result)
     row = MessageLog.query.filter_by(followup_id=history.id, template_used=template_used).first()
     if not row:
-        row = MessageLog(followup_id=history.id, recipient_type="lead", recipient_id=lead.id)
+        row = MessageLog(followup_id=history.id, recipient_type="lead", recipient_id=lead.id, tenant_id=lead.tenant_id)
         db.session.add(row)
     row.recipient_name = lead.name
     row.recipient_phone = details["recipient_phone"] or history_recipient(lead)
@@ -309,7 +310,7 @@ def preview(lead_id):
 @bp.post("/history/<int:id>/send")
 @permission_required("ai_followups", "send")
 def send(id):
-    history = AIFollowUpHistory.query.get_or_404(id)
+    history = tenant_get_or_404(AIFollowUpHistory, id)
     visible_lead(history.lead_id)
     if history.status in SUCCESS_STATUSES:
         return jsonify({"message": "This follow-up has already been sent."}), 409
@@ -325,16 +326,16 @@ def send(id):
 @bp.get("/history/<int:id>")
 @permission_required("ai_followups", "view")
 def history_detail(id):
-    history = AIFollowUpHistory.query.get_or_404(id)
+    history = tenant_get_or_404(AIFollowUpHistory, id)
     visible_lead(history.lead_id)
-    attempts = MessageLog.query.filter_by(followup_id=history.id).order_by(MessageLog.sent_at.asc()).all()
+    attempts = MessageLog.query.filter_by(tenant_id=history.tenant_id, followup_id=history.id).order_by(MessageLog.sent_at.asc()).all()
     return jsonify({"history": history.to_dict(), "attempts": [row.to_dict() for row in attempts]})
 
 
 @bp.post("/history/<int:id>/delivery")
 @permission_required("ai_followups", "run")
 def update_delivery(id):
-    history = AIFollowUpHistory.query.get_or_404(id)
+    history = tenant_get_or_404(AIFollowUpHistory, id)
     visible_lead(history.lead_id)
     data = request.get_json() or {}
     provider_status = str(data.get("provider_status") or "").lower()
@@ -347,7 +348,7 @@ def update_delivery(id):
     history.provider_error = data.get("provider_error") if provider_status == "failed" else history.provider_error
     if provider_status in {"delivered", "read"}:
         history.status = provider_status
-    MessageLog.query.filter_by(followup_id=history.id).update({
+    MessageLog.query.filter_by(tenant_id=history.tenant_id, followup_id=history.id).update({
         MessageLog.provider_status: provider_status,
         MessageLog.status: "failed" if provider_status == "failed" else "sent",
         MessageLog.provider_message_id: history.provider_message_id,
@@ -385,14 +386,14 @@ def cancel(lead_id):
 def templates():
     seed_sequence_templates()
     db.session.commit()
-    rows = AIFollowUpTemplate.query.order_by(AIFollowUpTemplate.temperature, AIFollowUpTemplate.sequence_step).all()
+    rows = AIFollowUpTemplate.query.filter_by(tenant_id=current_tenant_id()).order_by(AIFollowUpTemplate.temperature, AIFollowUpTemplate.sequence_step).all()
     return jsonify([row.to_dict() for row in rows])
 
 
 @bp.put("/templates/<int:id>")
 @permission_required("settings", "update")
 def update_template(id):
-    row = AIFollowUpTemplate.query.get_or_404(id)
+    row = tenant_get_or_404(AIFollowUpTemplate, id)
     data = request.get_json() or {}
     body = " ".join(str(data.get("template_body", row.template_body)).split())
     if not body:
@@ -408,7 +409,7 @@ def update_template(id):
 @bp.post("/templates/<int:id>/restore")
 @permission_required("settings", "update")
 def restore_template(id):
-    row = AIFollowUpTemplate.query.get_or_404(id)
+    row = tenant_get_or_404(AIFollowUpTemplate, id)
     row.template_body = DEFAULT_TEMPLATE_BODIES[row.temperature][row.sequence_step - 1]
     row.description = f"{row.temperature.title()} sequence message {row.sequence_step}"
     row.is_active = True

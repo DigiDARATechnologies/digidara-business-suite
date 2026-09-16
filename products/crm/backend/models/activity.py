@@ -6,6 +6,7 @@ class ActivityLog(db.Model):
     __tablename__ = "activity_log"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     action = db.Column(db.Text, nullable=False)
     entity_type = db.Column(db.Text)

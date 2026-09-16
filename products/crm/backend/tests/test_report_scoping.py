@@ -10,7 +10,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import ActivityLog, Customer, Lead, RolePermission, Task, User
+from models import ActivityLog, Customer, Lead, RolePermission, Task, Tenant, User
 
 
 class ReportScopingTestCase(unittest.TestCase):
@@ -27,12 +27,14 @@ class ReportScopingTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
-        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1)
+        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         self.admin.set_password("Admin@1234")
-        self.staff_a = User(name="Staff A", email="a@example.com", role="staff", is_active=1)
+        self.staff_a = User(name="Staff A", email="a@example.com", role="staff", is_active=1, tenant_id=1)
         self.staff_a.set_password("Staff@1234")
-        self.staff_b = User(name="Staff B", email="b@example.com", role="staff", is_active=1)
+        self.staff_b = User(name="Staff B", email="b@example.com", role="staff", is_active=1, tenant_id=1)
         self.staff_b.set_password("Staff@1234")
         db.session.add_all([self.admin, self.staff_a, self.staff_b])
         # Grant the staff role report visibility so the scoping logic itself is
@@ -45,30 +47,30 @@ class ReportScopingTestCase(unittest.TestCase):
 
         # Staff A's data: two leads (one won), one customer, one task, one activity.
         self.lead_a1 = Lead(name="A Lead One", phone="9000000001", service="Course", tag="hot",
-                            status="won", source="website", deal_value=100, assigned_to=self.staff_a.id)
+                            status="won", source="website", deal_value=100, assigned_to=self.staff_a.id, tenant_id=1)
         self.lead_a2 = Lead(name="A Lead Two", phone="9000000002", service="Internship", tag="warm",
-                            status="new", source="chatbot", assigned_to=self.staff_a.id)
+                            status="new", source="chatbot", assigned_to=self.staff_a.id, tenant_id=1)
         # Staff B's restricted data.
         self.lead_b1 = Lead(name="B Lead One", phone="9000000003", service="Course", tag="cold",
-                            status="won", source="website", deal_value=500, assigned_to=self.staff_b.id)
+                            status="won", source="website", deal_value=500, assigned_to=self.staff_b.id, tenant_id=1)
         db.session.add_all([self.lead_a1, self.lead_a2, self.lead_b1])
         db.session.commit()
 
         self.customer_a = Customer(lead_id=self.lead_a1.id, name="A Customer", phone="9000000001",
-                                   service="Course", value=100, assigned_to=self.staff_a.id)
+                                   service="Course", value=100, assigned_to=self.staff_a.id, tenant_id=1)
         self.customer_b = Customer(lead_id=self.lead_b1.id, name="B Customer", phone="9000000003",
-                                   service="Course", value=500, assigned_to=self.staff_b.id)
+                                   service="Course", value=500, assigned_to=self.staff_b.id, tenant_id=1)
         db.session.add_all([self.customer_a, self.customer_b])
 
-        self.task_a = Task(title="A task", assigned_to=self.staff_a.id, status="pending")
-        self.task_b = Task(title="B task", assigned_to=self.staff_b.id, status="pending")
+        self.task_a = Task(title="A task", assigned_to=self.staff_a.id, status="pending", tenant_id=1)
+        self.task_b = Task(title="B task", assigned_to=self.staff_b.id, status="pending", tenant_id=1)
         db.session.add_all([self.task_a, self.task_b])
         db.session.flush()
 
         self.activity_a = ActivityLog(user_id=self.staff_a.id, action="a_private_action",
-                                      entity_type="lead", entity_id=self.lead_a1.id, entity_name="A Lead One")
+                                      entity_type="lead", entity_id=self.lead_a1.id, entity_name="A Lead One", tenant_id=1)
         self.activity_b = ActivityLog(user_id=self.staff_b.id, action="b_private_action",
-                                      entity_type="lead", entity_id=self.lead_b1.id, entity_name="B Lead One")
+                                      entity_type="lead", entity_id=self.lead_b1.id, entity_name="B Lead One", tenant_id=1)
         db.session.add_all([self.activity_a, self.activity_b])
         db.session.commit()
 

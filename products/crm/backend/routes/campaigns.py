@@ -21,7 +21,7 @@ from services.whatsapp_service import (
     fetch_approved_templates, provider_message_id, safe_provider_response,
     send_whatsapp_template, upload_whatsapp_media, validate_whatsapp_credentials,
 )
-from .utils import current_user, log_activity, parse_datetime, permission_required
+from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required
 
 bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
 ALLOWED = {
@@ -73,12 +73,12 @@ def sync_templates():
     synced = []
     paging = result.get("paging") or {}
     if not request.args.get("after") and not paging.get("next"):
-        WhatsAppTemplate.query.filter_by(agency_id=agency_id).update({"status": "STALE"}, synchronize_session=False)
+        WhatsAppTemplate.query.filter_by(tenant_id=current_tenant_id(), agency_id=agency_id).update({"status": "STALE"}, synchronize_session=False)
     for item in result.get("templates", []):
         meta_id = str(item.get("id") or f"{item.get('name')}:{item.get('language')}")
-        row = WhatsAppTemplate.query.filter_by(agency_id=agency_id, meta_template_id=meta_id).first()
+        row = WhatsAppTemplate.query.filter_by(tenant_id=current_tenant_id(), agency_id=agency_id, meta_template_id=meta_id).first()
         if not row:
-            row = WhatsAppTemplate(agency_id=agency_id, meta_template_id=meta_id)
+            row = WhatsAppTemplate(agency_id=agency_id, meta_template_id=meta_id, tenant_id=current_tenant_id())
             db.session.add(row)
         header_type, body_text, footer_text, buttons = template_parts(item)
         row.name = str(item.get("name") or "")
@@ -154,7 +154,7 @@ def export_audience():
 @bp.get("/templates")
 @permission_required("campaigns", "view")
 def templates():
-    query = WhatsAppTemplate.query.filter_by(agency_id=configured_agency_id(), status="APPROVED")
+    query = WhatsAppTemplate.query.filter_by(tenant_id=current_tenant_id(), agency_id=configured_agency_id(), status="APPROVED")
     if request.args.get("category"):
         query = query.filter_by(category=request.args["category"].upper())
     if request.args.get("language"):
@@ -192,6 +192,7 @@ def create_campaign():
         agency_id=configured_agency_id(), created_by=current_user().id, name=name,
         channel="WhatsApp", audience=str(data.get("audience") or data.get("audience_type") or "All leads"),
         message_body=str(data.get("message_body") or ""), status="draft",
+        tenant_id=current_tenant_id(),
     )
     for key in ALLOWED:
         if key in data and key != "name":
@@ -257,7 +258,7 @@ def preview_campaign(campaign_id):
 def validate_campaign(campaign):
     errors = []
     template = WhatsAppTemplate.query.filter_by(
-        agency_id=campaign.agency_id, name=campaign.template_name,
+        tenant_id=campaign.tenant_id, agency_id=campaign.agency_id, name=campaign.template_name,
         language=campaign.template_language, status="APPROVED",
     ).first()
     if not template:
@@ -336,6 +337,7 @@ def test_campaign(campaign_id):
         status="accepted" if result.get("ok") else "failed", provider_message_id=provider_message_id(result) or None,
         provider_response=safe_provider_response(result), accepted_at=datetime.utcnow() if result.get("ok") else None,
         error_message=None if result.get("ok") else str(result.get("error") or "Test send failed")[:1000], skip_reason="test_recipient",
+        tenant_id=campaign.tenant_id,
     )
     db.session.add(tracked)
     db.session.commit()
@@ -412,7 +414,7 @@ def cancel(campaign_id):
     campaign = scoped_campaign(campaign_id)
     if campaign.status in {"completed", "sent", "cancelled"}:
         return jsonify({"message": "Campaign is already final"}), 409
-    CampaignRecipient.query.filter_by(campaign_id=campaign.id, status="queued").update({"status": "cancelled", "skip_reason": "campaign_cancelled"})
+    CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id, status="queued").update({"status": "cancelled", "skip_reason": "campaign_cancelled"})
     campaign.status = "cancelled"
     campaign.cancelled_at = datetime.utcnow()
     refresh_campaign_counts(campaign)
@@ -427,7 +429,7 @@ def retry_failed(campaign_id):
     campaign = scoped_campaign(campaign_id)
     if campaign.status in {"sending", "queued", "scheduled"}:
         return jsonify({"message": "Wait for the active campaign run to finish or pause it first"}), 409
-    rows = CampaignRecipient.query.filter_by(campaign_id=campaign.id, status="failed").filter(
+    rows = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id, status="failed").filter(
         CampaignRecipient.provider_message_id.is_(None),
         db.or_(CampaignRecipient.error_code.is_(None), CampaignRecipient.error_code != "send_state_unknown"),
     ).all()
@@ -464,7 +466,7 @@ def stats(campaign_id):
 @permission_required("campaigns", "view")
 def recipients(campaign_id):
     campaign = scoped_campaign(campaign_id)
-    query = CampaignRecipient.query.filter_by(campaign_id=campaign.id)
+    query = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id)
     if request.args.get("status"):
         query = query.filter_by(status=request.args["status"])
     search = str(request.args.get("search") or "").strip()
@@ -480,7 +482,7 @@ def recipients(campaign_id):
 @permission_required("campaigns", "view")
 def replies(campaign_id):
     campaign = scoped_campaign(campaign_id)
-    rows = CampaignRecipient.query.filter_by(campaign_id=campaign.id).filter(CampaignRecipient.reply_count > 0).order_by(CampaignRecipient.last_reply_at.desc()).all()
+    rows = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(CampaignRecipient.reply_count > 0).order_by(CampaignRecipient.last_reply_at.desc()).all()
     return jsonify([row.to_dict() for row in rows])
 
 
@@ -492,7 +494,7 @@ def export_campaign(campaign_id):
     @stream_with_context
     def rows():
         yield "\ufeff" + csv_line(["Lead", "Phone", "Status", "Skip Reason", "Error Code", "Error Message", "Sent At", "Delivered At", "Read At", "Reply", "Reply At"])
-        for row in CampaignRecipient.query.filter_by(campaign_id=campaign.id).order_by(CampaignRecipient.id).yield_per(500):
+        for row in CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).order_by(CampaignRecipient.id).yield_per(500):
             yield csv_line([row.recipient_name, row.recipient_phone, row.status, row.skip_reason, row.error_code, row.error_message, row.sent_at, row.delivered_at, row.read_at, row.last_reply_text, row.last_reply_at])
     log_activity(current_user().id, "campaign_results_exported", "campaign", campaign.id, campaign.name)
     db.session.commit()

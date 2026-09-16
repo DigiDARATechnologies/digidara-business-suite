@@ -25,8 +25,9 @@ def lead_scoring_signature(lead):
 
 def score_and_apply_lead(lead):
     """Classify a lead and persist the complete scoring result on the model."""
-    messages = MessageLog.query.filter_by(recipient_type="lead", recipient_id=lead.id).all() if lead.id else []
+    messages = MessageLog.query.filter_by(tenant_id=lead.tenant_id, recipient_type="lead", recipient_id=lead.id).all() if lead.id else []
     open_tasks = Task.query.filter(
+        (Task.tenant_id == lead.tenant_id) &
         (Task.related_type == "lead") &
         ((Task.related_id == lead.id) | (Task.related_name == lead.name)) &
         (Task.status != "done")

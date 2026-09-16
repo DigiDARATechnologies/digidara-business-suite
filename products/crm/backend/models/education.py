@@ -6,6 +6,7 @@ class Course(db.Model):
     __tablename__ = "courses"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     name = db.Column(db.Text, nullable=False)
     category = db.Column(db.Text, default="course")
     duration = db.Column(db.Text)
@@ -26,6 +27,7 @@ class Batch(db.Model):
     __tablename__ = "batches"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     course_id = db.Column(db.Integer, db.ForeignKey("courses.id"))
     name = db.Column(db.Text, nullable=False)
     mentor_id = db.Column(db.Integer, db.ForeignKey("users.id"))
@@ -52,6 +54,7 @@ class Student(db.Model):
     __tablename__ = "students"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     name = db.Column(db.Text, nullable=False)
     phone = db.Column(db.Text, nullable=False)
     email = db.Column(db.Text)

@@ -7,6 +7,7 @@ class LoginOtpChallenge(db.Model):
     __tablename__ = "login_otp_challenges"
 
     id = db.Column(db.String(36), primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     otp_hash = db.Column(db.String(64), nullable=False)
     expires_at = db.Column(db.DateTime, nullable=False, index=True)

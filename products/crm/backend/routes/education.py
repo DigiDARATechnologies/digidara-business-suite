@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 from extensions import db
 from models import Batch, Course, Student, User
-from .utils import current_user, log_activity, permission_required, parse_date, update_model
+from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, update_model
 
 bp = Blueprint("education", __name__, url_prefix="/api/education")
 COURSE_ALLOWED = ["name", "category", "duration", "fee", "status", "description"]
@@ -18,13 +18,13 @@ def clean_ids(model, fields):
 @bp.get("/courses")
 @permission_required("education", "view")
 def courses():
-    return jsonify([row.to_dict() for row in Course.query.order_by(Course.name).all()])
+    return jsonify([row.to_dict() for row in Course.query.filter_by(tenant_id=current_tenant_id()).order_by(Course.name).all()])
 
 
 @bp.post("/courses")
 @permission_required("education", "manage")
 def create_course():
-    course = update_model(Course(), request.get_json() or {}, COURSE_ALLOWED)
+    course = update_model(Course(tenant_id=current_tenant_id()), request.get_json() or {}, COURSE_ALLOWED)
     db.session.add(course)
     log_activity(current_user().id, "course_created", "course", None, course.name)
     db.session.commit()
@@ -34,14 +34,14 @@ def create_course():
 @bp.get("/batches")
 @permission_required("education", "view")
 def batches():
-    return jsonify([row.to_dict() for row in Batch.query.order_by(Batch.start_date.is_(None), Batch.start_date.desc()).all()])
+    return jsonify([row.to_dict() for row in Batch.query.filter_by(tenant_id=current_tenant_id()).order_by(Batch.start_date.is_(None), Batch.start_date.desc()).all()])
 
 
 @bp.post("/batches")
 @permission_required("education", "manage")
 def create_batch():
     data = request.get_json() or {}
-    batch = update_model(Batch(), data, BATCH_ALLOWED)
+    batch = update_model(Batch(tenant_id=current_tenant_id()), data, BATCH_ALLOWED)
     clean_ids(batch, ["course_id", "mentor_id"])
     for key in ("start_date", "end_date"):
         if data.get(key):
@@ -55,13 +55,13 @@ def create_batch():
 @bp.get("/students")
 @permission_required("education", "view")
 def students():
-    return jsonify([row.to_dict() for row in Student.query.order_by(Student.created_at.desc()).all()])
+    return jsonify([row.to_dict() for row in Student.query.filter_by(tenant_id=current_tenant_id()).order_by(Student.created_at.desc()).all()])
 
 
 @bp.post("/students")
 @permission_required("education", "manage")
 def create_student():
-    student = update_model(Student(), request.get_json() or {}, STUDENT_ALLOWED)
+    student = update_model(Student(tenant_id=current_tenant_id()), request.get_json() or {}, STUDENT_ALLOWED)
     clean_ids(student, ["course_id", "batch_id", "lead_id"])
     db.session.add(student)
     log_activity(current_user().id, "student_created", "student", None, student.name)
@@ -72,4 +72,4 @@ def create_student():
 @bp.get("/mentors")
 @permission_required("education", "view")
 def mentors():
-    return jsonify([user.to_dict() for user in User.query.filter_by(is_active=1).order_by(User.name).all()])
+    return jsonify([user.to_dict() for user in User.query.filter_by(tenant_id=current_tenant_id(), is_active=1).order_by(User.name).all()])

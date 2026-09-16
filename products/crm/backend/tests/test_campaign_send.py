@@ -10,7 +10,7 @@ os.environ["JWT_SECRET_KEY"] = "test-campaign-send-jwt-secret"
 from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
-from models import Campaign, CampaignRecipient, Lead, MessageLog, User, WhatsAppTemplate
+from models import Campaign, CampaignRecipient, Lead, MessageLog, Tenant, User, WhatsAppTemplate
 from services.campaign_service import process_due_campaigns, send_recipient
 
 
@@ -22,25 +22,27 @@ class CampaignSendTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
         self.admin = User(
             name="Digidara Admin", login_id="admin", email="admin@digidaratechnologies.com",
-            phone="+916369979579", role="admin", is_active=1, otp_enabled=0,
+            phone="+916369979579", role="admin", is_active=1, otp_enabled=0, tenant_id=1,
         )
         self.admin.set_password("Admin@1234")
         db.session.add(self.admin)
 
         self.hot_lead = Lead(
             name="Hot Lead", phone="+919999900001", email="hot@example.com", service="Course",
-            tag="hot", marketing_opt_in=True,
+            tag="hot", marketing_opt_in=True, tenant_id=1,
         )
         self.cold_lead = Lead(
             name="Cold Lead", phone="+919999900002", email="cold@example.com", service="Course",
-            tag="cold", marketing_opt_in=True,
+            tag="cold", marketing_opt_in=True, tenant_id=1,
         )
         self.opted_out_lead = Lead(
             name="Opted Out", phone="+919999900003", email="out@example.com", service="Course",
-            tag="hot", marketing_opt_in=True, opted_out=True,
+            tag="hot", marketing_opt_in=True, opted_out=True, tenant_id=1,
         )
         db.session.add_all([self.hot_lead, self.cold_lead, self.opted_out_lead])
 
@@ -48,7 +50,7 @@ class CampaignSendTestCase(unittest.TestCase):
             agency_id=None, meta_template_id="diwali_promo_meta", name="diwali_promo",
             language="en", status="APPROVED", category="MARKETING",
             components=[{"type": "BODY", "text": "Hi {{1}}, special offer!"}],
-            body_text="Hi {{1}}, special offer!",
+            body_text="Hi {{1}}, special offer!", tenant_id=1,
         )
         db.session.add(self.template)
         db.session.commit()
@@ -58,7 +60,7 @@ class CampaignSendTestCase(unittest.TestCase):
             template_name="diwali_promo", template_language="en",
             audience_type="hot", audience_filter={"classification": "hot"},
             variable_mapping={"body": {"1": {"field": "name"}}},
-            created_by=self.admin.id,
+            created_by=self.admin.id, tenant_id=1,
         )
         db.session.add(self.campaign)
         db.session.commit()

@@ -10,6 +10,7 @@ class WhatsAppTemplate(db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     agency_id = db.Column(db.Integer, index=True)
     meta_template_id = db.Column(db.String(190), nullable=False)
     name = db.Column(db.String(190), nullable=False, index=True)

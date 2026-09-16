@@ -1,3 +1,5 @@
+from .tenant import Tenant
+from .tenant_sync_source import TenantSyncSource
 from .user import User
 from .lead import Lead
 from .customer import Customer
@@ -26,6 +28,8 @@ from .login_otp_challenge import LoginOtpChallenge
 from .integration import Integration
 
 __all__ = [
+    "Tenant",
+    "TenantSyncSource",
     "User",
     "Lead",
     "Customer",

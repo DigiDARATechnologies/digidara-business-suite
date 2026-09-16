@@ -14,7 +14,7 @@ os.environ["JWT_SECRET_KEY"] = "test-google-form-jwt-key-over-32-bytes"
 
 from app import create_app
 from extensions import db
-from models import Lead, User
+from models import Lead, Tenant, User
 
 
 class GoogleFormLeadIntegrationTestCase(unittest.TestCase):
@@ -31,12 +31,14 @@ class GoogleFormLeadIntegrationTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
         self.admin = User(
             name="CRM Admin",
             login_id="admin",
             email="admin@example.com",
             role="admin",
-            is_active=1,
+            is_active=1, tenant_id=1,
         )
         self.admin.set_password("test-password")
         db.session.add(self.admin)

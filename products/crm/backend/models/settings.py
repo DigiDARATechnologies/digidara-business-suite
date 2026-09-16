@@ -5,7 +5,8 @@ from extensions import db
 class CompanySettings(db.Model):
     __tablename__ = "company_settings"
 
-    id = db.Column(db.Integer, primary_key=True, default=1)
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False, unique=True)
     company_name = db.Column(db.Text, default="Digidara Technologies Pvt Ltd")
     tagline = db.Column(db.Text)
     about_crm = db.Column(db.Text)

@@ -66,6 +66,7 @@ def send_lead_acknowledgement(lead, send_email_copy=True):
         message_body=body,
         template_used=template_name or "Lead acknowledgement",
         status=message_status(whatsapp_result),
+        tenant_id=lead.tenant_id,
     ))
     if send_email_copy:
         email_result = send_email(lead.email, subject, f"<p>{body}</p>")
@@ -77,6 +78,7 @@ def send_lead_acknowledgement(lead, send_email_copy=True):
             message_body=body,
             template_used="Lead acknowledgement",
             status=message_status(email_result),
+            tenant_id=lead.tenant_id,
         ))
     return whatsapp_result
 
@@ -99,6 +101,7 @@ def send_customer_conversion_welcome(customer, lead, send_email_copy=True):
         message_body=body,
         template_used=template_name or "Customer conversion welcome",
         status=message_status(whatsapp_result),
+        tenant_id=customer.tenant_id,
     ))
     if send_email_copy:
         email_result = send_email(customer.email, subject, f"<p>{body}</p>")
@@ -110,5 +113,6 @@ def send_customer_conversion_welcome(customer, lead, send_email_copy=True):
             message_body=body,
             template_used="Customer conversion welcome",
             status=message_status(email_result),
+            tenant_id=customer.tenant_id,
         ))
     return whatsapp_result

@@ -5,7 +5,7 @@ from models import MeetingInvite, MessageLog, Notification, Task, User
 from permissions import has_permission
 from services.email_service import send_email
 from services.whatsapp_service import send_whatsapp
-from .utils import current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
+from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
 ALLOWED = [
@@ -17,7 +17,7 @@ RECURRENCE_DAYS = {"daily": 1, "weekly": 7}
 
 def scoped():
     user = current_user()
-    q = Task.query
+    q = Task.query.filter(Task.tenant_id == current_tenant_id())
     if has_permission(user, "tasks", "assign"):
         return q
     return q.filter(Task.assigned_to == user.id)
@@ -73,6 +73,7 @@ def notify_assignment(task, actor):
         type="task_assigned",
         title="Task assigned to you",
         body=body,
+        tenant_id=task.tenant_id,
     ))
 
 
@@ -81,7 +82,7 @@ def send_task_reminder(task):
     if not assignee:
         return False
     body = task_reminder_message(task, assignee)
-    db.session.add(Notification(user_id=assignee.id, type="task_reminder", title="Task reminder", body=body))
+    db.session.add(Notification(user_id=assignee.id, type="task_reminder", title="Task reminder", body=body, tenant_id=task.tenant_id))
     result = send_whatsapp(assignee.phone, body)
     db.session.add(MessageLog(
         recipient_type="employee",
@@ -91,6 +92,7 @@ def send_task_reminder(task):
         message_body=body,
         template_used="Task reminder",
         status=message_status(result),
+        tenant_id=task.tenant_id,
     ))
     task.reminder_sent_at = datetime.utcnow()
     return True
@@ -104,7 +106,7 @@ def send_meeting_invite(task):
     whatsapp_result = send_whatsapp(assignee.phone, body)
     email_result = send_email(assignee.email, f"Meeting invite - {task.title}", f"<p>{body}</p>")
     status = "sent" if whatsapp_result.get("ok") or email_result.get("ok") else "skipped" if whatsapp_result.get("skipped") and email_result.get("skipped") else "failed"
-    db.session.add(Notification(user_id=assignee.id, type="meeting_invite", title="Meeting invite", body=body))
+    db.session.add(Notification(user_id=assignee.id, type="meeting_invite", title="Meeting invite", body=body, tenant_id=task.tenant_id))
     db.session.add(MessageLog(
         recipient_type="employee",
         recipient_id=assignee.id,
@@ -113,6 +115,7 @@ def send_meeting_invite(task):
         message_body=body,
         template_used="Meeting invite",
         status=status,
+        tenant_id=task.tenant_id,
     ))
     invite = MeetingInvite(
         task_id=task.id,
@@ -122,6 +125,7 @@ def send_meeting_invite(task):
         recipient_email=assignee.email,
         channel="Both",
         status=status,
+        tenant_id=task.tenant_id,
     )
     db.session.add(invite)
     task.meeting_invite_sent_at = datetime.utcnow()
@@ -133,7 +137,7 @@ def create_next_recurrence(task):
     if not delta or not task.due_date:
         return None
     next_due = task.due_date + delta
-    existing = Task.query.filter_by(recurrence_parent_id=task.id, due_date=next_due).first()
+    existing = Task.query.filter_by(tenant_id=task.tenant_id, recurrence_parent_id=task.id, due_date=next_due).first()
     if existing:
         return existing
     next_task = Task(
@@ -155,6 +159,7 @@ def create_next_recurrence(task):
         priority=task.priority,
         status="pending",
         created_by=current_user().id,
+        tenant_id=task.tenant_id,
     )
     task.recurrence_next_due = next_due
     db.session.add(next_task)
@@ -171,6 +176,7 @@ def create_next_recurrence(task):
         message_body=whatsapp_body,
         template_used="Task assignment",
         status=message_status(result),
+        tenant_id=task.tenant_id,
     ))
 
 
@@ -229,7 +235,7 @@ def send_due_reminders():
 @permission_required("tasks", "view")
 def assignees():
     user = current_user()
-    users = User.query.filter_by(is_active=1).order_by(User.name).all() if has_permission(user, "tasks", "assign") else [user]
+    users = User.query.filter_by(tenant_id=current_tenant_id(), is_active=1).order_by(User.name).all() if has_permission(user, "tasks", "assign") else [user]
     return jsonify([u.to_dict() for u in users])
 
 
@@ -238,7 +244,7 @@ def assignees():
 def create_task():
     data = request.get_json() or {}
     user = current_user()
-    task = update_model(Task(created_by=user.id), data, ALLOWED)
+    task = update_model(Task(created_by=user.id, tenant_id=user.tenant_id), data, ALLOWED)
     if not has_permission(user, "tasks", "assign"):
         task.assigned_to = user.id
     if data.get("due_date"):

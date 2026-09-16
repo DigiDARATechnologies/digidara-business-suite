@@ -20,7 +20,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import User
+from models import Tenant, User
 
 
 class CrmSyncTriggerTestCase(unittest.TestCase):
@@ -40,8 +40,10 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
-        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1)
+        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         self.admin.set_password("Password@123")
         db.session.add(self.admin)
         db.session.commit()
