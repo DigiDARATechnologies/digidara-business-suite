@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from app.api.openai_realtime import knowledge_query_for_turn
 from app.services import receptionist_service
-from app.services.calendar_service import book_appointment, get_available_slots
+from app.services import calendar_service
 
 
 class ReceptionistRoutingTests(unittest.TestCase):
@@ -25,10 +25,14 @@ class ReceptionistRoutingTests(unittest.TestCase):
 
 
 class CalendarTruthfulnessTests(unittest.TestCase):
-    @patch("app.services.calendar_service.get_calendar_token", side_effect=RuntimeError("offline"))
-    def test_unavailable_calendar_never_returns_mock_booking(self, _token):
-        self.assertIn("unavailable", book_appointment("Asha", "tomorrow 10am").lower())
-        self.assertNotIn("success", get_available_slots().lower())
+    def test_unconfigured_tenant_never_uses_a_global_calendar(self):
+        db = MagicMock()
+        db.cursor.return_value.fetchone.return_value = None
+        with self.assertRaises(calendar_service.CalendarError) as raised:
+            calendar_service.check_availability(
+                db, 21, "2026-10-01T10:00:00+05:30", "2026-10-01T10:30:00+05:30"
+            )
+        self.assertEqual("not_connected", raised.exception.category)
 
 
 if __name__ == "__main__":

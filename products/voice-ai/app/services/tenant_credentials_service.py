@@ -20,12 +20,18 @@ from urllib.parse import urlparse
 from cryptography.fernet import Fernet
 
 KEY_VERSION = "v1"
-PROVIDERS = ("plivo", "openai", "crm")
+PROVIDERS = ("plivo", "openai", "crm", "google_calendar")
 
 PROVIDER_FIELDS = {
     "plivo": ("auth_id", "auth_token", "from_number"),
     "openai": ("api_key",),
     "crm": ("endpoint", "api_key", "signing_secret"),
+    # These fields are intentionally stored only in the encrypted credential
+    # envelope.  Calendar OAuth never has an environment/global fallback.
+    "google_calendar": (
+        "refresh_token", "access_token", "access_token_expires_at",
+        "calendar_id", "timezone", "status", "scopes", "failure_reason",
+    ),
 }
 
 
@@ -98,6 +104,11 @@ def _fernet() -> Fernet:
 
 
 def _last_four(fields: dict[str, str]) -> Optional[str]:
+    # Never derive a display value from a secret. Calendar connections expose
+    # their selected calendar identifier instead of a token fragment.
+    if fields.get("calendar_id"):
+        value = fields["calendar_id"].strip()
+        return value[-4:] if len(value) >= 4 else value
     for value in fields.values():
         if value:
             digits = value.strip()
@@ -169,7 +180,7 @@ def list_credential_status(db, tenant_id: int) -> list[dict[str, Any]]:
 
 
 def delete_credential(db, tenant_id: int, provider: str) -> None:
-    """Remove a tenant's stored credential so it falls back to the shared .env again."""
+    """Remove a tenant credential. Calendar credentials have no fallback."""
     cursor = db.cursor()
     cursor.execute(
         "DELETE FROM api_credentials WHERE tenant_id=%s AND provider=%s",
@@ -202,3 +213,11 @@ def resolve_crm_credentials(db, tenant_id: int) -> dict[str, str]:
         "api_key": (stored.get("api_key") or os.getenv("CRM_INTEGRATION_API_KEY") or "").strip(),
         "signing_secret": (stored.get("signing_secret") or os.getenv("CRM_INTEGRATION_SIGNING_SECRET") or "").strip(),
     }
+
+
+def resolve_google_calendar_credentials(db, tenant_id: int) -> Optional[dict[str, str]]:
+    """Return only this tenant's calendar connection; never consult globals."""
+    stored = get_credential(db, tenant_id, "google_calendar") or {}
+    if not stored.get("refresh_token") or not stored.get("calendar_id"):
+        return None
+    return stored

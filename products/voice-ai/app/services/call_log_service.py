@@ -303,6 +303,22 @@ def finalize_call_log(
     summary, quick_summary = build_call_summary(
         analysis_dict, transcript or "", status
     )
+    # Calendar booking is a durable Voice-owned outcome. Preserve it alongside
+    # (rather than instead of) the generated call summary during finalization.
+    cursor.execute(
+        """SELECT id,start_time,end_time,timezone,purpose FROM appointments
+           WHERE call_log_id=%s AND status='confirmed' ORDER BY id""",
+        (log["id"],),
+    )
+    confirmed_appointments = cursor.fetchall()
+    if confirmed_appointments:
+        appointment_lines = [
+            "Appointment confirmed: "
+            f"{item['start_time']}–{item['end_time']} {item['timezone']}"
+            + (f" ({item['purpose']})" if item.get("purpose") else "")
+            for item in confirmed_appointments
+        ]
+        summary = "\n".join(part for part in [summary, *appointment_lines] if part)
 
     cursor.execute(
         """UPDATE call_logs
