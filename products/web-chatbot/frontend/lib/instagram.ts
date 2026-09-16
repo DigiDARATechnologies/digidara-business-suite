@@ -7,7 +7,42 @@ export type InstagramConnection = {
   page_id: string | null;
   connected_at: string | null;
 };
-export type InstagramConnectInput = { page_id: string; code?: string; access_token?: string };
+export type InstagramConnectInput = { page_id: string; code?: string; access_token?: string; redirect_uri?: string };
+
+export const PUBLIC_APP_BASE_URL =
+  process.env.NEXT_PUBLIC_APP_BASE_URL ||
+  process.env.PUBLIC_APP_BASE_URL ||
+  (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:3000");
+
+export function getOAuthRedirectUri(path: string = "/dashboard"): string {
+  const rawBase =
+    process.env.NEXT_PUBLIC_APP_BASE_URL ||
+    process.env.PUBLIC_APP_BASE_URL ||
+    (typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://localhost:3000");
+  const base = rawBase.replace(/\/$/, "");
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export function buildInstagramOAuthUrl(options: {
+  clientId?: string;
+  redirectUri?: string;
+  configId?: string;
+  scope?: string;
+  state?: string;
+} = {}): string {
+  const clientId = options.clientId || META_APP_ID;
+  const redirectUri = options.redirectUri || getOAuthRedirectUri();
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+  });
+  const configId = options.configId || process.env.NEXT_PUBLIC_INSTAGRAM_CONFIG_ID;
+  if (configId) params.set("config_id", configId);
+  if (options.scope) params.set("scope", options.scope);
+  if (options.state) params.set("state", options.state);
+  return `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
+}
 
 function apiUrl(path: string): string { return `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}${path}`; }
 async function detail(res: Response): Promise<string> {
@@ -21,7 +56,11 @@ export async function getInstagramConnection(token: string, agentId: string): Pr
   return res.json();
 }
 export async function connectInstagram(token: string, agentId: string, input: InstagramConnectInput): Promise<InstagramConnection> {
-  const res = await fetch(apiUrl(`/api/agents/${agentId}/instagram/connect`), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(input) });
+  const payload: InstagramConnectInput = {
+    ...input,
+    redirect_uri: input.redirect_uri || (input.code ? getOAuthRedirectUri() : undefined),
+  };
+  const res = await fetch(apiUrl(`/api/agents/${agentId}/instagram/connect`), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) });
   if (!res.ok) throw new Error(await detail(res));
   return res.json();
 }
@@ -47,6 +86,11 @@ export async function launchInstagramLogin(): Promise<InstagramLoginResult> {
       const pageId = window.prompt("Enter the Facebook Page ID linked to your Instagram Professional account:")?.trim();
       if (!pageId) return reject(new Error("A Facebook Page ID is required."));
       resolve({ code, pageId });
-    }, { config_id: process.env.NEXT_PUBLIC_INSTAGRAM_CONFIG_ID, response_type: "code", override_default_response_type: true });
+    }, {
+      config_id: process.env.NEXT_PUBLIC_INSTAGRAM_CONFIG_ID,
+      response_type: "code",
+      override_default_response_type: true,
+      redirect_uri: getOAuthRedirectUri(),
+    });
   });
 }

@@ -32,12 +32,22 @@ app = FastAPI(title="Digidara Business Suite API")
 # Note: allow_credentials=True is incompatible with allow_origins=["*"] per
 # the Fetch spec. The widget endpoints don't send credentials, so we omit
 # the credential header there.
-_FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", "http://localhost:3000")
+_PUBLIC_APP_BASE_URL = os.environ.get("PUBLIC_APP_BASE_URL", "http://localhost:3000").strip().rstrip("/")
+_FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", _PUBLIC_APP_BASE_URL).strip().rstrip("/")
+
+_RAW_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    _PUBLIC_APP_BASE_URL,
+    _FRONTEND_ORIGIN,
+]
+_ALLOWED_ORIGINS = {orig for orig in _RAW_ORIGINS if orig}
 
 
 class SmartCORSMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         origin = request.headers.get("origin", "")
+        norm_origin = origin.strip().rstrip("/")
         path = request.url.path.rstrip("/")
         is_widget_path = path == "/api/chat" or path.startswith("/api/widget") or path.startswith("/api/leads")
 
@@ -46,8 +56,8 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
             response = Response(status_code=204)
             if is_widget_path:
                 response.headers["Access-Control-Allow-Origin"] = origin or "*"
-            elif origin == _FRONTEND_ORIGIN:
-                response.headers["Access-Control-Allow-Origin"] = _FRONTEND_ORIGIN
+            elif norm_origin in _ALLOWED_ORIGINS:
+                response.headers["Access-Control-Allow-Origin"] = origin
                 response.headers["Access-Control-Allow-Credentials"] = "true"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
@@ -58,8 +68,8 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
 
         if is_widget_path:
             response.headers["Access-Control-Allow-Origin"] = origin or "*"
-        elif origin == _FRONTEND_ORIGIN:
-            response.headers["Access-Control-Allow-Origin"] = _FRONTEND_ORIGIN
+        elif norm_origin in _ALLOWED_ORIGINS:
+            response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Access-Control-Allow-Credentials"] = "true"
 
         return response

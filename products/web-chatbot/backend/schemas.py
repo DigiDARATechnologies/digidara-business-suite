@@ -292,6 +292,7 @@ class MessengerConnectRequest(BaseModel):
     access_token: str | None = None
     page_id: str = Field(min_length=1, max_length=64)
     page_name: str | None = Field(default=None, max_length=255)
+    redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def check_exactly_one_credential(self) -> "MessengerConnectRequest":
@@ -313,6 +314,7 @@ class InstagramConnectRequest(BaseModel):
     code: str | None = None
     access_token: str | None = None
     page_id: str = Field(min_length=1, max_length=64)
+    redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def check_exactly_one_credential(self) -> "InstagramConnectRequest":

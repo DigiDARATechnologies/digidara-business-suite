@@ -20,11 +20,16 @@ def _app_credentials() -> tuple[str, str]:
     return app_id, app_secret
 
 
-def exchange_code_for_page_token(code: str, page_id: str) -> tuple[str, str | None]:
+def exchange_code_for_page_token(
+    code: str, page_id: str, redirect_uri: str | None = None
+) -> tuple[str, str | None]:
     app_id, app_secret = _app_credentials()
+    params = {"client_id": app_id, "client_secret": app_secret, "code": code}
+    if redirect_uri:
+        params["redirect_uri"] = redirect_uri
     response = httpx.get(
         f"{GRAPH_BASE}/oauth/access_token",
-        params={"client_id": app_id, "client_secret": app_secret, "code": code},
+        params=params,
         timeout=_TIMEOUT,
     )
     if response.status_code != 200:
