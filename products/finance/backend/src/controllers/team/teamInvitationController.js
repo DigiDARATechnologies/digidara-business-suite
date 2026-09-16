@@ -1,0 +1,52 @@
+import asyncHandler from '../../middleware/asyncHandler.js';
+import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation, verifyInvitationToken } from '../../services/team/teamInvitationService.js';
+
+export const inviteUser = asyncHandler(async (req, res) => {
+  const { email, role } = req.body;
+  const result = await createInvitation({ email, role, req });
+  const response = {
+    message: 'Invitation sent successfully.',
+    invitation: result.invitation,
+    inviteUrl: result.inviteUrl,
+  };
+  if (req.entitlementWarning) response.warning = req.entitlementWarning;
+
+  res.status(201).json(response);
+});
+
+export const getInvitations = asyncHandler(async (req, res) => {
+  const invitations = await listInvitations(req.user.tenantId);
+  res.status(200).json({ invitations });
+});
+
+export const resendInvite = asyncHandler(async (req, res) => {
+  const result = await resendInvitation({ invitationId: req.params.id, req });
+  res.status(200).json({
+    message: 'Invitation resent successfully.',
+    invitation: result.invitation,
+    inviteUrl: result.inviteUrl,
+  });
+});
+
+export const revokeInvite = asyncHandler(async (req, res) => {
+  const invitation = await revokeInvitation({ invitationId: req.params.id, req });
+  res.status(200).json({
+    message: 'Invitation revoked successfully.',
+    invitation,
+  });
+});
+
+export const verifyInvite = asyncHandler(async (req, res) => {
+  const token = String(req.query.token || '');
+  const details = await verifyInvitationToken(token);
+  res.status(200).json(details);
+});
+
+export const acceptInvite = asyncHandler(async (req, res) => {
+  const { token, username, password } = req.body;
+  const result = await acceptInvitation({ token, username, password, req });
+  res.status(200).json({
+    message: 'Invitation accepted successfully.',
+    ...result,
+  });
+});

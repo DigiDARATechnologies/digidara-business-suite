@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules
+coverage
+tests
+storage
+*.log
+.git
+.gitignore
+.DS_Store
+Thumbs.db

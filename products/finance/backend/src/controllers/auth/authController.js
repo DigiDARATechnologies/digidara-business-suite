@@ -1,0 +1,204 @@
+import bcrypt from 'bcryptjs';
+import User, { USER_ROLES, USER_STATUSES } from '../../models/User.js';
+import Tenant, { TENANT_STATUSES } from '../../models/Tenant.js';
+import CompanyProfile from '../../models/CompanyProfile.js';
+import sequelize from '../../config/db.js';
+import generateToken from '../../utils/generateToken.js';
+import asyncHandler from '../../middleware/asyncHandler.js';
+import SaaSPlan from '../../models/SaaSPlan.js';
+import TenantSubscription from '../../models/TenantSubscription.js';
+import { auditContextFromRequest, recordSecurityEvent } from '../../services/audit/auditService.js';
+import { createSession, hashToken, revokeUserSessions } from '../../services/auth/sessionService.js';
+
+const httpError = (message, statusCode) => Object.assign(new Error(message), { statusCode });
+const safeUser = (user, token = null) => ({
+  id: user.id,
+  username: user.username,
+  email: user.email,
+  role: user.role,
+  tenantId: user.tenantId,
+  phone: user.phone,
+  status: user.status || USER_STATUSES.ACTIVE,
+  ...(token ? { token } : {}),
+});
+const safeAudit = (event) => recordSecurityEvent(event).catch((error) => console.error('security_audit_failed', error.message));
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const hasStrongPassword = (password) => (
+  password.length >= 10
+  && /[a-z]/.test(password)
+  && /[A-Z]/.test(password)
+  && /\d/.test(password)
+  && /[^A-Za-z0-9]/.test(password)
+);
+const issueSession = async (user, req) => {
+  const context = auditContextFromRequest(req);
+  const session = await createSession(user.id, context);
+  const token = generateToken(user.id, session.id);
+  await session.update({ sessionTokenHash: hashToken(token) });
+  return { token, session, context };
+};
+
+const validateRegistration = ({ username, email, password, organizationName }) => {
+  if (!String(username || '').trim()) throw httpError('Full name is required.', 400);
+  if (String(username).trim().length < 2 || String(username).trim().length > 80) throw httpError('Full name must be between 2 and 80 characters.', 400);
+  if (!String(email || '').trim()) throw httpError('Email is required.', 400);
+  if (!emailPattern.test(String(email))) throw httpError('Enter a valid email address.', 400);
+  if (!hasStrongPassword(String(password || ''))) throw httpError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
+  if (organizationName !== undefined && organizationName !== null && String(organizationName).trim().length > 0) {
+    if (String(organizationName).trim().length < 2 || String(organizationName).trim().length > 100) {
+      throw httpError('Organization name must be between 2 and 100 characters.', 400);
+    }
+  }
+};
+
+export const registerUser = asyncHandler(async (req, res) => {
+  if (String(process.env.REGISTRATION_ENABLED || 'true').toLowerCase() === 'false') {
+    return res.status(403).json({ message: 'Registration is disabled. Please contact an administrator.' });
+  }
+
+  const username = String(req.body?.username || req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const orgInput = String(req.body?.organizationName || req.body?.companyName || '').trim();
+  const organizationName = orgInput || `${username}'s Organization`;
+
+  validateRegistration({ username, email, password, organizationName });
+
+  const userExists = await User.findOne({ where: { email } });
+  if (userExists) throw httpError('This email is already registered. Please login instead.', 409);
+
+  let baseSlug = organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'org';
+  let slug = baseSlug;
+
+  const existingTenant = await Tenant.findOne({ where: { slug } });
+  if (existingTenant) {
+    slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const { tenant, user } = await sequelize.transaction(async (transaction) => {
+    const createdTenant = await Tenant.create({
+      name: organizationName,
+      slug,
+      status: TENANT_STATUSES.ACTIVE,
+    }, { transaction });
+
+    const createdUser = await User.create({
+      username,
+      email,
+      password: passwordHash,
+      tenantId: createdTenant.id,
+      role: USER_ROLES.ADMIN,
+      status: USER_STATUSES.ACTIVE,
+    }, { transaction });
+
+    await CompanyProfile.create({
+      tenantId: createdTenant.id,
+      companyName: organizationName,
+      email: email,
+    }, { transaction });
+
+    // Create default Free SaaS subscription for the new tenant
+    const freePlan = await SaaSPlan.findOne({ where: { slug: 'free' }, transaction });
+    await TenantSubscription.create({ tenantId: createdTenant.id, planId: freePlan.id, status: 'ACTIVE' }, { transaction });
+    return { tenant: createdTenant, user: createdUser };
+
+  });
+
+  const { token, context } = await issueSession(user, req);
+  await safeAudit({
+    action: 'USER_ORGANIZATION_REGISTERED',
+    entityType: 'Tenant',
+    entityId: tenant.id,
+    description: `Registered new tenant "${tenant.name}" and admin user "${user.username}".`,
+    afterData: { tenantId: tenant.id, tenantName: tenant.name, userId: user.id },
+    context: { ...context, actorUserId: user.id, actorUsername: user.username, actorRole: user.role }
+  });
+
+  return res.status(201).json({
+    ...safeUser(user, token),
+    tenant: {
+      id: tenant.id,
+      name: tenant.name,
+      slug: tenant.slug,
+      status: tenant.status,
+    },
+  });
+});
+
+export const loginUser = asyncHandler(async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+  if ((!email && !username) || !password) throw httpError('Email or username and password are required.', 400);
+
+  const user = email
+    ? await User.findOne({ where: { email } })
+    : await User.findOne({ where: { username } });
+
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    await safeAudit({ action: 'AUTH_LOGIN_FAILURE', description: 'Authentication failed.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
+    throw httpError('Invalid credentials', 401);
+  }
+  if (user.status === USER_STATUSES.DISABLED) {
+    await safeAudit({ action: 'AUTH_LOGIN_DISABLED', entityId: user.id, description: 'Disabled account attempted login.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
+    throw httpError('This account is disabled. Contact an administrator.', 403);
+  }
+  const { token, session, context } = await issueSession(user, req);
+  await safeAudit({ action: 'AUTH_LOGIN_SUCCESS', entityId: user.id, description: 'User signed in.', metadata: { sessionId: session.id }, context: { ...context, actorUserId: user.id, actorUsername: user.username, actorRole: user.role } });
+  return res.status(200).json(safeUser(user, token));
+});
+
+export const getProfile = asyncHandler(async (req, res) => res.status(200).json(safeUser(req.user)));
+
+export const updateProfile = asyncHandler(async (req, res) => {
+  const user = await User.findByPk(req.user.id);
+  if (!user) throw httpError('Your session is no longer valid. Please sign in again.', 401);
+
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : null;
+  if (username) user.username = username;
+
+  if (email && email !== user.email) {
+    const emailExists = await User.findOne({ where: { email } });
+    if (emailExists) throw httpError('Email already in use', 409);
+    user.email = email;
+  }
+
+  if (typeof req.body?.phone === 'string') user.phone = phone || null;
+  await user.save();
+  return res.status(200).json(safeUser(user));
+});
+
+export const logoutUser = asyncHandler(async (req, res) => {
+  await req.session.update({ revokedAt: new Date() });
+  await recordSecurityEvent({ action: 'AUTH_LOGOUT', entityId: req.user.id, description: 'Current session signed out.', metadata: { sessionId: req.session.id }, context: auditContextFromRequest(req) });
+  return res.status(200).json({ message: 'Signed out successfully.' });
+});
+
+export const listSessions = asyncHandler(async (req, res) => {
+  const sessions = await Session.findAll({ where: { userId: req.user.id }, order: [['createdAt', 'DESC']], attributes: ['id', 'createdAt', 'expiresAt', 'revokedAt', 'lastSeenAt', 'ipAddress', 'userAgent'] });
+  return res.status(200).json(sessions.map((session) => ({ ...session.toJSON(), current: session.id === req.session.id, active: !session.revokedAt && new Date(session.expiresAt) > new Date() })));
+});
+
+export const revokeOtherSessions = asyncHandler(async (req, res) => {
+  await revokeUserSessions(req.user.id, { exceptSessionId: req.session.id });
+  await recordSecurityEvent({ action: 'AUTH_SESSION_REVOKED', entityId: req.user.id, description: 'Other sessions were revoked.', metadata: { retainedSessionId: req.session.id }, context: auditContextFromRequest(req) });
+  return res.status(200).json({ message: 'Other sessions signed out.' });
+});
+
+export const changePassword = asyncHandler(async (req, res) => {
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+  if (!hasStrongPassword(newPassword)) throw httpError('New password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
+  if (newPassword === currentPassword) throw httpError('New password must be different from the current password.', 400);
+  const user = await User.findByPk(req.user.id);
+  if (!user || !(await bcrypt.compare(currentPassword, user.password))) throw httpError('Current password is incorrect.', 400);
+  user.password = await bcrypt.hash(newPassword, 10);
+  await user.save();
+  await revokeUserSessions(user.id, { exceptSessionId: req.session.id });
+  await recordSecurityEvent({ action: 'AUTH_PASSWORD_CHANGED', entityId: user.id, description: 'Password changed and other sessions revoked.', context: auditContextFromRequest(req) });
+  return res.status(200).json({ message: 'Password changed successfully. Other sessions were signed out.' });
+});

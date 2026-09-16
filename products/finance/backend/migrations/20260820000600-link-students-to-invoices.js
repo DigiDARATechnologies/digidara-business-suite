@@ -1,0 +1,3 @@
+const hasColumn = async (qi, table, column) => Object.hasOwn(await qi.describeTable(table), column);
+export const up = async (qi, DataTypes) => { if (!await hasColumn(qi, 'Invoices', 'studentId')) { await qi.addColumn('Invoices', 'studentId', { type: DataTypes.INTEGER, allowNull: true, references: { model: 'Students', key: 'id' }, onUpdate: 'CASCADE', onDelete: 'SET NULL' }); await qi.addIndex('Invoices', ['studentId'], { name: 'invoices_student_idx' }); } };
+export const down = async (qi) => { if (await hasColumn(qi, 'Invoices', 'studentId')) await qi.removeColumn('Invoices', 'studentId'); };

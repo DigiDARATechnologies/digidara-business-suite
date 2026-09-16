@@ -1,0 +1,106 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: digidara-finance-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:?DB_NAME must be set in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks:
+      - digidara
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: digidara-finance-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 5050
+      TRUST_PROXY: "true"
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:?DB_NAME must be set in .env}
+      DB_USER: ${DB_USER:-root}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      AUTH_REQUESTS_PER_15_MINUTES: ${AUTH_REQUESTS_PER_15_MINUTES:-20}
+      AI_REPORT_REQUESTS_PER_MINUTE: ${AI_REPORT_REQUESTS_PER_MINUTE:-5}
+      GROQ_DISABLED: ${GROQ_DISABLED:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
+      GROQ_TIMEOUT_MS: ${GROQ_TIMEOUT_MS:-12000}
+      GROQ_CHATBOT_REQUESTS_PER_MINUTE: ${GROQ_CHATBOT_REQUESTS_PER_MINUTE:-20}
+      GROQ_EXPENSE_VISION_MODEL: ${GROQ_EXPENSE_VISION_MODEL:-qwen/qwen3.6-27b}
+      GROQ_EXPENSE_TEXT_MODEL: ${GROQ_EXPENSE_TEXT_MODEL:-}
+      EXPENSE_UPLOAD_MAX_MB: ${EXPENSE_UPLOAD_MAX_MB:-10}
+      EXPENSE_EXTRACTION_TIMEOUT_MS: ${EXPENSE_EXTRACTION_TIMEOUT_MS:-20000}
+      CONTRACT_UPLOAD_MAX_MB: ${CONTRACT_UPLOAD_MAX_MB:-10}
+      RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-memory}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      DEFAULT_ADMIN_USERNAME: ${DEFAULT_ADMIN_USERNAME:-admin}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@digidara.com}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-}
+    expose:
+      - "5050"
+    volumes:
+      - backend_storage:/app/storage
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5050/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - digidara
+    command: ["sh", "-c", "npm run migrate:up && npm start"]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+        VITE_ENABLE_PUBLIC_REGISTRATION: ${VITE_ENABLE_PUBLIC_REGISTRATION:-true}
+    container_name: digidara-finance-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - digidara
+
+volumes:
+  mysql_data:
+  backend_storage:
+
+networks:
+  digidara:
+    name: digidara-finance-network

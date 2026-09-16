@@ -1,0 +1,119 @@
+import asyncHandler from '../../middleware/asyncHandler.js';
+import { Tenant, User, SaaSPlan, TenantSubscription, WebhookEvent } from '../../models/associations.js';
+import billingAdapter from '../../services/billing/providers/RazorpayAdapter.js';
+import sequelize from '../../config/db.js';
+
+export const checkout = asyncHandler(async (req, res) => {
+  const { planId } = req.body;
+  const tenant = req.tenant;
+  
+  if (!planId) {
+    return res.status(400).json({ success: false, message: 'Plan ID is required' });
+  }
+
+  const plan = await SaaSPlan.findByPk(planId);
+  if (!plan) {
+    return res.status(404).json({ success: false, message: 'Plan not found' });
+  }
+
+  // Create customer if not exists
+  let customerId = tenant.providerCustomerId;
+  if (!customerId) {
+    customerId = await billingAdapter.createCustomer(tenant, req.user);
+    await tenant.update({ providerCustomerId: customerId });
+  }
+
+  // Create provider subscription
+  // We assume plan.slug or plan.providerPlanId maps to the external plan ID
+  const providerPlanId = process.env[`RAZORPAY_PLAN_${plan.slug.toUpperCase()}`] || 'plan_dummy';
+  const sub = await billingAdapter.createSubscription(customerId, providerPlanId);
+
+  res.json({
+    success: true,
+    subscriptionId: sub.subscriptionId,
+    status: sub.status,
+    url: sub.url
+  });
+});
+
+export const webhook = asyncHandler(async (req, res) => {
+  const signature = req.headers['x-razorpay-signature'];
+  let payload = req.rawBody || req.body;
+  
+  if (typeof payload === 'object') {
+    payload = JSON.stringify(payload);
+  }
+
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET || 'dummy_secret';
+
+  if (!billingAdapter.verifyWebhookSignature(payload, signature, secret)) {
+    return res.status(400).json({ success: false, message: 'Invalid signature' });
+  }
+
+  const event = JSON.parse(payload);
+  const eventId = req.headers['x-razorpay-event-id'] || event.account_id + '_' + Date.now();
+
+  // Idempotency guard via transaction
+  const t = await sequelize.transaction();
+  try {
+    const [webhookEvent, created] = await WebhookEvent.findOrCreate({
+      where: { eventId },
+      defaults: { type: event.event, status: 'PROCESSED', processedAt: new Date() },
+      transaction: t,
+    });
+
+    if (!created && webhookEvent.status === 'PROCESSED') {
+      await t.rollback();
+      return res.status(200).send('OK'); // Already processed
+    }
+
+    const payloadEntity = event.payload?.subscription?.entity;
+    
+    if (event.event === 'subscription.charged') {
+      if (payloadEntity) {
+        const sub = await TenantSubscription.findOne({ 
+          where: { providerSubscriptionId: payloadEntity.id },
+          transaction: t 
+        });
+        if (sub) {
+          await sub.update({
+            status: 'ACTIVE',
+            currentPeriodStart: new Date(payloadEntity.current_start * 1000),
+            currentPeriodEnd: new Date(payloadEntity.current_end * 1000),
+          }, { transaction: t });
+        }
+      }
+    } else if (event.event === 'subscription.halted') {
+      if (payloadEntity) {
+        const sub = await TenantSubscription.findOne({ 
+          where: { providerSubscriptionId: payloadEntity.id },
+          transaction: t 
+        });
+        if (sub) {
+          await sub.update({ status: 'PASTDUE' }, { transaction: t });
+        }
+      }
+    } else if (event.event === 'subscription.cancelled') {
+      if (payloadEntity) {
+        const sub = await TenantSubscription.findOne({ 
+          where: { providerSubscriptionId: payloadEntity.id },
+          transaction: t 
+        });
+        if (sub) {
+          await sub.update({ status: 'CANCELLED' }, { transaction: t });
+        }
+      }
+    }
+
+    if (!created) {
+      await webhookEvent.update({ status: 'PROCESSED', processedAt: new Date() }, { transaction: t });
+    }
+
+    await t.commit();
+    res.status(200).send('OK');
+  } catch (error) {
+    await t.rollback();
+    console.error('Webhook processing failed:', error);
+    res.status(500).send('Internal Server Error');
+  }
+});

@@ -1,0 +1,488 @@
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import * as XLSX from 'xlsx';
+import { saveAs } from 'file-saver';
+import html2canvas from 'html2canvas';
+import logoImg from '../assets/logos/DD logo.jpg';
+
+export const SIGNATURE_IMAGE_PATH = '/assets/DD Signature.png';
+
+export const COMPANY_PROFILE = {
+  name: 'DigiDARA Technologies Private Limited',
+  addressLines: [
+    'No 8, Periyasamy Tower',
+    '2nd Floor, Chathiram Bus Stand Near',
+    'Trichy Tamil Nadu 620002',
+  ],
+  address: 'No 8, Periyasamy Tower, 2nd Floor, Chathiram Bus Stand Near, Trichy Tamil Nadu 620002',
+  gstin: '33AALCD2580N1ZB',
+  phone: '9500406945',
+  email: 'senthilkumar@digidaratechnologies.com',
+  website: 'https://www.digidaratechnologies.com/',
+  founder: 'Senthil Kumar Rajamanthandan',
+  founderTitle: 'Founder & CEO',
+  legalName: 'DigiDARA Technologies Private Limited',
+};
+
+const toBase64 = (url, options = {}) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.setAttribute('crossOrigin', 'anonymous');
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+
+      if (options.removeDarkBackground) {
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const pixels = imageData.data;
+
+        for (let index = 0; index < pixels.length; index += 4) {
+          const red = pixels[index];
+          const green = pixels[index + 1];
+          const blue = pixels[index + 2];
+          const max = Math.max(red, green, blue);
+
+          if (max < 36) {
+            pixels[index + 3] = 0;
+          }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+      }
+
+      resolve(canvas.toDataURL(options.format || 'image/png'));
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+
+export const getCleanSignatureDataUrl = () =>
+  toBase64(SIGNATURE_IMAGE_PATH, { removeDarkBackground: true, format: 'image/png' });
+
+const toNumber = (value) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const roundMoney = (value) => Math.round((toNumber(value) + Number.EPSILON) * 100) / 100;
+
+export const formatInvoiceCurrency = (value, currency = 'INR') =>
+  new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: 2 }).format(roundMoney(value));
+
+const formatPdfAmount = (value) =>
+  roundMoney(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export const formatInvoiceDate = (value) => {
+  if (!value) return 'Not set';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+};
+
+const smallNumbers = [
+  '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
+  'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen',
+  'Eighteen', 'Nineteen',
+];
+const tensNumbers = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+const wordsBelowHundred = (num) => {
+  if (num < 20) return smallNumbers[num];
+  return `${tensNumbers[Math.floor(num / 10)]}${num % 10 ? ` ${smallNumbers[num % 10]}` : ''}`;
+};
+
+const wordsBelowThousand = (num) => {
+  const hundred = Math.floor(num / 100);
+  const rest = num % 100;
+  return `${hundred ? `${smallNumbers[hundred]} Hundred` : ''}${hundred && rest ? ' ' : ''}${rest ? wordsBelowHundred(rest) : ''}`;
+};
+
+export const amountInIndianWords = (amount) => {
+  let num = Math.round(toNumber(amount));
+  if (num <= 0) return 'Indian Rupee Zero Only';
+
+  const crore = Math.floor(num / 10000000);
+  num %= 10000000;
+  const lakh = Math.floor(num / 100000);
+  num %= 100000;
+  const thousand = Math.floor(num / 1000);
+  num %= 1000;
+
+  const parts = [];
+  if (crore) parts.push(`${wordsBelowThousand(crore)} Crore`);
+  if (lakh) parts.push(`${wordsBelowThousand(lakh)} Lakh`);
+  if (thousand) parts.push(`${wordsBelowThousand(thousand)} Thousand`);
+  if (num) parts.push(wordsBelowThousand(num));
+
+  return `Indian Rupee ${parts.join(' ')} Only`;
+};
+
+const resolveItems = (invoice) => {
+  if (Array.isArray(invoice.items) && invoice.items.length) {
+    return invoice.items.map((item) => ({
+      description: item.description || invoice.description || 'Item details unavailable',
+      hsnSac: item.hsnSac || item.hsnSacCode || invoice.hsnSacCode || '9983',
+      quantity: toNumber(item.qty || item.quantity || 1) || 1,
+      rate: toNumber(item.unitPrice || item.rate || item.amount),
+      discount: toNumber(item.discount ?? item.discountRate),
+      lineSubtotal: toNumber(item.lineSubtotal),
+      lineTotal: toNumber(item.lineTotal),
+      taxAmount: toNumber(item.taxAmount),
+      taxRate: toNumber(item.tax ?? item.taxRate),
+    }));
+  }
+
+  return [{
+    description: invoice.description || 'Item details unavailable (legacy invoice)',
+    hsnSac: invoice.hsnSacCode || invoice.hsnSac || '9983',
+    quantity: 1,
+    rate: toNumber(invoice.amount),
+    discount: 0,
+  }];
+};
+
+export const getInvoiceFinancials = (invoice = {}) => {
+  const explicitGrandTotal = toNumber(invoice.totalAmount || invoice.grandTotal || invoice.total || invoice.amount);
+  const persistedTax = toNumber(invoice.taxAmount);
+  const explicitCgst = toNumber(invoice.cgstAmount || invoice.cgst) || persistedTax / 2;
+  const explicitSgst = toNumber(invoice.sgstAmount || invoice.sgst) || persistedTax / 2;
+  const explicitSubtotal = toNumber(invoice.taxableAmount || invoice.subtotal || invoice.baseAmount);
+  const adjustment = toNumber(invoice.adjustment || invoice.roundOff);
+  const items = resolveItems(invoice);
+
+  let subtotal = explicitSubtotal;
+  let cgst = explicitCgst;
+  let sgst = explicitSgst;
+  let grandTotal = explicitGrandTotal;
+
+  if (!grandTotal) {
+    grandTotal = items.reduce((sum, item) => {
+      const gross = item.quantity * item.rate;
+      const discounted = gross - (gross * item.discount / 100);
+      return sum + discounted;
+    }, 0);
+  }
+
+  if (!subtotal || (!cgst && !sgst)) {
+    subtotal = grandTotal / 1.18;
+    cgst = subtotal * 0.09;
+    sgst = subtotal * 0.09;
+  }
+
+  const normalizedItems = items.map((item, index) => {
+    const gross = item.lineSubtotal || item.quantity * item.rate;
+    const amount = gross - (gross * item.discount / 100);
+    const itemCgst = item.taxAmount ? item.taxAmount / 2 : amount * item.taxRate / 200;
+    const itemSgst = item.taxAmount ? item.taxAmount / 2 : amount * item.taxRate / 200;
+
+    return {
+      index: index + 1,
+      description: item.description,
+      hsnSac: item.hsnSac,
+      rate: amount,
+      cgstPercent: item.taxRate / 2,
+      cgstAmount: itemCgst,
+      sgstPercent: item.taxRate / 2,
+      sgstAmount: itemSgst,
+      amount,
+    };
+  });
+
+  const paymentMade = invoice.paymentMade !== undefined
+    ? toNumber(invoice.paymentMade)
+    : invoice.paymentStatus === 'Paid'
+      ? grandTotal
+      : 0;
+  const balanceDue = Math.max(0, grandTotal - paymentMade);
+
+  return {
+    items: normalizedItems,
+    subtotal: roundMoney(subtotal),
+    cgst: roundMoney(cgst),
+    sgst: roundMoney(sgst),
+    adjustment: roundMoney(adjustment),
+    grandTotal: roundMoney(grandTotal),
+    paymentMade: roundMoney(paymentMade),
+    balanceDue: roundMoney(balanceDue),
+    amountWords: invoice.currency === 'INR' || !invoice.currency
+      ? amountInIndianWords(grandTotal)
+      : `${invoice.currency} ${roundMoney(grandTotal).toFixed(2)} Only`,
+  };
+};
+
+const drawTextLines = (doc, lines, x, y, options = {}) => {
+  let currentY = y;
+  lines.filter(Boolean).forEach((line) => {
+    const wrapped = doc.splitTextToSize(String(line), options.maxWidth || 70);
+    doc.text(wrapped, x, currentY, options.align ? { align: options.align } : undefined);
+    currentY += wrapped.length * (options.lineHeight || 4.2);
+  });
+  return currentY;
+};
+
+export const exportInvoicePDF = async (invoice = {}) => {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const financials = getInvoiceFinancials(invoice);
+  const logoBase64 = await toBase64(logoImg, { format: 'image/jpeg' });
+  const signatureBase64 = await getCleanSignatureDataUrl();
+  const left = 14;
+  const top = 18;
+  const width = 182;
+  const right = left + width;
+  const bottom = 282;
+  const lineColor = [82, 82, 82];
+
+  const labelValue = (label, value, x, y) => {
+    doc.setFont('helvetica', 'normal');
+    doc.text(label, x, y);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`: ${value}`, x + 43, y);
+  };
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(0, 0, 0);
+  doc.setDrawColor(...lineColor);
+  doc.setLineWidth(0.45);
+  doc.rect(left, top, width, bottom - top);
+
+  doc.rect(left, top, width, 40);
+  if (logoBase64) {
+    doc.addImage(logoBase64, 'JPEG', left + 3, top + 1.5, 40, 37);
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text('DigiDARA Technologies Private Limited', left + 47, top + 6);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  drawTextLines(doc, [
+    COMPANY_PROFILE.address,
+    `GSTIN: ${COMPANY_PROFILE.gstin}`,
+    `Contact: ${COMPANY_PROFILE.phone} | ${COMPANY_PROFILE.email}`,
+    COMPANY_PROFILE.website.replace(/^https?:\/\//, '').replace(/\/$/, ''),
+  ], left + 47, top + 12, { maxWidth: 91, lineHeight: 3.45 });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('TAX INVOICE', right - 2, top + 36, { align: 'right' });
+
+  const detailsY = top + 40;
+  doc.rect(left, detailsY, width, 18);
+  doc.setFontSize(7.2);
+  labelValue('Invoice Number', invoice.invoiceNumber || 'Draft', left + 2, detailsY + 3.7);
+  labelValue('Invoice Date', formatInvoiceDate(invoice.issueDate), left + 2, detailsY + 8);
+  labelValue('Terms', invoice.terms || 'Due on Receipt', left + 2, detailsY + 12.3);
+  labelValue('Due Date', formatInvoiceDate(invoice.dueDate), left + 2, detailsY + 16.6);
+
+  const billY = detailsY + 18;
+  doc.setFillColor(245, 245, 245);
+  doc.rect(left, billY, width, 5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.text('Bill To', left + 2, billY + 3.4);
+  const billToLines = [
+    ['Name', invoice.clientName || invoice.studentName],
+    ['Company', invoice.clientCompany || invoice.companyName],
+    ['Email', invoice.clientEmail || invoice.email],
+    ['Phone', invoice.clientPhone || invoice.phone],
+    ['GSTIN', invoice.clientGST || invoice.gstin],
+    ['Address', invoice.clientAddress || invoice.address],
+  ].filter(([, value]) => Boolean(value)).map(([label, value]) => `${label}: ${value}`);
+  if (!billToLines.length) billToLines.push('Billing information not recorded');
+  const billToHeight = 24;
+  doc.rect(left, billY + 5, width, billToHeight);
+  doc.setFontSize(7.2);
+  doc.setFont('helvetica', 'normal');
+  drawTextLines(doc, billToLines, left + 2, billY + 8.8, { maxWidth: 176, lineHeight: 3.35 });
+
+  const tableY = billY + 5 + billToHeight;
+  autoTable(doc, {
+    startY: tableY,
+    theme: 'grid',
+    margin: { left, right: pageWidth - right },
+    tableWidth: width,
+    styles: {
+      font: 'helvetica',
+      fontSize: 6.5,
+      cellPadding: 1.35,
+      lineColor,
+      lineWidth: 0.16,
+      overflow: 'linebreak',
+      valign: 'top',
+    },
+    headStyles: { fillColor: [242, 242, 242], textColor: [0, 0, 0], fontStyle: 'bold', halign: 'center', valign: 'middle' },
+    bodyStyles: { textColor: [0, 0, 0], minCellHeight: 10 },
+    columnStyles: {
+      0: { cellWidth: 9, halign: 'center' },
+      1: { cellWidth: 38 },
+      2: { cellWidth: 18, halign: 'center' },
+      3: { cellWidth: 20, halign: 'right' },
+      4: { cellWidth: 20, halign: 'center' },
+      5: { cellWidth: 20, halign: 'right' },
+      6: { cellWidth: 20, halign: 'center' },
+      7: { cellWidth: 20, halign: 'right' },
+      8: { cellWidth: 17, halign: 'right' },
+    },
+    head: [
+      [
+        { content: 'S.No', rowSpan: 2 },
+        { content: 'Item & Description', rowSpan: 2 },
+        { content: 'HSN/SAC', rowSpan: 2 },
+        { content: 'Rate', rowSpan: 2 },
+        { content: 'CGST', colSpan: 2 },
+        { content: 'SGST', colSpan: 2 },
+        { content: 'Amount', rowSpan: 2 },
+      ],
+      ['%', 'Amt', '%', 'Amt'],
+    ],
+    body: financials.items.map((item) => [
+      item.index,
+      item.description,
+      item.hsnSac,
+      formatPdfAmount(item.rate),
+      `${item.cgstPercent}%`,
+      formatPdfAmount(item.cgstAmount),
+      `${item.sgstPercent}%`,
+      formatPdfAmount(item.sgstAmount),
+      formatPdfAmount(item.amount),
+    ]),
+  });
+
+  let y = doc.lastAutoTable.finalY;
+  if (y > 180) {
+    doc.addPage();
+    y = top;
+    doc.rect(left, top, width, bottom - top);
+  }
+
+  const detailTop = y;
+  const detailHeight = 98;
+  const totalsX = left + 102;
+  doc.rect(left, detailTop, width, detailHeight);
+  doc.line(totalsX, detailTop, totalsX, detailTop + 90);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.text('Amount in Words', left + 2, detailTop + 5);
+  doc.setFont('helvetica', 'bolditalic');
+  doc.text(doc.splitTextToSize(financials.amountWords, 92), left + 2, detailTop + 9);
+
+  const totalRows = [
+    ['Sub Total', financials.subtotal],
+    ['CGST9 (9%)', financials.cgst],
+    ['SGST9 (9%)', financials.sgst],
+    ['Adjustment', financials.adjustment],
+    ['Total', financials.grandTotal],
+    ['Payment Made', financials.paymentMade],
+    ['Balance Due', financials.balanceDue],
+  ];
+
+  let totalY = detailTop + 5;
+  totalRows.forEach(([label, value]) => {
+    const isBold = label === 'Total' || label === 'Balance Due';
+    const isPayment = label === 'Payment Made' && value > 0;
+    doc.setFont('helvetica', isBold ? 'bold' : 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(0, 0, 0);
+    doc.text(label, right - 35, totalY, { align: 'right' });
+    doc.setTextColor(isPayment ? 200 : 0, 0, 0);
+    doc.text(formatPdfAmount(value), right - 2, totalY, { align: 'right' });
+    totalY += 4.8;
+  });
+  doc.setTextColor(0, 0, 0);
+
+  const signatureY = detailTop + 42;
+  doc.line(totalsX, signatureY, right, signatureY);
+  if (signatureBase64) {
+    doc.addImage(signatureBase64, 'PNG', totalsX + 18, signatureY + 8, 58, 21, undefined, 'FAST');
+  } else {
+    doc.setDrawColor(0, 0, 0);
+    doc.line(totalsX + 18, signatureY + 24, totalsX + 86, signatureY + 24);
+    doc.setDrawColor(...lineColor);
+  }
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6);
+  doc.text('Authorized Signature', totalsX + 51, signatureY + 32, { align: 'center' });
+  doc.text(COMPANY_PROFILE.founder, totalsX + 51, signatureY + 37, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.text(COMPANY_PROFILE.founderTitle, totalsX + 51, signatureY + 40.5, { align: 'center' });
+  doc.text(COMPANY_PROFILE.legalName, totalsX + 51, signatureY + 44, { align: 'center' });
+
+  const thankYouY = detailTop + 90;
+  doc.line(left, thankYouY, right, thankYouY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.text('Thank you for your business.', left + width / 2, thankYouY + 3.5, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.5);
+  doc.setTextColor(85, 85, 85);
+  doc.text('We appreciate your trust and look forward to serving you again.', left + width / 2, thankYouY + 6.8, { align: 'center' });
+  doc.setTextColor(0, 0, 0);
+
+  doc.save(`DigiDARA_Tax_Invoice_${invoice.invoiceNumber || 'Draft'}.pdf`);
+};
+
+export const exportToExcel = (data, fileName, sheetName = 'Invoices') => {
+  const worksheet = XLSX.utils.json_to_sheet(data);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+  saveAs(
+    new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' }),
+    `${fileName}.xlsx`
+  );
+};
+
+export const exportMultipleToExcel = (sheets, fileName) => {
+  const workbook = XLSX.utils.book_new();
+  sheets.forEach(({ sheetName, data }) => {
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(data), sheetName);
+  });
+  const buffer = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+  saveAs(
+    new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' }),
+    `${fileName}.xlsx`
+  );
+};
+
+export const exportToCSV = (data, fileName) => {
+  const csv = XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(data));
+  saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${fileName}.csv`);
+};
+
+export const exportElementToPDF = async (elementId, fileName, title = 'Report') => {
+  const element = document.getElementById(elementId);
+  if (!element) return;
+  const canvas = await html2canvas(element, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+  const pdf = new jsPDF('p', 'mm', 'a4');
+  const pw = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 12;
+  const titleHeight = 12;
+  const footerHeight = 8;
+  const imageWidth = pw - (margin * 2);
+  const imageHeight = (canvas.height * imageWidth) / canvas.width;
+  const printableHeight = pageHeight - (margin * 2) - footerHeight - titleHeight;
+  const image = canvas.toDataURL('image/jpeg', 0.95);
+  const pageCount = Math.max(1, Math.ceil(imageHeight / printableHeight));
+
+  for (let page = 0; page < pageCount; page += 1) {
+    if (page > 0) pdf.addPage();
+    pdf.setFontSize(16);
+    pdf.setTextColor(17, 24, 39);
+    pdf.text(title, margin, margin);
+    pdf.addImage(image, 'JPEG', margin, margin + titleHeight - (page * printableHeight), imageWidth, imageHeight);
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, pageHeight - footerHeight - 1, pw, footerHeight + 1, 'F');
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text('DigiDARA Finance Report', margin, pageHeight - 4);
+    pdf.text(`Page ${page + 1} of ${pageCount}`, pw - margin, pageHeight - 4, { align: 'right' });
+  }
+  pdf.save(`${fileName}.pdf`);
+};

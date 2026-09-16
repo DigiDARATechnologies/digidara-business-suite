@@ -1,0 +1,4 @@
+import { DataTypes } from 'sequelize'; import sequelize from '../config/db.js';
+export const SUBSCRIPTION_REMINDER_DEFAULTS = Object.freeze({ scope: 'global', enabled: true, reminderOffsets: [30, 7, 3, 2, 1, 0], internalNotificationEnabled: true, emailEnabled: true });
+const SubscriptionReminderConfiguration = sequelize.define('SubscriptionReminderConfiguration', { id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true }, scope: { type: DataTypes.STRING(32), allowNull: false, unique: true, defaultValue: 'global' }, enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true }, reminderOffsets: { type: DataTypes.JSON, allowNull: false, defaultValue: [30, 7, 3, 2, 1, 0] }, internalNotificationEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true }, emailEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true } }, { timestamps: true });
+export default SubscriptionReminderConfiguration;
