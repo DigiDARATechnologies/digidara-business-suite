@@ -2,6 +2,7 @@ from flask import current_app
 
 from extensions import db
 from models import Integration
+from routes.utils import current_tenant_id
 
 
 PROVIDERS = {
@@ -19,7 +20,7 @@ def integration_record(provider, active_only=True):
     definition = PROVIDERS.get(provider)
     if not definition:
         return None
-    query = Integration.query.filter_by(type=definition["type"])
+    query = Integration.query.filter_by(type=definition["type"], tenant_id=current_tenant_id())
     if active_only:
         query = query.filter_by(is_active=True)
     agency_id = configured_agency_id()
@@ -39,7 +40,7 @@ def integration_config(provider):
 def save_integration_config(provider, updates):
     definition = PROVIDERS[provider]
     agency_id = configured_agency_id()
-    record = Integration.query.filter_by(type=definition["type"], agency_id=agency_id).first()
+    record = Integration.query.filter_by(type=definition["type"], agency_id=agency_id, tenant_id=current_tenant_id()).first()
     if not record:
         record = Integration(
             name=definition["name"],
@@ -47,6 +48,7 @@ def save_integration_config(provider, updates):
             agency_id=agency_id,
             is_active=True,
             config={},
+            tenant_id=current_tenant_id(),
         )
         db.session.add(record)
     config = dict(record.config or {})

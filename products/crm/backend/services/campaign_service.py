@@ -10,6 +10,7 @@ from sqlalchemy import and_, or_
 
 from extensions import db
 from models import ActivityLog, Campaign, CampaignRecipient, Lead, MessageEvent, MessageLog, Notification, User
+from routes.utils import current_tenant_id
 from services.ai_followup_service import cancel_followups
 from services.integration_service import configured_agency_id
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp_template, whatsapp_recipient
@@ -32,13 +33,16 @@ def normalize_phone(value):
 def campaign_query(user):
     agency_id = configured_agency_id()
     # NULL covers campaigns created before agency-ready campaign storage existed.
-    query = Campaign.query.filter(or_(Campaign.agency_id == agency_id, Campaign.agency_id.is_(None)))
+    query = Campaign.query.filter(
+        Campaign.tenant_id == current_tenant_id(),
+        or_(Campaign.agency_id == agency_id, Campaign.agency_id.is_(None)),
+    )
     return query if user.role == "admin" else query.filter(Campaign.created_by == user.id)
 
 
 def scoped_leads(user, filters=None):
     filters = filters or {}
-    query = Lead.query
+    query = Lead.query.filter(Lead.tenant_id == current_tenant_id())
     if user.role != "admin":
         query = query.filter(Lead.assigned_to == user.id)
     classification = str(filters.get("classification") or filters.get("audience_type") or "all").lower()
@@ -186,8 +190,8 @@ def audience_analysis(user, filters=None, mapping=None, template_snapshot=None, 
 
 def refresh_campaign_counts(campaign):
     actual = or_(CampaignRecipient.skip_reason.is_(None), CampaignRecipient.skip_reason != "test_recipient")
-    base = CampaignRecipient.query.filter_by(campaign_id=campaign.id).filter(actual)
-    counts = dict(db.session.query(CampaignRecipient.status, db.func.count(CampaignRecipient.id)).filter_by(campaign_id=campaign.id).filter(actual).group_by(CampaignRecipient.status).all())
+    base = CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual)
+    counts = dict(db.session.query(CampaignRecipient.status, db.func.count(CampaignRecipient.id)).filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).filter(actual).group_by(CampaignRecipient.status).all())
     campaign.total_count = sum(counts.values())
     campaign.skipped_count = counts.get("skipped", 0)
     campaign.opted_out_count = counts.get("opted_out", 0)
@@ -206,7 +210,7 @@ def refresh_campaign_counts(campaign):
 def snapshot_campaign(campaign, user):
     if campaign.recipients and campaign.status not in {"draft", "validated"}:
         return refresh_campaign_counts(campaign)
-    CampaignRecipient.query.filter_by(campaign_id=campaign.id).delete(synchronize_session=False)
+    CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).delete(synchronize_session=False)
     analysis = audience_analysis(user, campaign.audience_filter or {"classification": campaign.audience_type}, campaign.variable_mapping, campaign.template_snapshot)
     now = datetime.utcnow()
     for item in analysis["eligible"]:
@@ -215,6 +219,7 @@ def snapshot_campaign(campaign, user):
             agency_id=campaign.agency_id, campaign_id=campaign.id, lead_id=lead.id,
             recipient_name=lead.name, recipient_phone=lead.phone, normalized_phone=item["phone"],
             rendered_variables=item["rendered"], status="queued", queued_at=now,
+            tenant_id=campaign.tenant_id,
         ))
     for item in analysis["excluded"]:
         lead = item["lead"]
@@ -226,6 +231,7 @@ def snapshot_campaign(campaign, user):
             agency_id=campaign.agency_id, campaign_id=campaign.id, lead_id=lead.id,
             recipient_name=lead.name, recipient_phone=lead.phone, normalized_phone=normalized,
             rendered_variables=item["rendered"], status=status, skip_reason=item["reason"],
+            tenant_id=campaign.tenant_id,
         ))
     campaign.audience_snapshot = {
         "captured_at": now.isoformat(), "total_count": analysis["total_count"],
@@ -264,6 +270,7 @@ def send_recipient(recipient):
             channel="WhatsApp", message_body=campaign.message_body, status="sent",
             template_used=campaign.template_name, provider_message_id=recipient.provider_message_id,
             provider_status="accepted", provider_response=recipient.provider_response,
+            tenant_id=campaign.tenant_id,
         ))
     else:
         recipient.retry_count += 1
@@ -361,6 +368,7 @@ def store_event(raw, event_type, provider_id, recipient=None, timestamp=None):
         campaign_recipient_id=recipient.id if recipient else None,
         event_type=event_type, event_timestamp=timestamp or datetime.utcnow(),
         raw_event=raw, event_hash=event_hash,
+        tenant_id=recipient.tenant_id if recipient else current_tenant_id(),
     )
     db.session.add(event)
     return event
@@ -419,22 +427,25 @@ def process_webhook_payload(payload):
                     recipient_name=recipient.recipient_name, recipient_phone=phone, channel="WhatsApp",
                     message_body=text, status="sent", provider_message_id=provider_id,
                     provider_status="received", template_used=recipient.campaign.template_name,
+                    tenant_id=recipient.tenant_id,
                 ))
                 if lead:
                     db.session.add(ActivityLog(
                         user_id=lead.assigned_to, action="campaign_reply_received" if not opted_out else "whatsapp_opt_out_received",
                         entity_type="lead", entity_id=lead.id, entity_name=lead.name,
                         meta=f"campaign:{recipient.campaign_id}",
+                        tenant_id=lead.tenant_id,
                     ))
                     notify_user_id = lead.assigned_to
                     if not notify_user_id:
-                        admin = User.query.filter_by(role="admin", is_active=1).order_by(User.id).first()
+                        admin = User.query.filter_by(tenant_id=lead.tenant_id, role="admin", is_active=1).order_by(User.id).first()
                         notify_user_id = admin.id if admin else None
                     if notify_user_id:
                         db.session.add(Notification(
                             user_id=notify_user_id, type="campaign_reply",
                             title=f"WhatsApp reply from {lead.name}",
                             body=("Opted out: " if opted_out else "") + text[:500],
+                            tenant_id=lead.tenant_id,
                         ))
                 refresh_campaign_counts(recipient.campaign)
                 processed += 1

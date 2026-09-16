@@ -5,11 +5,22 @@ from extensions import db
 
 class User(db.Model):
     __tablename__ = "users"
+    __table_args__ = (
+        # Phase 2: uniqueness is per-tenant, not global -- two different
+        # tenants may each have their own user with the same email/login_id.
+        # (Login-flow disambiguation for that case is an explicit, documented
+        # forward-looking gap -- see migrations/20260917_tenant_query_scoping.sql
+        # -- not needed until a second real tenant with overlapping emails is
+        # provisioned.)
+        db.UniqueConstraint("tenant_id", "email", name="uq_users_tenant_email"),
+        db.UniqueConstraint("tenant_id", "login_id", name="uq_users_tenant_login_id"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     name = db.Column(db.Text, nullable=False)
-    login_id = db.Column(db.Text, unique=True)
-    email = db.Column(db.Text, unique=True, nullable=False)
+    login_id = db.Column(db.Text)
+    email = db.Column(db.Text, nullable=False)
     phone = db.Column(db.Text)
     password_hash = db.Column(db.Text, nullable=False)
     role = db.Column(db.Text, nullable=False, default="employee")
@@ -32,6 +43,7 @@ class User(db.Model):
     def to_dict(self):
         return {
             "id": self.id,
+            "tenant_id": self.tenant_id,
             "name": self.name,
             "login_id": self.login_id,
             "email": self.email,

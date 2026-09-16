@@ -6,6 +6,7 @@ class Customer(db.Model):
     __tablename__ = "customers"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     lead_id = db.Column(db.Integer, db.ForeignKey("leads.id"), nullable=False, unique=True)
     name = db.Column(db.Text, nullable=False)
     phone = db.Column(db.Text, nullable=False)

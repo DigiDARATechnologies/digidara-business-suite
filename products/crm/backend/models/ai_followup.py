@@ -6,6 +6,7 @@ class AIFollowUpHistory(db.Model):
     __tablename__ = "ai_followup_history"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     lead_id = db.Column(db.Integer, db.ForeignKey("leads.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     channel = db.Column(db.Text, default="WhatsApp")
@@ -56,9 +57,10 @@ class AIFollowUpHistory(db.Model):
 
 class AIFollowUpTemplate(db.Model):
     __tablename__ = "ai_followup_templates"
-    __table_args__ = (db.UniqueConstraint("temperature", "sequence_step", name="uq_ai_followup_template_step"),)
+    __table_args__ = (db.UniqueConstraint("tenant_id", "temperature", "sequence_step", name="uq_ai_followup_template_step"),)
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     temperature = db.Column(db.Text, nullable=False)
     sequence_step = db.Column(db.Integer, nullable=False)
     template_body = db.Column(db.Text, nullable=False)
@@ -80,6 +82,7 @@ class AIFollowUpPromptLog(db.Model):
     __tablename__ = "ai_followup_prompt_logs"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     followup_id = db.Column(db.Integer, db.ForeignKey("ai_followup_history.id"))
     lead_id = db.Column(db.Integer, db.ForeignKey("leads.id"), nullable=False)
     model = db.Column(db.Text)

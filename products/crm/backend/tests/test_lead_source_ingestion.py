@@ -10,7 +10,7 @@ os.environ["JWT_SECRET_KEY"] = "test-source-ingestion-jwt-over-32-bytes"
 
 from app import create_app
 from extensions import db
-from models import Lead
+from models import Lead, Tenant
 from routes.communication import upsert_whatsapp_lead
 
 
@@ -29,6 +29,8 @@ class LeadSourceIngestionTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
     def tearDown(self):
         db.session.remove()

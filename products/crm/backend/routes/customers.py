@@ -11,7 +11,7 @@ from services.ai_followup_service import cancel_followups
 from services.email_service import send_email
 from services.google_reviews_service import find_customer_review
 from services.whatsapp_service import send_whatsapp
-from .utils import current_user, log_activity, permission_required, parse_date, update_model
+from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
 
 bp = Blueprint("customers", __name__, url_prefix="/api/customers")
 ALLOWED = ["lead_id", "name", "phone", "email", "company", "service", "value", "status", "assigned_to", "notes", "rating"]
@@ -37,7 +37,7 @@ def normalize_rating(customer):
 
 def scoped():
     user = current_user()
-    q = Customer.query.filter(Customer.lead_id.isnot(None))
+    q = Customer.query.filter(Customer.tenant_id == current_tenant_id(), Customer.lead_id.isnot(None))
     return q if has_permission(user, "leads", "assign") else q.filter(Customer.assigned_to == user.id)
 
 
@@ -190,14 +190,14 @@ def create_customer():
     data = request.get_json() or {}
     if not data.get("lead_id"):
         return jsonify({"message": "Customers are created only when a lead status changes to won."}), 400
-    lead = Lead.query.get_or_404(data["lead_id"])
+    lead = tenant_get_or_404(Lead, data["lead_id"])
     if lead.status != "won":
         return jsonify({"message": "Lead must be won before it can become a customer."}), 400
     existing = Customer.query.filter_by(lead_id=lead.id).first()
     if existing:
         return jsonify(existing.to_dict()), 200
     data |= {k: getattr(lead, k) for k in ["name", "phone", "email", "company", "service", "assigned_to", "notes"]}
-    customer = update_model(Customer(), data, ALLOWED)
+    customer = update_model(Customer(tenant_id=lead.tenant_id), data, ALLOWED)
     normalize_rating(customer)
     if data.get("last_contact"):
         customer.last_contact = parse_date(data["last_contact"])
@@ -219,12 +219,14 @@ def detail(id):
 @permission_required("customers", "view")
 def customer_360(id):
     customer = scoped().filter_by(id=id).first_or_404()
-    lead = Lead.query.get(customer.lead_id) if customer.lead_id else None
+    lead = Lead.query.filter_by(id=customer.lead_id, tenant_id=customer.tenant_id).first() if customer.lead_id else None
     messages = MessageLog.query.filter_by(
+        tenant_id=customer.tenant_id,
         recipient_type="customer",
         recipient_id=customer.id,
     ).order_by(MessageLog.sent_at.desc()).limit(20).all()
     task_query = Task.query.filter(
+        Task.tenant_id == customer.tenant_id,
         (Task.related_type == "customer") & (
             (Task.related_id == customer.id) | (Task.related_name == customer.name)
         )
@@ -233,11 +235,12 @@ def customer_360(id):
         task_query = task_query.filter(Task.assigned_to == current_user().id)
     tasks = task_query.order_by(Task.due_date.is_(None), Task.due_date.asc(), Task.created_at.desc()).limit(20).all()
     activity = ActivityLog.query.filter(
+        ActivityLog.tenant_id == customer.tenant_id,
         ((ActivityLog.entity_type == "customer") & (ActivityLog.entity_id == customer.id))
         | ((ActivityLog.entity_type == "lead") & (ActivityLog.entity_id == customer.lead_id))
     ).order_by(ActivityLog.created_at.desc()).limit(20).all()
-    notes = CustomerNote.query.filter_by(customer_id=customer.id).order_by(CustomerNote.created_at.desc()).limit(20).all()
-    documents = CustomerDocument.query.filter_by(customer_id=customer.id).order_by(CustomerDocument.created_at.desc()).limit(20).all()
+    notes = CustomerNote.query.filter_by(tenant_id=customer.tenant_id, customer_id=customer.id).order_by(CustomerNote.created_at.desc()).limit(20).all()
+    documents = CustomerDocument.query.filter_by(tenant_id=customer.tenant_id, customer_id=customer.id).order_by(CustomerDocument.created_at.desc()).limit(20).all()
 
     health = customer_health(customer, lead, tasks, messages)
     timeline = []
@@ -304,7 +307,7 @@ def add_note(id):
     data = request.get_json() or {}
     if not data.get("note"):
         return jsonify({"message": "Note is required"}), 400
-    note = CustomerNote(customer_id=customer.id, user_id=current_user().id, note=data["note"], note_type=data.get("note_type") or "general")
+    note = CustomerNote(customer_id=customer.id, user_id=current_user().id, note=data["note"], note_type=data.get("note_type") or "general", tenant_id=customer.tenant_id)
     db.session.add(note)
     log_activity(current_user().id, "customer_note_added", "customer", customer.id, customer.name)
     db.session.commit()
@@ -327,6 +330,7 @@ def add_document(id):
         file_size=int(data.get("file_size") or 0),
         content_base64=content,
         description=data.get("description"),
+        tenant_id=customer.tenant_id,
     )
     db.session.add(document)
     log_activity(current_user().id, "customer_document_added", "customer", customer.id, customer.name)
@@ -337,8 +341,8 @@ def add_document(id):
 @bp.get("/<int:id>/documents/<int:document_id>")
 @permission_required("customers", "view")
 def download_document(id, document_id):
-    scoped().filter_by(id=id).first_or_404()
-    document = CustomerDocument.query.filter_by(id=document_id, customer_id=id).first_or_404()
+    customer = scoped().filter_by(id=id).first_or_404()
+    document = CustomerDocument.query.filter_by(id=document_id, customer_id=id, tenant_id=customer.tenant_id).first_or_404()
     content = base64.b64decode(document.content_base64)
     return Response(content, mimetype=document.mime_type or "application/octet-stream", headers={"Content-Disposition": f"attachment; filename={document.file_name}"})
 
@@ -361,14 +365,14 @@ def update(id):
 @permission_required("customers", "send_review")
 def send_review(id):
     customer = scoped().filter_by(id=id).first_or_404()
-    settings = CompanySettings.query.get(1)
+    settings = CompanySettings.query.filter_by(tenant_id=customer.tenant_id).first()
     review_url = settings.google_review_url if settings and settings.google_review_url else "https://g.page/r/CXarerFSXX1qEBM/review"
     body = f"Hi {customer.name}, thank you for choosing Digidara Technologies for {customer.service}. Please share your Google review here: {review_url}"
     email_subject = "Share your review for Digidara Technologies"
     whatsapp_result = send_whatsapp(customer.phone, body)
-    db.session.add(MessageLog(recipient_type="customer", recipient_id=customer.id, recipient_name=customer.name, channel="WhatsApp", message_body=body, template_used="Google review request", status=message_status(whatsapp_result)))
+    db.session.add(MessageLog(recipient_type="customer", recipient_id=customer.id, recipient_name=customer.name, channel="WhatsApp", message_body=body, template_used="Google review request", status=message_status(whatsapp_result), tenant_id=customer.tenant_id))
     email_result = send_email(customer.email, email_subject, f"<p>{body}</p>")
-    db.session.add(MessageLog(recipient_type="customer", recipient_id=customer.id, recipient_name=customer.name, channel="Email", message_body=body, template_used="Google review request", status=message_status(email_result)))
+    db.session.add(MessageLog(recipient_type="customer", recipient_id=customer.id, recipient_name=customer.name, channel="Email", message_body=body, template_used="Google review request", status=message_status(email_result), tenant_id=customer.tenant_id))
     log_activity(current_user().id, "google_review_request_sent", "customer", customer.id, customer.name)
     db.session.commit()
     return jsonify({"message": "Review request queued", "review_url": review_url}), 201

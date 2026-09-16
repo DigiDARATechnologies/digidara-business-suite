@@ -6,6 +6,7 @@ class MessageLog(db.Model):
     __tablename__ = "message_logs"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     campaign_id = db.Column(db.Integer, db.ForeignKey("campaigns.id"))
     recipient_type = db.Column(db.Text)
     recipient_id = db.Column(db.Integer)

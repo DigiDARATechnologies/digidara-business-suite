@@ -10,8 +10,8 @@ from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import ActivityLog, Lead, User
-from routes.utils import login_required
+from models import ActivityLog, Lead, TenantSyncSource, User
+from routes.utils import LEGACY_TENANT_ID, current_tenant_id, login_required
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 
@@ -347,6 +347,24 @@ def apply_lead_fields(lead, fields):
     return lead
 
 
+def resolve_crm_tenant(source_system, incoming_tenant_id):
+    """Which CRM tenant an inbound synced lead belongs to.
+
+    voice-ai and web-chatbot are themselves multi-tenant, so the tenant_id
+    they send identifies one of THEIR tenants, not a CRM tenant directly --
+    tenant_sync_sources is the mapping between the two. Unmapped or missing
+    falls back to the legacy CRM tenant, so every currently-configured
+    integration (none of which have a mapping row yet) keeps working
+    exactly as before this existed."""
+    if incoming_tenant_id:
+        mapping = TenantSyncSource.query.filter_by(
+            source_system=source_system, source_tenant_id=str(incoming_tenant_id),
+        ).first()
+        if mapping:
+            return mapping.crm_tenant_id
+    return LEGACY_TENANT_ID
+
+
 @bp.post("/leads")
 def receive_lead():
     error = verify_request()
@@ -370,8 +388,14 @@ def receive_lead():
             skipped.append({"index": index, "reason": str(exc)})
             continue
 
+        resolved_tenant_id = resolve_crm_tenant(
+            fields["source_system"], row.get("tenant_id") if isinstance(row, dict) else None,
+        )
+
         if fields["source_system"] == "google_form":
-            admin = User.query.filter(User.role == "admin", User.is_active == 1).order_by(User.id.asc()).first()
+            admin = User.query.filter(
+                User.tenant_id == resolved_tenant_id, User.role == "admin", User.is_active == 1,
+            ).order_by(User.id.asc()).first()
             if not admin:
                 skipped.append({"index": index, "reason": "No active admin user is available for Google Form assignment"})
                 continue
@@ -379,13 +403,13 @@ def receive_lead():
 
         lead = None
         if fields.get("external_id"):
-            lead = Lead.query.filter_by(source_system=fields["source_system"], external_id=fields["external_id"]).first()
+            lead = Lead.query.filter_by(tenant_id=resolved_tenant_id, source_system=fields["source_system"], external_id=fields["external_id"]).first()
         if not lead:
-            lead = Lead.query.filter_by(phone=fields["phone"], source=fields["source"]).first()
+            lead = Lead.query.filter_by(tenant_id=resolved_tenant_id, phone=fields["phone"], source=fields["source"]).first()
 
         is_new = lead is None
         if is_new:
-            lead = Lead()
+            lead = Lead(tenant_id=resolved_tenant_id)
             db.session.add(lead)
         previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
         apply_lead_fields(lead, fields)
@@ -405,6 +429,7 @@ def receive_lead():
             entity_id=lead.id,
             entity_name=lead.name,
             meta=f"{fields['source_system']}:{fields.get('external_id') or fields['phone']}",
+            tenant_id=lead.tenant_id,
         ))
         created += 1 if is_new else 0
         updated += 0 if is_new else 1
@@ -444,15 +469,26 @@ def _trigger_product_sync(product_label, url, api_key, tenant_id):
     return jsonify(response.json()), 200
 
 
+def outbound_sync_tenant(source_system, fallback):
+    """The source product's own tenant id to sync THIS CRM tenant's leads
+    from. Reads the same tenant_sync_sources mapping resolve_crm_tenant()
+    uses for the inbound direction, just in reverse -- this CRM tenant's
+    own mapping row, if one has been provisioned, else the single global
+    env-var fallback every deployment has used until now."""
+    mapping = TenantSyncSource.query.filter_by(
+        crm_tenant_id=current_tenant_id(), source_system=source_system,
+    ).first()
+    return mapping.source_tenant_id if mapping else fallback
+
+
 @bp.post("/sync/voice-ai")
 @login_required
 def sync_voice_ai():
     """"Sync Voice AI Leads" button: trigger Voice AI to deliver its
     pending CRM events now."""
     cfg = current_app.config
-    return _trigger_product_sync(
-        "Voice AI", cfg["VOICE_AI_SYNC_URL"], cfg["VOICE_AI_SYNC_API_KEY"], cfg["VOICE_AI_SYNC_TENANT_ID"]
-    )
+    tenant_id = outbound_sync_tenant("voice_ai", cfg["VOICE_AI_SYNC_TENANT_ID"])
+    return _trigger_product_sync("Voice AI", cfg["VOICE_AI_SYNC_URL"], cfg["VOICE_AI_SYNC_API_KEY"], tenant_id)
 
 
 @bp.post("/sync/chatbot")
@@ -461,6 +497,5 @@ def sync_chatbot():
     """"Sync Chatbot Leads" button: trigger the website chatbot to deliver
     its pending CRM events now."""
     cfg = current_app.config
-    return _trigger_product_sync(
-        "Web Chatbot", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], cfg["CHATBOT_SYNC_TENANT_ID"]
-    )
+    tenant_id = outbound_sync_tenant("chatbot", cfg["CHATBOT_SYNC_TENANT_ID"])
+    return _trigger_product_sync("Web Chatbot", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], tenant_id)

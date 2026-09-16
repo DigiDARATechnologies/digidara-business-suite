@@ -13,7 +13,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import AIInteraction, Campaign, Lead, RolePermission, User, WorkflowRule
+from models import AIInteraction, Campaign, Lead, RolePermission, Tenant, User, WorkflowRule
 from routes.ai_copilot import llm_json as real_llm_json, parse_llm_json
 
 
@@ -25,7 +25,9 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
-        user = User(name="Admin", email="admin@example.com", role="admin", is_active=1)
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
+        user = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         user.set_password("Admin@1234")
         db.session.add(user)
         db.session.commit()
@@ -147,8 +149,8 @@ class AIChatConversationTestCase(unittest.TestCase):
 
     def test_chat_answer_is_calculated_from_current_database_rows(self):
         db.session.add_all([
-            Lead(name="Current Lead A", phone="9000000010", service="Course", status="new"),
-            Lead(name="Current Lead B", phone="9000000011", service="Project", status="won"),
+            Lead(name="Current Lead A", phone="9000000010", service="Course", status="new", tenant_id=1),
+            Lead(name="Current Lead B", phone="9000000011", service="Project", status="won", tenant_id=1),
         ])
         db.session.commit()
 
@@ -162,7 +164,7 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.assertEqual(body["sources"], "leads")
 
     def test_chat_returns_requested_lead_name_and_phone_fields(self):
-        db.session.add(Lead(name="Raji", phone="7358237370", service="Python Full Stack", status="new"))
+        db.session.add(Lead(name="Raji", phone="7358237370", service="Python Full Stack", status="new", tenant_id=1))
         db.session.commit()
 
         name_and_phone = self.client.post(
@@ -182,16 +184,16 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.assertNotIn("7358237370", name_only["response"])
 
     def test_staff_chat_is_limited_to_own_profile_and_assigned_leads(self):
-        staff = User(name="Current Staff", email="current.staff@example.com", role="staff", is_active=1)
+        staff = User(name="Current Staff", email="current.staff@example.com", role="staff", is_active=1, tenant_id=1)
         staff.set_password("Staff@1234")
-        other = User(name="Other Employee", email="other.employee@example.com", role="staff", is_active=1)
+        other = User(name="Other Employee", email="other.employee@example.com", role="staff", is_active=1, tenant_id=1)
         other.set_password("Staff@1234")
         db.session.add_all([staff, other])
         db.session.flush()
         db.session.add_all([
-            Lead(name="My Assigned Lead", phone="9000000101", service="Course", assigned_to=staff.id),
-            Lead(name="Other Assigned Lead", phone="9000000102", service="Course", assigned_to=other.id),
-            Lead(name="Unassigned Lead", phone="9000000103", service="Course"),
+            Lead(name="My Assigned Lead", phone="9000000101", service="Course", assigned_to=staff.id, tenant_id=1),
+            Lead(name="Other Assigned Lead", phone="9000000102", service="Course", assigned_to=other.id, tenant_id=1),
+            Lead(name="Unassigned Lead", phone="9000000103", service="Course", tenant_id=1),
         ])
         db.session.commit()
         headers = {"Authorization": f"Bearer {create_access_token(identity=str(staff.id))}"}
@@ -218,9 +220,9 @@ class AIChatConversationTestCase(unittest.TestCase):
 
     @patch("routes.ai_copilot.llm_json")
     def test_staff_profile_remains_self_scoped_when_llm_planner_selects_employees(self, llm_json):
-        staff = User(name="Planned Staff", email="planned.staff@example.com", role="staff", is_active=1)
+        staff = User(name="Planned Staff", email="planned.staff@example.com", role="staff", is_active=1, tenant_id=1)
         staff.set_password("Staff@1234")
-        other = User(name="Hidden Staff", email="hidden.staff@example.com", role="staff", is_active=1)
+        other = User(name="Hidden Staff", email="hidden.staff@example.com", role="staff", is_active=1, tenant_id=1)
         other.set_password("Staff@1234")
         db.session.add_all([staff, other])
         db.session.commit()
@@ -241,9 +243,9 @@ class AIChatConversationTestCase(unittest.TestCase):
 
     @patch("routes.ai_copilot.llm_json")
     def test_staff_is_told_when_a_chat_question_exceeds_their_boundary(self, llm_json):
-        staff = User(name="Boundary Staff", email="boundary.staff@example.com", role="staff", is_active=1)
+        staff = User(name="Boundary Staff", email="boundary.staff@example.com", role="staff", is_active=1, tenant_id=1)
         staff.set_password("Staff@1234")
-        other = User(name="Private Employee", email="private.employee@example.com", role="staff", is_active=1)
+        other = User(name="Private Employee", email="private.employee@example.com", role="staff", is_active=1, tenant_id=1)
         other.set_password("Staff@1234")
         db.session.add_all([staff, other])
         db.session.commit()
@@ -269,19 +271,19 @@ class AIChatConversationTestCase(unittest.TestCase):
             self.assertNotIn("Private Employee", body["response"])
 
     def test_staff_chat_scopes_granted_campaign_and_workflow_access_to_creator(self):
-        staff = User(name="Creator Staff", email="creator.staff@example.com", role="staff", is_active=1)
+        staff = User(name="Creator Staff", email="creator.staff@example.com", role="staff", is_active=1, tenant_id=1)
         staff.set_password("Staff@1234")
-        other = User(name="Other Creator", email="other.creator@example.com", role="staff", is_active=1)
+        other = User(name="Other Creator", email="other.creator@example.com", role="staff", is_active=1, tenant_id=1)
         other.set_password("Staff@1234")
         db.session.add_all([staff, other])
         db.session.flush()
         db.session.add_all([
             RolePermission(role="staff", page_key="campaigns", action="view", allowed=1),
             RolePermission(role="staff", page_key="workflows", action="view", allowed=1),
-            Campaign(name="My Campaign", channel="email", audience="leads", message_body="Hello", created_by=staff.id),
-            Campaign(name="Other Campaign", channel="email", audience="leads", message_body="Hello", created_by=other.id),
-            WorkflowRule(name="My Workflow", actions="[]", created_by=staff.id),
-            WorkflowRule(name="Other Workflow", actions="[]", created_by=other.id),
+            Campaign(name="My Campaign", channel="email", audience="leads", message_body="Hello", created_by=staff.id, tenant_id=1),
+            Campaign(name="Other Campaign", channel="email", audience="leads", message_body="Hello", created_by=other.id, tenant_id=1),
+            WorkflowRule(name="My Workflow", actions="[]", created_by=staff.id, tenant_id=1),
+            WorkflowRule(name="Other Workflow", actions="[]", created_by=other.id, tenant_id=1),
         ])
         db.session.commit()
         headers = {"Authorization": f"Bearer {create_access_token(identity=str(staff.id))}"}
@@ -299,11 +301,11 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.assertNotIn("Other Workflow", str(workflows))
 
     def test_admin_chat_retains_organization_wide_access(self):
-        staff = User(name="Visible Staff", email="visible.staff@example.com", role="staff", is_active=1)
+        staff = User(name="Visible Staff", email="visible.staff@example.com", role="staff", is_active=1, tenant_id=1)
         staff.set_password("Staff@1234")
         db.session.add(staff)
         db.session.flush()
-        db.session.add(Lead(name="Organization Lead", phone="9000000199", service="Project", assigned_to=staff.id))
+        db.session.add(Lead(name="Organization Lead", phone="9000000199", service="Project", assigned_to=staff.id, tenant_id=1))
         db.session.commit()
 
         employees = self.client.post(
@@ -318,16 +320,16 @@ class AIChatConversationTestCase(unittest.TestCase):
 
     @patch("routes.ai_copilot.llm_json")
     def test_admin_can_query_only_one_named_employees_leads(self, llm_json):
-        vinita = User(name="Vinita", email="vinita@example.com", role="staff", is_active=1)
+        vinita = User(name="Vinita", email="vinita@example.com", role="staff", is_active=1, tenant_id=1)
         vinita.set_password("Staff@1234")
-        other = User(name="Other Staff", email="another.staff@example.com", role="staff", is_active=1)
+        other = User(name="Other Staff", email="another.staff@example.com", role="staff", is_active=1, tenant_id=1)
         other.set_password("Staff@1234")
         db.session.add_all([vinita, other])
         db.session.flush()
         db.session.add_all([
-            Lead(name="Vinita Lead One", phone="9000000201", service="Course", assigned_to=vinita.id),
-            Lead(name="Vinita Lead Two", phone="9000000202", service="Project", assigned_to=vinita.id),
-            Lead(name="Other Staff Lead", phone="9000000203", service="Course", assigned_to=other.id),
+            Lead(name="Vinita Lead One", phone="9000000201", service="Course", assigned_to=vinita.id, tenant_id=1),
+            Lead(name="Vinita Lead Two", phone="9000000202", service="Project", assigned_to=vinita.id, tenant_id=1),
+            Lead(name="Other Staff Lead", phone="9000000203", service="Course", assigned_to=other.id, tenant_id=1),
         ])
         db.session.commit()
         llm_json.side_effect = [
@@ -351,7 +353,7 @@ class AIChatConversationTestCase(unittest.TestCase):
 
     @patch("routes.ai_copilot.llm_json", return_value=None)
     def test_planner_failure_does_not_fall_back_to_a_broad_rule_based_answer(self, _llm_json):
-        db.session.add(Lead(name="Must Not Leak", phone="9000000299", service="Course"))
+        db.session.add(Lead(name="Must Not Leak", phone="9000000299", service="Course", tenant_id=1))
         db.session.commit()
 
         response = self.client.post(

@@ -6,6 +6,7 @@ class MeetingInvite(db.Model):
     __tablename__ = "meeting_invites"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     task_id = db.Column(db.Integer, db.ForeignKey("tasks.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     recipient_name = db.Column(db.Text)

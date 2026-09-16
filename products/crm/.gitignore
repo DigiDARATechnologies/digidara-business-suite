@@ -22,6 +22,7 @@ instance/*.pem
 .env
 .env.*
 *.env
+!.env.example
 
 # VS Code
 .vscode/

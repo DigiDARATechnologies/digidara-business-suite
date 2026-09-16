@@ -11,7 +11,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import Lead, User
+from models import Lead, Tenant, User
 
 
 class LeadOrderingTestCase(unittest.TestCase):
@@ -22,8 +22,10 @@ class LeadOrderingTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
-        user = User(name="Admin", email="admin@example.com", role="admin", is_active=1)
+        user = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         user.set_password("Admin@1234")
         db.session.add(user)
         db.session.flush()
@@ -35,7 +37,7 @@ class LeadOrderingTestCase(unittest.TestCase):
             service="Course",
             assigned_to=user.id,
             created_at=now - timedelta(days=1),
-            updated_at=now,
+            updated_at=now, tenant_id=1,
         )
         self.newer = Lead(
             name="Newer lead",
@@ -43,7 +45,7 @@ class LeadOrderingTestCase(unittest.TestCase):
             service="Course",
             assigned_to=user.id,
             created_at=now,
-            updated_at=now - timedelta(days=1),
+            updated_at=now - timedelta(days=1), tenant_id=1,
         )
         db.session.add_all([self.older, self.newer])
         db.session.commit()

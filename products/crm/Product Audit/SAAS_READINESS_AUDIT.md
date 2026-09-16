@@ -1,11 +1,26 @@
 # Digidara CRM — SaaS Readiness Audit
 
+> **2026-09 update:** the tenant-isolation findings below (no tenant concept, zero models
+> carry `tenant_id`, admin sees the whole database, etc.) describe CRM **as it stood before**
+> a four-phase tenant-isolation rollout landed. That work is now complete: a real `tenants`
+> table exists, every tenant-owned model carries `tenant_id`, every query is filtered by it
+> (admin included — admin now means "every row in their own tenant," not "every row in the
+> database"), the inbound/outbound sync integrations resolve the correct tenant via a
+> `tenant_sync_sources` mapping table, and `tests/test_tenant_isolation.py` covers it with a
+> dedicated cross-tenant regression suite. See `docs/TENANT_ISOLATION.md` (if present) or the
+> tenant-isolation migrations under `backend/migrations/2026091{6,7,8}_*.sql` for specifics.
+> The billing/subscription/self-service-signup/multi-tenant-admin-console gaps this document
+> describes are still real and unaddressed — only the tenant *data isolation* layer changed.
+> The rest of this document is left as originally written, as a snapshot of that earlier
+> audit; read the update note above alongside it rather than trusting the "no tenant concept"
+> framing below at face value.
+
 Synthesized from `BACKEND_RAW_NOTES.md`, `DATABASE_INVENTORY.md`, `API_INVENTORY.md`, and
 `CRM_SCREEN_INVENTORY.md` (full-repo forensic reads — see those files for line-level evidence).
 This file answers one question only: **is this a multi-tenant SaaS application today, or a
 single-tenant CRM that could later be converted into one?**
 
-**Headline verdict: this is a single-tenant CRM. It is not SaaS in any respect — not
+**Headline verdict (as of the original audit — see update note above): this is a single-tenant CRM. It is not SaaS in any respect — not
 partially, not "SaaS with gaps." There is no tenant concept, no organization entity, no
 subscription/billing, no plan enforcement, and no self-service signup anywhere in the
 repository.**

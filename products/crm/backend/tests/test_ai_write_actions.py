@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import AIActionLog, Lead, RolePermission, Task, User
+from models import AIActionLog, Lead, RolePermission, Task, Tenant, User
 
 
 class AIWriteActionsTestCase(unittest.TestCase):
@@ -23,16 +23,18 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
-        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1)
+        self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         self.admin.set_password("Admin@1234")
-        self.staff = User(name="Staff", email="staff@example.com", role="staff", is_active=1)
+        self.staff = User(name="Staff", email="staff@example.com", role="staff", is_active=1, tenant_id=1)
         self.staff.set_password("Staff@1234")
         db.session.add_all([self.admin, self.staff])
         db.session.commit()
 
-        self.task = Task(title="Call the vendor", priority="Medium", status="pending", assigned_to=self.staff.id, created_by=self.staff.id)
-        self.lead = Lead(name="Prospective Client", phone="9000000501", service="Course", tag="warm", assigned_to=self.staff.id)
+        self.task = Task(title="Call the vendor", priority="Medium", status="pending", assigned_to=self.staff.id, created_by=self.staff.id, tenant_id=1)
+        self.lead = Lead(name="Prospective Client", phone="9000000501", service="Course", tag="warm", assigned_to=self.staff.id, tenant_id=1)
         db.session.add_all([self.task, self.lead])
         db.session.commit()
 
@@ -48,7 +50,7 @@ class AIWriteActionsTestCase(unittest.TestCase):
     def make_pending_action(self, tool, target_type, target_id, changes, requested_by):
         action = AIActionLog(
             conversation_id="conv-1", requested_by=requested_by, tool=tool, target_type=target_type,
-            target_id=target_id, payload=json.dumps(changes), summary="Test pending action", status="proposed",
+            target_id=target_id, payload=json.dumps(changes), summary="Test pending action", status="proposed", tenant_id=1,
         )
         db.session.add(action)
         db.session.commit()
@@ -135,11 +137,11 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(db.session.get(Task, self.task.id).priority, "Medium")
 
     def test_confirm_fails_when_the_target_is_no_longer_in_the_requesters_scope(self):
-        other_staff = User(name="Other Staff", email="other@example.com", role="staff", is_active=1)
+        other_staff = User(name="Other Staff", email="other@example.com", role="staff", is_active=1, tenant_id=1)
         other_staff.set_password("Staff@1234")
         db.session.add(other_staff)
         db.session.commit()
-        other_task = Task(title="Someone else's task", assigned_to=other_staff.id, created_by=other_staff.id)
+        other_task = Task(title="Someone else's task", assigned_to=other_staff.id, created_by=other_staff.id, tenant_id=1)
         db.session.add(other_task)
         db.session.commit()
         action = self.make_pending_action("task_update", "task", other_task.id, {"priority": "High"}, self.staff.id)

@@ -6,6 +6,7 @@ class Campaign(db.Model):
     __tablename__ = "campaigns"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     agency_id = db.Column(db.Integer, index=True)
     name = db.Column(db.Text, nullable=False)
     channel = db.Column(db.Text, nullable=False, default="WhatsApp")

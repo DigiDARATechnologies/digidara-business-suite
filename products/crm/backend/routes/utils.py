@@ -1,9 +1,9 @@
 from datetime import date, datetime
 from functools import wraps
-from flask import jsonify
+from flask import abort, g, has_app_context, jsonify
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from extensions import db
-from models import ActivityLog, User
+from models import ActivityLog, Tenant, User
 from permissions import has_permission
 
 
@@ -12,12 +12,74 @@ def current_user():
     return User.query.get(int(identity)) if identity else None
 
 
+# Phase 1: CRM has exactly one tenant. This id is the stable, seeded
+# "Digidara Legacy" tenant every pre-existing row was backfilled to
+# (see migrations/20260916_tenant_isolation.sql and schema.sql).
+LEGACY_TENANT_ID = 1
+
+
+def current_tenant_id():
+    """The tenant to stamp on any row being created, everywhere in the
+    codebase -- authenticated Flask routes (g.tenant_id, set by
+    _load_tenant_context below), background scripts (run_campaigns.py,
+    run_followups.py, seed.py), and not-yet-tenant-aware integrations
+    endpoints (routes/integrations.py::receive_lead, HMAC-authenticated,
+    not login_required, so g.tenant_id is never set there in Phase 1 --
+    Phase 3 replaces this call with real per-request tenant resolution
+    from the synced payload's tenant_id).
+
+    Falls back to LEGACY_TENANT_ID outside a request context, or inside
+    one where tenant resolution hasn't run (e.g. before login_required's
+    _load_tenant_context has executed)."""
+    if has_app_context():
+        return getattr(g, "tenant_id", None) or LEGACY_TENANT_ID
+    return LEGACY_TENANT_ID
+
+
+def tenant_query(model):
+    """Phase 2: the tenant-scoping outer filter every list/search query on a
+    tenant-owned model must start from. Chain further filters (role-based
+    scoped(), status, etc.) on top of this, never instead of it.
+
+    Usage: tenant_query(Lead).filter(Lead.assigned_to == user.id)..."""
+    return model.query.filter(model.tenant_id == current_tenant_id())
+
+
+def tenant_get_or_404(model, object_id):
+    """Phase 2: the tenant-scoping replacement for `Model.query.get(id)`.
+    Returns the row only if it belongs to the caller's tenant; otherwise
+    404s -- never 403, so a guessed/enumerated id from another tenant reveals
+    nothing about whether it exists. This is the single most important
+    change in Phase 2: numeric auto-increment PKs are trivially enumerable,
+    so every by-id lookup must go through this (or tenant_query() for a
+    list/filter context) instead of the bare, tenant-blind `.query.get()`."""
+    row = model.query.filter(model.id == object_id, model.tenant_id == current_tenant_id()).first()
+    if row is None:
+        abort(404)
+    return row
+
+
+def _load_tenant_context(user):
+    """Resolve the caller's tenant server-side from their user row, reloaded
+    from the database every request -- never trusted from a JWT claim or any
+    client-supplied value. Matches the "never trust client input" rule every
+    sibling product (voice-ai/web-chatbot/people/finance) already follows."""
+    if not user.tenant_id:
+        return False
+    tenant = Tenant.query.get(user.tenant_id)
+    if not tenant or tenant.status != "active":
+        return False
+    g.tenant_id = tenant.id
+    g.tenant = tenant
+    return True
+
+
 def login_required(fn):
     @wraps(fn)
     @jwt_required()
     def wrapper(*args, **kwargs):
         user = current_user()
-        if not user or not user.is_active:
+        if not user or not user.is_active or not _load_tenant_context(user):
             return jsonify({"message": "Unauthorized"}), 401
         return fn(*args, **kwargs)
     return wrapper
@@ -28,7 +90,7 @@ def admin_required(fn):
     @jwt_required()
     def wrapper(*args, **kwargs):
         user = current_user()
-        if not user or not user.is_active:
+        if not user or not user.is_active or not _load_tenant_context(user):
             return jsonify({"message": "Unauthorized"}), 401
         if user.role != "admin":
             return jsonify({"message": "Admin access required"}), 403
@@ -42,7 +104,7 @@ def permission_required(page_key, action="view"):
         @jwt_required()
         def wrapper(*args, **kwargs):
             user = current_user()
-            if not user or not user.is_active:
+            if not user or not user.is_active or not _load_tenant_context(user):
                 return jsonify({"message": "Unauthorized"}), 401
             if not has_permission(user, page_key, action):
                 return jsonify({"message": "Permission denied"}), 403
@@ -75,6 +137,7 @@ def update_model(model, data, allowed):
 
 def log_activity(user_id, action, entity_type=None, entity_id=None, entity_name=None, meta=None):
     db.session.add(ActivityLog(
+        tenant_id=current_tenant_id(),
         user_id=user_id,
         action=action,
         entity_type=entity_type,

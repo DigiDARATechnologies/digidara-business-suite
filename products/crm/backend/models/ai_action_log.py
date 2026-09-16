@@ -14,6 +14,7 @@ class AIActionLog(db.Model):
     __tablename__ = "ai_action_logs"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     conversation_id = db.Column(db.String(64), index=True)
     interaction_id = db.Column(db.Integer, db.ForeignKey("ai_interactions.id"))
     requested_by = db.Column(db.Integer, db.ForeignKey("users.id"))

@@ -6,7 +6,14 @@ authoritative MySQL DDL — `backend/app.py` refuses to boot against MySQL if an
 auto-migration helpers in `app.py` (`ensure_*_columns()` functions, used only in local/dev
 SQLite mode).
 
-## Tenant/organization scoping — explicitly verified: NOT PRESENT
+## Tenant/organization scoping — explicitly verified: NOT PRESENT (as of this audit)
+
+> **2026-09 update:** this section, and every scattered "No tenant column"/"No tenant
+> scoping" note elsewhere in this file, describes the schema **before** a tenant-isolation
+> rollout landed. Every table below now carries a `tenant_id` column (FK to a new `tenants`
+> table) and is filtered by it on every query — see `SAAS_READINESS_AUDIT.md`'s update note
+> and `backend/migrations/2026091{6,7,8}_*.sql`. Left otherwise unedited as a snapshot of the
+> schema at audit time; don't take the per-table "no tenant column" claims below at face value.
 
 No model has an `organization_id`, `tenant_id`, `account_id`, `workspace_id`, or `company_id`
 column. The only vestige of any multi-party concept is `Integration.agency_id`

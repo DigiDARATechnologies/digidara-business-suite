@@ -9,7 +9,7 @@ from models import (
     MessageLog, Notification, Role, RolePermission, SavedView, Task, User, WorkflowRule,
 )
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
-from .utils import admin_required, current_user, permission_required, update_model
+from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model
 
 bp = Blueprint("employees", __name__, url_prefix="/api/employees")
 
@@ -18,7 +18,7 @@ def make_login_id(name, email):
     base = (email or "").split("@")[0] or (name or "")
     base = "".join(ch.lower() for ch in base if ch.isalnum())[:24] or "employee"
     candidate, suffix = base, 2
-    while User.query.filter_by(login_id=candidate).first():
+    while User.query.filter_by(tenant_id=current_tenant_id(), login_id=candidate).first():
         candidate, suffix = f"{base}{suffix}", suffix + 1
     return candidate
 
@@ -47,8 +47,8 @@ def employee_dict(user):
 def role_dict(role):
     data = role.to_dict()
     aliases = [role.key] + (["employee"] if role.key == "staff" else [])
-    data["user_count"] = User.query.filter(User.role.in_(aliases)).count()
-    data["active_user_count"] = User.query.filter(User.role.in_(aliases), User.is_active == 1).count()
+    data["user_count"] = User.query.filter(User.tenant_id == current_tenant_id(), User.role.in_(aliases)).count()
+    data["active_user_count"] = User.query.filter(User.tenant_id == current_tenant_id(), User.role.in_(aliases), User.is_active == 1).count()
     data["permissions"] = serialize_permissions(role.key)
     return data
 
@@ -76,42 +76,42 @@ def valid_role_or_error(value):
     return role, None if role else (jsonify({"message": "Select an active CRM role."}), 400)
 
 
-def delete_employee_records(user_id):
+def delete_employee_records(user_id, tenant_id):
     """Physically remove a user while preserving non-personal CRM business records."""
-    Lead.query.filter_by(assigned_to=user_id).update({Lead.assigned_to: None}, synchronize_session=False)
-    Customer.query.filter_by(assigned_to=user_id).update({Customer.assigned_to: None}, synchronize_session=False)
-    Task.query.filter_by(assigned_to=user_id).update({Task.assigned_to: None}, synchronize_session=False)
-    Task.query.filter_by(created_by=user_id).update({Task.created_by: None}, synchronize_session=False)
-    Task.query.filter_by(related_type="employee", related_id=user_id).update(
+    Lead.query.filter_by(tenant_id=tenant_id, assigned_to=user_id).update({Lead.assigned_to: None}, synchronize_session=False)
+    Customer.query.filter_by(tenant_id=tenant_id, assigned_to=user_id).update({Customer.assigned_to: None}, synchronize_session=False)
+    Task.query.filter_by(tenant_id=tenant_id, assigned_to=user_id).update({Task.assigned_to: None}, synchronize_session=False)
+    Task.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({Task.created_by: None}, synchronize_session=False)
+    Task.query.filter_by(tenant_id=tenant_id, related_type="employee", related_id=user_id).update(
         {Task.related_id: None, Task.related_name: "Deleted employee"}, synchronize_session=False,
     )
-    Campaign.query.filter_by(created_by=user_id).update({Campaign.created_by: None}, synchronize_session=False)
-    WorkflowRule.query.filter_by(created_by=user_id).update({WorkflowRule.created_by: None}, synchronize_session=False)
-    CommunicationSummary.query.filter_by(created_by=user_id).update({CommunicationSummary.created_by: None}, synchronize_session=False)
-    Batch.query.filter_by(mentor_id=user_id).update({Batch.mentor_id: None}, synchronize_session=False)
-    AIFollowUpHistory.query.filter_by(user_id=user_id).update({AIFollowUpHistory.user_id: None}, synchronize_session=False)
-    CustomerNote.query.filter_by(user_id=user_id).update({CustomerNote.user_id: None}, synchronize_session=False)
-    CustomerDocument.query.filter_by(user_id=user_id).update({CustomerDocument.user_id: None}, synchronize_session=False)
-    MeetingInvite.query.filter_by(user_id=user_id).update({MeetingInvite.user_id: None}, synchronize_session=False)
-    ActivityLog.query.filter_by(user_id=user_id).update({ActivityLog.user_id: None}, synchronize_session=False)
-    ActivityLog.query.filter_by(entity_type="employee", entity_id=user_id).update(
+    Campaign.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({Campaign.created_by: None}, synchronize_session=False)
+    WorkflowRule.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({WorkflowRule.created_by: None}, synchronize_session=False)
+    CommunicationSummary.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({CommunicationSummary.created_by: None}, synchronize_session=False)
+    Batch.query.filter_by(tenant_id=tenant_id, mentor_id=user_id).update({Batch.mentor_id: None}, synchronize_session=False)
+    AIFollowUpHistory.query.filter_by(tenant_id=tenant_id, user_id=user_id).update({AIFollowUpHistory.user_id: None}, synchronize_session=False)
+    CustomerNote.query.filter_by(tenant_id=tenant_id, user_id=user_id).update({CustomerNote.user_id: None}, synchronize_session=False)
+    CustomerDocument.query.filter_by(tenant_id=tenant_id, user_id=user_id).update({CustomerDocument.user_id: None}, synchronize_session=False)
+    MeetingInvite.query.filter_by(tenant_id=tenant_id, user_id=user_id).update({MeetingInvite.user_id: None}, synchronize_session=False)
+    ActivityLog.query.filter_by(tenant_id=tenant_id, user_id=user_id).update({ActivityLog.user_id: None}, synchronize_session=False)
+    ActivityLog.query.filter_by(tenant_id=tenant_id, entity_type="employee", entity_id=user_id).update(
         {ActivityLog.entity_id: None, ActivityLog.entity_name: "Deleted employee", ActivityLog.meta: None},
         synchronize_session=False,
     )
     RolePermission.query.filter_by(updated_by=user_id).update({RolePermission.updated_by: None}, synchronize_session=False)
 
-    MessageLog.query.filter_by(recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
-    CommunicationSummary.query.filter_by(recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
-    Notification.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-    SavedView.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-    AIInteraction.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-    LoginOtpChallenge.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+    MessageLog.query.filter_by(tenant_id=tenant_id, recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
+    CommunicationSummary.query.filter_by(tenant_id=tenant_id, recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
+    Notification.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
+    SavedView.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
+    AIInteraction.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
+    LoginOtpChallenge.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
 
 
 @bp.get("/")
 @permission_required("employees", "view")
 def list_employees():
-    rows = User.query.order_by(User.is_active.desc(), User.name).all()
+    rows = User.query.filter(User.tenant_id == current_tenant_id()).order_by(User.is_active.desc(), User.name).all()
     return jsonify([employee_dict(user) for user in rows])
 
 
@@ -147,7 +147,7 @@ def update_role(key):
     data = request.get_json() or {}
     if role.is_system and any(field in data for field in ("label", "description", "is_active")):
         return jsonify({"message": "System role identity cannot be changed."}), 400
-    if "is_active" in data and not data["is_active"] and User.query.filter_by(role=key, is_active=1).count():
+    if "is_active" in data and not data["is_active"] and User.query.filter_by(tenant_id=current_tenant_id(), role=key, is_active=1).count():
         return jsonify({"message": "Move active employees to another role before deactivating this role."}), 400
     if not role.is_system:
         if "label" in data and str(data["label"]).strip():
@@ -180,9 +180,9 @@ def create_employee():
     if current_user().role != "admin" and role.key != "staff":
         return jsonify({"message": "Only an administrator can assign elevated or custom roles."}), 403
     email = data.get("email", "").strip().lower()
-    if User.query.filter_by(email=email).first():
+    if User.query.filter_by(tenant_id=current_tenant_id(), email=email).first():
         return jsonify({"message": "Email already exists."}), 409
-    user = update_model(User(), data, ["name", "phone", "branch", "department", "avatar_color"])
+    user = update_model(User(tenant_id=current_tenant_id()), data, ["name", "phone", "branch", "department", "avatar_color"])
     user.role = role.key
     user.email = email
     user.login_id = make_login_id(user.name, user.email)
@@ -196,7 +196,7 @@ def create_employee():
 @bp.put("/<int:id>")
 @permission_required("employees", "update")
 def update(id):
-    user = User.query.get_or_404(id)
+    user = tenant_get_or_404(User, id)
     data = request.get_json() or {}
     actor = current_user()
     if user.id == actor.id and (data.get("is_active") is False or ("role" in data and permission_role(data["role"]) != permission_role(user.role))):
@@ -209,7 +209,7 @@ def update(id):
             return jsonify({"message": "Only an administrator can change CRM roles."}), 403
         data["role"] = role.key
     if user.role == "admin" and (data.get("is_active") is False or data.get("role", "admin") != "admin"):
-        if User.query.filter_by(role="admin", is_active=1).count() <= 1:
+        if User.query.filter_by(tenant_id=current_tenant_id(), role="admin", is_active=1).count() <= 1:
             return jsonify({"message": "At least one active administrator is required."}), 400
     update_model(user, data, ["name", "phone", "role", "branch", "department", "avatar_color", "is_active"])
     user.avatar_initials = "".join(part[0] for part in user.name.split()[:2]).upper()
@@ -220,13 +220,13 @@ def update(id):
 @bp.delete("/<int:id>")
 @permission_required("employees", "delete")
 def delete_employee(id):
-    user = User.query.get_or_404(id)
+    user = tenant_get_or_404(User, id)
     if user.id == current_user().id:
         return jsonify({"message": "You cannot delete your own account."}), 400
-    if user.role == "admin" and user.is_active and User.query.filter_by(role="admin", is_active=1).count() <= 1:
+    if user.role == "admin" and user.is_active and User.query.filter_by(tenant_id=current_tenant_id(), role="admin", is_active=1).count() <= 1:
         return jsonify({"message": "At least one active administrator is required."}), 400
     employee_name = user.name
-    delete_employee_records(user.id)
+    delete_employee_records(user.id, user.tenant_id)
     db.session.delete(user)
     db.session.commit()
     return jsonify({"message": f"{employee_name} was permanently deleted from the database."})

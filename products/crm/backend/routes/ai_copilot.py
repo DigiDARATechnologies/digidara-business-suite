@@ -12,7 +12,7 @@ from models import (
     WorkflowRule, WorkflowRuleRun,
 )
 from permissions import has_permission
-from .utils import current_user, log_activity, permission_required
+from .utils import current_tenant_id, current_user, log_activity, permission_required
 
 bp = Blueprint("ai_chat", __name__, url_prefix="/api/ai-chat")
 OPEN_LEAD_STATUSES = ("new", "contacted", "qualified")
@@ -67,7 +67,7 @@ def scoped_query(model):
     granted or an LLM chooses an unexpected query tool.
     """
     user = current_user()
-    query = model.query
+    query = model.query.filter(model.tenant_id == current_tenant_id())
     if user.role == "admin":
         return query
     if model in (Lead, Customer):
@@ -104,7 +104,7 @@ def allowed_sources():
 def available_owners():
     """Return the only employee identities the planner is allowed to select."""
     user = current_user()
-    query = User.query.filter(User.is_active == 1)
+    query = User.query.filter(User.tenant_id == current_tenant_id(), User.is_active == 1)
     if user.role != "admin":
         query = query.filter(User.id == user.id)
     return [{"id": row.id, "name": row.name} for row in query.order_by(User.name).all()]
@@ -388,8 +388,8 @@ def customer_answer(prompt):
     cutoff = date.today() - timedelta(days=7)
     contact_overdue = query.filter(Customer.status.in_(("active", "followup")), or_(Customer.last_contact.is_(None), Customer.last_contact <= cutoff)).count()
     unassigned_count = query.filter(Customer.assigned_to.is_(None)).count()
-    academic_ids = Lead.query.filter(Lead.lead_category.in_(("course", "internship"))).with_entities(Lead.id)
-    project_ids = Lead.query.filter(Lead.lead_category.in_(("business", "project"))).with_entities(Lead.id)
+    academic_ids = Lead.query.filter(Lead.tenant_id == current_tenant_id(), Lead.lead_category.in_(("course", "internship"))).with_entities(Lead.id)
+    project_ids = Lead.query.filter(Lead.tenant_id == current_tenant_id(), Lead.lead_category.in_(("business", "project"))).with_entities(Lead.id)
     academic_count = query.filter(Customer.lead_id.in_(academic_ids)).count()
     project_count = query.filter(Customer.lead_id.in_(project_ids)).count()
     today = date.today()
@@ -497,7 +497,7 @@ def followup_answer(prompt):
                 rows = detail_rows
         return result(f"There are {total} AI follow-ups due {label}.", f"AI follow-ups due · {label.title()}", ["leads", "ai_followups"], [{"label": "Due follow-ups", "value": total}], columns, rows, points=points)
     allowed_ids = lead_query.with_entities(Lead.id)
-    query = AIFollowUpHistory.query.filter(AIFollowUpHistory.lead_id.in_(allowed_ids))
+    query = AIFollowUpHistory.query.filter(AIFollowUpHistory.tenant_id == current_tenant_id(), AIFollowUpHistory.lead_id.in_(allowed_ids))
     query = apply_datetime_period(query, AIFollowUpHistory.created_at, start, end)
     status = next((s for s in ("generated", "sent", "failed", "skipped") if s in prompt), None)
     if status:
@@ -518,7 +518,7 @@ def followup_answer(prompt):
 
 def message_query():
     user = current_user()
-    query = MessageLog.query
+    query = MessageLog.query.filter(MessageLog.tenant_id == current_tenant_id())
     if user.role == "admin":
         return query
     lead_ids = scoped_query(Lead).with_entities(Lead.id)
@@ -686,6 +686,7 @@ def conversation_context(conversation_id):
         return []
     limit = max(1, min(int(current_app.config.get("AI_CHAT_CONTEXT_MESSAGES", 6)), 12))
     rows = AIInteraction.query.filter_by(
+        tenant_id=current_tenant_id(),
         user_id=current_user().id,
         conversation_id=conversation_id,
     ).order_by(AIInteraction.created_at.desc(), AIInteraction.id.desc()).limit(limit).all()
@@ -782,7 +783,7 @@ def planned_database_answer(prompt, context):
 def prune_chat_history(user_id, active_conversation_id):
     max_messages = max(1, min(int(current_app.config.get("AI_CHAT_MAX_MESSAGES_PER_CONVERSATION", 50)), 200))
     overflow = AIInteraction.query.filter_by(
-        user_id=user_id, conversation_id=active_conversation_id,
+        tenant_id=current_tenant_id(), user_id=user_id, conversation_id=active_conversation_id,
     ).order_by(AIInteraction.created_at.desc(), AIInteraction.id.desc()).offset(max_messages).all()
     for row in overflow:
         db.session.delete(row)
@@ -792,12 +793,14 @@ def prune_chat_history(user_id, active_conversation_id):
         AIInteraction.conversation_id,
         func.max(AIInteraction.created_at).label("updated_at"),
     ).filter(
+        AIInteraction.tenant_id == current_tenant_id(),
         AIInteraction.user_id == user_id,
         AIInteraction.conversation_id.isnot(None),
     ).group_by(AIInteraction.conversation_id).order_by(func.max(AIInteraction.created_at).desc()).all()
     stale_ids = [conversation_id for conversation_id, _ in conversations[max_conversations:]]
     if stale_ids:
         AIInteraction.query.filter(
+            AIInteraction.tenant_id == current_tenant_id(),
             AIInteraction.user_id == user_id,
             AIInteraction.conversation_id.in_(stale_ids),
         ).delete(synchronize_session=False)
@@ -819,7 +822,7 @@ def capabilities():
 @bp.get("/history")
 @permission_required("ai_chat", "view")
 def history():
-    query = AIInteraction.query.filter_by(user_id=current_user().id)
+    query = AIInteraction.query.filter_by(tenant_id=current_tenant_id(), user_id=current_user().id)
     conversation_id = (request.args.get("conversation_id") or "").strip()
     if conversation_id:
         if conversation_id.startswith("legacy-"):
@@ -841,7 +844,7 @@ def history():
 def conversations():
     conversation_limit = max(1, min(int(current_app.config.get("AI_CHAT_MAX_CONVERSATIONS", 30)), 100))
     scan_limit = conversation_limit * max(1, min(int(current_app.config.get("AI_CHAT_MAX_MESSAGES_PER_CONVERSATION", 50)), 200))
-    rows = AIInteraction.query.filter_by(user_id=current_user().id).order_by(
+    rows = AIInteraction.query.filter_by(tenant_id=current_tenant_id(), user_id=current_user().id).order_by(
         AIInteraction.created_at.desc(), AIInteraction.id.desc()
     ).limit(scan_limit).all()
     grouped = {}
@@ -869,7 +872,7 @@ def ask():
     if len(prompt) > 1000:
         return jsonify({"message": "Question must be 1000 characters or fewer."}), 400
     conversation_id = str(payload.get("conversation_id") or "").strip()[:64] or uuid.uuid4().hex
-    existing = AIInteraction.query.filter_by(conversation_id=conversation_id).first()
+    existing = AIInteraction.query.filter_by(tenant_id=current_tenant_id(), conversation_id=conversation_id).first()
     if existing and existing.user_id != current_user().id:
         return jsonify({"message": "Conversation not found."}), 404
     context = conversation_context(conversation_id) if existing else []
@@ -890,6 +893,7 @@ def ask():
         conversation_id=conversation_id, conversation_title=conversation_title,
         model=model, status=status, sources=answer["sources"], response_format=answer["format"],
         response_data=json.dumps(answer["structured"], default=str), row_count=answer["row_count"],
+        tenant_id=current_tenant_id(),
     )
     db.session.add(row)
     db.session.flush()

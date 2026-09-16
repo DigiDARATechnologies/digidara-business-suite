@@ -4,11 +4,12 @@ from email.mime.text import MIMEText
 from flask import current_app
 from extensions import db
 from models import CompanySettings
+from routes.utils import current_tenant_id
 from services.integration_service import integration_config
 
 
 def email_credentials():
-    settings = db.session.get(CompanySettings, 1)
+    settings = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     configured = integration_config("gmail")
     host = current_app.config.get("SMTP_HOST") or configured.get("smtp_host") or "smtp.gmail.com"
     user = current_app.config.get("SMTP_USER") or configured.get("from_email") or (settings.gmail_address if settings else "")

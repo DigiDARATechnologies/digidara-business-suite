@@ -3,6 +3,7 @@ from datetime import datetime
 
 from extensions import db
 from models import AIFollowUpHistory, AIFollowUpTemplate, Customer
+from routes.utils import current_tenant_id
 from services.ai_followup_schedule_service import test_mode_enabled
 from services.whatsapp_service import whatsapp_recipient
 
@@ -43,13 +44,14 @@ DEFAULT_TEMPLATE_BODIES = {
 def seed_sequence_templates():
     for temperature, bodies in DEFAULT_TEMPLATE_BODIES.items():
         for step, body in enumerate(bodies, 1):
-            if not AIFollowUpTemplate.query.filter_by(temperature=temperature, sequence_step=step).first():
+            if not AIFollowUpTemplate.query.filter_by(tenant_id=current_tenant_id(), temperature=temperature, sequence_step=step).first():
                 db.session.add(AIFollowUpTemplate(
                     temperature=temperature,
                     sequence_step=step,
                     template_body=body,
                     description=f"{temperature.title()} sequence message {step}",
                     is_active=True,
+                    tenant_id=current_tenant_id(),
                 ))
 
 
@@ -104,7 +106,7 @@ def automation_stop_reason(lead, settings):
         return lead.ai_followup_stop_reason or lead.ai_followup_paused_reason or "Automation paused for this lead"
     if (lead.status or "").lower() in STOP_STATUSES:
         return f"Lead status stops automation: {lead.status}"
-    if Customer.query.filter_by(lead_id=lead.id).first():
+    if Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
         return "Lead already converted to customer"
     notes = (lead.notes or "").lower()
     if "no further communication" in notes or "do not contact" in notes:
@@ -128,6 +130,7 @@ def cancel_followups(lead, reason, actor_id=None, create_event=True):
     lead.ai_followup_stop_reason = reason
     lead.ai_followup_stopped_at = now
     AIFollowUpHistory.query.filter(
+        AIFollowUpHistory.tenant_id == lead.tenant_id,
         AIFollowUpHistory.lead_id == lead.id,
         AIFollowUpHistory.status.in_(["generated", "pending"]),
     ).update({
@@ -148,6 +151,7 @@ def cancel_followups(lead, reason, actor_id=None, create_event=True):
             skip_reason=reason,
             scheduled_for=now,
             idempotency_key=f"lead:{lead.id}:stopped:{now.strftime('%Y%m%d%H%M%S%f')}",
+            tenant_id=lead.tenant_id,
         ))
 
 

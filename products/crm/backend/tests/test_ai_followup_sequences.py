@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import AIFollowUpHistory, CompanySettings, Lead, MessageLog, User
+from models import AIFollowUpHistory, CompanySettings, Lead, MessageLog, Tenant, User
 from routes.ai_followups import generate_for_lead, process_due_followups, send_history
 from services.ai_followup_schedule_service import schedule_next_followup
 from services.ai_followup_service import next_sequence_step, seed_sequence_templates
@@ -26,13 +26,15 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
-        self.admin = User(name="Admin", email="followup-admin@example.com", role="admin", is_active=1)
-        self.staff = User(name="Owner", email="followup-owner@example.com", role="staff", is_active=1)
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
+        self.admin = User(name="Admin", email="followup-admin@example.com", role="admin", is_active=1, tenant_id=1)
+        self.staff = User(name="Owner", email="followup-owner@example.com", role="staff", is_active=1, tenant_id=1)
         self.admin.set_password("Password@123")
         self.staff.set_password("Password@123")
         db.session.add_all([self.admin, self.staff])
         db.session.flush()
-        self.settings = CompanySettings(id=1, ai_followups_enabled=True, ai_followup_max_count=10, ai_followup_stop_after_no_response=0)
+        self.settings = CompanySettings(id=1, ai_followups_enabled=True, ai_followup_max_count=10, ai_followup_stop_after_no_response=0, tenant_id=1)
         db.session.add(self.settings)
         seed_sequence_templates()
         db.session.commit()
@@ -45,13 +47,13 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         self.context.pop()
 
     def lead(self, temperature="hot", **values):
-        row = Lead(name=f"{temperature.title()} Lead", phone="9876543210", service="AI Course", tag=temperature, status="new", assigned_to=self.staff.id, ai_followup_enabled=True, **values)
+        row = Lead(name=f"{temperature.title()} Lead", phone="9876543210", service="AI Course", tag=temperature, status="new", assigned_to=self.staff.id, ai_followup_enabled=True, tenant_id=1, **values)
         db.session.add(row)
         db.session.commit()
         return row
 
     def successful(self, lead, step):
-        row = AIFollowUpHistory(lead_id=lead.id, status="sent", delivery_status="accepted", sequence_step=step, temperature_snapshot=lead.tag, idempotency_key=f"success:{lead.id}:{step}")
+        row = AIFollowUpHistory(lead_id=lead.id, status="sent", delivery_status="accepted", sequence_step=step, temperature_snapshot=lead.tag, idempotency_key=f"success:{lead.id}:{step}", tenant_id=1)
         db.session.add(row)
         db.session.commit()
         return row
@@ -75,8 +77,8 @@ class AIFollowUpSequenceTests(unittest.TestCase):
     def test_failed_and_skipped_records_do_not_advance_sequence(self):
         lead = self.lead()
         db.session.add_all([
-            AIFollowUpHistory(lead_id=lead.id, status="failed", sequence_step=1, temperature_snapshot="hot", idempotency_key="failed-step"),
-            AIFollowUpHistory(lead_id=lead.id, status="skipped", sequence_step=1, temperature_snapshot="hot", idempotency_key="skipped-step"),
+            AIFollowUpHistory(lead_id=lead.id, status="failed", sequence_step=1, temperature_snapshot="hot", idempotency_key="failed-step", tenant_id=1),
+            AIFollowUpHistory(lead_id=lead.id, status="skipped", sequence_step=1, temperature_snapshot="hot", idempotency_key="skipped-step", tenant_id=1),
         ])
         db.session.commit()
         self.assertEqual(next_sequence_step(lead), 1)

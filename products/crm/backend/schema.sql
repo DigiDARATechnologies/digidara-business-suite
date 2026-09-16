@@ -46,8 +46,24 @@ CREATE TABLE IF NOT EXISTS roles (
     CONSTRAINT chk_roles_active CHECK (is_active IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS tenants (
+    id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name       VARCHAR(190) NOT NULL,
+    slug       VARCHAR(190) NOT NULL,
+    status     VARCHAR(20) NOT NULL DEFAULT 'active',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_tenants_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Seed row so id=1 is a known, stable legacy tenant for any environment that runs this fresh-install script
+INSERT IGNORE INTO tenants (id, name, slug, status) VALUES (1, 'Digidara Legacy', 'digidara-legacy', 'active');
+
 CREATE TABLE IF NOT EXISTS users (
     id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id       INT UNSIGNED NOT NULL,
     name            VARCHAR(150) NOT NULL,
     login_id        VARCHAR(80) NULL,
     email           VARCHAR(190) NOT NULL,
@@ -65,8 +81,10 @@ CREATE TABLE IF NOT EXISTS users (
     otp_enabled     TINYINT(1) NOT NULL DEFAULT 1,
 
     PRIMARY KEY (id),
-    UNIQUE KEY uq_users_login_id (login_id),
-    UNIQUE KEY uq_users_email (email),
+    KEY idx_users_tenant (tenant_id),
+    CONSTRAINT fk_users_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    UNIQUE KEY uq_users_tenant_login_id (tenant_id, login_id),
+    UNIQUE KEY uq_users_tenant_email (tenant_id, email),
     KEY idx_users_role (role),
     KEY idx_users_active (is_active),
     CONSTRAINT chk_users_is_active CHECK (is_active IN (0, 1)),
@@ -75,6 +93,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS login_otp_challenges (
     id           VARCHAR(36) NOT NULL,
+    tenant_id    INT UNSIGNED NOT NULL,
     user_id      INT UNSIGNED NOT NULL,
     otp_hash     CHAR(64) NOT NULL,
     expires_at   DATETIME NOT NULL,
@@ -88,6 +107,8 @@ CREATE TABLE IF NOT EXISTS login_otp_challenges (
     created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_login_otp_tenant (tenant_id),
+    CONSTRAINT fk_login_otp_challenges_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_login_otp_user_created (user_id, created_at),
     KEY idx_login_otp_expires (expires_at),
     KEY idx_login_otp_delivery (delivery_status, created_at),
@@ -116,6 +137,7 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 
 CREATE TABLE IF NOT EXISTS leads (
     id                   INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id            INT UNSIGNED NOT NULL,
     name                 VARCHAR(150) NOT NULL,
     phone                VARCHAR(40) NOT NULL,
     email                VARCHAR(190) NULL,
@@ -172,6 +194,8 @@ CREATE TABLE IF NOT EXISTS leads (
     last_marketing_message_at DATETIME NULL,
 
     PRIMARY KEY (id),
+    KEY idx_leads_tenant (tenant_id),
+    CONSTRAINT fk_leads_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_leads_assigned (assigned_to),
     KEY idx_leads_status (status),
     KEY idx_leads_status_lost_reason (status, lost_reason),
@@ -181,7 +205,7 @@ CREATE TABLE IF NOT EXISTS leads (
     KEY idx_leads_category (lead_category),
     KEY idx_leads_ai_next_followup (ai_next_followup_at),
     KEY idx_leads_ai_followup_enabled (ai_followup_enabled),
-    UNIQUE KEY uq_leads_source_external (source_system, external_id),
+    UNIQUE KEY uq_leads_source_external (tenant_id, source_system, external_id),
     KEY idx_leads_created_at (created_at),
     KEY idx_leads_report_period_status_category (created_at, status, lead_category),
     KEY idx_leads_report_owner_period (assigned_to, created_at, status),
@@ -203,6 +227,7 @@ CREATE TABLE IF NOT EXISTS leads (
 
 CREATE TABLE IF NOT EXISTS ai_followup_history (
     id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id         INT UNSIGNED NOT NULL,
     lead_id           INT UNSIGNED NOT NULL,
     user_id           INT UNSIGNED NULL,
     channel           VARCHAR(40) NOT NULL DEFAULT 'WhatsApp',
@@ -236,6 +261,8 @@ CREATE TABLE IF NOT EXISTS ai_followup_history (
     created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_ai_followup_history_tenant (tenant_id),
+    CONSTRAINT fk_ai_followup_history_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_ai_followup_idempotency (idempotency_key),
     KEY idx_ai_followup_lead (lead_id),
     KEY idx_ai_followup_status (status),
@@ -255,6 +282,7 @@ CREATE TABLE IF NOT EXISTS ai_followup_history (
 
 CREATE TABLE IF NOT EXISTS ai_followup_templates (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
     temperature VARCHAR(30) NOT NULL,
     sequence_step INT NOT NULL,
     template_body TEXT NOT NULL,
@@ -265,7 +293,9 @@ CREATE TABLE IF NOT EXISTS ai_followup_templates (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_ai_followup_template_step (temperature, sequence_step),
+    KEY idx_ai_followup_templates_tenant (tenant_id),
+    CONSTRAINT fk_ai_followup_templates_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    UNIQUE KEY uq_ai_followup_template_step (tenant_id, temperature, sequence_step),
     KEY idx_ai_followup_template_active (temperature, is_active),
     CONSTRAINT fk_ai_template_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT fk_ai_template_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL,
@@ -275,6 +305,7 @@ CREATE TABLE IF NOT EXISTS ai_followup_templates (
 
 CREATE TABLE IF NOT EXISTS ai_followup_prompt_logs (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id   INT UNSIGNED NOT NULL,
     followup_id INT UNSIGNED NULL,
     lead_id     INT UNSIGNED NOT NULL,
     model       VARCHAR(120) NULL,
@@ -285,6 +316,8 @@ CREATE TABLE IF NOT EXISTS ai_followup_prompt_logs (
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_ai_followup_prompt_logs_tenant (tenant_id),
+    CONSTRAINT fk_ai_followup_prompt_logs_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_ai_prompt_followup (followup_id),
     KEY idx_ai_prompt_lead (lead_id),
     CONSTRAINT fk_ai_prompt_followup
@@ -297,6 +330,7 @@ CREATE TABLE IF NOT EXISTS ai_followup_prompt_logs (
 
 CREATE TABLE IF NOT EXISTS customers (
     id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id    INT UNSIGNED NOT NULL,
     lead_id      INT UNSIGNED NOT NULL,
     name         VARCHAR(150) NOT NULL,
     phone        VARCHAR(40) NOT NULL,
@@ -313,6 +347,8 @@ CREATE TABLE IF NOT EXISTS customers (
     updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_customers_tenant (tenant_id),
+    CONSTRAINT fk_customers_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_customers_lead_id (lead_id),
     KEY idx_customers_assigned (assigned_to),
     KEY idx_customers_status (status),
@@ -330,6 +366,7 @@ CREATE TABLE IF NOT EXISTS customers (
 
 CREATE TABLE IF NOT EXISTS tasks (
     id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id    INT UNSIGNED NOT NULL,
     title        VARCHAR(255) NOT NULL,
     notes        TEXT NULL,
     related_type VARCHAR(50) NULL,
@@ -354,6 +391,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_tasks_tenant (tenant_id),
+    CONSTRAINT fk_tasks_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_tasks_assigned (assigned_to),
     KEY idx_tasks_status (status),
     KEY idx_tasks_due_date (due_date),
@@ -381,6 +420,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 CREATE TABLE IF NOT EXISTS meeting_invites (
     id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id       INT UNSIGNED NOT NULL,
     task_id         INT UNSIGNED NOT NULL,
     user_id         INT UNSIGNED NULL,
     recipient_name  VARCHAR(190) NULL,
@@ -391,6 +431,8 @@ CREATE TABLE IF NOT EXISTS meeting_invites (
     sent_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_meeting_invites_tenant (tenant_id),
+    CONSTRAINT fk_meeting_invites_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_meeting_invites_task (task_id),
     KEY idx_meeting_invites_user (user_id),
     CONSTRAINT fk_meeting_invites_task
@@ -404,6 +446,7 @@ CREATE TABLE IF NOT EXISTS meeting_invites (
 
 CREATE TABLE IF NOT EXISTS customer_notes (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id   INT UNSIGNED NOT NULL,
     customer_id INT UNSIGNED NOT NULL,
     user_id     INT UNSIGNED NULL,
     note        TEXT NOT NULL,
@@ -411,6 +454,8 @@ CREATE TABLE IF NOT EXISTS customer_notes (
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_customer_notes_tenant (tenant_id),
+    CONSTRAINT fk_customer_notes_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_customer_notes_customer (customer_id),
     KEY idx_customer_notes_user (user_id),
     CONSTRAINT fk_customer_notes_customer
@@ -424,6 +469,7 @@ CREATE TABLE IF NOT EXISTS customer_notes (
 
 CREATE TABLE IF NOT EXISTS customer_documents (
     id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id      INT UNSIGNED NOT NULL,
     customer_id    INT UNSIGNED NOT NULL,
     user_id        INT UNSIGNED NULL,
     file_name      VARCHAR(255) NOT NULL,
@@ -434,6 +480,8 @@ CREATE TABLE IF NOT EXISTS customer_documents (
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_customer_documents_tenant (tenant_id),
+    CONSTRAINT fk_customer_documents_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_customer_documents_customer (customer_id),
     KEY idx_customer_documents_user (user_id),
     CONSTRAINT fk_customer_documents_customer
@@ -447,6 +495,7 @@ CREATE TABLE IF NOT EXISTS customer_documents (
 
 CREATE TABLE IF NOT EXISTS saved_views (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id  INT UNSIGNED NOT NULL,
     user_id    INT UNSIGNED NOT NULL,
     module     VARCHAR(80) NOT NULL,
     name       VARCHAR(150) NOT NULL,
@@ -456,6 +505,8 @@ CREATE TABLE IF NOT EXISTS saved_views (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_saved_views_tenant (tenant_id),
+    CONSTRAINT fk_saved_views_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_saved_views_user_module (user_id, module),
     CONSTRAINT fk_saved_views_user
         FOREIGN KEY (user_id) REFERENCES users(id)
@@ -518,6 +569,7 @@ CREATE TABLE IF NOT EXISTS ticket_history (
 
 CREATE TABLE IF NOT EXISTS courses (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id   INT UNSIGNED NOT NULL,
     name        VARCHAR(190) NOT NULL,
     category    VARCHAR(40) NOT NULL DEFAULT 'course',
     duration    VARCHAR(80) NULL,
@@ -528,6 +580,8 @@ CREATE TABLE IF NOT EXISTS courses (
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_courses_tenant (tenant_id),
+    CONSTRAINT fk_courses_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_courses_status (status),
     CONSTRAINT chk_courses_category CHECK (category IN ('course', 'internship')),
     CONSTRAINT chk_courses_status CHECK (status IN ('active', 'inactive')),
@@ -536,6 +590,7 @@ CREATE TABLE IF NOT EXISTS courses (
 
 CREATE TABLE IF NOT EXISTS batches (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id  INT UNSIGNED NOT NULL,
     course_id  INT UNSIGNED NULL,
     name       VARCHAR(190) NOT NULL,
     mentor_id  INT UNSIGNED NULL,
@@ -547,6 +602,8 @@ CREATE TABLE IF NOT EXISTS batches (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_batches_tenant (tenant_id),
+    CONSTRAINT fk_batches_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_batches_course (course_id),
     KEY idx_batches_mentor (mentor_id),
     KEY idx_batches_status (status),
@@ -562,6 +619,7 @@ CREATE TABLE IF NOT EXISTS batches (
 
 CREATE TABLE IF NOT EXISTS students (
     id                 INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id          INT UNSIGNED NOT NULL,
     name               VARCHAR(150) NOT NULL,
     phone              VARCHAR(40) NOT NULL,
     email              VARCHAR(190) NULL,
@@ -576,6 +634,8 @@ CREATE TABLE IF NOT EXISTS students (
     updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_students_tenant (tenant_id),
+    CONSTRAINT fk_students_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_students_course (course_id),
     KEY idx_students_batch (batch_id),
     KEY idx_students_status (status),
@@ -594,6 +654,7 @@ CREATE TABLE IF NOT EXISTS students (
 
 CREATE TABLE IF NOT EXISTS ai_interactions (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id  INT UNSIGNED NOT NULL,
     user_id    INT UNSIGNED NULL,
     conversation_id VARCHAR(64) NULL,
     conversation_title VARCHAR(160) NULL,
@@ -609,6 +670,8 @@ CREATE TABLE IF NOT EXISTS ai_interactions (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_ai_interactions_tenant (tenant_id),
+    CONSTRAINT fk_ai_interactions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_ai_interactions_user (user_id),
     KEY idx_ai_interactions_user_created (user_id, created_at),
     KEY idx_ai_interactions_conversation (user_id, conversation_id, created_at),
@@ -617,8 +680,38 @@ CREATE TABLE IF NOT EXISTS ai_interactions (
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS ai_action_logs (
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id      INT UNSIGNED NOT NULL,
+    conversation_id VARCHAR(64) NULL,
+    interaction_id INT UNSIGNED NULL,
+    requested_by   INT UNSIGNED NULL,
+    tool           VARCHAR(40) NOT NULL,
+    target_type    VARCHAR(20) NOT NULL,
+    target_id      INT UNSIGNED NULL,
+    payload        TEXT NOT NULL,
+    summary        TEXT NULL,
+    status         VARCHAR(20) NOT NULL DEFAULT 'proposed',
+    status_reason  TEXT NULL,
+    result_summary TEXT NULL,
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    executed_at    DATETIME NULL,
+
+    PRIMARY KEY (id),
+    KEY idx_ai_action_logs_tenant (tenant_id),
+    CONSTRAINT fk_ai_action_logs_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    KEY idx_ai_action_logs_conversation (conversation_id),
+    CONSTRAINT fk_ai_action_logs_interaction
+        FOREIGN KEY (interaction_id) REFERENCES ai_interactions(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_ai_action_logs_requested_by
+        FOREIGN KEY (requested_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS workflow_rules (
     id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id      INT UNSIGNED NOT NULL,
     name           VARCHAR(190) NOT NULL,
     description    TEXT NULL,
     entity_type    VARCHAR(40) NOT NULL DEFAULT 'lead',
@@ -632,6 +725,8 @@ CREATE TABLE IF NOT EXISTS workflow_rules (
     updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_workflow_rules_tenant (tenant_id),
+    CONSTRAINT fk_workflow_rules_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_workflow_rules_active (is_active, entity_type, trigger_type),
     KEY idx_workflow_rules_created_by (created_by),
     CONSTRAINT fk_workflow_rules_created_by
@@ -644,6 +739,7 @@ CREATE TABLE IF NOT EXISTS workflow_rules (
 
 CREATE TABLE IF NOT EXISTS workflow_rule_runs (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id   INT UNSIGNED NOT NULL,
     rule_id     INT UNSIGNED NOT NULL,
     entity_type VARCHAR(40) NOT NULL,
     entity_id   INT UNSIGNED NOT NULL,
@@ -652,6 +748,8 @@ CREATE TABLE IF NOT EXISTS workflow_rule_runs (
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_workflow_rule_runs_tenant (tenant_id),
+    CONSTRAINT fk_workflow_rule_runs_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_workflow_runs_rule (rule_id),
     KEY idx_workflow_runs_entity (entity_type, entity_id),
     KEY idx_workflow_runs_status (status),
@@ -664,6 +762,7 @@ CREATE TABLE IF NOT EXISTS workflow_rule_runs (
 
 CREATE TABLE IF NOT EXISTS campaigns (
     id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id     INT UNSIGNED NOT NULL,
     agency_id     INT NULL,
     name          VARCHAR(190) NOT NULL,
     channel       VARCHAR(40) NOT NULL DEFAULT 'WhatsApp',
@@ -705,6 +804,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
     updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_campaigns_tenant (tenant_id),
+    CONSTRAINT fk_campaigns_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_campaigns_status (status),
     KEY idx_campaigns_agency (agency_id),
     KEY idx_campaigns_channel (channel),
@@ -719,6 +820,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
 
 CREATE TABLE IF NOT EXISTS campaign_recipients (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
     agency_id INT NULL,
     campaign_id INT UNSIGNED NOT NULL,
     lead_id INT UNSIGNED NULL,
@@ -749,6 +851,8 @@ CREATE TABLE IF NOT EXISTS campaign_recipients (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    KEY idx_campaign_recipients_tenant (tenant_id),
+    CONSTRAINT fk_campaign_recipients_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_campaign_recipient_phone (campaign_id, normalized_phone),
     UNIQUE KEY uq_campaign_recipient_provider (provider_message_id),
     KEY idx_campaign_recipients_agency (agency_id),
@@ -763,6 +867,7 @@ CREATE TABLE IF NOT EXISTS campaign_recipients (
 
 CREATE TABLE IF NOT EXISTS whatsapp_templates (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
     agency_id INT NULL,
     meta_template_id VARCHAR(190) NOT NULL,
     name VARCHAR(190) NOT NULL,
@@ -778,6 +883,8 @@ CREATE TABLE IF NOT EXISTS whatsapp_templates (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    KEY idx_whatsapp_templates_tenant (tenant_id),
+    CONSTRAINT fk_whatsapp_templates_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_whatsapp_template_agency_meta (agency_id, meta_template_id),
     KEY idx_whatsapp_templates_agency (agency_id),
     KEY idx_whatsapp_templates_name (name),
@@ -786,6 +893,7 @@ CREATE TABLE IF NOT EXISTS whatsapp_templates (
 
 CREATE TABLE IF NOT EXISTS message_events (
     id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
     agency_id INT NULL,
     provider_message_id VARCHAR(190) NULL,
     campaign_recipient_id INT UNSIGNED NULL,
@@ -795,6 +903,8 @@ CREATE TABLE IF NOT EXISTS message_events (
     event_hash CHAR(64) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    KEY idx_message_events_tenant (tenant_id),
+    CONSTRAINT fk_message_events_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_message_events_hash (event_hash),
     KEY idx_message_events_agency (agency_id),
     KEY idx_message_events_provider (provider_message_id),
@@ -805,6 +915,7 @@ CREATE TABLE IF NOT EXISTS message_events (
 
 CREATE TABLE IF NOT EXISTS message_logs (
     id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id      INT UNSIGNED NOT NULL,
     campaign_id    INT UNSIGNED NULL,
     recipient_type VARCHAR(50) NULL,
     recipient_id   INT UNSIGNED NULL,
@@ -822,6 +933,8 @@ CREATE TABLE IF NOT EXISTS message_logs (
     sent_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_message_logs_tenant (tenant_id),
+    CONSTRAINT fk_message_logs_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_message_logs_campaign (campaign_id),
     KEY idx_message_logs_recipient (recipient_type, recipient_id),
     KEY idx_message_logs_recipient_sent (recipient_type, recipient_id, sent_at),
@@ -837,6 +950,7 @@ CREATE TABLE IF NOT EXISTS message_logs (
 
 CREATE TABLE IF NOT EXISTS communication_summaries (
     id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id      INT UNSIGNED NOT NULL,
     recipient_type VARCHAR(50) NOT NULL,
     recipient_id   INT UNSIGNED NOT NULL,
     recipient_name VARCHAR(190) NULL,
@@ -851,6 +965,8 @@ CREATE TABLE IF NOT EXISTS communication_summaries (
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_comm_summaries_tenant (tenant_id),
+    CONSTRAINT fk_communication_summaries_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_comm_summaries_recipient (recipient_type, recipient_id),
     KEY idx_comm_summaries_channel (channel),
     KEY idx_comm_summaries_created_by (created_by),
@@ -863,6 +979,7 @@ CREATE TABLE IF NOT EXISTS communication_summaries (
 
 CREATE TABLE IF NOT EXISTS activity_log (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id   INT UNSIGNED NOT NULL,
     user_id     INT UNSIGNED NULL,
     action      VARCHAR(120) NOT NULL,
     entity_type VARCHAR(80) NULL,
@@ -872,6 +989,8 @@ CREATE TABLE IF NOT EXISTS activity_log (
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_activity_log_tenant (tenant_id),
+    CONSTRAINT fk_activity_log_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_activity_user (user_id),
     KEY idx_activity_entity (entity_type, entity_id),
     KEY idx_activity_created_at (created_at),
@@ -882,6 +1001,7 @@ CREATE TABLE IF NOT EXISTS activity_log (
 
 CREATE TABLE IF NOT EXISTS notifications (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id  INT UNSIGNED NOT NULL,
     user_id    INT UNSIGNED NULL,
     type       VARCHAR(80) NULL,
     title      VARCHAR(190) NOT NULL,
@@ -890,6 +1010,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_notifications_tenant (tenant_id),
+    CONSTRAINT fk_notifications_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_notifications_user (user_id, is_read),
     KEY idx_notifications_user_read_created (user_id, is_read, created_at),
     KEY idx_notifications_created_at (created_at),
@@ -901,7 +1023,8 @@ CREATE TABLE IF NOT EXISTS notifications (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS company_settings (
-    id                         TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    id                         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id                  INT UNSIGNED NOT NULL,
     company_name               VARCHAR(190) NOT NULL DEFAULT 'Digidara Technologies Pvt Ltd',
     tagline                    VARCHAR(255) NULL,
     about_crm                  TEXT NULL,
@@ -935,13 +1058,15 @@ CREATE TABLE IF NOT EXISTS company_settings (
     updated_at                 DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
-    CONSTRAINT chk_company_settings_single_row CHECK (id = 1),
+    UNIQUE KEY uq_company_settings_tenant (tenant_id),
+    CONSTRAINT fk_company_settings_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT chk_company_ai_followups_enabled CHECK (ai_followups_enabled IN (0, 1)),
     CONSTRAINT chk_company_ai_followup_max CHECK (ai_followup_max_count >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS integrations (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id  INT UNSIGNED NOT NULL,
     name       VARCHAR(100) NOT NULL,
     type       VARCHAR(40) NOT NULL,
     is_active  TINYINT(1) NOT NULL DEFAULT 1,
@@ -951,10 +1076,30 @@ CREATE TABLE IF NOT EXISTS integrations (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    KEY idx_integrations_tenant (tenant_id),
+    CONSTRAINT fk_integrations_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_integrations_agency_type (agency_id, type),
     KEY idx_integrations_type_active (type, is_active),
     KEY idx_integrations_agency (agency_id),
     CONSTRAINT chk_integrations_active CHECK (is_active IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Maps a voice-ai/web-chatbot tenant id to the CRM tenant its synced leads
+-- belong to (those products are themselves multi-tenant; CRM's shared
+-- /api/integrations/leads endpoint needs to know which CRM tenant a given
+-- incoming payload's tenant_id refers to). Unmapped source tenants fall
+-- back to the legacy CRM tenant -- see routes/integrations.py::resolve_crm_tenant.
+CREATE TABLE IF NOT EXISTS tenant_sync_sources (
+    id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    crm_tenant_id    INT UNSIGNED NOT NULL,
+    source_system    VARCHAR(40) NOT NULL,
+    source_tenant_id VARCHAR(190) NOT NULL,
+    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_tenant_sync_source (source_system, source_tenant_id),
+    KEY idx_tenant_sync_sources_crm_tenant (crm_tenant_id),
+    CONSTRAINT fk_tenant_sync_sources_tenant FOREIGN KEY (crm_tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
@@ -1291,7 +1436,7 @@ CALL add_index_if_missing(
 CALL add_index_if_missing(
     'leads',
     'uq_leads_source_external',
-    'ALTER TABLE `leads` ADD UNIQUE KEY `uq_leads_source_external` (`source_system`, `external_id`)'
+    'ALTER TABLE `leads` ADD UNIQUE KEY `uq_leads_source_external` (`tenant_id`, `source_system`, `external_id`)'
 );
 
 -- Period-aware owner reporting: cohort status/category performance, employee

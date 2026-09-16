@@ -27,6 +27,8 @@ from models import Role, RolePermission
 
 
 MYSQL_REQUIRED_TABLES = {
+    "tenants",
+    "tenant_sync_sources",
     "users",
     "role_permissions",
     "roles",
@@ -59,6 +61,57 @@ MYSQL_REQUIRED_TABLES = {
 
 def is_sqlite(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite")
+
+
+# Every table that carries a tenant_id column (all models except Role/
+# RolePermission, which stay tenant-agnostic -- see models/role.py,
+# models/role_permission.py and migrations/20260916_tenant_isolation.sql).
+TENANT_OWNED_TABLES = [
+    "users", "login_otp_challenges", "leads", "ai_followup_history",
+    "ai_followup_templates", "ai_followup_prompt_logs", "customers",
+    "customer_notes", "customer_documents", "tasks", "meeting_invites",
+    "saved_views", "courses", "batches", "students", "ai_interactions",
+    "ai_action_logs", "workflow_rules", "workflow_rule_runs", "campaigns",
+    "campaign_recipients", "whatsapp_templates", "message_events",
+    "message_logs", "communication_summaries", "activity_log",
+    "notifications", "company_settings", "integrations",
+]
+
+
+def ensure_tenant_columns(app):
+    """Dev/test parity for the tenant-isolation rollout (see
+    migrations/20260916_tenant_isolation.sql, which is what actually
+    migrates a real MySQL database). Must run before anything else that
+    inserts rows into a tenant-owned table.
+
+    Fresh SQLite DB: db.create_all() already created every table with
+    tenant_id NOT NULL straight from the models, so this is a no-op there
+    beyond seeding the legacy tenant row. Pre-existing SQLite dev DB file
+    that predates this change: adds the column with a DEFAULT so existing
+    rows backfill to the legacy tenant automatically, matching what the
+    real MySQL migration does by hand (add -> backfill -> not null).
+
+    On MySQL, `tenants` is now a required table (see
+    MYSQL_REQUIRED_TABLES/validate_mysql_schema), so by the time this
+    runs the real migration has already added tenant_id to every table --
+    the INSERT IGNORE here is just a harmless safety net.
+    """
+    with app.app_context():
+        if is_sqlite(app):
+            db.session.execute(text(
+                "INSERT OR IGNORE INTO tenants (id, name, slug, status) VALUES (1, 'Digidara Legacy', 'digidara-legacy', 'active')"
+            ))
+            for table in TENANT_OWNED_TABLES:
+                existing = {row[1] for row in db.session.execute(text(f"PRAGMA table_info({table})")).all()}
+                if "tenant_id" not in existing:
+                    db.session.execute(text(f"ALTER TABLE {table} ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1"))
+                else:
+                    db.session.execute(text(f"UPDATE {table} SET tenant_id = 1 WHERE tenant_id IS NULL"))
+        else:
+            db.session.execute(text(
+                "INSERT IGNORE INTO tenants (id, name, slug, status) VALUES (1, 'Digidara Legacy', 'digidara-legacy', 'active')"
+            ))
+        db.session.commit()
 
 
 def validate_mysql_schema(app):
@@ -247,7 +300,8 @@ def ensure_lead_integration_columns(app):
             for name, kind in columns.items():
                 if name not in existing:
                     db.session.execute(text(f"ALTER TABLE leads ADD COLUMN {name} {kind}"))
-            db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_leads_source_external ON leads(source_system, external_id)"))
+            db.session.execute(text("DROP INDEX IF EXISTS uq_leads_source_external"))
+            db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_leads_source_external ON leads(tenant_id, source_system, external_id)"))
         else:
             existing = set(db.session.execute(text("""
                 SELECT COLUMN_NAME
@@ -258,16 +312,18 @@ def ensure_lead_integration_columns(app):
             for name, kind in columns.items():
                 if name not in existing:
                     db.session.execute(text(f"ALTER TABLE leads ADD COLUMN {name} {kind}"))
-            has_index = db.session.execute(text("""
-                SELECT 1
+            indexed_columns = set(db.session.execute(text("""
+                SELECT COLUMN_NAME
                 FROM information_schema.STATISTICS
                 WHERE TABLE_SCHEMA = DATABASE()
                   AND TABLE_NAME = 'leads'
                   AND INDEX_NAME = 'uq_leads_source_external'
-                LIMIT 1
-            """)).scalar()
-            if not has_index:
-                db.session.execute(text("ALTER TABLE leads ADD UNIQUE KEY uq_leads_source_external (source_system, external_id)"))
+            """)).scalars().all())
+            if indexed_columns and "tenant_id" not in indexed_columns:
+                db.session.execute(text("ALTER TABLE leads DROP KEY uq_leads_source_external"))
+                indexed_columns = set()
+            if not indexed_columns:
+                db.session.execute(text("ALTER TABLE leads ADD UNIQUE KEY uq_leads_source_external (tenant_id, source_system, external_id)"))
         db.session.commit()
 
 
@@ -310,7 +366,7 @@ def ensure_user_access_columns(app):
                 SET login_id = lower(substr(email, 1, instr(email, '@') - 1))
                 WHERE login_id IS NULL OR login_id = ''
             """))
-            db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_login_id_unique ON users(login_id)"))
+            db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_tenant_login_id ON users(tenant_id, login_id)"))
         else:
             existing = set(db.session.execute(text("""
                 SELECT COLUMN_NAME
@@ -330,11 +386,11 @@ def ensure_user_access_columns(app):
                 FROM information_schema.STATISTICS
                 WHERE TABLE_SCHEMA = DATABASE()
                   AND TABLE_NAME = 'users'
-                  AND INDEX_NAME = 'uq_users_login_id'
+                  AND INDEX_NAME = 'uq_users_tenant_login_id'
                 LIMIT 1
             """)).scalar()
             if not has_index:
-                db.session.execute(text("ALTER TABLE users ADD UNIQUE KEY uq_users_login_id (login_id)"))
+                db.session.execute(text("ALTER TABLE users ADD UNIQUE KEY uq_users_tenant_login_id (tenant_id, login_id)"))
         db.session.commit()
 
 
@@ -343,8 +399,8 @@ def ensure_customer_conversion_rules(app):
         return
     with app.app_context():
         db.session.execute(text("""
-            INSERT INTO customers (lead_id, name, phone, email, company, service, status, assigned_to, notes, created_at, updated_at)
-            SELECT l.id, l.name, l.phone, l.email, COALESCE(l.company, l.business_name), l.service, 'active', l.assigned_to, l.notes, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            INSERT INTO customers (tenant_id, lead_id, name, phone, email, company, service, status, assigned_to, notes, created_at, updated_at)
+            SELECT l.tenant_id, l.id, l.name, l.phone, l.email, COALESCE(l.company, l.business_name), l.service, 'active', l.assigned_to, l.notes, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
             FROM leads l
             WHERE l.status = 'won'
               AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.lead_id = l.id)
@@ -496,6 +552,7 @@ def create_app():
     if is_sqlite(app):
         with app.app_context():
             db.create_all()
+        ensure_tenant_columns(app)
         ensure_company_settings_columns(app)
         ensure_lead_columns(app)
         ensure_campaign_columns(app)
@@ -505,6 +562,7 @@ def create_app():
         ensure_customer_conversion_rules(app)
     else:
         validate_mysql_schema(app)
+        ensure_tenant_columns(app)
         ensure_lead_integration_columns(app)
         ensure_user_access_columns(app)
     ensure_ai_chat_columns(app)

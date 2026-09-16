@@ -6,6 +6,7 @@ class Task(db.Model):
     __tablename__ = "tasks"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     title = db.Column(db.Text, nullable=False)
     notes = db.Column(db.Text)
     related_type = db.Column(db.Text)

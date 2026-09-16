@@ -3,7 +3,7 @@ from urllib.parse import quote_plus
 from flask import Blueprint, jsonify, request
 from extensions import db
 from models import Customer, Lead, Notification
-from .utils import current_user, permission_required
+from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("notifications", __name__, url_prefix="/api/notifications")
 
@@ -14,12 +14,12 @@ def notification_href(notification, user):
     name = lead_match.group(1).strip(" .:-") if lead_match else ""
     if notification.type == "workflow":
         if name:
-            lead = Lead.query.filter(Lead.assigned_to == user.id, Lead.name.ilike(name)).order_by(Lead.created_at.desc()).first()
+            lead = Lead.query.filter(Lead.tenant_id == user.tenant_id, Lead.assigned_to == user.id, Lead.name.ilike(name)).order_by(Lead.created_at.desc()).first()
             customer = None
             if lead:
-                customer = Customer.query.filter_by(lead_id=lead.id, assigned_to=user.id).first()
+                customer = Customer.query.filter_by(tenant_id=user.tenant_id, lead_id=lead.id, assigned_to=user.id).first()
             if not customer:
-                customer = Customer.query.filter(Customer.assigned_to == user.id, Customer.name.ilike(name)).order_by(Customer.created_at.desc()).first()
+                customer = Customer.query.filter(Customer.tenant_id == user.tenant_id, Customer.assigned_to == user.id, Customer.name.ilike(name)).order_by(Customer.created_at.desc()).first()
             if customer:
                 return f"/customers?search={quote_plus(customer.name)}"
             if lead:
@@ -48,7 +48,7 @@ def list_notifications():
         limit = min(max(int(request.args.get("limit", 30)), 1), 100)
     except (TypeError, ValueError):
         limit = 30
-    query = Notification.query.filter_by(user_id=user.id)
+    query = Notification.query.filter_by(tenant_id=current_tenant_id(), user_id=user.id)
     if request.args.get("unread") == "1":
         query = query.filter_by(is_read=0)
     return jsonify([
@@ -60,7 +60,7 @@ def list_notifications():
 @bp.post("/<int:id>/read")
 @permission_required("notifications", "update")
 def read_notification(id):
-    notification = Notification.query.filter_by(id=id, user_id=current_user().id).first_or_404()
+    notification = Notification.query.filter_by(id=id, tenant_id=current_tenant_id(), user_id=current_user().id).first_or_404()
     notification.is_read = 1
     db.session.commit()
     return jsonify(serialize_notification(notification, current_user()))
@@ -69,7 +69,7 @@ def read_notification(id):
 @bp.post("/read-all")
 @permission_required("notifications", "update")
 def read_all():
-    Notification.query.filter_by(user_id=current_user().id, is_read=0).update({"is_read": 1})
+    Notification.query.filter_by(tenant_id=current_tenant_id(), user_id=current_user().id, is_read=0).update({"is_read": 1})
     db.session.commit()
     return jsonify({"message": "All read"})
 

@@ -7,6 +7,7 @@ import pymysql
 from app import create_app
 from extensions import db
 from models import ActivityLog, Batch, Campaign, CompanySettings, Course, Customer, Lead, Notification, Student, Task, User
+from routes.utils import current_tenant_id
 
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -69,7 +70,7 @@ def run_schema_sql():
 def ensure_user(name, login_id, email, password, phone, role, branch, department, initials, color):
     user = User.query.filter_by(email=email).first()
     if not user:
-        user = User(email=email)
+        user = User(email=email, tenant_id=current_tenant_id())
         db.session.add(user)
     user.name = name
     user.login_id = login_id
@@ -86,9 +87,9 @@ def ensure_user(name, login_id, email, password, phone, role, branch, department
 
 
 def ensure_company_settings():
-    settings = db.session.get(CompanySettings, 1)
+    settings = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     if not settings:
-        settings = CompanySettings(id=1)
+        settings = CompanySettings(tenant_id=current_tenant_id())
         db.session.add(settings)
     settings.tagline = "AI training, automation and product engineering"
     settings.about_crm = "Digidara CRM manages leads, customers, tasks, campaigns, communication and revenue reporting for Digidara Technologies."
@@ -149,33 +150,34 @@ def seed_demo_data(admin, arjun, sneha, karthik):
             ai_score_factors=f"Seed scoring: source={source}; stage={status}; tag={tag}",
             ai_next_best_action="Contact the lead and confirm the next step.",
             city="Coimbatore",
+            tenant_id=current_tenant_id(),
         ))
     db.session.add_all(lead_objs)
     db.session.flush()
 
     db.session.add_all([
-        Customer(lead_id=lead_objs[6].id, name="Aadhya Clinics", phone="+91 90000 01001", email="ops@aadhya.example", company="Aadhya Clinics", service="AI Consulting", value=175000, status="active", assigned_to=arjun.id, last_contact=date.today(), notes="Deploying AI front-desk workflow.", rating=5),
-        Customer(lead_id=lead_objs[7].id, name="CodeNest Academy", phone="+91 90000 01002", email="hello@codenest.example", company="CodeNest Academy", service="AI Training", value=65000, status="followup", assigned_to=sneha.id, last_contact=date.today() - timedelta(days=2), notes="Faculty upskilling batch.", rating=4),
+        Customer(lead_id=lead_objs[6].id, name="Aadhya Clinics", phone="+91 90000 01001", email="ops@aadhya.example", company="Aadhya Clinics", service="AI Consulting", value=175000, status="active", assigned_to=arjun.id, last_contact=date.today(), notes="Deploying AI front-desk workflow.", rating=5, tenant_id=lead_objs[6].tenant_id),
+        Customer(lead_id=lead_objs[7].id, name="CodeNest Academy", phone="+91 90000 01002", email="hello@codenest.example", company="CodeNest Academy", service="AI Training", value=65000, status="followup", assigned_to=sneha.id, last_contact=date.today() - timedelta(days=2), notes="Faculty upskilling batch.", rating=4, tenant_id=lead_objs[7].tenant_id),
     ])
 
     db.session.add_all([
-        Task(title="Call Priya for AI training proposal", related_type="lead", related_name="Priya Raman", due_date=date.today(), reminder_at=datetime.utcnow() + timedelta(hours=2), meeting_start=datetime.utcnow() + timedelta(hours=4), meeting_location="Google Meet", assigned_to=arjun.id, priority="High", status="pending", created_by=admin.id),
-        Task(title="Send quote to Naveen Tech Labs", related_type="lead", related_name="Naveen Tech Labs", due_date=date.today() - timedelta(days=1), reminder_at=datetime.utcnow() - timedelta(hours=3), assigned_to=karthik.id, priority="High", status="pending", created_by=admin.id),
-        Task(title="Collect feedback from CodeNest", related_type="customer", related_name="CodeNest Academy", due_date=date.today(), assigned_to=sneha.id, priority="Medium", status="pending", created_by=admin.id),
-        Task(title="Update campaign analytics", related_type="internal", related_name="Marketing", due_date=date.today() + timedelta(days=1), assigned_to=karthik.id, priority="Low", status="pending", created_by=admin.id),
-        Task(title="Prepare monthly revenue report", related_type="internal", related_name="Reports", due_date=date.today() - timedelta(days=3), assigned_to=admin.id, priority="Medium", status="done", completed_at=datetime.utcnow(), created_by=admin.id),
-        Task(title="Follow up Greenline Exports", related_type="lead", related_name="Greenline Exports", due_date=date.today() + timedelta(days=2), assigned_to=karthik.id, priority="Medium", status="pending", created_by=admin.id),
+        Task(title="Call Priya for AI training proposal", related_type="lead", related_name="Priya Raman", due_date=date.today(), reminder_at=datetime.utcnow() + timedelta(hours=2), meeting_start=datetime.utcnow() + timedelta(hours=4), meeting_location="Google Meet", assigned_to=arjun.id, priority="High", status="pending", created_by=admin.id, tenant_id=current_tenant_id()),
+        Task(title="Send quote to Naveen Tech Labs", related_type="lead", related_name="Naveen Tech Labs", due_date=date.today() - timedelta(days=1), reminder_at=datetime.utcnow() - timedelta(hours=3), assigned_to=karthik.id, priority="High", status="pending", created_by=admin.id, tenant_id=current_tenant_id()),
+        Task(title="Collect feedback from CodeNest", related_type="customer", related_name="CodeNest Academy", due_date=date.today(), assigned_to=sneha.id, priority="Medium", status="pending", created_by=admin.id, tenant_id=current_tenant_id()),
+        Task(title="Update campaign analytics", related_type="internal", related_name="Marketing", due_date=date.today() + timedelta(days=1), assigned_to=karthik.id, priority="Low", status="pending", created_by=admin.id, tenant_id=current_tenant_id()),
+        Task(title="Prepare monthly revenue report", related_type="internal", related_name="Reports", due_date=date.today() - timedelta(days=3), assigned_to=admin.id, priority="Medium", status="done", completed_at=datetime.utcnow(), created_by=admin.id, tenant_id=current_tenant_id()),
+        Task(title="Follow up Greenline Exports", related_type="lead", related_name="Greenline Exports", due_date=date.today() + timedelta(days=2), assigned_to=karthik.id, priority="Medium", status="pending", created_by=admin.id, tenant_id=current_tenant_id()),
     ])
 
     db.session.add_all([
-        Campaign(name="May GenAI Webinar", channel="Both", audience="All leads", message_body="Hi {name}, join our GenAI webinar this week.", status="sent", sent_count=16, opened_count=9, reply_count=3, created_by=karthik.id, sent_at=datetime.utcnow() - timedelta(days=5)),
-        Campaign(name="AI Consulting Follow-up", channel="Email", audience="Hot leads", message_body="Hi {name}, here is a tailored AI consulting note.", status="sent", sent_count=5, opened_count=3, reply_count=1, created_by=arjun.id, sent_at=datetime.utcnow() - timedelta(days=2)),
-        Campaign(name="June Course Reminder", channel="WhatsApp", audience="Warm leads", message_body="Hi {name}, June batches are now open.", status="scheduled", scheduled_at=datetime.utcnow() + timedelta(days=3), created_by=karthik.id),
-        Campaign(name="Customer Feedback Drive", channel="Email", audience="All customers", message_body="Hi {name}, tell us how your Digidara experience went.", status="draft", created_by=sneha.id),
+        Campaign(name="May GenAI Webinar", channel="Both", audience="All leads", message_body="Hi {name}, join our GenAI webinar this week.", status="sent", sent_count=16, opened_count=9, reply_count=3, created_by=karthik.id, sent_at=datetime.utcnow() - timedelta(days=5), tenant_id=current_tenant_id()),
+        Campaign(name="AI Consulting Follow-up", channel="Email", audience="Hot leads", message_body="Hi {name}, here is a tailored AI consulting note.", status="sent", sent_count=5, opened_count=3, reply_count=1, created_by=arjun.id, sent_at=datetime.utcnow() - timedelta(days=2), tenant_id=current_tenant_id()),
+        Campaign(name="June Course Reminder", channel="WhatsApp", audience="Warm leads", message_body="Hi {name}, June batches are now open.", status="scheduled", scheduled_at=datetime.utcnow() + timedelta(days=3), created_by=karthik.id, tenant_id=current_tenant_id()),
+        Campaign(name="Customer Feedback Drive", channel="Email", audience="All customers", message_body="Hi {name}, tell us how your Digidara experience went.", status="draft", created_by=sneha.id, tenant_id=current_tenant_id()),
     ])
 
     for i, action in enumerate(["lead_created", "lead_classified", "task_created", "campaign_sent", "customer_created", "task_completed", "lead_updated", "message_sent", "settings_updated", "employee_created"]):
-        db.session.add(ActivityLog(user_id=[admin.id, arjun.id, sneha.id, karthik.id][i % 4], action=action, entity_type="crm", entity_id=i + 1, entity_name=f"Sample item {i + 1}", created_at=datetime.utcnow() - timedelta(hours=i + 1)))
+        db.session.add(ActivityLog(user_id=[admin.id, arjun.id, sneha.id, karthik.id][i % 4], action=action, entity_type="crm", entity_id=i + 1, entity_name=f"Sample item {i + 1}", created_at=datetime.utcnow() - timedelta(hours=i + 1), tenant_id=current_tenant_id()))
 
     notices = [
         ("lead_assigned", "New lead assigned", "Priya Raman is ready for follow-up."),
@@ -184,21 +186,21 @@ def seed_demo_data(admin, arjun, sneha, karthik):
         ("reply_received", "New reply", "Aadhya Clinics replied to your email."),
         ("feedback", "Feedback received", "CodeNest rated the training 4 stars."),
     ]
-    db.session.add_all([Notification(user_id=admin.id, type=t, title=title, body=body) for t, title, body in notices])
+    db.session.add_all([Notification(user_id=admin.id, type=t, title=title, body=body, tenant_id=current_tenant_id()) for t, title, body in notices])
     return True
 
 
 def seed_new_modules(admin, arjun, sneha):
     if not Course.query.first():
-        genai = Course(name="GenAI Course", category="course", duration="6 weeks", fee=25000, status="active", description="Applied GenAI training for students and professionals.")
-        python = Course(name="Python Full Stack", category="course", duration="12 weeks", fee=30000, status="active")
-        internship = Course(name="AI Internship", category="internship", duration="4 weeks", fee=18000, status="active")
+        genai = Course(name="GenAI Course", category="course", duration="6 weeks", fee=25000, status="active", description="Applied GenAI training for students and professionals.", tenant_id=current_tenant_id())
+        python = Course(name="Python Full Stack", category="course", duration="12 weeks", fee=30000, status="active", tenant_id=current_tenant_id())
+        internship = Course(name="AI Internship", category="internship", duration="4 weeks", fee=18000, status="active", tenant_id=current_tenant_id())
         db.session.add_all([genai, python, internship])
         db.session.flush()
-        batch = Batch(course_id=genai.id, name="GenAI July Morning Batch", mentor_id=sneha.id, start_date=date.today(), end_date=date.today() + timedelta(days=42), schedule="Mon-Fri 10 AM", capacity=25, status="running")
+        batch = Batch(course_id=genai.id, name="GenAI July Morning Batch", mentor_id=sneha.id, start_date=date.today(), end_date=date.today() + timedelta(days=42), schedule="Mon-Fri 10 AM", capacity=25, status="running", tenant_id=genai.tenant_id)
         db.session.add(batch)
         db.session.flush()
-        db.session.add(Student(name="Priya Raman", phone="+91 90000 00000", email="priya.raman@example.com", course_id=genai.id, batch_id=batch.id, status="active", attendance_percent=92, placement_status="not_started"))
+        db.session.add(Student(name="Priya Raman", phone="+91 90000 00000", email="priya.raman@example.com", course_id=genai.id, batch_id=batch.id, status="active", attendance_percent=92, placement_status="not_started", tenant_id=batch.tenant_id))
     # Support tickets removed
 
 

@@ -6,6 +6,7 @@ class WorkflowRule(db.Model):
     __tablename__ = "workflow_rules"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     name = db.Column(db.Text, nullable=False)
     description = db.Column(db.Text)
     entity_type = db.Column(db.Text, nullable=False, default="lead")
@@ -33,6 +34,7 @@ class WorkflowRuleRun(db.Model):
     __tablename__ = "workflow_rule_runs"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     rule_id = db.Column(db.Integer, db.ForeignKey("workflow_rules.id"), nullable=False)
     entity_type = db.Column(db.Text, nullable=False)
     entity_id = db.Column(db.Integer, nullable=False)

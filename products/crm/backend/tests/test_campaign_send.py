@@ -10,7 +10,8 @@ os.environ["JWT_SECRET_KEY"] = "test-campaign-send-jwt-secret"
 from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
-from models import Campaign, Lead, MessageLog, User
+from models import Campaign, CampaignRecipient, Lead, MessageLog, Tenant, User, WhatsAppTemplate
+from services.campaign_service import process_due_campaigns, send_recipient
 
 
 class CampaignSendTestCase(unittest.TestCase):
@@ -21,22 +22,45 @@ class CampaignSendTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
 
         self.admin = User(
             name="Digidara Admin", login_id="admin", email="admin@digidaratechnologies.com",
-            phone="+916369979579", role="admin", is_active=1, otp_enabled=0,
+            phone="+916369979579", role="admin", is_active=1, otp_enabled=0, tenant_id=1,
         )
         self.admin.set_password("Admin@1234")
         db.session.add(self.admin)
 
-        self.hot_lead = Lead(name="Hot Lead", phone="+919999900001", email="hot@example.com", service="Course", tag="hot")
-        self.cold_lead = Lead(name="Cold Lead", phone="+919999900002", email="cold@example.com", service="Course", tag="cold")
-        db.session.add_all([self.hot_lead, self.cold_lead])
+        self.hot_lead = Lead(
+            name="Hot Lead", phone="+919999900001", email="hot@example.com", service="Course",
+            tag="hot", marketing_opt_in=True, tenant_id=1,
+        )
+        self.cold_lead = Lead(
+            name="Cold Lead", phone="+919999900002", email="cold@example.com", service="Course",
+            tag="cold", marketing_opt_in=True, tenant_id=1,
+        )
+        self.opted_out_lead = Lead(
+            name="Opted Out", phone="+919999900003", email="out@example.com", service="Course",
+            tag="hot", marketing_opt_in=True, opted_out=True, tenant_id=1,
+        )
+        db.session.add_all([self.hot_lead, self.cold_lead, self.opted_out_lead])
+
+        self.template = WhatsAppTemplate(
+            agency_id=None, meta_template_id="diwali_promo_meta", name="diwali_promo",
+            language="en", status="APPROVED", category="MARKETING",
+            components=[{"type": "BODY", "text": "Hi {{1}}, special offer!"}],
+            body_text="Hi {{1}}, special offer!", tenant_id=1,
+        )
+        db.session.add(self.template)
         db.session.commit()
 
         self.campaign = Campaign(
-            name="Diwali Promo", channel="Both", audience="Hot leads",
-            message_body="Hi {name}, special offer!", created_by=self.admin.id,
+            name="Diwali Promo", channel="WhatsApp", audience="Hot leads",
+            template_name="diwali_promo", template_language="en",
+            audience_type="hot", audience_filter={"classification": "hot"},
+            variable_mapping={"body": {"1": {"field": "name"}}},
+            created_by=self.admin.id, tenant_id=1,
         )
         db.session.add(self.campaign)
         db.session.commit()
@@ -50,53 +74,97 @@ class CampaignSendTestCase(unittest.TestCase):
         db.drop_all()
         self.context.pop()
 
-    @patch("routes.campaigns.send_email")
-    @patch("routes.campaigns.send_whatsapp")
-    def test_send_calls_real_services_and_records_true_results(self, whatsapp_mock, email_mock):
-        whatsapp_mock.return_value = {"ok": True, "data": {}}
-        email_mock.return_value = {"ok": True}
+    def launch(self):
+        return self.client.post(
+            f"/api/campaigns/{self.campaign.id}/send", json={"confirmed": True}, headers=self.headers,
+        )
 
-        response = self.client.post(f"/api/campaigns/{self.campaign.id}/send", headers=self.headers)
+    def test_launch_queues_only_eligible_hot_leads(self):
+        response = self.launch()
 
         self.assertEqual(response.status_code, 200)
-        whatsapp_mock.assert_called_once_with(self.hot_lead.phone, "Hi Hot Lead, special offer!")
-        email_mock.assert_called_once_with(self.hot_lead.email, "Diwali Promo", "<p>Hi Hot Lead, special offer!</p>")
-
         body = response.get_json()
-        self.assertEqual(body["sent_count"], 2)
-        self.assertEqual(body["opened_count"], 0)
-        self.assertEqual(body["reply_count"], 0)
+        self.assertEqual(body["status"], "queued")
+
+        statuses = {r.recipient_name: r.status for r in CampaignRecipient.query.filter_by(campaign_id=self.campaign.id).all()}
+        self.assertEqual(statuses.get("Hot Lead"), "queued")
+        self.assertEqual(statuses.get("Opted Out"), "opted_out")
+        # The cold lead never enters the audience snapshot at all (classification filter).
+        self.assertNotIn("Cold Lead", statuses)
+
+    def test_launch_rejects_an_unapproved_template(self):
+        self.template.status = "PENDING"
+        db.session.commit()
+
+        response = self.launch()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("errors", response.get_json())
+        refreshed = db.session.get(Campaign, self.campaign.id)
+        self.assertEqual(refreshed.status, "draft")
+        self.assertEqual(CampaignRecipient.query.filter_by(campaign_id=self.campaign.id, status="queued").count(), 0)
+
+        self.template.status = "APPROVED"
+        db.session.commit()
+
+
+
+    @patch("services.campaign_service.send_whatsapp_template")
+    def test_worker_sends_via_meta_template_and_records_true_results(self, template_mock):
+        self.launch()
+        self.app.config["CAMPAIGN_SEND_ENABLED"] = True
+        template_mock.return_value = {"ok": True, "status_code": 200, "data": {"messages": [{"id": "wamid.test123"}]}}
+
+        result = process_due_campaigns()
+
+        self.assertEqual(result["processed"], 1)
+        template_mock.assert_called_once()
+        self.assertEqual(template_mock.call_args.args[0], "919999900001")
+        self.assertEqual(template_mock.call_args.args[1], "diwali_promo")
+        self.assertEqual(template_mock.call_args.args[2], "en")
+        self.assertEqual(template_mock.call_args.args[3], ["Hot Lead"])
+
+        recipient = CampaignRecipient.query.filter_by(campaign_id=self.campaign.id, recipient_name="Hot Lead").one()
+        self.assertEqual(recipient.status, "accepted")
+        self.assertEqual(recipient.provider_message_id, "wamid.test123")
 
         logs = MessageLog.query.filter_by(campaign_id=self.campaign.id).all()
-        self.assertEqual(len(logs), 2)
-        self.assertTrue(all(log.status == "sent" for log in logs))
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0].status, "sent")
+        self.assertEqual(logs[0].channel, "WhatsApp")
+        self.assertEqual(logs[0].recipient_phone, "919999900001")
+        self.assertEqual(logs[0].provider_message_id, "wamid.test123")
 
-    @patch("routes.campaigns.send_email")
-    @patch("routes.campaigns.send_whatsapp")
-    def test_send_records_failed_and_skipped_results_honestly(self, whatsapp_mock, email_mock):
-        whatsapp_mock.return_value = {"ok": False, "error": "provider error"}
-        email_mock.return_value = {"ok": False, "skipped": True, "error": "not configured"}
+        campaign = db.session.get(Campaign, self.campaign.id)
+        self.assertEqual(campaign.status, "completed")
+        self.assertEqual(campaign.sent_count, 1)
 
-        response = self.client.post(f"/api/campaigns/{self.campaign.id}/send", headers=self.headers)
+    @patch("services.campaign_service.send_whatsapp_template")
+    def test_worker_records_failed_results_honestly_without_message_log(self, template_mock):
+        self.launch()
+        self.app.config["CAMPAIGN_SEND_ENABLED"] = True
+        template_mock.return_value = {"ok": False, "status_code": 500, "error": "provider error", "transient": False}
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json()["sent_count"], 0)
+        result = process_due_campaigns()
 
-        logs = {log.channel: log.status for log in MessageLog.query.filter_by(campaign_id=self.campaign.id).all()}
-        self.assertEqual(logs["WhatsApp"], "failed")
-        self.assertEqual(logs["Email"], "skipped")
+        self.assertEqual(result["processed"], 1)
+        recipient = CampaignRecipient.query.filter_by(campaign_id=self.campaign.id, recipient_name="Hot Lead").one()
+        self.assertEqual(recipient.status, "failed")
+        self.assertIn("provider error", recipient.error_message or "")
+        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id).count(), 0)
 
-    @patch("routes.campaigns.send_email")
-    @patch("routes.campaigns.send_whatsapp")
-    def test_cold_leads_are_not_included_in_a_hot_leads_campaign(self, whatsapp_mock, email_mock):
-        whatsapp_mock.return_value = {"ok": True}
-        email_mock.return_value = {"ok": True}
+    @patch("services.campaign_service.send_whatsapp_template")
+    def test_send_recipient_cannot_double_send_the_same_recipient(self, template_mock):
+        self.launch()
+        self.app.config["CAMPAIGN_SEND_ENABLED"] = True
+        template_mock.return_value = {"ok": True, "status_code": 200, "data": {"messages": [{"id": "wamid.once"}]}}
 
-        self.client.post(f"/api/campaigns/{self.campaign.id}/send", headers=self.headers)
+        recipient = CampaignRecipient.query.filter_by(campaign_id=self.campaign.id, recipient_name="Hot Lead").one()
+        self.assertTrue(send_recipient(recipient))
+        self.assertFalse(send_recipient(recipient))
+        self.assertEqual(template_mock.call_count, 1)
+        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id).count(), 1)
 
-        sent_numbers = {call.args[0] for call in whatsapp_mock.call_args_list}
-        self.assertIn(self.hot_lead.phone, sent_numbers)
-        self.assertNotIn(self.cold_lead.phone, sent_numbers)
 
 
 if __name__ == "__main__":

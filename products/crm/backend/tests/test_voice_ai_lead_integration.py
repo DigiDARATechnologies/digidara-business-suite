@@ -13,7 +13,7 @@ os.environ["JWT_SECRET_KEY"] = "test-voice-jwt-key-over-32-bytes!!"
 
 from app import create_app
 from extensions import db
-from models import Lead
+from models import Lead, Tenant
 
 API_KEY = "voice-api-key"
 SIGNING_SECRET = "voice-signing-secret"
@@ -40,6 +40,8 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
         self.client = self.app.test_client()
 
     def tearDown(self):
@@ -188,7 +190,7 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
     def test_phone_matching_updates_existing_lead(self, acknowledgement):
         """Existing (phone, source) matching behaviour is preserved."""
         existing = Lead(name="Old Name", phone="919876543210", service="Course Enquiry",
-                        source="inperson", source_system="legacy_import", external_id="old-1")
+                        source="inperson", source_system="legacy_import", external_id="old-1", tenant_id=1)
         db.session.add(existing)
         db.session.commit()
         response = self.post(self.voice_payload(external_id="voice-ai:call:7"))

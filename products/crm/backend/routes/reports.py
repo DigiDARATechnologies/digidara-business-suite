@@ -6,10 +6,28 @@ from sqlalchemy import case, func, or_
 from extensions import db
 from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
-from .utils import current_user, permission_required
+from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
 OPEN_STATUSES = ("new", "contacted", "qualified")
+
+
+def scoped_leads(user=None):
+    user = user or current_user()
+    q = Lead.query.filter(Lead.tenant_id == current_tenant_id())
+    return q if user.role == "admin" else q.filter(Lead.assigned_to == user.id)
+
+
+def scoped_customers(user=None):
+    user = user or current_user()
+    q = Customer.query.filter(Customer.tenant_id == current_tenant_id())
+    return q if user.role == "admin" else q.filter(Customer.assigned_to == user.id)
+
+
+def scoped_tasks(user=None):
+    user = user or current_user()
+    q = Task.query.filter(Task.tenant_id == current_tenant_id())
+    return q if user.role == "admin" else q.filter(Task.assigned_to == user.id)
 
 
 def loss_reason_breakdown(query, total_lost, limit=None):
@@ -56,9 +74,11 @@ def average_conversion_days(query):
     return round(sum(durations) / len(durations), 1) if durations else None
 
 
-def owner_report_data(period_value="90"):
+def owner_report_data(period_value="90", user=None):
+    user = user or current_user()
     period, period_label, start, today = report_period(period_value)
-    leads = period_query(Lead.query, Lead.created_at, start)
+    base_leads = scoped_leads(user)
+    leads = period_query(base_leads, Lead.created_at, start)
     total = leads.count()
     won = leads.filter(Lead.status == "won").count()
     lost = leads.filter(Lead.status == "lost").count()
@@ -109,40 +129,44 @@ def owner_report_data(period_value="90"):
         month_end = shift_month(month_cursor, 1)
         trend.append({
             "name": month_cursor.strftime("%b %y"),
-            "leads": Lead.query.filter(Lead.created_at >= month_cursor, Lead.created_at < month_end).count(),
-            "won": Lead.query.filter(Lead.status == "won", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
-            "lost": Lead.query.filter(Lead.status == "lost", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
+            "leads": base_leads.filter(Lead.created_at >= month_cursor, Lead.created_at < month_end).count(),
+            "won": base_leads.filter(Lead.status == "won", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
+            "lost": base_leads.filter(Lead.status == "lost", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
         })
         month_cursor = month_end
 
-    current_open = Lead.query.filter(Lead.status.in_(OPEN_STATUSES))
+    current_open = base_leads.filter(Lead.status.in_(OPEN_STATUSES))
     stale_cutoff = datetime.combine(today - timedelta(days=7), time.min)
     unassigned = current_open.filter(Lead.assigned_to.is_(None)).count()
     stale = current_open.filter(func.coalesce(Lead.last_contacted, Lead.created_at) < stale_cutoff).count()
     hot = current_open.filter(Lead.tag == "hot").count()
-    overdue_tasks = Task.query.filter(Task.status != "done", Task.due_date < today).count()
-    tasks_due_today = Task.query.filter(Task.status != "done", Task.due_date == today).count()
-    new_customers = period_query(Customer.query, Customer.created_at, start).count()
+    overdue_tasks = scoped_tasks(user).filter(Task.status != "done", Task.due_date < today).count()
+    tasks_due_today = scoped_tasks(user).filter(Task.status != "done", Task.due_date == today).count()
+    new_customers = period_query(scoped_customers(user), Customer.created_at, start).count()
     contact_cutoff = today - timedelta(days=7)
-    customers_contact_overdue = Customer.query.filter(Customer.status.in_(("active", "followup")), or_(Customer.last_contact.is_(None), Customer.last_contact <= contact_cutoff)).count()
+    customers_contact_overdue = scoped_customers(user).filter(Customer.status.in_(("active", "followup")), or_(Customer.last_contact.is_(None), Customer.last_contact <= contact_cutoff)).count()
 
     aging_buckets = []
     for name, low, high in (("0–2 days", 0, 2), ("3–7 days", 3, 7), ("8–14 days", 8, 14), ("15+ days", 15, 36500)):
         aging_buckets.append({"id": name, "name": name, "value": current_open.filter(Lead.created_at <= datetime.combine(today - timedelta(days=low), time.max), Lead.created_at > datetime.combine(today - timedelta(days=high + 1), time.min)).count()})
 
     employees = []
-    for user in User.query.filter(User.is_active == 1, User.role != "admin").order_by(User.name).all():
-        assigned = leads.filter(Lead.assigned_to == user.id)
+    if user.role != "admin":
+        staff_users = [user]
+    else:
+        staff_users = User.query.filter(User.tenant_id == current_tenant_id(), User.is_active == 1, User.role != "admin").order_by(User.name).all()
+    for owner in staff_users:
+        assigned = leads.filter(Lead.assigned_to == owner.id)
         assigned_count = assigned.count()
         assigned_won = assigned.filter(Lead.status == "won").count()
         employee_stale = assigned.filter(Lead.status.in_(OPEN_STATUSES), func.coalesce(Lead.last_contacted, Lead.created_at) < stale_cutoff).count()
         never_contacted = assigned.filter(Lead.status.in_(OPEN_STATUSES), Lead.last_contacted.is_(None)).count()
-        open_tasks = Task.query.filter(Task.assigned_to == user.id, Task.status != "done").count()
-        employee_overdue = Task.query.filter(Task.assigned_to == user.id, Task.status != "done", Task.due_date < today).count()
-        completed = Task.query.filter(Task.assigned_to == user.id, Task.status == "done")
+        open_tasks = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status != "done").count()
+        employee_overdue = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status != "done", Task.due_date < today).count()
+        completed = Task.query.filter(Task.tenant_id == current_tenant_id(), Task.assigned_to == owner.id, Task.status == "done")
         completed = period_query(completed, Task.completed_at, start).count()
         employees.append({
-            "id": user.id, "name": user.name, "department": user.department or "—",
+            "id": owner.id, "name": owner.name, "department": owner.department or "—",
             "leads_assigned": assigned_count, "open_leads": assigned.filter(Lead.status.in_(OPEN_STATUSES)).count(),
             "contacted_leads": assigned.filter(Lead.status == "contacted").count(),
             "qualified_leads": assigned.filter(Lead.status == "qualified").count(),
@@ -202,7 +226,7 @@ def owner_report_data(period_value="90"):
 @bp.get("/owner-report")
 @permission_required("reports", "view")
 def owner_report():
-    return jsonify(owner_report_data(request.args.get("period", "90")))
+    return jsonify(owner_report_data(request.args.get("period", "90"), current_user()))
 
 @bp.get("/owner-overview")
 @permission_required("dashboard", "view")
@@ -212,9 +236,12 @@ def owner_overview():
     today = date.today()
     month_start = today.replace(day=1)
     open_statuses = ["new", "contacted", "qualified"]
-    leads = Lead.query if user.role == "admin" else Lead.query.filter(Lead.assigned_to == user.id)
-    customers = Customer.query if user.role == "admin" else Customer.query.filter(Customer.assigned_to == user.id)
-    tasks = Task.query if user.role == "admin" else Task.query.filter(Task.assigned_to == user.id)
+    leads = Lead.query.filter(Lead.tenant_id == current_tenant_id())
+    leads = leads if user.role == "admin" else leads.filter(Lead.assigned_to == user.id)
+    customers = Customer.query.filter(Customer.tenant_id == current_tenant_id())
+    customers = customers if user.role == "admin" else customers.filter(Customer.assigned_to == user.id)
+    tasks = Task.query.filter(Task.tenant_id == current_tenant_id())
+    tasks = tasks if user.role == "admin" else tasks.filter(Task.assigned_to == user.id)
     category_rows = leads.with_entities(
         Lead.lead_category,
         func.count(Lead.id),
@@ -306,29 +333,6 @@ def owner_overview():
         "share": round(int(pipeline_counts.get(key, 0) or 0) / max(pipeline_total, 1) * 100, 1),
     } for key, label in pipeline_order]
 
-    # Comparing staff against each other is management-level information --
-    # only computed (and only ever returned) for admins, never for a staff
-    # member's own request, whose `leads`/`tasks` querysets above are
-    # already scoped to just their own records anyway.
-    staff_performance = []
-    if user.role == "admin":
-        for staff in User.query.filter(User.is_active == 1, User.role != "admin").order_by(User.name).all():
-            assigned = Lead.query.filter(Lead.assigned_to == staff.id)
-            assigned_count = assigned.count()
-            assigned_won = assigned.filter_by(status="won").count()
-            staff_performance.append({
-                "id": staff.id,
-                "name": staff.name,
-                "department": staff.department or "—",
-                "leads_assigned": assigned_count,
-                "open_leads": assigned.filter(Lead.status.in_(open_statuses)).count(),
-                "leads_won": assigned_won,
-                "leads_lost": assigned.filter_by(status="lost").count(),
-                "win_rate": round(assigned_won / max(assigned_count, 1) * 100, 1),
-                "overdue_tasks": Task.query.filter(Task.assigned_to == staff.id, Task.status != "done", Task.due_date < today).count(),
-            })
-        staff_performance.sort(key=lambda row: (row["leads_won"], row["win_rate"]), reverse=True)
-
     return jsonify({
         "total_leads": total,
         "academic_leads": academic["total"],
@@ -359,11 +363,8 @@ def owner_overview():
         "tasks_today": tasks.filter_by(due_date=today).filter(Task.status != "done").count(),
         "completed_today": tasks.filter(func.date(Task.completed_at) == today).count(),
         "hot_leads": leads.filter_by(tag="hot").filter(Lead.status.in_(open_statuses)).count(),
-        "warm_leads": leads.filter_by(tag="warm").filter(Lead.status.in_(open_statuses)).count(),
-        "cold_leads": leads.filter_by(tag="cold").filter(Lead.status.in_(open_statuses)).count(),
         "ai_followups": scoped_metrics(user),
         "ai_followup_performance": scoped_performance(user),
-        "staff_performance": staff_performance,
     })
 
 
@@ -374,7 +375,7 @@ def shift_month(value, offset):
 @bp.get("/category-demand")
 @permission_required("dashboard", "view")
 def category_demand():
-    rows = db.session.query(Lead.lead_category, func.count(Lead.id)).group_by(Lead.lead_category).all()
+    rows = scoped_leads().with_entities(Lead.lead_category, func.count(Lead.id)).group_by(Lead.lead_category).all()
     labels = {"course": "Courses", "internship": "Internships", "business": "Client Projects", "project": "Client Projects"}
     totals = {}
     for category, count in rows:
@@ -385,31 +386,38 @@ def category_demand():
 @bp.get("/lost-reasons")
 @permission_required("reports", "view")
 def lost_reasons():
-    total = Lead.query.filter(Lead.status == "lost").count()
-    return jsonify([{"name": row["name"], "value": row["count"]} for row in loss_reason_breakdown(Lead.query, total)])
+    base = scoped_leads()
+    total = base.filter(Lead.status == "lost").count()
+    return jsonify([{"name": row["name"], "value": row["count"]} for row in loss_reason_breakdown(base, total)])
 
 @bp.get("/lead-aging")
 @permission_required("reports", "view")
 def lead_aging():
     today = date.today()
-    open_query = Lead.query.filter(Lead.status.in_(["new", "contacted", "qualified"]))
+    open_query = scoped_leads().filter(Lead.status.in_(["new", "contacted", "qualified"]))
     buckets = [("0-2 days", 0, 2), ("3-7 days", 3, 7), ("8-14 days", 8, 14), ("15+ days", 15, 36500)]
-    return jsonify([{"name": name, "value": open_query.filter(Lead.created_at <= today - timedelta(days=low), Lead.created_at > today - timedelta(days=high + 1)).count()} for name, low, high in buckets])
+    return jsonify([{"name": name, "value": open_query.filter(
+        Lead.created_at <= datetime.combine(today - timedelta(days=low), time.max),
+        Lead.created_at > datetime.combine(today - timedelta(days=high + 1), time.min),
+    ).count()} for name, low, high in buckets])
 
 
 @bp.get("/summary")
 @permission_required("dashboard", "view")
 def summary():
-    revenue = db.session.query(func.coalesce(func.sum(Customer.value), 0)).scalar()
-    deals = Customer.query.count()
-    total_leads = Lead.query.count()
-    won = Lead.query.filter_by(status="won").count()
+    user = current_user()
+    base_leads = scoped_leads(user)
+    base_customers = scoped_customers(user)
+    revenue = base_customers.with_entities(func.coalesce(func.sum(Customer.value), 0)).scalar()
+    deals = base_customers.count()
+    total_leads = base_leads.count()
+    won = base_leads.filter_by(status="won").count()
     month_start = date.today().replace(day=1)
-    month_revenue = db.session.query(func.coalesce(func.sum(Customer.value), 0)).filter(Customer.created_at >= month_start).scalar()
+    month_revenue = base_customers.with_entities(func.coalesce(func.sum(Customer.value), 0)).filter(Customer.created_at >= month_start).scalar()
     return jsonify({
         "total_leads": total_leads,
-        "active_customers": Customer.query.filter_by(status="active").count(),
-        "pending_tasks": Task.query.filter_by(status="pending").count(),
+        "active_customers": base_customers.filter_by(status="active").count(),
+        "pending_tasks": scoped_tasks(user).filter_by(status="pending").count(),
         "revenue_this_month": month_revenue,
         "total_revenue": revenue,
         "deals_won": deals,
@@ -421,22 +429,24 @@ def summary():
 @bp.get("/revenue-by-service")
 @permission_required("dashboard", "view")
 def revenue_by_service():
-    rows = db.session.query(Customer.service, func.sum(Customer.value)).group_by(Customer.service).all()
+    rows = scoped_customers().with_entities(Customer.service, func.sum(Customer.value)).group_by(Customer.service).all()
     return jsonify([{"name": r[0], "value": r[1] or 0} for r in rows])
 
 
 @bp.get("/leads-by-source")
 @permission_required("dashboard", "view")
 def leads_by_source():
-    total = max(Lead.query.count(), 1)
-    rows = db.session.query(Lead.source, func.count(Lead.id)).group_by(Lead.source).all()
+    base = scoped_leads()
+    total = max(base.count(), 1)
+    rows = base.with_entities(Lead.source, func.count(Lead.id)).group_by(Lead.source).all()
     return jsonify([{"name": r[0], "count": r[1], "share": round(r[1] / total * 100, 1)} for r in rows])
 
 
 @bp.get("/source-conversions")
 @permission_required("reports", "view")
 def source_conversions():
-    lead_rows = db.session.query(
+    base_leads = scoped_leads()
+    lead_rows = base_leads.with_entities(
         Lead.source,
         func.count(Lead.id),
         func.sum(case((Lead.status == "won", 1), else_=0)),
@@ -444,11 +454,11 @@ def source_conversions():
     ).group_by(Lead.source).all()
     customer_rows = {
         row[0]: {"customers": row[1], "revenue": row[2]}
-        for row in db.session.query(
+        for row in base_leads.with_entities(
         Lead.source,
         func.count(Customer.id),
         func.coalesce(func.sum(Customer.value), 0),
-        ).join(Customer, Customer.lead_id == Lead.id).group_by(Lead.source).all()
+        ).join(Customer, Customer.lead_id == Lead.id).filter(Customer.tenant_id == current_tenant_id()).group_by(Lead.source).all()
     }
     result = []
     for source, total, won, pipeline_value in lead_rows:
@@ -482,18 +492,23 @@ def source_conversions():
 @permission_required("dashboard", "view")
 def pipeline_funnel():
     order = ["new", "contacted", "qualified", "won", "lost"]
-    counts = dict(db.session.query(Lead.status, func.count(Lead.id)).group_by(Lead.status).all())
+    counts = dict(scoped_leads().with_entities(Lead.status, func.count(Lead.id)).group_by(Lead.status).all())
     return jsonify([{"name": s.title(), "value": counts.get(s, 0)} for s in order])
 
 
 @bp.get("/employee-performance")
 @permission_required("reports", "view")
 def employee_performance():
+    user = current_user()
+    if user.role != "admin":
+        staff_users = [user]
+    else:
+        staff_users = User.query.filter(User.tenant_id == current_tenant_id(), User.is_active == 1, User.role != "admin").order_by(User.name).all()
     rows = []
-    for u in User.query.all():
-        assigned = Lead.query.filter_by(assigned_to=u.id).count()
-        won = Lead.query.filter_by(assigned_to=u.id, status="won").count()
-        done = Task.query.filter_by(assigned_to=u.id, status="done").count()
+    for u in staff_users:
+        assigned = scoped_leads(user).filter_by(assigned_to=u.id).count() if user.role != "admin" else Lead.query.filter_by(assigned_to=u.id, tenant_id=current_tenant_id()).count()
+        won = (scoped_leads(user) if user.role != "admin" else Lead.query.filter_by(tenant_id=current_tenant_id())).filter_by(assigned_to=u.id, status="won").count()
+        done = Task.query.filter_by(assigned_to=u.id, status="done", tenant_id=current_tenant_id()).count()
         rows.append({"name": u.name, "leads_assigned": assigned, "leads_won": won, "tasks_completed": done, "win_rate": round(won / max(assigned, 1) * 100, 1)})
     return jsonify(rows)
 
@@ -501,13 +516,16 @@ def employee_performance():
 @bp.get("/monthly-trend")
 @permission_required("reports", "view")
 def monthly_trend():
+    user = current_user()
+    base_leads = scoped_leads(user)
+    base_customers = scoped_customers(user)
     today = date.today().replace(day=1)
     data = []
     for i in range(5, -1, -1):
         start = (today - timedelta(days=31 * i)).replace(day=1)
         end = (start + timedelta(days=32)).replace(day=1)
-        revenue = db.session.query(func.coalesce(func.sum(Customer.value), 0)).filter(Customer.created_at >= start, Customer.created_at < end).scalar()
-        leads = Lead.query.filter(Lead.created_at >= start, Lead.created_at < end).count()
+        revenue = base_customers.with_entities(func.coalesce(func.sum(Customer.value), 0)).filter(Customer.created_at >= start, Customer.created_at < end).scalar()
+        leads = base_leads.filter(Lead.created_at >= start, Lead.created_at < end).count()
         data.append({"name": start.strftime("%b"), "revenue": revenue, "leads": leads})
     return jsonify(data)
 
@@ -516,14 +534,16 @@ def monthly_trend():
 @permission_required("dashboard", "view")
 def activity():
     user = current_user()
-    query = ActivityLog.query if user.role == "admin" else ActivityLog.query.filter(ActivityLog.user_id == user.id)
+    query = ActivityLog.query.filter(ActivityLog.tenant_id == current_tenant_id())
+    if user.role != "admin":
+        query = query.filter(ActivityLog.user_id == user.id)
     return jsonify([x.to_dict() for x in query.order_by(ActivityLog.created_at.desc()).limit(10).all()])
 
 
 @bp.get("/export")
 @permission_required("reports", "export")
 def export_reports():
-    report = owner_report_data(request.args.get("period", "90"))
+    report = owner_report_data(request.args.get("period", "90"), current_user())
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["Digidara CRM Business Operational Report"])

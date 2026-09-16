@@ -14,7 +14,7 @@ from models import LoginOtpChallenge, Role, User
 from permissions import permission_role, serialize_permissions
 from services.whatsapp_service import send_whatsapp_template
 from services.integration_service import integration_config
-from .utils import current_user, login_required
+from .utils import current_tenant_id, current_user, login_required
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -148,6 +148,7 @@ def login():
         last_sent_at=now,
         send_attempts=1,
         delivery_status="sending",
+        tenant_id=user.tenant_id,
     )
     otp = new_otp()
     challenge.otp_hash = otp_digest(challenge.id, otp)
@@ -218,6 +219,7 @@ def sso_login():
             role=crm_role,
             is_active=1,
             otp_enabled=0,  # no phone on file for an SSO-only account
+            tenant_id=current_tenant_id(),
         )
         user.set_password(secrets.token_urlsafe(32))  # never used -- SSO only
         db.session.add(user)

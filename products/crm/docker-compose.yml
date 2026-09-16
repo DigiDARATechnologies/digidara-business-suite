@@ -62,6 +62,47 @@ services:
       - crm-net
       - digidara-shared-net
 
+  # CRM-BUG-004: production execution for the AI follow-up engine.
+  # run_followups.py is a one-shot cron-style batch; the loop wrapper polls it.
+  # Safe by default: sends only proceed when the CRM settings toggle
+  # (company_settings.ai_followups_enabled) is on, or AI_FOLLOWUP_TEST_MODE=1.
+  followup-worker:
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: shared-mysql
+      DB_PORT: "3306"
+      DB_NAME: digidara_crm12
+    command:
+      - sh
+      - -c
+      - while true; do python run_followups.py --limit 50; sleep "$${FOLLOWUP_POLL_SECONDS:-300}"; done
+    networks:
+      - crm-net
+      - digidara-shared-net
+
+  # CRM-BUG-004: long-running campaign send worker (takes a MySQL GET_LOCK so
+  # only one instance runs). Safe by default: idles until CAMPAIGN_SEND_ENABLED=1.
+  campaign-worker:
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: shared-mysql
+      DB_PORT: "3306"
+      DB_NAME: digidara_crm12
+    command: ["python", "run_campaigns.py"]
+    networks:
+      - crm-net
+      - digidara-shared-net
+
 networks:
   crm-net:
     driver: bridge

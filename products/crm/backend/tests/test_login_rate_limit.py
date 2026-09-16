@@ -8,6 +8,7 @@ os.environ["JWT_SECRET_KEY"] = "test-rate-limit-jwt-secret"
 
 from app import create_app
 from extensions import db
+from models import Tenant
 
 
 class LoginRateLimitTestCase(unittest.TestCase):
@@ -21,6 +22,8 @@ class LoginRateLimitTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
         self.client = self.app.test_client()
 
     def tearDown(self):

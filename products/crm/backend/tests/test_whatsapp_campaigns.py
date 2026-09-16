@@ -16,7 +16,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import Campaign, CampaignRecipient, Lead, MessageEvent, User, WhatsAppTemplate
+from models import Campaign, CampaignRecipient, Lead, MessageEvent, Tenant, User, WhatsAppTemplate
 from services.campaign_service import process_due_campaigns
 
 
@@ -33,9 +33,11 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
-        self.admin = User(name="Admin", email="admin@example.com", role="admin", branch="HQ", is_active=1)
-        self.staff = User(name="Staff", email="staff@example.com", role="staff", branch="Chennai", is_active=1)
-        self.other = User(name="Other", email="other@example.com", role="staff", branch="Madurai", is_active=1)
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
+        self.admin = User(name="Admin", email="admin@example.com", role="admin", branch="HQ", is_active=1, tenant_id=1)
+        self.staff = User(name="Staff", email="staff@example.com", role="staff", branch="Chennai", is_active=1, tenant_id=1)
+        self.other = User(name="Other", email="other@example.com", role="staff", branch="Madurai", is_active=1, tenant_id=1)
         for user in (self.admin, self.staff, self.other):
             user.set_password("Password@123")
             db.session.add(user)
@@ -59,7 +61,7 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.context.pop()
 
     def add_lead(self, name, phone, tag, owner, **values):
-        lead = Lead(name=name, phone=phone, service="AI Course", course_name="AI Course", lead_category="course", tag=tag, status="new", source="website", assigned_to=owner.id, **values)
+        lead = Lead(name=name, phone=phone, service="AI Course", course_name="AI Course", lead_category="course", tag=tag, status="new", source="website", assigned_to=owner.id, **values, tenant_id=1)
         db.session.add(lead)
         return lead
 
@@ -67,7 +69,7 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         template = WhatsAppTemplate(
             agency_id=2, meta_template_id=f"meta-{name}", name=name, language="en", category="MARKETING", status="APPROVED",
             header_type=header_type, body_text="Hi {{1}}, explore {{2}}", footer_text="Reply STOP to opt out",
-            components=[{"type": "HEADER", "format": header_type}, {"type": "BODY", "text": "Hi {{1}}, explore {{2}}"}], buttons=[],
+            components=[{"type": "HEADER", "format": header_type}, {"type": "BODY", "text": "Hi {{1}}, explore {{2}}"}], buttons=[], tenant_id=1,
         )
         db.session.add(template)
         db.session.commit()

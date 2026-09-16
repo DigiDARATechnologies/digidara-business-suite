@@ -10,7 +10,7 @@ os.environ["JWT_SECRET_KEY"] = "test-jwt-secret"
 from flask_jwt_extended import create_refresh_token, decode_token
 from app import create_app
 from extensions import db
-from models import LoginOtpChallenge, User
+from models import LoginOtpChallenge, Tenant, User
 
 
 class LoginOtpTestCase(unittest.TestCase):
@@ -21,6 +21,8 @@ class LoginOtpTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.flush()
         user = User(
             name="Digidara Admin",
             login_id="admin",
@@ -28,7 +30,7 @@ class LoginOtpTestCase(unittest.TestCase):
             phone="+916369979579",
             role="admin",
             is_active=1,
-            otp_enabled=1,
+            otp_enabled=1, tenant_id=1,
         )
         user.set_password("Admin@1234")
         db.session.add(user)
@@ -39,7 +41,7 @@ class LoginOtpTestCase(unittest.TestCase):
             phone="+919000000001",
             role="staff",
             is_active=1,
-            otp_enabled=0,
+            otp_enabled=0, tenant_id=1,
         )
         staff.set_password("Staff@1234")
         db.session.add(staff)

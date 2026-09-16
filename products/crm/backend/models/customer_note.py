@@ -6,6 +6,7 @@ class CustomerNote(db.Model):
     __tablename__ = "customer_notes"
 
     id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     note = db.Column(db.Text, nullable=False)

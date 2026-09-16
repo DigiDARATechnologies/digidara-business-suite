@@ -12,7 +12,7 @@ def _match_name(customer_name, author_name):
 
 
 def find_customer_review(customer):
-    settings = CompanySettings.query.get(1)
+    settings = CompanySettings.query.filter_by(tenant_id=customer.tenant_id).first()
     place_id = current_app.config.get("GOOGLE_REVIEW_PLACE_ID") or (settings.google_review_place_id if settings else "")
     api_key = current_app.config.get("GOOGLE_REVIEW_API_KEY") or (settings.google_review_api_key if settings else "")
     if not place_id or not api_key:

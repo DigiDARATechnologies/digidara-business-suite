@@ -43,5 +43,6 @@ def send_lead_assignment_notification(lead, staff):
         message_body=body,
         template_used=template_name or "Staff lead assignment",
         status=message_status(result),
+        tenant_id=staff.tenant_id,
     ))
     return result

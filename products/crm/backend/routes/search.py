@@ -2,7 +2,7 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import or_
 from models import Customer, Lead, Student, Task
 from permissions import has_permission
-from .utils import current_user, permission_required
+from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("search", __name__, url_prefix="/api/search")
 
@@ -14,8 +14,9 @@ def like_term(term):
     return f"%{term.strip()}%"
 
 
-def scoped(query, model, owner_field, assign_permission):
+def scoped(query, model, owner_field):
     user = current_user()
+    query = query.filter(model.tenant_id == current_tenant_id())
     if user.role == "admin":
         return query
     return query.filter(owner_field == user.id)
@@ -34,7 +35,7 @@ def result(module, title, subtitle, href, meta=None):
 def search_leads(term):
     if not has_permission(current_user(), "leads", "view"):
         return []
-    query = scoped(Lead.query, Lead, Lead.assigned_to, ("leads", "assign"))
+    query = scoped(Lead.query, Lead, Lead.assigned_to)
     query = query.filter(or_(
         Lead.name.ilike(term),
         Lead.phone.ilike(term),
@@ -56,7 +57,7 @@ def search_leads(term):
 def search_customers(term):
     if not has_permission(current_user(), "customers", "view"):
         return []
-    query = scoped(Customer.query.filter(Customer.lead_id.isnot(None)), Customer, Customer.assigned_to, ("leads", "assign"))
+    query = scoped(Customer.query.filter(Customer.lead_id.isnot(None)), Customer, Customer.assigned_to)
     query = query.filter(or_(
         Customer.name.ilike(term),
         Customer.phone.ilike(term),
@@ -77,7 +78,7 @@ def search_customers(term):
 def search_tasks(term):
     if not has_permission(current_user(), "tasks", "view"):
         return []
-    query = scoped(Task.query, Task, Task.assigned_to, ("tasks", "assign"))
+    query = scoped(Task.query, Task, Task.assigned_to)
     query = query.filter(or_(
         Task.title.ilike(term),
         Task.notes.ilike(term),
@@ -96,7 +97,7 @@ def search_tasks(term):
 def search_students(term):
     if not has_permission(current_user(), "education", "view"):
         return []
-    query = Student.query.filter(or_(
+    query = Student.query.filter(Student.tenant_id == current_tenant_id()).filter(or_(
         Student.name.ilike(term),
         Student.phone.ilike(term),
         Student.email.ilike(term),
