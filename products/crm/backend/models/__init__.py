@@ -19,6 +19,7 @@ from .role import Role
 from .saved_view import SavedView
 from .education import Batch, Course, Student
 from .ai_interaction import AIInteraction
+from .ai_action_log import AIActionLog
 from .ai_followup import AIFollowUpHistory, AIFollowUpPromptLog, AIFollowUpTemplate
 from .workflow import WorkflowRule, WorkflowRuleRun
 from .login_otp_challenge import LoginOtpChallenge
@@ -48,6 +49,7 @@ __all__ = [
     "Batch",
     "Student",
     "AIInteraction",
+    "AIActionLog",
     "AIFollowUpHistory",
     "AIFollowUpPromptLog",
     "AIFollowUpTemplate",

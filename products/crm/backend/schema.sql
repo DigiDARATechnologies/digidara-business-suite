@@ -617,6 +617,32 @@ CREATE TABLE IF NOT EXISTS ai_interactions (
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS ai_action_logs (
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    conversation_id VARCHAR(64) NULL,
+    interaction_id INT UNSIGNED NULL,
+    requested_by   INT UNSIGNED NULL,
+    tool           VARCHAR(40) NOT NULL,
+    target_type    VARCHAR(20) NOT NULL,
+    target_id      INT UNSIGNED NULL,
+    payload        TEXT NOT NULL,
+    summary        TEXT NULL,
+    status         VARCHAR(20) NOT NULL DEFAULT 'proposed',
+    status_reason  TEXT NULL,
+    result_summary TEXT NULL,
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    executed_at    DATETIME NULL,
+
+    PRIMARY KEY (id),
+    KEY idx_ai_action_logs_conversation (conversation_id),
+    CONSTRAINT fk_ai_action_logs_interaction
+        FOREIGN KEY (interaction_id) REFERENCES ai_interactions(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_ai_action_logs_requested_by
+        FOREIGN KEY (requested_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS workflow_rules (
     id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
     name           VARCHAR(190) NOT NULL,
