@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import User, { SUPPORTED_USER_ROLES, USER_STATUSES } from '../models/User.js';
+import Tenant, { TENANT_STATUSES } from '../models/Tenant.js';
 import Session from '../models/Session.js';
 import { hashToken } from '../services/auth/sessionService.js';
 
@@ -18,6 +19,12 @@ export const protect = async (req, res, next) => {
     const user = await User.findByPk(decoded.id, { attributes: { exclude: ['password'] } });
     if (!user) return unauthorized(res, 'Your session is no longer valid. Please sign in again.');
     if (user.status === USER_STATUSES.DISABLED) return res.status(403).json({ message: 'This account is disabled. Contact an administrator.' });
+    // ---- Tenant validation ----
+    const tenant = await Tenant.findByPk(user.tenantId);
+    if (!tenant) return unauthorized(res, 'Your tenant could not be found.');
+    if (tenant.status === TENANT_STATUSES.SUSPENDED) return res.status(403).json({ message: 'Your tenant is suspended.' });
+    // Attach tenant to request for downstream use
+    req.tenant = tenant;
     const session = await Session.findByPk(decoded.sid);
     if (!session || Number(session.userId) !== Number(user.id) || session.revokedAt || new Date(session.expiresAt) <= new Date() || session.sessionTokenHash !== hashToken(token)) return unauthorized(res, 'Your session has been revoked or expired. Please sign in again.');
 

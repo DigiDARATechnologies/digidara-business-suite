@@ -1,4 +1,7 @@
 import { DataTypes } from 'sequelize';
+import * as createSaaSPlans from '../../migrations/20260915000200-create-saas-plans.js';
+import * as backfillTenantSubscriptions from '../../migrations/20260915001000-backfill-tenant-subscriptions.js';
+import * as tenantSubscriptions from '../../migrations/20260915002000-create-tenant-subscriptions.js';
 import * as core from '../../migrations/20260601000100-create-core-operational-schema.js';
 import * as ledger from '../../migrations/20260703000100-create-ledger-foundation.js';
 import * as runtimeColumns from '../../migrations/20260811000000-migrate-runtime-columns.js';
@@ -27,6 +30,12 @@ import * as contractDocumentWorkflow from '../../migrations/20260827000200-add-c
 import * as invoiceDeliveryHistory from '../../migrations/20260827000300-create-invoice-delivery-history.js';
 import * as subscriptionResponsibleEmail from '../../migrations/20260828000100-add-subscription-responsible-email.js';
 import * as subscriptionMobileContact from '../../migrations/20260828000200-add-subscription-mobile-contact.js';
+import * as tenantIsolation from '../../migrations/20260912000100-create-tenant-and-isolate.js';
+import * as isolateLedger from '../../migrations/20260912000200-isolate-ledger-and-fix-indexes.js';
+import * as tenantInvitations from '../../migrations/20260915000100-create-tenant-invitations.js';
+import * as createFeatureEntitlements from '../../migrations/20260920000100-create-feature-entitlements.js';
+import * as seedFreePlanEntitlements from '../../migrations/20260920000200-seed-free-plan-entitlements.js';
+import * as createUsageCounters from '../../migrations/20260921000100-create-usage-counters.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -57,6 +66,15 @@ export const migrations = Object.freeze([
   ['20260827000300-create-invoice-delivery-history.js', invoiceDeliveryHistory],
   ['20260828000100-add-subscription-responsible-email.js', subscriptionResponsibleEmail],
   ['20260828000200-add-subscription-mobile-contact.js', subscriptionMobileContact],
+  ['20260912000100-create-tenant-and-isolate.js', tenantIsolation],
+  ['20260912000200-isolate-ledger-and-fix-indexes.js', isolateLedger],
+  ['20260915000100-create-tenant-invitations.js', tenantInvitations],
+  ['20260915000200-create-saas-plans.js', createSaaSPlans],
+  ['20260915002000-create-tenant-subscriptions.js', tenantSubscriptions],
+  ['20260915001000-backfill-tenant-subscriptions.js', backfillTenantSubscriptions],
+['20260920000100-create-feature-entitlements.js', createFeatureEntitlements],
+['20260920000200-seed-free-plan-entitlements.js', seedFreePlanEntitlements],
+['20260921000100-create-usage-counters.js', createUsageCounters],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

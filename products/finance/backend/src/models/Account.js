@@ -7,6 +7,14 @@ const Account = sequelize.define('Account', {
     autoIncrement: true,
     primaryKey: true,
   },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   name: {
     type: DataTypes.STRING,
     allowNull: false,

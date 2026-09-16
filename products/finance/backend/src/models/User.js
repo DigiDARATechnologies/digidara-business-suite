@@ -24,6 +24,14 @@ const User = sequelize.define('User', {
     allowNull: false,
     unique: true,
   },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   password: {
     type: DataTypes.STRING,
     allowNull: false,

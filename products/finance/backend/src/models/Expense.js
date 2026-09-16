@@ -7,6 +7,14 @@ const Expense = sequelize.define('Expense', {
     autoIncrement: true,
     primaryKey: true,
   },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   category: {
     type: DataTypes.STRING,
     allowNull: false,

@@ -1,6 +1,7 @@
 import express from 'express';
 import { askChatbot } from '../../controllers/ai/chatbotController.js';
 import { protect } from '../../middleware/authMiddleware.js';
+import { requireEntitlement } from '../../middleware/entitlementMiddleware.js';
 import { chatbotRateLimit } from '../../middleware/chatbotRateLimit.js';
 
 const router = express.Router();
@@ -29,6 +30,6 @@ const validateChatbotMessage = (req, res, next) => {
   return next();
 };
 
-router.post('/', protect, validateChatbotMessage, chatbotRateLimit, askChatbot);
+router.post('/', protect, requireEntitlement('ai_chatbot'), validateChatbotMessage, chatbotRateLimit, askChatbot);
 
 export default router;

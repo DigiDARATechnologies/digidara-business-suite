@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import sequelize from '../../config/db.js';
 import asyncHandler from '../../middleware/asyncHandler.js';
+import { tenantFind, tenantFindAll, tenantCreate, ensureTenantOwnership } from '../../utils/tenantHelpers.js';
 import Contract from '../../models/Contract.js';
 import ContractDocument from '../../models/ContractDocument.js';
 import ContractMilestone from '../../models/ContractMilestone.js';
@@ -22,6 +23,7 @@ import { removeContractDocumentFile, resolveContractDocumentPath, storeContractD
 import { buildContractPdf } from '../../services/contracts/contractPdfService.js';
 import { sendEmail } from '../../services/email/emailService.js';
 import { assertContractActivation, assertContractTransition, contractEmailContent } from '../../services/contracts/contractWorkflowService.js';
+import EntitlementService from '../../services/saas/entitlementService.js';
 
 const projectInclude = { model: Project, as: 'project', include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'], required: false }] };
 const clientInclude = { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'], required: false };
@@ -53,9 +55,9 @@ const contractResponse = (record) => {
     generatedPdfStale: Boolean(value.documents?.filter((item) => item.documentType === 'Generated Contract').sort((a, b) => Number(b.versionNumber || 0) - Number(a.versionNumber || 0))[0]?.contractVersionNumber < Number(value.currentVersion || 1)),
   };
 };
-const getProject = async (projectId) => { const project = await Project.findByPk(projectId); if (!project) throw Object.assign(new Error('Project not found.'), { statusCode: 404 }); return project; };
-const getClient = async (clientId) => { const client = await Client.findByPk(clientId); if (!client) throw Object.assign(new Error('Client not found.'), { statusCode: 404 }); return client; };
-const getContract = async (id) => { const contract = await Contract.findByPk(id, { include: [projectInclude, clientInclude, documentInclude, milestoneInclude, versionInclude, invoiceInclude, sendHistoryInclude] }); if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 }); return contract; };
+const getProject = async (projectId, tenantId) => { const project = await tenantFind(Project, projectId, tenantId); if (!project) throw Object.assign(new Error('Project not found.'), { statusCode: 404 }); return project; };
+const getClient = async (clientId, tenantId) => { const client = await tenantFind(Client, clientId, tenantId); if (!client) throw Object.assign(new Error('Client not found.'), { statusCode: 404 }); return client; };
+const getContract = async (id, tenantId) => { const contract = await tenantFind(Contract, id, tenantId, { include: [projectInclude, clientInclude, documentInclude, milestoneInclude, versionInclude, invoiceInclude, sendHistoryInclude] }); if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 }); return contract; };
 const safeFilename = (header) => { try { return decodeURIComponent(String(header || '')); } catch { return String(header || ''); } };
 const nextContractNumber = async (transaction) => {
   const prefix = `CON-${new Date().getFullYear()}-`;
@@ -80,53 +82,69 @@ const sanitizeMilestones = (items = []) => items.filter((item) => String(item.ti
 }));
 
 export const listProjectContracts = asyncHandler(async (req, res) => {
-  await getProject(req.params.projectId);
-  const contracts = await Contract.findAll({ where: { projectId: req.params.projectId }, include: [documentInclude], order: [['createdAt', 'DESC']] });
+  await getProject(req.params.projectId, req.user.tenantId);
+  const contracts = await Contract.findAll({ where: { projectId: req.params.projectId, tenantId: req.user.tenantId }, include: [documentInclude], order: [['createdAt', 'DESC']] });
   res.json({ contracts: contracts.map(contractResponse) });
 });
 
 export const createProjectContract = asyncHandler(async (req, res) => {
-  const project = await getProject(req.params.projectId);
+  const project = await getProject(req.params.projectId, req.user.tenantId);
   const input = validateContractInput({ ...req.body, contractNumber: null, status: 'Draft' });
-  if (input.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
+  if (input.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber, tenantId: req.user.tenantId } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
   const contract = await sequelize.transaction(async (transaction) => {
-    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(transaction), projectId: project.id, clientId: project.clientId || null, createdBy: req.user.id }, { transaction });
+    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(transaction), projectId: project.id, clientId: project.clientId || null, tenantId: req.user.tenantId, createdBy: req.user.id }, { transaction });
     await createVersion(created, 'Initial contract version.', req.user?.id, transaction);
+    
+    const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('contracts');
+    await EntitlementService.incrementUsage(req.user.tenantId, 'contracts', 1, periodStart, periodEnd, transaction);
+
     await recordAuditEvent({ action: 'CONTRACT_CREATED', entityType: 'Contract', entityId: created.id, description: 'Contract created under an existing project.', afterData: created, metadata: { projectId: project.id }, context: auditContextFromRequest(req), transaction });
     return created;
   });
-  res.status(201).json({ contract: contractResponse(await getContract(contract.id)) });
+  
+  const responseContract = contractResponse(await getContract(contract.id, req.user.tenantId));
+  if (req.entitlementWarning) responseContract.warning = req.entitlementWarning;
+
+  res.status(201).json({ contract: responseContract });
 });
 
 export const listContracts = asyncHandler(async (req, res) => {
   const where = {};
   if (req.query.clientId || req.params.clientId) where.clientId = req.query.clientId || req.params.clientId;
   if (req.query.status) where.status = req.query.status;
-  const contracts = await Contract.findAll({ where, include: [clientInclude, projectInclude, documentInclude, milestoneInclude, invoiceInclude], order: [['updatedAt', 'DESC']] });
+  const contracts = await Contract.findAll({ where: { ...where, tenantId: req.user.tenantId }, include: [clientInclude, projectInclude, documentInclude, milestoneInclude, invoiceInclude], order: [['updatedAt', 'DESC']] });
   res.json({ contracts: contracts.map(contractResponse) });
 });
 
 export const createClientContract = asyncHandler(async (req, res) => {
   const clientId = req.body.clientId || req.params.clientId;
-  const client = await getClient(clientId);
+  const client = await getClient(clientId, req.user.tenantId);
   if (!req.body.projectId) throw Object.assign(new Error('Project is required.'), { statusCode: 400 });
-  const project = await getProject(req.body.projectId);
+  const project = await getProject(req.body.projectId, req.user.tenantId);
   if (project && Number(project.clientId) !== Number(client.id)) throw Object.assign(new Error('Selected project does not belong to the selected client.'), { statusCode: 400 });
   const input = validateContractInput({ ...req.body, contractNumber: null, status: 'Draft' });
   if (input.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
   const milestones = sanitizeMilestones(req.body.milestones || []);
   const contract = await sequelize.transaction(async (transaction) => {
-    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(transaction), clientId: client.id, projectId: project?.id || null, createdBy: req.user?.id || null }, { transaction });
+    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(transaction), clientId: client.id, projectId: project?.id || null, tenantId: req.user?.tenantId, createdBy: req.user?.id || null }, { transaction });
     if (milestones.length) await ContractMilestone.bulkCreate(milestones.map((item) => ({ ...item, contractId: created.id })), { transaction });
     await createVersion(created, 'Initial contract version.', req.user?.id, transaction);
+    
+    const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('contracts');
+    await EntitlementService.incrementUsage(req.user.tenantId, 'contracts', 1, periodStart, periodEnd, transaction);
+
     await recordAuditEvent({ action: 'CONTRACT_CREATED', entityType: 'Contract', entityId: created.id, description: 'Client-owned contract created.', afterData: created, metadata: { clientId: client.id }, context: auditContextFromRequest(req), transaction });
     return created;
   });
-  res.status(201).json({ contract: contractResponse(await getContract(contract.id)) });
+  
+  const responseContract = contractResponse(await getContract(contract.id, req.user.tenantId));
+  if (req.entitlementWarning) responseContract.warning = req.entitlementWarning;
+
+  res.status(201).json({ contract: responseContract });
 });
 
 export const getContractById = asyncHandler(async (req, res) => {
-  const contract = contractResponse(await getContract(req.params.id));
+  const contract = contractResponse(await tenantFind(Contract, req.params.id, req.user.tenantId, { include: [projectInclude, clientInclude, documentInclude, milestoneInclude, versionInclude, invoiceInclude, sendHistoryInclude] }));
   contract.workflowHistory = await AuditLog.findAll({ where: { entityType: 'Contract', entityId: String(contract.id) }, attributes: ['id', 'action', 'description', 'createdAt', 'actorUsername'], order: [['createdAt', 'ASC']] });
   res.json({ contract });
 });
@@ -136,7 +154,7 @@ export const deleteContract = asyncHandler(async (req, res) => {
   if (!deletionReason) {
     throw Object.assign(new Error('Deletion reason is required.'), { statusCode: 400 });
   }
-  const contract = await Contract.findByPk(req.params.id);
+  const contract = await tenantFind(Contract, req.params.id, req.user.tenantId);
   if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 });
   if (!['Draft', 'Under Review', 'Ready to Send', 'Cancelled'].includes(contract.status)) {
     throw Object.assign(new Error('Sent, signed, active, or terminated contracts cannot be deleted. Cancel or terminate the contract to preserve its audit history.'), { statusCode: 409 });
@@ -162,10 +180,10 @@ export const deleteContract = asyncHandler(async (req, res) => {
 });
 
 export const updateContract = asyncHandler(async (req, res) => {
-  const contract = await Contract.findByPk(req.params.id);
+  const contract = await tenantFind(Contract, req.params.id, req.user.tenantId);
   if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 });
   if (!req.body.projectId) throw Object.assign(new Error('Project is required.'), { statusCode: 400 });
-  const project = await getProject(req.body.projectId);
+  const project = await getProject(req.body.projectId, req.user.tenantId);
   const input = validateContractInput({ ...req.body, status: contract.status }, contract);
   if (input.contractNumber && input.contractNumber !== contract.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
   const before = contract.toJSON();
@@ -179,11 +197,11 @@ export const updateContract = asyncHandler(async (req, res) => {
     await createVersion(contract, req.body.changeSummary || 'Contract amended.', req.user?.id, transaction);
     await recordAuditEvent({ action: before.status === contract.status ? 'CONTRACT_UPDATED' : 'CONTRACT_STATUS_CHANGED', entityType: 'Contract', entityId: contract.id, description: before.status === contract.status ? 'Contract updated.' : `Contract status changed from ${before.status} to ${contract.status}.`, beforeData: before, afterData: contract, context: auditContextFromRequest(req), transaction });
   });
-  res.json({ contract: contractResponse(await getContract(contract.id)) });
+  res.json({ contract: contractResponse(await getContract(contract.id, req.user.tenantId)) });
 });
 
 export const transitionContract = asyncHandler(async (req, res) => {
-  const contract = await Contract.findByPk(req.params.id);
+  const contract = await tenantFind(Contract, req.params.id, req.user.tenantId);
   if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 });
   const nextStatus = String(req.body.status || '').trim();
   assertContractTransition(contract.status, nextStatus);
@@ -198,14 +216,14 @@ export const transitionContract = asyncHandler(async (req, res) => {
     await contract.update({ status: nextStatus, ...extras }, { transaction });
     await recordAuditEvent({ action: 'CONTRACT_STATUS_CHANGED', entityType: 'Contract', entityId: contract.id, description: `Contract status changed from ${before.status} to ${nextStatus}.`, beforeData: before, afterData: contract, context: auditContextFromRequest(req), transaction });
   });
-  res.json({ contract: contractResponse(await getContract(contract.id)) });
+  res.json({ contract: contractResponse(await getContract(contract.id, req.user.tenantId)) });
 });
 
 const latestGeneratedPdf = (contractId) => ContractDocument.findOne({ where: { contractId, documentType: 'Generated Contract' }, order: [['versionNumber', 'DESC'], ['createdAt', 'DESC']] });
 const safeMailValue = (value) => String(value || '').replace(/[\r\n]+/g, ' ').trim();
 
 export const generateContractPdf = asyncHandler(async (req, res) => {
-  const contract = await getContract(req.params.id);
+  const contract = await getContract(req.params.id, req.user.tenantId);
   if (!['Draft', 'Under Review', 'Ready to Send'].includes(contract.status)) throw Object.assign(new Error('A contract PDF can only be generated during drafting and review.'), { statusCode: 409 });
   const versionNumber = Number((await ContractDocument.max('versionNumber', { where: { contractId: contract.id, documentType: 'Generated Contract' } })) || 0) + 1;
   const buffer = await buildContractPdf(contract);
@@ -220,7 +238,7 @@ export const generateContractPdf = asyncHandler(async (req, res) => {
 });
 
 export const sendContractToClient = asyncHandler(async (req, res) => {
-  const contract = await getContract(req.params.id);
+  const contract = await getContract(req.params.id, req.user.tenantId);
   if (contract.status !== 'Ready to Send') throw Object.assign(new Error('Contract must be Ready to Send before emailing it.'), { statusCode: 409 });
   const project = contract.project; const client = project?.client;
   const email = contractEmailContent(contract);
@@ -243,11 +261,11 @@ export const sendContractToClient = asyncHandler(async (req, res) => {
     await pending.update({ status: 'Failed', errorMessage: 'Email delivery failed. Retry when SMTP is available.' });
     throw Object.assign(new Error('Contract email could not be sent. The PDF was preserved and you can retry.'), { statusCode: 502 });
   }
-  res.json({ contract: contractResponse(await getContract(contract.id)), sendHistory: pending });
+  res.json({ contract: contractResponse(await getContract(contract.id, req.user.tenantId)), sendHistory: pending });
 });
 
 export const activateContract = asyncHandler(async (req, res) => {
-  const contract = await Contract.findByPk(req.params.id);
+  const contract = await tenantFind(Contract, req.params.id, req.user.tenantId);
   if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 });
   const signed = await ContractDocument.findOne({ where: { contractId: contract.id, documentType: 'Signed Contract' }, order: [['createdAt', 'DESC']] });
   assertContractActivation({ status: contract.status, hasSignedDocument: Boolean(signed) });
@@ -255,7 +273,7 @@ export const activateContract = asyncHandler(async (req, res) => {
     await contract.update({ status: 'Active', acceptedAt: new Date(), acceptanceMethod: 'Signed Contract Uploaded' }, { transaction });
     await recordAuditEvent({ action: 'CONTRACT_ACTIVATED', entityType: 'Contract', entityId: contract.id, description: 'Contract activated after signed document verification.', metadata: { contractDocumentId: signed.id }, context: auditContextFromRequest(req), transaction });
   });
-  res.json({ contract: contractResponse(await getContract(contract.id)) });
+  res.json({ contract: contractResponse(await getContract(contract.id, req.user.tenantId)) });
 });
 
 export const listContractTemplates = asyncHandler(async (_req, res) => {
@@ -277,13 +295,13 @@ export const createContractTemplate = asyncHandler(async (req, res) => {
 });
 
 export const listContractDocuments = asyncHandler(async (req, res) => {
-  await getContract(req.params.id);
+  await getContract(req.params.id, req.user.tenantId);
   const documents = await ContractDocument.findAll({ where: { contractId: req.params.id }, include: [{ model: User, as: 'uploader', attributes: ['id', 'username', 'email'], required: false }], order: [['createdAt', 'DESC']] });
   res.json({ documents });
 });
 
 export const uploadContractDocument = asyncHandler(async (req, res) => {
-  const contract = await Contract.findByPk(req.params.id);
+  const contract = await tenantFind(Contract, req.params.id, req.user.tenantId);
   if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 });
   const metadata = validateContractDocumentMetadata(req.query);
   if (metadata.documentType === 'Generated Contract') throw Object.assign(new Error('Generated Contract documents can only be created by the PDF generation workflow.'), { statusCode: 400 });

@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import sequelize from '../../config/db.js';
+import { tenantFindAll } from '../../utils/tenantHelpers.js';
 import Subscription from '../../models/Subscription.js';
 import SubscriptionPayment from '../../models/SubscriptionPayment.js';
 import SubscriptionReminderConfiguration, { SUBSCRIPTION_REMINDER_DEFAULTS } from '../../models/SubscriptionReminderConfiguration.js';
@@ -13,6 +14,11 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?[0-9][0-9\s().-]{6,30}$/;
 const allowedCurrencies = ['INR', 'USD'];
+const assertTenantId = (tenantId) => {
+  if (tenantId === undefined || tenantId === null) {
+    throw Object.assign(new Error('[subscriptionService] tenantId is required but was not provided. Ensure req.user.tenantId is propagated from the controller.'), { statusCode: 500 });
+  }
+};
 const addPeriod = (dateOnly, frequency, customDays) => {
   const [year, month, day] = String(dateOnly).split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -58,15 +64,16 @@ export const deriveState = (subscription, offsets = SUBSCRIPTION_REMINDER_DEFAUL
 };
 export const serializeSubscription = (row, offsets) => ({ ...row.toJSON(), ...deriveState(row, offsets) });
 
-export const listSubscriptions = async ({ status, search } = {}) => {
+export const listSubscriptions = async (tenantId, { status, search } = {}) => {
+  assertTenantId(tenantId);
   const where = {};
   if (status && ['Active', 'Paused', 'Cancelled'].includes(status)) where.status = status;
   if (search) where[Op.or] = ['name', 'vendor', 'category', 'department', 'responsibleEmail', 'subscribedMobile'].map((field) => ({ [field]: { [Op.like]: `%${search}%` } }));
-  const [rows, config] = await Promise.all([Subscription.findAll({ where, include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }], order: [['nextRenewalDate', 'ASC']] }), getReminderConfig()]);
+  const [rows, config] = await Promise.all([tenantFindAll(Subscription, tenantId, { where, include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }], order: [['nextRenewalDate', 'ASC']] }), getReminderConfig()]);
   return rows.map((row) => serializeSubscription(row, config.reminderOffsets));
 };
-export const getSubscription = async (id) => {
-  const row = await Subscription.findByPk(id, { include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }, { model: SubscriptionPayment, as: 'payments', include: [{ model: Expense, as: 'expense' }] }] });
+export const getSubscription = async (id, tenantId) => {
+  const row = tenantId ? await tenantFind(Subscription, id, tenantId, { include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }, { model: SubscriptionPayment, as: 'payments', include: [{ model: Expense, as: 'expense' }] }] }) : await Subscription.findByPk(id, { include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }, { model: SubscriptionPayment, as: 'payments', include: [{ model: Expense, as: 'expense' }] }] });
   if (!row) throw Object.assign(new Error('Subscription not found.'), { statusCode: 404 });
   const config = await getReminderConfig(); return serializeSubscription(row, config.reminderOffsets);
 };
@@ -94,8 +101,9 @@ export const chooseRecipient = async (sub) => {
   return User.findOne({ where: { role: USER_ROLES.ADMIN, status: USER_STATUSES.ACTIVE }, order: [['id', 'ASC']] });
 };
 
-export const subscriptionAnalytics = async () => {
-  const rows = await Subscription.findAll(); const today = todayDateOnly();
+export const subscriptionAnalytics = async (tenantId) => {
+  assertTenantId(tenantId);
+  const rows = await tenantFindAll(Subscription, tenantId); const today = todayDateOnly();
   const totalsByCurrency = {}; const monthlyByCurrency = {}; const upcoming = [];
   for (const row of rows) {
     if (row.status === 'Cancelled') continue;

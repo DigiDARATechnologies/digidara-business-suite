@@ -3,6 +3,14 @@ import sequelize from '../config/db.js';
 
 const Contract = sequelize.define('Contract', {
   id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   clientId: { type: DataTypes.INTEGER, allowNull: true },
   projectId: { type: DataTypes.INTEGER, allowNull: true },
   contractNumber: { type: DataTypes.STRING, allowNull: true, unique: true },

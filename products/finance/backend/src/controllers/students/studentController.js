@@ -1,4 +1,4 @@
-// controllers/studentController.js
+ // controllers/studentController.js
 // PURPOSE: Full CRUD for Student records with validation and centralized error handling.
 
 import Student from '../../models/Student.js';
@@ -9,7 +9,9 @@ import Invoice from '../../models/Invoice.js';
 import Project from '../../models/Project.js';
 import sequelize from '../../config/db.js';
 import { auditContextFromRequest, recordAuditEvent } from '../../services/audit/auditService.js';
+import { tenantFind, tenantFindAll, ensureTenantOwnership } from '../../utils/tenantHelpers.js';
 import { runStudentFeeReminderAgent } from '../../services/students/studentFeeReminderService.js';
+import EntitlementService from '../../services/saas/entitlementService.js';
 
 // Helper: validate email format
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -49,27 +51,38 @@ export const createStudent = asyncHandler(async (req, res) => {
   if (payload.feeDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(payload.feeDueDate)) { res.status(400); throw new Error('Fee due date must use YYYY-MM-DD.'); }
 
   // ── Duplicate Check ──
-  const existing = await Student.findOne({ where: { email } });
+  const existing = (await tenantFindAll(Student, req.user.tenantId, { where: { email } }))[0];
   if (existing) {
     res.status(409);
     throw new Error('A student with this email already exists.');
   }
 
-  const student = await Student.create(payload);
-  await recordAuditEvent({ action: 'STUDENT_CREATED', entityType: 'Student', entityId: student.id, description: 'Student created.', afterData: student, context: auditContextFromRequest(req) });
+  const student = await sequelize.transaction(async (transaction) => {
+    const createdStudent = await Student.create({ ...payload, tenantId: req.user.tenantId, createdBy: req.user.id }, { transaction });
+    
+    const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('students');
+    await EntitlementService.incrementUsage(req.user.tenantId, 'students', 1, periodStart, periodEnd, transaction);
+
+    await recordAuditEvent({ action: 'STUDENT_CREATED', entityType: 'Student', entityId: createdStudent.id, description: 'Student created.', afterData: createdStudent, context: auditContextFromRequest(req), transaction });
+    return createdStudent;
+  });
   await runStudentFeeReminderAgent('student_created', auditContextFromRequest(req), { studentId: student.id });
-  res.status(201).json(student);
+  
+  const responseStudent = student.toJSON ? student.toJSON() : student;
+  if (req.entitlementWarning) responseStudent.warning = req.entitlementWarning;
+  
+  res.status(201).json(responseStudent);
 });
 
 // @desc  Get all students
 // @route GET /api/students
 export const getStudents = asyncHandler(async (req, res) => {
-  const students = await Student.findAll();
-  const balances = await getStudentPaymentSummaries(students);
+  const students = await tenantFindAll(Student, req.user.tenantId);
+  const balances = await getStudentPaymentSummaries(students, req.user.tenantId);
   const deletionChecks = await Promise.all(students.map(async (student) => ({
-    invoiceCount: await Invoice.count({ where: { studentId: student.id } }),
-    paymentCount: await Payment.count({ where: { studentId: student.id } }),
-    projectCount: await Project.count({ where: { studentId: student.id } }),
+    invoiceCount: await Invoice.count({ where: { studentId: student.id, tenantId: req.user.tenantId } }),
+    paymentCount: await Payment.count({ where: { studentId: student.id, tenantId: req.user.tenantId } }),
+    projectCount: await Project.count({ where: { studentId: student.id, tenantId: req.user.tenantId } }),
   })));
   res.status(200).json(students.map((student, index) => ({ ...student.toJSON(), ...balances[index], deletionCheck: deletionChecks[index] })));
 });
@@ -77,12 +90,12 @@ export const getStudents = asyncHandler(async (req, res) => {
 // @desc  Get single student by ID
 // @route GET /api/students/:id
 export const getStudentById = asyncHandler(async (req, res) => {
-  const student = await Student.findByPk(req.params.id);
+  const student = await tenantFind(Student, req.params.id, req.user.tenantId);
   if (!student) {
     res.status(404);
     throw new Error('Student not found.');
   }
-  res.status(200).json({ ...student.toJSON(), ...await calculateStudentBalance(student.id) });
+  res.status(200).json({ ...student.toJSON(), ...await calculateStudentBalance(student.id, req.user?.tenantId) });
 });
 
 // @desc  Update a student
@@ -91,7 +104,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
   const payload = studentPayload(req.body);
   const { email, fees } = payload;
 
-  const student = await Student.findByPk(req.params.id);
+  const student = await tenantFind(Student, req.params.id, req.user.tenantId);
   if (!student) {
     res.status(404);
     throw new Error('Student not found.');
@@ -109,7 +122,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
 
   // If email is changing, check it's not taken by another student
   if (email && email !== student.email) {
-    const existing = await Student.findOne({ where: { email } });
+    const existing = (await tenantFindAll(Student, req.user.tenantId, { where: { email } }))[0];
     if (existing) {
       res.status(409);
       throw new Error('A student with this email already exists.');
@@ -133,15 +146,15 @@ export const deleteStudent = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Deletion reason is required.');
   }
-  const student = await Student.findByPk(req.params.id);
+  const student = await tenantFind(Student, req.params.id, req.user.tenantId);
   if (!student) {
     res.status(404);
     throw new Error('Student not found.');
   }
   const [invoiceCount, paymentCount, projectCount] = await Promise.all([
-    Invoice.count({ where: { studentId: student.id } }),
-    Payment.count({ where: { studentId: student.id } }),
-    Project.count({ where: { studentId: student.id } }),
+    Invoice.count({ where: { studentId: student.id, tenantId: req.user.tenantId } }),
+    Payment.count({ where: { studentId: student.id, tenantId: req.user.tenantId } }),
+    Project.count({ where: { studentId: student.id, tenantId: req.user.tenantId } }),
   ]);
   if (invoiceCount || paymentCount || projectCount) {
     res.status(409);

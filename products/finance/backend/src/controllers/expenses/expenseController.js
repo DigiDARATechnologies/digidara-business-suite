@@ -7,9 +7,12 @@ import JournalEntry from '../../models/JournalEntry.js';
 import JournalLine from '../../models/JournalLine.js';
 import SubscriptionPayment from '../../models/SubscriptionPayment.js';
 import asyncHandler from '../../middleware/asyncHandler.js';
+import { tenantFindAll, tenantFind, ensureTenantOwnership } from '../../utils/tenantHelpers.js';
 import sequelize from '../../config/db.js';
 import { Op } from 'sequelize';
+
 import { createExpenseWithJournal } from '../../services/expenses/expensePersistenceService.js';
+import EntitlementService from '../../services/saas/entitlementService.js';
 import { auditContextFromRequest, recordAuditEvent } from '../../services/audit/auditService.js';
 import {
   runSubscriptionExpiryAgent,
@@ -75,23 +78,31 @@ export const createExpense = asyncHandler(async (req, res) => {
 
   const expense = await sequelize.transaction(async (transaction) => {
     const createdExpense = await createExpenseWithJournal(expenseData, transaction);
+    
+    const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('expenses');
+    await EntitlementService.incrementUsage(req.user.tenantId, 'expenses', 1, periodStart, periodEnd, transaction);
+
     await recordAuditEvent({ action: 'EXPENSE_CREATED', entityType: 'Expense', entityId: createdExpense.id, description: 'Expense created.', afterData: createdExpense, context: auditContextFromRequest(req), transaction });
     return createdExpense;
   });
-  res.status(201).json(expense);
+
+  const responseExpense = expense.toJSON ? expense.toJSON() : expense;
+  if (req.entitlementWarning) responseExpense.warning = req.entitlementWarning;
+
+  res.status(201).json(responseExpense);
 });
 
 // @desc  Get all expenses
 // @route GET /api/expenses
 export const getExpenses = asyncHandler(async (req, res) => {
-  const expenses = await Expense.findAll();
+  const expenses = await tenantFindAll(Expense, req.user?.tenantId);
   res.status(200).json(expenses);
 });
 
 // @desc  Get single expense by ID
 // @route GET /api/expenses/:id
 export const getExpenseById = asyncHandler(async (req, res) => {
-  const expense = await Expense.findByPk(req.params.id);
+  const expense = await tenantFind(Expense, req.params.id, req.user?.tenantId);
   if (!expense) {
     res.status(404);
     throw new Error('Expense not found.');
@@ -104,7 +115,7 @@ export const getExpenseById = asyncHandler(async (req, res) => {
 export const updateExpense = asyncHandler(async (req, res) => {
   const { expenseType, amount } = req.body;
 
-  const expense = await Expense.findByPk(req.params.id);
+  const expense = await tenantFind(Expense, req.params.id, req.user?.tenantId);
   if (!expense) {
     res.status(404);
     throw new Error('Expense not found.');
@@ -143,11 +154,13 @@ export const deleteExpense = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Deletion reason is required.');
   }
-  const expense = await Expense.findByPk(req.params.id);
+  const expense = await tenantFind(Expense, req.params.id, req.user?.tenantId);
   if (!expense) {
     res.status(404);
-    throw new Error('Expense not found.');
+    throw new Error('Expense not found or does not belong to tenant');
   }
+  // Verify ownership (tenantId already matched by tenantFind, but keep for explicitness)
+  ensureTenantOwnership(expense, req.user?.tenantId);
   await sequelize.transaction(async (transaction) => {
     const linkedExtractions = await ExpenseExtraction.findAll({ where: { approvedExpenseId: expense.id }, transaction });
     const subscriptionPayments = await SubscriptionPayment.findAll({ where: { expenseId: expense.id }, transaction });

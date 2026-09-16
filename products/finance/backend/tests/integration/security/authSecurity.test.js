@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { readFile } from 'node:fs/promises';
 import app from '../../../src/app.js';
 import User, { USER_ROLES } from '../../../src/models/User.js';
+import Tenant from '../../../src/models/Tenant.js';
 import Student from '../../../src/models/Student.js';
 import Expense from '../../../src/models/Expense.js';
 import ExpenseExtraction from '../../../src/models/ExpenseExtraction.js';
@@ -13,6 +14,7 @@ import JournalLine from '../../../src/models/JournalLine.js';
 import SubscriptionPayment from '../../../src/models/SubscriptionPayment.js';
 import Session from '../../../src/models/Session.js';
 import AuditLog from '../../../src/models/AuditLog.js';
+import CompanyProfile from '../../../src/models/CompanyProfile.js';
 import { authorizeRoles } from '../../../src/middleware/authMiddleware.js';
 import sequelize from '../../../src/config/db.js';
 import { hashToken } from '../../../src/services/auth/sessionService.js';
@@ -60,6 +62,7 @@ const makeUser = async (overrides = {}) => ({
   password: await bcrypt.hash('CorrectPassword1', 4),
   role: USER_ROLES.USER,
   phone: null,
+  tenantId: 1,
   save: async function save() { return this; },
   ...overrides,
 });
@@ -181,14 +184,18 @@ test('normal user can delete an expense only with a proper reason', async () => 
   let deletedSubscriptionPayment = false;
   let deletedJournalEntry = false;
   let deletedJournalLine = false;
+  const originalExpenseFindOne = Expense.findOne;
   User.findByPk = async () => user;
-  Expense.findByPk = async () => ({
+  const mockExpense = {
     id: 91,
+    tenantId: user.tenantId,
     category: 'Office',
     amount: 250,
     destroy: async ({ transaction } = {}) => { destroyed = Boolean(transaction); },
-    toJSON: () => ({ id: 91, category: 'Office', amount: 250 }),
-  });
+    toJSON: () => ({ id: 91, tenantId: user.tenantId, category: 'Office', amount: 250 }),
+  };
+  Expense.findByPk = async () => mockExpense;
+  Expense.findOne = async () => mockExpense;
   ExpenseExtraction.findAll = async () => [{ id: 1, approvedExpenseId: 91 }];
   ExpenseExtraction.update = async () => { unlinkedExtraction = true; return [1]; };
   SubscriptionPayment.findAll = async () => [{ id: 2, expenseId: 91 }];
@@ -214,6 +221,7 @@ test('normal user can delete an expense only with a proper reason', async () => 
   } finally {
     User.findByPk = originalUserFindByPk;
     Expense.findByPk = originalExpenseFindByPk;
+    Expense.findOne = originalExpenseFindOne;
     ExpenseExtraction.findAll = originalExtractionFindAll;
     ExpenseExtraction.update = originalExtractionUpdate;
     SubscriptionPayment.findAll = originalSubscriptionPaymentFindAll;
@@ -253,11 +261,45 @@ test('authenticated normal user can still create a standard finance record', asy
   }
 });
 
+test('legacy subscriptions query restricts results strictly to the authenticated tenant and isolates Tenant A from Tenant B', async () => {
+  const originalUserFindByPk = User.findByPk;
+  const originalTenantFindByPk = Tenant.findByPk;
+  const originalExpenseFindAll = Expense.findAll;
+  const userA = await makeUser({ id: 1, tenantId: 101 });
+  const mockExpenses = [
+    { id: 1, isSubscription: true, tenantId: 101, description: 'Tenant A SaaS' },
+    { id: 2, isSubscription: true, tenantId: 102, description: 'Tenant B SaaS' },
+  ];
+  User.findByPk = async (id) => (id === 1 ? userA : null);
+  Tenant.findByPk = async (id) => ({ id, status: 'Active' });
+  Expense.findAll = async (options) => {
+    return mockExpenses.filter((e) => e.isSubscription && e.tenantId === options.where.tenantId);
+  };
+  try {
+    const tokenA = signSessionToken(userA.id);
+    await withServer(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/subscriptions/legacy`, { headers: { Authorization: `Bearer ${tokenA}` } });
+      assert.equal(response.status, 200);
+      const data = await response.json();
+      assert.equal(data.legacySubscriptions.length, 1);
+      assert.equal(data.legacySubscriptions[0].tenantId, 101);
+      assert.equal(data.legacySubscriptions[0].description, 'Tenant A SaaS');
+    });
+  } finally {
+    User.findByPk = originalUserFindByPk;
+    Tenant.findByPk = originalTenantFindByPk;
+    Expense.findAll = originalExpenseFindAll;
+  }
+});
+
 test('registration is blocked in production and permitted in opted development backend policy', async () => {
   const originalEnvironment = process.env.NODE_ENV;
   const originalRegistrationEnabled = process.env.REGISTRATION_ENABLED;
   const originalFindOne = User.findOne;
   const originalCreate = User.create;
+  const originalTenantFindOne = Tenant.findOne;
+  const originalTenantCreate = Tenant.create;
+  const originalCompanyProfileCreate = CompanyProfile.create;
   try {
     process.env.NODE_ENV = 'production';
     process.env.REGISTRATION_ENABLED = 'false';
@@ -268,8 +310,11 @@ test('registration is blocked in production and permitted in opted development b
 
     process.env.NODE_ENV = 'development';
     process.env.REGISTRATION_ENABLED = 'true';
+    Tenant.findOne = async () => null;
+    Tenant.create = async (values) => ({ id: 50, ...values });
     User.findOne = async () => null;
-    User.create = async (values) => ({ id: 2, role: USER_ROLES.USER, phone: null, ...values });
+    User.create = async (values) => ({ id: 2, role: USER_ROLES.ADMIN, phone: null, ...values });
+    CompanyProfile.create = async (values) => ({ id: 50, ...values });
     await withServer(async (baseUrl) => {
       const created = await fetch(`${baseUrl}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'new-user', email: 'new@example.com', password: 'StrongPassword1!' }) });
       const body = await created.json();
@@ -282,6 +327,9 @@ test('registration is blocked in production and permitted in opted development b
     else process.env.REGISTRATION_ENABLED = originalRegistrationEnabled;
     User.findOne = originalFindOne;
     User.create = originalCreate;
+    Tenant.findOne = originalTenantFindOne;
+    Tenant.create = originalTenantCreate;
+    CompanyProfile.create = originalCompanyProfileCreate;
   }
 });
 

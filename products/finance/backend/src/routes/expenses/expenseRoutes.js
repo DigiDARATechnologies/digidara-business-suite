@@ -9,6 +9,7 @@ import {
   triggerSubscriptionExpiryHandler,
 } from '../../controllers/expenses/expenseController.js';
 import { protect } from '../../middleware/authMiddleware.js';
+import { requireEntitlement } from '../../middleware/entitlementMiddleware.js';
 
 const router = express.Router();
 
@@ -18,7 +19,7 @@ router.use(protect);
 router.get('/expiring-soon', getExpiringSubscriptionsHandler);
 router.post('/check-expiries', triggerSubscriptionExpiryHandler);
 
-router.post('/', createExpense);
+router.post('/', requireEntitlement('expenses'), createExpense);
 router.get('/', getExpenses);
 router.get('/:id', getExpenseById);
 router.put('/:id', updateExpense);

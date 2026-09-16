@@ -36,42 +36,43 @@ const publicInvoiceList = (invoices) => invoices.slice(0, 10).map((invoice) => (
   paymentStatus: String(invoice.paymentStatus || '').trim() || 'Unpaid',
 }));
 
-export const buildFinanceContext = async ({ intent, message }) => {
-  const snapshot = await loadFinanceSnapshot();
+export const buildFinanceContext = async ({ intent, message }, tenantId) => {
+  if (!tenantId) throw new Error('[financeContextService] tenantId is required.');
+  const snapshot = await loadFinanceSnapshot(tenantId);
   const period = detectPeriod(message);
   const text = normalizeText(message);
-  const overview = await getFinanceOverview(snapshot);
+  const overview = await getFinanceOverview(snapshot, tenantId);
   let data = { ...overview, period };
   const dataLimitations = [...overview.dataLimitations];
 
   if (intent === 'finance_summary') {
     data = period === 'today'
-      ? { ...await getTodaySummary(snapshot), currency: 'INR', dataLimitations }
+      ? { ...await getTodaySummary(snapshot, tenantId), currency: 'INR', dataLimitations }
       : { ...overview, period, dataLimitations };
   }
 
   if (intent === 'revenue_query') {
-    if (period === 'today') data = { ...await getTodayRevenue(snapshot), period, currency: 'INR', dataLimitations };
-    else if (period === 'current_month') data = { ...await getMonthlyRevenue(snapshot), period, currency: 'INR', dataLimitations };
-    else data = { ...await getTotalCollectedRevenue(snapshot), period, currency: 'INR', dataLimitations };
+    if (period === 'today') data = { ...await getTodayRevenue(snapshot, tenantId), period, currency: 'INR', dataLimitations };
+    else if (period === 'current_month') data = { ...await getMonthlyRevenue(snapshot, tenantId), period, currency: 'INR', dataLimitations };
+    else data = { ...await getTotalCollectedRevenue(snapshot, tenantId), period, currency: 'INR', dataLimitations };
   }
 
   if (intent === 'expense_query') {
-    if (period === 'today') data = { ...await getTodayExpenses(snapshot), period, currency: 'INR', dataLimitations };
-    else if (period === 'current_month') data = { ...await getMonthlyExpenses(snapshot), period, currency: 'INR', dataLimitations };
-    else data = { ...await getTotalExpenses(snapshot), period, currency: 'INR', dataLimitations };
+    if (period === 'today') data = { ...await getTodayExpenses(snapshot, tenantId), period, currency: 'INR', dataLimitations };
+    else if (period === 'current_month') data = { ...await getMonthlyExpenses(snapshot, tenantId), period, currency: 'INR', dataLimitations };
+    else data = { ...await getTotalExpenses(snapshot, tenantId), period, currency: 'INR', dataLimitations };
   }
 
   if (intent === 'profit_query') {
-    data = { ...await getNetProfit(snapshot), period, currency: 'INR', dataLimitations };
+    data = { ...await getNetProfit(snapshot, tenantId), period, currency: 'INR', dataLimitations };
   }
 
   if (intent === 'invoice_query' || intent === 'payment_query') {
-    const invoiceSummary = await getInvoiceSummary(snapshot);
+    const invoiceSummary = await getInvoiceSummary(snapshot, tenantId);
     data = { ...invoiceSummary, period, currency: 'INR', dataLimitations };
-    if (text.includes('overdue')) data.overdueInvoices = publicInvoiceList(await getOverdueInvoices(snapshot));
-    if (text.includes('unpaid')) data.unpaidInvoices = publicInvoiceList(await getUnpaidInvoices(snapshot));
-    if (text.includes('follow') || text.includes('due')) data.followUpInvoices = await getUpcomingDueInvoices(snapshot);
+    if (text.includes('overdue')) data.overdueInvoices = publicInvoiceList(await getOverdueInvoices(snapshot, tenantId));
+    if (text.includes('unpaid')) data.unpaidInvoices = publicInvoiceList(await getUnpaidInvoices(snapshot, tenantId));
+    if (text.includes('follow') || text.includes('due')) data.followUpInvoices = await getUpcomingDueInvoices(snapshot, tenantId);
     const requestedNumber = String(message || '').match(/\bDD[\w/-]*\d\b/i)?.[0];
     if (requestedNumber) {
       const compact = (value) => String(value || '').replace(/[^a-z0-9]/gi, '').toLowerCase();
@@ -82,12 +83,12 @@ export const buildFinanceContext = async ({ intent, message }) => {
   }
 
   if (intent === 'student_query') {
-    data = { ...await getStudentSummary(snapshot), period, currency: 'INR' };
+    data = { ...await getStudentSummary(snapshot, tenantId), period, currency: 'INR' };
   }
 
   if (intent === 'client_query') {
     const recentClientPayments = (snapshot.payments || []).filter((payment) => payment.paymentType === 'invoice' && payment.status === 'completed' && payment.clientId).sort((a, b) => String(b.paymentDate).localeCompare(String(a.paymentDate))).slice(0, 5).map((payment) => ({ clientName: snapshot.clients.find((client) => Number(client.id) === Number(payment.clientId))?.clientName || 'Linked client', amount: toNumber(payment.amount), paymentDate: payment.paymentDate }));
-    data = { ...await getClientSummary(snapshot), topClients: await getTopClients(snapshot), clientIntelligence: await getClientIntelligence(snapshot), recentClientPayments, period, currency: 'INR' };
+    data = { ...await getClientSummary(snapshot, tenantId), topClients: await getTopClients(snapshot, tenantId), clientIntelligence: await getClientIntelligence(snapshot), recentClientPayments, period, currency: 'INR' };
   }
 
   if (intent === 'report_query') {

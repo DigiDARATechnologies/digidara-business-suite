@@ -1,5 +1,6 @@
 import express from 'express';
 import { authorizeRoles, protect } from '../../middleware/authMiddleware.js';
+import { requireEntitlement } from '../../middleware/entitlementMiddleware.js';
 import { USER_ROLES } from '../../models/User.js';
 import { activateContract, createClientContract, createContractTemplate, deleteContract, generateContractPdf, getContractById, getContractDocumentFile, getNextContractNumberPreview, listContractDocuments, listContracts, listContractTemplates, sendContractToClient, transitionContract, updateContract, uploadContractDocument } from '../../controllers/contracts/contractController.js';
 import { maxContractUploadBytes } from '../../services/contracts/contractDocumentStorageService.js';
@@ -7,7 +8,7 @@ import { maxContractUploadBytes } from '../../services/contracts/contractDocumen
 export const contractRouter = express.Router();
 contractRouter.use(protect);
 contractRouter.get('/', listContracts);
-contractRouter.post('/', createClientContract);
+contractRouter.post('/', requireEntitlement('contracts'), createClientContract);
 contractRouter.get('/next-number', getNextContractNumberPreview);
 contractRouter.get('/templates/list', listContractTemplates);
 contractRouter.post('/templates', authorizeRoles(USER_ROLES.ADMIN), createContractTemplate);

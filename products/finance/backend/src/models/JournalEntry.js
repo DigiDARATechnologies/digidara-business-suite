@@ -7,6 +7,14 @@ const JournalEntry = sequelize.define('JournalEntry', {
     autoIncrement: true,
     primaryKey: true,
   },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   entryDate: {
     type: DataTypes.DATEONLY,
     allowNull: false,

@@ -34,6 +34,15 @@ const errorMiddleware = (err, req, res, next) => {
   }
 
   // ── Generic Fallback ──
+  
+  if (err.name === 'EntitlementLimitError') {
+    return res.status(429).json({
+      success: false,
+      code: 'ENTITLEMENT_LIMIT_REACHED',
+      feature: err.featureKey,
+      message: err.message
+    });
+  }
   const safeMessage = statusCode >= 500 && process.env.NODE_ENV === 'production'
     ? 'An unexpected server error occurred.'
     : err.message || 'An unexpected server error occurred.';
@@ -42,8 +51,8 @@ const errorMiddleware = (err, req, res, next) => {
 
   res.status(statusCode).json({
     message: safeMessage,
-    // Only show the stack trace in development mode for debugging
-    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,
+    // Include stack trace only for server errors (5xx) in development mode
+    ...(statusCode >= 500 && process.env.NODE_ENV === 'development' ? { stack: err.stack } : {}),
   });
 };
 

@@ -54,25 +54,33 @@ const invoicePosition = (snapshot, invoice, asOfDate = new Date()) => {
 };
 export const getSnapshotInvoicePosition = invoicePosition;
 
-let cachedSnapshot = null;
+let cachedSnapshots = new Map();
 
-export const loadFinanceSnapshot = async () => {
+export const loadFinanceSnapshot = async (tenantId) => {
+  if (!tenantId) throw new Error('[financeDataService] tenantId is required to load a snapshot.');
+  
   const [students, clients, invoices, expenses, payments] = await Promise.all([
-    Student.findAll({ attributes: ['id', 'name', 'fees', 'status'] }),
-    Client.findAll({ attributes: ['id', 'clientName', 'company', 'amount', 'status'] }),
-    Invoice.findAll({ attributes: ['id', 'clientId', 'invoiceNumber', 'amount', 'currency', 'issueDate', 'dueDate', 'invoiceStatus', 'paymentStatus', 'createdAt', 'updatedAt'] }),
-    Expense.findAll({ attributes: ['id', 'category', 'expenseType', 'amount', 'expenseDate', 'description', 'createdAt'] }),
-    Payment.findAll({ attributes: ['id', 'invoiceId', 'studentId', 'clientId', 'paymentType', 'amount', 'paymentDate', 'paymentMethod', 'status', 'createdAt'] }),
+    Student.findAll({ where: { tenantId }, attributes: ['id', 'name', 'fees', 'status'] }),
+    Client.findAll({ where: { tenantId }, attributes: ['id', 'clientName', 'company', 'amount', 'status'] }),
+    Invoice.findAll({ where: { tenantId }, attributes: ['id', 'clientId', 'invoiceNumber', 'amount', 'currency', 'issueDate', 'dueDate', 'invoiceStatus', 'paymentStatus', 'createdAt', 'updatedAt'] }),
+    Expense.findAll({ where: { tenantId }, attributes: ['id', 'category', 'expenseType', 'amount', 'expenseDate', 'description', 'createdAt'] }),
+    Payment.findAll({ where: { tenantId }, attributes: ['id', 'invoiceId', 'studentId', 'clientId', 'paymentType', 'amount', 'paymentDate', 'paymentMethod', 'status', 'createdAt'] }),
   ]);
 
-  cachedSnapshot = { students, clients, invoices, expenses, payments, loadedAt: new Date() };
-  return cachedSnapshot;
+  const snapshot = { students, clients, invoices, expenses, payments, loadedAt: new Date() };
+  cachedSnapshots.set(tenantId, snapshot);
+  return snapshot;
 };
 
-const getSnapshot = async (snapshot) => snapshot || cachedSnapshot || loadFinanceSnapshot();
+const getSnapshot = async (snapshot, tenantId) => {
+  if (snapshot) return snapshot;
+  if (!tenantId) throw new Error('[financeDataService] tenantId is required for getSnapshot.');
+  if (cachedSnapshots.has(tenantId)) return cachedSnapshots.get(tenantId);
+  return loadFinanceSnapshot(tenantId);
+};
 
-export const getTodayRevenue = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getTodayRevenue = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const { invoices } = loaded;
   const today = toDateKey();
   const transactional = (loaded.payments || []).filter((payment) => payment.paymentType === 'invoice' && payment.status === 'completed' && toDateKey(payment.paymentDate) === today);
@@ -88,8 +96,8 @@ export const getTodayRevenue = async (snapshot) => {
   };
 };
 
-export const getTotalCollectedRevenue = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getTotalCollectedRevenue = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const transactional = (loaded.payments || []).filter((payment) => payment.paymentType === 'invoice' && payment.status === 'completed');
   const legacy = loaded.invoices.filter((invoice) => invoicePosition(loaded, invoice).legacyPaid);
   return {
@@ -100,8 +108,8 @@ export const getTotalCollectedRevenue = async (snapshot) => {
   };
 };
 
-export const getMonthlyRevenue = async (snapshot, month = monthKey(new Date())) => {
-  const loaded = await getSnapshot(snapshot);
+export const getMonthlyRevenue = async (snapshot, tenantId, month = monthKey(new Date())) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const transactional = (loaded.payments || []).filter((payment) => payment.paymentType === 'invoice' && payment.status === 'completed' && monthKey(payment.paymentDate) === month);
   const legacy = loaded.invoices.filter((invoice) => invoicePosition(loaded, invoice).legacyPaid && monthKey(invoiceRecordDate(invoice)) === month);
   return {
@@ -116,16 +124,16 @@ export const getMonthlyRevenue = async (snapshot, month = monthKey(new Date())) 
   };
 };
 
-export const getTotalExpenses = async (snapshot) => {
-  const { expenses } = await getSnapshot(snapshot);
+export const getTotalExpenses = async (snapshot, tenantId) => {
+  const { expenses } = await getSnapshot(snapshot, tenantId);
   return {
     totalExpenses: sumAmounts(expenses),
     expenseCount: expenses.length,
   };
 };
 
-export const getTodayExpenses = async (snapshot) => {
-  const { expenses } = await getSnapshot(snapshot);
+export const getTodayExpenses = async (snapshot, tenantId) => {
+  const { expenses } = await getSnapshot(snapshot, tenantId);
   const today = toDateKey();
   const todayExpenses = expenses.filter((expense) => toDateKey(expense.expenseDate || expense.createdAt) === today);
   return {
@@ -135,8 +143,8 @@ export const getTodayExpenses = async (snapshot) => {
   };
 };
 
-export const getMonthlyExpenses = async (snapshot, month = monthKey(new Date())) => {
-  const { expenses } = await getSnapshot(snapshot);
+export const getMonthlyExpenses = async (snapshot, tenantId, month = monthKey(new Date())) => {
+  const { expenses } = await getSnapshot(snapshot, tenantId);
   const monthExpenses = expenses.filter((expense) => monthKey(expense.expenseDate || expense.createdAt) === month);
   return {
     month,
@@ -145,9 +153,9 @@ export const getMonthlyExpenses = async (snapshot, month = monthKey(new Date()))
   };
 };
 
-export const getNetProfit = async (snapshot) => {
-  const revenue = await getTotalCollectedRevenue(snapshot);
-  const expenses = await getTotalExpenses(snapshot);
+export const getNetProfit = async (snapshot, tenantId) => {
+  const revenue = await getTotalCollectedRevenue(snapshot, tenantId);
+  const expenses = await getTotalExpenses(snapshot, tenantId);
   return {
     collectedRevenue: revenue.collectedRevenue,
     totalExpenses: expenses.totalExpenses,
@@ -155,8 +163,8 @@ export const getNetProfit = async (snapshot) => {
   };
 };
 
-export const getInvoiceSummary = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getInvoiceSummary = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const { invoices } = loaded;
   const byStatus = invoices.reduce((acc, invoice) => {
     const status = invoicePosition(loaded, invoice).status;
@@ -182,13 +190,13 @@ export const getInvoiceSummary = async (snapshot) => {
   };
 };
 
-export const getUnpaidInvoices = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getUnpaidInvoices = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   return loaded.invoices.filter((invoice) => ['unpaid', 'partial'].includes(invoicePosition(loaded, invoice).status));
 };
 
-export const getOverdueInvoices = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getOverdueInvoices = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const { invoices } = loaded;
   const today = toDateKey();
   return invoices.filter((invoice) => {
@@ -197,13 +205,13 @@ export const getOverdueInvoices = async (snapshot) => {
   });
 };
 
-export const getPendingInvoices = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getPendingInvoices = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   return loaded.invoices.filter((invoice) => invoicePosition(loaded, invoice).status === 'pending');
 };
 
-export const getStudentSummary = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getStudentSummary = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const { students } = loaded;
   const completedStudentPayments = (loaded.payments || []).filter((payment) => payment.paymentType === 'student_fee' && payment.status === 'completed');
   const totalRecordedFees = students.reduce((sum, student) => sum + toNumber(student.fees), 0);
@@ -217,8 +225,8 @@ export const getStudentSummary = async (snapshot) => {
   };
 };
 
-export const getClientSummary = async (snapshot) => {
-  const { clients } = await getSnapshot(snapshot);
+export const getClientSummary = async (snapshot, tenantId) => {
+  const { clients } = await getSnapshot(snapshot, tenantId);
   return {
     clientCount: clients.length,
     totalRecordedClientAmount: clients.reduce((sum, client) => sum + toNumber(client.amount), 0),
@@ -226,8 +234,8 @@ export const getClientSummary = async (snapshot) => {
   };
 };
 
-export const getTopClients = async (snapshot) => {
-  const { clients } = await getSnapshot(snapshot);
+export const getTopClients = async (snapshot, tenantId) => {
+  const { clients } = await getSnapshot(snapshot, tenantId);
   return clients
     .filter((client) => toNumber(client.amount) > 0)
     .sort((a, b) => toNumber(b.amount) - toNumber(a.amount))
@@ -239,8 +247,8 @@ export const getTopClients = async (snapshot) => {
     }));
 };
 
-export const getUpcomingDueInvoices = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getUpcomingDueInvoices = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const { invoices } = loaded;
   const unpaidStatuses = new Set(['unpaid', 'partial', 'pending', 'overdue']);
   return invoices
@@ -255,10 +263,10 @@ export const getUpcomingDueInvoices = async (snapshot) => {
     }));
 };
 
-export const getTodaySummary = async (snapshot) => {
-  const revenue = await getTodayRevenue(snapshot);
-  const expenses = await getTodayExpenses(snapshot);
-  const invoiceSummary = await getInvoiceSummary(snapshot);
+export const getTodaySummary = async (snapshot, tenantId) => {
+  const revenue = await getTodayRevenue(snapshot, tenantId);
+  const expenses = await getTodayExpenses(snapshot, tenantId);
+  const invoiceSummary = await getInvoiceSummary(snapshot, tenantId);
   return {
     period: 'today',
     date: revenue.date,
@@ -273,16 +281,16 @@ export const getTodaySummary = async (snapshot) => {
   };
 };
 
-export const getFinanceOverview = async (snapshot) => {
-  const loaded = await getSnapshot(snapshot);
+export const getFinanceOverview = async (snapshot, tenantId) => {
+  const loaded = await getSnapshot(snapshot, tenantId);
   const [revenue, expenses, invoiceSummary, studentSummary, clientSummary, topClients, upcomingDueInvoices] = await Promise.all([
-    getTotalCollectedRevenue(loaded),
-    getTotalExpenses(loaded),
-    getInvoiceSummary(loaded),
-    getStudentSummary(loaded),
-    getClientSummary(loaded),
-    getTopClients(loaded),
-    getUpcomingDueInvoices(loaded),
+    getTotalCollectedRevenue(loaded, tenantId),
+    getTotalExpenses(loaded, tenantId),
+    getInvoiceSummary(loaded, tenantId),
+    getStudentSummary(loaded, tenantId),
+    getClientSummary(loaded, tenantId),
+    getTopClients(loaded, tenantId),
+    getUpcomingDueInvoices(loaded, tenantId),
   ]);
 
   return {

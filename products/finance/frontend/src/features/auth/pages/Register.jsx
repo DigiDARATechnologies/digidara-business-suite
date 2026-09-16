@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import Logo from '../../../components/common/Logo';
 import { useToast } from '../../../context/ToastContext';
 import { 
-  FiMail, FiLock, FiUser, FiEye, FiEyeOff, 
+  FiMail, FiLock, FiUser, FiBriefcase, FiEye, FiEyeOff, 
   FiCheckCircle, FiShield, FiBarChart2, FiCpu 
 } from 'react-icons/fi';
 import { useAuth } from '../../../context/AuthContext';
@@ -13,7 +13,7 @@ export default function Register() {
   const { addToast } = useToast();
   const navigate = useNavigate();
 
-  const [formData, setFormData] = useState({ username: '', email: '', password: '' });
+  const [formData, setFormData] = useState({ username: '', email: '', password: '', organizationName: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [focusedField, setFocusedField] = useState(null);
   const [formError, setFormError] = useState('');
@@ -37,9 +37,15 @@ export default function Register() {
     e.preventDefault();
     const username = formData.username.trim();
     const email = formData.email.trim().toLowerCase();
+    const organizationName = formData.organizationName.trim();
 
     if (username.length < 2) {
       setFormError('Enter your full name.');
+      return;
+    }
+
+    if (!organizationName || organizationName.length < 2) {
+      setFormError('Enter your organization or company name.');
       return;
     }
 
@@ -53,9 +59,9 @@ export default function Register() {
       return;
     }
 
-    const result = await register({ username, email, password: formData.password });
+    const result = await register({ username, email, password: formData.password, organizationName });
     if (result.success) {
-      addToast('Account created successfully!', 'success');
+      addToast('Organization account created successfully!', 'success');
       navigate('/dashboard', { replace: true });
     } else {
       setFormError(result.message);
@@ -181,6 +187,28 @@ export default function Register() {
                   onBlur={() => setFocusedField(null)}
                   className="w-full pl-11 pr-4 h-[52px] bg-white border border-[var(--border)] rounded-[12px] text-[#111827] focus:outline-none focus:ring-2 focus:ring-[var(--purple-500)] focus:border-[var(--purple-600)] transition-all font-medium placeholder-slate-400 shadow-sm text-sm"
                   placeholder="Your full name"
+                />
+              </div>
+            </div>
+
+            {/* Organization Name */}
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="organizationName" className="text-xs font-bold text-slate-700">Organization / Company Name</label>
+              <div className="relative">
+                <div className={`absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none transition-colors ${focusedField === 'organizationName' ? 'text-[var(--purple-600)]' : 'text-slate-400'}`}>
+                  <FiBriefcase size={18} />
+                </div>
+                <input
+                  id="organizationName"
+                  name="organizationName"
+                  type="text"
+                  required
+                  value={formData.organizationName}
+                  onChange={handleChange}
+                  onFocus={() => setFocusedField('organizationName')}
+                  onBlur={() => setFocusedField(null)}
+                  className="w-full pl-11 pr-4 h-[52px] bg-white border border-[var(--border)] rounded-[12px] text-[#111827] focus:outline-none focus:ring-2 focus:ring-[var(--purple-500)] focus:border-[var(--purple-600)] transition-all font-medium placeholder-slate-400 shadow-sm text-sm"
+                  placeholder="Acme Inc. or Business Name"
                 />
               </div>
             </div>

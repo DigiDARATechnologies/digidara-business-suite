@@ -11,6 +11,7 @@ import {
   FiSettings,
   FiSun,
   FiUser,
+  FiBox,
 } from "react-icons/fi";
 import PageHeader from "../../../components/ui/PageHeader";
 import { useAuth } from "../../../context/AuthContext";
@@ -33,6 +34,15 @@ const settingCards = [
     group: "Account",
     priority: "Personal details",
     tone: "border-emerald-200 bg-[linear-gradient(135deg,#ECFDF5_0%,#FFFFFF_62%,#D1FAE5_100%)] text-emerald-700",
+  },
+  {
+    icon: FiBox,
+    label: "Plan & Usage",
+    description: "View your current SaaS plan, feature limits, and track your workspace usage.",
+    to: "/settings/plan",
+    group: "Account",
+    priority: "Subscription details",
+    tone: "border-fuchsia-200 bg-[linear-gradient(135deg,#FDF4FF_0%,#FFFFFF_62%,#FAE8FF_100%)] text-fuchsia-700",
   },
   {
     icon: FiFileText,
@@ -69,6 +79,16 @@ const settingCards = [
     group: "Security",
     priority: "Account protection",
     tone: "border-rose-200 bg-[linear-gradient(135deg,#FFF1F2_0%,#FFFFFF_62%,#FFE4E6_100%)] text-rose-700",
+  },
+  {
+    icon: FiUser,
+    label: "Team Management",
+    description: "Invite team members, manage roles, and review organization invitations.",
+    to: "/settings/team",
+    group: "Organization",
+    priority: "Admin team control",
+    tone: "border-purple-200 bg-[linear-gradient(135deg,#FAF5FF_0%,#FFFFFF_62%,#F3E8FF_100%)] text-purple-700",
+    adminOnly: true,
   },
   {
     icon: FiActivity,

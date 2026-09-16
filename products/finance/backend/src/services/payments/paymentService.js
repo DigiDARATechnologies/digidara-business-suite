@@ -1,7 +1,10 @@
 import sequelize from '../../config/db.js';
+import { tenantFind, tenantFindAll } from '../../utils/tenantHelpers.js';
 import Invoice from '../../models/Invoice.js';
 import Student from '../../models/Student.js';
 import Client from '../../models/Client.js';
+import { normalizeDateOnly } from '../../utils/dateOnly.js';
+import EntitlementService from '../saas/entitlementService.js';
 import Payment from '../../models/Payment.js';
 import '../../models/associations.js';
 import { getSnapshotInvoicePosition, normalizePaymentStatus, toDateKey, toNumber } from '../finance/financeDataService.js';
@@ -12,6 +15,11 @@ import { runPaymentMatchingAgent } from './paymentMatchingService.js';
 export const PAYMENT_METHODS = Object.freeze(['Cash', 'UPI', 'Bank Transfer', 'Card', 'Cheque', 'Other']);
 const money = (value) => Math.round((toNumber(value) + Number.EPSILON) * 100) / 100;
 const serviceError = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+const assertTenantId = (tenantId) => {
+  if (tenantId === undefined || tenantId === null) {
+    throw Object.assign(new Error('[paymentService] tenantId is required but was not provided. Ensure req.user.tenantId is propagated from the controller.'), { statusCode: 500 });
+  }
+};
 const fingerprintPayment = (targetType, targetId, payload) => createHash('sha256').update(JSON.stringify({
   targetType,
   targetId: String(targetId),
@@ -49,13 +57,14 @@ export const deriveInvoicePaymentStatus = ({ invoice, completedPaidAmount, hasAn
   return 'Unpaid';
 };
 
-export const getInvoicePaymentPosition = async (invoiceOrId, transaction) => {
-  const invoice = typeof invoiceOrId === 'object' ? invoiceOrId : await Invoice.findByPk(invoiceOrId, { transaction });
+export const getInvoicePaymentPosition = async (invoiceOrId, tenantId, transaction) => {
+  assertTenantId(tenantId);
+  const invoice = typeof invoiceOrId === 'object' ? invoiceOrId : await tenantFind(Invoice, invoiceOrId, tenantId, { transaction });
   if (!invoice) throw serviceError('Invoice not found.', 404);
   const [transactionalPaidAmount, paymentRowCount, lastPayment] = await Promise.all([
-    completedTotal({ invoiceId: invoice.id }, transaction),
-    Payment.count({ where: { invoiceId: invoice.id }, transaction }),
-    Payment.findOne({ where: { invoiceId: invoice.id, status: 'completed' }, order: [['paymentDate', 'DESC'], ['id', 'DESC']], transaction }),
+    completedTotal({ invoiceId: invoice.id, tenantId }, transaction),
+    Payment.count({ where: { invoiceId: invoice.id, tenantId }, transaction }),
+    Payment.findOne({ where: { invoiceId: invoice.id, tenantId, status: 'completed' }, order: [['paymentDate', 'DESC'], ['id', 'DESC']], transaction }),
   ]);
   const legacyPaid = paymentRowCount === 0 && normalizePaymentStatus(invoice.paymentStatus) === 'paid';
   const paidAmount = legacyPaid ? money(invoice.amount) : transactionalPaidAmount;
@@ -71,21 +80,21 @@ export const getInvoicePaymentPosition = async (invoiceOrId, transaction) => {
   };
 };
 
-export const calculateInvoicePaidAmount = async (invoiceId, transaction) => (await getInvoicePaymentPosition(invoiceId, transaction)).paidAmount;
-export const calculateInvoiceBalance = async (invoiceId, transaction) => (await getInvoicePaymentPosition(invoiceId, transaction)).balanceDue;
+export const calculateInvoicePaidAmount = async (invoiceId, tenantId, transaction) => (await getInvoicePaymentPosition(invoiceId, tenantId, transaction)).paidAmount;
+export const calculateInvoiceBalance = async (invoiceId, tenantId, transaction) => (await getInvoicePaymentPosition(invoiceId, tenantId, transaction)).balanceDue;
 
-export const calculateStudentPaidAmount = async (studentId, transaction) => {
+export const calculateStudentPaidAmount = async (studentId, tenantId, transaction) => {
   const [directPaidAmount, invoices] = await Promise.all([
-    completedTotal({ studentId }, transaction),
-    Invoice.findAll({ where: { studentId }, transaction }),
+    completedTotal({ studentId, tenantId }, transaction),
+    tenantFindAll(Invoice, tenantId, { where: { studentId }, transaction }),
   ]);
-  const invoicePositions = await Promise.all(invoices.map((invoice) => getInvoicePaymentPosition(invoice, transaction)));
+  const invoicePositions = await Promise.all(invoices.map((invoice) => getInvoicePaymentPosition(invoice, tenantId, transaction)));
   return money(directPaidAmount + invoicePositions.reduce((sum, position) => sum + position.paidAmount, 0));
 };
-export const calculateStudentBalance = async (studentId, transaction) => {
-  const student = await Student.findByPk(studentId, { transaction });
+export const calculateStudentBalance = async (studentId, tenantId, transaction) => {
+  const student = await tenantFind(Student, studentId, tenantId, { transaction });
   if (!student) throw serviceError('Student not found.', 404);
-  const paidAmount = await calculateStudentPaidAmount(studentId, transaction);
+  const paidAmount = await calculateStudentPaidAmount(studentId, tenantId, transaction);
   return { studentId: student.id, totalFee: money(student.fees), paidAmount, outstandingBalance: money(Math.max(0, toNumber(student.fees) - paidAmount)) };
 };
 
@@ -107,18 +116,20 @@ const safePayment = (payment) => {
   };
 };
 
-export const recordInvoicePayment = async (invoiceId, payload, recordedBy = null, idempotencyKey = null, auditContext = null) => sequelize.transaction(async (transaction) => {
+export const recordInvoicePayment = async (invoiceId, tenantId, payload, recordedBy = null, idempotencyKey = null, auditContext = null) => sequelize.transaction(async (transaction) => {
+  assertTenantId(tenantId);
   validatePaymentInput(payload);
-  const invoice = await Invoice.findByPk(invoiceId, { transaction, lock: transaction.LOCK.UPDATE });
+  const invoice = await tenantFind(Invoice, invoiceId, tenantId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!invoice) throw serviceError('Invoice not found.', 404);
   if (invoice.invoiceStatus === 'Cancelled') throw serviceError('Payments cannot be recorded against a cancelled invoice.', 409);
   const requestFingerprint = fingerprintPayment('invoice', invoice.id, payload);
   const replay = await findIdempotentPayment(idempotencyKey, requestFingerprint, transaction);
-  if (replay) return { payment: safePayment(replay), invoice: await getInvoicePaymentPosition(invoice, transaction), idempotentReplay: true };
-  const position = await getInvoicePaymentPosition(invoice, transaction);
+  if (replay) return { payment: safePayment(replay), invoice: await getInvoicePaymentPosition(invoice, tenantId, transaction), idempotentReplay: true };
+  const position = await getInvoicePaymentPosition(invoice, tenantId, transaction);
   const amount = money(payload.amount);
   if (amount > position.balanceDue) throw serviceError(`Payment exceeds the remaining balance of ${position.balanceDue}.`);
   const payment = await Payment.create({
+    tenantId,
     invoiceId: invoice.id,
     studentId: null,
     clientId: invoice.clientId || null,
@@ -133,40 +144,51 @@ export const recordInvoicePayment = async (invoiceId, payload, recordedBy = null
     idempotencyKey,
     requestFingerprint,
   }, { transaction });
-  const updatedPosition = await getInvoicePaymentPosition(invoice, transaction);
+  const updatedPosition = await getInvoicePaymentPosition(invoice, tenantId, transaction);
   await invoice.update({ paymentStatus: updatedPosition.paymentStatus }, { transaction });
   if (auditContext) await recordAuditEvent({ action: 'PAYMENT_CREATED', entityType: 'Payment', entityId: payment.id, description: 'Invoice payment recorded.', afterData: safePayment(payment), metadata: { invoiceId: invoice.id }, context: auditContext, transaction });
+  
+  const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('payments');
+  await EntitlementService.incrementUsage(tenantId, 'payments', 1, periodStart, periodEnd, transaction);
+
   // Run the matching agent (errors are swallowed inside the agent — payment is never rolled back)
   await runPaymentMatchingAgent(payment, auditContext, transaction);
   return { payment: safePayment(payment), invoice: updatedPosition, idempotentReplay: false };
 });
 
-export const recordStudentPayment = async (studentId, payload, recordedBy = null, idempotencyKey = null, auditContext = null) => sequelize.transaction(async (transaction) => {
+export const recordStudentPayment = async (studentId, tenantId, payload, recordedBy = null, idempotencyKey = null, auditContext = null) => sequelize.transaction(async (transaction) => {
+  assertTenantId(tenantId);
   validatePaymentInput(payload);
-  const student = await Student.findByPk(studentId, { transaction, lock: transaction.LOCK.UPDATE });
+  const student = await tenantFind(Student, studentId, tenantId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!student) throw serviceError('Student not found.', 404);
   const requestFingerprint = fingerprintPayment('student_fee', student.id, payload);
   const replay = await findIdempotentPayment(idempotencyKey, requestFingerprint, transaction);
-  if (replay) return { payment: safePayment(replay), student: await calculateStudentBalance(student.id, transaction), idempotentReplay: true };
-  const position = await calculateStudentBalance(student.id, transaction);
+  if (replay) return { payment: safePayment(replay), student: await calculateStudentBalance(student.id, tenantId, transaction), idempotentReplay: true };
+  const position = await calculateStudentBalance(student.id, tenantId, transaction);
   const amount = money(payload.amount);
   if (amount > position.outstandingBalance) throw serviceError(`Payment exceeds the remaining student balance of ${position.outstandingBalance}.`);
-  const payment = await Payment.create({ studentId: student.id, invoiceId: null, clientId: null, paymentType: 'student_fee', amount, paymentDate: payload.paymentDate, paymentMethod: payload.paymentMethod, referenceNumber: payload.referenceNumber?.trim() || null, notes: payload.notes?.trim() || null, status: 'completed', recordedBy, idempotencyKey, requestFingerprint }, { transaction });
+  const payment = await Payment.create({ tenantId, studentId: student.id, invoiceId: null, clientId: null, paymentType: 'student_fee', amount, paymentDate: payload.paymentDate, paymentMethod: payload.paymentMethod, referenceNumber: payload.referenceNumber?.trim() || null, notes: payload.notes?.trim() || null, status: 'completed', recordedBy, idempotencyKey, requestFingerprint }, { transaction });
   if (auditContext) await recordAuditEvent({ action: 'PAYMENT_CREATED', entityType: 'Payment', entityId: payment.id, description: 'Student fee payment recorded.', afterData: safePayment(payment), metadata: { studentId: student.id }, context: auditContext, transaction });
+  
+  const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('payments');
+  await EntitlementService.incrementUsage(tenantId, 'payments', 1, periodStart, periodEnd, transaction);
+
   // Run the matching agent (errors are swallowed inside the agent — payment is never rolled back)
   await runPaymentMatchingAgent(payment, auditContext, transaction);
-  return { payment: safePayment(payment), student: await calculateStudentBalance(student.id, transaction), idempotentReplay: false };
+  return { payment: safePayment(payment), student: await calculateStudentBalance(student.id, tenantId, transaction), idempotentReplay: false };
 });
 
-export const recordClientPayment = async (clientId, payload, recordedBy = null, idempotencyKey = null, auditContext = null) => sequelize.transaction(async (transaction) => {
+export const recordClientPayment = async (clientId, tenantId, payload, recordedBy = null, idempotencyKey = null, auditContext = null) => sequelize.transaction(async (transaction) => {
+  assertTenantId(tenantId);
   validatePaymentInput(payload);
-  const client = await Client.findByPk(clientId, { transaction, lock: transaction.LOCK.UPDATE });
+  const client = await tenantFind(Client, clientId, tenantId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!client) throw serviceError('Client not found.', 404);
   const requestFingerprint = fingerprintPayment('client', client.id, payload);
   const replay = await findIdempotentPayment(idempotencyKey, requestFingerprint, transaction);
-  if (replay) return { payment: safePayment(replay), summary: await getClientPaymentSummary(client.id), idempotentReplay: true };
+  if (replay) return { payment: safePayment(replay), summary: await getClientPaymentSummary(client.id, tenantId), idempotentReplay: true };
   const amount = money(payload.amount);
   const payment = await Payment.create({
+    tenantId,
     clientId: client.id,
     invoiceId: null,
     studentId: null,
@@ -182,40 +204,46 @@ export const recordClientPayment = async (clientId, payload, recordedBy = null, 
     requestFingerprint,
   }, { transaction });
   if (auditContext) await recordAuditEvent({ action: 'PAYMENT_CREATED', entityType: 'Payment', entityId: payment.id, description: 'Client unlinked payment recorded.', afterData: safePayment(payment), metadata: { clientId: client.id }, context: auditContext, transaction });
+  
+  const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('payments');
+  await EntitlementService.incrementUsage(tenantId, 'payments', 1, periodStart, periodEnd, transaction);
+
   // Run the matching agent to auto-match to open client invoices
   await runPaymentMatchingAgent(payment, auditContext, transaction);
-  return { payment: safePayment(payment), summary: await getClientPaymentSummary(client.id), idempotentReplay: false };
+  return { payment: safePayment(payment), summary: await getClientPaymentSummary(client.id, tenantId), idempotentReplay: false };
 });
 
-const paymentHistory = async (where) => (await Payment.findAll({ where, order: [['paymentDate', 'DESC'], ['id', 'DESC']] })).map(safePayment);
-export const getInvoicePayments = (invoiceId) => paymentHistory({ invoiceId });
-export const getStudentPayments = (studentId) => paymentHistory({ studentId });
-export const getClientPayments = (clientId) => paymentHistory({ clientId });
+const paymentHistory = async (where, tenantId) => (await Payment.findAll({ where: { ...where, tenantId }, order: [['paymentDate', 'DESC'], ['id', 'DESC']] })).map(safePayment);
+export const getInvoicePayments = (invoiceId, tenantId) => paymentHistory({ invoiceId }, tenantId);
+export const getStudentPayments = (studentId, tenantId) => paymentHistory({ studentId }, tenantId);
+export const getClientPayments = (clientId, tenantId) => paymentHistory({ clientId }, tenantId);
 
-export const reversePayment = async (paymentId, auditContext = null, reason = null) => sequelize.transaction(async (transaction) => {
-  const payment = await Payment.findByPk(paymentId, { transaction, lock: transaction.LOCK.UPDATE });
+export const reversePayment = async (paymentId, tenantId, auditContext = null, reason = null) => sequelize.transaction(async (transaction) => {
+  assertTenantId(tenantId);
+  const payment = await tenantFind(Payment, paymentId, tenantId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!payment) throw serviceError('Payment not found.', 404);
   if (payment.status === 'reversed') throw serviceError('Payment is already reversed.', 409);
   const before = safePayment(payment);
   await payment.update({ status: 'reversed' }, { transaction });
   let position = null;
   if (payment.invoiceId) {
-    const invoice = await Invoice.findByPk(payment.invoiceId, { transaction, lock: transaction.LOCK.UPDATE });
-    position = await getInvoicePaymentPosition(invoice, transaction);
+    const invoice = await tenantFind(Invoice, payment.invoiceId, tenantId, { transaction, lock: transaction.LOCK.UPDATE });
+    position = await getInvoicePaymentPosition(invoice, tenantId, transaction);
     await invoice.update({ paymentStatus: position.paymentStatus }, { transaction });
-  } else if (payment.studentId) position = await calculateStudentBalance(payment.studentId, transaction);
+  } else if (payment.studentId) position = await calculateStudentBalance(payment.studentId, tenantId, transaction);
   if (auditContext) await recordAuditEvent({ action: 'PAYMENT_REVERSED', entityType: 'Payment', entityId: payment.id, description: 'Payment reversed.', beforeData: before, afterData: safePayment(payment), metadata: { reason: reason ? String(reason).slice(0, 500) : null, amount: before.amount }, context: auditContext, transaction });
   return { payment: safePayment(payment), position };
 });
 
-export const getClientPaymentSummary = async (clientId) => {
-  const client = await Client.findByPk(clientId);
+export const getClientPaymentSummary = async (clientId, tenantId) => {
+  assertTenantId(tenantId);
+  const client = await tenantFind(Client, clientId, tenantId);
   if (!client) throw serviceError('Client not found.', 404);
   const [invoices, paymentCount] = await Promise.all([
-    Invoice.findAll({ where: { clientId } }),
-    Payment.count({ where: { clientId } }),
+    tenantFindAll(Invoice, tenantId, { where: { clientId } }),
+    Payment.count({ where: { clientId, tenantId } }),
   ]);
-  const positions = await Promise.all(invoices.map((invoice) => getInvoicePaymentPosition(invoice)));
+  const positions = await Promise.all(invoices.map((invoice) => getInvoicePaymentPosition(invoice, tenantId)));
   return {
     clientId: client.id,
     billedAmount: money(invoices.reduce((sum, invoice) => sum + toNumber(invoice.amount), 0)),
@@ -246,15 +274,17 @@ const clientSummaryFromSnapshot = (client, invoices, payments) => {
   };
 };
 
-export const getClientPaymentSummaries = async (clients) => {
-  const [invoices, payments] = await Promise.all([Invoice.findAll(), Payment.findAll()]);
+export const getClientPaymentSummaries = async (clients, tenantId) => {
+  assertTenantId(tenantId);
+  const [invoices, payments] = await Promise.all([tenantFindAll(Invoice, tenantId), tenantFindAll(Payment, tenantId)]);
   return clients.map((client) => clientSummaryFromSnapshot(client, invoices, payments));
 };
 
-export const getStudentPaymentSummaries = async (students) => {
+export const getStudentPaymentSummaries = async (students, tenantId) => {
+  assertTenantId(tenantId);
   const [invoices, payments] = await Promise.all([
-    Invoice.findAll({ where: { studentId: students.map((student) => student.id) } }),
-    Payment.findAll(),
+    tenantFindAll(Invoice, tenantId, { where: { studentId: students.map((student) => student.id) } }),
+    tenantFindAll(Payment, tenantId),
   ]);
   return students.map((student) => {
     const directPaid = payments.filter((payment) => payment.status === 'completed' && Number(payment.studentId) === Number(student.id)).reduce((sum, payment) => sum + toNumber(payment.amount), 0);

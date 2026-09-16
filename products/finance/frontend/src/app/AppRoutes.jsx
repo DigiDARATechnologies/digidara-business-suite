@@ -5,6 +5,7 @@ import PrivateRoute from "./PrivateRoute";
 import MainLayout from "../components/layout/MainLayout";
 import Login from "../features/auth/pages/Login";
 import Register from "../features/auth/pages/Register";
+import AcceptInvitation from "../features/auth/pages/AcceptInvitation";
 import NotFound from "../features/errors/pages/NotFound";
 
 import Dashboard        from "../features/dashboard/pages/Dashboard";
@@ -31,6 +32,8 @@ import ThemeSettings        from "../features/settings/pages/ThemeSettings";
 import NotificationSettings from "../features/settings/pages/NotificationSettings";
 import SecuritySettings     from "../features/settings/pages/SecuritySettings";
 import AuditActivity        from "../features/settings/pages/AuditActivity";
+import TeamManagement       from "../features/settings/pages/TeamManagement";
+import PlanAndUsage         from "../features/settings/pages/PlanAndUsage";
 
 const Home = lazy(() => import("../features/home/pages/Home"));
 
@@ -43,6 +46,7 @@ function AppRoutes() {
         <Route path="/login"    element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/signup" element={<Register />} />
+        <Route path="/accept-invitation" element={<AcceptInvitation />} />
 
         {/* Protected Routes — redirect to /login if no token in localStorage */}
         <Route element={<PrivateRoute />}>
@@ -72,7 +76,9 @@ function AppRoutes() {
             <Route path="/settings/theme"             element={<ThemeSettings />} />
             <Route path="/settings/notifications"     element={<NotificationSettings />} />
             <Route path="/settings/security"          element={<SecuritySettings />} />
+            <Route path="/settings/plan"              element={<PlanAndUsage />} />
             <Route path="/settings/audit"             element={<AuditActivity />} />
+            <Route path="/settings/team"              element={<TeamManagement />} />
 
           </Route>
         </Route>

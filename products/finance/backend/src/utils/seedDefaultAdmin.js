@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
+import Tenant, { TENANT_STATUSES } from '../models/Tenant.js';
 
 const seedDefaultAdmin = async () => {
   const username = String(process.env.DEFAULT_ADMIN_USERNAME || '').trim();
@@ -14,22 +15,25 @@ const seedDefaultAdmin = async () => {
     throw new Error('DEFAULT_ADMIN_PASSWORD must be at least 12 characters.');
   }
 
+  // Ensure default tenant exists (slug = "digidara-default")
+  const [defaultTenant] = await Tenant.findOrCreate({
+    where: { slug: 'digidara-default' },
+    defaults: { name: 'DigiDARA Default', status: TENANT_STATUSES.ACTIVE },
+  });
+
   const existingAdmin = await User.findOne({ where: { email } });
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(password, salt);
 
   if (existingAdmin) {
     const passwordMatches = await bcrypt.compare(password, existingAdmin.password);
-
-    if (!passwordMatches || existingAdmin.role !== 'Admin' || existingAdmin.username !== username) {
-      await existingAdmin.update({
-        username,
-        password: passwordMatches ? existingAdmin.password : hashedPassword,
-        role: 'Admin',
-      });
-      console.log('Default admin user verified');
-    }
-
+    await existingAdmin.update({
+      username,
+      role: 'Admin',
+      tenantId: defaultTenant.id,
+      password: passwordMatches ? existingAdmin.password : hashedPassword,
+    });
+    console.log('Default admin user verified');
     return;
   }
 
@@ -38,8 +42,8 @@ const seedDefaultAdmin = async () => {
     email,
     password: hashedPassword,
     role: 'Admin',
+    tenantId: defaultTenant.id,
   });
-
   console.log('Default admin user created');
 };
 

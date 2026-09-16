@@ -1,4 +1,5 @@
 import asyncHandler from '../../middleware/asyncHandler.js';
+import { tenantFind, tenantFindAll } from '../../utils/tenantHelpers.js';
 import {
   getClientPaymentSummary,
   getClientPayments,
@@ -29,28 +30,50 @@ const idempotencyKey = (req) => {
 };
 
 export const createInvoicePayment = asyncHandler(async (req, res) => {
-  const result = await recordInvoicePayment(req.params.invoiceId, req.body, req.user?.id, idempotencyKey(req), auditContextFromRequest(req));
+  const result = await recordInvoicePayment(req.params.invoiceId, req.user.tenantId, req.body, req.user.id, idempotencyKey(req), auditContextFromRequest(req));
   if (!result.idempotentReplay && result.invoice.paymentStatus === 'Paid') result.paidInvoiceEmail = await sendPaidInvoiceToRecipient(req.params.invoiceId, auditContextFromRequest(req));
+  if (req.entitlementWarning) result.warning = req.entitlementWarning;
   return res.status(result.idempotentReplay ? 200 : 201).json(result);
 });
-export const listInvoicePayments = asyncHandler(async (req, res) => res.status(200).json({ payments: await getInvoicePayments(req.params.invoiceId), position: await getInvoicePaymentPosition(req.params.invoiceId) }));
+export const listInvoicePayments = asyncHandler(async (req, res) =>
+  res.status(200).json({
+    payments: await getInvoicePayments(req.params.invoiceId, req.user.tenantId),
+    position: await getInvoicePaymentPosition(req.params.invoiceId, req.user.tenantId)
+  }));
 export const createStudentPayment = asyncHandler(async (req, res) => {
-  const result = await recordStudentPayment(req.params.studentId, req.body, req.user?.id, idempotencyKey(req), auditContextFromRequest(req));
+  const result = await recordStudentPayment(req.params.studentId, req.user.tenantId, req.body, req.user.id, idempotencyKey(req), auditContextFromRequest(req));
+  if (req.entitlementWarning) result.warning = req.entitlementWarning;
   return res.status(result.idempotentReplay ? 200 : 201).json(result);
 });
-export const listStudentPayments = asyncHandler(async (req, res) => res.status(200).json({ payments: await getStudentPayments(req.params.studentId), position: await calculateStudentBalance(req.params.studentId) }));
+export const listStudentPayments = asyncHandler(async (req, res) =>
+  res.status(200).json({
+    payments: await getStudentPayments(req.params.studentId, req.user.tenantId),
+    position: await calculateStudentBalance(req.params.studentId, req.user.tenantId)
+  }));
 export const createClientPayment = asyncHandler(async (req, res) => {
-  const result = await recordClientPayment(req.params.clientId, req.body, req.user?.id, idempotencyKey(req), auditContextFromRequest(req));
+  const result = await recordClientPayment(req.params.clientId, req.user.tenantId, req.body, req.user.id, idempotencyKey(req), auditContextFromRequest(req));
+  if (req.entitlementWarning) result.warning = req.entitlementWarning;
   return res.status(result.idempotentReplay ? 200 : 201).json(result);
 });
-export const listClientPayments = asyncHandler(async (req, res) => res.status(200).json({ payments: await getClientPayments(req.params.clientId), summary: await getClientPaymentSummary(req.params.clientId) }));
+export const listClientPayments = asyncHandler(async (req, res) =>
+  res.status(200).json({
+    payments: await getClientPayments(req.params.clientId, req.user.tenantId),
+    summary: await getClientPaymentSummary(req.params.clientId, req.user.tenantId)
+  }));
 export const reverseRecordedPayment = asyncHandler(async (req, res) => {
-  const result = await reversePayment(req.params.id, auditContextFromRequest(req), req.body?.reason);
+  const payment = await tenantFind(Payment, req.params.id, req.user.tenantId);
+  if (!payment) {
+    res.status(404);
+    throw new Error('Payment not found or does not belong to tenant');
+  }
+  const result = await reversePayment(payment.id, req.user.tenantId, auditContextFromRequest(req), req.body?.reason);
   return res.status(200).json(result);
 });
-export const listStudentPaymentActivity = asyncHandler(async (_req, res) => {
+export const listStudentPaymentActivity = asyncHandler(async (req, res) => {
+  const tenantId = req.user.tenantId;
   const [payments, paidStudentInvoices] = await Promise.all([
     Payment.findAll({
+      where: { tenantId },
       include: [
         { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'course'], required: false },
         { model: Invoice, as: 'invoice', attributes: ['id', 'invoiceNumber', 'studentId'], required: false, include: [{ model: Student, as: 'student', attributes: ['id', 'name', 'email', 'course'], required: false }] },
@@ -59,7 +82,7 @@ export const listStudentPaymentActivity = asyncHandler(async (_req, res) => {
       limit: 200,
     }),
     Invoice.findAll({
-      where: { paymentStatus: 'Paid' },
+      where: { paymentStatus: 'Paid', tenantId },
       attributes: ['id', 'invoiceNumber', 'studentId', 'amount', 'issueDate', 'paymentMethod'],
       include: [
         { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'course'], required: true },

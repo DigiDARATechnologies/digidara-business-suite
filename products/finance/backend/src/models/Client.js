@@ -7,6 +7,14 @@ const Client = sequelize.define('Client', {
     autoIncrement: true,
     primaryKey: true,
   },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   clientName: {
     type: DataTypes.STRING,
     allowNull: false,

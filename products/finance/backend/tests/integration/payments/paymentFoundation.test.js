@@ -18,9 +18,12 @@ import { buildFinanceFallbackReply } from '../../../src/services/finance/finance
 const original = {
   transaction: sequelize.transaction,
   invoiceFind: Invoice.findByPk,
+  invoiceFindOne: Invoice.findOne,
   invoiceAll: Invoice.findAll,
   studentFind: Student.findByPk,
+  studentFindOne: Student.findOne,
   clientFind: Client.findByPk,
+  clientFindOne: Client.findOne,
   paymentSum: Payment.sum,
   paymentCount: Payment.count,
   paymentFindOne: Payment.findOne,
@@ -29,12 +32,27 @@ const original = {
   paymentCreate: Payment.create,
 };
 
-const restore = () => {
+function restore() {
   sequelize.transaction = original.transaction;
-  Invoice.findByPk = original.invoiceFind; Invoice.findAll = original.invoiceAll;
-  Student.findByPk = original.studentFind; Client.findByPk = original.clientFind;
+  Invoice.findByPk = original.invoiceFind;
+  Invoice.findOne = original.invoiceFindOne;
+  Invoice.findAll = original.invoiceAll;
+  Student.findByPk = original.studentFind;
+  Student.findOne = original.studentFindOne;
+  Client.findByPk = original.clientFind;
+  Client.findOne = original.clientFindOne;
+  Payment.sum = original.paymentSum;
+  Payment.count = original.paymentCount;
+  Payment.findOne = original.paymentFindOne;
+  Payment.findByPk = original.paymentFindByPk;
+  Payment.findAll = original.paymentFindAll;
+  Payment.create = original.paymentCreate;
+}
+
+  sequelize.transaction = original.transaction;
+  Invoice.findByPk = original.invoiceFind; Invoice.findOne = original.invoiceFindOne; Invoice.findAll = original.invoiceAll;
+  Student.findByPk = original.studentFind; Student.findOne = original.studentFindOne; Client.findByPk = original.clientFind; Client.findOne = original.clientFindOne;
   Payment.sum = original.paymentSum; Payment.count = original.paymentCount; Payment.findOne = original.paymentFindOne; Payment.findByPk = original.paymentFindByPk; Payment.findAll = original.paymentFindAll; Payment.create = original.paymentCreate;
-};
 
 const paymentHarness = ({ invoiceAmount = 1000, invoiceStatus = 'Unpaid', dueDate = '2026-12-31', studentFee = 800, clientId = 7, studentId = null } = {}) => {
   const rows = [];
@@ -42,8 +60,12 @@ const paymentHarness = ({ invoiceAmount = 1000, invoiceStatus = 'Unpaid', dueDat
   const student = { id: 2, fees: studentFee };
   sequelize.transaction = async (callback) => callback({ LOCK: { UPDATE: 'UPDATE' } });
   Invoice.findByPk = async (id) => Number(id) === 1 ? invoice : null;
-  Invoice.findAll = async ({ where } = {}) => where?.studentId && Number(where.studentId) === Number(invoice.studentId) ? [invoice] : [];
+  Invoice.findOne = async ({ where }) => Number(where?.id) === 1 ? invoice : null;
+  Invoice.findAll = async ({ where } = {}) => where?.studentId && Number(where.studentId) === Number(invoice.studentId) ? [invoice] : (where?.clientId && Number(where.clientId) === Number(invoice.clientId) ? [invoice] : []);
   Student.findByPk = async (id) => Number(id) === 2 ? student : null;
+  Student.findOne = async ({ where }) => Number(where?.id) === 2 ? student : null;
+  Client.findByPk = async (id) => Number(id) === 7 ? { id: 7 } : null;
+  Client.findOne = async ({ where }) => Number(where?.id) === 7 ? { id: 7 } : null;
   Payment.count = async ({ where }) => rows.filter((row) => (!where.invoiceId || row.invoiceId === where.invoiceId) && (!where.studentId || row.studentId === where.studentId)).length;
   Payment.sum = async (_field, { where }) => rows.filter((row) => row.status === where.status && (!where.invoiceId || row.invoiceId === where.invoiceId) && (!where.studentId || row.studentId === where.studentId)).reduce((sum, row) => sum + row.amount, 0);
   Payment.findOne = async ({ where }) => {
@@ -59,12 +81,12 @@ const paymentHarness = ({ invoiceAmount = 1000, invoiceStatus = 'Unpaid', dueDat
 test('invoice payments support partial, multiple, and final payment status transitions', async () => {
   const harness = paymentHarness();
   try {
-    const first = await recordInvoicePayment(1, { amount: 300, paymentDate: '2026-08-01', paymentMethod: 'UPI' }, 9);
+    const first = await recordInvoicePayment(1, 1, { amount: 300, paymentDate: '2026-08-01', paymentMethod: 'UPI' }, 9);
     assert.equal(first.invoice.balanceDue, 700);
     assert.equal(first.invoice.paymentStatus, 'Partial');
-    const second = await recordInvoicePayment(1, { amount: 200, paymentDate: '2026-08-02', paymentMethod: 'Cash' }, 9);
+    const second = await recordInvoicePayment(1, 1, { amount: 200, paymentDate: '2026-08-02', paymentMethod: 'Cash' }, 9);
     assert.equal(second.invoice.paidAmount, 500);
-    const final = await recordInvoicePayment(1, { amount: 500, paymentDate: '2026-08-03', paymentMethod: 'Bank Transfer' }, 9);
+    const final = await recordInvoicePayment(1, 1, { amount: 500, paymentDate: '2026-08-03', paymentMethod: 'Bank Transfer' }, 9);
     assert.equal(final.invoice.balanceDue, 0);
     assert.equal(final.invoice.paymentStatus, 'Paid');
     assert.equal(harness.rows.length, 3);
@@ -84,10 +106,10 @@ test('invoice-client and payment target associations are registered', async () =
 test('zero, negative, overpayment, and invalid invoice payments are rejected', async () => {
   paymentHarness();
   try {
-    await assert.rejects(() => recordInvoicePayment(1, { amount: 0, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /greater than zero/i);
-    await assert.rejects(() => recordInvoicePayment(1, { amount: -2, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /greater than zero/i);
-    await assert.rejects(() => recordInvoicePayment(1, { amount: 1001, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /exceeds/i);
-    await assert.rejects(() => recordInvoicePayment(99, { amount: 1, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /not found/i);
+    await assert.rejects(() => recordInvoicePayment(1, 1, { amount: 0, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /greater than zero/i);
+    await assert.rejects(() => recordInvoicePayment(1, 1, { amount: -2, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /greater than zero/i);
+    await assert.rejects(() => recordInvoicePayment(1, 1, { amount: 1001, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /exceeds/i);
+    await assert.rejects(() => recordInvoicePayment(99, 1, { amount: 1, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /not found/i);
   } finally { restore(); }
 });
 
@@ -96,13 +118,13 @@ test('idempotency key replays the original payment and rejects a conflicting pay
   try {
     const key = 'payment-retry-key-0001';
     const payload = { amount: 300, paymentDate: '2026-08-01', paymentMethod: 'UPI', referenceNumber: 'UPI-1' };
-    const first = await recordInvoicePayment(1, payload, 9, key);
-    const replay = await recordInvoicePayment(1, payload, 9, key);
+    const first = await recordInvoicePayment(1, 1, payload, 9, key);
+    const replay = await recordInvoicePayment(1, 1, payload, 9, key);
     assert.equal(first.idempotentReplay, false);
     assert.equal(replay.idempotentReplay, true);
     assert.equal(replay.payment.id, first.payment.id);
     assert.equal(harness.rows.length, 1);
-    await assert.rejects(() => recordInvoicePayment(1, { ...payload, amount: 301 }, 9, key), /different payment request/i);
+    await assert.rejects(() => recordInvoicePayment(1, 1, { ...payload, amount: 301 }, 9, key), /different payment request/i);
   } finally { restore(); }
 });
 
@@ -116,8 +138,8 @@ test('serialized concurrent invoice payments cannot overpay the locked target', 
   };
   try {
     const results = await Promise.allSettled([
-      recordInvoicePayment(1, { amount: 700, paymentDate: '2026-08-01', paymentMethod: 'Cash' }),
-      recordInvoicePayment(1, { amount: 700, paymentDate: '2026-08-01', paymentMethod: 'Cash' }),
+      recordInvoicePayment(1, 1, { amount: 700, paymentDate: '2026-08-01', paymentMethod: 'Cash' }),
+      recordInvoicePayment(1, 1, { amount: 700, paymentDate: '2026-08-01', paymentMethod: 'Cash' }),
     ]);
     assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
     assert.equal(results.filter((result) => result.status === 'rejected').length, 1);
@@ -129,7 +151,7 @@ test('serialized concurrent invoice payments cannot overpay the locked target', 
 test('legacy Paid invoice fallback remains collected without inventing a payment row', async () => {
   paymentHarness({ invoiceStatus: 'Paid' });
   try {
-    const position = await getInvoicePaymentPosition(1);
+    const position = await getInvoicePaymentPosition(1, 1);
     assert.equal(position.paidAmount, 1000);
     assert.equal(position.balanceDue, 0);
     assert.equal(position.legacyPaid, true);
@@ -140,13 +162,13 @@ test('legacy Paid invoice fallback remains collected without inventing a payment
 test('invoice payments derive client linkage and preserve legacy invoices without a client', async () => {
   let harness = paymentHarness();
   try {
-    await recordInvoicePayment(1, { amount: 100, paymentDate: '2026-08-01', paymentMethod: 'Cash', clientId: 999 });
+    await recordInvoicePayment(1, 1, { amount: 100, paymentDate: '2026-08-01', paymentMethod: 'Cash', clientId: 999 });
     assert.equal(harness.rows[0].clientId, 7);
   } finally { restore(); }
 
   harness = paymentHarness({ clientId: null });
   try {
-    await recordInvoicePayment(1, { amount: 100, paymentDate: '2026-08-01', paymentMethod: 'Cash', clientId: 999 });
+    await recordInvoicePayment(1, 1, { amount: 100, paymentDate: '2026-08-01', paymentMethod: 'Cash', clientId: 999 });
     assert.equal(harness.rows[0].clientId, null);
   } finally { restore(); }
 });
@@ -154,31 +176,31 @@ test('invoice payments derive client linkage and preserve legacy invoices withou
 test('student payments calculate paid and outstanding balances and reject invalid targets', async () => {
   paymentHarness();
   try {
-    const first = await recordStudentPayment(2, { amount: 250, paymentDate: '2026-08-01', paymentMethod: 'Card' }, 9);
+    const first = await recordStudentPayment(2, 1, { amount: 250, paymentDate: '2026-08-01', paymentMethod: 'Card' }, 9);
     assert.equal(first.student.outstandingBalance, 550);
-    assert.deepEqual(await calculateStudentBalance(2), { studentId: 2, totalFee: 800, paidAmount: 250, outstandingBalance: 550 });
-    await assert.rejects(() => recordStudentPayment(2, { amount: 551, paymentDate: '2026-08-02', paymentMethod: 'Cash' }), /exceeds/i);
-    await assert.rejects(() => recordStudentPayment(99, { amount: 1, paymentDate: '2026-08-02', paymentMethod: 'Cash' }), /not found/i);
+    assert.deepEqual(await calculateStudentBalance(2, 1), { studentId: 2, totalFee: 800, paidAmount: 250, outstandingBalance: 550 });
+    await assert.rejects(() => recordStudentPayment(2, 1, { amount: 551, paymentDate: '2026-08-02', paymentMethod: 'Cash' }), /exceeds/i);
+    await assert.rejects(() => recordStudentPayment(99, 1, { amount: 1, paymentDate: '2026-08-02', paymentMethod: 'Cash' }), /not found/i);
   } finally { restore(); }
 });
 
 test('payments on a linked student invoice contribute to the student finance balance', async () => {
   paymentHarness({ invoiceAmount: 500, studentFee: 800, clientId: null, studentId: 2 });
   try {
-    await recordInvoicePayment(1, { amount: 500, paymentDate: '2026-08-01', paymentMethod: 'UPI' }, 9);
-    assert.deepEqual(await calculateStudentBalance(2), { studentId: 2, totalFee: 800, paidAmount: 500, outstandingBalance: 300 });
+    await recordInvoicePayment(1, 1, { amount: 500, paymentDate: '2026-08-01', paymentMethod: 'UPI' }, 9);
+    assert.deepEqual(await calculateStudentBalance(2, 1), { studentId: 2, totalFee: 800, paidAmount: 500, outstandingBalance: 300 });
   } finally { restore(); }
 });
 
 test('payment reversal removes completed value and recalculates invoice balance', async () => {
   const harness = paymentHarness();
   try {
-    await recordInvoicePayment(1, { amount: 400, paymentDate: '2026-08-01', paymentMethod: 'Cash' });
-    const result = await reversePayment(1);
+    await recordInvoicePayment(1, 1, { amount: 400, paymentDate: '2026-08-01', paymentMethod: 'Cash' });
+    const result = await reversePayment(1, 1);
     assert.equal(result.payment.status, 'reversed');
     assert.equal(result.position.paidAmount, 0);
     assert.equal(result.position.balanceDue, 1000);
-    await assert.rejects(() => reversePayment(1), /already reversed/i);
+    await assert.rejects(() => reversePayment(1, 1), /already reversed/i);
   } finally { restore(); }
 });
 
@@ -188,7 +210,7 @@ test('client payment aggregation uses linked invoice balances', async () => {
     Client.findByPk = async () => ({ id: 7 });
     Invoice.findAll = async () => [{ id: 1, clientId: 7, amount: 1000, paymentStatus: 'Partial', dueDate: '2026-12-31' }];
     await Payment.create({ invoiceId: 1, clientId: 7, paymentType: 'invoice', amount: 350, paymentDate: '2026-08-01', paymentMethod: 'UPI', status: 'completed' });
-    const summary = await getClientPaymentSummary(7);
+    const summary = await getClientPaymentSummary(7, 1);
     assert.equal(summary.billedAmount, 1000);
     assert.equal(summary.collectedAmount, 350);
     assert.equal(summary.outstandingAmount, 650);
@@ -202,7 +224,7 @@ test('payment creation failure propagates and does not update invoice status', a
   harness.invoice.update = async () => { updated = true; };
   Payment.create = async () => { throw new Error('write failed'); };
   try {
-    await assert.rejects(() => recordInvoicePayment(1, { amount: 100, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /write failed/);
+    await assert.rejects(() => recordInvoicePayment(1, 1, { amount: 100, paymentDate: '2026-08-01', paymentMethod: 'Cash' }), /write failed/);
     assert.equal(updated, false);
   } finally { restore(); }
 });

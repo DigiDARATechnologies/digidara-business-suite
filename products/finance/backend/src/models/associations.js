@@ -1,3 +1,8 @@
+import Tenant from './Tenant.js';
+import FeatureEntitlement from './FeatureEntitlement.js';
+import SaaSPlan from './SaaSPlan.js';
+import TenantSubscription from './TenantSubscription.js';
+import UsageCounter from './UsageCounter.js';
 import Client from './Client.js';
 import Invoice from './Invoice.js';
 import Student from './Student.js';
@@ -18,6 +23,11 @@ import Contract from './Contract.js'; import ContractDocument from './ContractDo
 import ContractMilestone from './ContractMilestone.js'; import ContractVersion from './ContractVersion.js'; import ContractTemplate from './ContractTemplate.js'; import ContractSection from './ContractSection.js';
 import ContractSendHistory from './ContractSendHistory.js';
 import InvoiceDeliveryHistory from './InvoiceDeliveryHistory.js';
+import TenantInvitation from './TenantInvitation.js';
+import WebhookEvent from './WebhookEvent.js';
+
+User.hasMany(TenantInvitation, { foreignKey: 'invitedBy', as: 'sentInvitations' });
+TenantInvitation.belongsTo(User, { foreignKey: 'invitedBy', as: 'inviter' });
 
 Client.hasMany(Invoice, { foreignKey: 'clientId', as: 'invoices' });
 Invoice.belongsTo(Client, { foreignKey: 'clientId', as: 'client' });
@@ -98,4 +108,24 @@ Subscription.hasMany(SubscriptionPayment, { foreignKey: 'subscriptionId', as: 'p
 Subscription.hasMany(Expense, { foreignKey: 'subscriptionId', as: 'expenses' }); Expense.belongsTo(Subscription, { foreignKey: 'subscriptionId', as: 'subscription' });
 SubscriptionPayment.belongsTo(Expense, { foreignKey: 'expenseId', as: 'expense' });
 
-export { Client, Invoice, InvoiceItem, InvoiceDeliveryHistory, Student, User, Payment, Project, PaymentMatch, PaymentReminder, Notification, ReminderOccurrence, ReminderConfiguration, ExpenseDocument, ExpenseExtraction, ExpenseExtractionItem, Subscription, SubscriptionPayment, SubscriptionReminderConfiguration, Contract, ContractDocument, ContractMilestone, ContractVersion, ContractTemplate, ContractSection, ContractSendHistory };
+
+// Tenant Associations
+const tenantModels = [
+  User, Client, Student, Project, Contract, Invoice, Payment, Expense,
+  Subscription, AuditLog, ReminderConfiguration, ContractTemplate, TenantInvitation,
+  TenantSubscription, UsageCounter
+];
+
+// Note: CompanyProfile should be added here too, I'll assume we'll just import it if needed.
+// Wait, CompanyProfile is not exported/imported here. Let's explicitly define associations for the imported models.
+
+tenantModels.forEach(model => {
+  Tenant.hasMany(model, { foreignKey: 'tenantId', as: model.name.toLowerCase() + 's' });
+  model.belongsTo(Tenant, { foreignKey: 'tenantId', as: 'tenant' });
+});
+
+// SaaSPlan association for TenantSubscription
+TenantSubscription.belongsTo(SaaSPlan, { foreignKey: 'planId', as: 'plan' });
+SaaSPlan.hasMany(FeatureEntitlement, { foreignKey: 'planId', as: 'entitlements' });
+
+export { Tenant, Client, Invoice, InvoiceItem, InvoiceDeliveryHistory, Student, User, Payment, Project, PaymentMatch, PaymentReminder, Notification, ReminderOccurrence, ReminderConfiguration, ExpenseDocument, ExpenseExtraction, ExpenseExtractionItem, Subscription, SubscriptionPayment, SubscriptionReminderConfiguration, Contract, ContractDocument, ContractMilestone, ContractVersion, ContractTemplate, ContractSection, ContractSendHistory, TenantInvitation, SaaSPlan, TenantSubscription, FeatureEntitlement, UsageCounter, WebhookEvent };

@@ -1,5 +1,6 @@
 import express from 'express';
 import { authorizeRoles, protect } from '../../middleware/authMiddleware.js';
+import { requireEntitlement } from '../../middleware/entitlementMiddleware.js';
 import { USER_ROLES } from '../../models/User.js';
 import * as c from '../../controllers/subscriptions/subscriptionController.js';
 const router = express.Router();
@@ -11,7 +12,7 @@ router.get('/reminder-configuration', c.config);
 router.patch('/reminder-configuration', authorizeRoles(USER_ROLES.ADMIN), c.updateConfig);
 router.post('/run-reminders', authorizeRoles(USER_ROLES.ADMIN), c.runAgent);
 router.get('/', c.list);
-router.post('/', c.create);
+router.post('/', requireEntitlement('finance_subscriptions'), c.create);
 router.get('/:id', c.detail);
 router.patch('/:id', c.update);
 router.delete('/:id', authorizeRoles(USER_ROLES.ADMIN), c.remove);

@@ -36,7 +36,7 @@ export const runInvoiceCollectionAgent = async (triggeredBy = 'agent', auditCont
   for (const invoice of invoices) try {
     if (invoice.clientId && (!invoice.client || String(invoice.client.status || '').toLowerCase() !== 'active')) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'invalid_client' }); continue; }
     if (invoice.studentId && (!invoice.student || String(invoice.student.status || '').toLowerCase() !== 'active')) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'invalid_student' }); continue; }
-    const position = await getInvoicePaymentPosition(invoice); const evaluation = evaluateInvoiceReminder({ invoice, balanceDue: position.balanceDue, today, configuration });
+    const position = await getInvoicePaymentPosition(invoice, invoice.tenantId); const evaluation = evaluateInvoiceReminder({ invoice, balanceDue: position.balanceDue, today, configuration });
     if (!evaluation) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'not_scheduled' }); continue; }
     const content = buildReminderMessage({ invoice, balanceDue: position.balanceDue, evaluation }); const channels = {};
     if (configuration.internalNotificationEnabled) { const owner = await responsibleUser(invoice); channels.internal = owner ? await sendInAppNotification({ userId: owner.id, type: content.notificationType, title: content.title, message: content.message, entityType: 'Invoice', entityId: invoice.id, scheduledDate: today }) : { status: 'skipped', reason: 'no_responsible_user' }; }

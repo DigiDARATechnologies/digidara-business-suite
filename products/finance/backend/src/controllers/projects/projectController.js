@@ -7,8 +7,10 @@ import Student from '../../models/Student.js';
 import Contract from '../../models/Contract.js';
 import Invoice from '../../models/Invoice.js';
 import asyncHandler from '../../middleware/asyncHandler.js';
+import { tenantFind, tenantFindAll, ensureTenantOwnership } from '../../utils/tenantHelpers.js';
 import sequelize from '../../config/db.js';
 import { auditContextFromRequest, recordAuditEvent } from '../../services/audit/auditService.js';
+import EntitlementService from '../../services/saas/entitlementService.js';
 
 const VALID_STATUSES = Object.freeze(['Not Started', 'In Progress', 'Completed', 'Delayed']);
 
@@ -40,7 +42,7 @@ export const createProject = asyncHandler(async (req, res) => {
     throw new Error('A project must be linked to a client.');
   }
 
-  const client = await Client.findByPk(clientId);
+  const client = await tenantFind(Client, clientId, req.user.tenantId);
   if (!client) {
     res.status(404);
     throw new Error('Selected client not found.');
@@ -71,30 +73,44 @@ export const createProject = asyncHandler(async (req, res) => {
     budget: budget !== undefined && budget !== '' && budget !== null ? Number(budget) : null,
   };
 
-  const project = await Project.create(payload);
-  await recordAuditEvent({
-    action: 'PROJECT_CREATED',
-    entityType: 'Project',
-    entityId: project.id,
-    description: 'Project record created.',
-    afterData: project,
-    context: auditContextFromRequest(req)
+  const project = await sequelize.transaction(async (transaction) => {
+    const createdProject = await Project.create({ ...payload, tenantId: req.user.tenantId, createdBy: req.user.id }, { transaction });
+    
+    const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('projects');
+    await EntitlementService.incrementUsage(req.user.tenantId, 'projects', 1, periodStart, periodEnd, transaction);
+
+    await recordAuditEvent({
+      action: 'PROJECT_CREATED',
+      entityType: 'Project',
+      entityId: createdProject.id,
+      description: 'Project record created.',
+      afterData: createdProject,
+      context: auditContextFromRequest(req),
+      transaction
+    });
+    return createdProject;
   });
 
-  const fullProject = await Project.findByPk(project.id, {
-    include: [
-      { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'] },
-      { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'] },
-    ]
-  });
+  const fullProject = await tenantFind(Project, project.id, req.user.tenantId);
+  if (!fullProject) {
+    res.status(404);
+    throw new Error('Project not found after creation.');
+  }
+  await fullProject.reload({ include: [
+    { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'] },
+    { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'] },
+  ] });
 
-  res.status(201).json(fullProject);
+  const responseProject = fullProject.toJSON ? fullProject.toJSON() : fullProject;
+  if (req.entitlementWarning) responseProject.warning = req.entitlementWarning;
+
+  res.status(201).json(responseProject);
 });
 
 // @desc  Get all projects
 // @route GET /api/projects
 export const getProjects = asyncHandler(async (req, res) => {
-  const projects = await Project.findAll({
+  const projects = await tenantFindAll(Project, req.user.tenantId, {
     include: [
       { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'] },
       { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'] },
@@ -128,7 +144,7 @@ export const getProjectById = asyncHandler(async (req, res) => {
 // @desc  Update a project
 // @route PUT /api/projects/:id
 export const updateProject = asyncHandler(async (req, res) => {
-  const project = await Project.findByPk(req.params.id);
+  const project = await tenantFind(Project, req.params.id, req.user.tenantId);
   if (!project) {
     res.status(404);
     throw new Error('Project not found.');
@@ -152,7 +168,11 @@ export const updateProject = asyncHandler(async (req, res) => {
     throw new Error('A project must be linked to a client.');
   }
 
-  const client = await Client.findByPk(finalClientId);
+  const client = await tenantFind(Client, finalClientId, req.user.tenantId);
+  if (!client) {
+    res.status(404);
+    throw new Error('Selected client not found.');
+  }
   if (!client) {
     res.status(404);
     throw new Error('Selected client not found.');
@@ -200,12 +220,15 @@ export const updateProject = asyncHandler(async (req, res) => {
     });
   });
 
-  const updatedProject = await Project.findByPk(project.id, {
-    include: [
-      { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'] },
-      { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'] },
-    ]
-  });
+  const updatedProject = await tenantFind(Project, project.id, req.user.tenantId);
+  if (!updatedProject) {
+    res.status(404);
+    throw new Error('Project not found after update.');
+  }
+  await updatedProject.reload({ include: [
+    { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'] },
+    { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'] },
+  ] });
 
   res.status(200).json(updatedProject);
 });
@@ -218,14 +241,14 @@ export const deleteProject = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Deletion reason is required.');
   }
-  const project = await Project.findByPk(req.params.id);
+  const project = await tenantFind(Project, req.params.id, req.user.tenantId);
   if (!project) {
     res.status(404);
     throw new Error('Project not found.');
   }
-  const projectContracts = await Contract.findAll({ attributes: ['id'], where: { projectId: project.id } });
+  const projectContracts = await Contract.findAll({ attributes: ['id'], where: { projectId: project.id, tenantId: req.user.tenantId } });
   const contractCount = projectContracts.length;
-  const invoiceCount = projectContracts.length ? await Invoice.count({ where: { contractId: projectContracts.map((contract) => contract.id) } }) : 0;
+  const invoiceCount = projectContracts.length ? await Invoice.count({ where: { contractId: projectContracts.map((contract) => contract.id), tenantId: req.user.tenantId } }) : 0;
   if (contractCount || invoiceCount) {
     res.status(409);
     throw new Error('Projects with contract or invoice history cannot be deleted. Retain the record for financial audit history.');

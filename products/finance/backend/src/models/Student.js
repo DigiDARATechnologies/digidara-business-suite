@@ -7,6 +7,14 @@ const Student = sequelize.define('Student', {
     autoIncrement: true,
     primaryKey: true,
   },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   name: {
     type: DataTypes.STRING,
     allowNull: false,
@@ -14,7 +22,8 @@ const Student = sequelize.define('Student', {
   email: {
     type: DataTypes.STRING,
     allowNull: false,
-    unique: true,
+    // NOTE: No global unique:true here — uniqueness is enforced per-tenant
+    // via the composite index below and the controller duplicate check.
   },
   phone: {
     type: DataTypes.STRING,
@@ -33,6 +42,13 @@ const Student = sequelize.define('Student', {
   feeRemindersEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
 }, {
   timestamps: true,
+  indexes: [
+    {
+      unique: true,
+      fields: ['email', 'tenantId'],
+      name: 'students_email_tenant_unique',
+    },
+  ],
 });
 
 export default Student;

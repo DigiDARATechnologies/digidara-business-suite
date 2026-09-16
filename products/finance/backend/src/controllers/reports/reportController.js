@@ -5,10 +5,11 @@ import Student from '../../models/Student.js';
 
 export const getDashboardSummary = async (req, res, next) => {
   try {
-    const totalClients = await Client.count();
-    const totalStudents = await Student.count();
-    const totalInvoices = await Invoice.count();
-    const totalExpenses = await Expense.count();
+    const tenantId = req.user.tenantId;
+    const totalClients = await Client.count({ where: { tenantId } });
+    const totalStudents = await Student.count({ where: { tenantId } });
+    const totalInvoices = await Invoice.count({ where: { tenantId } });
+    const totalExpenses = await Expense.count({ where: { tenantId } });
     
     res.json({
       success: true,

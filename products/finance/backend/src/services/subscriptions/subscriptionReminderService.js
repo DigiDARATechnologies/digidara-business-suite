@@ -52,10 +52,10 @@ export const buildSubscriptionReminderCandidates = (sub, offsets, today, { slot 
   return candidates;
 };
 
-export const runSubscriptionReminderAgent = async (triggeredBy = 'agent', auditContext = {}, { subscriptionId = null } = {}) => {
+export const runSubscriptionReminderAgent = async (triggeredBy = 'agent', auditContext = {}, { subscriptionId = null, tenantId = null } = {}) => {
   const config = await getReminderConfig(); const summary = { totalEvaluated: 0, sentCount: 0, failedCount: 0, skippedCount: 0, details: [] };
   if (!config.enabled) return summary;
-  const subscriptions = await Subscription.findAll({ where: { status: ['Active', 'Paused'], remindersEnabled: true, ...(subscriptionId ? { id: subscriptionId } : {}) } }); const today = todayDateOnly();
+  const subscriptions = await Subscription.findAll({ where: { status: ['Active', 'Paused'], remindersEnabled: true, ...(subscriptionId ? { id: subscriptionId } : {}), ...(tenantId ? { tenantId } : {}) } }); const today = todayDateOnly();
   for (const sub of subscriptions) {
     summary.totalEvaluated += 1; const candidates = buildSubscriptionReminderCandidates(sub, config.reminderOffsets || [], today);
     if (!candidates.length) { summary.skippedCount += 1; continue; }

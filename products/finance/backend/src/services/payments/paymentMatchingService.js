@@ -159,7 +159,7 @@ export const runPaymentMatchingAgent = async (payment, auditContext, transaction
 
     // Fetch balance positions for each open invoice
     const positions = await Promise.all(
-      openInvoices.map((inv) => getInvoicePaymentPosition(inv, transaction)),
+      openInvoices.map((inv) => getInvoicePaymentPosition(inv, payment.tenantId, transaction)),
     );
     // Only consider invoices with a positive remaining balance
     const payable = positions.filter((p) => p.balanceDue > 0);
@@ -174,7 +174,7 @@ export const runPaymentMatchingAgent = async (payment, auditContext, transaction
       await payment.update({ invoiceId: exactMatch.invoiceId }, { transaction });
 
       // Recompute invoice status after linking
-      const updatedPosition = await getInvoicePaymentPosition(invoice, transaction);
+      const updatedPosition = await getInvoicePaymentPosition(invoice, payment.tenantId, transaction);
       await invoice.update({ paymentStatus: updatedPosition.paymentStatus }, { transaction });
 
       const matchRow = await PaymentMatch.create({
@@ -343,7 +343,7 @@ export const confirmPaymentMatch = async (matchId, confirmedInvoiceId, staffUser
     await payment.update({ invoiceId: confirmedInvoiceId, clientId: invoice.clientId || payment.clientId }, { transaction });
 
     // Recompute invoice status
-    const updatedPosition = await getInvoicePaymentPosition(invoice, transaction);
+    const updatedPosition = await getInvoicePaymentPosition(invoice, payment.tenantId, transaction);
     await invoice.update({ paymentStatus: updatedPosition.paymentStatus }, { transaction });
 
     // Update match record

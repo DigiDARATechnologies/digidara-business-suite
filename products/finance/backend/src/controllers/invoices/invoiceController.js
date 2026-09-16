@@ -12,7 +12,9 @@ import Payment from '../../models/Payment.js';
 import InvoiceItem from '../../models/InvoiceItem.js';
 import Contract from '../../models/Contract.js';
 import ContractMilestone from '../../models/ContractMilestone.js';
+import EntitlementService from '../../services/saas/entitlementService.js';
 import '../../models/associations.js';
+import { tenantFind, tenantFindAll } from '../../utils/tenantHelpers.js';
 import { deriveInvoicePaymentStatus } from '../../services/payments/paymentService.js';
 import { auditContextFromRequest, recordAuditEvent } from '../../services/audit/auditService.js';
 import { calculateInvoiceItems } from '../../services/invoices/invoiceCalculationService.js';
@@ -76,9 +78,9 @@ const validateBillingDetails = (values) => {
   return billing;
 };
 
-const validateClient = async (clientId, transaction) => {
+const validateClient = async (clientId, tenantId, transaction) => {
   if (clientId === undefined || clientId === null || clientId === '') return null;
-  const client = await Client.findByPk(clientId, { transaction });
+  const client = await tenantFind(Client, clientId, tenantId);
   if (!client) {
     const error = new Error('Selected client was not found.');
     error.statusCode = 400;
@@ -86,22 +88,22 @@ const validateClient = async (clientId, transaction) => {
   }
   return client.id;
 };
-const validateRecipient = async ({ clientId, studentId }, transaction) => {
+const validateRecipient = async ({ clientId, studentId }, tenantId, transaction) => {
   if (clientId && studentId) throw Object.assign(new Error('Select either a client or a student, not both.'), { statusCode: 400 });
   if (studentId) { const student = await Student.findByPk(studentId, { transaction }); if (!student) throw Object.assign(new Error('Selected student was not found.'), { statusCode: 400 }); return { clientId: null, studentId: student.id, clientName: student.name, clientEmail: student.email, clientPhone: student.phone || null, clientCompany: student.course || null, recipientType: 'student' }; }
   if (!clientId) throw Object.assign(new Error('Select a customer or student before creating an invoice.'), { statusCode: 400 });
-  return { clientId: await validateClient(clientId, transaction), studentId: null, recipientType: clientId ? 'client' : 'unlinked' };
+  return { clientId: await validateClient(clientId, tenantId, transaction), studentId: null, recipientType: clientId ? 'client' : 'unlinked' };
 };
 
-const validateContractLink = async ({ contractId, milestoneId, clientId, studentId }, transaction) => {
+const validateContractLink = async ({ contractId, milestoneId, clientId, studentId }, tenantId, transaction) => {
   if (!contractId && !milestoneId) return { contractId: contractId || null, milestoneId: milestoneId || null };
   if (studentId) throw Object.assign(new Error('Student invoices cannot be linked to client contracts.'), { statusCode: 400 });
-  const contract = contractId ? await Contract.findByPk(contractId, { transaction }) : null;
+  const contract = contractId ? await tenantFind(Contract, contractId, tenantId) : null;
   if (contractId && !contract) throw Object.assign(new Error('Selected contract was not found.'), { statusCode: 400 });
   if (contract && clientId && Number(contract.clientId || 0) !== Number(clientId)) throw Object.assign(new Error('Selected contract does not belong to this client.'), { statusCode: 400 });
   let milestone = null;
   if (milestoneId) {
-    milestone = await ContractMilestone.findByPk(milestoneId, { transaction });
+    milestone = await tenantFind(ContractMilestone, milestoneId, tenantId);
     if (!milestone) throw Object.assign(new Error('Selected contract milestone was not found.'), { statusCode: 400 });
     if (contractId && Number(milestone.contractId) !== Number(contractId)) throw Object.assign(new Error('Selected milestone does not belong to this contract.'), { statusCode: 400 });
   }
@@ -202,11 +204,12 @@ export const createInvoice = asyncHandler(async (req, res) => {
   }
 
   const invoice = await sequelize.transaction(async (transaction) => {
-    const recipient = await validateRecipient({ clientId, studentId }, transaction);
-    const contractLink = await validateContractLink({ contractId, milestoneId, ...recipient }, transaction);
+    const recipient = await validateRecipient({ clientId, studentId }, req.user.tenantId, transaction);
+    const contractLink = await validateContractLink({ contractId, milestoneId, ...recipient }, req.user.tenantId, transaction);
     const billing = validateBillingDetails({ ...req.body, ...recipient });
     const invoiceNumber = validateInvoiceNumber(normalizeInvoiceNumber(requestedInvoiceNumber) || await getNextInvoiceNumber(requestedCategory, resolvedIssueDate, transaction), requestedCategory);
-    const existingInvoice = await Invoice.findOne({ where: { invoiceNumber }, transaction, lock: true });
+    const existingInvoiceList = await tenantFindAll(Invoice, req.user.tenantId, { where: { invoiceNumber }, lock: true, transaction });
+  const existingInvoice = existingInvoiceList.length ? existingInvoiceList[0] : null;
     if (existingInvoice) throw Object.assign(new Error('An invoice with this invoice number already exists.'), { statusCode: 409 });
     const paymentStatus = deriveInvoicePaymentStatus({
       invoice: { amount: financials.amount, dueDate: resolvedDueDate, paymentStatus: 'Unpaid' },
@@ -222,6 +225,7 @@ export const createInvoice = asyncHandler(async (req, res) => {
       invoiceNumber,
       paymentStatus,
       createdBy: req.user?.id || null,
+      tenantId: req.user?.tenantId,
       ...recipient,
       ...contractLink,
       ...billing,
@@ -230,11 +234,24 @@ export const createInvoice = asyncHandler(async (req, res) => {
     }, financials.items, transaction);
     if (contractLink.milestoneId) await ContractMilestone.update({ status: 'Invoiced' }, { where: { id: contractLink.milestoneId }, transaction });
     await postInvoiceJournal(createdInvoice, transaction);
+    
+    // Entitlement atomic increment
+    const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('invoices');
+    await EntitlementService.incrementUsage(req.user.tenantId, 'invoices', 1, periodStart, periodEnd, transaction);
+
     await recordAuditEvent({ action: 'INVOICE_CREATED', entityType: 'Invoice', entityId: createdInvoice.id, description: 'Invoice created.', afterData: createdInvoice, context: auditContextFromRequest(req), transaction });
     return createdInvoice;
   });
-  const completeInvoice = await Invoice.findByPk(invoice.id, { include: [{ model: InvoiceItem, as: 'items' }] });
+  const completeInvoice = await tenantFind(Invoice, invoice.id, req.user.tenantId);
+  if (!completeInvoice) {
+    res.status(404);
+    throw new Error('Invoice not found after creation.');
+  }
+  await completeInvoice.reload({ include: [{ model: InvoiceItem, as: 'items' }] });
   const responseInvoice = invoiceResponse(completeInvoice);
+  if (req.entitlementWarning) {
+    responseInvoice.warning = req.entitlementWarning;
+  }
   if (responseInvoice.paymentStatus === 'Paid') responseInvoice.paidInvoiceEmail = await sendPaidInvoiceToRecipient(invoice.id, auditContextFromRequest(req));
   res.status(201).json(responseInvoice);
 });
@@ -242,23 +259,19 @@ export const createInvoice = asyncHandler(async (req, res) => {
 // @desc  Get all invoices
 // @route GET /api/invoices
 export const getInvoices = asyncHandler(async (req, res) => {
-  const invoices = await Invoice.findAll({
-    include: [
-      { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'], required: false },
-      { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'phone', 'course', 'status'], required: false },
-      { model: Contract, as: 'contract', attributes: ['id', 'contractNumber', 'title'], required: false },
-      { model: ContractMilestone, as: 'milestone', attributes: ['id', 'title', 'amount', 'status'], required: false },
-      { model: Payment, as: 'payments', attributes: ['id', 'amount', 'paymentDate', 'status'], required: false },
-      { model: InvoiceItem, as: 'items', required: false },
-    ],
-  });
+  const invoices = await tenantFindAll(Invoice, req.user.tenantId, { include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'phone', 'course', 'status'], required: false }, { model: Contract, as: 'contract', attributes: ['id', 'contractNumber', 'title'], required: false }, { model: ContractMilestone, as: 'milestone', attributes: ['id', 'title', 'amount', 'status'], required: false }, { model: Payment, as: 'payments', attributes: ['id', 'amount', 'paymentDate', 'status'], required: false }, { model: InvoiceItem, as: 'items', required: false }] });
   res.status(200).json(invoices.map(invoiceResponse));
 });
 
 // @desc  Get single invoice by ID
 // @route GET /api/invoices/:id
 export const getInvoiceById = asyncHandler(async (req, res) => {
-  const invoice = await Invoice.findByPk(req.params.id, { include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'phone', 'course', 'status'], required: false }, { model: Contract, as: 'contract', attributes: ['id', 'contractNumber', 'title'], required: false }, { model: ContractMilestone, as: 'milestone', attributes: ['id', 'title', 'amount', 'status'], required: false }, { model: Payment, as: 'payments', attributes: ['id', 'amount', 'paymentDate', 'status'], required: false }, { model: InvoiceItem, as: 'items', required: false }] });
+  const invoice = await tenantFind(Invoice, req.params.id, req.user.tenantId);
+  if (!invoice) {
+    res.status(404);
+    throw new Error('Invoice not found.');
+  }
+  await invoice.reload({ include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'phone', 'course', 'status'], required: false }, { model: Contract, as: 'contract', attributes: ['id', 'contractNumber', 'title'], required: false }, { model: ContractMilestone, as: 'milestone', attributes: ['id', 'title', 'amount', 'status'], required: false }, { model: Payment, as: 'payments', attributes: ['id', 'amount', 'paymentDate', 'status'], required: false }, { model: InvoiceItem, as: 'items', required: false }] });
   if (!invoice) {
     res.status(404);
     throw new Error('Invoice not found.');
@@ -271,7 +284,11 @@ export const getInvoiceById = asyncHandler(async (req, res) => {
 export const updateInvoice = asyncHandler(async (req, res) => {
   const { issueDate, dueDate, invoiceNumber, clientId, studentId, items } = req.body;
 
-  const invoice = await Invoice.findByPk(req.params.id);
+  const invoice = await tenantFind(Invoice, req.params.id, req.user.tenantId);
+  if (!invoice) {
+    res.status(404);
+    throw new Error('Invoice not found.');
+  }
   if (!invoice) {
     res.status(404);
     throw new Error('Invoice not found.');
@@ -297,7 +314,8 @@ export const updateInvoice = asyncHandler(async (req, res) => {
 
   // Check if the new invoice number is taken by a different invoice
   if (nextInvoiceNumber && nextInvoiceNumber !== invoice.invoiceNumber) {
-    const existing = await Invoice.findOne({ where: { invoiceNumber: nextInvoiceNumber } });
+    const existingList = await tenantFindAll(Invoice, req.user.tenantId, { where: { invoiceNumber: nextInvoiceNumber } });
+    const existing = existingList.length ? existingList[0] : null;
     if (existing) {
       res.status(409);
       throw new Error('An invoice with this invoice number already exists.');
@@ -305,9 +323,9 @@ export const updateInvoice = asyncHandler(async (req, res) => {
   }
 
   const recipientChanged = clientId !== undefined || studentId !== undefined;
-  const recipient = recipientChanged ? await validateRecipient({ clientId, studentId }) : { clientId: invoice.clientId, studentId: invoice.studentId };
+  const recipient = recipientChanged ? await validateRecipient({ clientId, studentId }, req.user.tenantId) : { clientId: invoice.clientId, studentId: invoice.studentId };
   const contractLink = req.body.contractId !== undefined || req.body.milestoneId !== undefined
-    ? await validateContractLink({ contractId: req.body.contractId, milestoneId: req.body.milestoneId, ...recipient })
+    ? await validateContractLink({ contractId: req.body.contractId, milestoneId: req.body.milestoneId, ...recipient }, req.user.tenantId)
     : { contractId: invoice.contractId, milestoneId: invoice.milestoneId };
   const billing = validateBillingDetails({ ...invoice.toJSON(), ...req.body, ...recipient });
   const resolvedClientId = recipient.clientId;
@@ -336,7 +354,12 @@ export const updateInvoice = asyncHandler(async (req, res) => {
     }
     await recordAuditEvent({ action: 'INVOICE_UPDATED', entityType: 'Invoice', entityId: invoice.id, description: 'Invoice updated.', beforeData: before, afterData: invoice, context: auditContextFromRequest(req), transaction });
   });
-  const completeInvoice = await Invoice.findByPk(invoice.id, { include: [{ model: Student, as: 'student', attributes: ['id', 'name', 'email', 'phone', 'course', 'status'], required: false }, { model: InvoiceItem, as: 'items' }, { model: Payment, as: 'payments', attributes: ['id', 'amount', 'paymentDate', 'status'], required: false }] });
+  const completeInvoice = await tenantFind(Invoice, invoice.id, req.user.tenantId);
+  if (!completeInvoice) {
+    res.status(404);
+    throw new Error('Invoice not found after update.');
+  }
+  await completeInvoice.reload({ include: [{ model: Student, as: 'student', attributes: ['id', 'name', 'email', 'phone', 'course', 'status'], required: false }, { model: InvoiceItem, as: 'items' }, { model: Payment, as: 'payments', attributes: ['id', 'amount', 'paymentDate', 'status'], required: false }] });
   const responseInvoice = invoiceResponse(completeInvoice);
   const paidInvoiceEmail = responseInvoice.paymentStatus === 'Paid' ? await sendPaidInvoiceToRecipient(invoice.id, auditContextFromRequest(req)) : null;
   res.status(200).json({ message: 'Invoice updated successfully', invoice: responseInvoice, paidInvoiceEmail });

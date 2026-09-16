@@ -5,15 +5,17 @@ import { getGroqReply } from '../../services/ai/chatbot/groqService.js';
 import { getKnowledgeContext, getKnowledgeFallback } from '../../services/ai/chatbot/erpKnowledgeBase.js';
 import Invoice from '../../models/Invoice.js';
 import { Op } from 'sequelize';
+import EntitlementService from '../../services/saas/entitlementService.js';
+import sequelize from '../../config/db.js';
 
 const containsUnsafeFinanceModelOutput = (text) => /\d|₹|\b(?:rs\.?|inr|rupees?|percent|select|insert|update|delete|drop|alter|create|truncate)\b/i.test(String(text || ''));
 
-const buildNavigationReply = async (message) => {
+const buildNavigationReply = async (message, tenantId) => {
   const text = String(message || '').toLowerCase();
   const invoiceNumberMatch = String(message || '').match(/\b(?:DD[\w/-]*\d|invoice\s+([\w/-]+))\b/i);
   if (text.includes('invoice') && invoiceNumberMatch && !text.includes('unpaid')) {
     const token = invoiceNumberMatch[1] || invoiceNumberMatch[0];
-    const invoice = await Invoice.findOne({ where: { invoiceNumber: { [Op.like]: `%${token.replace(/^invoice\s+/i, '')}%` } }, attributes: ['id', 'invoiceNumber'] });
+    const invoice = await Invoice.findOne({ where: { tenantId, invoiceNumber: { [Op.like]: `%${token.replace(/^invoice\s+/i, '')}%` } }, attributes: ['id', 'invoiceNumber'] });
     if (invoice) return { reply: `Opening invoice ${invoice.invoiceNumber}.`, route: `/invoice/${invoice.id}` };
   }
   if (text.includes('invoice')) return { reply: 'Opening the invoice workspace with the requested safe filter.', route: text.includes('unpaid') ? '/invoice?status=Unpaid' : '/invoice' };
@@ -49,7 +51,7 @@ export const askChatbot = asyncHandler(async (req, res) => {
   const intent = classifyChatbotIntent(message);
 
   if (isFinanceIntent(intent)) {
-    const financeContext = await buildFinanceContext({ intent, message });
+    const financeContext = await buildFinanceContext({ intent, message }, req.user.tenantId);
     const fallbackReply = buildFinanceFallbackReply(financeContext, message);
     let reply = fallbackReply;
     let fallbackUsed = false;
@@ -63,6 +65,11 @@ export const askChatbot = asyncHandler(async (req, res) => {
       });
       if (qualitative && !containsUnsafeFinanceModelOutput(qualitative)) {
         reply = `${fallbackReply} ${qualitative}`;
+        
+        await sequelize.transaction(async (transaction) => {
+          const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('ai_chatbot');
+          await EntitlementService.incrementUsage(req.user.tenantId, 'ai_chatbot', 1, periodStart, periodEnd, transaction);
+        });
       } else {
         fallbackUsed = true;
       }
@@ -82,7 +89,7 @@ export const askChatbot = asyncHandler(async (req, res) => {
   }
 
   if (intent === 'navigation') {
-    const navigation = await buildNavigationReply(message);
+    const navigation = await buildNavigationReply(message, req.user.tenantId);
     return res.status(200).json({
       reply: navigation.reply,
       intent,
@@ -114,6 +121,13 @@ export const askChatbot = asyncHandler(async (req, res) => {
       userId: req.user?.id,
     }) || fallbackReply;
     fallbackUsed = reply === fallbackReply;
+    
+    if (!fallbackUsed) {
+      await sequelize.transaction(async (transaction) => {
+        const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('ai_chatbot');
+        await EntitlementService.incrementUsage(req.user.tenantId, 'ai_chatbot', 1, periodStart, periodEnd, transaction);
+      });
+    }
   } catch (error) {
     fallbackUsed = true;
     console.error('Groq chatbot fallback:', error.message);

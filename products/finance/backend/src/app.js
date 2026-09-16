@@ -43,8 +43,12 @@ app.use((req, res, next) => {
   next();
 });
 
-// express.json(): Parses incoming JSON requests and puts the parsed data in req.body.
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({
+  limit: '1mb',
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 
 // Allow browser requests only from configured frontend origins.
 app.use(cors({
@@ -82,6 +86,9 @@ import notificationRoutes from './routes/notifications/notificationRoutes.js';
 import expenseExtractionRoutes from './routes/expenses/expenseExtractionRoutes.js';
 import subscriptionRoutes from './routes/subscriptions/subscriptionRoutes.js';
 import { contractDocumentRouter, contractRouter } from './routes/contracts/contractRoutes.js';
+import teamRoutes from './routes/team/teamRoutes.js';
+import saasRoutes from './routes/saas/saasRoutes.js';
+import billingRoutes from './routes/billing/billingRoutes.js';
 import { protect } from './middleware/authMiddleware.js';
 
 // --- Import Error Middleware ---
@@ -104,7 +111,13 @@ app.get('/health', async (req, res) => {
 
 // API Routes
 app.use('/api', (req, res, next) => {
-  if (req.path.startsWith('/auth/')) return next();
+  if (
+    req.path.startsWith('/auth/') ||
+    req.path.startsWith('/team/invitations/verify') ||
+    req.path.startsWith('/team/invitations/accept') ||
+    req.path.startsWith('/saas/plans') ||
+    req.path.startsWith('/billing/webhook')
+  ) return next();
   return protect(req, res, next);
 });
 app.use('/api/students', studentRoutes);
@@ -113,6 +126,7 @@ app.use('/api/invoices', invoiceRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/team', teamRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/chatbot', chatbotRoutes);
@@ -128,6 +142,8 @@ app.use('/api/expense-extractions', expenseExtractionRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/contracts', contractRouter);
 app.use('/api/contract-documents', contractDocumentRouter);
+app.use('/api/saas', saasRoutes);
+app.use('/api/billing', billingRoutes);
 
 // --- Centralized Error Handler ---
 // MUST be registered AFTER all routes. Express detects it as an error handler

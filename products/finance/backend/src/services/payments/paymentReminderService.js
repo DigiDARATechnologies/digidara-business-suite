@@ -204,7 +204,7 @@ export const runPaymentReminderAgent = async (triggeredBy = 'agent', auditContex
   for (const invoice of candidateInvoices) {
     try {
       // Re-calculate remaining balance
-      const position = await getInvoicePaymentPosition(invoice);
+      const position = await getInvoicePaymentPosition(invoice, invoice.tenantId);
       if (position.balanceDue <= 0) {
         results.skippedCount++;
         results.details.push({ invoiceId: invoice.id, reason: 'fully_paid' });

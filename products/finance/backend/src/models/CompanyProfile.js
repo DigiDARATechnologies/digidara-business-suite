@@ -7,6 +7,14 @@ const CompanyProfile = sequelize.define('CompanyProfile', {
     autoIncrement: true,
     primaryKey: true,
   },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   companyName: {
     type: DataTypes.STRING,
     allowNull: false,

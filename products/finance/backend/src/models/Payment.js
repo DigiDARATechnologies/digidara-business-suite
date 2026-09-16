@@ -3,6 +3,14 @@ import sequelize from '../config/db.js';
 
 const Payment = sequelize.define('Payment', {
   id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  tenantId: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+      model: 'Tenants',
+      key: 'id'
+    }
+  },
   invoiceId: { type: DataTypes.INTEGER, allowNull: true },
   studentId: { type: DataTypes.INTEGER, allowNull: true },
   clientId: { type: DataTypes.INTEGER, allowNull: true },

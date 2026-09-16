@@ -3,7 +3,7 @@ import AuditLog from '../../models/AuditLog.js';
 import asyncHandler from '../../middleware/asyncHandler.js';
 
 export const listAuditLogs = asyncHandler(async (req, res) => {
-  const where = {};
+  const where = { tenantId: req.user.tenantId };
   if (req.query.action) where.action = req.query.action;
   if (req.query.entityType) where.entityType = req.query.entityType;
   if (req.query.actorUserId) where.actorUserId = req.query.actorUserId;
@@ -13,7 +13,7 @@ export const listAuditLogs = asyncHandler(async (req, res) => {
 });
 
 export const getAuditLog = asyncHandler(async (req, res) => {
-  const audit = await AuditLog.findByPk(req.params.id);
+  const audit = await AuditLog.findOne({ where: { id: req.params.id, tenantId: req.user.tenantId } });
   if (!audit) return res.status(404).json({ message: 'Audit event not found.' });
   return res.status(200).json(audit);
 });

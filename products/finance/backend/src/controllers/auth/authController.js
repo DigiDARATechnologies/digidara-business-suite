@@ -1,8 +1,12 @@
 import bcrypt from 'bcryptjs';
-import User, { USER_STATUSES } from '../../models/User.js';
+import User, { USER_ROLES, USER_STATUSES } from '../../models/User.js';
+import Tenant, { TENANT_STATUSES } from '../../models/Tenant.js';
+import CompanyProfile from '../../models/CompanyProfile.js';
+import sequelize from '../../config/db.js';
 import generateToken from '../../utils/generateToken.js';
 import asyncHandler from '../../middleware/asyncHandler.js';
-import Session from '../../models/Session.js';
+import SaaSPlan from '../../models/SaaSPlan.js';
+import TenantSubscription from '../../models/TenantSubscription.js';
 import { auditContextFromRequest, recordSecurityEvent } from '../../services/audit/auditService.js';
 import { createSession, hashToken, revokeUserSessions } from '../../services/auth/sessionService.js';
 
@@ -12,6 +16,7 @@ const safeUser = (user, token = null) => ({
   username: user.username,
   email: user.email,
   role: user.role,
+  tenantId: user.tenantId,
   phone: user.phone,
   status: user.status || USER_STATUSES.ACTIVE,
   ...(token ? { token } : {}),
@@ -33,12 +38,17 @@ const issueSession = async (user, req) => {
   return { token, session, context };
 };
 
-const validateRegistration = ({ username, email, password }) => {
+const validateRegistration = ({ username, email, password, organizationName }) => {
   if (!String(username || '').trim()) throw httpError('Full name is required.', 400);
   if (String(username).trim().length < 2 || String(username).trim().length > 80) throw httpError('Full name must be between 2 and 80 characters.', 400);
   if (!String(email || '').trim()) throw httpError('Email is required.', 400);
   if (!emailPattern.test(String(email))) throw httpError('Enter a valid email address.', 400);
   if (!hasStrongPassword(String(password || ''))) throw httpError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
+  if (organizationName !== undefined && organizationName !== null && String(organizationName).trim().length > 0) {
+    if (String(organizationName).trim().length < 2 || String(organizationName).trim().length > 100) {
+      throw httpError('Organization name must be between 2 and 100 characters.', 400);
+    }
+  }
 };
 
 export const registerUser = asyncHandler(async (req, res) => {
@@ -46,19 +56,75 @@ export const registerUser = asyncHandler(async (req, res) => {
     return res.status(403).json({ message: 'Registration is disabled. Please contact an administrator.' });
   }
 
-  const username = String(req.body?.username || '').trim();
+  const username = String(req.body?.username || req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
-  validateRegistration({ username, email, password });
+  const orgInput = String(req.body?.organizationName || req.body?.companyName || '').trim();
+  const organizationName = orgInput || `${username}'s Organization`;
+
+  validateRegistration({ username, email, password, organizationName });
 
   const userExists = await User.findOne({ where: { email } });
   if (userExists) throw httpError('This email is already registered. Please login instead.', 409);
 
+  let baseSlug = organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'org';
+  let slug = baseSlug;
+
+  const existingTenant = await Tenant.findOne({ where: { slug } });
+  if (existingTenant) {
+    slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
+  }
+
   const passwordHash = await bcrypt.hash(password, 10);
-  const user = await User.create({ username, email, password: passwordHash });
+
+  const { tenant, user } = await sequelize.transaction(async (transaction) => {
+    const createdTenant = await Tenant.create({
+      name: organizationName,
+      slug,
+      status: TENANT_STATUSES.ACTIVE,
+    }, { transaction });
+
+    const createdUser = await User.create({
+      username,
+      email,
+      password: passwordHash,
+      tenantId: createdTenant.id,
+      role: USER_ROLES.ADMIN,
+      status: USER_STATUSES.ACTIVE,
+    }, { transaction });
+
+    await CompanyProfile.create({
+      tenantId: createdTenant.id,
+      companyName: organizationName,
+      email: email,
+    }, { transaction });
+
+    // Create default Free SaaS subscription for the new tenant
+    const freePlan = await SaaSPlan.findOne({ where: { slug: 'free' }, transaction });
+    await TenantSubscription.create({ tenantId: createdTenant.id, planId: freePlan.id, status: 'ACTIVE' }, { transaction });
+    return { tenant: createdTenant, user: createdUser };
+
+  });
+
   const { token, context } = await issueSession(user, req);
-  await safeAudit({ action: 'USER_CREATED', entityType: 'User', entityId: user.id, description: 'Development registration created a user.', afterData: safeUser(user), context: { ...context, actorUserId: user.id, actorUsername: user.username, actorRole: user.role } });
-  return res.status(201).json(safeUser(user, token));
+  await safeAudit({
+    action: 'USER_ORGANIZATION_REGISTERED',
+    entityType: 'Tenant',
+    entityId: tenant.id,
+    description: `Registered new tenant "${tenant.name}" and admin user "${user.username}".`,
+    afterData: { tenantId: tenant.id, tenantName: tenant.name, userId: user.id },
+    context: { ...context, actorUserId: user.id, actorUsername: user.username, actorRole: user.role }
+  });
+
+  return res.status(201).json({
+    ...safeUser(user, token),
+    tenant: {
+      id: tenant.id,
+      name: tenant.name,
+      slug: tenant.slug,
+      status: tenant.status,
+    },
+  });
 });
 
 export const loginUser = asyncHandler(async (req, res) => {
