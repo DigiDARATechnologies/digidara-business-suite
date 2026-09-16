@@ -59,6 +59,11 @@ def _resolve_sync_tenant_id(
     if configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key):
         if not (body and body.tenant_id):
             raise HTTPException(422, "tenant_id is required when authenticating with X-Sync-Api-Key")
+        # The service key only proves the *caller* is CRM -- it says nothing
+        # about which tenant to sync, so the supplied tenant_id must be
+        # validated against real tenants before it can select any data.
+        if db.get(Tenant, body.tenant_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown tenant_id")
         return body.tenant_id
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Missing bearer token")
@@ -169,9 +174,12 @@ def capture_lead(body: LeadCaptureRequest, db: Session = Depends(get_db)) -> Lea
         db.add(conversation)
         db.flush()
 
-    # Upsert lead: create if not already present, otherwise merge in new answers.
+    # Upsert lead: create if not already present, otherwise merge in new
+    # answers. tenant_id is included explicitly (not just implied by
+    # conversation_id being tenant-scoped at creation) so this can never
+    # cross a tenant boundary even under a future refactor.
     existing_lead = db.scalar(
-        select(Lead).where(Lead.conversation_id == conversation.id)
+        select(Lead).where(Lead.conversation_id == conversation.id, Lead.tenant_id == tenant.id)
     )
     if existing_lead is None:
         lead = Lead(

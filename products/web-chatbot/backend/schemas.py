@@ -253,6 +253,28 @@ class LeadOut(BaseModel):
     created_at: datetime
 
 
+class CrmCredentialUpdate(BaseModel):
+    """Body for PUT /api/crm-credentials.
+
+    A partial update: an omitted/blank field keeps whatever this tenant
+    already had stored for it (so rotating just api_key doesn't blank out
+    a previously-saved endpoint). At least one field must be non-blank.
+    """
+
+    endpoint: str | None = None
+    api_key: str | None = None
+    signing_secret: str | None = None
+
+
+class CrmCredentialStatus(BaseModel):
+    """Masked status only -- never the endpoint/api_key/signing_secret
+    themselves."""
+
+    configured: bool
+    last_four: str | None = None
+    rotated_at: str | None = None
+
+
 class WhatsAppConnectRequest(BaseModel):
     """Body for POST /api/agents/{id}/whatsapp/connect.
 

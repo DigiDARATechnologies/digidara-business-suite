@@ -8,6 +8,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+# crm.example.com is not a real resolvable host -- these tests exercise
+# deliver_pending's happy/retry paths, which now run every endpoint through
+# crm_credentials_service.validate_safe_https_endpoint (a real DNS lookup +
+# private-IP rejection, ported from Voice AI's SSRF guard). Tests that need
+# delivery to actually reach the httpx.post call mock socket.getaddrinfo to
+# resolve to a safe public IP, the same way Voice AI's own
+# test_tenant_credentials_service.py does for this exact validator.
+_SAFE_PUBLIC_ADDRINFO = [(2, 1, 6, "", ("8.8.8.8", 443))]
+
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ["WHATSAPP_TOKEN_ENCRYPTION_KEY"] = "u62tJnSSkMvGZPkM8wAZqHm2vKkCBIbOLBuZxjD9Wm0="
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -22,6 +31,8 @@ from sqlalchemy.orm import Session
 def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
     return "DATETIME"
 
+
+from fastapi import HTTPException
 
 import crm_outbox_service
 from database import Base
@@ -133,7 +144,8 @@ class CrmOutboxServiceTests(unittest.TestCase):
         lead = self._lead()
         crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)
 
-        with patch("crm_outbox_service.httpx.post") as post:
+        with patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO), \
+                patch("crm_outbox_service.httpx.post") as post:
             post.return_value = MagicMock(status_code=201)
             delivered = crm_outbox_service.deliver_pending(self.db)
 
@@ -164,7 +176,8 @@ class CrmOutboxServiceTests(unittest.TestCase):
         lead = self._lead()
         crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)
 
-        with patch("crm_outbox_service.httpx.post", side_effect=Exception("connection refused")):
+        with patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO), \
+                patch("crm_outbox_service.httpx.post", side_effect=Exception("connection refused")):
             delivered = crm_outbox_service.deliver_pending(self.db)
 
         self.assertEqual(0, delivered)
@@ -192,6 +205,59 @@ class CrmOutboxServiceTests(unittest.TestCase):
             delivered = crm_outbox_service.deliver_pending(self.db)
         self.assertEqual(0, delivered)
         post.assert_not_called()
+
+    def test_enqueue_rejects_a_lead_tenant_mismatch(self):
+        """Defense in depth: enqueue_lead must never write an outbox event
+        for a lead that doesn't actually belong to the given tenant."""
+        other_tenant = Tenant(name="Other Co")
+        self.db.add(other_tenant)
+        self.db.commit()
+        lead = self._lead()  # belongs to self.tenant
+        with self.assertRaises(ValueError):
+            crm_outbox_service.enqueue_lead(self.db, other_tenant, lead)
+        self.assertEqual(0, len(list(self.db.scalars(select(CrmOutboxEvent)))))
+
+    @patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO)
+    def test_two_tenants_with_their_own_crm_credentials_are_delivered_to_their_own_endpoint(self, _dns):
+        """Per-event credential resolution: two tenants due for delivery in
+        the same call, each with their own stored CRM credentials, must
+        each be sent to their own endpoint -- never to each other's."""
+        import crm_credentials_service
+
+        other_tenant = Tenant(name="Other Co")
+        self.db.add(other_tenant)
+        self.db.flush()
+        other_agent = Agent(tenant_id=other_tenant.id, name="Other Bot", channel="website", tone="friendly")
+        self.db.add(other_agent)
+        self.db.flush()
+        other_conversation = Conversation(
+            tenant_id=other_tenant.id, agent_id=other_agent.id, channel="website", visitor_id="visitor-2"
+        )
+        self.db.add(other_conversation)
+        self.db.commit()
+
+        crm_credentials_service.set_crm_credential(
+            self.db, self.tenant.id,
+            endpoint="https://a.example.com/webhook", api_key="a-key", signing_secret="a-secret",
+        )
+        crm_credentials_service.set_crm_credential(
+            self.db, other_tenant.id,
+            endpoint="https://b.example.com/webhook", api_key="b-key", signing_secret="b-secret",
+        )
+
+        lead_a = self._lead()
+        lead_b = self._lead(tenant_id=other_tenant.id, conversation_id=other_conversation.id, phone="919000000009")
+        crm_outbox_service.enqueue_lead(self.db, self.tenant, lead_a)
+        crm_outbox_service.enqueue_lead(self.db, other_tenant, lead_b)
+
+        with patch("crm_outbox_service.httpx.post", return_value=MagicMock(status_code=201)) as post:
+            delivered = crm_outbox_service.deliver_pending(self.db)
+
+        self.assertEqual(2, delivered)
+        called_urls = {call.args[0] for call in post.call_args_list}
+        called_keys = {call.kwargs["headers"]["X-CRM-API-Key"] for call in post.call_args_list}
+        self.assertEqual({"https://a.example.com/webhook", "https://b.example.com/webhook"}, called_urls)
+        self.assertEqual({"a-key", "b-key"}, called_keys)
 
 
 class CaptureLeadCrmWiringTests(unittest.TestCase):
@@ -263,7 +329,8 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
             post.assert_not_called()  # still true right after capture
 
             post.return_value = MagicMock(status_code=201)
-            result = self.sync_via_service_key(self.tenant.id)
+            with patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO):
+                result = self.sync_via_service_key(self.tenant.id)
 
         post.assert_called_once()
         self.assertEqual({"delivered": 1}, result)
@@ -315,7 +382,8 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
                 "CRM_INTEGRATION_API_KEY": API_KEY,
                 "CRM_INTEGRATION_SIGNING_SECRET": SIGNING_SECRET,
             },
-        ), patch("crm_outbox_service.httpx.post", return_value=MagicMock(status_code=201)) as post:
+        ), patch("crm_outbox_service.httpx.post", return_value=MagicMock(status_code=201)) as post, \
+                patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO):
             result = self.sync_via_service_key(self.tenant.id)
 
         self.assertEqual({"delivered": 1}, result)
@@ -346,6 +414,68 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
         lead = self.db.scalar(select(Lead))
         self.assertIsNone(lead.phone)
         self.assertIsNone(lead.crm_synced_at)
+
+
+class CrossTenantCapturePathTests(unittest.TestCase):
+    """Tenant identity for /api/leads/capture always comes from widget_key
+    (server-resolved), never from client-supplied IDs -- these prove an
+    attacker who knows another tenant's agent_id/conversation state still
+    cannot write or read across the tenant boundary."""
+
+    def setUp(self):
+        self.engine = create_engine("sqlite://")
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.tenant_a = Tenant(name="Tenant A", widget_key="widget-key-a")
+        self.tenant_b = Tenant(name="Tenant B", widget_key="widget-key-b")
+        self.db.add_all([self.tenant_a, self.tenant_b])
+        self.db.flush()
+        self.agent_a = Agent(tenant_id=self.tenant_a.id, name="Bot A", channel="website", tone="friendly")
+        self.agent_b = Agent(tenant_id=self.tenant_b.id, name="Bot B", channel="website", tone="friendly")
+        self.db.add_all([self.agent_a, self.agent_b])
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_tenant_a_widget_key_cannot_capture_a_lead_using_tenant_bs_agent(self):
+        body = LeadCaptureRequest(
+            agent_id=self.agent_b.id,  # belongs to tenant B
+            widget_key="widget-key-a",  # but calling as tenant A
+            visitor_id="visitor-1",
+            answers={"name": "Eve", "email": "eve@example.com", "phone": "919000000099"},
+        )
+        with self.assertRaises(HTTPException) as ctx:
+            capture_lead(body, self.db)
+        self.assertEqual(404, ctx.exception.status_code)
+        self.assertEqual([], list(self.db.scalars(select(Lead))))
+        self.assertEqual([], list(self.db.scalars(select(Conversation))))
+
+    def test_tenant_bs_lead_is_not_visible_or_mergeable_from_tenant_as_capture(self):
+        """Same visitor_id captured against both tenants (plausible if a
+        widget script were ever misconfigured) must still produce two
+        separate leads, never one merged/cross-tenant record."""
+        with patch("crm_outbox_service.httpx.post"):
+            capture_lead(
+                LeadCaptureRequest(
+                    agent_id=self.agent_a.id, widget_key="widget-key-a", visitor_id="same-visitor",
+                    answers={"name": "A-side", "email": "a@example.com", "phone": "919000000001"},
+                ),
+                self.db,
+            )
+            capture_lead(
+                LeadCaptureRequest(
+                    agent_id=self.agent_b.id, widget_key="widget-key-b", visitor_id="same-visitor",
+                    answers={"name": "B-side", "email": "b@example.com", "phone": "919000000002"},
+                ),
+                self.db,
+            )
+        leads = list(self.db.scalars(select(Lead)))
+        self.assertEqual(2, len(leads))
+        self.assertEqual({self.tenant_a.id, self.tenant_b.id}, {lead.tenant_id for lead in leads})
+        names = {lead.tenant_id: lead.name for lead in leads}
+        self.assertEqual("A-side", names[self.tenant_a.id])
+        self.assertEqual("B-side", names[self.tenant_b.id])
 
 
 if __name__ == "__main__":
