@@ -12,6 +12,7 @@ from services.mail_service import MailService
 
 MAX_ATTEMPTS = 5
 GENERIC_MESSAGE = "If the account is eligible, a reset code will be emailed."
+TENANT_REQUIRED_MESSAGE = "Select your workspace to continue."
 
 
 def code_digest(user_id, challenge_id, code):
@@ -19,16 +20,45 @@ def code_digest(user_id, challenge_id, code):
     return hmac.new(Config.JWT_SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
+def _resolve_identity(cursor, email, tenant_slug):
+    """Resolve a login identity by email, optionally bound to a workspace.
+
+    Returns ``(user, workspaces)``. ``user`` is the single FOR UPDATE-locked
+    match (or None); ``workspaces`` is non-empty when the email exists in
+    multiple tenants and no workspace slug was supplied.
+    """
+    if tenant_slug:
+        cursor.execute(
+            "SELECT id, email, employee_id, account_status FROM users "
+            "WHERE LOWER(email)=%s AND tenant_id=(SELECT id FROM tenants WHERE slug=%s) FOR UPDATE",
+            (email, tenant_slug))
+        return cursor.fetchone(), []
+    cursor.execute(
+        "SELECT u.id, t.name AS tenant_name, t.slug AS tenant_slug FROM users u "
+        "JOIN tenants t ON t.id=u.tenant_id WHERE LOWER(u.email)=%s ORDER BY u.id",
+        (email,))
+    rows = cursor.fetchall()
+    if len(rows) <= 1:
+        cursor.execute(
+            "SELECT id, email, employee_id, account_status FROM users WHERE LOWER(email)=%s FOR UPDATE",
+            (email,))
+        return cursor.fetchone(), []
+    return None, [{'name': r['tenant_name'], 'slug': r['tenant_slug']} for r in rows]
+
+
 def request_reset():
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()
+    tenant_slug = str(data.get('tenant_slug') or '').strip().lower()
     challenge_id = secrets.token_hex(32)
     code = str(secrets.randbelow(900000) + 100000)
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
+    workspaces = []
+    tenant_required = False
     try:
         # Serialize issuance and consumption on the account before locking challenges.
-        cursor.execute("SELECT id, email, account_status FROM users WHERE LOWER(email)=%s FOR UPDATE", (email,))
-        user = cursor.fetchone()
+        user, workspaces = _resolve_identity(cursor, email, tenant_slug)
+        tenant_required = user is None and bool(workspaces)
         if user and user['account_status'] == 'Active':
             cursor.execute("UPDATE password_resets SET used=TRUE WHERE user_id=%s AND used=FALSE", (user['id'],))
             cursor.execute("""INSERT INTO password_resets (user_id, token, challenge_id, attempts, expires_at)
@@ -46,12 +76,19 @@ def request_reset():
         # Same response for unknown accounts and unavailable delivery/storage.
     finally:
         cursor.close(); conn.close()
-    return jsonify({'success': True, 'message': GENERIC_MESSAGE, 'challenge_id': challenge_id}), 200
+    payload = {'success': True, 'message': GENERIC_MESSAGE, 'challenge_id': challenge_id}
+    if tenant_required:
+        # The generic message is preserved; the flag + workspace list let the
+        # client ask which workspace to reset in without revealing account status.
+        payload['tenant_required'] = True
+        payload['workspaces'] = workspaces
+    return jsonify(payload), 200
 
 
 def check_reset(consume=False):
     data = request.get_json(silent=True) or {}
     email = str(data.get('email', '')).strip().lower()
+    tenant_slug = str(data.get('tenant_slug') or '').strip().lower()
     challenge = str(data.get('challenge_id', ''))
     code = str(data.get('token', ''))
     password = data.get('password')
@@ -62,8 +99,10 @@ def check_reset(consume=False):
         return jsonify(invalid[0]), invalid[1]
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id, employee_id, account_status FROM users WHERE LOWER(email)=%s FOR UPDATE", (email,))
-        user = cursor.fetchone()
+        user, workspaces = _resolve_identity(cursor, email, tenant_slug)
+        if workspaces and user is None:
+            return jsonify({'success': False, 'message': TENANT_REQUIRED_MESSAGE,
+                            'code': 'TENANT_REQUIRED', 'workspaces': workspaces}), 400
         if not user or user['account_status'] != 'Active':
             return jsonify(invalid[0]), invalid[1]
         cursor.execute("""SELECT id, token, attempts, used, expires_at > CURRENT_TIMESTAMP AS unexpired

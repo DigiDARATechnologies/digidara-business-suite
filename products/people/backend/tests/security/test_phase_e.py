@@ -184,7 +184,7 @@ def test_provisioning_required_failure_rolls_back(state, monkeypatch, table):
 
 
 def test_provisioning_existing_user_has_no_employee_orphan(state):
-    state['sql']("INSERT INTO users (username,email,password_hash) VALUES ('existing','new@example.invalid','existing-hash')")
+    state['sql']("INSERT INTO users (tenant_id,username,email,password_hash) VALUES (1,'existing','new@example.invalid','existing-hash')")
     before = graph_counts(state)
     r = state['call']('POST','/api/employees',3,json=NEW_EMPLOYEE)
     assert r.status_code == 409
