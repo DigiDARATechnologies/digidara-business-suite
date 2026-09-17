@@ -12,7 +12,7 @@ from ai_client import generate_reply
 from auth import AuthenticatedUser, current_user
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
-from models import Agent, Lead, Message, TokenUsage, WhatsAppConnection
+from models import Agent, Lead, Message, TokenUsage, WhatsAppConnection, WhatsAppOptOut
 from routers.agents import _get_owned_agent
 from routers.chat import _build_system_prompt, _get_or_create_conversation, _load_history, _retrieve_knowledge
 from schemas import WhatsAppConnectRequest, WhatsAppConnectionOut
@@ -27,6 +27,30 @@ from whatsapp_client import (
 logger = logging.getLogger("digidara.whatsapp")
 
 router = APIRouter(tags=["whatsapp"])
+
+# Standard SMS/WhatsApp opt-out/opt-in keywords (matched case-insensitively,
+# whole-message only -- "please stop calling me" should not trigger this).
+# WhatsApp Business policy requires honoring an opt-out until the visitor
+# explicitly opts back in.
+_OPT_OUT_KEYWORDS = {"stop", "unsubscribe", "cancel", "end", "quit"}
+_OPT_IN_KEYWORDS = {"start", "unstop", "subscribe"}
+_OPT_OUT_CONFIRMATION = (
+    "You've been unsubscribed and won't receive further messages here. "
+    "Reply START to resume."
+)
+_OPT_IN_CONFIRMATION = "You're resubscribed. How can we help?"
+
+
+def _is_opted_out(db: Session, tenant_id: str, visitor_number: str) -> bool:
+    return (
+        db.scalar(
+            select(WhatsAppOptOut).where(
+                WhatsAppOptOut.tenant_id == tenant_id,
+                WhatsAppOptOut.visitor_number == visitor_number,
+            )
+        )
+        is not None
+    )
 
 WEBHOOK_VERIFY_TOKEN = os.environ.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "")
 META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
@@ -204,6 +228,31 @@ def _process_webhook_payload(payload: dict, db: Session) -> None:
                 _handle_inbound_message(db, phone_number_id, message)
 
 
+def _send_fixed_reply(
+    db: Session,
+    tenant_id: str,
+    conversation_id: str,
+    phone_number_id: str,
+    connection: WhatsAppConnection,
+    visitor_number: str,
+    text: str,
+) -> None:
+    """Send a fixed (non-AI-generated) confirmation message -- used for
+    opt-out/opt-in acknowledgements, which must be sent regardless of
+    whether the AI/knowledge pipeline is configured or working."""
+    db.add(Message(conversation_id=conversation_id, tenant_id=tenant_id, sender="agent", text=text))
+    db.commit()
+    try:
+        send_whatsapp_text(
+            phone_number_id=phone_number_id,
+            access_token=decrypt_token(connection.access_token),
+            to=visitor_number,
+            text=text,
+        )
+    except (WhatsAppAPIError, EncryptionNotConfigured) as exc:
+        logger.error("Failed to send WhatsApp opt-out/opt-in confirmation for tenant %s: %s", tenant_id, exc)
+
+
 def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) -> None:
     if message.get("type") != "text":
         # Non-text message types (image, audio, location, ...) aren't
@@ -249,6 +298,28 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
                 phone=visitor_number,
             )
         )
+
+    normalized_text = text.strip().lower()
+    if normalized_text in _OPT_OUT_KEYWORDS:
+        if not _is_opted_out(db, tenant_id, visitor_number):
+            db.add(WhatsAppOptOut(tenant_id=tenant_id, visitor_number=visitor_number))
+        _send_fixed_reply(db, tenant_id, conversation.id, phone_number_id, connection, visitor_number, _OPT_OUT_CONFIRMATION)
+        return
+
+    if normalized_text in _OPT_IN_KEYWORDS:
+        db.query(WhatsAppOptOut).filter(
+            WhatsAppOptOut.tenant_id == tenant_id, WhatsAppOptOut.visitor_number == visitor_number
+        ).delete()
+        _send_fixed_reply(db, tenant_id, conversation.id, phone_number_id, connection, visitor_number, _OPT_IN_CONFIRMATION)
+        return
+
+    if _is_opted_out(db, tenant_id, visitor_number):
+        # This visitor has opted out and has not sent an opt-in keyword --
+        # WhatsApp Business policy requires sending them nothing further,
+        # not even an AI reply. The inbound message/lead above are still
+        # recorded for the business's own records; only outbound stops.
+        db.commit()
+        return
 
     # Same retrieval + system-prompt + generation path the website widget
     # uses — one AI "brain" behind every channel.

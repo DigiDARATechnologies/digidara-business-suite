@@ -220,6 +220,25 @@ class CrmCredential(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 
+class WhatsAppOptOut(Base):
+    """A visitor phone number that has asked (via a STOP-style keyword) not
+    to receive further WhatsApp messages from a given tenant. Checked on
+    every inbound message before any AI reply is generated or sent --
+    WhatsApp Business policy requires honoring this until the visitor
+    explicitly opts back in (a START-style keyword), which deletes this row.
+    """
+
+    __tablename__ = "whatsapp_opt_outs"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "visitor_number", name="uq_whatsapp_opt_outs_tenant_visitor"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    visitor_number: Mapped[str] = mapped_column(String(32), nullable=False)
+    opted_out_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
 class WhatsAppConnection(Base):
     __tablename__ = "whatsapp_connections"
 
