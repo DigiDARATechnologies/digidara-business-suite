@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -79,6 +80,9 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(pending["id"], action.id)
         self.assertEqual(pending["target_page"], "tasks")
         self.assertEqual(pending["target_action"], "update")
+        self.assertEqual(response.get_json()["role"], "assistant")
+        self.assertEqual(response.get_json()["status"], "awaiting_confirmation")
+        self.assertIn("action_confirmation", {block["type"] for block in response.get_json()["blocks"]})
         # Untouched until confirmed.
         self.assertEqual(db.session.get(Task, self.task.id).priority, "Medium")
 
@@ -124,6 +128,8 @@ class AIWriteActionsTestCase(unittest.TestCase):
         refreshed = db.session.get(AIActionLog, action.id)
         self.assertEqual(refreshed.status, "executed")
         self.assertIsNotNone(refreshed.executed_at)
+        self.assertEqual(refreshed.to_dict()["before"]["priority"], "Medium")
+        self.assertEqual(refreshed.to_dict()["after"]["priority"], "High")
 
     def test_confirm_is_denied_when_permission_was_revoked_after_proposal(self):
         action = self.make_pending_action("task_update", "task", self.task.id, {"priority": "High"}, self.staff.id)
@@ -171,6 +177,17 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(confirm_after_cancel.status_code, 409)
         self.assertEqual(db.session.get(Task, self.task.id).priority, "Medium")
 
+    def test_expired_action_cannot_execute(self):
+        action = self.make_pending_action("task_update", "task", self.task.id, {"priority": "High"}, self.staff.id)
+        action.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+
+        response = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.staff_headers)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(db.session.get(AIActionLog, action.id).status, "expired")
+        self.assertEqual(db.session.get(Task, self.task.id).priority, "Medium")
+
     @patch("services.lead_scoring_service.classify_lead")
     def test_confirm_executes_a_lead_update_within_the_safe_field_set(self, classify_lead_mock):
         # The confirm endpoint rescores the lead after applying the change (notes affect the
@@ -200,6 +217,51 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(db.session.get(AIActionLog, action.id).status, "failed")
         self.assertNotEqual(db.session.get(Lead, self.lead.id).status, "won")
+
+    def test_welcome_and_capabilities_are_personalized_and_permission_filtered(self):
+        welcome = self.client.get("/api/ai-chat/welcome", headers=self.staff_headers)
+        capabilities = self.client.get("/api/ai-chat/capabilities", headers=self.staff_headers)
+
+        self.assertEqual(welcome.status_code, 200)
+        self.assertIn("Staff", welcome.get_json()["greeting"])
+        self.assertEqual(welcome.get_json()["permission_scope"], "Records assigned to you")
+        tool_names = {row["name"] for row in capabilities.get_json()["tools"]}
+        self.assertIn("task_create", tool_names)
+        self.assertNotIn("employee_deactivate", tool_names)
+        self.assertFalse(capabilities.get_json()["auto_execute_safe_writes"])
+
+    def test_confirm_never_crosses_tenant_boundary(self):
+        db.session.add(Tenant(id=2, name="Other Tenant", slug="other-tenant", status="active"))
+        db.session.flush()
+        outsider = User(name="Other", email="other-tenant@example.com", role="staff", is_active=1, tenant_id=2)
+        outsider.set_password("Staff@1234")
+        db.session.add(outsider)
+        db.session.flush()
+        other_task = Task(title="Private task", assigned_to=outsider.id, created_by=outsider.id, tenant_id=2)
+        db.session.add(other_task)
+        db.session.commit()
+        action = self.make_pending_action("task_update", "task", other_task.id, {"priority": "High"}, self.admin.id)
+
+        response = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(db.session.get(Task, other_task.id).priority, "Medium")
+        self.assertEqual(db.session.get(AIActionLog, action.id).status, "failed")
+
+    def test_staff_action_list_is_private_but_admin_can_audit_tenant(self):
+        self.make_pending_action("task_update", "task", self.task.id, {"priority": "High"}, self.staff.id)
+        self.make_pending_action("lead_update", "lead", self.lead.id, {"tag": "hot"}, self.admin.id)
+
+        staff_rows = self.client.get("/api/ai-chat/actions", headers=self.staff_headers).get_json()
+        admin_rows = self.client.get("/api/ai-chat/actions", headers=self.admin_headers).get_json()
+
+        self.assertEqual(len(staff_rows), 1)
+        self.assertEqual(staff_rows[0]["requested_by"], self.staff.id)
+        self.assertEqual(len(admin_rows), 2)
+        self.assertEqual(self.client.get("/api/ai-chat/actions/summary", headers=self.staff_headers).status_code, 403)
+        summary = self.client.get("/api/ai-chat/actions/summary", headers=self.admin_headers).get_json()
+        self.assertEqual(summary["counts"]["today"], 2)
+        self.assertEqual(len(summary["items"]), 2)
 
 
 if __name__ == "__main__":

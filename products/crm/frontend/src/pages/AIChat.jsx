@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  IconArrowLeft, IconArrowUp, IconDatabase, IconHistory, IconMenu2, IconMessage,
+  IconAlertTriangle, IconArrowUp, IconCheck, IconDatabase, IconHistory, IconMenu2, IconMessage,
   IconPlus, IconRobot, IconShieldCheck, IconSparkles, IconTable, IconX,
 } from "@tabler/icons-react";
 import api from "../api/client";
@@ -30,7 +30,30 @@ function AnswerTable({ table }) {
   </table></div>;
 }
 
-function ChatExchange({ item }) {
+function ResponseBlock({ block, onAction, actionBusy }) {
+  if (block.type === "metrics") return <div className="ai-block-metrics">{(block.items || []).map((metric) => <div key={metric.label}><span>{metric.label}</span><strong>{metric.value}</strong></div>)}</div>;
+  if (["section", "insight"].includes(block.type)) return <section className="ai-block-section"><h4>{block.title}</h4><ul className="ai-answer-points">{(block.points || []).map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul></section>;
+  if (block.type === "table") return <AnswerTable table={block} />;
+  if (block.type === "record_preview") return <div className="ai-record-preview"><span>{block.entity}</span><h4>{block.title}</h4><dl>{(block.fields || []).map((field) => <div key={field.label}><dt>{field.label}</dt><dd>{String(field.value ?? "—")}</dd></div>)}</dl></div>;
+  if (block.type === "clarification") return <div className="ai-block-warning"><IconMessage size={18} />{block.message}</div>;
+  if (block.type === "warning") return <div className="ai-block-warning"><IconAlertTriangle size={18} /><span>{block.text}{block.temporary_password && <><br /><code>{block.temporary_password}</code></>}</span></div>;
+  if (["confirmation", "action_confirmation"].includes(block.type)) {
+    const action = block.action || {};
+    const finished = action.status && action.status !== "proposed";
+    return <div className={`ai-confirm-card ${action.risk_level || "medium"}`}>
+      <div><span><IconShieldCheck size={18} />{action.risk_level || "medium"} risk</span><strong>{action.summary || action.tool?.replaceAll("_", " ")}</strong><small>{action.target_type}{action.target_id ? ` #${action.target_id}` : ""} · Permission: {action.required_permission || `${action.target_page}.${action.target_action}`}</small>{action.before && <small>Existing: {Object.entries(action.changes || {}).map(([key]) => `${key}=${String(action.before?.[key] ?? "—")}`).join(", ")}</small>}<small>Proposed: {Object.entries(action.changes || {}).map(([key, value]) => `${key}=${String(value)}`).join(", ") || "Run action"}</small><small>{action.side_effects || "No change occurs until you confirm."}</small></div>
+      {finished ? <b className={`ai-action-status ${action.status}`}>{action.status}</b> : <div className="ai-confirm-actions"><button type="button" disabled={actionBusy === action.id} onClick={() => onAction(action.id, "cancel")}>Cancel</button><button type="button" disabled={actionBusy === action.id} onClick={() => onAction(action.id, "confirm")}><IconCheck size={16} />Confirm action</button></div>}
+    </div>;
+  }
+  if (["success", "error"].includes(block.type)) return <div className={`ai-action-result ${block.type}`}><IconCheck size={18} /><div><strong>{block.title}</strong><span>{block.message}</span>{block.href && <a href={block.href}>View record</a>}</div></div>;
+  if (block.type === "navigation") return <a className="ai-navigation-block" href={block.href}>{block.label || "Open record"}</a>;
+  if (block.type === "progress") return <div className="ai-progress-block"><span>{block.label}</span><progress value={block.value || 0} max={block.max || 100} /></div>;
+  if (block.type === "form") return <div className="ai-inline-form"><strong>{block.title || "More information required"}</strong><span>{block.description}</span></div>;
+  if (block.type === "action_result") return <div className={`ai-action-result ${block.status}`}><IconCheck size={18} /><div><strong>{block.title}</strong><span>{block.text}</span></div></div>;
+  return null;
+}
+
+function ChatExchange({ item, onAction, actionBusy }) {
   const data = item.structured;
   const sources = (item.sources || "CRM database").split(",").filter(Boolean);
   const points = data?.points?.length ? data.points : (data?.metrics || []).map((metric) => `${metric.label}: ${metric.value}`);
@@ -42,8 +65,7 @@ function ChatExchange({ item }) {
       <div className="ai-assistant-content">
         <div className="ai-assistant-title"><strong>{data?.title || "CRM answer"}</strong><span><i />Live CRM data</span></div>
         <p>{item.response}</p>
-        {!!sections.length && <div className="ai-answer-sections">{sections.map((section, sectionIndex) => <section key={`${section.title}-${sectionIndex}`}><h4>{section.title}</h4><ul className="ai-answer-points">{(section.points || []).map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul></section>)}</div>}
-        <AnswerTable table={data?.table} />
+        {data?.blocks?.length ? <div className="ai-response-blocks">{data.blocks.filter((block) => block.type !== "text").map((block, index) => <ResponseBlock block={block} onAction={onAction} actionBusy={actionBusy} key={`${block.type}-${index}`} />)}</div> : <><div className="ai-answer-sections">{sections.map((section, sectionIndex) => <section key={`${section.title}-${sectionIndex}`}><h4>{section.title}</h4><ul className="ai-answer-points">{(section.points || []).map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul></section>)}</div><AnswerTable table={data?.table} /></>}
         {!!data?.notes?.length && <div className="ai-notes">{data.notes.map((note) => <span key={note}>{note}</span>)}</div>}
         <footer className="ai-message-meta"><span><IconDatabase size={14} />{sources.map((source) => sourceNames[source] || source).join(" · ")}</span><span><IconShieldCheck size={14} />{data?.scope || "Authorized records"}</span><time>{formatMessageTime(item.created_at)}</time></footer>
       </div>
@@ -62,6 +84,9 @@ export default function AIChat() {
   const [loadingChat, setLoadingChat] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [toast, setToast] = useState(null);
+  const [welcome, setWelcome] = useState(null);
+  const [actionBusy, setActionBusy] = useState(null);
+  const [thinkingStep, setThinkingStep] = useState(0);
   const endRef = useRef(null);
   const visibleSources = useMemo(() => capabilities.sources.map((source) => sourceNames[source] || source), [capabilities.sources]);
   const activeConversation = conversations.find((item) => item.id === activeId);
@@ -73,8 +98,9 @@ export default function AIChat() {
   });
 
   useEffect(() => {
-    Promise.allSettled([loadConversations(true), api.get("/ai-chat/capabilities")]).then(([, capabilityResult]) => {
+    Promise.allSettled([loadConversations(true), api.get("/ai-chat/capabilities"), api.get("/ai-chat/welcome")]).then(([, capabilityResult, welcomeResult]) => {
       if (capabilityResult.status === "fulfilled") setCapabilities(capabilityResult.value.data);
+      if (welcomeResult.status === "fulfilled") setWelcome(welcomeResult.value.data);
     });
   }, []);
 
@@ -93,6 +119,12 @@ export default function AIChat() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, asking]);
+
+  useEffect(() => {
+    if (!asking) { setThinkingStep(0); return undefined; }
+    const timer = setInterval(() => setThinkingStep((step) => Math.min(step + 1, 3)), 900);
+    return () => clearInterval(timer);
+  }, [asking]);
 
   const newChat = () => {
     setActiveId(null);
@@ -127,6 +159,32 @@ export default function AIChat() {
     }
   };
 
+  const handleAction = (actionId, operation) => {
+    setActionBusy(actionId);
+    api.post(`/ai-chat/actions/${actionId}/${operation}`).then(({ data }) => {
+      setMessages((items) => items.map((item) => {
+        const structured = item.structured || {};
+        const pending = structured.pending_action;
+        if (pending?.id !== actionId) return item;
+        const updatedAction = data.action || { ...pending, status: operation === "confirm" ? "executed" : "cancelled" };
+        const resultBlock = { type: "action_result", status: updatedAction.status, title: updatedAction.status === "executed" ? "Action completed" : "Action cancelled", text: data.message };
+        const responseBlocks = data.blocks?.length ? data.blocks : [resultBlock];
+        return { ...item, structured: { ...structured, pending_action: updatedAction, blocks: (structured.blocks || []).map((block) => ["confirmation", "action_confirmation"].includes(block.type) && block.action?.id === actionId ? { ...block, action: updatedAction } : block).concat(responseBlocks) } };
+      }));
+      if (operation === "confirm") window.dispatchEvent(new CustomEvent("crm:data-changed", { detail: data.refresh || ["dashboard"] }));
+      setToast({ type: "success", message: data.message });
+    }).catch((error) => {
+      const data = error.response?.data || {};
+      if (data.action) setMessages((items) => items.map((item) => {
+        const structured = item.structured || {};
+        if (structured.pending_action?.id !== actionId) return item;
+        return { ...item, structured: { ...structured, pending_action: data.action, blocks: (structured.blocks || []).map((block) => ["confirmation", "action_confirmation"].includes(block.type) && block.action?.id === actionId ? { ...block, action: data.action } : block).concat(data.blocks || [{ type: "error", title: "Action failed", message: data.message }]) } };
+      }));
+      setToast({ type: "error", message: data.message || "The action could not be completed" });
+    })
+      .finally(() => setActionBusy(null));
+  };
+
   return <div className={`page ai-page ai-chat-shell ${historyOpen ? "history-open" : ""}`}>
     <button className="ai-history-backdrop" type="button" aria-label="Close chat history" onClick={() => setHistoryOpen(false)} />
     <aside className="ai-conversation-sidebar">
@@ -154,23 +212,25 @@ export default function AIChat() {
       <section className="ai-chat-scroll">
         {!activeId && !messages.length && <div className="ai-chat-welcome">
           <div className="ai-welcome-orb"><IconSparkles size={28} /></div>
-          <span>CRM data analyst</span>
-          <h1>What can I help you understand?</h1>
-          <p>Ask questions about your live leads, customers, tasks and operations. Your answers remain saved in chat history.</p>
-          <div className="ai-starter-grid">{suggestions.map((text) => <button type="button" key={text} disabled={asking} onClick={() => ask(null, text)}>{text}<IconArrowUp size={16} /></button>)}</div>
+          <span>Secure CRM business assistant</span>
+          <h1>{welcome?.greeting || `Hello, ${user?.name?.split(" ")[0] || "there"}`}</h1>
+          <div className="ai-identity-badges"><b>{welcome?.role || user?.role}</b><b>{welcome?.tenant?.name || "Digidara CRM"}</b></div>
+          <p>I can search authorized records and prepare CRM actions for confirmation. Your scope: {welcome?.permission_scope || "authorized records"}.</p>
+          {welcome?.business_summary && <div className="ai-welcome-summary"><span><b>{welcome.business_summary.open_leads ?? "—"}</b> open leads</span><span><b>{welcome.business_summary.overdue_tasks ?? "—"}</b> overdue tasks</span></div>}
+          <div className="ai-starter-grid">{(welcome?.suggestions || suggestions).map((text) => <button type="button" key={text} disabled={asking} onClick={() => ask(null, text)}>{text}<IconArrowUp size={16} /></button>)}</div>
         </div>}
         {loadingChat && <div className="ai-chat-loading"><IconRobot size={24} /><span>Loading conversation…</span></div>}
-        {!loadingChat && messages.map((item) => <ChatExchange item={item} key={item.id} />)}
-        {asking && <div className="ai-thinking"><div className="ai-bot-avatar"><IconSparkles size={18} /></div><span /><span /><span /><small>Analyzing live CRM data…</small></div>}
+        {!loadingChat && messages.map((item) => <ChatExchange item={item} onAction={handleAction} actionBusy={actionBusy} key={item.id} />)}
+        {asking && <div className="ai-thinking"><div className="ai-bot-avatar"><IconSparkles size={18} /></div><span /><span /><span /><small>{["Understanding your request…", "Checking permissions…", "Preparing your CRM response…", "Updating the conversation…"][thinkingStep]}</small></div>}
         <div ref={endRef} />
       </section>
 
       {can(user, "ai_chat", "ask") && <div className="ai-composer-dock">
         <form className="ai-chat-composer" onSubmit={ask}>
-          <textarea rows="1" maxLength="1000" value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={onComposerKeyDown} placeholder="Message your CRM analyst" aria-label="Message your CRM analyst" required />
+          <textarea rows="1" maxLength="1000" value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={onComposerKeyDown} placeholder={user?.role === "admin" ? "Add a lead, create a task or ask about performance…" : "Ask about your CRM or request an action…"} aria-label="Message your CRM assistant" required />
           <Button disabled={asking || !prompt.trim()} aria-label="Send message">{asking ? <IconRobot size={19} /> : <IconArrowUp size={19} />}</Button>
         </form>
-        <small><IconTable size={13} />Ask for a table when you need record-level detail · Enter to send, Shift+Enter for a new line</small>
+        <small><IconShieldCheck size={13} />AI actions follow your CRM permissions and may require confirmation. · Enter to send, Shift+Enter for a new line</small>
       </div>}
     </main>
     <Toast toast={toast} />

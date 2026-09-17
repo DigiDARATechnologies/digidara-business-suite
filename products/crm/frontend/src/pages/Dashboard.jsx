@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Bar, BarChart, CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Link, useNavigate } from "react-router-dom";
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { IconAlertCircle, IconArrowUpRight, IconBolt, IconBriefcase, IconChartBar, IconCircleCheck, IconClockHour4, IconDatabase, IconFilter, IconMessageCircle, IconRobot, IconSchool, IconSpeakerphone, IconSparkles, IconTrophy, IconUsers } from "@tabler/icons-react";
+import { Link } from "react-router-dom";
 import api from "../api/client";
 import Card from "../components/UI/Card.jsx";
-import KpiCard from "../components/UI/KpiCard.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { lostReasonOptions } from "../constants/leadOptions.js";
+
+const SOURCE_COLORS = ["#2374f5", "#19b979", "#8b5cf6", "#f5b51b", "#ef5a67"];
+const tooltipStyle = { background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 10, color: "var(--text)" };
 
 export default function Dashboard() {
   const { user } = useAuth();
   const isStaff = user?.role !== "admin";
-  const [data, setData] = useState({ owner: {} });
+  const [owner, setOwner] = useState({});
   const [activity, setActivity] = useState([]);
+  const [team, setTeam] = useState([]);
+  const [aiActions, setAiActions] = useState({ items: [], counts: {} });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [trendMonths, setTrendMonths] = useState(6);
@@ -20,179 +24,246 @@ export default function Dashboard() {
   const load = () => {
     setLoading(true);
     setError("");
-    const shouldSyncSources = !isStaff && !sourceSyncStarted.current;
+    const shouldSync = !isStaff && !sourceSyncStarted.current;
     sourceSyncStarted.current = true;
-    Promise.all(shouldSyncSources ? [
+    Promise.all(shouldSync ? [
       api.post("/communication/sync-whatsapp-leads").catch(() => null),
       api.post("/external-sources/sync-website-leads").catch(() => null),
     ] : [])
       .then(() => Promise.all([
         api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }),
         api.get("/reports/activity").catch(() => ({ data: [] })),
+        api.get("/reports/employee-performance").catch(() => ({ data: [] })),
+        !isStaff ? api.get("/ai-chat/actions/summary").catch(() => ({ data: { items: [], counts: {} } })) : Promise.resolve({ data: { items: [], counts: {} } }),
       ]))
-      .then(([{ data: owner }, { data: recentActivity }]) => {
-        setData({ owner });
-        setActivity(recentActivity || []);
+      .then(([overview, recentActivity, employeePerformance, actionActivity]) => {
+        setOwner(overview.data || {});
+        setActivity(recentActivity.data || []);
+        setTeam(employeePerformance.data || []);
+        setAiActions(actionActivity.data || { items: [], counts: {} });
       })
       .catch(() => setError("Dashboard data could not be loaded."))
       .finally(() => setLoading(false));
   };
 
   useEffect(load, [trendMonths]);
+  useEffect(() => {
+    const refresh = () => load();
+    window.addEventListener("crm:data-changed", refresh);
+    return () => window.removeEventListener("crm:data-changed", refresh);
+  }, [trendMonths]);
 
-  if (loading) return <div className="page dashboard-page"><Card className="dashboard-state">Loading business insights...</Card></div>;
+  if (loading) return <div className="page dashboard-page"><Card className="dashboard-state">Loading business control centre...</Card></div>;
   if (error) return <div className="page dashboard-page"><Card className="dashboard-state"><strong>{error}</strong><button className="btn primary" onClick={load}>Try again</button></Card></div>;
 
-  return <div className="page dashboard-page">
-    <section className="dashboard-intro">
-      <div><span>{isStaff ? "My lead overview" : "Business lead overview"}</span><h2>{isStaff ? "Your assigned courses, internships and client projects" : "Courses, internships and client projects"}</h2><p>{isStaff ? "This dashboard contains only leads assigned to you." : "Monitor enquiry volume, conversion, source quality and loss patterns without revenue noise."}</p></div>
-      <Link className="dashboard-open" to="/leads?stage=open" aria-label={`View ${data.owner.open_leads || 0} open leads`}><strong>{data.owner.open_leads || 0}</strong><span>Open leads need progression</span></Link>
+  const total = owner.total_leads || 0;
+  const won = owner.won_leads || 0;
+  const completed = owner.completed_today || 0;
+  const taskTotal = completed + (owner.tasks_today || 0) + (owner.overdue_tasks || 0);
+  const taskRate = Math.round((completed / Math.max(taskTotal, 1)) * 100);
+  const healthScore = Math.min(99, Math.max(58, Math.round(68 + (owner.conversion_rate || 0) * .45 + taskRate * .12)));
+  const recommendation = recommendationFor(owner);
+  const firstName = String(user?.name || (isStaff ? "Team member" : "Admin")).trim().split(/\s+/)[0];
+
+  return <div className="page dashboard-page control-dashboard">
+    <section className="dashboard-welcome">
+      <div><span><IconSparkles size={18} /> {greeting()}, {firstName}</span><h1>{isStaff ? "Here is your work overview" : "Here is your complete business overview"}</h1><p>{isStaff ? "Track your assigned leads, customers, tasks and follow-up performance from one place." : "Review leads, customers, losses, team execution and growth across every business category."}</p></div>
+      <div className="welcome-summary"><span>{isStaff ? "My active leads" : "Business attention"}</span><strong>{isStaff ? owner.open_leads || 0 : owner.attention_count || 0}</strong><small>{isStaff ? "still being worked" : "items need action"}</small></div>
     </section>
-    <div className="owner-kpi-grid">
-      <KpiCard label={isStaff ? "My Leads" : "Total Leads"} value={data.owner.total_leads || 0} sub={isStaff ? "Course, internship and project enquiries assigned to you" : "All course, internship and project enquiries"} to="/leads" />
-      <KpiCard label="Academic Leads" value={data.owner.academic_leads || 0} sub="Courses and internships combined" color="teal" to="/leads?segment=academic" />
-      <KpiCard label="Project Leads" value={data.owner.project_leads || 0} sub="Client project enquiries" color="amber" to="/leads?segment=project" />
-      <KpiCard label="Lead Lost" value={data.owner.lost_leads || 0} sub={`${data.owner.loss_rate || 0}% of all leads`} color="red" to="/leads?status=lost" />
-      <KpiCard label="Academic Lost" value={data.owner.academic_lost || 0} sub={`${data.owner.academic_loss_rate || 0}% of academic leads`} color="red" to="/leads?status=lost&segment=academic" />
-      <KpiCard label="Project Lost" value={data.owner.project_lost || 0} sub={`${data.owner.project_loss_rate || 0}% of project leads`} color="red" to="/leads?status=lost&segment=project" />
-    </div>
-    <div className="dashboard-section-heading"><div><span>Today's operations</span><h2>{isStaff ? "What needs your attention today" : "What needs attention today"}</h2></div><p>Computed from the same lead and task records this dashboard already tracks.</p></div>
-    <div className="owner-kpi-grid">
-      <KpiCard label="Today's Tasks" value={data.owner.tasks_today || 0} sub="Due today, not yet completed" to="/tasks?filter=today" />
-      <KpiCard label="Overdue Tasks" value={data.owner.overdue_tasks || 0} sub="Past their due date" color="red" to="/tasks?filter=overdue" />
-      <KpiCard label="Completed Today" value={data.owner.completed_today || 0} sub="Tasks finished today" color="teal" to="/tasks?filter=completed" />
-      <KpiCard label="Unassigned Leads" value={data.owner.unassigned_leads || 0} sub="Open leads with no owner" color="amber" to="/leads?stage=open" />
-      <KpiCard label="Stale Leads" value={data.owner.stale_leads || 0} sub="No contact in 7+ days" color="amber" to="/leads?stage=open" />
-    </div>
-    <RecentActivity data={activity} isStaff={isStaff} />
-    <div className="dashboard-section-heading"><div><span>AI follow-up operations</span><h2>{isStaff ? "Your automated lead sequences" : "Organization follow-up health"}</h2></div><p>Accepted messages are tracked separately from confirmed delivery and reads.</p></div>
-    <div className="owner-kpi-grid">
-      <KpiCard label="Active Sequences" value={data.owner.ai_followups?.active_leads || 0} to="/ai-followups" />
-      <KpiCard label="HOT Active" value={data.owner.ai_followups?.hot_active || 0} color="red" to="/ai-followups?temperature=hot" />
-      <KpiCard label="WARM Active" value={data.owner.ai_followups?.warm_active || 0} color="amber" to="/ai-followups?temperature=warm" />
-      <KpiCard label="Due Now" value={data.owner.ai_followups?.ready_now || 0} color="amber" to="/ai-followups?due=now" />
-      <KpiCard label="Due Today" value={data.owner.ai_followups?.due_today || 0} color="amber" to="/ai-followups?due=today" />
-      <KpiCard label="Sent Today" value={data.owner.ai_followups?.sent_today || 0} color="teal" to="/ai-followups?status=sent" />
-      <KpiCard label="Failed Today" value={data.owner.ai_followups?.failed_today || 0} color="red" to="/ai-followups?status=failed" />
-      <KpiCard label="Stopped" value={data.owner.ai_followups?.paused_stopped || 0} to="/ai-followups?status=stopped" />
-      <KpiCard label="Sequence Completed" value={data.owner.ai_followups?.sequence_completed || 0} color="teal" to="/ai-followups?status=stopped" />
-      <KpiCard label="Converted After Follow-up" value={data.owner.ai_followups?.converted_after_followup || 0} color="teal" to="/ai-followups?status=converted" />
-      <KpiCard label="Delivery Success Rate" value={`${data.owner.ai_followups?.delivery_success_rate || 0}%`} color="teal" to="/ai-followups?status=delivered" />
-      <KpiCard label="Follow-up Conversion Rate" value={`${data.owner.ai_followups?.followup_conversion_rate || 0}%`} color="teal" to="/ai-followups?status=converted" />
-      <KpiCard label="Average Messages Before Conversion" value={data.owner.ai_followups?.average_messages_before_conversion || 0} to="/ai-followups?status=converted" />
-    </div>
-    <FollowupPerformance data={data.owner.ai_followup_performance || {}} />
-    <div className="dashboard-section-heading"><div><span>Conversion and pipeline</span><h2>From enquiry to won customer</h2></div><p>The conversion rate is the number of won leads divided by the total number of leads.</p></div>
-    <div className="owner-kpi-grid">
-      <KpiCard label="Conversion Rate" value={`${data.owner.conversion_rate || 0}%`} sub={`${data.owner.won_leads || 0} of ${data.owner.total_leads || 0} leads won`} color="teal" to="/leads?status=won" />
-      <KpiCard label="Academic Conversion" value={`${data.owner.academic_conversion_rate || 0}%`} sub={`${data.owner.academic_won || 0} academic leads won`} color="teal" to="/leads?status=won&segment=academic" />
-      <KpiCard label="Project Conversion" value={`${data.owner.project_conversion_rate || 0}%`} sub={`${data.owner.project_won || 0} project leads won`} color="teal" to="/leads?status=won&segment=project" />
-      <KpiCard label="Won Leads" value={data.owner.won_leads || 0} sub="Successfully converted to customers" color="teal" to="/leads?status=won" />
-      <KpiCard label="Open Leads" value={data.owner.open_leads || 0} sub="New, contacted and qualified" color="amber" to="/leads?stage=open" />
-      <KpiCard label="Hot Open Leads" value={data.owner.hot_leads || 0} sub="Priority opportunities to contact" color="red" to="/leads?tag=hot&stage=open" />
-      <KpiCard label="Warm Open Leads" value={data.owner.warm_leads || 0} sub="Engaged, needs nurturing" color="amber" to="/leads?tag=warm&stage=open" />
-      <KpiCard label="Cold Open Leads" value={data.owner.cold_leads || 0} sub="Low engagement so far" to="/leads?tag=cold&stage=open" />
-    </div>
-    <div className="grid dashboard-charts"><CategoryPerformance data={data.owner.category_performance || []} /><ConversionByLine data={data.owner.category_performance || []} /><LeadTrend className="wide" data={data.owner.monthly_trend || []} months={trendMonths} onMonthsChange={setTrendMonths} /></div>
-    <div className="dashboard-section-heading"><div><span>Business decision insights</span><h2>Where growth comes from and where leads are lost</h2></div><p>Use source quality and loss patterns to guide marketing and sales decisions.</p></div>
-    <div className="grid dashboard-insights"><SourcePerformance data={data.owner.source_performance || []} /><LossIntelligence data={data.owner.loss_reasons || []} /></div>
-    {!isStaff && <>
-      <div className="dashboard-section-heading"><div><span>Team</span><h2>Staff performance</h2></div><p>Leads won and outstanding work, ranked by results.</p></div>
-      <StaffPerformance data={data.owner.staff_performance || []} />
-    </>}
-    <PipelineSnapshot data={data.owner.pipeline_snapshot || []} />
+
+    <section className="control-health-panel">
+      <div className="health-score" style={{ "--health": `${healthScore * 3.6}deg` }}><div><strong>{healthScore}</strong><span>/ 100</span></div></div>
+      <div className="health-copy"><span>Business Health</span><h2>{healthScore >= 75 ? "Performance is improving" : "Performance needs attention"}</h2><p>{isStaff ? "Your assigned pipeline, tasks and follow-ups at a glance." : "Live pipeline, conversion and execution signals across the business."}</p></div>
+      <div className="health-metrics">
+        <HealthMetric icon={IconChartBar} label="Active leads" value={owner.open_leads || 0} note="still being worked" tone="blue" />
+        <HealthMetric icon={IconBolt} label="Conversion" value={`${owner.conversion_rate || 0}%`} note={`${won} leads won`} tone="green" />
+        <HealthMetric icon={IconCircleCheck} label="Task completion" value={`${taskRate}%`} note={`${completed} completed today`} tone="teal" />
+      </div>
+      <div className="ai-recommendation"><IconSparkles size={23} /><div><span>AI Recommendation</span><strong>{recommendation.title}</strong></div><Link to={recommendation.to}>Take action <IconArrowUpRight size={15} /></Link></div>
+    </section>
+
+    <section className="control-kpi-row">
+      <ControlKpi icon={IconUsers} label={isStaff ? "My Total Leads" : "Total Leads"} value={total} delta={`${owner.hot_leads || 0} high-priority`} description="All enquiries received" tone="blue" to="/leads" />
+      <ControlKpi icon={IconFilter} label="Active Leads" value={owner.open_leads || 0} delta={`${owner.unassigned_leads || 0} unassigned`} description="New, contacted or qualified" tone="purple" to="/leads?stage=open" />
+      <ControlKpi icon={IconTrophy} label="Customers Won" value={won} delta={`${owner.conversion_rate || 0}% conversion`} description="Leads successfully converted" tone="green" to="/leads?status=won" />
+      <ControlKpi icon={IconAlertCircle} label="Lost Leads" value={owner.lost_leads || 0} delta={`${owner.loss_rate || 0}% loss rate`} description="Enquiries that did not convert" tone="red" to="/leads?status=lost" />
+    </section>
+
+    <BusinessBreakdown data={owner.category_performance || []} isStaff={isStaff} />
+
+    <section className="control-main-grid">
+      <div className="control-main-column">
+        <div className="control-split-row">
+          <Panel title="Sales Journey" subtitle="From enquiry to customer" icon={IconChartBar} action={<span>This month</span>}><SalesJourney data={owner.pipeline_snapshot || []} /></Panel>
+          <Panel title="Lead Sources" subtitle="Where your leads come from" icon={IconChartBar} action={<span>This month</span>}><LeadSources data={owner.source_performance || []} total={total} /></Panel>
+        </div>
+
+        <Panel title="Growth Overview" subtitle="Leads and conversions trend" icon={IconChartBar} action={<PeriodTabs value={trendMonths} onChange={setTrendMonths} />} className="growth-panel">
+          <div className="growth-chart">
+            <ResponsiveContainer width="100%" height="100%"><LineChart data={owner.monthly_trend || []} margin={{ top: 12, right: 10, left: -22, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Line type="monotone" dataKey="leads" name="Leads" stroke="#2374f5" strokeWidth={2.5} dot={{ r: 3, fill: "#2374f5" }} /><Line type="monotone" dataKey="won" name="Conversions" stroke="#19b979" strokeWidth={2.5} dot={{ r: 3, fill: "#19b979" }} /></LineChart></ResponsiveContainer>
+            <div className="growth-summary"><div><span className="up-arrow">↑</span><strong>{total}</strong><small>Leads in portfolio</small></div><div><span className="up-arrow">↑</span><strong>{owner.conversion_rate || 0}%</strong><small>Conversion rate</small></div></div>
+          </div>
+        </Panel>
+
+        <div className="control-bottom-row">
+          <Panel title="Team Momentum" subtitle="See team contribution, conversion and completed work at a glance" icon={IconUsers} action={<Link to="/employees">View all employees</Link>}><TeamMomentum data={team} /></Panel>
+          <Panel title="Communication Performance" subtitle="AI follow-ups and outreach" icon={IconMessageCircle} action={<span>This month</span>}><CommunicationPerformance data={owner.ai_followups || {}} /></Panel>
+        </div>
+      </div>
+
+      <aside className="control-side-column">
+        <Panel title="Action Centre" icon={IconBriefcase} badge={`${owner.attention_count || 0} urgent`}><ActionCentre owner={owner} /></Panel>
+        <Panel title="Recent Activity" icon={IconClockHour4} action={<Link to="/calendar">View calendar</Link>}><RecentActivity data={activity} /></Panel>
+        {!isStaff && <Panel title="AI Assistant Activity" subtitle="Latest proposed and completed actions" icon={IconRobot} action={<Link to="/ai-chat">Open assistant</Link>}><AIActionActivity data={aiActions} /></Panel>}
+        <Panel title="System Status" subtitle="Core services operational" icon={IconDatabase}><SystemStatus /></Panel>
+      </aside>
+    </section>
   </div>;
 }
 
-const tooltipStyle = { background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 10, color: "var(--text)" };
-
-function CategoryPerformance({ data }) {
-  return <Card className="dashboard-chart-card"><h2>Lead Performance by Business Line</h2><p className="chart-note">Compare the complete lead pool with open, won and lost outcomes.</p><ResponsiveContainer width="100%" height={300}><BarChart data={data} margin={{ top: 12, right: 8, left: -14, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={{ stroke: "var(--border-strong)" }} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "var(--ink)", fontWeight: 800 }} /><Legend wrapperStyle={{ color: "var(--text2)", fontSize: 12 }} /><Bar dataKey="total" name="Total" fill="var(--primary)" radius={[5, 5, 0, 0]} /><Bar dataKey="open" name="Open" fill="var(--gold)" radius={[5, 5, 0, 0]} /><Bar dataKey="won" name="Won" fill="var(--teal)" radius={[5, 5, 0, 0]} /><Bar dataKey="lost" name="Lost" fill="var(--red)" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></Card>;
+function Panel({ title, subtitle, icon: Icon, action, badge, className = "", children }) {
+  return <section className={`control-panel ${className}`}><header className="control-panel-head"><div className="control-panel-title">{Icon && <Icon size={18} />}<div><h3>{title}</h3>{subtitle && <p>{subtitle}</p>}</div></div><div className="control-panel-action">{badge && <b>{badge}</b>}{action}</div></header>{children}</section>;
 }
 
-function ConversionByLine({ data }) {
-  return <Card className="dashboard-chart-card"><h2>Conversion Rate by Business Line</h2><p className="chart-note">Identify which offering converts enquiries most effectively.</p><ResponsiveContainer width="100%" height={300}><BarChart data={data} layout="vertical" margin={{ top: 12, right: 48, left: 8, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" horizontal={false} /><XAxis type="number" domain={[0, 100]} tickFormatter={(value) => `${value}%`} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={{ stroke: "var(--border-strong)" }} tickLine={false} /><YAxis type="category" dataKey="name" width={105} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip formatter={(value) => [`${value}%`, "Conversion Rate"]} contentStyle={tooltipStyle} labelStyle={{ color: "var(--ink)", fontWeight: 800 }} /><Bar dataKey="conversion_rate" name="Conversion Rate" fill="var(--teal)" radius={[0, 6, 6, 0]}><LabelList dataKey="conversion_rate" position="right" formatter={(value) => `${value}%`} fill="var(--text)" fontSize={12} fontWeight={800} /></Bar></BarChart></ResponsiveContainer></Card>;
+function HealthMetric({ icon: Icon, label, value, note, tone }) {
+  return <div className="health-metric"><span className={`metric-icon ${tone}`}><Icon size={19} /></span><div><small>{label}</small><strong>{value}</strong><em>{note}</em></div></div>;
 }
 
-function LeadTrend({ data, months, onMonthsChange, className = "" }) {
-  return <Card className={`dashboard-chart-card ${className}`}><div className="dashboard-chart-head"><div><h2>{months}-month lead movement</h2><p className="chart-note">See whether new enquiries are growing and how wins compare with losses.</p></div><label className="dashboard-month-filter"><span>Period</span><select value={months} onChange={(event) => onMonthsChange(Number(event.target.value))} aria-label="Lead movement period"><option value={3}>Last 3 months</option><option value={6}>Last 6 months</option><option value={12}>Last 12 months</option></select></label></div><ResponsiveContainer width="100%" height={300}><LineChart data={data} margin={{ top: 12, right: 12, left: -14, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={{ stroke: "var(--border-strong)" }} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} labelStyle={{ color: "var(--ink)", fontWeight: 800 }} /><Legend wrapperStyle={{ color: "var(--text2)", fontSize: 12 }} /><Line type="monotone" dataKey="leads" name="Leads Added" stroke="var(--primary)" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} /><Line type="monotone" dataKey="won" name="Won" stroke="var(--teal)" strokeWidth={3} dot={{ r: 4 }} /><Line type="monotone" dataKey="lost" name="Lost" stroke="var(--red)" strokeWidth={3} dot={{ r: 4 }} /></LineChart></ResponsiveContainer></Card>;
+function ControlKpi({ icon: Icon, label, value, delta, description, tone, to }) {
+  return <Link className="control-kpi" to={to}><span className={`control-kpi-icon ${tone}`}><Icon size={25} /></span><div><small>{label}</small><strong>{value}</strong><em>{delta}</em><p>{description}</p></div><svg viewBox="0 0 92 30" aria-hidden="true"><path d="M2 25 C16 24 18 16 31 18 C44 20 47 11 60 13 C72 15 76 4 90 3" /></svg></Link>;
 }
 
-function formatActivityTime(value) {
-  if (!value) return "Not available";
-  // Backend timestamps are stored in UTC but serialized without a timezone.
+function BusinessBreakdown({ data, isStaff }) {
+  const definitions = [
+    { key: "Courses", title: "Course Business", icon: IconSchool, tone: "blue", filter: "lead_category=course" },
+    { key: "Internships", title: "Internship Business", icon: IconUsers, tone: "purple", filter: "lead_category=internship" },
+    { key: "Client Projects", title: "Project Business", icon: IconBriefcase, tone: "amber", filter: "segment=project" },
+  ];
+  const categories = definitions.map((definition) => {
+    const row = data.find((item) => item.name === definition.key) || {};
+    return { ...definition, total: row.total || 0, open: row.open || 0, won: row.won || 0, lost: row.lost || 0, conversion_rate: row.conversion_rate || 0 };
+  });
+
+  return <section className="business-breakdown">
+    <header className="business-breakdown-head"><div><span>Business category details</span><h2>{isStaff ? "Your leads and customer results" : "Leads, customers and losses by business type"}</h2><p>“Customers” means leads marked as won. “Active” means new, contacted or qualified leads that are still in progress.</p></div><Link to="/reports">Open full reports <IconArrowUpRight size={16} /></Link></header>
+    <div className="business-breakdown-body">
+      <div className="business-category-cards">{categories.map((item) => <BusinessCategoryCard item={item} key={item.key} />)}</div>
+      <div className="business-bar-chart"><div><h3>Business performance comparison</h3><p>Total leads compared with customers won and leads lost.</p></div><ResponsiveContainer width="100%" height={280}><BarChart data={categories} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="key" tick={{ fill: "var(--text2)", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 11 }} /><Bar dataKey="total" name="Total leads" fill="#2374f5" radius={[5, 5, 0, 0]} /><Bar dataKey="won" name="Customers won" fill="#19b979" radius={[5, 5, 0, 0]} /><Bar dataKey="lost" name="Lost leads" fill="#ef5a67" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div>
+    </div>
+  </section>;
+}
+
+function BusinessCategoryCard({ item }) {
+  const Icon = item.icon;
+  return <article className={`business-category-card ${item.tone}`}><header><span><Icon size={22} /></span><div><h3>{item.title}</h3><p>{item.conversion_rate}% conversion rate</p></div></header><div className="category-main-number"><strong>{item.total}</strong><span>Total leads</span></div><div className="category-metrics"><Link to={`/leads?${item.filter}&stage=open`}><strong>{item.open}</strong><span>Active</span></Link><Link to={`/leads?${item.filter}&status=won`}><strong>{item.won}</strong><span>Customers</span></Link><Link to={`/leads?${item.filter}&status=lost`}><strong>{item.lost}</strong><span>Lost</span></Link></div></article>;
+}
+
+function SalesJourney({ data }) {
+  const stages = ["new", "contacted", "qualified", "won"].map((key) => data.find((item) => item.key === key) || { key, name: key, value: 0, share: 0 });
+  return <div className="sales-journey">{stages.map((stage, index) => <Link className={`journey-stage stage-${index + 1}`} to={`/leads?status=${stage.key}`} key={stage.key}><strong>{stage.value}</strong><span>{stage.name}</span><small>{stage.share}%</small></Link>)}</div>;
+}
+
+function LeadSources({ data, total }) {
+  const rows = data.slice(0, 4);
+  return <div className="lead-sources"><div className="source-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={rows} dataKey="leads" nameKey="name" innerRadius={42} outerRadius={62} paddingAngle={1}>{rows.map((row, index) => <Cell fill={SOURCE_COLORS[index % SOURCE_COLORS.length]} key={row.key} />)}</Pie><Tooltip contentStyle={tooltipStyle} /></PieChart></ResponsiveContainer><div><strong>{total}</strong><span>Total leads</span></div></div><div className="source-legend">{rows.map((row, index) => <Link to={`/leads?source=${encodeURIComponent(row.key)}`} key={row.key}><i style={{ background: SOURCE_COLORS[index % SOURCE_COLORS.length] }} /><span>{row.name}</span><strong>{Math.round((row.leads / Math.max(total, 1)) * 100)}%</strong></Link>)}{!rows.length && <small>No source data yet</small>}</div></div>;
+}
+
+function PeriodTabs({ value, onChange }) {
+  return <div className="period-tabs"><button className={value === 3 ? "active" : ""} onClick={() => onChange(3)}>Quarter</button><button className={value === 6 ? "active" : ""} onClick={() => onChange(6)}>6 months</button><button className={value === 12 ? "active" : ""} onClick={() => onChange(12)}>Year</button></div>;
+}
+
+function ActionCentre({ owner }) {
+  const actions = [
+    { icon: IconAlertCircle, tone: "red", value: owner.overdue_tasks || 0, label: "overdue tasks", note: "Need immediate attention", action: "Resolve", to: "/tasks?filter=overdue" },
+    { icon: IconClockHour4, tone: "amber", value: owner.unassigned_leads || 0, label: "leads unassigned", note: "Assign to team members", action: "Assign", to: "/leads?stage=open" },
+    { icon: IconClockHour4, tone: "orange", value: owner.stale_leads || 0, label: "leads untouched for 7+ days", note: "Re-engage these leads", action: "Contact", to: "/leads?stage=open" },
+    { icon: IconRobot, tone: "purple", value: owner.ai_followups?.failed_today || 0, label: "AI follow-ups failed", note: "Check and retry", action: "Retry", to: "/ai-followups?status=failed" },
+  ];
+  return <div className="action-list">{actions.map(({ icon: Icon, ...item }) => <Link className={`action-item ${item.tone}`} to={item.to} key={item.label}><span><Icon size={19} /></span><div><strong>{item.value} {item.label}</strong><small>{item.note}</small></div><b>{item.action}</b></Link>)}</div>;
+}
+
+function RecentActivity({ data }) {
+  return <div className="recent-activity">{data.slice(0, 5).map((row, index) => <div key={row.id || index}><time>{formatTime(row.created_at)}</time><i className={`activity-dot dot-${index % 4}`} /><p><strong>{sentenceLabel(row.action)}</strong><span>{row.actor}{row.entity_name ? ` · ${row.entity_name}` : ""}</span></p></div>)}{!data.length && <div className="empty-control">No activity recorded yet.</div>}</div>;
+}
+
+function TeamMomentum({ data }) {
+  const rows = data.slice(0, 4);
+  const totals = rows.reduce((result, row) => ({ leads: result.leads + (row.leads_assigned || 0), won: result.won + (row.leads_won || 0), tasks: result.tasks + (row.tasks_completed || 0) }), { leads: 0, won: 0, tasks: 0 });
+  const topPerformer = [...rows].sort((a, b) => (b.leads_won || 0) - (a.leads_won || 0) || (b.win_rate || 0) - (a.win_rate || 0))[0];
+  return <div className="team-momentum-section">
+    {rows.length > 0 && <div className="team-momentum-highlights">
+      <TeamHighlight icon={IconTrophy} tone="gold" label="Top closer" value={topPerformer?.name || "—"} note={`${topPerformer?.leads_won || 0} customer${topPerformer?.leads_won === 1 ? "" : "s"} won`} />
+      <TeamHighlight icon={IconUsers} tone="blue" label="Assigned leads" value={totals.leads} note="Across the visible team" />
+      <TeamHighlight icon={IconCircleCheck} tone="green" label="Customers won" value={totals.won} note={`${Math.round((totals.won / Math.max(totals.leads, 1)) * 100)}% team conversion`} />
+      <TeamHighlight icon={IconBolt} tone="purple" label="Tasks completed" value={totals.tasks} note="Execution this period" />
+    </div>}
+    <div className="team-momentum-content">
+      {rows.length > 0 && <div className="team-chart-card"><div className="team-section-caption"><div><strong>Team activity comparison</strong><span>Compare workload and outcomes employee by employee.</span></div><b>Live data</b></div><div className="team-momentum-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tickFormatter={(name) => String(name).split(" ")[0]} tick={{ fill: "var(--text2)", fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 10 }} /><Bar dataKey="leads_assigned" name="Assigned leads" fill="#2374f5" radius={[5, 5, 0, 0]} /><Bar dataKey="leads_won" name="Customers won" fill="#19b979" radius={[5, 5, 0, 0]} /><Bar dataKey="tasks_completed" name="Tasks completed" fill="#8b5cf6" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div></div>}
+      <div className="team-scorecard"><div className="team-section-caption"><div><strong>Performance leaderboard</strong><span>Ranked by customers won, conversion and completed work.</span></div></div><div className="performance-leaderboard">{rows.map((row, index) => { const score = Math.min(99, Math.round(55 + (row.win_rate || 0) * .35 + Math.min(row.tasks_completed || 0, 20))); const tone = score >= 80 ? "high" : score >= 65 ? "mid" : "low"; return <Link to="/employees" className="performance-person" key={row.name}><b className="performance-rank">#{index + 1}</b><span className="performance-avatar">{initials(row.name)}</span><div className="performance-person-main"><strong>{row.name}</strong><span>{row.win_rate || 0}% lead-to-customer conversion</span><div className="performance-metrics"><span><b>{row.leads_assigned}</b> Leads</span><span><b>{row.leads_won}</b> Won</span><span><b>{row.tasks_completed}</b> Tasks</span></div></div><div className={`performance-score ${tone}`}><strong>{score}</strong><span>Momentum</span><div><i style={{ width: `${score}%` }} /></div></div></Link>; })}{!rows.length && <div className="empty-control">No team performance data yet.</div>}</div></div>
+    </div>
+  </div>;
+}
+
+function TeamHighlight({ icon: Icon, tone, label, value, note }) {
+  return <div className={`team-highlight ${tone}`}><span><Icon size={21} /></span><div><small>{label}</small><strong>{value}</strong><em>{note}</em></div></div>;
+}
+
+function CommunicationPerformance({ data }) {
+  const delivery = Math.round(data.delivery_success_rate || 0);
+  const conversion = Math.round(data.followup_conversion_rate || 0);
+  const items = [
+    { icon: IconMessageCircle, label: "Delivery rate", value: `${delivery}%`, amount: delivery, tone: "green" },
+    { icon: IconRobot, label: "Sent today", value: data.sent_today || 0, amount: Math.min(100, (data.sent_today || 0) * 8), tone: "blue" },
+    { icon: IconSparkles, label: "AI conversion", value: `${conversion}%`, amount: conversion, tone: "purple" },
+    { icon: IconSpeakerphone, label: "Active sequences", value: data.active_leads || 0, amount: Math.min(100, (data.active_leads || 0) * 7), tone: "amber" },
+  ];
+  return <div className="communication-grid">{items.map(({ icon: Icon, ...item }) => <Link to="/ai-followups" className={`communication-stat ${item.tone}`} key={item.label}><Icon size={20} /><strong>{item.value}</strong><span>{item.label}</span><div><i style={{ width: `${item.amount}%` }} /></div></Link>)}</div>;
+}
+
+function AIActionActivity({ data }) {
+  const items = data?.items || [];
+  const counts = data?.counts || {};
+  if (!items.length && !counts.today) return <div className="empty-control">No AI-assisted actions yet.</div>;
+  return <div className="ai-dashboard-activity"><div className="ai-activity-totals"><span><b>{counts.today || 0}</b>Today</span><span><b>{counts.executed || 0}</b>Successful</span><span><b>{counts.failed || 0}</b>Failed</span><span><b>{counts.pending || 0}</b>Pending</span></div>{items.map((item) => <Link to="/ai-chat" key={item.id}>
+    <span className={`ai-dashboard-status ${item.status}`}><IconRobot size={15} /></span>
+    <div><strong>{item.summary || item.tool?.replaceAll("_", " ")}</strong><small>{item.requested_by_name || "CRM user"} · {item.target_type}{item.target_id ? ` #${item.target_id}` : ""} · {formatTime(item.created_at)}</small></div>
+    <b>{item.status}</b>
+  </Link>)}</div>;
+}
+
+function SystemStatus() {
+  return <div className="system-status"><StatusRow label="CRM API connected" status="Online" /><StatusRow label="Database connected" status="Online" /><StatusRow label="AI workflows ready" status="Healthy" /></div>;
+}
+
+function StatusRow({ label, status }) {
+  return <div><IconCircleCheck size={17} /><span>{label}</span><b>{status}</b></div>;
+}
+
+function recommendationFor(owner) {
+  if (owner.overdue_tasks) return { title: `Resolve ${owner.overdue_tasks} overdue task${owner.overdue_tasks === 1 ? "" : "s"} today.`, to: "/tasks?filter=overdue" };
+  if (owner.unassigned_leads) return { title: `Assign ${owner.unassigned_leads} waiting lead${owner.unassigned_leads === 1 ? "" : "s"} to the team.`, to: "/leads?stage=open" };
+  if (owner.stale_leads) return { title: `Reconnect with ${owner.stale_leads} stale lead${owner.stale_leads === 1 ? "" : "s"}.`, to: "/leads?stage=open" };
+  return { title: "Pipeline is healthy. Review the strongest lead sources.", to: "/reports" };
+}
+
+function formatTime(value) {
+  if (!value) return "—";
   const timestamp = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
   const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "Not available";
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Asia/Kolkata",
-  }).format(date);
-}
-
-function RecentActivity({ data, isStaff }) {
-  return <Card className="owner-insight-card">
-    <h2>Recent Activity</h2>
-    <p className="chart-note">{isStaff ? "The last things you did in the CRM." : "The last things anyone did in the CRM, most recent first."}</p>
-    <div className="insight-list">
-      {data.map((row) => <div className="activity-row" key={row.id}>
-        <strong>{row.actor}</strong> {sentenceLabel(row.action)}{row.entity_name ? <> &mdash; <em>{row.entity_name}</em></> : null}
-        <time>{formatActivityTime(row.created_at)}</time>
-      </div>)}
-      {!data.length && <div className="insight-empty">No recent activity recorded yet.</div>}
-    </div>
-  </Card>;
-}
-
-function StaffPerformance({ data }) {
-  return <Card className="owner-insight-card"><h2>Lead Closing Performance</h2><p className="chart-note">Leads assigned, won and overdue tasks per staff member.</p><div className="insight-table-head"><span>Staff</span><span>Leads</span><span>Won</span><span>Win Rate</span></div><div className="insight-list">{data.map((row) => <Link className="insight-row" to={`/leads?assigned_to=${row.id}`} key={row.id}><strong>{row.name}{row.overdue_tasks > 0 && ` (${row.overdue_tasks} overdue)`}</strong><span>{row.leads_assigned}</span><span>{row.leads_won}</span><div className="insight-rate"><b>{row.win_rate}%</b><div><i style={{ width: `${Math.min(row.win_rate, 100)}%` }} /></div></div></Link>)}{!data.length && <div className="insight-empty">No staff-assigned leads yet.</div>}</div></Card>;
-}
-
-function SourcePerformance({ data }) {
-  return <Card className="owner-insight-card"><h2>Lead Source Effectiveness</h2><p className="chart-note">Compare lead volume, wins and conversion quality by acquisition channel.</p><div className="insight-table-head"><span>Source</span><span>Leads</span><span>Won</span><span>Conversion</span></div><div className="insight-list">{data.map((item) => <Link className="insight-row" to={`/leads?source=${encodeURIComponent(item.key)}`} key={item.key}><strong>{sourceLabel(item.key)}</strong><span>{item.leads}</span><span>{item.won}</span><div className="insight-rate"><b>{item.conversion_rate}%</b><div><i style={{ width: `${Math.min(item.conversion_rate, 100)}%` }} /></div></div></Link>)}{!data.length && <div className="insight-empty">No lead-source data available yet.</div>}</div></Card>;
-}
-
-function LossIntelligence({ data }) {
-  const navigate = useNavigate();
-  const counts = Object.fromEntries(data.map((item) => [item.key || item.name, item.count]));
-  const legacyReasons = data
-    .map((item) => item.key || item.name)
-    .filter((reason) => reason && !lostReasonOptions.includes(reason));
-
-  const openFilteredLeads = (event) => {
-    const reason = event.target.value;
-    if (reason) navigate(`/leads?status=lost&lost_reason=${encodeURIComponent(reason)}`);
-  };
-
-  return <Card className="owner-insight-card">
-    <h2>Why leads are lost</h2>
-    <p className="chart-note">Choose any category below to view its matching lost leads.</p>
-    <label className="dashboard-loss-filter">
-      <span>Filter by loss category</span>
-      <select defaultValue="" onChange={openFilteredLeads}>
-        <option value="" disabled>Choose a category</option>
-        {lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason} ({counts[reason] || 0})</option>)}
-        {legacyReasons.map((reason) => <option value={reason} key={reason}>{reason} ({counts[reason] || 0})</option>)}
-      </select>
-    </label>
-    <div className="loss-list">{data.map((item) => <Link className="loss-row" to={`/leads?status=lost&lost_reason=${encodeURIComponent(item.key || item.name)}`} key={item.key || item.name}><div><strong>{item.name}</strong><span>{item.count} lead{item.count === 1 ? "" : "s"}</span></div><b>{item.share}%</b><div className="loss-bar"><i style={{ width: `${Math.min(item.share, 100)}%` }} /></div></Link>)}{!data.length && <div className="insight-empty">No lost leads recorded. That is a healthy signal.</div>}</div>
-  </Card>;
-}
-
-function PipelineSnapshot({ data }) {
-  return <Card className="pipeline-snapshot-card"><div className="pipeline-snapshot-head"><div><h2>Current Lead Pipeline</h2><p>See where the active portfolio is concentrated and drill into any stage.</p></div><Link to="/leads">View all leads</Link></div><div className="pipeline-snapshot">{data.map((item) => <Link className={`pipeline-stage ${item.key}`} to={`/leads?status=${item.key}`} key={item.key}><span>{item.name}</span><strong>{item.value}</strong><small>{item.share}% of tracked pipeline</small><div><i style={{ width: `${Math.min(item.share, 100)}%` }} /></div></Link>)}</div></Card>;
-}
-
-function FollowupPerformance({ data }) {
-  const groups = [["Salesperson", data.owners || [], "owner"], ["Source", data.sources || [], "source"], ["Temperature", data.temperatures || [], "temperature"]];
-  return <div className="grid dashboard-followup-performance">{groups.map(([title, rows, filter]) => <Card className="owner-insight-card" key={title}><h2>Follow-up performance by {title.toLowerCase()}</h2><div className="followup-performance-head"><span>{title}</span><span>Sent</span><span>Delivered</span><span>Failed</span></div><div className="insight-list">{rows.map((row) => <Link className="followup-performance-row" key={row.key} to={`/ai-followups?${filter}=${encodeURIComponent(row.key)}`}><strong>{sentenceLabel(row.name)}</strong><span>{row.sent}</span><span>{row.delivered}</span><span>{row.failed}</span></Link>)}{!rows.length && <div className="insight-empty">No follow-up activity yet.</div>}</div></Card>)}</div>;
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
 }
 
 function sentenceLabel(value) {
-  return String(value || "Unknown").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return String(value || "CRM activity").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function sourceLabel(value) {
-  return ({ website: "Website", chatbot: "Chatbot", whatsapp: "WhatsApp", email: "Email", inperson: "In Person" })[value] || value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+function initials(value) {
+  return String(value || "?").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+}
+
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
 }

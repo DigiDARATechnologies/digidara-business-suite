@@ -30,6 +30,7 @@ class Config:
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "15")))
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_REFRESH_TOKEN_MINUTES", "30")))
     JWT_SESSION_POLICY = os.getenv("JWT_SESSION_POLICY", "idle-30-v1")
+    AUTH_LOGIN_RATE_LIMIT = os.getenv("AUTH_LOGIN_RATE_LIMIT", "5 per minute")
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or mysql_database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     BOT_DB_HOST = os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost"))
@@ -78,6 +79,9 @@ class Config:
     AI_CHAT_MAX_CONVERSATIONS = int(os.getenv("AI_CHAT_MAX_CONVERSATIONS", "30"))
     AI_CHAT_MAX_MESSAGES_PER_CONVERSATION = int(os.getenv("AI_CHAT_MAX_MESSAGES_PER_CONVERSATION", "50"))
     AI_CHAT_CONTEXT_MESSAGES = int(os.getenv("AI_CHAT_CONTEXT_MESSAGES", "6"))
+    # Mutations are proposals by default. This opt-in only applies to tools
+    # explicitly classified safe; high/critical actions always require review.
+    AI_CHAT_AUTO_EXECUTE_SAFE_WRITES = os.getenv("AI_CHAT_AUTO_EXECUTE_SAFE_WRITES", "false").lower() == "true"
     AI_FOLLOWUP_TEST_MODE = os.getenv("AI_FOLLOWUP_TEST_MODE", "0") == "1"
     AI_FOLLOWUP_TEST_HOT_MINUTES = int(os.getenv("AI_FOLLOWUP_TEST_HOT_MINUTES", "3"))
     AI_FOLLOWUP_TEST_WARM_MINUTES = int(os.getenv("AI_FOLLOWUP_TEST_WARM_MINUTES", "5"))

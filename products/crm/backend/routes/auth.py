@@ -4,6 +4,9 @@ import hmac
 import re
 import secrets
 import uuid
+import time
+from collections import defaultdict, deque
+from threading import Lock
 
 import jwt
 from flask import Blueprint, current_app, jsonify, request
@@ -17,6 +20,31 @@ from services.integration_service import integration_config
 from .utils import current_tenant_id, current_user, login_required
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+_login_attempts = defaultdict(deque)
+_login_attempts_lock = Lock()
+
+
+def login_rate_key(login):
+    return (id(current_app._get_current_object()), request.remote_addr or "unknown", login)
+
+
+def login_rate_limited(login):
+    if current_app.config.get("TESTING"):
+        return False
+    match = re.match(r"\s*(\d+)", str(current_app.config.get("AUTH_LOGIN_RATE_LIMIT") or "5"))
+    limit = max(1, int(match.group(1))) if match else 5
+    cutoff = time.monotonic() - 60
+    key = login_rate_key(login)
+    with _login_attempts_lock:
+        attempts = _login_attempts[key]
+        while attempts and attempts[0] < cutoff:
+            attempts.popleft()
+        return len(attempts) >= limit
+
+
+def record_failed_login(login):
+    with _login_attempts_lock:
+        _login_attempts[login_rate_key(login)].append(time.monotonic())
 
 
 def auth_user(user):
@@ -108,12 +136,15 @@ def login():
     if login_type not in {"admin", "staff"}:
         return jsonify({"message": "Select Admin Login or Staff Login."}), 400
     login = data.get("email", "").strip().lower()
+    if login_rate_limited(login):
+        return jsonify({"message": "Too many login attempts. Please wait one minute and try again."}), 429
     user = User.query.filter(or_(User.email == login, User.login_id == login)).with_for_update().first()
     if (
         not user
         or not user.check_password(data.get("password", ""))
         or not user.is_active
     ):
+        record_failed_login(login)
         return jsonify({"message": "Invalid credentials"}), 401
 
     is_admin = user.role == "admin"
