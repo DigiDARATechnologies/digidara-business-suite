@@ -4,21 +4,21 @@
 -- Run this full file in MySQL Workbench to create the database
 -- used by the Flask + React CRM application.
 --
--- Database/schema name: digidara_crm12
+-- Database/schema name: digidara_crm13
 --
 -- Backend .env format:
 -- DB_HOST=localhost
 -- DB_PORT=3306
 -- DB_USER=root
 -- DB_PASSWORD=YOUR_MYSQL_PASSWORD
--- DB_NAME=digidara_crm12
+-- DB_NAME=digidara_crm13
 -- ============================================================
 
-CREATE DATABASE IF NOT EXISTS digidara_crm12
+CREATE DATABASE IF NOT EXISTS digidara_crm13
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 
-USE digidara_crm12;
+USE digidara_crm13;
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
@@ -691,9 +691,22 @@ CREATE TABLE IF NOT EXISTS ai_action_logs (
     target_id      INT UNSIGNED NULL,
     payload        TEXT NOT NULL,
     summary        TEXT NULL,
+    original_instruction TEXT NULL,
+    requester_role VARCHAR(40) NULL,
     status         VARCHAR(20) NOT NULL DEFAULT 'proposed',
     status_reason  TEXT NULL,
     result_summary TEXT NULL,
+    risk_level     VARCHAR(20) NOT NULL DEFAULT 'medium',
+    permission_page VARCHAR(40) NULL,
+    permission_action VARCHAR(40) NULL,
+    idempotency_key VARCHAR(80) NULL,
+    confirmed_by  INT UNSIGNED NULL,
+    confirmed_at  DATETIME NULL,
+    cancelled_at  DATETIME NULL,
+    failed_at     DATETIME NULL,
+    expires_at    DATETIME NULL,
+    before_snapshot JSON NULL,
+    after_snapshot JSON NULL,
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     executed_at    DATETIME NULL,
 
@@ -701,11 +714,15 @@ CREATE TABLE IF NOT EXISTS ai_action_logs (
     KEY idx_ai_action_logs_tenant (tenant_id),
     CONSTRAINT fk_ai_action_logs_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_ai_action_logs_conversation (conversation_id),
+    UNIQUE KEY uq_ai_action_logs_idempotency (tenant_id, requested_by, idempotency_key),
     CONSTRAINT fk_ai_action_logs_interaction
         FOREIGN KEY (interaction_id) REFERENCES ai_interactions(id)
         ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT fk_ai_action_logs_requested_by
         FOREIGN KEY (requested_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_ai_action_logs_confirmed_by
+        FOREIGN KEY (confirmed_by) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -1578,8 +1595,8 @@ END;
 
 CALL migrate_legacy_lead_assignments();
 
-INSERT INTO customers (lead_id, name, phone, email, company, service, status, assigned_to, notes, created_at, updated_at)
-SELECT l.id, l.name, l.phone, l.email, COALESCE(l.company, l.business_name), l.service, 'active', l.assigned_to, l.notes, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+INSERT INTO customers (tenant_id, lead_id, name, phone, email, company, service, status, assigned_to, notes, created_at, updated_at)
+SELECT l.tenant_id, l.id, l.name, l.phone, l.email, COALESCE(l.company, l.business_name), l.service, 'active', l.assigned_to, l.notes, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
 FROM leads l
 WHERE l.status = 'won'
   AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.lead_id = l.id);
@@ -1623,12 +1640,12 @@ DROP PROCEDURE IF EXISTS add_column_if_missing;
 -- Employee: karthik@digidaratechnologies.com / Emp@1234
 
 INSERT IGNORE INTO users
-    (id, name, login_id, email, phone, password_hash, role, branch, department, avatar_initials, avatar_color, is_active)
+    (id, tenant_id, name, login_id, email, phone, password_hash, role, branch, department, avatar_initials, avatar_color, is_active)
 VALUES
-    (1, 'Digidara Admin', 'admin', 'admin@digidaratechnologies.com', '+916369979579', 'pbkdf2:sha256:1000000$qxmbmIL54dBOY1Tr$d4b08afc3213c296cbf35f35c5c1e490d500e54fd90c2f3678f8fabc1fa8ed3e', 'admin', 'Coimbatore', 'management', 'DA', '#534AB7', 1),
-    (2, 'Arjun Kumar', 'arjun', 'arjun@digidaratechnologies.com', '+91 98765 11111', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'sales', 'AK', '#1D9E75', 1),
-    (3, 'Sneha Thilak', 'sneha', 'sneha@digidaratechnologies.com', '+91 98765 22222', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'support', 'ST', '#BA7517', 1),
-    (4, 'Karthik M', 'karthik', 'karthik@digidaratechnologies.com', '+91 98765 33333', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'marketing', 'KM', '#A32D2D', 1);
+    (1, 1, 'Digidara Admin', 'admin', 'admin@digidaratechnologies.com', '+916369979579', 'pbkdf2:sha256:1000000$qxmbmIL54dBOY1Tr$d4b08afc3213c296cbf35f35c5c1e490d500e54fd90c2f3678f8fabc1fa8ed3e', 'admin', 'Coimbatore', 'management', 'DA', '#534AB7', 1),
+    (2, 1, 'Arjun Kumar', 'arjun', 'arjun@digidaratechnologies.com', '+91 98765 11111', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'sales', 'AK', '#1D9E75', 1),
+    (3, 1, 'Sneha Thilak', 'sneha', 'sneha@digidaratechnologies.com', '+91 98765 22222', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'support', 'ST', '#BA7517', 1),
+    (4, 1, 'Karthik M', 'karthik', 'karthik@digidaratechnologies.com', '+91 98765 33333', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'marketing', 'KM', '#A32D2D', 1);
 
 UPDATE users
 SET phone = '+916369979579', otp_enabled = 1
@@ -1683,6 +1700,7 @@ VALUES
 INSERT INTO company_settings
     (
         id,
+        tenant_id,
         tagline,
         about_crm,
         phone,
@@ -1700,6 +1718,7 @@ INSERT INTO company_settings
     )
 VALUES
     (
+        1,
         1,
         'AI training, automation and product engineering',
         'Digidara CRM manages leads, customers, tasks, campaigns, communication and revenue reporting for Digidara Technologies.',
@@ -1730,9 +1749,10 @@ ON DUPLICATE KEY UPDATE
 -- These inactive records provide the correct JSON structure for a new setup.
 -- Enter secrets in CRM Settings > Company & Integrations, environment
 -- variables, or update the matching database rows during deployment.
-INSERT IGNORE INTO integrations (name, type, is_active, config, agency_id)
+INSERT IGNORE INTO integrations (tenant_id, name, type, is_active, config, agency_id)
 VALUES
     (
+        1,
         'Gmail',
         'email',
         0,
@@ -1746,6 +1766,7 @@ VALUES
         2
     ),
     (
+        1,
         'WhatsApp',
         'whatsapp',
         0,
@@ -1789,7 +1810,7 @@ WHERE agency_id = 2 AND type = 'whatsapp';
 
 -- Quick check after running:
 -- SHOW DATABASES;
--- USE digidara_crm12;
+-- USE digidara_crm13;
 -- SHOW TABLES;
 -- SELECT id, name, email, role FROM users;
  

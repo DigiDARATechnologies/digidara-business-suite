@@ -6,7 +6,7 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { sentenceCase } from "../../utils/text.js";
 
 const titles = {
-  dashboard: ["Business dashboard", "Academic and client-project lead health, losses and team execution"],
+  dashboard: ["Business Control Centre", "Digidara Technologies · Admin workspace"],
   leads: ["Leads", "Capture, qualify and convert opportunities"],
   customers: ["Customers", "Manage active accounts and relationship value"],
   tasks: ["Tasks", "Track follow-ups, internal work and overdue actions"],

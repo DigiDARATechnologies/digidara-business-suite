@@ -333,6 +333,16 @@ def owner_overview():
         "share": round(int(pipeline_counts.get(key, 0) or 0) / max(pipeline_total, 1) * 100, 1),
     } for key, label in pipeline_order]
 
+    staff_performance = []
+    if user.role == "admin":
+        for staff in User.query.filter(User.tenant_id == current_tenant_id(), User.is_active == 1, User.role != "admin").order_by(User.name).all():
+            assigned = Lead.query.filter_by(tenant_id=current_tenant_id(), assigned_to=staff.id).count()
+            staff_performance.append({
+                "id": staff.id, "name": staff.name, "leads_assigned": assigned,
+                "leads_won": Lead.query.filter_by(tenant_id=current_tenant_id(), assigned_to=staff.id, status="won").count(),
+                "tasks_completed": Task.query.filter_by(tenant_id=current_tenant_id(), assigned_to=staff.id, status="done").count(),
+            })
+
     return jsonify({
         "total_leads": total,
         "academic_leads": academic["total"],
@@ -355,6 +365,7 @@ def owner_overview():
         "source_performance": source_performance,
         "loss_reasons": loss_reasons,
         "pipeline_snapshot": pipeline_snapshot,
+        "staff_performance": staff_performance,
         "open_leads": open_leads,
         "active_customers": customers.filter_by(status="active").count(),
         "unassigned_leads": unassigned, "stale_leads": stale, "overdue_tasks": overdue,

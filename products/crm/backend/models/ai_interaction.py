@@ -33,4 +33,7 @@ class AIInteraction(db.Model):
         except (TypeError, ValueError):
             data["structured"] = None
         data.pop("response_data", None)
+        data["role"] = "assistant"
+        data["blocks"] = (data.get("structured") or {}).get("blocks", [])
+        data["refresh"] = (data.get("structured") or {}).get("refresh", [])
         return data
