@@ -18,6 +18,7 @@ from app.database.db import get_db
 from app.services import call_log_service
 from app.services.language_prompt_audio import normalize_language_prompt_wav
 from app.services.plivo_stream import build_answer_xml, build_language_prompt_xml, stream_token
+from app.services import realtime_prewarm
 from app.services.telephony import get_telephony_provider
 from app.services.telephony.status import map_plivo_status
 from app.services import receptionist_service
@@ -243,6 +244,18 @@ async def _start_inbound_receptionist(
             (receptionist.get("id"), log["id"]),
         )
         db.commit()
+        # Outbound calls already hide the ~2.3s OpenAI Realtime connect cost by
+        # prewarming during Plivo's ring window (see start_outbound_call).
+        # Inbound has an equivalent window: this response tells Plivo to
+        # <Redirect> to /answer, which round-trips before the media WebSocket
+        # opens -- start the same connection prewarm here so a caller isn't
+        # sitting in dead air for it. warm_greeting=False: that round-trip is
+        # nowhere near long enough for greeting pre-synthesis to finish (it
+        # needs several real seconds, see realtime_prewarm.py) -- attempting
+        # it made things worse (confirmed live: ~4.3s -> ~7.0s), since
+        # claim_greeting() then blocks waiting on a greeting that was never
+        # going to be ready. Best-effort, never blocks or fails this webhook.
+        realtime_prewarm.prewarm(correlation_id, tenant_id, customer_id, campaign_id, db, warm_greeting=False)
     else:
         correlation_id = existing.get("correlation_id") or correlation_id
 

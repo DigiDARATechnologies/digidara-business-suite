@@ -244,8 +244,25 @@ async def _generate_greeting(
         _pending_greetings.pop(correlation_id, None)
 
 
-def prewarm(correlation_id: str, tenant_id: int, customer_id: int, campaign_id: int, db: Any) -> None:
-    """Best-effort; never raises. Safe to call from a sync request handler."""
+def prewarm(
+    correlation_id: str, tenant_id: int, customer_id: int, campaign_id: int, db: Any,
+    warm_greeting: bool = True,
+) -> None:
+    """Best-effort; never raises. Safe to call from a sync request handler.
+
+    `warm_greeting` covers the connection prewarm only when False. Greeting
+    pre-synthesis needs several real seconds of head start (see module
+    docstring) to pay off -- worth it for outbound's ring window, but
+    inbound's window (the round-trip between the /inbound webhook's
+    <Redirect> and Plivo actually opening the media stream) is nowhere near
+    long enough for it to ever be ready in time. Attempting it anyway doesn't
+    just waste the work: claim_greeting() then *waits* up to its per-voice
+    timeout (measured up to 4.5s) for a greeting that was never going to be
+    ready, then falls back to live generation regardless -- paying the full
+    wait AND the live-generation cost, worse than not prewarming the
+    greeting at all. Confirmed live 2026-09-18: wiring plain prewarm() into
+    the inbound path turned a ~4.3s time-to-first-audio into ~7.0s this way.
+    """
     if _main_loop is None:
         return
     try:
@@ -261,6 +278,8 @@ def prewarm(correlation_id: str, tenant_id: int, customer_id: int, campaign_id: 
     asyncio.run_coroutine_threadsafe(
         _prewarm_and_expire(correlation_id, url, headers), _main_loop,
     )
+    if not warm_greeting:
+        return
     asyncio.run_coroutine_threadsafe(
         _generate_greeting(correlation_id, tenant_id, customer_id, campaign_id, api_key),
         _main_loop,

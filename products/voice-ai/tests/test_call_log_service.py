@@ -23,12 +23,16 @@ def _mock_db(existing_row):
     # the UPDATE returns the same row (good enough — we assert on the
     # UPDATE call's own params, not the re-read).
     cursor.fetchone.side_effect = [existing_row, existing_row]
+    # finalize_call_log also looks up any confirmed appointments for this
+    # call (by log["id"]) to preserve them in the summary -- none of these
+    # tests are about that feature, so default to "no confirmed appointments".
+    cursor.fetchall.return_value = []
     return db, cursor
 
 
 def _base_row(**overrides):
     row = {
-        "customer_id": 16, "created_at": "2026-08-21 16:30:00",
+        "id": 53, "customer_id": 16, "created_at": "2026-08-21 16:30:00",
         "transcript": "user: hello\nassistant: hi",
         "summary": "", "quick_summary": "",
         "lead_score": None, "lead_status": None, "qualification": None,
