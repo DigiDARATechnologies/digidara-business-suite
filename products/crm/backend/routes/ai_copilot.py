@@ -702,6 +702,81 @@ def llm_json(system_prompt, payload):
         return None
 
 
+def local_read_plan(prompt):
+    """Select a read-only CRM query when the external planner is unavailable.
+
+    This fallback never prepares writes. It only routes to the existing
+    permission- and tenant-scoped query functions below.
+    """
+    normalized = re.sub(r"\s+", " ", str(prompt or "").strip().lower())
+    if not normalized:
+        return None
+
+    write_verbs = r"create|add|update|edit|change|delete|remove|mark|assign|send|schedule|cancel|deactivate|complete|set"
+    if re.search(rf"\b(?:please|can you|could you|would you|i want to|i need you to)\s+(?:{write_verbs})\b", normalized) or re.match(rf"^(?:{write_verbs})\b", normalized):
+        return None
+
+    if re.search(r"\b(conversion|convert(?:ed|ing)?|win rate|won rate|close rate)\b", normalized):
+        tool = "conversion"
+    elif re.search(r"\b(demand|business mix|category mix|course vs|internship vs|project vs)\b", normalized):
+        tool = "demand"
+    elif re.search(r"\b(follow[ -]?ups?|followup history|followup schedule)\b", normalized):
+        tool = "followups"
+    elif re.search(r"\b(communications?|messages?|whatsapp|e-?mails?|outreach)\b", normalized):
+        tool = "communications"
+    elif re.search(r"\b(customers?|clients?)\b", normalized):
+        tool = "customers"
+    elif re.search(r"\b(tasks?|calendar|agenda|to-?do)\b", normalized):
+        tool = "tasks"
+    elif re.search(r"\b(campaigns?)\b", normalized):
+        tool = "campaigns"
+    elif re.search(r"\b(notifications?|alerts?)\b", normalized):
+        tool = "notifications"
+    elif re.search(r"\b(workflows?|automations?)\b", normalized):
+        tool = "workflows"
+    elif re.search(r"\b(employees?|staff|team members?|users?|profile)\b", normalized):
+        tool = "employees"
+    elif re.search(r"\b(leads?|enquir(?:y|ies)|prospects?|pipeline)\b", normalized):
+        tool = "leads"
+    elif re.search(r"\b(overview|dashboard|summary|business|crm|performance)\b", normalized):
+        tool = "overview"
+    else:
+        return None
+
+    owner_id = None
+    owner_requested = False
+    scope = "none"
+    matched_owners = []
+    for owner in available_owners():
+        owner_name = re.sub(r"\s+", " ", str(owner.get("name") or "").strip().lower())
+        if owner_name and re.search(rf"(?<!\w){re.escape(owner_name)}(?!\w)", normalized):
+            matched_owners.append(owner)
+
+    if len(matched_owners) == 1:
+        owner_id = matched_owners[0]["id"]
+        owner_requested = True
+        scope = "named"
+    elif len(matched_owners) > 1:
+        raise AIQueryClarification("More than one employee matched that request. Please use the employee's full CRM name.")
+    elif re.search(r"\b(my|mine|assigned to me|owned by me)\b", normalized):
+        owner_id = current_user().id
+        owner_requested = True
+        scope = "own"
+    elif re.search(r"\b[a-z][a-z.-]*['’]s\s+(?:leads?|customers?|tasks?|campaigns?|workflows?|records?)\b", normalized):
+        raise AIQueryClarification("I could not match that employee. Please use the employee's full CRM name.")
+    elif re.search(r"\b(all|every|company(?:-wide)?|organization(?:-wide)?|team(?:-wide)?)\b", normalized):
+        scope = "all"
+
+    return {
+        "tool": tool,
+        "query": str(prompt).strip()[:1000],
+        "scope": scope,
+        "owner_requested": owner_requested,
+        "owner_id": owner_id,
+        "planner": "local-read-fallback",
+    }
+
+
 def conversation_context(conversation_id):
     if not conversation_id:
         return []
@@ -810,7 +885,10 @@ def planned_database_answer(prompt, context):
         "authorized_write_tools": [item["name"] for item in capability_payload(current_user()) if item["mode"] == "write"],
     })
     if not isinstance(plan, dict):
-        raise AIPlannerUnavailable("The AI planner is temporarily unavailable. Please try again.")
+        plan = local_read_plan(prompt)
+    if not isinstance(plan, dict):
+        raise AIQueryClarification("I can currently answer CRM data questions about leads, customers, tasks, employees, campaigns, workflows, follow-ups, communications, notifications, conversion, demand, or the business overview. Please mention the CRM area you want to query.")
+    used_local_planner = plan.get("planner") == "local-read-fallback"
     tool = str(plan.get("tool") or "").strip().lower()
     if tool in TOOL_REGISTRY:
         extracted = llm_json(ARGUMENT_SYSTEM_PROMPT, {
@@ -890,11 +968,11 @@ def planned_database_answer(prompt, context):
             extra_sections.append({"title": "Recommended actions", "points": actions})
         observation["structured"]["sections"] = observation["structured"].get("sections", []) + extra_sections
     observation["structured"]["agent"] = {
-        "mode": "planner-query-synthesis",
+        "mode": "local-database-query" if used_local_planner else "planner-query-synthesis",
         "tool": tool,
     }
     observation["structured"]["blocks"] = response_blocks(observation["answer"], observation["structured"])
-    return observation, current_app.config.get("GROQ_MODEL")
+    return observation, "local-database-planner" if used_local_planner else current_app.config.get("GROQ_MODEL")
 
 
 def prune_chat_history(user_id, active_conversation_id):

@@ -352,7 +352,22 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.assertNotIn("Other Staff Lead", str(body))
 
     @patch("routes.ai_copilot.llm_json", return_value=None)
-    def test_planner_failure_does_not_fall_back_to_a_broad_rule_based_answer(self, _llm_json):
+    def test_planner_failure_uses_scoped_local_database_query(self, _llm_json):
+        db.session.add(Lead(name="Must Not Leak", phone="9000000299", service="Course", tenant_id=1))
+        db.session.commit()
+
+        response = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "How many leads are in the CRM?"}, headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["structured"]["metrics"][0]["value"], 1)
+        self.assertEqual(body["model"], "local-database-planner")
+        self.assertEqual(body["structured"]["agent"]["mode"], "local-database-query")
+
+    @patch("routes.ai_copilot.llm_json", return_value=None)
+    def test_local_planner_never_broadens_an_unknown_employee_query(self, _llm_json):
         db.session.add(Lead(name="Must Not Leak", phone="9000000299", service="Course", tenant_id=1))
         db.session.commit()
 
@@ -360,8 +375,8 @@ class AIChatConversationTestCase(unittest.TestCase):
             "/api/ai-chat/ask", json={"prompt": "Show Vinita's leads"}, headers=self.headers,
         )
 
-        self.assertEqual(response.status_code, 503)
-        self.assertIn("planner", response.get_json()["message"].lower())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["intent"], "clarification")
         self.assertNotIn("Must Not Leak", str(response.get_json()))
 
     def test_unavailable_groq_model_uses_configured_model_fallback(self):

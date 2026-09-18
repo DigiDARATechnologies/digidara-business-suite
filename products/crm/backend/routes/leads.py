@@ -1,8 +1,12 @@
 from datetime import datetime, time, timedelta
 from flask import Blueprint, jsonify, request
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from extensions import db
-from models import ActivityLog, Customer, Lead, MessageLog, Task, User
+from models import (
+    AIFollowUpHistory, AIFollowUpPromptLog, ActivityLog, CampaignRecipient,
+    CommunicationSummary, Customer, CustomerDocument, CustomerNote, Lead,
+    MessageLog, Student, Task, User,
+)
 from permissions import has_permission
 from services.ai_followup_service import STOP_STATUSES, cancel_followups
 from services.email_service import send_email
@@ -171,6 +175,66 @@ def score_lead(lead):
     return score_and_apply_lead(lead)
 
 
+def delete_lead_records(rows):
+    """Delete leads and owned detail records without violating foreign keys."""
+    lead_ids = [lead.id for lead in rows]
+    if not lead_ids:
+        return 0
+    tenant_id = current_tenant_id()
+    customer_ids = [row.id for row in Customer.query.filter(
+        Customer.tenant_id == tenant_id, Customer.lead_id.in_(lead_ids),
+    ).all()]
+    followup_ids = [row.id for row in AIFollowUpHistory.query.filter(
+        AIFollowUpHistory.tenant_id == tenant_id, AIFollowUpHistory.lead_id.in_(lead_ids),
+    ).all()]
+
+    CampaignRecipient.query.filter(
+        CampaignRecipient.tenant_id == tenant_id, CampaignRecipient.lead_id.in_(lead_ids),
+    ).update({CampaignRecipient.lead_id: None}, synchronize_session=False)
+    if customer_ids:
+        CampaignRecipient.query.filter(
+            CampaignRecipient.tenant_id == tenant_id, CampaignRecipient.customer_id.in_(customer_ids),
+        ).update({CampaignRecipient.customer_id: None}, synchronize_session=False)
+    Student.query.filter(Student.tenant_id == tenant_id, Student.lead_id.in_(lead_ids)).update(
+        {Student.lead_id: None}, synchronize_session=False,
+    )
+    if customer_ids:
+        CustomerNote.query.filter(CustomerNote.tenant_id == tenant_id, CustomerNote.customer_id.in_(customer_ids)).delete(synchronize_session=False)
+        CustomerDocument.query.filter(CustomerDocument.tenant_id == tenant_id, CustomerDocument.customer_id.in_(customer_ids)).delete(synchronize_session=False)
+        MessageLog.query.filter(
+            MessageLog.tenant_id == tenant_id,
+            MessageLog.recipient_type == "customer",
+            MessageLog.recipient_id.in_(customer_ids),
+        ).delete(synchronize_session=False)
+        CommunicationSummary.query.filter(
+            CommunicationSummary.tenant_id == tenant_id,
+            CommunicationSummary.recipient_type == "customer",
+            CommunicationSummary.recipient_id.in_(customer_ids),
+        ).delete(synchronize_session=False)
+        Customer.query.filter(Customer.tenant_id == tenant_id, Customer.id.in_(customer_ids)).delete(synchronize_session=False)
+
+    MessageLog.query.filter(
+        MessageLog.tenant_id == tenant_id,
+        or_(
+            (MessageLog.recipient_type == "lead") & MessageLog.recipient_id.in_(lead_ids),
+            MessageLog.followup_id.in_(followup_ids) if followup_ids else False,
+        ),
+    ).delete(synchronize_session=False)
+    CommunicationSummary.query.filter(
+        CommunicationSummary.tenant_id == tenant_id,
+        CommunicationSummary.recipient_type == "lead",
+        CommunicationSummary.recipient_id.in_(lead_ids),
+    ).delete(synchronize_session=False)
+    AIFollowUpPromptLog.query.filter(
+        AIFollowUpPromptLog.tenant_id == tenant_id, AIFollowUpPromptLog.lead_id.in_(lead_ids),
+    ).delete(synchronize_session=False)
+    AIFollowUpHistory.query.filter(
+        AIFollowUpHistory.tenant_id == tenant_id, AIFollowUpHistory.lead_id.in_(lead_ids),
+    ).delete(synchronize_session=False)
+    Lead.query.filter(Lead.tenant_id == tenant_id, Lead.id.in_(lead_ids)).delete(synchronize_session=False)
+    return len(lead_ids)
+
+
 @bp.get("/")
 @permission_required("leads", "view")
 def list_leads():
@@ -291,6 +355,8 @@ def bulk_update():
     action = data.get("action")
     if not ids or action not in {"status", "tag", "assign", "delete"}:
         return jsonify({"message": "Valid ids and action are required"}), 400
+    if action == "delete" and not has_permission(current_user(), "leads", "delete"):
+        return jsonify({"message": "Lead deletion permission required"}), 403
     assignee = None
     lost_reason = None
     lost_reason_detail = None
@@ -309,6 +375,11 @@ def bulk_update():
             return jsonify({"message": str(exc)}), 400
     q = scoped().filter(Lead.id.in_(ids))
     rows = q.all()
+    if action == "delete":
+        deleted = delete_lead_records(rows)
+        log_activity(current_user().id, "leads_bulk_deleted", "lead", None, f"{deleted} leads deleted")
+        db.session.commit()
+        return jsonify({"updated": deleted, "deleted": deleted})
     for lead in rows:
         if action == "status":
             lead.status = data.get("value") or lead.status
@@ -325,8 +396,6 @@ def bulk_update():
             if lead.assigned_to != assignee.id:
                 lead.assigned_to = assignee.id
                 send_lead_assignment_notification(lead, assignee)
-        elif action == "delete" and has_permission(current_user(), "leads", "delete"):
-            db.session.delete(lead)
     log_activity(current_user().id, "leads_bulk_updated", "lead", None, f"{len(rows)} leads affected")
     db.session.commit()
     return jsonify({"updated": len(rows)})
@@ -447,8 +516,9 @@ def update(id):
 @permission_required("leads", "delete")
 def delete(id):
     lead = scoped().filter_by(id=id).first_or_404()
-    db.session.delete(lead)
-    log_activity(current_user().id, "lead_deleted", "lead", id, lead.name)
+    lead_name = lead.name
+    delete_lead_records([lead])
+    log_activity(current_user().id, "lead_deleted", "lead", id, lead_name)
     db.session.commit()
     return jsonify({"message": "Lead deleted"})
 

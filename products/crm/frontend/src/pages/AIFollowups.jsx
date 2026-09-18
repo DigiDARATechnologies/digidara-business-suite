@@ -12,7 +12,7 @@ import { can } from "../permissions.js";
 import { sentenceCase } from "../utils/text.js";
 
 const emptyState = { settings: {}, metrics: {}, leads: [], history: [], owners: [], pagination: {} };
-const blankFilters = { search: "", temperature: "", status: "", owner: "", source: "", due: "", date_from: "", date_to: "" };
+const blankFilters = { search: "", temperature: "", status: "", owner: "", due: "" };
 
 function formatDate(value) {
   if (!value) return "—";
@@ -170,7 +170,7 @@ export default function AIFollowups() {
   const m = data.metrics;
   return <div className="page ai-followups-page ai-operations-page">
     <section className="ai-ops-head">
-      <div><span>Sequence operations</span><h2>AI follow-up control center</h2><p>Manage 10-step HOT and WARM sequences, exact recipients, schedules, and provider delivery evidence.</p></div>
+      <div><span>Sequence operations</span><h2>AI follow-up control center</h2><p>Monitor due follow-ups, delivery health, and conversions.</p></div>
       <div className="row-actions">
         {user?.role === "admin" && <Button variant="secondary" onClick={loadTemplates} disabled={busy}>Manage templates</Button>}
         {can(user, "ai_followups", "run") && <Button onClick={runDue} disabled={busy}>Run due now</Button>}
@@ -180,29 +180,22 @@ export default function AIFollowups() {
     {data.settings.test_mode && <div className="notice amber"><strong>Local minute test mode</strong><span>Production scheduling still uses the worker command and configured day intervals.</span></div>}
 
     <div className="followup-kpi-grid">
-      <KpiCard label="Active automation leads" value={m.active_leads || 0} onClick={() => resetFilters()} />
-      <KpiCard label="HOT leads in sequence" value={m.hot_active || 0} color="red" onClick={() => updateFilter("temperature", "hot")} />
-      <KpiCard label="WARM leads in sequence" value={m.warm_active || 0} color="amber" onClick={() => updateFilter("temperature", "warm")} />
-      <KpiCard label="Due now" value={m.ready_now || 0} color="amber" onClick={() => updateFilter("due", "now")} />
-      <KpiCard label="Due today" value={m.due_today || 0} onClick={() => updateFilter("due", "today")} />
-      <KpiCard label="Messages sent" value={m.sent || 0} color="teal" onClick={() => updateFilter("status", "sent")} />
-      <KpiCard label="Delivered" value={m.delivered || 0} color="teal" onClick={() => updateFilter("status", "delivered")} />
+      <KpiCard label="Active leads" value={m.active_leads || 0} sub={`${m.hot_active || 0} hot · ${m.warm_active || 0} warm`} onClick={() => resetFilters()} />
+      <KpiCard label="Due now" value={m.ready_now || 0} sub={`${m.due_today || 0} due today`} color="amber" onClick={() => updateFilter("due", "now")} />
+      <KpiCard label="Messages sent" value={m.sent || 0} sub={`${m.delivered || 0} delivered`} color="teal" onClick={() => updateFilter("status", "sent")} />
       <KpiCard label="Failed" value={m.failed || 0} color="red" onClick={() => updateFilter("status", "failed")} />
       <KpiCard label="Paused or stopped" value={m.paused_stopped || 0} onClick={() => updateFilter("status", "stopped")} />
       <KpiCard label="Converted after follow-up" value={m.converted_after_followup || 0} color="teal" onClick={() => updateFilter("status", "converted")} />
     </div>
 
     {tab !== "templates" && <Card className="followup-filter-card">
-      <div className="filter-head"><div><h2>Filters and search</h2><span>Results remain limited to leads you are authorized to access.</span></div><Button variant="secondary" onClick={resetFilters}>Clear filters</Button></div>
+      <div className="filter-head"><div><h2>Find follow-ups</h2><span>Search the queue by recipient, urgency, status, or owner.</span></div><Button variant="secondary" onClick={resetFilters}>Clear filters</Button></div>
       <div className="followup-filter-grid">
         <label className="field filter-search"><span>Name or phone</span><input value={filters.search} onChange={(e) => updateFilter("search", e.target.value)} placeholder="Search recipient" /></label>
+        <Filter label="Due" value={filters.due} onChange={(v) => updateFilter("due", v)} options={["now", "today"]} />
         <Filter label="Temperature" value={filters.temperature} onChange={(v) => updateFilter("temperature", v)} options={["hot", "warm", "cold"]} />
         <Filter label="Status" value={filters.status} onChange={(v) => updateFilter("status", v)} options={["generated", "pending", "sent", "delivered", "read", "failed", "skipped", "stopped", "cancelled"]} />
-        <Filter label="Due" value={filters.due} onChange={(v) => updateFilter("due", v)} options={["now", "today"]} />
-        <Filter label="Source" value={filters.source} onChange={(v) => updateFilter("source", v)} options={["website", "chatbot", "whatsapp", "email", "inperson"]} />
         {user?.role === "admin" && <label className="field"><span>Owner</span><select value={filters.owner} onChange={(e) => updateFilter("owner", e.target.value)}><option value="">All owners</option>{data.owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>}
-        <label className="field"><span>From date</span><input type="date" value={filters.date_from} onChange={(e) => updateFilter("date_from", e.target.value)} /></label>
-        <label className="field"><span>To date</span><input type="date" value={filters.date_to} onChange={(e) => updateFilter("date_to", e.target.value)} /></label>
       </div>
     </Card>}
 
@@ -224,20 +217,18 @@ function Filter({ label, value, onChange, options }) {
 }
 
 function QueueTable({ rows, onOpen }) {
-  return <Card><div className="card-head"><div><h2>Follow-up queue</h2><small>Exact recipient, message, schedule, and outcome</small></div><Badge>{rows.length}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table followup-queue-table"><thead><tr><th>Lead</th><th>Recipient</th><th>Temp</th><th>Owner</th><th>Sequence</th><th>Next scheduled</th><th>Status</th><th>Last / exact message</th><th>Delivery</th><th>Stop reason</th><th>Action</th></tr></thead><tbody>{rows.map((lead) => <tr key={lead.id}>
-    <td data-label="Lead"><strong>{lead.name}</strong><small>{sentenceCase(lead.status)}</small></td>
-    <td data-label="Recipient"><strong>{lead.normalized_phone || "No valid phone"}</strong><small>Original: {lead.phone || "—"}</small></td>
+  return <Card><div className="card-head"><div><h2>Follow-up queue</h2><small>Recipients that need monitoring or action</small></div><Badge>{rows.length}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table followup-queue-table"><thead><tr><th>Lead</th><th>Temp</th><th>Owner</th><th>Sequence</th><th>Next scheduled</th><th>Status</th><th>Last message</th><th>Action</th></tr></thead><tbody>{rows.map((lead) => <tr key={lead.id}>
+    <td data-label="Lead"><strong>{lead.name}</strong><small>{lead.normalized_phone || lead.phone || "No valid phone"}</small></td>
     <td data-label="Temperature"><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></td>
     <td data-label="Owner">{lead.owner}</td><td data-label="Sequence">{lead.sequence_step} of {lead.sequence_length}</td><td data-label="Next scheduled">{formatDate(lead.ai_next_followup_at)}</td>
-    <td data-label="Status"><Badge tone={tone(lead.automation_status)}>{sentenceCase(lead.automation_status)}</Badge></td>
-    <td data-label="Exact message" className="message-preview-cell">{lead.last_message?.final_message || lead.last_message?.generated_message || "Not generated"}</td>
-    <td data-label="Delivery"><Badge tone={tone(lead.last_message?.delivery_status)}>{sentenceCase(lead.last_message?.delivery_status || "pending")}</Badge></td>
-    <td data-label="Stop reason">{lead.stop_reason || "—"}</td><td data-label="Action"><button onClick={() => onOpen(lead.id)}>Open</button></td>
-  </tr>)}{!rows.length && <tr><td colSpan="11"><div className="empty compact-empty">No follow-ups match these filters.</div></td></tr>}</tbody></table></div></Card>;
+    <td data-label="Status"><Badge tone={tone(lead.automation_status)}>{sentenceCase(lead.automation_status)}</Badge><small>{lead.stop_reason || `Delivery: ${sentenceCase(lead.last_message?.delivery_status || "pending")}`}</small></td>
+    <td data-label="Last message" className="message-preview-cell">{lead.last_message?.final_message || lead.last_message?.generated_message || "Not generated"}</td>
+    <td data-label="Action"><button onClick={() => onOpen(lead.id)}>Open</button></td>
+  </tr>)}{!rows.length && <tr><td colSpan="8"><div className="empty compact-empty">No follow-ups match these filters.</div></td></tr>}</tbody></table></div></Card>;
 }
 
 function HistoryTable({ rows, onOpen, pagination, page, setPage }) {
-  return <Card><div className="card-head"><div><h2>Delivery and provider audit</h2><small>Accepted does not mean delivered; provider evidence is retained.</small></div><Badge>{pagination.total || 0}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table"><thead><tr><th>Lead</th><th>Recipient</th><th>Step</th><th>Status</th><th>Scheduled</th><th>Sent</th><th>Exact final message</th><th>Provider ID</th><th>Action</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td data-label="Lead"><strong>{row.lead_name}</strong><small>{row.owner_name}</small></td><td data-label="Recipient">{row.recipient_phone || row.lead_phone || "—"}</td><td data-label="Step">{row.sequence_step ? `${row.sequence_step} of 10` : "—"}</td><td data-label="Status"><Badge tone={tone(row.delivery_status || row.status)}>{sentenceCase(row.delivery_status || row.status)}</Badge></td><td data-label="Scheduled">{formatDate(row.scheduled_for)}</td><td data-label="Sent">{formatDate(row.sent_at)}</td><td data-label="Exact final message" className="message-preview-cell">{row.final_message || row.edited_message || row.generated_message || row.skip_reason || "—"}</td><td data-label="Provider ID">{row.provider_message_id || "—"}</td><td data-label="Action"><button onClick={() => onOpen(row)}>Open lead</button></td></tr>)}</tbody></table></div><div className="pagination-row"><Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {pagination.page || 1} of {pagination.pages || 1}</span><Button variant="secondary" disabled={page >= (pagination.pages || 1)} onClick={() => setPage(page + 1)}>Next</Button></div></Card>;
+  return <Card><div className="card-head"><div><h2>Delivery history</h2><small>Message outcome and timing</small></div><Badge>{pagination.total || 0}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table"><thead><tr><th>Lead</th><th>Step</th><th>Status</th><th>Scheduled</th><th>Sent</th><th>Final message</th><th>Action</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td data-label="Lead"><strong>{row.lead_name}</strong><small>{row.recipient_phone || row.lead_phone || row.owner_name}</small></td><td data-label="Step">{row.sequence_step ? `${row.sequence_step} of 10` : "—"}</td><td data-label="Status"><Badge tone={tone(row.delivery_status || row.status)}>{sentenceCase(row.delivery_status || row.status)}</Badge></td><td data-label="Scheduled">{formatDate(row.scheduled_for)}</td><td data-label="Sent">{formatDate(row.sent_at)}</td><td data-label="Final message" className="message-preview-cell">{row.final_message || row.edited_message || row.generated_message || row.skip_reason || "—"}</td><td data-label="Action"><button onClick={() => onOpen(row)}>Open lead</button></td></tr>)}</tbody></table></div><div className="pagination-row"><Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {pagination.page || 1} of {pagination.pages || 1}</span><Button variant="secondary" disabled={page >= (pagination.pages || 1)} onClick={() => setPage(page + 1)}>Next</Button></div></Card>;
 }
 
 function LeadDrawer({ detail, selected, setSelected, draft, setDraft, generate, send, changeAutomation, busy, user }) {

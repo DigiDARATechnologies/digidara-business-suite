@@ -31,7 +31,7 @@ DB_NAME=digidara_crm12
 
 Replace `YOUR_MYSQL_PASSWORD` with your real MySQL password in `backend/.env`. The database name is `digidara_crm12`.
 
-Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing, refreshes login credentials, and inserts demo CRM data only when leads are empty.
+Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. It does not insert demo CRM records unless you explicitly pass `--demo`.
 
 ## Run Step By Step
 
@@ -48,7 +48,7 @@ python app.py
 
 The backend runs at `http://localhost:5002`.
 
-`python seed.py` is safe to rerun. It refreshes demo login passwords and will not duplicate demo leads when data already exists.
+`python seed.py` is safe to rerun: existing users, settings, and CRM data are left unchanged, so records you intentionally delete do not reappear. For a disposable demo database, run `python seed.py --demo` once to add sample employees, leads, customers, tasks, campaigns, and education records.
 
 After updating an existing installation, rerun `backend/schema.sql` in MySQL Workbench. It adds the current permissions and CRM structures. The removed standalone Courses page is not registered by the backend or frontend; course and internship interest remains available as lead data.
 

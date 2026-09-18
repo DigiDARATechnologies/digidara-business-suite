@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconUserCheck } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck } from "@tabler/icons-react";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Drawer from "../components/UI/Drawer.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import Modal from "../components/UI/Modal.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
@@ -139,6 +140,8 @@ export default function Leads() {
   const [view, setView] = useState("table");
   const [expandedPipelineStages, setExpandedPipelineStages] = useState({});
   const [bulkLostOpen, setBulkLostOpen] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [drawer, setDrawer] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [messageOpen, setMessageOpen] = useState(false);
@@ -464,15 +467,21 @@ export default function Leads() {
     }).catch(() => setToast({ type: "error", message: "Delete failed" }));
   };
 
-  const bulk = (action, value, lostReason = "") => {
+  const bulk = async (action, value, lostReason = "") => {
     if (!selectedIds.length) return;
-    api.post("/leads/bulk", { ids: selectedIds, action, value, lost_reason: lostReason })
-      .then(({ data }) => {
-        setToast({ type: "success", message: `${data.updated} leads updated` });
-        setBulkLostOpen(false);
-        load();
-      })
-      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Bulk action failed" }));
+    setBulkBusy(true);
+    try {
+      const { data } = await api.post("/leads/bulk", { ids: selectedIds, action, value, lost_reason: lostReason });
+      const affected = action === "delete" ? data.deleted ?? data.updated : data.updated;
+      setToast({ type: "success", message: action === "delete" ? `${affected} leads deleted` : `${affected} leads updated` });
+      setBulkLostOpen(false);
+      setBulkDeleteOpen(false);
+      load();
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || (action === "delete" ? "Could not delete the selected leads" : "Bulk action failed") });
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   const syncConnectedSources = () => {
@@ -606,12 +615,14 @@ export default function Leads() {
       </div>
 
       {selectedCount > 0 && <Card className="lead-bulk-bar">
-        <strong>{selectedCount} lead{selectedCount === 1 ? "" : "s"} selected</strong>
-        <select onChange={(e) => { if (e.target.value === "lost") setBulkLostOpen(true); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>
-        {bulkLostOpen && <select aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", "lost", e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
-        <select onChange={(e) => e.target.value && bulk("tag", e.target.value)} defaultValue=""><option value="">Change priority</option>{["new", "hot", "warm", "cold"].map((x) => <option key={x}>{sentenceCase(x)}</option>)}</select>
-        {canAssignLead && <select onChange={(e) => e.target.value && bulk("assign", e.target.value)} defaultValue=""><option value="">Assign staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}</option>)}</select>}
-        {can(user, "leads", "delete") && <button className="danger-btn" onClick={() => bulk("delete")}>Delete selected</button>}
+        <div className="lead-bulk-summary"><div><strong>{selectedCount} lead{selectedCount === 1 ? "" : "s"} selected</strong><span>Apply one action to this selection</span></div><button type="button" onClick={() => { setSelectedIds([]); setBulkLostOpen(false); }}>Clear</button></div>
+        <div className="lead-bulk-controls">
+          <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (e.target.value === "lost") setBulkLostOpen(true); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>
+          {bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", "lost", e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
+          <select disabled={bulkBusy} aria-label="Change selected lead priority" onChange={(e) => e.target.value && bulk("tag", e.target.value)} defaultValue=""><option value="">Change priority</option>{["new", "hot", "warm", "cold"].map((x) => <option key={x}>{sentenceCase(x)}</option>)}</select>
+          {canAssignLead && <select disabled={bulkBusy} aria-label="Assign selected leads" onChange={(e) => e.target.value && bulk("assign", e.target.value)} defaultValue=""><option value="">Assign staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}</option>)}</select>}
+          {can(user, "leads", "delete") && <button type="button" className="lead-bulk-delete" disabled={bulkBusy} onClick={() => setBulkDeleteOpen(true)}><IconTrash size={17} />Delete</button>}
+        </div>
       </Card>}
 
       {!!duplicates.length && <Card className="duplicate-list"><div className="card-head"><div><h2>Possible duplicates</h2><small>Review leads sharing the same phone or email.</small></div><button className="ghost-action compact" onClick={() => setDuplicates([])}>Close</button></div>{duplicates.map((group) => <div key={group.match}><strong>{group.match}</strong><span>{group.leads.map((lead) => lead.name).join(", ")}</span></div>)}</Card>}
@@ -790,6 +801,14 @@ export default function Leads() {
           </div>
         </div>}
       </Drawer>
+
+      <Modal open={bulkDeleteOpen} title="Delete selected leads" onClose={() => !bulkBusy && setBulkDeleteOpen(false)}>
+        <div className="bulk-delete-confirm">
+          <div className="bulk-delete-icon"><IconTrash size={24} /></div>
+          <div><strong>Delete {selectedCount} selected lead{selectedCount === 1 ? "" : "s"}?</strong><p>Related customer details and follow-up records will also be removed. This action cannot be undone.</p></div>
+          <div className="bulk-delete-actions"><Button variant="secondary" onClick={() => setBulkDeleteOpen(false)} disabled={bulkBusy}>Cancel</Button><button className="danger-btn" onClick={() => bulk("delete")} disabled={bulkBusy}>{bulkBusy ? "Deleting..." : `Delete ${selectedCount} lead${selectedCount === 1 ? "" : "s"}`}</button></div>
+        </div>
+      </Modal>
 
       <Toast toast={toast} />
     </div>

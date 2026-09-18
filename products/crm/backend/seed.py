@@ -1,3 +1,4 @@
+import argparse
 from datetime import date, datetime, timedelta
 import os
 from pathlib import Path
@@ -69,9 +70,11 @@ def run_schema_sql():
 
 def ensure_user(name, login_id, email, password, phone, role, branch, department, initials, color):
     user = User.query.filter_by(email=email).first()
-    if not user:
-        user = User(email=email, tenant_id=current_tenant_id())
-        db.session.add(user)
+    if user:
+        return user
+
+    user = User(email=email, tenant_id=current_tenant_id())
+    db.session.add(user)
     user.name = name
     user.login_id = login_id
     user.phone = phone
@@ -88,9 +91,11 @@ def ensure_user(name, login_id, email, password, phone, role, branch, department
 
 def ensure_company_settings():
     settings = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
-    if not settings:
-        settings = CompanySettings(tenant_id=current_tenant_id())
-        db.session.add(settings)
+    if settings:
+        return settings
+
+    settings = CompanySettings(tenant_id=current_tenant_id())
+    db.session.add(settings)
     settings.tagline = "AI training, automation and product engineering"
     settings.about_crm = "Digidara CRM manages leads, customers, tasks, campaigns, communication and revenue reporting for Digidara Technologies."
     settings.phone = "+91 98765 43210"
@@ -103,6 +108,7 @@ def ensure_company_settings():
     settings.course_name_options = "GenAI Course\nPython Full Stack\nAI Training"
     settings.internship_name_options = "AI Internship\nML / Data Science\nWeb Development Internship"
     settings.business_service_options = "AI Product Development\nDigital Marketing\nAI Consulting\nWebsite Development\nSoftware Development"
+    return settings
 
 
 def seed_demo_data(admin, arjun, sneha, karthik):
@@ -205,6 +211,14 @@ def seed_new_modules(admin, arjun, sneha):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Initialize the CRM database.")
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Insert the optional demo employees and CRM records on an empty database.",
+    )
+    args = parser.parse_args()
+
     try:
         app = create_app()
     except RuntimeError as exc:
@@ -217,21 +231,22 @@ if __name__ == "__main__":
 
     with app.app_context():
         admin = ensure_user("Digidara Admin", "admin", "admin@digidaratechnologies.com", "Admin@1234", "+916369979579", "admin", "Coimbatore", "management", "DA", "#534AB7")
-        arjun = ensure_user("Arjun Kumar", "arjun", "arjun@digidaratechnologies.com", "Emp@1234", "+91 98765 11111", "employee", "Coimbatore", "sales", "AK", "#1D9E75")
-        sneha = ensure_user("Sneha Thilak", "sneha", "sneha@digidaratechnologies.com", "Emp@1234", "+91 98765 22222", "employee", "Coimbatore", "support", "ST", "#BA7517")
-        karthik = ensure_user("Karthik M", "karthik", "karthik@digidaratechnologies.com", "Emp@1234", "+91 98765 33333", "employee", "Coimbatore", "marketing", "KM", "#A32D2D")
-        db.session.flush()
-
         ensure_company_settings()
-        demo_seeded = seed_demo_data(admin, arjun, sneha, karthik)
-        seed_new_modules(admin, arjun, sneha)
+
+        demo_seeded = False
+        if args.demo:
+            arjun = ensure_user("Arjun Kumar", "arjun", "arjun@digidaratechnologies.com", "Emp@1234", "+91 98765 11111", "employee", "Coimbatore", "sales", "AK", "#1D9E75")
+            sneha = ensure_user("Sneha Thilak", "sneha", "sneha@digidaratechnologies.com", "Emp@1234", "+91 98765 22222", "employee", "Coimbatore", "support", "ST", "#BA7517")
+            karthik = ensure_user("Karthik M", "karthik", "karthik@digidaratechnologies.com", "Emp@1234", "+91 98765 33333", "employee", "Coimbatore", "marketing", "KM", "#A32D2D")
+            db.session.flush()
+            demo_seeded = seed_demo_data(admin, arjun, sneha, karthik)
+            seed_new_modules(admin, arjun, sneha)
+
         db.session.commit()
 
-        print("Seed completed.")
-        print("Login credentials refreshed:")
-        print("Admin: admin@digidaratechnologies.com / Admin@1234")
-        print("Employee: arjun@digidaratechnologies.com / Emp@1234")
-        if demo_seeded:
-            print("Demo CRM data inserted.")
+        print("Database initialization completed.")
+        print("Existing users and settings were left unchanged.")
+        if args.demo:
+            print("Demo CRM data inserted." if demo_seeded else "Existing leads found; demo CRM data was not inserted.")
         else:
-            print("Existing leads found, demo CRM data was not duplicated.")
+            print("Demo data skipped. Use 'python seed.py --demo' only when you intentionally want sample records.")
