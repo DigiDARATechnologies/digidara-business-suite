@@ -12,6 +12,7 @@ COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir --requirement requirements.txt
 
 COPY --chown=app:app backend/ /app/backend/
+COPY --chown=app:app ["client/public/DD logo.jpg", "/app/backend/assets/DD logo.jpg"]
 COPY --chown=app:app scripts/ /app/scripts/
 RUN mkdir -p \
       /app/backend/private_uploads/documents \

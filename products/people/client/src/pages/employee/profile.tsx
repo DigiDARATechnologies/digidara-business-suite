@@ -672,7 +672,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     <p className="text-[#6B7280] text-sm">Your standard compensation structure as managed by HR.</p>
                                 </div>
 
-                                <CardContent className="min-w-0 p-4 pt-6 sm:p-6 md:p-8 grid grid-cols-1 xl:grid-cols-2 gap-6 xl:gap-12">
+                                <CardContent className="employee-profile-salary-grid min-w-0 p-4 pt-6 sm:p-6 md:p-8 grid grid-cols-1 xl:grid-cols-2 gap-6 xl:gap-12">
                                     {/* Use latest payroll data if available, otherwise fallback to profile configuration */}
                                     {(() => {
                                         const latest = payrollHistory[0] || {};
@@ -757,7 +757,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 </CardContent>
 
                                 {/* Payslip History Table */}
-                                <div id="recent-payslips-anchor" className="min-w-0 border-t border-[#E5E7EB] p-4 sm:p-6 md:p-8">
+                                <div id="recent-payslips-anchor" className="employee-profile-payslips min-w-0 border-t border-[#E5E7EB] p-4 sm:p-6 md:p-8">
                                     <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                                         <h3 className="text-lg font-bold text-[#1F2937]">Recent Payslips</h3>
                                         <Badge variant="outline" className="bg-[#2563EB]/5 text-[#2563EB] border-[#2563EB]/20">{payrollHistory.length} Records</Badge>

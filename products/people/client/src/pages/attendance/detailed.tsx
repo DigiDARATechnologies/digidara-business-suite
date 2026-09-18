@@ -198,7 +198,7 @@ export default function AttendanceDetailed() {
 
     return (
         <Layout>
-            <div className="min-w-0 space-y-6 pb-12">
+            <div className="attendance-detailed-page min-w-0 space-y-6 pb-12">
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                     <div>
                         <h1 className="text-3xl font-black text-[#1F2937]">Detailed Attendance</h1>
@@ -241,13 +241,13 @@ export default function AttendanceDetailed() {
                                 className="h-11 pl-10"
                             />
                         </div>
-                        <div className="relative">
-                            <Calendar className="absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
-                            <Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="h-11 pl-10" aria-label="Start date" />
+                        <div className="attendance-date-card attendance-date-field rounded-xl border border-[#E5E7EB] bg-white">
+                            <Calendar className="attendance-date-icon h-4 w-4 text-[#6B7280]" />
+                            <Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="attendance-date-input h-11 border-0 bg-transparent pl-10" aria-label="Start date" />
                         </div>
-                        <div className="relative">
-                            <Calendar className="absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
-                            <Input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="h-11 pl-10" aria-label="End date" />
+                        <div className="attendance-date-card attendance-date-field rounded-xl border border-[#E5E7EB] bg-white">
+                            <Calendar className="attendance-date-icon h-4 w-4 text-[#6B7280]" />
+                            <Input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} className="attendance-date-input h-11 border-0 bg-transparent pl-10" aria-label="End date" />
                         </div>
                         <Select value={statusFilter} onValueChange={setStatusFilter}>
                             <SelectTrigger className="h-11 bg-white">
