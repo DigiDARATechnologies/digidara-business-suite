@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 
 import openai
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -87,12 +88,42 @@ def _retrieve_knowledge(db: Session, agent: Agent, message: str) -> list[Knowled
     return [c for c, score in scored[:TOP_K_CHUNKS] if score >= MIN_RELEVANCE_SCORE]
 
 
-def _build_system_prompt(agent: Agent, knowledge_chunks: list[KnowledgeChunk]) -> str:
+_PHONE_PATTERN = re.compile(r"(\+?\d[\d\-.\s()]{6,17}\d)")
+
+
+def _extract_phone(text: str) -> str | None:
+    """Pull a plausible phone number out of a free-text chat message.
+
+    Used on channels (Instagram, Messenger) that don't expose the visitor's
+    phone number through the platform itself, so the only way to get one is
+    if the visitor types it in the conversation.
+    """
+    match = _PHONE_PATTERN.search(text)
+    if not match:
+        return None
+    candidate = re.sub(r"[^\d+]", "", match.group(1))
+    digit_count = len(re.sub(r"\D", "", candidate))
+    if not (8 <= digit_count <= 15):
+        return None
+    return candidate
+
+
+def _build_system_prompt(agent: Agent, knowledge_chunks: list[KnowledgeChunk], request_phone: bool = False) -> str:
     parts = [
         f"You are {agent.name}, an AI assistant for a business. Tone: {agent.tone}."
     ]
     if agent.rules:
         parts.append(f"Rules: {agent.rules}")
+
+    if request_phone:
+        parts.append(
+            "Lead capture — this channel does not give us the visitor's phone number "
+            "automatically. Once the conversation shows genuine interest (not on the very "
+            "first message), naturally ask for a phone number so the team can follow up "
+            "-- e.g. \"Could you share a phone number so our team can reach you?\" Ask at "
+            "most once every few messages, and don't be pushy if the visitor doesn't answer "
+            "or declines."
+        )
 
     if knowledge_chunks:
         joined = "\n\n".join(f"[{c.source_name}]\n{c.text}" for c in knowledge_chunks)
