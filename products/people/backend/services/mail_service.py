@@ -1,12 +1,20 @@
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.image import MIMEImage
 import os
 import re
 from html import escape
 from config import Config
+from pathlib import Path
 
 class MailService:
+    LOGO_CONTENT_ID = "digidara-logo"
+
+    @staticmethod
+    def _logo_path():
+        return Path(__file__).resolve().parent.parent / "assets" / "DD logo.jpg"
+
     @staticmethod
     def _render_template(title, intro, content_html, security_note):
         """Render the shared, email-client-friendly DigiDARA People layout."""
@@ -17,7 +25,7 @@ class MailService:
       <tr><td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden;box-shadow:0 12px 30px rgba(15,23,42,.08);">
           <tr><td style="padding:28px 32px;text-align:center;background:linear-gradient(135deg,#0755b5,#0f766e);">
-            <img src="https://digidara.in/logo.png" width="72" alt="DigiDARA" style="display:block;margin:0 auto 14px;max-height:72px;">
+            <img src="cid:{MailService.LOGO_CONTENT_ID}" width="72" alt="DigiDARA" style="display:block;margin:0 auto 14px;max-height:72px;">
             <div style="font-size:13px;font-weight:700;letter-spacing:2px;color:#dbeafe;text-transform:uppercase;">DigiDARA People</div>
             <h1 style="margin:8px 0 0;font-size:26px;line-height:1.25;color:#ffffff;">{escape(title)}</h1>
           </td></tr>
@@ -70,13 +78,20 @@ class MailService:
                 return False
 
         # 2. Prepare the email
-        msg = MIMEMultipart()
+        msg = MIMEMultipart("related")
         msg['From'] = sender
         msg['To'] = to_email
         msg['Subject'] = subject
 
         # Attach HTML body
         msg.attach(MIMEText(body_html, 'html'))
+        logo_path = MailService._logo_path()
+        if logo_path.is_file():
+            with logo_path.open("rb") as logo_file:
+                logo = MIMEImage(logo_file.read(), _subtype="jpeg")
+            logo.add_header("Content-ID", f"<{MailService.LOGO_CONTENT_ID}>")
+            logo.add_header("Content-Disposition", "inline", filename="DD-logo.jpg")
+            msg.attach(logo)
 
         try:
             # 3. Connect and Send

@@ -138,7 +138,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Sidebar className="future-sidebar shadow-2xl z-40 sidebar border-none" data-sidebar="sidebar">
           <SidebarContent className="bg-transparent text-white">
             <div className="future-sidebar-brand flex items-center px-6 py-5 border-b border-white/10 sticky top-0 z-50 w-full mb-4 relative bg-[#1E3A8A]">
-              <Link href="/">
+              <Link href={isAdmin ? "/dashboard" : "/employee/dashboard"}>
                 <div className="flex items-center cursor-pointer gap-3 group">
                   <img src="/DD logo.jpg" alt="DigiDARA Logo" className="h-12 w-12 shrink-0 rounded-2xl object-contain shadow-lg ring-1 ring-white/15" />
                   <div className="min-w-0 text-left">
@@ -295,7 +295,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
           userRole="Admin"
           userKey={user?.username || "admin"}
           onOpenChange={setIsAdminChatOpen}
-          compact={location === "/employees/payments"}
         />
       )}
     </>

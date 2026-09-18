@@ -120,6 +120,49 @@ def create_checkin():
                 conn.rollback(); cursor.close(); conn.close()
                 return jsonify({"success": False, "message": str(exc)}), 400
 
+        # A forgotten session from an earlier day must not block today's check-in.
+        # Finalize it at the end of its own day before releasing the open-session key.
+        cursor.execute("""
+            SELECT id, checkin_time, work_mode FROM employee_checkins
+            WHERE employee_id=%s AND tenant_id=%s
+              AND checkout_time IS NULL AND DATE(checkin_time) < %s
+            ORDER BY checkin_time ASC, id ASC
+            FOR UPDATE
+        """, (employee_id, g.tenant_id, today))
+        stale_sessions = cursor.fetchall()
+        for stale in stale_sessions:
+            stale_checkout = datetime.datetime.combine(
+                stale['checkin_time'].date(),
+                datetime.time(23, 59, 59),
+            )
+            cursor.execute("""
+                UPDATE employee_checkins
+                SET checkout_time=%s, status='Auto Checked Out', open_employee_id=NULL
+                WHERE id=%s AND tenant_id=%s
+            """, (stale_checkout, stale['id'], g.tenant_id))
+
+            if stale.get('work_mode') == 'WFH':
+                stale_date = stale['checkin_time'].date()
+                cursor.execute("""
+                    SELECT MIN(checkin_time) AS first_checkin,
+                           MAX(checkout_time) AS last_checkout,
+                           COALESCE(SUM(TIMESTAMPDIFF(SECOND, checkin_time, checkout_time)), 0) / 3600 AS worked_hours
+                    FROM employee_checkins
+                    WHERE employee_id=%s AND tenant_id=%s
+                      AND DATE(checkin_time)=%s AND checkout_time IS NOT NULL
+                """, (employee_id, g.tenant_id, stale_date))
+                stale_work_time = cursor.fetchone()
+                cursor.execute("""
+                    UPDATE attendance
+                    SET check_out_time=%s, total_hours=%s,
+                        status='WFH', remarks='Work From Home - automatic end of day checkout'
+                    WHERE employee_id=%s AND tenant_id=%s AND date=%s
+                """, (
+                    stale_work_time['last_checkout'],
+                    stale_work_time['worked_hours'],
+                    employee_id, g.tenant_id, stale_date,
+                ))
+
         # Count today's sessions for this employee
         cursor.execute("""
             SELECT COUNT(*) AS cnt FROM employee_checkins
@@ -140,8 +183,9 @@ def create_checkin():
         cursor.execute("""
             SELECT id, checkout_time FROM employee_checkins
             WHERE employee_id=%s AND tenant_id=%s AND checkout_time IS NULL
+              AND DATE(checkin_time)=%s
             ORDER BY checkin_time DESC,id DESC LIMIT 1
-        """, (employee_id, g.tenant_id))
+        """, (employee_id, g.tenant_id, today))
         latest = cursor.fetchone()
 
         if latest:

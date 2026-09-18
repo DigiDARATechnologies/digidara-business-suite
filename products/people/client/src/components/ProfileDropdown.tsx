@@ -70,7 +70,7 @@ export function ProfileDropdown() {
                             My Profile
                         </button>
                         <button
-                            onClick={() => handleNavigation("/")}
+                            onClick={() => handleNavigation(user?.role === "Administrator" || user?.role === "Admin" ? "/dashboard" : "/employee/dashboard")}
                             className="w-full flex items-center gap-3 px-3 py-2 text-sm text-[#4B5563] hover:text-[#1F2937] hover:bg-gray-50 rounded-lg transition-colors text-left"
                         >
                             <LayoutDashboard className="h-4 w-4" />
