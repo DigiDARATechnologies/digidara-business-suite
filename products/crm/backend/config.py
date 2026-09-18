@@ -62,6 +62,12 @@ class Config:
     VOICE_AI_SYNC_URL = os.getenv("VOICE_AI_SYNC_URL", "")
     VOICE_AI_SYNC_API_KEY = os.getenv("VOICE_AI_SYNC_API_KEY", "")
     VOICE_AI_SYNC_TENANT_ID = os.getenv("VOICE_AI_SYNC_TENANT_ID", "")
+    # "Call via Voice AI" per-lead button. Reuses the same shared service key
+    # as VOICE_AI_SYNC_API_KEY (both sides already trust it as "this really is
+    # CRM"). CALL_CAMPAIGN_ID is a single default campaign for now -- there is
+    # no cross-product campaign picker yet, so every triggered call uses it.
+    VOICE_AI_CALL_URL = os.getenv("VOICE_AI_CALL_URL", "")
+    VOICE_AI_CALL_CAMPAIGN_ID = os.getenv("VOICE_AI_CALL_CAMPAIGN_ID", "")
     CHATBOT_SYNC_URL = os.getenv("CHATBOT_SYNC_URL", "")
     CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
     CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")

@@ -127,6 +127,7 @@ export default function Leads() {
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
   const [syncingSources, setSyncingSources] = useState(false);
+  const [syncingProduct, setSyncingProduct] = useState("");
   const [duplicates, setDuplicates] = useState([]);
   const [leadTimeline, setLeadTimeline] = useState([]);
   const [followupData, setFollowupData] = useState({ history: [] });
@@ -493,6 +494,31 @@ export default function Leads() {
       .finally(() => setSyncingSources(false));
   };
 
+  const syncProduct = (product, label) => {
+    setSyncingProduct(product);
+    api.post(`/integrations/sync/${product}`)
+      .then(({ data }) => {
+        const count = data.delivered ?? 0;
+        setToast({ type: "success", message: count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}` });
+        if (count > 0) load();
+      })
+      .catch(() => setToast({ type: "error", message: `${label} sync failed` }))
+      .finally(() => setSyncingProduct(""));
+  };
+
+  const [callingLeadId, setCallingLeadId] = useState(null);
+
+  const callViaVoiceAI = (lead) => {
+    setCallingLeadId(lead.id);
+    api.post(`/integrations/leads/${lead.id}/call`)
+      .then(({ data }) => {
+        const toneByStatus = { initiated: "success", simulated: "success" };
+        setToast({ type: toneByStatus[data.status] || "error", message: data.message || `Call status: ${data.status}` });
+      })
+      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not place the call" }))
+      .finally(() => setCallingLeadId(null));
+  };
+
   const findDuplicates = () => {
     api.get("/leads/duplicates")
       .then(({ data }) => {
@@ -601,6 +627,8 @@ export default function Leads() {
 
       <div className="lead-utility-actions">
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
+        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("voice-ai", "Voice AI")} disabled={syncingProduct === "voice-ai"}>{syncingProduct === "voice-ai" ? "Syncing..." : "Sync Voice AI"}</button>}
+        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("chatbot", "Web Chatbot")} disabled={syncingProduct === "chatbot"}>{syncingProduct === "chatbot" ? "Syncing..." : "Sync Chatbot"}</button>}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>
         {can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
@@ -757,6 +785,7 @@ export default function Leads() {
             {can(user, "leads", "update") && <Button onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}
+            {can(user, "communication", "send") && drawer.phone && <Button onClick={() => callViaVoiceAI(drawer)} disabled={callingLeadId === drawer.id}>{callingLeadId === drawer.id ? "Calling..." : "Call via Voice AI"}</Button>}
             {can(user, "leads", "classify") && <Button onClick={() => classify(drawer)}>AI Classify</Button>}
             {can(user, "leads", "delete") && <button className="danger-btn" onClick={() => remove(drawer)}>Delete</button>}
           </div>

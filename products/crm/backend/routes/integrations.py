@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import ActivityLog, Lead, TenantSyncSource, User
-from routes.utils import LEGACY_TENANT_ID, current_tenant_id, login_required
+from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 
@@ -489,6 +489,45 @@ def sync_voice_ai():
     cfg = current_app.config
     tenant_id = outbound_sync_tenant("voice_ai", cfg["VOICE_AI_SYNC_TENANT_ID"])
     return _trigger_product_sync("Voice AI", cfg["VOICE_AI_SYNC_URL"], cfg["VOICE_AI_SYNC_API_KEY"], tenant_id)
+
+
+@bp.post("/leads/<int:lead_id>/call")
+@login_required
+def call_lead_via_voice_ai(lead_id):
+    """"Call via Voice AI" button on a lead: places a real outbound call
+    right now, through Voice AI's telephony pipeline (do-not-call
+    suppression, subscription/quota checks, and call-duration limits are all
+    enforced on Voice AI's side, same as any other call there)."""
+    lead = tenant_get_or_404(Lead, lead_id)
+    phone = (lead.phone or "").strip()
+    if not phone:
+        return jsonify({"message": "This lead has no phone number."}), 400
+
+    cfg = current_app.config
+    url, api_key = cfg["VOICE_AI_CALL_URL"], cfg["VOICE_AI_SYNC_API_KEY"]
+    tenant_id, campaign_id = cfg["VOICE_AI_SYNC_TENANT_ID"], cfg["VOICE_AI_CALL_CAMPAIGN_ID"]
+    if not (url and api_key and tenant_id and campaign_id):
+        return jsonify({"message": "Call via Voice AI is not configured."}), 503
+
+    try:
+        response = requests.post(
+            url,
+            json={
+                "tenant_id": int(tenant_id),
+                "campaign_id": int(campaign_id),
+                "name": lead.name or "Lead",
+                "phone": phone,
+            },
+            headers={"X-Sync-Api-Key": api_key, "Content-Type": "application/json"},
+            timeout=15,
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        current_app.logger.warning("Voice AI call trigger failed for lead %s: %s", lead_id, exc)
+        return jsonify({"message": "Could not reach Voice AI.", "detail": str(exc)[:300]}), 502
+
+    log_activity(current_user().id, "voice_ai_call_triggered", "lead", lead.id, lead.name)
+    return jsonify(response.json()), 200
 
 
 @bp.post("/sync/chatbot")
