@@ -3,68 +3,67 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { Agent, AgentChannel, createAgent, listAgents } from "../../lib/agents";
+import { Agent, AgentChannel, TONES, createAgent, listAgents } from "../../lib/agents";
 import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
 import { Lead, listLeads } from "../../lib/leads";
 import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
-import { Button, Card, ChannelBadge, FieldError, Input, Label, Logo, Select, Spinner, Textarea } from "../../components/ui";
+import { Button, Card, ChannelBadge, ChannelIcon, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 import AgentWorkspace from "./AgentWorkspace";
 
-const CHANNELS: { value: AgentChannel; label: string }[] = [
-  { value: "website", label: "Website" },
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "messenger", label: "Messenger" },
-  { value: "instagram", label: "Instagram" },
+/* ─── Constants ─────────────────────────────────────────────────── */
+
+const CHANNELS: { value: AgentChannel; label: string; gradient: string; border: string }[] = [
+  { value: "website",   label: "Website",   gradient: "from-indigo-500 to-violet-600",  border: "border-indigo-500/40" },
+  { value: "whatsapp",  label: "WhatsApp",  gradient: "from-emerald-500 to-teal-600",   border: "border-emerald-500/40" },
+  { value: "messenger", label: "Messenger", gradient: "from-blue-500 to-cyan-600",      border: "border-blue-500/40" },
+  { value: "instagram", label: "Instagram", gradient: "from-pink-500 to-rose-600",      border: "border-pink-500/40" },
 ];
 
-const TONES = ["Friendly", "Professional", "Casual", "Formal", "Enthusiastic"];
+const NAV_ITEMS: { value: AgentChannel; label: string; detail: string }[] = [
+  { value: "website",   label: "Website AI Chatbot",   detail: "Build your website assistant" },
+  { value: "whatsapp",  label: "WhatsApp Automation",  detail: "Automate WhatsApp replies" },
+  { value: "instagram", label: "Instagram Automation", detail: "Manage Instagram messages" },
+  { value: "messenger", label: "Facebook Messenger",   detail: "Automate Messenger chats" },
+];
+
+
+/* ─── Page ──────────────────────────────────────────────────────── */
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [token, setToken] = useState<string | null>(null);
-  const [user, setUser] = useState<CurrentUser | null>(null);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const [token, setToken]               = useState<string | null>(null);
+  const [user, setUser]                 = useState<CurrentUser | null>(null);
+  const [agents, setAgents]             = useState<Agent[]>([]);
+  const [loading, setLoading]           = useState(true);
+  const [showForm, setShowForm]         = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
-  const [usage, setUsage] = useState<UsageSummary | null>(null);
-  const [tenant, setTenant] = useState<TenantInfo | null>(null);
-  const [leads, setLeads] = useState<Lead[]>([]);
+  const [usage, setUsage]               = useState<UsageSummary | null>(null);
+  const [tenant, setTenant]             = useState<TenantInfo | null>(null);
+  const [leads, setLeads]               = useState<Lead[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
+  const [view, setView] = useState<"channels" | "leads">("channels");
 
-  function refreshUsage(sessionToken: string) {
-    fetchUsageSummary(sessionToken)
-      .then(setUsage)
-      .catch(() => {
-        /* non-critical; leave stale/absent usage rather than blocking the dashboard */
-      });
+  function refreshUsage(t: string) {
+    fetchUsageSummary(t).then(setUsage).catch(() => {});
   }
 
-  function refreshLeads(sessionToken: string) {
+  function refreshLeads(t: string) {
     setLoadingLeads(true);
-    listLeads(sessionToken)
-      .then(setLeads)
-      .catch(() => {
-        // Leads are non-critical to loading the rest of the dashboard.
-      })
-      .finally(() => setLoadingLeads(false));
+    listLeads(t, 100).then(setLeads).catch(() => {}).finally(() => setLoadingLeads(false));
+  }
+
+  function goToChannel(channel: AgentChannel) {
+    setView("channels"); setActiveChannel(channel); setSelectedAgentId(null); setShowForm(false);
   }
 
   useEffect(() => {
     const sessionToken = readSessionCookie();
-    if (!sessionToken) {
-      router.push("/login?redirect=/dashboard");
-      return;
-    }
+    if (!sessionToken) { router.push("/login?redirect=/dashboard"); return; }
     setToken(sessionToken);
-
-    Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken), listLeads(sessionToken)])
+    Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken), listLeads(sessionToken, 100)])
       .then(([currentUser, agentList, tenantData, leadList]) => {
-        if (!currentUser) {
-          router.push("/login?redirect=/dashboard");
-          return;
-        }
+        if (!currentUser) { router.push("/login?redirect=/dashboard"); return; }
         setUser(currentUser);
         setAgents(agentList);
         setLeads(leadList);
@@ -74,339 +73,682 @@ export default function DashboardPage() {
       .finally(() => setLoading(false));
   }, [router]);
 
-  function handleLogout() {
-    clearSession();
-    router.push("/login");
-  }
+  function handleLogout() { clearSession(); router.push("/login"); }
+  function handleCreated(agent: Agent) { setAgents(p => [...p, agent]); setShowForm(false); setSelectedAgentId(agent.id); }
 
-  function handleCreated(agent: Agent) {
-    setAgents((prev) => [...prev, agent]);
-    setShowForm(false);
-    setSelectedAgentId(agent.id);
-  }
-
-  const selectedAgent = agents.find((a) => a.id === selectedAgentId) ?? null;
+  const selectedAgent = agents.find(a => a.id === selectedAgentId) ?? null;
+  const activeChannelMeta = CHANNELS.find(c => c.value === activeChannel)!;
+  // One agent per channel per tenant — once a channel has its agent, hide
+  // the create button in favor of managing the existing one.
+  const activeChannelHasAgent = agents.some(a => a.channel === activeChannel);
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <Spinner className="h-6 w-6 text-indigo-600" />
+      <div className="flex min-h-screen items-center justify-center bg-[#080818]">
+        <div className="flex flex-col items-center gap-4">
+          <div className="relative flex h-16 w-16 items-center justify-center">
+            <div className="absolute inset-0 animate-ping rounded-full bg-blue-500/20" />
+            <img src="/dilogo.png" alt="Digidara" className="relative h-14 w-14 rounded-full object-contain shadow-xl shadow-blue-500/25" />
+          </div>
+          <p className="text-sm text-slate-400">Loading your workspace…</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-10 border-b border-slate-200/80 bg-white/70 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <Logo />
-          <div className="flex items-center gap-4">
-            {usage && (
-              <span className="hidden items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-50 to-fuchsia-50 px-3 py-1 text-xs font-medium text-indigo-700 ring-1 ring-inset ring-indigo-600/10 sm:inline-flex">
-                <TokenIcon />
-                {formatTokens(usage.total_tokens_this_month)} tokens this month
+    <div className="flex min-h-screen bg-slate-50">
+
+      {/* ── Ambient background ── */}
+      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute left-72 top-0 h-[500px] w-[700px] rounded-full bg-indigo-200/40 blur-[120px]" />
+        <div className="absolute right-0 top-[40%] h-[300px] w-[400px] rounded-full bg-fuchsia-200/30 blur-[100px]" />
+      </div>
+
+      {/* ── Fixed Left Sidebar ─────────────────────── */}
+      <aside className="fixed inset-y-0 left-0 z-20 flex w-64 flex-col border-r border-white/5 bg-[#09091f]">
+
+        {/* Brand */}
+        <div className="border-b border-white/5 p-4">
+          <div className="flex items-center gap-3 rounded-2xl bg-white/5 px-3 py-3">
+            <img src="/dilogo.png" alt="Digidara" className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-md" />
+            <div>
+              <p className="text-sm font-bold tracking-wide text-white">DIGIDARA</p>
+              <p className="text-xs text-indigo-300/70">Automation Studio</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Nav */}
+        <div className="flex-1 overflow-y-auto p-3">
+          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/25">
+            CRM
+          </p>
+          <nav className="mb-4 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => { setView("leads"); setSelectedAgentId(null); setShowForm(false); }}
+              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
+                view === "leads"
+                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
+                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z" />
+                </svg>
               </span>
-            )}
-            <Link href="/dashboard/razorpay-test" className="hidden text-sm text-indigo-600 hover:underline sm:inline">Razorpay test</Link>
-            <span className="hidden text-sm text-slate-500 sm:inline">{user?.email}</span>
-            <Button variant="secondary" onClick={handleLogout} className="px-3 py-1.5">
-              Log out
-            </Button>
-          </div>
-        </div>
-      </header>
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-xs font-semibold ${view === "leads" ? "text-white" : ""}`}>Leads</span>
+                <span className="block truncate text-[10px] text-white/30">All captured contacts</span>
+              </span>
+              <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                view === "leads" ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/30"
+              }`}>
+                {leads.length}
+              </span>
+            </button>
+          </nav>
 
-      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-8 lg:flex-row lg:items-start">
-        <aside className="w-full shrink-0 lg:sticky lg:top-24 lg:w-72">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
-            <p className="px-3 pb-3 pt-2 text-xs font-bold uppercase tracking-wider text-slate-400">Automation tools</p>
-            <nav className="flex flex-col gap-1">
-              {[
-                { value: "website" as AgentChannel, label: "Website AI Chatbot Builder", detail: "Build your website assistant", icon: "W" },
-                { value: "whatsapp" as AgentChannel, label: "WhatsApp AI Automation", detail: "Automate WhatsApp replies", icon: "WA" },
-                { value: "instagram" as AgentChannel, label: "Instagram Automation", detail: "Manage Instagram messages", icon: "IG" },
-                { value: "messenger" as AgentChannel, label: "Facebook Messenger", detail: "Automate Messenger chats", icon: "M" },
-              ].map((item) => {
-                const active = activeChannel === item.value;
-                const count = agents.filter((agent) => agent.channel === item.value).length;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => {
-                      setActiveChannel(item.value);
-                      setSelectedAgentId(null);
-                      setShowForm(false);
-                    }}
-                    className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left transition ${active ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/10" : "text-slate-600 hover:bg-slate-50"}`}
-                  >
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${active ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-500"}`}>{item.icon}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold">{item.label}</span>
-                      <span className={`block truncate text-xs ${active ? "text-indigo-500" : "text-slate-400"}`}>{item.detail}</span>
-                    </span>
-                    <span className={`text-xs font-bold ${active ? "text-indigo-600" : "text-slate-400"}`}>{count}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        </aside>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Automation workspace</h1>
-            <p className="text-sm text-slate-500">Manage every automation from one place, separated by channel.</p>
-          </div>
-          {!showForm && <Button onClick={() => setShowForm(true)}>+ Create Agent</Button>}
-        </div>
-
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 sm:grid-cols-4">
-          {CHANNELS.map((channel) => {
-            const count = agents.filter((agent) => agent.channel === channel.value).length;
-            return (
-              <div key={channel.value} className="rounded-xl bg-slate-50 px-4 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-slate-800">{channel.label}</span>
-                  <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-indigo-600 ring-1 ring-slate-200">
+          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/25">
+            Automation Tools
+          </p>
+          <nav className="flex flex-col gap-1">
+            {NAV_ITEMS.map((item) => {
+              const active = view === "channels" && activeChannel === item.value;
+              const count  = agents.filter(a => a.channel === item.value).length;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => goToChannel(item.value)}
+                  className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
+                    active
+                      ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                      : "text-white/50 hover:bg-white/5 hover:text-white/80"
+                  }`}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
+                    <ChannelIcon channel={item.value} className="h-7 w-7 drop-shadow-md" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate text-xs font-semibold ${active ? "text-white" : ""}`}>{item.label}</span>
+                    <span className="block truncate text-[10px] text-white/30">{item.detail}</span>
+                  </span>
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    active ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/30"
+                  }`}>
                     {count}
                   </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">{count === 1 ? "automation" : "automations"}</p>
-              </div>
-            );
-          })}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        {showForm && token && (
-          <CreateAgentForm token={token} onCreated={handleCreated} onCancel={() => setShowForm(false)} />
-        )}
-
-        {agents.length === 0 ? (
-          <Card className="flex flex-col items-center gap-3 border-dashed p-14 text-center">
-            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 to-fuchsia-50 text-indigo-500 ring-1 ring-inset ring-indigo-600/10">
-              <svg className="h-7 w-7" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M10 2c-4.418 0-8 2.91-8 6.5 0 1.75.87 3.34 2.28 4.5-.09.72-.32 1.68-.98 2.6a.5.5 0 00.54.77c1.35-.34 2.4-.94 3.1-1.42.65.15 1.34.23 2.06.23 4.418 0 8-2.91 8-6.5S14.418 2 10 2z" clipRule="evenodd" />
-              </svg>
+        {/* User info at bottom */}
+        <div className="border-t border-white/5 p-3">
+          <Link href="/dashboard/razorpay-test" className="mb-2 block rounded-xl px-3 py-2 text-xs text-white/40 transition hover:bg-white/5 hover:text-white/70">Razorpay test</Link>
+          <div className="flex items-center gap-3 rounded-xl px-3 py-2">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-xs font-bold text-white">
+              {user?.email?.charAt(0).toUpperCase() ?? "U"}
             </span>
-            <p className="font-semibold text-slate-800">No agents yet</p>
-            <p className="max-w-xs text-sm text-slate-500">Create your first agent to start handling conversations and turning them into leads.</p>
-            {!showForm && (
-              <Button onClick={() => setShowForm(true)} className="mt-1">
-                + Create your first agent
-              </Button>
+            <span className="min-w-0 flex-1 truncate text-xs text-white/40">{user?.email}</span>
+            <button
+              onClick={handleLogout}
+              title="Log out"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/30 transition hover:bg-white/10 hover:text-white/70"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* ── Right: top bar + content ───────────────── */}
+      <div className="flex min-h-screen flex-1 flex-col pl-64">
+
+        {/* Top bar */}
+        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/80 px-6 py-3 backdrop-blur-xl">
+          <div className="flex items-center gap-3">
+            <span className="flex h-8 w-8 items-center justify-center">
+              {view === "leads" ? (
+                <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z" />
+                </svg>
+              ) : (
+                <ChannelIcon channel={activeChannel} className="h-7 w-7 drop-shadow-md" />
+              )}
+            </span>
+            <div>
+              <p className="text-sm font-bold text-slate-900">{view === "leads" ? "Leads" : activeChannelMeta.label}</p>
+              <p className="text-[10px] text-slate-400">{view === "leads" ? "All captured contacts across channels" : "Automation workspace"}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            {usage && (
+              <div className="hidden items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 sm:flex">
+                <svg className="h-3.5 w-3.5 text-indigo-500" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm.75 4a.75.75 0 00-1.5 0v3.25H6a.75.75 0 000 1.5h3.25V14a.75.75 0 001.5 0v-3.25H14a.75.75 0 000-1.5h-3.25V6z" />
+                </svg>
+                <span className="text-xs font-semibold text-indigo-600">
+                  {formatTokens(usage.total_tokens_this_month)} tokens
+                </span>
+              </div>
             )}
-          </Card>
-        ) : (
-          <div className="flex flex-col gap-6">
-            {CHANNELS.filter((channel) => channel.value === activeChannel).map((channel) => {
-              const channelAgents = agents.filter((agent) => agent.channel === channel.value);
+            {view === "channels" && !showForm && !activeChannelHasAgent && (
+              <button
+                onClick={() => setShowForm(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:-translate-y-px hover:shadow-indigo-500/40"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                Create Agent
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Scrollable content */}
+        <main className="relative z-10 flex flex-1 flex-col gap-5 p-6">
+          {view === "leads" ? (
+            <LeadsPage leads={leads} loading={loadingLeads} onRefresh={() => token && refreshLeads(token)} />
+          ) : (
+          <>
+          {/* Welcome panel */}
+          <WelcomePanel agents={agents} onCreateAgent={() => { setShowForm(true); setSelectedAgentId(null); }} />
+
+          {/* Hero banner */}
+          <div className={`relative overflow-hidden rounded-3xl border ${activeChannelMeta.border} bg-white p-6 shadow-sm`}>
+            <div aria-hidden className={`absolute -right-10 -top-10 h-40 w-40 rounded-full bg-gradient-to-br ${activeChannelMeta.gradient} opacity-20 blur-3xl`} />
+            <div className="relative flex items-center justify-between">
+              <div>
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="flex h-11 w-11 items-center justify-center">
+                    <ChannelIcon channel={activeChannel} className="h-10 w-10 drop-shadow-xl" />
+                  </span>
+                  <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500">
+                    AI agents for growing businesses
+                  </span>
+                </div>
+                <h1 className="text-2xl font-black text-slate-900">{activeChannelMeta.label}</h1>
+                <p className="mt-1.5 max-w-md text-sm text-slate-500">
+                  {activeChannelHasAgent
+                    ? "One agent per channel — manage your existing agent below."
+                    : "Turn every conversation into a lead with a focused assistant built for this channel."}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Channel stats */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {CHANNELS.map((ch) => {
+              const count = agents.filter(a => a.channel === ch.value).length;
+              const isActive = activeChannel === ch.value;
               return (
-                <section key={channel.value} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                  <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-4">
-                    <div>
-                      <h2 className="font-semibold text-slate-900">{channel.label} automation</h2>
-                      <p className="text-xs text-slate-500">Configure the agent and connection dedicated to {channel.label}.</p>
-                    </div>
-                    <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-                      {channelAgents.length} {channelAgents.length === 1 ? "agent" : "agents"}
+                <button
+                  key={ch.value}
+                  onClick={() => goToChannel(ch.value)}
+                  className={`group flex flex-col gap-2 rounded-2xl border p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
+                    isActive
+                      ? `${ch.border} bg-gradient-to-br from-indigo-50 to-fuchsia-50/60`
+                      : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="flex h-8 w-8 items-center justify-center">
+                      <ChannelIcon channel={ch.value} className="h-7 w-7 drop-shadow-md" />
                     </span>
+                    <span className={`text-xl font-black ${isActive ? "text-slate-900" : "text-slate-400"}`}>{count}</span>
                   </div>
-                  {channelAgents.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
-                      No {channel.label} automation yet.
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                      {channelAgents.map((agent) => {
-                        const isSelected = selectedAgentId === agent.id;
-                        const tokens = usage?.agents.find((a) => a.agent_id === agent.id)?.tokens_this_month ?? 0;
-                        return (
-                          <button
-                            key={agent.id}
-                            onClick={() => setSelectedAgentId(isSelected ? null : agent.id)}
-                            className={`group flex flex-col gap-3 rounded-2xl border p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
-                              isSelected ? "border-indigo-500 bg-indigo-50/40 ring-2 ring-indigo-500/20" : "border-slate-200/80 bg-slate-50/40"
-                            }`}
-                          >
-                            <div className="flex items-start justify-between">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold text-white shadow-sm" style={{ backgroundColor: agent.brand_color || "#4f46e5" }}>
-                                {agent.name.charAt(0).toUpperCase()}
-                              </span>
-                              <span className="text-xs font-medium text-indigo-600">{isSelected ? "Open" : "Manage →"}</span>
-                            </div>
-                            <div>
-                              <p className="font-semibold text-slate-900">{agent.name}</p>
-                              <p className="text-sm text-slate-500">{agent.tone}</p>
-                            </div>
-                            <div className="mt-auto border-t border-slate-200/70 pt-3 text-xs text-slate-400">
-                              {formatTokens(tokens)} tokens this month
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
+                  <div>
+                    <p className={`text-xs font-semibold ${isActive ? "text-slate-900" : "text-slate-500"}`}>{ch.label}</p>
+                    <p className="text-[10px] text-slate-400">{count === 1 ? "automation" : "automations"}</p>
+                  </div>
+                </button>
               );
             })}
           </div>
-        )}
 
-        <Card className="overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <div>
-              <h2 className="font-semibold text-slate-900">Recent leads</h2>
-              <p className="text-xs text-slate-500">Contacts captured from website and WhatsApp conversations.</p>
+          {/* Create agent form */}
+          {showForm && token && (
+            <CreateAgentForm token={token} channel={activeChannel} onCreated={handleCreated} onCancel={() => setShowForm(false)} />
+          )}
+
+          {/* Agents or empty state */}
+          {agents.length === 0 ? (
+            <div className="flex flex-col items-center gap-5 rounded-3xl border border-dashed border-slate-300 bg-white p-16 text-center">
+              <div className="relative">
+                <div className="absolute -inset-4 rounded-full bg-indigo-200/40 blur-2xl" />
+                <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-3xl shadow-lg shadow-indigo-500/25">
+                  🤖
+                </span>
+              </div>
+              <div>
+                <p className="font-bold text-slate-900">Launch your first automation</p>
+                <p className="mt-1 max-w-sm text-sm text-slate-500">
+                  Turn conversations into qualified leads with an AI assistant for your {activeChannelMeta.label} channel.
+                </p>
+              </div>
+              {!showForm && (
+                <button
+                  onClick={() => setShowForm(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:-translate-y-px"
+                >
+                  + Create your first agent
+                </button>
+              )}
             </div>
-            <Button variant="secondary" className="px-3 py-1.5" onClick={() => token && refreshLeads(token)} loading={loadingLeads}>
-              Refresh
-            </Button>
-          </div>
-          {leads.length === 0 ? (
-            <p className="px-5 py-8 text-center text-sm text-slate-500">No leads yet. A new WhatsApp message will appear here automatically.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {leads.map((lead) => (
-                <div key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-900">{lead.name || lead.phone || "WhatsApp visitor"}</p>
-                    <p className="mt-0.5 truncate text-sm text-slate-500">
-                      {[lead.email, lead.phone].filter(Boolean).join(" · ") || "Contact details not provided"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <ChannelBadge channel={lead.channel} label={lead.channel.charAt(0).toUpperCase() + lead.channel.slice(1)} />
-                    <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">{lead.stage}</span>
-                    <span className="text-xs text-slate-400">{new Date(lead.created_at).toLocaleString()}</span>
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-col gap-5">
+              {CHANNELS.filter(c => c.value === activeChannel).map(channel => {
+                const channelAgents = agents.filter(a => a.channel === channel.value);
+                return (
+                  <section key={channel.value} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-4">
+                      <div>
+                        <h2 className="font-bold text-slate-900">{channel.label} automation</h2>
+                        <p className="text-xs text-slate-400">Configure the agent dedicated to {channel.label}.</p>
+                      </div>
+                      <span className={`rounded-full border ${channel.border} bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-600`}>
+                        {channelAgents.length} {channelAgents.length === 1 ? "agent" : "agents"}
+                      </span>
+                    </div>
+                    {channelAgents.length === 0 ? (
+                      <p className="rounded-2xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
+                        No {channel.label} automation yet. Create one above.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {channelAgents.map(agent => {
+                          const isSelected = selectedAgentId === agent.id;
+                          const tokens = usage?.agents.find(a => a.agent_id === agent.id)?.tokens_this_month ?? 0;
+                          return (
+                            <button
+                              key={agent.id}
+                              onClick={() => setSelectedAgentId(isSelected ? null : agent.id)}
+                              className={`group flex flex-col gap-4 rounded-2xl border p-5 text-left transition-all duration-200 hover:-translate-y-0.5 ${
+                                isSelected
+                                  ? "border-indigo-300 bg-indigo-50/60 shadow-md shadow-indigo-500/10"
+                                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 shadow-sm"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between">
+                                <span
+                                  className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-white shadow-lg"
+                                  style={{ background: `linear-gradient(135deg, ${agent.brand_color || "#4f46e5"}, ${agent.brand_color || "#7c3aed"})` }}
+                                >
+                                  {agent.name.charAt(0).toUpperCase()}
+                                </span>
+                                <span className={`text-[10px] font-semibold uppercase tracking-wider ${isSelected ? "text-indigo-600" : "text-slate-400 group-hover:text-slate-600"}`}>
+                                  {isSelected ? "● Open" : "Manage →"}
+                                </span>
+                              </div>
+                              <div>
+                                <p className="font-semibold text-slate-900">{agent.name}</p>
+                                <p className="text-xs text-slate-500">{agent.tone}</p>
+                              </div>
+                              <div className="mt-auto flex items-center gap-2 border-t border-slate-100 pt-3">
+                                <svg className="h-3 w-3 text-indigo-500" viewBox="0 0 20 20" fill="currentColor">
+                                  <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm.75 4a.75.75 0 00-1.5 0v3.25H6a.75.75 0 000 1.5h3.25V14a.75.75 0 001.5 0v-3.25H14a.75.75 0 000-1.5h-3.25V6z" />
+                                </svg>
+                                <span className="text-[10px] text-slate-400">{formatTokens(tokens)} tokens this month</span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
             </div>
           )}
-        </Card>
 
-        {selectedAgent && token && (
-          <AgentWorkspace
-            token={token}
-            agent={selectedAgent}
-            widgetKey={tenant?.widget_key ?? null}
-            onMessageSent={() => refreshUsage(token)}
-            onAgentUpdated={(updated) => {
-              setAgents((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-            }}
-            onFinish={() => setSelectedAgentId(null)}
-          />
-        )}
-        </div>
-      </main>
+          {/* Agent workspace */}
+          {selectedAgent && token && (
+            <AgentWorkspace
+              token={token}
+              agent={selectedAgent}
+              widgetKey={tenant?.widget_key ?? null}
+              onMessageSent={() => refreshUsage(token)}
+              onAgentUpdated={updated => setAgents(prev => prev.map(a => a.id === updated.id ? updated : a))}
+              onFinish={() => setSelectedAgentId(null)}
+            />
+          )}
+          </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
 
-function TokenIcon() {
+const LEAD_SCORE_STYLES: Record<string, string> = {
+  Hot: "border-red-200 bg-red-50 text-red-600",
+  Warm: "border-amber-200 bg-amber-50 text-amber-600",
+  Cold: "border-sky-200 bg-sky-50 text-sky-600",
+};
+
+const LEAD_SCORE_DOTS: Record<string, string> = {
+  Hot: "🔴",
+  Warm: "🟡",
+  Cold: "🔵",
+};
+
+function LeadScoreBadge({ score, reason }: { score: string; reason: string | null }) {
   return (
-    <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-      <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm.75 4a.75.75 0 00-1.5 0v3.25H6a.75.75 0 000 1.5h3.25V14a.75.75 0 001.5 0v-3.25H14a.75.75 0 000-1.5h-3.25V6z" />
-    </svg>
+    <span
+      title={reason ?? undefined}
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider ${LEAD_SCORE_STYLES[score] ?? "border-slate-200 bg-slate-50 text-slate-500"}`}
+    >
+      <span>{LEAD_SCORE_DOTS[score] ?? "⚪"}</span>
+      {score}
+    </span>
   );
 }
 
-function CreateAgentForm({
-  token,
-  onCreated,
-  onCancel,
-}: {
-  token: string;
-  onCreated: (agent: Agent) => void;
-  onCancel: () => void;
+/* ─── Leads Page ────────────────────────────────────────────────── */
+
+const LEAD_SCORE_FILTERS = ["All", "Hot", "Warm", "Cold"] as const;
+const LEAD_CHANNEL_FILTERS = ["All", "website", "whatsapp", "messenger", "instagram"] as const;
+
+function LeadsPage({ leads, loading, onRefresh }: { leads: Lead[]; loading: boolean; onRefresh: () => void }) {
+  const [scoreFilter, setScoreFilter] = useState<(typeof LEAD_SCORE_FILTERS)[number]>("All");
+  const [channelFilter, setChannelFilter] = useState<(typeof LEAD_CHANNEL_FILTERS)[number]>("All");
+
+  const filtered = leads.filter(
+    (lead) =>
+      (scoreFilter === "All" || lead.lead_score === scoreFilter) &&
+      (channelFilter === "All" || lead.channel === channelFilter)
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Summary tiles */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {(["Hot", "Warm", "Cold"] as const).map((score) => (
+          <button
+            key={score}
+            onClick={() => setScoreFilter(scoreFilter === score ? "All" : score)}
+            className={`flex flex-col gap-1 rounded-2xl border p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
+              scoreFilter === score ? LEAD_SCORE_STYLES[score] : "border-slate-200 bg-white hover:border-slate-300"
+            }`}
+          >
+            <span className="text-xl font-black text-slate-900">{leads.filter((l) => l.lead_score === score).length}</span>
+            <span className="text-xs font-semibold text-slate-500">{LEAD_SCORE_DOTS[score]} {score}</span>
+          </button>
+        ))}
+        <div className="flex flex-col gap-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <span className="text-xl font-black text-slate-900">{leads.length}</span>
+          <span className="text-xs font-semibold text-slate-500">Total leads</span>
+        </div>
+      </div>
+
+      {/* Leads table */}
+      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div>
+            <h2 className="font-bold text-slate-900">All Leads</h2>
+            <p className="text-xs text-slate-400">Contacts captured across every connected channel.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value as typeof channelFilter)} className="w-auto py-1.5 text-xs">
+              {LEAD_CHANNEL_FILTERS.map((c) => (
+                <option key={c} value={c}>{c === "All" ? "All channels" : c.charAt(0).toUpperCase() + c.slice(1)}</option>
+              ))}
+            </Select>
+            <Select value={scoreFilter} onChange={(e) => setScoreFilter(e.target.value as typeof scoreFilter)} className="w-auto py-1.5 text-xs">
+              {LEAD_SCORE_FILTERS.map((s) => (
+                <option key={s} value={s}>{s === "All" ? "All scores" : s}</option>
+              ))}
+            </Select>
+            <button
+              onClick={onRefresh}
+              disabled={loading}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40"
+            >
+              {loading ? <Spinner className="h-3 w-3" /> : (
+                <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+              )}
+              Refresh
+            </button>
+          </div>
+        </div>
+        {filtered.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 px-5 py-16 text-center">
+            <span className="text-3xl">📭</span>
+            <p className="text-sm text-slate-400">
+              {leads.length === 0 ? "No leads yet. Conversations will appear here automatically." : "No leads match this filter."}
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filtered.map((lead) => (
+              <div key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-sm font-semibold text-white">
+                    {(lead.name || lead.phone || "?").charAt(0).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-900">{lead.name || lead.phone || "Anonymous visitor"}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-400">
+                      {[lead.email, lead.phone].filter(Boolean).join(" · ") || "No contact details"}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ChannelBadge channel={lead.channel} label={lead.channel.charAt(0).toUpperCase() + lead.channel.slice(1)} />
+                  {lead.lead_score && <LeadScoreBadge score={lead.lead_score} reason={lead.lead_score_reason} />}
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-600">
+                    {lead.stage}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {new Date(lead.created_at).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Create Agent Form ─────────────────────────────────────────── */
+
+function CreateAgentForm({ token, channel, onCreated, onCancel }: {
+  token: string; channel: AgentChannel; onCreated: (a: Agent) => void; onCancel: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [channel, setChannel] = useState<AgentChannel>("website");
-  const [tone, setTone] = useState(TONES[0]);
-  const [rules, setRules] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [name, setName]         = useState("");
+  const [tone, setTone]         = useState(TONES[0]);
+  const [rules, setRules]       = useState("");
+  const [error, setError]       = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const ch = CHANNELS.find(c => c.value === channel)!;
+
   async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setSubmitting(true);
-    try {
-      const agent = await createAgent(token, { name, channel, tone, rules });
-      onCreated(agent);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create agent");
-    } finally {
-      setSubmitting(false);
-    }
+    e.preventDefault(); setError(null); setSubmitting(true);
+    try { onCreated(await createAgent(token, { name, channel, tone, rules })); }
+    catch (err) { setError(err instanceof Error ? err.message : "Failed to create agent"); }
+    finally { setSubmitting(false); }
   }
 
   return (
-    <Card className="p-6">
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="agent-name">Agent name</Label>
-            <Input
-              id="agent-name"
-              type="text"
-              required
-              placeholder="e.g. Sales Assistant"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <p className="mt-1 text-xs text-slate-400">Shown to visitors as who they&apos;re chatting with.</p>
-          </div>
-          <div>
-            <Label htmlFor="agent-channel">Channel</Label>
-            <Select id="agent-channel" value={channel} onChange={(e) => setChannel(e.target.value as AgentChannel)}>
-              {CHANNELS.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
-            <p className="mt-1 text-xs text-slate-400">Where this agent will handle conversations.</p>
-          </div>
-        </div>
-
+    <Card className="overflow-hidden p-6">
+      <div className="mb-6 flex items-center gap-3">
+        <span className="flex h-11 w-11 items-center justify-center">
+          <ChannelIcon channel={channel} className="h-10 w-10 drop-shadow-lg" />
+        </span>
         <div>
-          <Label htmlFor="agent-tone">Tone / personality</Label>
-          <Select id="agent-tone" value={tone} onChange={(e) => setTone(e.target.value)}>
-            {TONES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
+          <p className="font-bold text-slate-900">New {ch.label} Agent</p>
+          <p className="text-xs text-slate-400">This agent will handle {ch.label} conversations.</p>
+        </div>
+        <button onClick={onCancel} className="ml-auto rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition hover:bg-slate-50 hover:text-slate-600">
+          <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+          </svg>
+        </button>
+      </div>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+        <div>
+          <Label>Agent name</Label>
+          <Input type="text" required placeholder="e.g. Sales Assistant" value={name} onChange={e => setName(e.target.value)} />
+          <p className="mt-1 text-xs text-slate-400">Shown to visitors as who they&apos;re chatting with.</p>
+        </div>
+        <div>
+          <Label>Tone of voice</Label>
+          <Select value={tone} onChange={e => setTone(e.target.value)}>
+            {TONES.map(t => <option key={t} value={t}>{t}</option>)}
           </Select>
           <p className="mt-1 text-xs text-slate-400">How the agent should sound when it replies.</p>
         </div>
-
         <div>
-          <Label htmlFor="agent-rules">Anything specific it should know or follow? (optional)</Label>
+          <Label>System prompt <span className="normal-case text-slate-400">(optional)</span></Label>
           <Textarea
-            id="agent-rules"
-            rows={3}
-            placeholder="e.g. Always mention our 30-day return policy."
+            rows={5}
+            placeholder={"e.g. You're a warm, patient travel consultant for a holiday packages company. Always confirm the traveler's destination and dates before quoting prices. Never discuss competitors. If unsure, offer to connect them with a human agent."}
             value={rules}
-            onChange={(e) => setRules(e.target.value)}
+            onChange={e => setRules(e.target.value)}
           />
-          <p className="mt-1 text-xs text-slate-400">Ground rules or facts the agent should always follow in replies.</p>
+          <p className="mt-1 text-xs text-slate-400">
+            Describe exactly how this agent should think and behave — its personality, what it should always or never do. This is injected into every reply the agent generates, on every connected channel. You can change this anytime from the agent&apos;s Settings step.
+          </p>
+          <SystemPromptExamples onPick={(text) => setRules(text)} />
         </div>
-
         <FieldError>{error}</FieldError>
-
-        <div className="flex gap-3">
-          <Button type="submit" loading={submitting}>
-            {submitting ? "Creating..." : "Create agent"}
-          </Button>
-          <Button type="button" variant="secondary" onClick={onCancel}>
-            Cancel
-          </Button>
+        <div className="flex gap-3 pt-1">
+          <Button type="submit" loading={submitting}>{submitting ? "Creating…" : "Create agent"}</Button>
+          <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
         </div>
       </form>
     </Card>
+  );
+}
+
+/* ─── Welcome / Onboarding Panel ───────────────────────────────── */
+
+const QUICK_ACTIONS = [
+  { icon: "🤖", title: "Create an Agent",  desc: "Build your first AI assistant.",          color: "from-indigo-500 to-violet-600",  border: "border-indigo-500/20", action: "create" },
+  { icon: "📚", title: "Add Knowledge",    desc: "Teach it your products and FAQs.",        color: "from-emerald-500 to-teal-600",   border: "border-emerald-500/20", action: "knowledge" },
+  { icon: "💬", title: "Preview Chat",     desc: "Test replies before going live.",          color: "from-fuchsia-500 to-pink-600",   border: "border-fuchsia-500/20", action: "preview" },
+  { icon: "🚀", title: "Go Live",          desc: "Paste your embed code and launch.",        color: "from-amber-500 to-orange-600",   border: "border-amber-500/20", action: "embed" },
+];
+
+const CHECKLIST = [
+  { id: "agent",     label: "Create your first AI agent",      hint: "Pick a channel, set tone and rules." },
+  { id: "knowledge", label: "Add knowledge to your agent",     hint: "Paste FAQ text or upload a PDF." },
+  { id: "preview",   label: "Test your agent in preview chat", hint: "Make sure replies sound right." },
+  { id: "embed",     label: "Copy embed code and go live",     hint: "Paste one script tag on your website." },
+];
+
+function WelcomePanel({ agents, onCreateAgent }: { agents: Agent[]; onCreateAgent: () => void }) {
+  const [dismissed, setDismissed] = useState(false);
+
+  const checklistState: Record<string, boolean> = {
+    agent: agents.length > 0,
+    knowledge: false,
+    preview: false,
+    embed: false,
+  };
+  const doneCount = Object.values(checklistState).filter(Boolean).length;
+
+  if (dismissed) return null;
+
+  return (
+    <div className="animate-fade-in-up overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+      {/* Top gradient strip */}
+      <div className="h-1 w-full bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-amber-500" />
+
+      <div className="p-6">
+        {/* Header */}
+        <div className="mb-6 flex items-start justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-2xl">👋</span>
+              <h2 className="text-lg font-black text-slate-900">Welcome to Digidara!</h2>
+            </div>
+            <p className="mt-1 text-sm text-slate-400">Get your AI automation up and running in minutes.</p>
+          </div>
+          <button onClick={() => setDismissed(true)} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition hover:bg-slate-50 hover:text-slate-600">
+            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Quick actions */}
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {QUICK_ACTIONS.map(qa => (
+            <button
+              key={qa.action} type="button"
+              onClick={qa.action === "create" ? onCreateAgent : undefined}
+              className={`group flex flex-col gap-3 rounded-2xl border ${qa.border} bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md`}
+            >
+              <span className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${qa.color} text-xl shadow-lg`}>
+                {qa.icon}
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-slate-900">{qa.title}</p>
+                <p className="text-[11px] leading-5 text-slate-400">{qa.desc}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {/* Checklist */}
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Getting started</p>
+            <span className="text-[10px] text-slate-400">{doneCount} / {CHECKLIST.length} complete</span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {CHECKLIST.map((item, i) => {
+              const done = checklistState[item.id] ?? false;
+              return (
+                <div key={item.id} className={`flex items-start gap-3 rounded-xl px-3 py-2.5 transition ${done ? "bg-emerald-50" : "bg-white"}`}>
+                  <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition ${
+                    done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 text-slate-400"
+                  }`}>
+                    {done ? (
+                      <svg className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                      </svg>
+                    ) : i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-sm font-medium ${done ? "text-emerald-600 line-through decoration-emerald-400" : "text-slate-700"}`}>{item.label}</p>
+                    <p className="text-[11px] text-slate-400">{item.hint}</p>
+                  </div>
+                  {!done && (
+                    <span className="ml-auto shrink-0 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-600">
+                      To do
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {/* Progress bar */}
+          <div className="mt-4">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all duration-700"
+                style={{ width: `${(doneCount / CHECKLIST.length) * 100}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
