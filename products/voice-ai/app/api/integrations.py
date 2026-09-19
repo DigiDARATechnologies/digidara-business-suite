@@ -26,6 +26,18 @@ class SyncTriggerRequest(BaseModel):
     tenant_id: int | None = None
 
 
+class CallTriggerRequest(BaseModel):
+    """Body for CRM's "Call via Voice AI" button -- CRM has no admin session
+    here, so every field must be supplied explicitly and is trusted only
+    because the request is authenticated with the shared service key."""
+
+    tenant_id: int
+    campaign_id: int
+    name: str
+    phone: str
+    language: str | None = None
+
+
 @router.get("/credentials")
 def list_credentials(admin=Depends(current_admin), db=Depends(get_db)):
     return creds.list_credential_status(db, admin["tenant_id"])
@@ -97,3 +109,37 @@ def sync_crm_now(
     tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
     delivered = crm_outbox_service.deliver_pending(db, tenant_id=tenant_id)
     return {"delivered": delivered}
+
+
+@router.post("/crm/call")
+def trigger_call_from_crm(
+    body: CallTriggerRequest,
+    x_sync_api_key: str | None = Header(default=None, alias="X-Sync-Api-Key"),
+    db=Depends(get_db),
+):
+    """CRM's "Call via Voice AI" button: upsert the lead as a Voice AI
+    customer and place a real outbound call immediately, through the exact
+    same path (upsert_customer + start_outbound_call) the dashboard's own
+    manual call button and the Google-Sheets bulk-call flow already use --
+    so do-not-call suppression, quota/subscription checks, and call-duration
+    limits are all enforced exactly as they are for any other call.
+
+    CRM-only: there is no logged-in-admin equivalent for this action, so the
+    shared service key is required, not optional.
+    """
+    configured_key = (os.getenv("CRM_SYNC_TRIGGER_API_KEY") or "").strip()
+    if not (configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key)):
+        raise HTTPException(401, "Invalid or missing X-Sync-Api-Key")
+
+    from app.services import customer_service, telephony_service
+
+    try:
+        customer_id = customer_service.upsert_customer(
+            db, tenant_id=body.tenant_id, name=body.name, phone=body.phone, language=body.language,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    return telephony_service.start_outbound_call(
+        db, tenant_id=body.tenant_id, customer_id=customer_id, phone_number=body.phone, campaign_id=body.campaign_id,
+    )

@@ -189,7 +189,7 @@ def delete_document(collection: str, doc_id: str):
     return DeleteResult(doc_id=doc_id, collection=collection, deleted=deleted)
 
 
-@router.post(
+@router.get(
     "/search",
     summary="Test the RAG retrieval (debug endpoint)",
 )

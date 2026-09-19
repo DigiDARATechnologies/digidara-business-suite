@@ -48,6 +48,7 @@ from app.services.realtime_turns import (
 )
 from app.services.realtime_input_gate import (
     TurnAudioStats,
+    assistant_echo_overlap,
     build_turn_stats,
     caller_perceived_latency_ms,
     is_credible_barge_in,
@@ -84,10 +85,13 @@ from app.services.conversation_policy_service import (
     ENGLISH_STYLE_PROFILE,
     KNOWLEDGE_PROFILE,
     TAMIL_STYLE_PROFILE,
+    build_booking_unavailable_guardrail,
     build_existing_english_session_instructions,
     build_greeting_instruction,
     build_initial_session_instructions,
+    build_language_guardrail,
     build_response_instruction,
+    build_turn_language_directive,
     classify_intent,
     count_response_sentences,
     count_response_words,
@@ -96,6 +100,7 @@ from app.services.conversation_policy_service import (
     is_end_call_intent,
     is_not_interested_intent,
     is_stop_intent,
+    normalize_allowed_languages,
     resolve_named_language,
     resolve_realtime_model,
     resolve_realtime_voice,
@@ -119,15 +124,107 @@ def _instructions(
     )
 
 
+def _session_tools(appointments_enabled: bool) -> list[dict]:
+    """Function tools offered to the realtime model for this call.
+
+    The calendar tools are included only when the receptionist can actually
+    book. They used to be offered unconditionally and `appointment_enabled`
+    was only checked after the model had already offered a slot, so a caller
+    spent about two minutes giving a date, time and duration on call 205
+    before being told booking was off.
+    """
+    tools = [
+        {
+            "type": "function",
+            "name": "end_call",
+            "description": (
+                "Call this the moment it is clear, in any wording, tone, "
+                "or language, that the customer wants this phone call to "
+                "stop now. This includes explicit goodbyes, asking you to "
+                "hang up/cut/disconnect the call, saying they are not "
+                "interested, asking you to stop calling them, or any other "
+                "way of indicating the conversation should end -- including "
+                "phrasing you have not heard before. Trust your judgment of "
+                "the customer's intent rather than matching exact words. Do "
+                "not call this just because they said thank you, asked a "
+                "normal question, or are still engaged in the conversation. "
+                "Never call this for unclear, partial or unintelligible "
+                "speech, silence, noise, or a request to repeat or clarify; "
+                "ask one short clarification and keep the call open. "
+                "Call this tool silently, without speaking, in the same turn "
+                "you decide to end the call -- you will be given a separate "
+                "turn immediately after to say a brief goodbye."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "enum": [
+                            "customer_goodbye",
+                            "customer_not_interested",
+                            "customer_do_not_call",
+                            "other",
+                        ],
+                        "description": (
+                            "customer_do_not_call only if the customer "
+                            "explicitly asked to not be called again or to "
+                            "be removed from the list."
+                        ),
+                    },
+                },
+                "required": ["reason"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "check_calendar_availability",
+            "description": (
+                "Use only after the caller has supplied a specific date and time for an "
+                "appointment. Check the tenant's connected calendar before offering the slot. "
+                "This creates a short-lived server proposal. Do not say a slot is booked; ask for explicit confirmation next."
+            ),
+            "parameters": {"type": "object", "properties": {
+                "start_time": {"type": "string", "description": "ISO-8601 requested start time"},
+                "end_time": {"type": "string", "description": "ISO-8601 requested end time"},
+            }, "required": ["start_time", "end_time"]},
+        },
+        {
+            "type": "function",
+            "name": "confirm_calendar_booking",
+            "description": (
+                "Use only after availability was returned and the caller then explicitly confirmed "
+                "that exact slot. Never call for a tentative request, silence, ambiguity, or a "
+                "caller decline. It creates the calendar event."
+            ),
+            "parameters": {"type": "object", "properties": {
+                "proposal_id": {"type": "string", "description": "Opaque proposal ID returned by availability"},
+            }, "required": ["proposal_id"]},
+        },
+    ]
+    return tools if appointments_enabled else [
+        tool for tool in tools if tool["name"] == "end_call"
+    ]
+
+
 def _greeting_instruction(
     customer: dict, language: str, tenant_name: str = "DigiDara Technologies",
     receptionist_greeting: str = "",
 ) -> str:
     """Create the single system-owned opening response."""
     if receptionist_greeting:
+        # The greeting is stored as one fixed string, but the call itself
+        # always starts in `language` (Tamil-first, a deliberate product
+        # decision -- see the language assignment in openai_realtime()). Say
+        # which language to speak it in: "the caller's language" was ambiguous
+        # and real call 205 opened in English on a Tamil call, so the caller's
+        # first language switch happened before they had said a word.
+        spoken = "Tamil" if language == "tamil" else "English"
         return (
-            "Speak now. Give this configured business greeting naturally in "
-            f"the caller's language: {receptionist_greeting}. Do not mention an "
+            f"Speak now, in {spoken}. Give this configured business greeting "
+            f"naturally in {spoken}, translating it if it is written in another "
+            "language and keeping the business name as written: "
+            f"{receptionist_greeting}. Do not mention an "
             "outbound campaign or assume the caller's enquiry. Then ask one short "
             "open question about how you can help."
         )
@@ -151,6 +248,7 @@ def _greeting_instruction(
 def _validated_turn_instruction(
     transcript: str, language: str, previous_answer: str,
     turn_knowledge: str = "", ending: bool = False, customer: Optional[dict] = None,
+    allowed_languages: tuple = (),
 ) -> str:
     if ending:
         return farewell_instruction(language)
@@ -160,6 +258,11 @@ def _validated_turn_instruction(
     )
     if language == "tamil":
         instruction += "\n" + tamil_register_instruction(transcript)
+    # Every turn, not just the session start: a model that drifts languages
+    # (call 205) is pulled back each time instead of being told once.
+    instruction += "\n" + build_turn_language_directive(
+        language, allowed_languages or normalize_allowed_languages(None),
+    )
     return instruction
 
 
@@ -712,7 +815,8 @@ async def openai_realtime(
         db, campaign_id, tenant_id
     ) or {}
     cursor.execute(
-        """SELECT r.business_name,r.greeting,r.appointment_enabled FROM call_logs l
+        """SELECT r.business_name,r.greeting,r.appointment_enabled,r.allowed_languages
+           FROM call_logs l
            JOIN receptionists r ON r.id=l.receptionist_id AND r.tenant_id=l.tenant_id
            WHERE l.correlation_id=%s AND l.tenant_id=%s""",
         (correlation_id, tenant_id),
@@ -721,6 +825,13 @@ async def openai_realtime(
     if receptionist.get("business_name"):
         tenant_name = receptionist["business_name"]
     receptionist_greeting = str(receptionist.get("greeting") or "").strip()
+    # Calls with no receptionist (outbound) support both languages. Before
+    # 2026-09-19 the stored allowed_languages was never read here at all.
+    allowed_languages = normalize_allowed_languages(receptionist.get("allowed_languages"))
+    # The calendar tools are only offered to the model when this line can
+    # actually book; otherwise it would collect a slot and only learn it can't
+    # when the tool ran (see build_booking_unavailable_guardrail).
+    appointments_enabled = bool(receptionist.get("appointment_enabled"))
     memory = build_memory_context(get_memory(db, customer_id))
     # Preserve the established English flow. Tamil uses the newer lean,
     # question-specific retrieval path.
@@ -730,6 +841,11 @@ async def openai_realtime(
     instructions = _instructions(
         customer, campaign, language, memory, knowledge, tenant_name,
     )
+    instructions += "\n\n" + build_language_guardrail(allowed_languages)
+    if receptionist and not appointments_enabled:
+        # Inbound receptionist lines only: outbound campaigns never had a
+        # booking flow, so their prompt is left as it was.
+        instructions += "\n\n" + build_booking_unavailable_guardrail()
     prompt_metrics = (
         initial_prompt_metrics(language, customer, campaign, memory, tenant_name)
         if language == "tamil"
@@ -1697,75 +1813,7 @@ async def openai_realtime(
                         },
                         "output": {"format": {"type": "audio/pcmu"}, "voice": voice, "speed": speech_speed},
                     },
-                    "tools": [
-                        {
-                            "type": "function",
-                            "name": "end_call",
-                            "description": (
-                                "Call this the moment it is clear, in any wording, tone, "
-                                "or language, that the customer wants this phone call to "
-                                "stop now. This includes explicit goodbyes, asking you to "
-                                "hang up/cut/disconnect the call, saying they are not "
-                                "interested, asking you to stop calling them, or any other "
-                                "way of indicating the conversation should end -- including "
-                                "phrasing you have not heard before. Trust your judgment of "
-                                "the customer's intent rather than matching exact words. Do "
-                                "not call this just because they said thank you, asked a "
-                                "normal question, or are still engaged in the conversation. "
-                                "Never call this for unclear, partial or unintelligible "
-                                "speech, silence, noise, or a request to repeat or clarify; "
-                                "ask one short clarification and keep the call open. "
-                                "Call this tool silently, without speaking, in the same turn "
-                                "you decide to end the call -- you will be given a separate "
-                                "turn immediately after to say a brief goodbye."
-                            ),
-                            "parameters": {
-                                "type": "object",
-                                "properties": {
-                                    "reason": {
-                                        "type": "string",
-                                        "enum": [
-                                            "customer_goodbye",
-                                            "customer_not_interested",
-                                            "customer_do_not_call",
-                                            "other",
-                                        ],
-                                        "description": (
-                                            "customer_do_not_call only if the customer "
-                                            "explicitly asked to not be called again or to "
-                                            "be removed from the list."
-                                        ),
-                                    },
-                                },
-                                "required": ["reason"],
-                            },
-                        },
-                        {
-                            "type": "function",
-                            "name": "check_calendar_availability",
-                            "description": (
-                                "Use only after the caller has supplied a specific date and time for an "
-                                "appointment. Check the tenant's connected calendar before offering the slot. "
-                                "This creates a short-lived server proposal. Do not say a slot is booked; ask for explicit confirmation next."
-                            ),
-                            "parameters": {"type": "object", "properties": {
-                                "start_time": {"type": "string", "description": "ISO-8601 requested start time"},
-                                "end_time": {"type": "string", "description": "ISO-8601 requested end time"},
-                            }, "required": ["start_time", "end_time"]},
-                        },
-                        {
-                            "type": "function",
-                            "name": "confirm_calendar_booking",
-                            "description": (
-                                "Use only after availability was returned and the caller then explicitly confirmed "
-                                "that exact slot. Never call for a tentative request, silence, ambiguity, or a "
-                                "caller decline. It creates the calendar event."
-                            ),
-                            "parameters": {"type": "object", "properties": {
-                                "proposal_id": {"type": "string", "description": "Opaque proposal ID returned by availability"},
-                            }, "required": ["proposal_id"]},
-                        },
-                    ],
+                    "tools": _session_tools(appointments_enabled),
                     "tool_choice": "auto",
                 },
             }))
@@ -1773,6 +1821,7 @@ async def openai_realtime(
             async def inactivity_watchdog() -> None:
                 """Reprompt once, then end a post-answer call that stays silent."""
                 nonlocal response_in_progress, customer_requested_end
+                nonlocal response_latency_started_at
                 await greeting_completed.wait()
                 print(
                     "[OpenAI Realtime] inactivity watchdog started | "
@@ -1810,6 +1859,7 @@ async def openai_realtime(
                     if action == "reprompt":
                         idle_elapsed_seconds = time.monotonic() - wait_started_at
                         response_in_progress = True
+                        response_latency_started_at = None
                         await openai_ws.send(json.dumps({
                             "type": "response.create",
                             "response": {
@@ -1840,6 +1890,7 @@ async def openai_realtime(
                     customer_requested_end = True
                     idle_elapsed_seconds = time.monotonic() - wait_started_at
                     response_in_progress = True
+                    response_latency_started_at = None
                     await openai_ws.send(json.dumps({
                         "type": "response.create",
                         "response": {
@@ -1969,6 +2020,7 @@ async def openai_realtime(
                                     transcript, response_language
                                 ),
                                 customer=customer,
+                                allowed_languages=allowed_languages,
                             ),
                         },
                     }))
@@ -2009,6 +2061,9 @@ async def openai_realtime(
                         "type": "conversation.item.delete",
                         "item_id": item_id,
                     }))
+                    # A discarded turn never gets an answer, so it must not leave
+                    # the latency clock running for the next audio to inherit.
+                    response_latency_started_at = None
                     print(
                         "[OpenAI Realtime] turn rejected | "
                         f"language={language} item={item_id} reason=greeting_in_progress"
@@ -2035,16 +2090,30 @@ async def openai_realtime(
                     timing["validation_outcome"] = reason
                     timing["response_path"] = "rejected"
                     false_turn_count += 1
+                    # Rejected turns start the latency clock at speech-stopped and
+                    # never play audio, so the next audio (often the 15s silence
+                    # reprompt) inherited it: call 205 logged a 16.8s "latency".
+                    response_latency_started_at = None
                     await openai_ws.send(json.dumps({
                         "type": "conversation.item.delete",
                         "item_id": item_id,
                     }))
+                    echo_detail = ""
+                    if reason == "assistant_echo":
+                        # Counts and ratios only -- never the caller's words.
+                        echo_tokens, echo_words, echo_pairs = assistant_echo_overlap(
+                            text, assistant_reference,
+                        )
+                        echo_detail = (
+                            f" echo_tokens={echo_tokens} "
+                            f"word_overlap={echo_words:.2f} pair_overlap={echo_pairs:.2f}"
+                        )
                     print(
                         "[OpenAI Realtime] turn rejected | "
                         f"language={language} item={item_id} reason={reason} "
                         f"duration_ms={stats.duration_ms} peak_rms={stats.peak_rms:.1f} "
                         f"average_rms={stats.average_rms:.1f} "
-                        f"voiced_frames={stats.voiced_frames}"
+                        f"voiced_frames={stats.voiced_frames}{echo_detail}"
                     )
                     return
 
@@ -2067,7 +2136,13 @@ async def openai_realtime(
                     # check here previously missed a Tamil-script request for
                     # English (e.g. "இங்கிலீஷ்ல பேசு") and silently defaulted
                     # it to Tamil instead.
+                    previous_response_language = response_language
                     response_language = resolve_named_language(text) or "tamil"
+                    if response_language not in allowed_languages:
+                        # This line does not speak the requested language
+                        # (receptionist.allowed_languages): stay put. The voice
+                        # re-resolve below is then a no-op for the same language.
+                        response_language = previous_response_language
                     # The initial session.update (voice/speed) is resolved once
                     # from the customer's starting language and never revisited,
                     # so a mid-call switch previously changed the reply *text*

@@ -48,13 +48,52 @@ def _tokens(text: str) -> list[str]:
     return [token.lower() for token in _TOKEN_RE.findall(text or "")]
 
 
+# A genuine echo is the assistant's own sentence coming back through the
+# caller's microphone, so it repeats the assistant's words IN ORDER. A caller
+# answering a question ("thirty minutes", "yes, Monday 11 AM works") reuses the
+# same words but not the same sequence. Word-set overlap alone cannot tell
+# those apart -- real call 205 (2026-09-19) had three genuine caller answers
+# (1.6-2.3s of clear, loud speech each) thrown away as "echo" that way, which
+# left the caller unanswered until the 15s silence reprompt fired.
+ECHO_MIN_TOKENS = 3
+ECHO_UNIGRAM_OVERLAP = 0.80
+ECHO_BIGRAM_OVERLAP = 0.50
+
+
+def _bigrams(tokens: list[str]) -> set[tuple[str, str]]:
+    return set(zip(tokens, tokens[1:]))
+
+
+def assistant_echo_overlap(
+    transcript: str, assistant_text: str,
+) -> tuple[int, float, float]:
+    """Return (caller token count, word overlap, in-order word-pair overlap)
+    of a caller transcript against the assistant's recent text."""
+    heard_list = _tokens(transcript)
+    spoken_list = _tokens(assistant_text)
+    heard = set(heard_list)
+    if not heard or not spoken_list:
+        return len(heard_list), 0.0, 0.0
+    unigram = len(heard & set(spoken_list)) / len(heard)
+    heard_pairs = _bigrams(heard_list)
+    bigram = (
+        len(heard_pairs & _bigrams(spoken_list)) / len(heard_pairs)
+        if heard_pairs else 0.0
+    )
+    return len(heard_list), unigram, bigram
+
+
 def looks_like_assistant_echo(transcript: str, assistant_text: str) -> bool:
-    """Reject a caller-side transcription that is mostly the playing assistant."""
-    heard = set(_tokens(transcript))
-    spoken = set(_tokens(assistant_text))
-    if len(heard) < 2 or not spoken:
+    """Reject a caller-side transcription that is mostly the playing assistant.
+
+    Needs BOTH a high word overlap and a high in-order word-pair overlap, and
+    at least ECHO_MIN_TOKENS words: a two-word reply is far more likely a real
+    short answer than a whole turn of leaked assistant audio.
+    """
+    count, unigram, bigram = assistant_echo_overlap(transcript, assistant_text)
+    if count < ECHO_MIN_TOKENS:
         return False
-    return len(heard & spoken) / len(heard) >= 0.80
+    return unigram >= ECHO_UNIGRAM_OVERLAP and bigram >= ECHO_BIGRAM_OVERLAP
 
 
 def validate_turn(

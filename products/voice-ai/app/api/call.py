@@ -274,9 +274,19 @@ def _voice_xml(text: str, lang_code: str, webhook_base: Optional[str] = None) ->
 
 @router.get("/voice/audio/{filename}", tags=["Voice"])
 def get_voice_audio(filename: str):
-    audio_dir = os.path.join(os.getcwd(), "audio_cache")
-    filepath = os.path.join(audio_dir, filename)
-    if not os.path.exists(filepath):
+    # Public, unauthenticated by necessity (Plivo/Twilio fetch this mid-call
+    # with no session) -- so filename, taken straight from the URL, must never
+    # be trusted to stay inside audio_cache on its own. Starlette's default
+    # str path-converter already rejects a segment containing "/" (returns
+    # 404 before this function even runs), but that's routing-layer behavior
+    # this function has no control over -- a future proxy, path-converter
+    # change, or encoding quirk could silently remove that protection. Real
+    # containment is enforced here instead, not assumed from routing.
+    audio_dir = os.path.realpath(os.path.join(os.getcwd(), "audio_cache"))
+    if os.sep in filename or (os.altsep and os.altsep in filename) or filename in (".", ".."):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio file not found")
+    filepath = os.path.realpath(os.path.join(audio_dir, filename))
+    if os.path.commonpath([audio_dir, filepath]) != audio_dir or not os.path.exists(filepath):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audio file not found")
     media_type = "audio/mpeg" if filename.endswith(".mp3") else "audio/wav"
     return FileResponse(filepath, media_type=media_type)
