@@ -30,3 +30,13 @@ def deliver_activation(email, token, token_id):
                 try: resource.close()
                 except Exception: logger.warning('activation_delivery_cleanup_failed')
     return {'activation_email_sent': sent, 'delivery_status': status.lower(), 'delivery_status_recorded': recorded}
+
+
+def deliver_pending_activations(activations):
+    """Deliver tokens only after the transaction that created them commits."""
+    results = []
+    for activation in activations:
+        results.append(deliver_activation(
+            activation['email'], activation['token'], activation['token_id']
+        ))
+    return results

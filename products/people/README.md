@@ -40,6 +40,12 @@ docker compose up -d
 docker compose ps
 ```
 
+If HikCentral is configured in `.env`, run the automatic employee and attendance setup immediately after the stack starts:
+
+```powershell
+docker compose run --rm backend python /app/scripts/setup_hikcentral.py
+```
+
 On PowerShell, copy the environment file with `Copy-Item .env.example .env`. Generate independent high-entropy values for `SECRET_KEY` and `JWT_SECRET`; do not reuse either value as a database or administrator password.
 
 Open <http://localhost:8080> and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`. Change the bootstrap administrator password after the first successful sign-in.
@@ -114,14 +120,35 @@ If startup fails, run `docker compose ps` first, then inspect the logs above. Co
 
 HikCentral is not required for the application to start. To enable it safely:
 
+### Run automatic setup
+
+After creating `.env` and starting the Compose stack, run this from `products/people/`:
+
+```powershell
+docker compose run --rm backend python /app/scripts/setup_hikcentral.py
+```
+
+This command automatically creates HikCentral employee profiles, email usernames, login accounts, activation tokens, and attendance. It does not ask for mappings while `HIKCENTRAL_AUTO_PROVISION=true`.
+
 1. Set `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, and `PG_PASS` in `.env` to a read-only HikCentral PostgreSQL account.
 2. Set `LEGACY_INTEGRATION_OWNER_SLUG` to the one tenant that owns this legacy source; the default is `digidara`.
 3. Recreate backend and scheduler with `docker compose up -d --build backend scheduler`.
 4. As a company administrator, use the tenant integration API to verify the HikCentral integration is enabled and `READY`.
-5. Create an explicit mapping from every HikCentral employee ID to the correct local employee. Never infer mappings from names or reuse another tenant's mapping.
-6. Trigger `POST /api/sync/hikcentral` or wait for the dedicated scheduler, then inspect its summary.
+5. Keep `HIKCENTRAL_AUTO_PROVISION=true` and set `HIKCENTRAL_EMAIL_DOMAIN=company.com`. The sync uses the provider name, creates the local employee and activation-required account, and assigns `<employee_id>@company.com`; existing explicit mappings are always preserved.
+6. Ensure `MAIL_SERVER`, `MAIL_USERNAME`, and `MAIL_PASSWORD` are configured so activation email can be delivered. Set `ACCOUNT_ACTIVATION_URL` to a URL reachable by employees when the server is not local.
+7. Run `docker compose run --rm backend python /app/scripts/setup_hikcentral.py` for an immediate first sync, or wait for the scheduler. No mapping prompt is required in automatic mode.
+8. The employee opens the newest activation email, creates a password, and signs in at `/employee/login` with the generated email address.
+9. Inspect the sync summary and confirm the employee in **Employees → Employee Management** and attendance in **Attendance → Attendance Summary**.
 
 A successful summary reports `processed`, `duplicates`, `skipped_unmapped`, `skipped_invalid`, and `failed`. Existing swipes may be counted as duplicates. Unmapped or invalid records are skipped without creating attendance for a guessed employee.
+
+For a guided first-time setup, run the operator script from the repository root after copying `.env`:
+
+```powershell
+docker compose run --rm backend python /app/scripts/setup_hikcentral.py
+```
+
+The script validates `PG_HOST`, `PG_USER`, `PG_PASS`, and `PG_PORT`, tests the HikCentral PostgreSQL connection, creates or enables the approved legacy integration for `LEGACY_INTEGRATION_OWNER_SLUG`, and runs the first attendance sync. With `HIKCENTRAL_AUTO_PROVISION=true`, unmapped IDs create local employees named from HikCentral, use `<employee_id>@HIKCENTRAL_EMAIL_DOMAIN`, create activation-required login accounts, and send activation email after the database commit; no manual mapping is required. Set it to `false` to restore the reviewed mapping workflow. To inspect connectivity and mappings without changing data, use `--check-only`; explicit mappings can still be supplied with repeated `--map`, for example `--map 7=123 --map 8=124`.
 
 HikCentral configuration and mappings are currently admin-API operations. This PowerShell example logs in without placing the password in command history, lists the tenant's integrations, creates one reviewed employee mapping, and starts a sync. Replace the example IDs only after comparing the HikCentral identity with the local employee record:
 
@@ -191,7 +218,7 @@ Tests use mocks or explicitly disposable MySQL. Never point them at production o
 
 Tenant identity comes from authenticated membership, and RBAC protects administrative actions. Refresh tokens rotate with replay detection. Private files require authenticated tenant access. Generated SQL is disabled; deterministic HR handlers are tenant scoped and submitted chat history is not externally forwarded.
 
-WhatsApp delivery remains fail-closed until a safe tenant-owned provider contract and verified destination exist. HikCentral requires tenant-owned configuration and explicit external-ID mappings; unmapped identities are skipped.
+WhatsApp delivery remains fail-closed until a safe tenant-owned provider contract and verified destination exist. HikCentral uses tenant-owned configuration; automatic provisioning is enabled by default for the configured email domain, while reviewed explicit mappings remain available and take precedence.
 
 Payroll is the calculation authority and payments represent settlement/history. Fractional leave uses fixed precision. Attendance enforces one open session per tenant employee, bounded geofence accuracy, overnight checkout, and distinct-employee reporting.
 

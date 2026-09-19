@@ -82,8 +82,11 @@ def execute(job_key, tenant_id, scheduled_for, handler, *, connect=None):
                        (run_id,attempt,execution_token,started_at,status) VALUES (%s,%s,%s,%s,'running')""",
                        (run['id'],attempt,token,now))
         conn.commit()
+        pending_activations = []
         try:
-            result = handler(conn, tenant_id, scheduled_for)
+            handler_result = handler(conn, tenant_id, scheduled_for)
+            pending_activations = handler_result.get('pending_activations', []) if isinstance(handler_result, dict) else []
+            result = handler_result.get('status') if isinstance(handler_result, dict) else handler_result
             if result not in ('succeeded','skipped'):
                 raise RuntimeError('Invalid job result')
             error = 'outbound_ownership_unproven' if result == 'skipped' and job_key == 'whatsapp_daily' else None
@@ -102,6 +105,9 @@ def execute(job_key, tenant_id, scheduled_for, handler, *, connect=None):
                           next_attempt_at=%s,execution_token=NULL WHERE id=%s AND execution_token=%s''',
                        (result,finished,error,next_at,run['id'],token))
         conn.commit()
+        if pending_activations:
+            from services.activation_delivery import deliver_pending_activations
+            deliver_pending_activations(pending_activations)
         return result
     finally:
         # Roll back before releasing ownership, including failures to record completion.
