@@ -25,7 +25,6 @@ export default function Settings() {
   const [selectedRole, setSelectedRole] = useState("staff");
   const [newOption, setNewOption] = useState({ courses: "", internships: "", services: "" });
   const [saving, setSaving] = useState("");
-  const [syncing, setSyncing] = useState("");
   const [toast, setToast] = useState(null);
   const mayUpdate = can(user, "settings", "update");
   const mayManage = can(user, "settings", "manage");
@@ -108,19 +107,6 @@ export default function Settings() {
       notifyError(error, "Integration save failed", setToast);
     } finally {
       setSaving("");
-    }
-  }
-
-  async function runSync(product) {
-    setSyncing(product);
-    try {
-      const { data } = await api.post(`/integrations/sync/${product}`);
-      const count = data.delivered ?? 0;
-      setToast({ type: "success", message: count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${integrationName(product)}` : `No new leads to sync from ${integrationName(product)}` });
-    } catch (error) {
-      notifyError(error, `${integrationName(product)} sync failed`, setToast);
-    } finally {
-      setSyncing("");
     }
   }
 
@@ -253,14 +239,6 @@ export default function Settings() {
               <SecretField label="Places API key" configured={integrations.google_reviews?.secret_configured} value={integrationDraft.google_review_api_key} onChange={(value) => setIntegration("google_review_api_key", value)} />
             </IntegrationCard>
           </div>
-
-          <Card>
-            <SettingsHead title="Manual Lead Sync" description="Pull in leads captured by Voice AI or the Web Chatbot, on demand. Nothing is pushed here automatically -- trigger a sync whenever you want the latest leads." />
-            <div className="integration-grid">
-              <SyncCard title="Voice AI" description="Pull completed-call leads captured by Voice AI." syncing={syncing === "voice-ai"} onSync={() => runSync("voice-ai")} canSync={mayUpdate} />
-              <SyncCard title="Web Chatbot" description="Pull leads captured by the website chatbot widget." syncing={syncing === "chatbot"} onSync={() => runSync("chatbot")} canSync={mayUpdate} />
-            </div>
-          </Card>
         </div>
       )}
 
@@ -406,15 +384,6 @@ function IntegrationCard({ title, description, state, saving, onSave, canSave, c
       <div className="settings-form compact">{children}</div>
       {canSave && <Button disabled={saving} onClick={onSave}>{saving ? "Saving..." : "Save Configuration"}</Button>}
       <small className="credential-note">Credentials are stored securely and are never shown again after saving.</small>
-    </Card>
-  );
-}
-
-function SyncCard({ title, description, syncing, onSync, canSync }) {
-  return (
-    <Card className="integration-card">
-      <div className="integration-head"><div><h2>{title}</h2><p>{description}</p></div></div>
-      {canSync && <Button disabled={syncing} onClick={onSync}>{syncing ? "Syncing..." : `Sync ${title} Leads`}</Button>}
     </Card>
   );
 }
