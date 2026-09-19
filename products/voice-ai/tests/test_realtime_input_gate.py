@@ -6,6 +6,7 @@ from app.services.realtime_input_gate import (
     build_turn_stats,
     caller_perceived_latency_ms,
     is_credible_barge_in,
+    assistant_echo_overlap,
     looks_like_assistant_echo,
     mulaw_rms,
     validate_turn,
@@ -112,6 +113,60 @@ class RealtimeInputGateTests(unittest.TestCase):
             minimum_peak_rms=260,
             minimum_voiced_frames=3,
         ))
+
+
+class AssistantEchoFalsePositiveTests(unittest.TestCase):
+    """Regression: real call 205 (2026-09-19). Three genuine caller answers,
+    each 1.6-2.3s of clear, loud speech, were rejected as "assistant_echo"
+    because their words also appeared in the assistant's last message. The
+    caller was left unanswered until the 15s silence reprompt, said "Are you
+    listening?", and the metric logged that wait as a 16.8s latency."""
+
+    BOOKING_QUESTION = (
+        "11:00 AM start okay, but kitni der ka slot chahiye - 30 minutes ya "
+        "60 minutes? Duration bata dijiye, then I'll check availability."
+    )
+    LOUD_ANSWER = TurnAudioStats(
+        duration_ms=1900, peak_rms=8700, average_rms=1200, voiced_frames=35, total_frames=95,
+    )
+
+    def test_a_short_answer_repeating_the_question_words_is_not_echo(self):
+        self.assertFalse(looks_like_assistant_echo("30 minutes", self.BOOKING_QUESTION))
+        accepted, reason = validate_turn("30 minutes", self.LOUD_ANSWER, self.BOOKING_QUESTION)
+        self.assertTrue(accepted)
+        self.assertEqual(reason, "accepted")
+
+    def test_a_confirmation_reusing_the_assistants_words_in_a_new_order_is_not_echo(self):
+        assistant = (
+            "Great - Monday at 11:00 AM works as a starting time. How long "
+            "would you like the appointment to be, 30 minutes or 60 minutes?"
+        )
+        caller = "yes Monday 11 AM works"
+        count, words, pairs = assistant_echo_overlap(caller, assistant)
+        self.assertGreaterEqual(words, 0.8)   # the old word-set rule would reject this
+        self.assertLess(pairs, 0.5)           # but the words are not in the assistant's order
+        self.assertFalse(looks_like_assistant_echo(caller, assistant))
+
+    def test_a_genuine_in_order_echo_is_still_rejected(self):
+        assistant = (
+            "Monday to Friday 9:30 am to 7:30 pm, Saturday 10 am to 6 pm; "
+            "Sunday closed."
+        )
+        echo = "Monday to Friday 9:30 am to 7:30 pm Saturday 10 am"
+        self.assertTrue(looks_like_assistant_echo(echo, assistant))
+        accepted, reason = validate_turn(echo, self.LOUD_ANSWER, assistant)
+        self.assertFalse(accepted)
+        self.assertEqual(reason, "assistant_echo")
+
+    def test_two_word_turns_are_never_treated_as_echo(self):
+        self.assertFalse(looks_like_assistant_echo("thank you", "okay thank you"))
+
+    def test_overlap_reports_counts_without_returning_any_text(self):
+        count, words, pairs = assistant_echo_overlap("a b c d", "a b c d e")
+        self.assertEqual(count, 4)
+        self.assertEqual((words, pairs), (1.0, 1.0))
+        self.assertEqual(assistant_echo_overlap("", "anything"), (0, 0.0, 0.0))
+        self.assertEqual(assistant_echo_overlap("hello there friend", ""), (3, 0.0, 0.0))
 
 
 if __name__ == "__main__":

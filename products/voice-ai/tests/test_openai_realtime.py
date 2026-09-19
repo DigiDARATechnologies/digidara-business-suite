@@ -15,6 +15,8 @@ from app.api.openai_realtime import (
     _greeting_instruction,
     _input_transcription_config,
     _instructions,
+    _session_tools,
+    _validated_turn_instruction,
     build_turn_latency_records,
     build_turn_detection_config,
     contextual_tamil_transcription_prompt,
@@ -1390,6 +1392,96 @@ class TurnOutcomeTests(unittest.TestCase):
         self.assertLess(speak_index, guard_index)
         self.assertLess(guard_index, transcript_index)
         self.assertLess(guard_index, item_create_index)
+
+
+class InboundCallQualityRegressionTests(unittest.TestCase):
+    """Fixes from call 205 (2026-09-19): booking offered while disabled, a
+    greeting language that disagreed with the call, per-turn language drift,
+    and a latency clock that rejected turns left running."""
+
+    def test_calendar_tools_are_offered_only_when_booking_is_enabled(self):
+        disabled = [tool["name"] for tool in _session_tools(False)]
+        enabled = [tool["name"] for tool in _session_tools(True)]
+        self.assertEqual(disabled, ["end_call"])
+        self.assertEqual(
+            enabled,
+            ["end_call", "check_calendar_availability", "confirm_calendar_booking"],
+        )
+
+    def test_end_call_tool_is_identical_either_way(self):
+        self.assertEqual(_session_tools(False)[0], _session_tools(True)[0])
+
+    def test_configured_greeting_is_spoken_in_the_call_language(self):
+        greeting = "Welcome to DigiDara Technologies. How can I help you today?"
+        tamil = _greeting_instruction({}, "tamil", "DigiDara Technologies", greeting)
+        english = _greeting_instruction({}, "english", "DigiDara Technologies", greeting)
+        self.assertIn("in Tamil", tamil)
+        self.assertNotIn("in English", tamil)
+        self.assertIn("in English", english)
+        self.assertIn(greeting, tamil)
+        self.assertIn("translating it", tamil)
+
+    def test_every_turn_instruction_carries_the_language_directive(self):
+        tamil = _validated_turn_instruction("course fees enna", "tamil", "")
+        self.assertIn("Reply in Tamil", tamil)
+        english = _validated_turn_instruction("what are the fees", "english", "")
+        self.assertIn("Reply in English", english)
+        restricted = _validated_turn_instruction(
+            "fees", "english", "", allowed_languages=("tamil",),
+        )
+        self.assertIn("Reply in Tamil", restricted)
+
+    def test_farewell_turn_is_not_given_a_language_directive(self):
+        farewell = _validated_turn_instruction("bye", "tamil", "", ending=True)
+        self.assertNotIn("Do not switch language", farewell)
+
+    def test_language_switch_only_happens_for_an_allowed_language(self):
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        switch_index = source.index('if latest_intent == "language_switch":')
+        switch_block = source[switch_index:source.index('if latest_intent == "stop":')]
+        self.assertIn("previous_response_language = response_language", switch_block)
+        self.assertIn("if response_language not in allowed_languages:", switch_block)
+        self.assertIn("response_language = previous_response_language", switch_block)
+        # ordering: the requested language is resolved, then vetoed, then applied
+        self.assertLess(
+            switch_block.index("resolve_named_language(text)"),
+            switch_block.index("if response_language not in allowed_languages:"),
+        )
+        self.assertLess(
+            switch_block.index("if response_language not in allowed_languages:"),
+            switch_block.index("resolve_realtime_voice(response_language)"),
+        )
+
+    def test_receptionist_allowed_languages_and_booking_are_loaded_for_the_call(self):
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        self.assertIn("r.allowed_languages", source)
+        self.assertIn("normalize_allowed_languages(receptionist.get(", source)
+        self.assertIn("_session_tools(appointments_enabled)", source)
+        self.assertIn("build_language_guardrail(allowed_languages)", source)
+
+    def _latency_clock_resets(self, function_name):
+        tree = ast.parse(Path("app/api/openai_realtime.py").read_text(encoding="utf-8"))
+        function = next(
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == function_name
+        )
+        return sum(
+            1 for node in ast.walk(function)
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == "response_latency_started_at"
+                for target in node.targets
+            )
+            and isinstance(node.value, ast.Constant) and node.value.value is None
+        )
+
+    def test_rejected_turns_do_not_leave_the_latency_clock_running(self):
+        # the greeting_in_progress rejection and the validation rejection
+        self.assertGreaterEqual(self._latency_clock_resets("process_validated_turn"), 2)
+
+    def test_silence_reprompt_and_goodbye_are_not_timed_against_a_stale_turn(self):
+        # the inactivity reprompt and the inactivity goodbye
+        self.assertGreaterEqual(self._latency_clock_resets("inactivity_watchdog"), 2)
 
 
 if __name__ == "__main__":

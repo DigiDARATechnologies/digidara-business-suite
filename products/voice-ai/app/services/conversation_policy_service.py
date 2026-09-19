@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from typing import Any, Iterable, Mapping
@@ -89,6 +90,94 @@ def resolve_named_language(text: str) -> str | None:
     if any(word in value for word in _TAMIL_LANGUAGE_WORDS):
         return "tamil"
     return None
+
+
+SUPPORTED_CALL_LANGUAGES = ("english", "tamil")
+_LANGUAGE_LABELS = {"english": "English", "tamil": "Tamil"}
+
+
+def normalize_allowed_languages(raw: Any) -> tuple[str, ...]:
+    """Parse a receptionist's `allowed_languages` (a JSON list string, a list,
+    or None) into the subset this product can actually speak, in order.
+
+    Anything unparsable, empty, or containing only unsupported names falls
+    back to both supported languages rather than producing a call that can
+    speak nothing -- a bad config value must never mute a live line.
+    """
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw.decode("utf-8", "ignore")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (ValueError, TypeError):
+            raw = None
+    if not isinstance(raw, (list, tuple)):
+        return SUPPORTED_CALL_LANGUAGES
+    allowed: list[str] = []
+    for item in raw:
+        name = str(item or "").strip().casefold()
+        if name in SUPPORTED_CALL_LANGUAGES and name not in allowed:
+            allowed.append(name)
+    return tuple(allowed) or SUPPORTED_CALL_LANGUAGES
+
+
+def _language_list(allowed: Iterable[str], joiner: str = " and ") -> str:
+    return joiner.join(_LANGUAGE_LABELS[name] for name in allowed)
+
+
+def build_language_guardrail(
+    allowed_languages: Iterable[str] = SUPPORTED_CALL_LANGUAGES,
+) -> str:
+    """Call-level rule appended to the session instructions.
+
+    Real call 205 (2026-09-19): a Tamil caller was answered in English, then
+    Hindi for six turns, then English again -- nothing told the model which
+    languages this line supports, and a garbled transcript of Tamil speech
+    was treated as a request to change language. The receptionist's stored
+    `allowed_languages` was never read by the call path at all.
+    """
+    listed = _language_list(normalize_allowed_languages(list(allowed_languages)))
+    return (
+        f"Language rule: this line supports only {listed}. If the caller asks "
+        "for any other language, say once, briefly, that you can help in "
+        f"{listed}, and carry on in the current language. Stay in the "
+        "language the caller is actually speaking. Unclear, garbled or "
+        "mis-transcribed speech is never a request to change language."
+    )
+
+
+def build_turn_language_directive(
+    current_language: str,
+    allowed_languages: Iterable[str] = SUPPORTED_CALL_LANGUAGES,
+) -> str:
+    """Short per-turn reminder, so a drifting model is pulled back every turn
+    instead of only being told once at the start of the call."""
+    allowed = normalize_allowed_languages(list(allowed_languages))
+    current = current_language if current_language in _LANGUAGE_LABELS else "tamil"
+    if current not in allowed:
+        current = allowed[0]
+    extra = " (Tanglish is fine)" if current == "tamil" else ""
+    return (
+        f"Reply in {_LANGUAGE_LABELS[current]}{extra}. Do not switch language "
+        f"unless the caller clearly asks for {_language_list(allowed, ' or ')}; a "
+        "garbled transcript is not such a request."
+    )
+
+
+def build_booking_unavailable_guardrail() -> str:
+    """For a line whose receptionist has appointment booking turned off.
+
+    Real call 205: the assistant spent about two minutes collecting a date,
+    time and duration for an appointment, then discovered the receptionist
+    had `appointment_enabled = 0` only when the calendar tool was called.
+    """
+    return (
+        "Appointment booking is not available on this line. If the caller "
+        "wants to book an appointment or a visit slot, tell them once, "
+        "briefly, that you cannot book it here, and offer the office "
+        "address and timings, a counsellor callback, or contacting the "
+        "office directly. Do not ask for a date, time or duration to book."
+    )
 
 
 def build_shared_conversation_policy(tenant_name: str = "DigiDara Technologies") -> str:

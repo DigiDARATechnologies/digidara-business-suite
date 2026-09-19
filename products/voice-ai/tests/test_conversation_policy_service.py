@@ -4,13 +4,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.services.conversation_policy_service import (
+    build_booking_unavailable_guardrail,
     build_english_language_policy,
     build_existing_english_session_instructions,
     build_greeting_instruction,
     build_initial_session_instructions,
+    build_language_guardrail,
     build_response_instruction,
     build_shared_conversation_policy,
     build_tamil_language_policy,
+    build_turn_language_directive,
     classify_intent,
     count_response_sentences,
     count_response_words,
@@ -22,6 +25,7 @@ from app.services.conversation_policy_service import (
     is_repeat_request,
     is_short_acknowledgement,
     is_stop_intent,
+    normalize_allowed_languages,
     resolve_named_language,
     should_retrieve_knowledge,
 )
@@ -528,6 +532,57 @@ class TenantNameScopingTests(unittest.TestCase):
         greeting = build_greeting_instruction("english", self.customer, tenant_name="Acme Corp")
         self.assertNotIn("Acme Corp’", greeting)
         self.assertNotIn("Acme Corp'", greeting)
+
+
+class CallLanguageAndBookingGuardrailTests(unittest.TestCase):
+    """Regression: real call 205 (2026-09-19) -- a Tamil caller was answered in
+    English, then Hindi for six turns, and offered appointment booking on a
+    receptionist that had booking switched off."""
+
+    def test_allowed_languages_parse_from_json_list_or_none(self):
+        self.assertEqual(normalize_allowed_languages('["english", "tamil"]'), ("english", "tamil"))
+        self.assertEqual(normalize_allowed_languages(["Tamil"]), ("tamil",))
+        self.assertEqual(normalize_allowed_languages(b'["tamil","english"]'), ("tamil", "english"))
+        self.assertEqual(normalize_allowed_languages(["tamil", "TAMIL", "tamil"]), ("tamil",))
+
+    def test_bad_or_unsupported_config_never_mutes_the_line(self):
+        both = ("english", "tamil")
+        for raw in (None, "", "not json", "{}", "[]", '["hindi", "telugu"]', 5):
+            self.assertEqual(normalize_allowed_languages(raw), both, raw)
+        self.assertEqual(normalize_allowed_languages('["hindi", "tamil"]'), ("tamil",))
+
+    def test_language_guardrail_names_only_the_allowed_languages(self):
+        both = build_language_guardrail(("english", "tamil"))
+        self.assertIn("only English and Tamil", both)
+        self.assertIn("garbled", both)
+        self.assertNotIn("Hindi", both)  # never invites the model to consider it
+        only_tamil = build_language_guardrail(("tamil",))
+        self.assertIn("only Tamil", only_tamil)
+        self.assertNotIn("English and Tamil", only_tamil)
+
+    def test_guardrails_stay_small_next_to_the_prompt_budgets(self):
+        self.assertLessEqual(estimate_prompt_tokens(build_language_guardrail()), 100)
+        self.assertLessEqual(estimate_prompt_tokens(build_booking_unavailable_guardrail()), 100)
+        self.assertLessEqual(
+            estimate_prompt_tokens(build_turn_language_directive("tamil")), 60,
+        )
+
+    def test_turn_directive_pins_the_current_language_every_turn(self):
+        tamil = build_turn_language_directive("tamil")
+        self.assertIn("Reply in Tamil", tamil)
+        self.assertIn("garbled transcript is not such a request", tamil)
+        self.assertIn("clearly asks for English or Tamil", tamil)
+        self.assertIn("Reply in English", build_turn_language_directive("english"))
+
+    def test_turn_directive_cannot_pin_a_language_the_line_disallows(self):
+        self.assertIn("Reply in Tamil", build_turn_language_directive("english", ("tamil",)))
+        self.assertIn("Reply in Tamil", build_turn_language_directive("klingon"))
+
+    def test_booking_guardrail_stops_the_assistant_collecting_a_slot(self):
+        text = build_booking_unavailable_guardrail()
+        self.assertIn("not available", text)
+        self.assertIn("Do not ask for a date, time or duration", text)
+        self.assertIn("callback", text)
 
 
 if __name__ == "__main__":
