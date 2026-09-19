@@ -3,12 +3,11 @@ import { classifyChatbotIntent, isFinanceIntent } from '../../services/ai/chatbo
 import { buildFinanceContext, buildFinanceFallbackReply } from '../../services/finance/financeContextService.js';
 import { getGroqReply } from '../../services/ai/chatbot/groqService.js';
 import { getKnowledgeContext, getKnowledgeFallback } from '../../services/ai/chatbot/erpKnowledgeBase.js';
+import { executeAgentLoop } from '../../services/ai/chatbot/agentLoopService.js';
 import Invoice from '../../models/Invoice.js';
 import { Op } from 'sequelize';
 import EntitlementService from '../../services/saas/entitlementService.js';
 import sequelize from '../../config/db.js';
-
-const containsUnsafeFinanceModelOutput = (text) => /\d|₹|\b(?:rs\.?|inr|rupees?|percent|select|insert|update|delete|drop|alter|create|truncate)\b/i.test(String(text || ''));
 
 const buildNavigationReply = async (message, tenantId) => {
   const text = String(message || '').toLowerCase();
@@ -29,6 +28,7 @@ const buildNavigationReply = async (message, tenantId) => {
 
 export const askChatbot = asyncHandler(async (req, res) => {
   const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  const history = Array.isArray(req.body?.history) ? req.body.history : [];
 
   if (!message) {
     return res.status(400).json({
@@ -50,41 +50,23 @@ export const askChatbot = asyncHandler(async (req, res) => {
 
   const intent = classifyChatbotIntent(message);
 
-  if (isFinanceIntent(intent)) {
-    const financeContext = await buildFinanceContext({ intent, message }, req.user.tenantId);
-    const fallbackReply = buildFinanceFallbackReply(financeContext, message);
-    let reply = fallbackReply;
-    let fallbackUsed = false;
-
+  // If it's a finance intent, we use the agent loop which has tools available
+  if (isFinanceIntent(intent) || intent === 'finance_summary') {
+    const agentResult = await executeAgentLoop(message, history, req.user.tenantId, req.user?.id);
+    
+    // Increment usage
     try {
-      const qualitative = await getGroqReply({
-        message,
-        intent,
-        financeContext,
-        userId: req.user?.id,
+      await sequelize.transaction(async (transaction) => {
+        const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('ai_chatbot');
+        await EntitlementService.incrementUsage(req.user.tenantId, 'ai_chatbot', 1, periodStart, periodEnd, transaction);
       });
-      if (qualitative && !containsUnsafeFinanceModelOutput(qualitative)) {
-        reply = `${fallbackReply} ${qualitative}`;
-        
-        await sequelize.transaction(async (transaction) => {
-          const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('ai_chatbot');
-          await EntitlementService.incrementUsage(req.user.tenantId, 'ai_chatbot', 1, periodStart, periodEnd, transaction);
-        });
-      } else {
-        fallbackUsed = true;
-      }
-    } catch (error) {
-      fallbackUsed = true;
-      console.error('Groq chatbot fallback:', error.message);
+    } catch (e) {
+      console.error("Failed to increment usage for agent loop", e);
     }
 
     return res.status(200).json({
-      reply,
       intent,
-      source: 'live_database',
-      period: financeContext.period,
-      data: financeContext.data,
-      fallbackUsed,
+      ...agentResult
     });
   }
 
@@ -140,3 +122,4 @@ export const askChatbot = asyncHandler(async (req, res) => {
     fallbackUsed,
   });
 });
+

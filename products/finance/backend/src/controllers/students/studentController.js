@@ -51,11 +51,8 @@ export const createStudent = asyncHandler(async (req, res) => {
   if (payload.feeDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(payload.feeDueDate)) { res.status(400); throw new Error('Fee due date must use YYYY-MM-DD.'); }
 
   // ── Duplicate Check ──
-  const existing = (await tenantFindAll(Student, req.user.tenantId, { where: { email } }))[0];
-  if (existing) {
-    res.status(409);
-    throw new Error('A student with this email already exists.');
-  }
+  // ── Duplicate Check ──
+  // Removed duplicate email check: multiple students can share an email (contact info)
 
   const student = await sequelize.transaction(async (transaction) => {
     const createdStudent = await Student.create({ ...payload, tenantId: req.user.tenantId, createdBy: req.user.id }, { transaction });
@@ -121,13 +118,8 @@ export const updateStudent = asyncHandler(async (req, res) => {
   if (payload.feeDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(payload.feeDueDate)) { res.status(400); throw new Error('Fee due date must use YYYY-MM-DD.'); }
 
   // If email is changing, check it's not taken by another student
-  if (email && email !== student.email) {
-    const existing = (await tenantFindAll(Student, req.user.tenantId, { where: { email } }))[0];
-    if (existing) {
-      res.status(409);
-      throw new Error('A student with this email already exists.');
-    }
-  }
+  // If email is changing, check it's not taken by another student
+  // Removed duplicate email check: multiple students can share an email (contact info)
 
   const before = student.toJSON();
   await sequelize.transaction(async (transaction) => {

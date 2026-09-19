@@ -1,5 +1,5 @@
 import asyncHandler from '../../middleware/asyncHandler.js';
-import { formatINR } from '../../services/finance/financeDataService.js';
+import { formatINR, loadFinanceSnapshot } from '../../services/finance/financeDataService.js';
 import { getAiFinanceAnalysis } from '../../services/ai/core/aiResponseService.js';
 
 const TREND_LABELS = {
@@ -315,6 +315,7 @@ export const buildDashboardInsightsResponse = (analysis, generatedAt = new Date(
 };
 
 export const getDashboardAiInsights = asyncHandler(async (req, res) => {
-  const analysis = await getAiFinanceAnalysis({ userId: req.user?.id });
+  const snapshot = await loadFinanceSnapshot(req.tenant.id);
+  const analysis = await getAiFinanceAnalysis({ snapshot, userId: req.user?.id });
   return res.status(200).json(buildDashboardInsightsResponse(analysis));
 });

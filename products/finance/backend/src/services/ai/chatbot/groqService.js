@@ -1,6 +1,6 @@
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const DEFAULT_MODEL = 'llama-3.3-70b-versatile';
-const DEFAULT_TIMEOUT_MS = 12000;
+const DEFAULT_TIMEOUT_MS = 25000; // Increased for tool calling
 const MAX_RETRIES = 1;
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -10,7 +10,7 @@ const getTimeout = () => {
   return Number.isFinite(configured) ? Math.min(Math.max(configured, 3000), 30000) : DEFAULT_TIMEOUT_MS;
 };
 
-const requestCompletion = async ({ messages, userId }) => {
+const requestCompletion = async ({ messages, tools, userId }) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), getTimeout());
 
@@ -24,8 +24,10 @@ const requestCompletion = async ({ messages, userId }) => {
       body: JSON.stringify({
         model: process.env.GROQ_MODEL || DEFAULT_MODEL,
         messages,
+        tools: tools && tools.length > 0 ? tools : undefined,
+        tool_choice: tools && tools.length > 0 ? 'auto' : undefined,
         temperature: 0.1,
-        max_completion_tokens: 450,
+        max_completion_tokens: 600,
         user: userId ? String(userId) : undefined,
       }),
       signal: controller.signal,
@@ -33,6 +35,39 @@ const requestCompletion = async ({ messages, userId }) => {
   } finally {
     clearTimeout(timeout);
   }
+};
+
+export const getGroqAgentCompletion = async ({ messages, tools, userId }) => {
+  if (String(process.env.GROQ_DISABLED || '').toLowerCase() === 'true') return null;
+  if (!process.env.GROQ_API_KEY) return null;
+
+  let response;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+    try {
+      response = await requestCompletion({ messages, tools, userId });
+    } catch (error) {
+      if (attempt < MAX_RETRIES && (error.name === 'AbortError' || error.cause?.code)) continue;
+      throw error;
+    }
+
+    if (response.ok) break;
+
+    const retryable = response.status === 429 || response.status >= 500;
+    if (retryable && attempt < MAX_RETRIES) {
+      const retryAfterSeconds = Math.min(Number(response.headers.get('retry-after')) || 1, 2);
+      await sleep(retryAfterSeconds * 1000);
+      continue;
+    }
+
+    throw new Error(`Groq request failed with status ${response.status}`);
+  }
+
+  if (!response?.ok) throw new Error('Groq request failed after retry');
+
+  const payload = await response.json();
+  const message = payload?.choices?.[0]?.message;
+  if (!message) throw new Error('Groq returned an empty response');
+  return message;
 };
 
 export const getGroqReply = async ({ message, intent, financeContext = null, knowledgeContext = null, userId }) => {
@@ -67,31 +102,6 @@ export const getGroqReply = async ({ message, intent, financeContext = null, kno
     { role: 'user', content: message },
   ];
 
-  let response;
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
-    try {
-      response = await requestCompletion({ messages, userId });
-    } catch (error) {
-      if (attempt < MAX_RETRIES && (error.name === 'AbortError' || error.cause?.code)) continue;
-      throw error;
-    }
-
-    if (response.ok) break;
-
-    const retryable = response.status === 429 || response.status >= 500;
-    if (retryable && attempt < MAX_RETRIES) {
-      const retryAfterSeconds = Math.min(Number(response.headers.get('retry-after')) || 1, 2);
-      await sleep(retryAfterSeconds * 1000);
-      continue;
-    }
-
-    throw new Error(`Groq request failed with status ${response.status}`);
-  }
-
-  if (!response?.ok) throw new Error('Groq request failed after retry');
-
-  const payload = await response.json();
-  const reply = payload?.choices?.[0]?.message?.content?.trim();
-  if (!reply) throw new Error('Groq returned an empty response');
-  return reply;
+  const replyMessage = await getGroqAgentCompletion({ messages, userId });
+  return replyMessage?.content?.trim() || null;
 };

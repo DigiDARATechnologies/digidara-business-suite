@@ -19,12 +19,18 @@ const validate = (data) => {
   return errors;
 };
 
+const todayLocalString = () => {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
 function ExpenseForm({ initialData, onSubmit, onCancel }) {
   const [formData, setFormData] = useState({
     category: '',
     expenseType: 'Indirect',
     amount: '',
-    expenseDate: new Date().toISOString().split('T')[0],
+    expenseDate: todayLocalString(),
     description: '',
     isSubscription: false,
     expiryDate: '',
@@ -39,7 +45,7 @@ function ExpenseForm({ initialData, onSubmit, onCancel }) {
         category: initialData.category || '',
         expenseType: initialData.expenseType || 'Indirect',
         amount: initialData.amount || '',
-        expenseDate: initialData.expenseDate || new Date().toISOString().split('T')[0],
+        expenseDate: initialData.expenseDate || todayLocalString(),
         description: initialData.description || '',
         isSubscription: Boolean(initialData.isSubscription),
         expiryDate: initialData.expiryDate || '',

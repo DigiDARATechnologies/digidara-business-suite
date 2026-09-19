@@ -6,13 +6,11 @@ import { useNavigate } from "react-router-dom";
 
 const quickPrompts = [
   "Today's Finance Summary",
-  "Today's Revenue",
   "Pending Payments",
-  "Unpaid Invoices",
   "Total Expenses",
+  "Top Clients by outstanding",
   "Net Profit",
   "How to Create Invoice",
-  "Login Issue Help",
 ];
 
 const initialMessages = [{
@@ -58,20 +56,29 @@ export default function ChatbotWidget({ compact = false }) {
     const message = text.trim();
     if (!message || loading) return;
 
+    // Build history from existing messages (exclude welcome and errors)
+    const history = messages
+      .filter((msg) => msg.role === "user" || (msg.role === "bot" && msg.id !== "welcome"))
+      .map((msg) => ({ role: msg.role, text: msg.text }));
+
     setMessages((current) => [...current, { id: `user-${Date.now()}`, role: "user", text: message }]);
     setInput("");
     setLoading(true);
 
     try {
-      const data = await sendChatbotMessage(message);
+      const data = await sendChatbotMessage(message, history);
       setMessages((current) => [...current, {
         id: `bot-${Date.now()}`,
         role: "bot",
         text: data.reply || "I couldn't prepare a response for that question. Please try again.",
         source: data.source,
+        type: data.type,
+        data: data.data,
+        columns: data.columns,
+        rows: data.rows,
         route: data.route,
       }]);
-      if (data.source === "navigation" && data.route) navigate(data.route);
+      if ((data.source === "navigation" || data.type === "navigation") && data.route) navigate(data.route);
     } catch (error) {
       const errorMessage = error.response?.status === 401
         ? "Please log in again to use the finance assistant."
@@ -91,6 +98,46 @@ export default function ChatbotWidget({ compact = false }) {
   const handleSubmit = (event) => {
     event.preventDefault();
     submitMessage(input);
+  };
+
+  const renderMessageContent = (message) => {
+    return (
+      <div className="space-y-3">
+        <p>{message.text}</p>
+        
+        {message.type === "metric" && message.data && (
+          <div className="rounded-xl border border-[var(--purple-200)] bg-[var(--purple-50)] p-3">
+            <p className="text-[10px] font-black uppercase text-slate-500">{message.data.label}</p>
+            <p className="text-xl font-black text-slate-900">{message.data.value}</p>
+          </div>
+        )}
+
+        {message.type === "table" && message.columns && message.rows && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50">
+                <tr>
+                  {message.columns.map((col, i) => <th key={i} className="p-2 font-bold text-slate-600">{col}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {message.rows.map((row, i) => (
+                  <tr key={i}>
+                    {row.map((cell, j) => <td key={j} className="p-2">{cell}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {message.route && (
+          <button type="button" onClick={() => navigate(message.route)} className="rounded-lg bg-[var(--purple-100)] px-3 py-1.5 text-xs font-black text-[var(--purple-700)]">
+            Open page
+          </button>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -153,12 +200,7 @@ export default function ChatbotWidget({ compact = false }) {
                       {sourceLabels[message.source]}
                     </span>
                   )}
-                  <p>{message.text}</p>
-                  {message.route && (
-                    <button type="button" onClick={() => navigate(message.route)} className="mt-2 rounded-lg bg-[var(--purple-100)] px-3 py-1.5 text-xs font-black text-[var(--purple-700)]">
-                      Open page
-                    </button>
-                  )}
+                  {renderMessageContent(message)}
                 </div>
               </div>
             ))}
