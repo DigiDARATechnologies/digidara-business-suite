@@ -42,13 +42,6 @@ const Student = sequelize.define('Student', {
   feeRemindersEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
 }, {
   timestamps: true,
-  indexes: [
-    {
-      unique: true,
-      fields: ['email', 'tenantId'],
-      name: 'students_email_tenant_unique',
-    },
-  ],
 });
 
 export default Student;

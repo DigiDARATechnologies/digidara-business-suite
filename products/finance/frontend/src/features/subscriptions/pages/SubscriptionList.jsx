@@ -38,7 +38,9 @@ const money = (currency, value) => `${currency || "INR"} ${Number(value || 0).to
 const formatDate = (value) => value ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Not set";
 const isoDate = (value) => {
   const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : "";
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 const monthValue = (value) => isoDate(value).slice(0, 7);
 const yearValue = (value) => isoDate(value).slice(0, 4);

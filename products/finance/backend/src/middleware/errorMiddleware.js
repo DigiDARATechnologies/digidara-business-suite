@@ -10,8 +10,9 @@ const errorMiddleware = (err, req, res, next) => {
   // ── Sequelize Validation Errors ──
   // These happen when data doesn't pass model-level rules (e.g. allowNull: false)
   if (err.name === 'SequelizeValidationError') {
+    const errorMessages = err.errors.map((item) => item.message).join(', ');
     return res.status(400).json({
-      message: 'Validation failed',
+      message: `Validation failed: ${errorMessages}`,
       errors: process.env.NODE_ENV === 'development' ? err.errors.map((item) => item.message) : undefined,
     });
   }

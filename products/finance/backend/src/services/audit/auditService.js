@@ -11,7 +11,7 @@ export const sanitizeAuditPayload = (value, seen = new WeakSet()) => {
 };
 
 export const auditContextFromRequest = (req) => ({
-  actorUserId: req.user?.id || null, actorUsername: req.user?.username || null, actorRole: req.user?.role || null,
+  tenantId: req.user?.tenantId || null, actorUserId: req.user?.id || null, actorUsername: req.user?.username || null, actorRole: req.user?.role || null,
   ipAddress: req.ip || req.socket?.remoteAddress || null, userAgent: String(req.get?.('user-agent') || '').slice(0, 500) || null, requestId: req.id || null,
 });
 

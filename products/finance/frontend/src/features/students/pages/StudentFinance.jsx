@@ -32,8 +32,10 @@ const yearValue = (value) => {
   return value && !Number.isNaN(date.getTime()) ? String(date.getFullYear()) : "";
 };
 const dateValue = (value) => {
-  const date = new Date(value);
-  return value && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : "";
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 const collectionPercent = (student) => {
   const fees = Number(student.fees || 0);

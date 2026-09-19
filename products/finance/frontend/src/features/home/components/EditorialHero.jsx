@@ -38,10 +38,17 @@ export default function EditorialHero({ isAuthenticated }) {
           <h2>See beyond numbers. <span>Decide with AI.</span></h2>
           <p>DigiDARA AI Finance connects your financial data with AI-powered intelligence to reveal risks, opportunities, and what to do next.</p>
           <div className="dd-hero-actions">
-            <Link className="dd-primary-button" to={isAuthenticated ? "/dashboard" : "/login"}>Open Dashboard <FiArrowRight aria-hidden="true" /></Link>
-            <Link className="dd-secondary-button" to="/login"><FiLogIn aria-hidden="true" /> Login</Link>
-            <Link className="dd-hero-sign-up" to="/register"><FiUserPlus aria-hidden="true" /> Sign Up</Link>
-            {isAuthenticated && <a href="#capabilities">Explore Platform</a>}
+            {!isAuthenticated ? (
+              <>
+                <Link className="dd-primary-button" to="/register">Start for Free <FiArrowRight aria-hidden="true" /></Link>
+                <Link className="dd-secondary-button" to="/login"><FiLogIn aria-hidden="true" /> Login</Link>
+              </>
+            ) : (
+              <>
+                <Link className="dd-primary-button" to="/dashboard">Go to Dashboard <FiArrowRight aria-hidden="true" /></Link>
+                <a href="#capabilities" className="dd-secondary-button">Explore Platform</a>
+              </>
+            )}
           </div>
           <div className="dd-proof-line"><span>Verified Logic</span><i /> <span>Explainable AI</span><i /> <span>Human Controlled</span></div>
         </div>

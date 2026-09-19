@@ -104,38 +104,80 @@ export default function Dashboard() {
   }, [state.expenses, state.invoices]);
 
   const moneyMovementData = useMemo(() => {
-    const map = {};
-    const fromDate = movementMode === "custom" && movementFrom ? toDateValue(movementFrom) : null;
-    const toDate = movementMode === "custom" && movementTo ? toDateValue(movementTo) : null;
-    if (toDate) toDate.setHours(23, 59, 59, 999);
+    const allDates = [];
+    state.invoices.forEach((i) => {
+      const amt = invoicePaidValue(i);
+      if (amt > 0 && !isCancelledInvoice(i)) {
+        const d = toDateValue(i.issueDate || i.createdAt);
+        if (d) allDates.push(d);
+      }
+    });
+    state.expenses.forEach((e) => {
+      const d = toDateValue(e.expenseDate || e.createdAt);
+      if (d) allDates.push(d);
+    });
+
+    if (allDates.length === 0) return [];
+
+    const maxDate = new Date(Math.max(...allDates));
+    let effectiveFrom = movementMode === "custom" && movementFrom ? toDateValue(movementFrom) : null;
+    let effectiveTo = movementMode === "custom" && movementTo ? toDateValue(movementTo) : null;
+
+    if (movementMode === "month" && !effectiveFrom) {
+      effectiveFrom = new Date(maxDate.getFullYear(), maxDate.getMonth() - 11, 1);
+    }
+    if (effectiveTo) effectiveTo.setHours(23, 59, 59, 999);
+
     const chartMode = movementMode === "year" ? "year" : "month";
-    const ensurePeriod = (value) => {
-      const date = toDateValue(value);
-      if (!date) return null;
-      if (fromDate && date < fromDate) return null;
-      if (toDate && date > toDate) return null;
+    const map = {};
+    let minFiltered = null;
+    let maxFiltered = null;
+
+    const processRecord = (date, isRevenue, amount) => {
+      if (!date) return;
+      if (effectiveFrom && date < effectiveFrom) return;
+      if (effectiveTo && date > effectiveTo) return;
+      
+      if (!minFiltered || date < minFiltered) minFiltered = new Date(date);
+      if (!maxFiltered || date > maxFiltered) maxFiltered = new Date(date);
+
       const key = periodKey(date, chartMode);
-      map[key] ||= {
-        key,
-        period: periodLabel(date, chartMode),
-        revenue: 0,
-        expenses: 0,
-      };
-      return map[key];
+      map[key] ||= { key, period: periodLabel(date, chartMode), revenue: 0, expenses: 0 };
+      if (isRevenue) map[key].revenue += amount;
+      else map[key].expenses += amount;
     };
 
-    state.invoices.forEach((invoice) => {
-      const paidAmount = invoicePaidValue(invoice);
-      if (paidAmount <= 0 || isCancelledInvoice(invoice)) return;
-      const period = ensurePeriod(invoice.issueDate || invoice.createdAt);
-      if (period) period.revenue += paidAmount;
+    state.invoices.forEach((i) => {
+      const amt = invoicePaidValue(i);
+      if (amt > 0 && !isCancelledInvoice(i)) processRecord(toDateValue(i.issueDate || i.createdAt), true, amt);
     });
-    state.expenses.forEach((expense) => {
-      const period = ensurePeriod(expense.expenseDate || expense.createdAt);
-      if (period) period.expenses += numericValue(expense.amount);
+    state.expenses.forEach((e) => {
+      processRecord(toDateValue(e.expenseDate || e.createdAt), false, numericValue(e.amount));
     });
 
-    return Object.values(map).sort((a, b) => a.key.localeCompare(b.key));
+    if (!minFiltered || !maxFiltered) return [];
+
+    const continuousData = [];
+    const current = new Date(minFiltered);
+    if (chartMode === "year") {
+      current.setMonth(0, 1);
+      const endYear = maxFiltered.getFullYear();
+      while (current.getFullYear() <= endYear) {
+        const key = periodKey(current, "year");
+        continuousData.push(map[key] || { key, period: periodLabel(current, "year"), revenue: 0, expenses: 0 });
+        current.setFullYear(current.getFullYear() + 1);
+      }
+    } else {
+      current.setDate(1);
+      const end = new Date(maxFiltered.getFullYear(), maxFiltered.getMonth(), 1);
+      while (current <= end) {
+        const key = periodKey(current, "month");
+        continuousData.push(map[key] || { key, period: periodLabel(current, "month"), revenue: 0, expenses: 0 });
+        current.setMonth(current.getMonth() + 1);
+      }
+    }
+
+    return continuousData;
   }, [movementFrom, movementMode, movementTo, state.expenses, state.invoices]);
 
   const recentInvoices = useMemo(() => (
@@ -185,25 +227,33 @@ export default function Dashboard() {
       collected: {
         title: "Collected amount evidence",
         empty: "No collected invoice amounts are available.",
-        rows: paidInvoices.slice(0, 8).map((invoice) => paidInvoiceRow(invoice, "text-emerald-700")),
+        rows: paidInvoices.map((invoice) => paidInvoiceRow(invoice, "text-emerald-700")),
       },
       outstanding: {
         title: "Outstanding balance evidence",
         empty: "No outstanding invoices are available.",
-        rows: outstandingInvoices.slice(0, 8).map((invoice) => outstandingInvoiceRow(invoice, "text-amber-700")),
+        rows: outstandingInvoices.map((invoice) => outstandingInvoiceRow(invoice, "text-amber-700")),
       },
       expenses: {
         title: "Recorded expense details",
         empty: "No expenses are available.",
-        rows: sortedExpenses.slice(0, 8).map(expenseRow),
+        rows: sortedExpenses.map(expenseRow),
       },
       net: {
         title: "Net result evidence",
         empty: "No invoice or expense records are available.",
         rows: [
-          ...paidInvoices.slice(0, 4).map((invoice) => paidInvoiceRow(invoice, "text-emerald-700")),
-          ...sortedExpenses.slice(0, 4).map((expense) => ({ ...expenseRow(expense), amount: `- ${inr(expense.amount)}` })),
-        ],
+          ...paidInvoices.map((invoice) => ({ 
+            ...paidInvoiceRow(invoice, "text-emerald-700"), 
+            dateForSort: new Date(invoice.issueDate || invoice.createdAt).getTime(),
+            amount: `+ ${inr(invoicePaidValue(invoice))}`
+          })),
+          ...sortedExpenses.map((expense) => ({ 
+            ...expenseRow(expense), 
+            dateForSort: new Date(expense.expenseDate || expense.createdAt).getTime(),
+            amount: `- ${inr(expense.amount)}` 
+          })),
+        ].sort((a, b) => b.dateForSort - a.dateForSort),
       },
     };
   }, [state.expenses, state.invoices]);
@@ -326,11 +376,13 @@ export default function Dashboard() {
     ], "DigiDARA_Dashboard_Summary");
   };
 
-  const chartCaption = !aiInsights?.health?.hasMeaningfulData
-    ? "Add more finance records to compare periods."
-    : dashboardMetrics.netProfit >= 0
-      ? "Collected revenue is higher than expenses."
-      : "Expenses are higher than collected revenue.";
+  const chartCaption = useMemo(() => {
+    if (!aiInsights?.health?.hasMeaningfulData) return "Add more finance records to compare periods.";
+    const chartNet = moneyMovementData.reduce((sum, period) => sum + (period.revenue - period.expenses), 0);
+    return chartNet >= 0
+      ? "Collected revenue is higher than expenses for this period."
+      : "Expenses are higher than collected revenue for this period.";
+  }, [aiInsights?.health?.hasMeaningfulData, moneyMovementData]);
   const hasEnoughHistory = moneyMovementData.length > 0;
   const movementTitle = movementMode === "year" ? "Yearly money movement" : movementMode === "custom" ? "Selected-period money movement" : "Monthly money movement";
   const movementActions = (

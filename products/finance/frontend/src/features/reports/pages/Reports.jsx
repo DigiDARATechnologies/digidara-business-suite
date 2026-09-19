@@ -28,6 +28,12 @@ const getValidDate = (...values) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 };
+const isoDate = (value) => {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
 const addAmount = (acc, key, amount) => {
   acc[key] = (acc[key] || 0) + amount;
   return acc;

@@ -12,8 +12,6 @@ const links = [
 
 export default function PublicNav({ isAuthenticated }) {
   const [isOpen, setIsOpen] = useState(false);
-  const dashboardLabel = isAuthenticated ? "Dashboard" : "Open Dashboard";
-  const dashboardDestination = isAuthenticated ? "/dashboard" : "/login";
 
   useEffect(() => {
     const closeOnEscape = (event) => event.key === "Escape" && setIsOpen(false);
@@ -30,13 +28,35 @@ export default function PublicNav({ isAuthenticated }) {
         </a>
         <div className="dd-nav-links">{links.map((item) => <a href={item.href} key={item.href}>{item.label}</a>)}</div>
         <div className="dd-nav-actions">
-          <Link className="dd-sign-in" to="/login"><FiLogIn aria-hidden="true" /> Login</Link>
-          <Link className="dd-nav-sign-up" to="/register"><FiUserPlus aria-hidden="true" /> Sign Up</Link>
-          <Link className="dd-nav-launch" to={dashboardDestination}>{dashboardLabel} <FiArrowUpRight aria-hidden="true" /></Link>
+          {!isAuthenticated ? (
+            <>
+              <Link className="dd-sign-in" to="/login"><FiLogIn aria-hidden="true" /> Login</Link>
+              <Link className="dd-nav-launch" to="/register">Sign Up <FiArrowUpRight aria-hidden="true" /></Link>
+            </>
+          ) : (
+            <Link className="dd-nav-launch" to="/dashboard">Dashboard <FiArrowUpRight aria-hidden="true" /></Link>
+          )}
         </div>
-        <button className="dd-menu-button" type="button" aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={isOpen} aria-controls="dd-mobile-menu" onClick={() => setIsOpen((value) => !value)}>{isOpen ? <FiX /> : <FiMenu />}</button>
+        <div className="dd-mobile-controls">
+          <Link className="dd-mobile-quick-login" to={!isAuthenticated ? "/login" : "/dashboard"}>
+            {!isAuthenticated ? "Login" : "Dashboard"}
+          </Link>
+          <button className="dd-menu-button" type="button" aria-label={isOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={isOpen} aria-controls="dd-mobile-menu" onClick={() => setIsOpen((value) => !value)}>{isOpen ? <FiX /> : <FiMenu />}</button>
+        </div>
       </nav>
-      {isOpen && <div id="dd-mobile-menu" className="dd-mobile-menu">{links.map((item) => <a href={item.href} key={item.href} onClick={() => setIsOpen(false)}>{item.label}</a>)}<Link to="/login" onClick={() => setIsOpen(false)}><FiLogIn aria-hidden="true" /> Login</Link><Link to="/register" onClick={() => setIsOpen(false)}><FiUserPlus aria-hidden="true" /> Sign Up</Link><Link className="dd-nav-launch" to={dashboardDestination} onClick={() => setIsOpen(false)}>{dashboardLabel} <FiArrowUpRight aria-hidden="true" /></Link></div>}
+      {isOpen && (
+        <div id="dd-mobile-menu" className="dd-mobile-menu">
+          {links.map((item) => <a href={item.href} key={item.href} onClick={() => setIsOpen(false)}>{item.label}</a>)}
+          {!isAuthenticated ? (
+            <>
+              <Link to="/login" onClick={() => setIsOpen(false)}><FiLogIn aria-hidden="true" /> Login</Link>
+              <Link className="dd-nav-launch" to="/register" onClick={() => setIsOpen(false)}>Sign Up <FiArrowUpRight aria-hidden="true" /></Link>
+            </>
+          ) : (
+            <Link className="dd-nav-launch" to="/dashboard" onClick={() => setIsOpen(false)}>Dashboard <FiArrowUpRight aria-hidden="true" /></Link>
+          )}
+        </div>
+      )}
     </header>
   );
 }
