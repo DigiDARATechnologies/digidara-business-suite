@@ -10,14 +10,15 @@ from sqlalchemy.orm import Session
 
 from ai_client import generate_reply
 from auth import AuthenticatedUser, current_user
+from crm_outbox_service import enqueue_lead
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
 from messenger_client import (
     MessengerAPIError, exchange_code_for_page_token, fetch_page_name, send_messenger_text, subscribe_page,
 )
-from models import Agent, Lead, Message, MessengerConnection, TokenUsage
+from models import Agent, Lead, Message, MessengerConnection, Tenant, TokenUsage
 from routers.agents import _get_owned_agent
-from routers.chat import _build_system_prompt, _get_or_create_conversation, _load_history, _retrieve_knowledge
+from routers.chat import _build_system_prompt, _extract_phone, _get_or_create_conversation, _load_history, _retrieve_knowledge
 from schemas import MessengerConnectRequest, MessengerConnectionOut
 
 logger = logging.getLogger("digidara.messenger")
@@ -172,6 +173,21 @@ def _handle_inbound_message(db: Session, page_id: str, visitor_id: str, text: st
     else:
         lead.channel = "messenger"
 
+    # Messenger never gives us a phone number directly -- the only way to get
+    # one is if the visitor types it in chat (prompted by _build_system_prompt
+    # below). Once we have it, this lead becomes eligible for CRM sync.
+    if not lead.phone:
+        phone = _extract_phone(text)
+        if phone:
+            lead.phone = phone
+            db.flush()
+            tenant = db.get(Tenant, tenant_id)
+            if tenant is not None:
+                try:
+                    enqueue_lead(db, tenant, lead)
+                except Exception:
+                    logger.exception("CRM outbox enqueue failed for Messenger lead in conversation %s", conversation.id)
+
     requested_handoff = text.casefold().strip(" .!?") in HANDOFF_KEYWORDS
     if requested_handoff:
         lead.stage = "Contacted"
@@ -185,7 +201,7 @@ def _handle_inbound_message(db: Session, page_id: str, visitor_id: str, text: st
         return
 
     knowledge_chunks = _retrieve_knowledge(db, agent, text)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks)
+    system_prompt = _build_system_prompt(agent, knowledge_chunks, request_phone=not lead.phone)
     history = _load_history(db, conversation.id)
     try:
         reply = generate_reply(system_prompt=system_prompt, history=history)

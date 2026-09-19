@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from ai_client import generate_reply
 from auth import AuthenticatedUser, current_user
+from crm_outbox_service import enqueue_lead
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
-from models import Agent, Lead, Message, TokenUsage, WhatsAppConnection, WhatsAppOptOut
+from models import Agent, Lead, Message, Tenant, TokenUsage, WhatsAppConnection, WhatsAppOptOut
 from routers.agents import _get_owned_agent
 from routers.chat import _build_system_prompt, _get_or_create_conversation, _load_history, _retrieve_knowledge
 from schemas import WhatsAppConnectRequest, WhatsAppConnectionOut
@@ -289,15 +290,21 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
 
     existing_lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
     if existing_lead is None:
-        db.add(
-            Lead(
-                tenant_id=tenant_id,
-                conversation_id=conversation.id,
-                channel="whatsapp",
-                stage="New",
-                phone=visitor_number,
-            )
+        existing_lead = Lead(
+            tenant_id=tenant_id,
+            conversation_id=conversation.id,
+            channel="whatsapp",
+            stage="New",
+            phone=visitor_number,
         )
+        db.add(existing_lead)
+        db.flush()
+        tenant = db.get(Tenant, tenant_id)
+        if tenant is not None:
+            try:
+                enqueue_lead(db, tenant, existing_lead)
+            except Exception:
+                logger.exception("CRM outbox enqueue failed for WhatsApp lead in conversation %s", conversation.id)
 
     normalized_text = text.strip().lower()
     if normalized_text in _OPT_OUT_KEYWORDS:

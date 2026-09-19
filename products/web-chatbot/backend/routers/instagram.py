@@ -9,15 +9,16 @@ from sqlalchemy.orm import Session
 
 from ai_client import generate_reply
 from auth import AuthenticatedUser, current_user
+from crm_outbox_service import enqueue_lead
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
 from instagram_client import (
     InstagramAPIError, exchange_code_for_page_token, fetch_instagram_business_account, send_instagram_text,
     subscribe_page,
 )
-from models import Agent, InstagramConnection, Lead, Message, TokenUsage
+from models import Agent, InstagramConnection, Lead, Message, Tenant, TokenUsage
 from routers.agents import _get_owned_agent
-from routers.chat import _build_system_prompt, _get_or_create_conversation, _load_history, _retrieve_knowledge
+from routers.chat import _build_system_prompt, _extract_phone, _get_or_create_conversation, _load_history, _retrieve_knowledge
 from routers.messenger import HANDOFF_KEYWORDS, HANDOFF_REPLY, _verify_meta_signature
 from schemas import InstagramConnectRequest, InstagramConnectionOut
 
@@ -175,6 +176,21 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
     else:
         lead.channel = "instagram"
 
+    # Instagram never gives us a phone number directly -- the only way to get
+    # one is if the visitor types it in chat (prompted by _build_system_prompt
+    # below). Once we have it, this lead becomes eligible for CRM sync.
+    if not lead.phone:
+        phone = _extract_phone(text)
+        if phone:
+            lead.phone = phone
+            db.flush()
+            tenant = db.get(Tenant, tenant_id)
+            if tenant is not None:
+                try:
+                    enqueue_lead(db, tenant, lead)
+                except Exception:
+                    logger.exception("CRM outbox enqueue failed for Instagram lead in conversation %s", conversation.id)
+
     # Meta requires channels to hand off to a human on request; same trigger as Messenger.
     requested_handoff = text.casefold().strip(" .!?") in HANDOFF_KEYWORDS
     if requested_handoff:
@@ -189,7 +205,7 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
         return
 
     knowledge_chunks = _retrieve_knowledge(db, agent, text)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks)
+    system_prompt = _build_system_prompt(agent, knowledge_chunks, request_phone=not lead.phone)
     history = _load_history(db, conversation.id)
     try:
         reply = generate_reply(system_prompt=system_prompt, history=history)
