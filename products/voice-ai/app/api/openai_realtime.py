@@ -63,7 +63,6 @@ from app.services.plivo_stream import (
     validate_stream_token,
     websocket_signature_url,
 )
-from app.services import ringtone_service
 from app.services.telephony import get_telephony_provider
 from app.services.tenant_credentials_service import resolve_openai_api_key
 from app.services.tamil_register import tamil_register_instruction
@@ -769,11 +768,6 @@ async def openai_realtime(
     call_sid: Optional[str] = None
     started_at = time.monotonic()
     first_audio_at: Optional[float] = None
-    # Inbound-only ringback cover for the wait between the stream opening and
-    # the real greeting's first audio (see ringtone_service.py). Outbound
-    # already avoids this wait via full prewarm; gated below by correlation_id.
-    ringtone_stop_event = asyncio.Event()
-    ringtone_task: Optional[asyncio.Task] = None
     response_latency_started_at: Optional[float] = None
     turn_latencies: list[int] = []
     # Per-turn timestamps are collected in memory and written only with the
@@ -1298,15 +1292,6 @@ async def openai_realtime(
                 if first_audio_at is None:
                     first_audio_at = now
                     log_latency_checkpoint("first Sarvam audio chunk sent to Plivo (customer hears something now)")
-                    if not ringtone_stop_event.is_set():
-                        # Fire-and-forget: stop_ringtone awaits its own
-                        # clearAudio send, which must never delay the real
-                        # audio frame below.
-                        asyncio.create_task(
-                            ringtone_service.stop_ringtone(
-                                websocket, stream_sid, ringtone_stop_event, ringtone_task,
-                            )
-                        )
                 if timing_item_id and "first_plivo_audio_ms" not in timing_for(timing_item_id):
                     response_latency_started_at = None
                     caller_last_voiced_ms = timing_for(timing_item_id).get("caller_last_voiced_ms")
@@ -2226,21 +2211,12 @@ async def openai_realtime(
                 nonlocal response_in_progress, suppress_response_audio
                 nonlocal cancelled_response_count
                 nonlocal latest_voiced_frame_at
-                nonlocal ringtone_task
                 async for raw in websocket.iter_text():
                     event = json.loads(raw)
                     kind = event.get("event")
                     if kind == "start":
                         log_latency_checkpoint("Plivo media stream 'start' event received")
                         call_sid, stream_sid = parse_start(event)
-                        if correlation_id.startswith("in_"):
-                            # Inbound only -- see ringtone_service module docstring
-                            # for why outbound doesn't need this. Covers the wait
-                            # from here until the real greeting's first audio chunk
-                            # (stopped in play_sarvam_chunk_to_plivo below).
-                            ringtone_task = asyncio.create_task(
-                                ringtone_service.stream_ringtone(websocket, ringtone_stop_event)
-                            )
                         if call_sid and stream_sid:
                             cur = db.cursor()
                             cur.execute(
@@ -2901,12 +2877,6 @@ async def openai_realtime(
                             now = time.monotonic()
                             if first_audio_at is None:
                                 first_audio_at = now
-                                if not ringtone_stop_event.is_set():
-                                    asyncio.create_task(
-                                        ringtone_service.stop_ringtone(
-                                            websocket, stream_sid, ringtone_stop_event, ringtone_task,
-                                        )
-                                    )
                             if response_latency_started_at is not None:
                                 turn_latencies.append(caller_perceived_latency_ms(
                                     response_latency_started_at, now
@@ -3065,12 +3035,6 @@ async def openai_realtime(
     except Exception as exc:
         print(f"[OpenAI Realtime][BRIDGE FAILED] {type(exc).__name__}: {exc}")
     finally:
-        # Safety net for a call that ends (hangup, error) before any real
-        # audio ever played -- the ringtone loop otherwise has nothing else
-        # to stop it.
-        ringtone_stop_event.set()
-        if ringtone_task is not None and not ringtone_task.done():
-            ringtone_task.cancel()
         if sarvam_session is not None:
             # The call's persistent Sarvam connection (see new_sarvam_session)
             # is deliberately never closed between responses -- it must be
