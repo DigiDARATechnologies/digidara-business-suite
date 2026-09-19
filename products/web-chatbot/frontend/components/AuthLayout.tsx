@@ -21,10 +21,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           }}
         />
         <div className="relative flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/15 text-sm font-bold text-white ring-1 ring-white/25 backdrop-blur">
-            D
-          </span>
-          <span className="text-sm font-semibold tracking-wide text-white">DIGIDARA</span>
+          <Logo light size="md" />
         </div>
 
         <div className="relative flex flex-col gap-8">
