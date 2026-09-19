@@ -1,0 +1,17 @@
+# Secrets and local configuration
+.env
+.env.*
+!**/.env.example
+
+# Dependencies and build output
+frontend/node_modules/
+frontend/.next/
+backend/__pycache__/
+backend/.pytest_cache/
+*.py[cod]
+**/__pycache__/
+**/.pytest_cache/
+**/venv/
+**/.venv/
+*.tsbuildinfo
+repository/
