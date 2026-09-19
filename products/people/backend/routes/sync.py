@@ -18,7 +18,11 @@ def trigger_sync():
         conn = get_db_connection()
         tenant_id, integration_id = owned_hikcentral_id(conn, g.tenant_id)
         summary = execute_integration(conn, tenant_id, integration_id, 'sync_attendance')
+        pending_activations = summary.pop('_pending_activations', [])
         conn.commit()
+        if pending_activations:
+            from services.activation_delivery import deliver_pending_activations
+            deliver_pending_activations(pending_activations)
         return jsonify(success=True, message='Synchronization complete.',
                        count=summary['processed'], summary=summary), 200
     except IntegrationError as error:

@@ -57,8 +57,8 @@ def hikcentral_job(conn, tenant_id, scheduled_for):
     if not tenant_active(conn, tenant_id, owner_only=True):
         return 'skipped'
     _, integration_id = owned_hikcentral_id(conn, tenant_id)
-    execute_integration(conn, tenant_id, integration_id, 'sync_attendance')
-    return 'succeeded'
+    summary = execute_integration(conn, tenant_id, integration_id, 'sync_attendance')
+    return {'status': 'succeeded', 'pending_activations': summary.pop('_pending_activations', [])}
 
 
 def whatsapp_job(conn, tenant_id, scheduled_for):
