@@ -250,6 +250,8 @@ class LeadOut(BaseModel):
     custom_fields: dict | None
     stage: str
     channel: str
+    lead_score: str | None
+    lead_score_reason: str | None
     created_at: datetime
 
 
@@ -335,15 +337,17 @@ class MessengerConnectionOut(BaseModel):
 class InstagramConnectRequest(BaseModel):
     code: str | None = None
     access_token: str | None = None
-    page_id: str = Field(min_length=1, max_length=64)
+    ig_account_id: str | None = Field(default=None, max_length=64)
     redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def check_exactly_one_credential(self) -> "InstagramConnectRequest":
         if not self.code and not self.access_token:
-            raise ValueError("Provide either 'code' (Facebook Login) or 'access_token' (manual/test).")
+            raise ValueError("Provide either 'code' (Instagram Login) or 'access_token' (manual/test).")
         if self.code and self.access_token:
             raise ValueError("Provide only one of 'code' or 'access_token', not both.")
+        if self.access_token and not self.ig_account_id:
+            raise ValueError("'ig_account_id' is required when connecting with a manual access_token.")
         return self
 
 
@@ -351,5 +355,4 @@ class InstagramConnectionOut(BaseModel):
     connected: bool
     ig_account_id: str | None = None
     ig_username: str | None = None
-    page_id: str | None = None
     connected_at: datetime | None = None

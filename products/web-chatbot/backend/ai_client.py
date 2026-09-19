@@ -1,3 +1,4 @@
+import json
 import os
 from dataclasses import dataclass
 
@@ -68,3 +69,72 @@ def generate_reply(
             output_tokens=usage.completion_tokens if usage else 0,
         ),
     )
+
+
+_VALID_LEAD_SCORES = {"Hot", "Warm", "Cold"}
+
+
+@dataclass(frozen=True)
+class LeadIntel:
+    # Newly-volunteered values for the agent's configured lead-capture
+    # fields (key -> value), found by reading the conversation so far.
+    fields: dict[str, str]
+    score: str | None
+    reason: str | None
+
+
+def extract_lead_intelligence(
+    *, agent_fields: list[dict], known_fields: dict[str, str], transcript: str,
+) -> LeadIntel:
+    """One cheap completion that both (1) pulls out any contact/qualifying
+    details the visitor has volunteered in free-text conversation (no
+    pre-chat form exists on WhatsApp/Messenger/Instagram, unlike the website
+    widget), and (2) classifies purchase intent as Hot/Warm/Cold. Combined
+    into one call to keep the extra cost to one short completion per
+    inbound message, instead of two.
+    """
+    client = _get_client()
+    model = os.environ.get("CHAT_MODEL") or DEFAULT_CHAT_MODEL
+
+    field_desc = "\n".join(
+        f"- {f['key']} ({f.get('type', 'text')}): {f.get('label', f['key'])}" for f in agent_fields
+    ) or "(none configured)"
+    known_desc = "\n".join(f"- {k}: {v}" for k, v in known_fields.items()) or "(none yet)"
+
+    prompt = (
+        "You analyze a business's customer conversation to (1) extract contact/qualifying "
+        "details the visitor has volunteered, and (2) classify their purchase intent.\n\n"
+        f"Fields this business wants to capture:\n{field_desc}\n\n"
+        "Already known about this visitor (do not contradict these unless the visitor clearly "
+        f"corrects them):\n{known_desc}\n\n"
+        "Purchase-intent rubric:\n"
+        "- Hot: clear buying intent — asking about price/booking/availability with urgency, "
+        "saying they want to proceed, or explicitly asking to be contacted.\n"
+        "- Warm: engaged and asking relevant questions, but no urgency or commitment yet.\n"
+        "- Cold: casual browsing, small talk, or questions unrelated to buying.\n\n"
+        "Respond ONLY with JSON of this exact shape:\n"
+        '{"fields": {"<key>": "<value found in the conversation, or null if not mentioned>"}, '
+        '"lead_score": "Hot" | "Warm" | "Cold", "reason": "<one short sentence>"}'
+    )
+
+    response = client.chat.completions.create(
+        model=model,
+        max_tokens=300,
+        response_format={"type": "json_object"},
+        messages=[
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": f"Conversation transcript:\n{transcript}"},
+        ],
+    )
+    try:
+        data = json.loads(response.choices[0].message.content or "{}")
+    except json.JSONDecodeError:
+        return LeadIntel(fields={}, score=None, reason=None)
+
+    raw_fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+    fields = {k: str(v).strip() for k, v in raw_fields.items() if v}
+    score = data.get("lead_score")
+    if score not in _VALID_LEAD_SCORES:
+        score = None
+    reason = data.get("reason")
+    return LeadIntel(fields=fields, score=score, reason=reason if isinstance(reason, str) else None)

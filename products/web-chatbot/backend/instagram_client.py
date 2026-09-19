@@ -1,49 +1,109 @@
-"""Thin wrapper around Meta Graph API calls used by Instagram messaging.
+"""Thin wrapper around Meta's "Instagram API with Instagram Login" flow.
 
-Reuses Messenger's OAuth/Page-token exchange (same Facebook Login flow,
-same app) since Instagram professional accounts are always linked through a
-Facebook Page — see messenger_client.py for that shared logic.
+Unlike Messenger/WhatsApp, this does NOT go through a Facebook Page — the
+Instagram Professional (Business/Creator) account logs in directly at
+instagram.com and grants permission straight to this app. Token exchange and
+all messaging calls go to graph.instagram.com, not graph.facebook.com.
 """
 import os
 
 import httpx
 
-from messenger_client import (  # noqa: F401 - re-exported for router convenience
-    GRAPH_BASE, MessengerAPIError, exchange_code_for_page_token, fetch_page_name, subscribe_page,
-)
-
+GRAPH_API_VERSION = os.environ.get("META_GRAPH_API_VERSION", "v21.0")
+IG_GRAPH_BASE = f"https://graph.instagram.com/{GRAPH_API_VERSION}"
 _TIMEOUT = 15.0
 
-# Alias so instagram-specific call sites don't read oddly while still sharing
-# the one exception type Messenger and Instagram both raise.
-InstagramAPIError = MessengerAPIError
+
+class InstagramAPIError(RuntimeError):
+    pass
 
 
-def fetch_instagram_business_account(page_id: str, page_access_token: str) -> tuple[str, str | None] | None:
-    """Return (ig_account_id, ig_username) if `page_id` has a linked Instagram
-    professional (Business/Creator) account, else None.
+def _app_credentials() -> tuple[str, str]:
+    app_id = os.environ.get("INSTAGRAM_APP_ID")
+    app_secret = os.environ.get("INSTAGRAM_APP_SECRET")
+    if not app_id or not app_secret:
+        raise InstagramAPIError("INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET must be configured.")
+    return app_id, app_secret
 
-    A Facebook Page only exposes `instagram_business_account` when an
-    Instagram account has been converted to Professional and linked to that
-    Page — a personal (non-professional) account never appears here.
+
+def exchange_code_for_ig_token(code: str, redirect_uri: str) -> tuple[str, str, str | None]:
+    """Exchange an OAuth `code` from Instagram's direct login for a
+    long-lived access token. `redirect_uri` must exactly match the one used
+    to obtain `code`. Returns (access_token, ig_account_id, ig_username).
+
+    Note: the token-exchange response's `user_id` is NOT the ID used by
+    webhooks or the messaging endpoint — it's a different ID namespace
+    (Meta's own naming is confusingly inverted here). The correct ID is the
+    `user_id` field from a follow-up call to /me, which is what we look up
+    in `fetch_ig_account` below.
     """
-    response = httpx.get(
-        f"{GRAPH_BASE}/{page_id}",
-        params={"fields": "instagram_business_account{id,username}", "access_token": page_access_token},
+    app_id, app_secret = _app_credentials()
+    response = httpx.post(
+        "https://api.instagram.com/oauth/access_token",
+        data={
+            "client_id": app_id, "client_secret": app_secret, "grant_type": "authorization_code",
+            "redirect_uri": redirect_uri, "code": code,
+        },
         timeout=_TIMEOUT,
     )
     if response.status_code != 200:
-        raise InstagramAPIError(f"Could not read the Page's linked Instagram account: {response.text}")
-    ig_account = response.json().get("instagram_business_account")
-    if not ig_account or not ig_account.get("id"):
-        return None
-    return ig_account["id"], ig_account.get("username")
+        raise InstagramAPIError(f"Authorization code exchange failed: {response.text}")
+    short_token = response.json().get("access_token")
+    if not short_token:
+        raise InstagramAPIError("Instagram did not return an access token.")
+
+    response = httpx.get(
+        "https://graph.instagram.com/access_token",
+        params={"grant_type": "ig_exchange_token", "client_secret": app_secret, "access_token": short_token},
+        timeout=_TIMEOUT,
+    )
+    if response.status_code != 200:
+        raise InstagramAPIError(f"Long-lived token exchange failed: {response.text}")
+    long_token = response.json().get("access_token")
+    if not long_token:
+        raise InstagramAPIError("Instagram did not return a long-lived access token.")
+
+    ig_account_id, ig_username = fetch_ig_account(long_token)
+    if not ig_account_id:
+        raise InstagramAPIError("Could not resolve the Instagram account's messaging ID.")
+    return long_token, ig_account_id, ig_username
 
 
-def send_instagram_text(*, page_access_token: str, ig_account_id: str, recipient_id: str, text: str) -> None:
+def fetch_ig_account(access_token: str) -> tuple[str | None, str | None]:
+    """Return (ig_account_id, username) for the token's account, using the
+    ID that webhooks and the messaging endpoint actually key on.
+    """
+    try:
+        response = httpx.get(
+            f"{IG_GRAPH_BASE}/me", params={"fields": "user_id,username", "access_token": access_token}, timeout=_TIMEOUT,
+        )
+    except httpx.HTTPError:
+        return None, None
+    if response.status_code != 200:
+        return None, None
+    body = response.json()
+    ig_account_id = body.get("user_id")
+    return (str(ig_account_id) if ig_account_id else None), body.get("username")
+
+
+def fetch_ig_username(ig_account_id: str, access_token: str) -> str | None:
+    _, username = fetch_ig_account(access_token)
+    return username
+
+
+def subscribe_ig_account(ig_account_id: str, access_token: str) -> None:
     response = httpx.post(
-        f"{GRAPH_BASE}/{ig_account_id}/messages",
-        params={"access_token": page_access_token},
+        f"{IG_GRAPH_BASE}/{ig_account_id}/subscribed_apps",
+        params={"subscribed_fields": "messages", "access_token": access_token}, timeout=_TIMEOUT,
+    )
+    if response.status_code >= 300:
+        raise InstagramAPIError(f"Could not subscribe the Instagram account to webhooks: {response.text}")
+
+
+def send_instagram_text(*, access_token: str, ig_account_id: str, recipient_id: str, text: str) -> None:
+    response = httpx.post(
+        f"{IG_GRAPH_BASE}/{ig_account_id}/messages",
+        params={"access_token": access_token},
         json={"recipient": {"id": recipient_id}, "message": {"text": text[:2000]}},
         timeout=_TIMEOUT,
     )

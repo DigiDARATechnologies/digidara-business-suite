@@ -15,7 +15,10 @@ from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
 from models import Agent, Lead, Message, Tenant, TokenUsage, WhatsAppConnection, WhatsAppOptOut
 from routers.agents import _get_owned_agent
-from routers.chat import _build_system_prompt, _get_or_create_conversation, _load_history, _retrieve_knowledge
+from routers.chat import (
+    _build_system_prompt, _get_or_create_conversation, _load_history, _missing_required_lead_fields,
+    _retrieve_knowledge, _update_lead_intelligence,
+)
 from schemas import WhatsAppConnectRequest, WhatsAppConnectionOut
 from whatsapp_client import (
     WhatsAppAPIError,
@@ -52,6 +55,7 @@ def _is_opted_out(db: Session, tenant_id: str, visitor_number: str) -> bool:
         )
         is not None
     )
+
 
 WEBHOOK_VERIFY_TOKEN = os.environ.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "")
 META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
@@ -288,21 +292,21 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
     db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=text))
     db.flush()
 
-    existing_lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
-    if existing_lead is None:
-        existing_lead = Lead(
+    lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
+    if lead is None:
+        lead = Lead(
             tenant_id=tenant_id,
             conversation_id=conversation.id,
             channel="whatsapp",
             stage="New",
             phone=visitor_number,
         )
-        db.add(existing_lead)
+        db.add(lead)
         db.flush()
         tenant = db.get(Tenant, tenant_id)
         if tenant is not None:
             try:
-                enqueue_lead(db, tenant, existing_lead)
+                enqueue_lead(db, tenant, lead)
             except Exception:
                 logger.exception("CRM outbox enqueue failed for WhatsApp lead in conversation %s", conversation.id)
 
@@ -328,10 +332,13 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
         db.commit()
         return
 
+    _update_lead_intelligence(db, agent, lead, conversation.id)
+
     # Same retrieval + system-prompt + generation path the website widget
     # uses — one AI "brain" behind every channel.
-    knowledge_chunks = _retrieve_knowledge(db, agent, text)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks)
+    missing_lead_fields = _missing_required_lead_fields(agent, lead)
+    knowledge_chunks = [] if missing_lead_fields else _retrieve_knowledge(db, agent, text)
+    system_prompt = _build_system_prompt(agent, knowledge_chunks, missing_lead_fields)
     history = _load_history(db, conversation.id)
 
     try:

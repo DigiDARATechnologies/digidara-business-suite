@@ -50,8 +50,7 @@ def _resolve_sync_tenant_id(
 ) -> str:
     """Two ways to trigger a sync: a signed-in dashboard user (scoped to
     their own tenant automatically), or CRM itself calling in with a
-    shared service key (the "Sync Chatbot Leads" button living in CRM's
-    own UI instead) -- in which case CRM must say which tenant it means.
+    shared service key, in which case CRM must say which tenant it means.
     The service key, when present and configured, takes priority and is
     checked with a constant-time comparison to avoid a timing side-channel.
     """
@@ -59,9 +58,6 @@ def _resolve_sync_tenant_id(
     if configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key):
         if not (body and body.tenant_id):
             raise HTTPException(422, "tenant_id is required when authenticating with X-Sync-Api-Key")
-        # The service key only proves the *caller* is CRM -- it says nothing
-        # about which tenant to sync, so the supplied tenant_id must be
-        # validated against real tenants before it can select any data.
         if db.get(Tenant, body.tenant_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown tenant_id")
         return body.tenant_id
@@ -79,10 +75,8 @@ def sync_crm_now(
     x_sync_api_key: str | None = Header(default=None, alias="X-Sync-Api-Key"),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Manually deliver pending CRM events now, instead of waiting on a
-    schedule -- there is no background worker; delivery only ever happens
-    when this is explicitly called, either from the chatbot's own
-    dashboard or from CRM's "Sync Chatbot Leads" button."""
+    """Manually deliver pending CRM events now -- there is no background
+    worker; delivery only ever happens when this is explicitly called."""
     tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
     delivered = deliver_pending(db, tenant_id=tenant_id)
     return {"delivered": delivered}
@@ -216,8 +210,7 @@ def capture_lead(body: LeadCaptureRequest, db: Session = Depends(get_db)) -> Lea
     # Enqueue locally only -- this never sends anything to CRM by itself.
     # Delivery is manual-trigger-only: a signed-in user explicitly asks for
     # a sync via POST /api/leads/sync-crm, which is the only thing that
-    # calls crm_outbox_service.deliver_pending. Do not add an automatic
-    # delivery call here without checking this is still wanted.
+    # calls crm_outbox_service.deliver_pending.
     try:
         synced_lead = existing_lead if existing_lead is not None else lead
         enqueue_lead(db, tenant, synced_lead)

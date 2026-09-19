@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import logging
 import os
@@ -9,29 +10,37 @@ from sqlalchemy.orm import Session
 
 from ai_client import generate_reply
 from auth import AuthenticatedUser, current_user
-from crm_outbox_service import enqueue_lead
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
 from instagram_client import (
-    InstagramAPIError, exchange_code_for_page_token, fetch_instagram_business_account, send_instagram_text,
-    subscribe_page,
+    InstagramAPIError, exchange_code_for_ig_token, fetch_ig_username, send_instagram_text, subscribe_ig_account,
 )
-from models import Agent, InstagramConnection, Lead, Message, Tenant, TokenUsage
+from models import Agent, InstagramConnection, Lead, Message, TokenUsage
 from routers.agents import _get_owned_agent
-from routers.chat import _build_system_prompt, _extract_phone, _get_or_create_conversation, _load_history, _retrieve_knowledge
-from routers.messenger import HANDOFF_KEYWORDS, HANDOFF_REPLY, _verify_meta_signature
+from routers.chat import (
+    _build_system_prompt, _get_or_create_conversation, _load_history, _missing_required_lead_fields,
+    _retrieve_knowledge, _update_lead_intelligence,
+)
+from routers.messenger import HANDOFF_KEYWORDS, HANDOFF_REPLY
 from schemas import InstagramConnectRequest, InstagramConnectionOut
 
 logger = logging.getLogger("digidara.instagram")
 router = APIRouter(tags=["instagram"])
 
 WEBHOOK_VERIFY_TOKEN = os.environ.get("INSTAGRAM_WEBHOOK_VERIFY_TOKEN", "")
+# Instagram webhooks (direct Instagram Login) are signed with the Instagram
+# app secret, NOT META_APP_SECRET — that one only signs Messenger/WhatsApp
+# payloads, which come from the separate Facebook app.
+INSTAGRAM_APP_SECRET = os.environ.get("INSTAGRAM_APP_SECRET", "")
 
-NOT_PROFESSIONAL_ERROR = (
-    "This Instagram account isn't a Professional account (Business or Creator), or isn't linked "
-    "to the Facebook Page you selected. In Instagram, go to Settings > Account type and tools > "
-    "Switch to professional account, then link it to your Facebook Page, and try connecting again."
-)
+
+def _verify_instagram_signature(raw_body: bytes, signature_header: str | None) -> bool:
+    if not INSTAGRAM_APP_SECRET:
+        return True
+    if not signature_header or not signature_header.startswith("sha256="):
+        return False
+    expected = hmac.new(INSTAGRAM_APP_SECRET.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_header.split("=", 1)[1])
 
 
 @router.post(
@@ -49,22 +58,18 @@ def connect_instagram(
 
     try:
         if body.code:
-            page_token, _discovered_name = exchange_code_for_page_token(
-                body.code, body.page_id, redirect_uri=body.redirect_uri
-            )
+            access_token, ig_account_id, ig_username = exchange_code_for_ig_token(body.code, body.redirect_uri)
         else:
-            page_token = body.access_token
-        ig_account = fetch_instagram_business_account(body.page_id, page_token)
-        if ig_account is None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=NOT_PROFESSIONAL_ERROR)
-        ig_account_id, ig_username = ig_account
+            access_token = body.access_token
+            ig_account_id = body.ig_account_id
+            ig_username = fetch_ig_username(ig_account_id, access_token)
 
         existing_by_ig = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_account_id == ig_account_id))
         if existing_by_ig and existing_by_ig.agent_id != agent.id:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Instagram account is already connected to a different agent.")
 
-        subscribe_page(body.page_id, page_token)
-        encrypted = encrypt_token(page_token)
+        subscribe_ig_account(ig_account_id, access_token)
+        encrypted = encrypt_token(access_token)
     except InstagramAPIError as exc:
         logger.error("Instagram connect failed for agent %s: %s", agent.id, exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -74,20 +79,19 @@ def connect_instagram(
     connection = db.scalar(select(InstagramConnection).where(InstagramConnection.agent_id == agent.id))
     if connection:
         connection.ig_account_id = ig_account_id
-        connection.page_id = body.page_id
         connection.access_token = encrypted
         connection.ig_username = ig_username
     else:
         connection = InstagramConnection(
             tenant_id=user.tenant_id, agent_id=agent.id, ig_account_id=ig_account_id,
-            page_id=body.page_id, access_token=encrypted, ig_username=ig_username,
+            access_token=encrypted, ig_username=ig_username,
         )
         db.add(connection)
     db.commit()
     db.refresh(connection)
     return InstagramConnectionOut(
         connected=True, ig_account_id=connection.ig_account_id, ig_username=connection.ig_username,
-        page_id=connection.page_id, connected_at=connection.connected_at,
+        connected_at=connection.connected_at,
     )
 
 
@@ -101,7 +105,7 @@ def get_instagram_connection(
         return InstagramConnectionOut(connected=False)
     return InstagramConnectionOut(
         connected=True, ig_account_id=connection.ig_account_id, ig_username=connection.ig_username,
-        page_id=connection.page_id, connected_at=connection.connected_at,
+        connected_at=connection.connected_at,
     )
 
 
@@ -129,7 +133,7 @@ def verify_webhook(
 @router.post("/webhooks/instagram", status_code=status.HTTP_200_OK)
 async def receive_webhook(request: Request, db: Session = Depends(get_db)) -> dict:
     raw_body = await request.body()
-    if not _verify_meta_signature(raw_body, request.headers.get("X-Hub-Signature-256")):
+    if not _verify_instagram_signature(raw_body, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
     payload = await request.json()
     try:
@@ -175,21 +179,8 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
         db.flush()
     else:
         lead.channel = "instagram"
-
-    # Instagram never gives us a phone number directly -- the only way to get
-    # one is if the visitor types it in chat (prompted by _build_system_prompt
-    # below). Once we have it, this lead becomes eligible for CRM sync.
-    if not lead.phone:
-        phone = _extract_phone(text)
-        if phone:
-            lead.phone = phone
-            db.flush()
-            tenant = db.get(Tenant, tenant_id)
-            if tenant is not None:
-                try:
-                    enqueue_lead(db, tenant, lead)
-                except Exception:
-                    logger.exception("CRM outbox enqueue failed for Instagram lead in conversation %s", conversation.id)
+    if lead.stage != "Contacted":
+        _update_lead_intelligence(db, agent, lead, conversation.id)
 
     # Meta requires channels to hand off to a human on request; same trigger as Messenger.
     requested_handoff = text.casefold().strip(" .!?") in HANDOFF_KEYWORDS
@@ -204,8 +195,9 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
         db.commit()
         return
 
-    knowledge_chunks = _retrieve_knowledge(db, agent, text)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks, request_phone=not lead.phone)
+    missing_lead_fields = _missing_required_lead_fields(agent, lead)
+    knowledge_chunks = [] if missing_lead_fields else _retrieve_knowledge(db, agent, text)
+    system_prompt = _build_system_prompt(agent, knowledge_chunks, missing_lead_fields)
     history = _load_history(db, conversation.id)
     try:
         reply = generate_reply(system_prompt=system_prompt, history=history)
@@ -226,7 +218,7 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
 def _send_reply(connection: InstagramConnection, visitor_id: str, text: str, agent_id: str) -> None:
     try:
         send_instagram_text(
-            page_access_token=decrypt_token(connection.access_token), ig_account_id=connection.ig_account_id,
+            access_token=decrypt_token(connection.access_token), ig_account_id=connection.ig_account_id,
             recipient_id=visitor_id, text=text,
         )
     except (InstagramAPIError, EncryptionNotConfigured) as exc:

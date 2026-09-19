@@ -45,6 +45,10 @@ class Agent(Base):
     __tablename__ = "agents"
     __table_args__ = (
         CheckConstraint("channel IN ('website', 'whatsapp', 'messenger', 'instagram')", name="ck_agents_channel"),
+        # One agent per channel per tenant — a business connects exactly one
+        # Website/WhatsApp/Messenger/Instagram automation, not several
+        # competing ones on the same channel.
+        UniqueConstraint("tenant_id", "channel", name="uq_agents_tenant_channel"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
@@ -146,6 +150,7 @@ class Lead(Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "conversation_id", name="uq_leads_tenant_conversation"),
         CheckConstraint("stage IN ('New', 'Contacted', 'Qualified', 'Won', 'Lost')", name="ck_leads_stage"),
+        CheckConstraint("lead_score IS NULL OR lead_score IN ('Hot', 'Warm', 'Cold')", name="ck_leads_score"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
@@ -161,6 +166,11 @@ class Lead(Base):
     # convenience/back-compat).
     custom_fields: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     stage: Mapped[str] = mapped_column(String(20), nullable=False, default="New")
+    # Purchase-intent classification, kept separate from `stage` (the CRM
+    # pipeline stage) — re-evaluated by the AI on every inbound message. NULL
+    # until enough conversation has happened to classify it.
+    lead_score: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    lead_score_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     channel: Mapped[str] = mapped_column(String(50), nullable=False, default="widget")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     # CRM integration placeholders — kept NULL until a CRM is connected.
@@ -285,9 +295,6 @@ class InstagramConnection(Base):
     # routing and tenant-isolation boundary, equivalent to Messenger's
     # page_id and WhatsApp's phone_number_id.
     ig_account_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
-    # The Facebook Page the Instagram professional account is linked to.
-    # Needed to re-derive/refresh the connection; not itself the routing key.
-    page_id: Mapped[str] = mapped_column(String(64), nullable=False)
     # Fernet-encrypted (see crypto_utils.py) — never store or log in plaintext.
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     ig_username: Mapped[str | None] = mapped_column(String(255), nullable=True)

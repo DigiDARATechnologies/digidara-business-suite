@@ -1,7 +1,6 @@
 """WhatsApp Business policy requires honoring an opt-out (STOP-style
 keyword) until the visitor explicitly opts back in (START-style keyword) --
-these tests prove that boundary, independent of the tenant-isolation tests
-in test_whatsapp_tenant_isolation.py."""
+these tests prove that boundary, independent of tenant-isolation tests."""
 import os
 import sys
 import unittest

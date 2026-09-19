@@ -5,9 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
-# Keep this test independent from the placeholder key loaded from backend/.env
-# by the application modules during test collection.
-os.environ["WHATSAPP_TOKEN_ENCRYPTION_KEY"] = "u62tJnSSkMvGZPkM8wAZqHm2vKkCBIbOLBuZxjD9Wm0="
+os.environ.setdefault("WHATSAPP_TOKEN_ENCRYPTION_KEY", "u62tJnSSkMvGZPkM8wAZqHm2vKkCBIbOLBuZxjD9Wm0=")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from sqlalchemy import create_engine, select

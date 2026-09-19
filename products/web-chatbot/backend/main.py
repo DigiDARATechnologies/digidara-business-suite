@@ -79,15 +79,6 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(SmartCORSMiddleware)
 
-
-# CRM delivery is manual-trigger-only, by design: nothing pushes to CRM on
-# its own. Capturing a lead still enqueues a durable, local outbox row
-# (crm_outbox_service.enqueue_lead, called from routers/leads.py), but
-# actually sending it requires an explicit action -- POST /api/leads/sync-
-# crm (see routers/leads.py). There is deliberately no background worker
-# here anymore; do not reintroduce one without checking this is still
-# wanted.
-
 app.include_router(auth_router)
 app.include_router(agents_router)
 app.include_router(knowledge_router)

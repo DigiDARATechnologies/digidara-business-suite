@@ -1,18 +1,17 @@
 import logging
 import os
-import re
 
 import openai
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ai_client import generate_reply
+from ai_client import extract_lead_intelligence, generate_reply
 from auth import AuthenticatedUser, optional_current_user
 from database import get_db
 from embeddings import cosine_similarity, embed_texts
 from models import Agent, Conversation, KnowledgeChunk, Lead, Message, Tenant, TokenUsage
-from schemas import ChatRequest, ChatResponse
+from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, ChatRequest, ChatResponse
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = logging.getLogger("digidara.chat")
@@ -88,42 +87,94 @@ def _retrieve_knowledge(db: Session, agent: Agent, message: str) -> list[Knowled
     return [c for c, score in scored[:TOP_K_CHUNKS] if score >= MIN_RELEVANCE_SCORE]
 
 
-_PHONE_PATTERN = re.compile(r"(\+?\d[\d\-.\s()]{6,17}\d)")
-
-
-def _extract_phone(text: str) -> str | None:
-    """Pull a plausible phone number out of a free-text chat message.
-
-    Used on channels (Instagram, Messenger) that don't expose the visitor's
-    phone number through the platform itself, so the only way to get one is
-    if the visitor types it in the conversation.
+def _missing_required_lead_fields(agent: Agent, lead: Lead | None) -> list[dict]:
+    """Which of the agent's *required* lead-capture fields are still
+    unanswered for this lead. Empty list means either there's no lead yet
+    to gate (test/preview chat), or everything required is already known.
     """
-    match = _PHONE_PATTERN.search(text)
-    if not match:
-        return None
-    candidate = re.sub(r"[^\d+]", "", match.group(1))
-    digit_count = len(re.sub(r"\D", "", candidate))
-    if not (8 <= digit_count <= 15):
-        return None
-    return candidate
+    if lead is None:
+        return []
+    fields_schema = agent.lead_capture_fields or DEFAULT_LEAD_CAPTURE_FIELDS
+    known: dict[str, str] = dict(lead.custom_fields or {})
+    if lead.name:
+        known.setdefault("name", lead.name)
+    if lead.email:
+        known.setdefault("email", lead.email)
+    if lead.phone:
+        known.setdefault("phone", lead.phone)
+    return [f for f in fields_schema if f.get("mode", "required") == "required" and not known.get(f.get("key"))]
 
 
-def _build_system_prompt(agent: Agent, knowledge_chunks: list[KnowledgeChunk], request_phone: bool = False) -> str:
+def _formatting_instructions(channel: str) -> str:
+    """Reply formatting rules, tailored to what each channel actually
+    renders. The website widget parses **bold**/"- " bullets into real HTML
+    (see widget.js's renderBotHtml) — but WhatsApp, Instagram, and Messenger
+    are plain-text DMs. Markdown asterisks there don't style anything; they
+    show up literally as "**bold**" to the visitor.
+    """
+    if channel == "website":
+        return (
+            "Formatting — keep replies short and scannable, like a well-formatted chat message, "
+            "not an essay:\n"
+            "- Prefer short paragraphs (1-3 sentences) over long unbroken blocks of text.\n"
+            "- Use bullet points (\"- \") when listing multiple items, steps, or options.\n"
+            "- Use **bold** for key terms, names, numbers, or short phrases worth noticing.\n"
+            "- Keep the whole reply concise (roughly 2-4 sentences, or a short bullet list) "
+            "unless the visitor explicitly asks for more detail."
+        )
+    if channel == "whatsapp":
+        return (
+            "Formatting — this reply is sent as a real WhatsApp message. WhatsApp has its OWN "
+            "styling syntax, different from Markdown:\n"
+            "- Prefer short paragraphs (1-3 sentences) over long unbroken blocks of text.\n"
+            "- Use \"- \" on its own line for bullet points when listing multiple items.\n"
+            "- For emphasis, use WhatsApp's syntax: *bold* with a SINGLE asterisk on each side. "
+            "NEVER use **double asterisks** — WhatsApp does not render those as bold, they show "
+            "up literally as asterisks in the message.\n"
+            "- Keep the whole reply concise (roughly 2-4 sentences, or a short bullet list) "
+            "unless the visitor explicitly asks for more detail."
+        )
+    # instagram, messenger: plain direct messages with no text-styling support
+    # at all — any asterisks or markdown symbols show up literally.
+    return (
+        "Formatting — this reply is sent as a plain direct message with NO text styling support "
+        "of any kind (no bold, no markdown, no asterisks — they would show up as literal "
+        "characters instead of styling anything):\n"
+        "- Prefer short paragraphs (1-3 sentences) over long unbroken blocks of text.\n"
+        "- Use \"- \" on its own line for bullet points when listing multiple items.\n"
+        "- Never use *asterisks*, **double asterisks**, underscores, or any other markdown "
+        "syntax for emphasis — write plainly instead (rephrase or capitalize a key word if "
+        "emphasis is really needed).\n"
+        "- Keep the whole reply concise (roughly 2-4 sentences, or a short bullet list) "
+        "unless the visitor explicitly asks for more detail."
+    )
+
+
+def _build_system_prompt(
+    agent: Agent, knowledge_chunks: list[KnowledgeChunk], missing_lead_fields: list[dict] | None = None
+) -> str:
     parts = [
         f"You are {agent.name}, an AI assistant for a business. Tone: {agent.tone}."
     ]
+
+    if missing_lead_fields:
+        labels = ", ".join(f.get("label", f.get("key", "")) for f in missing_lead_fields)
+        parts.append(
+            "LEAD CAPTURE — do this before anything else:\n"
+            f"This business requires the visitor's {labels} before you help with their question.\n"
+            "- Your only job right now is to warmly ask for whatever is still missing "
+            f"({labels}) — ask for one or two at a time, not like a form.\n"
+            "- If the visitor asks a question before providing these, do NOT answer it yet. "
+            "Briefly and politely explain you just need a couple of quick details first, then "
+            "ask for the missing ones.\n"
+            "- Never ask again for anything the visitor already gave earlier in this "
+            "conversation — only ask for what's listed as missing above.\n"
+            "- Once everything above is provided, move on and help with their question normally, "
+            "following the rules and knowledge base below."
+        )
+
     if agent.rules:
         parts.append(f"Rules: {agent.rules}")
-
-    if request_phone:
-        parts.append(
-            "Lead capture — this channel does not give us the visitor's phone number "
-            "automatically. Once the conversation shows genuine interest (not on the very "
-            "first message), naturally ask for a phone number so the team can follow up "
-            "-- e.g. \"Could you share a phone number so our team can reach you?\" Ask at "
-            "most once every few messages, and don't be pushy if the visitor doesn't answer "
-            "or declines."
-        )
 
     if knowledge_chunks:
         joined = "\n\n".join(f"[{c.source_name}]\n{c.text}" for c in knowledge_chunks)
@@ -149,15 +200,7 @@ def _build_system_prompt(agent: Agent, knowledge_chunks: list[KnowledgeChunk], r
             "and make normal conversation."
         )
 
-    parts.append(
-        "Formatting — keep replies short and scannable, like a well-formatted chat message, "
-        "not an essay:\n"
-        "- Prefer short paragraphs (1-3 sentences) over long unbroken blocks of text.\n"
-        "- Use bullet points (\"- \") when listing multiple items, steps, or options.\n"
-        "- Use **bold** for key terms, names, numbers, or short phrases worth noticing.\n"
-        "- Keep the whole reply concise (roughly 2-4 sentences, or a short bullet list) "
-        "unless the visitor explicitly asks for more detail."
-    )
+    parts.append(_formatting_instructions(agent.channel))
     return "\n\n".join(parts)
 
 
@@ -179,6 +222,61 @@ def _load_history(db: Session, conversation_id: str) -> list[dict[str, str]]:
     return history
 
 
+def _update_lead_intelligence(db: Session, agent: Agent, lead: Lead, conversation_id: str) -> None:
+    """Extract any contact/qualifying details the visitor has volunteered in
+    free-text conversation, and (re)classify purchase intent as Hot/Warm/Cold.
+
+    Messaging channels (WhatsApp/Messenger/Instagram) have no pre-chat form
+    like the website widget does — this is how they still get name/email/
+    phone/custom fields onto the Lead record, straight from what the visitor
+    says. Runs on every inbound message; one cheap completion, and failures
+    here must never break message delivery (hence the broad except).
+    """
+    rows = list(
+        db.scalars(select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at.asc()))
+    )
+    if not rows:
+        return
+    transcript = "\n".join(f"{'Visitor' if m.sender == 'visitor' else 'Agent'}: {m.text}" for m in rows[-20:])
+    fields_schema = agent.lead_capture_fields or DEFAULT_LEAD_CAPTURE_FIELDS
+
+    known: dict[str, str] = dict(lead.custom_fields or {})
+    if lead.name:
+        known.setdefault("name", lead.name)
+    if lead.email:
+        known.setdefault("email", lead.email)
+    if lead.phone:
+        known.setdefault("phone", lead.phone)
+
+    try:
+        intel = extract_lead_intelligence(agent_fields=fields_schema, known_fields=known, transcript=transcript)
+    except Exception as exc:  # never let CRM enrichment break message delivery
+        logger.warning("Lead intelligence extraction failed for lead %s: %s", lead.id, exc)
+        return
+
+    if intel.fields:
+        merged = dict(lead.custom_fields or {})
+        merged.update(intel.fields)
+        lead.custom_fields = merged
+        for field in fields_schema:
+            key = field.get("key")
+            value = intel.fields.get(key) if key else None
+            if not value:
+                continue
+            field_type = field.get("type", "text")
+            label = field.get("label", key)
+            if field_type == "email" and not lead.email:
+                lead.email = value
+            elif field_type == "phone" and not lead.phone:
+                lead.phone = value
+            elif field_type == "text" and not lead.name and "name" in label.lower():
+                lead.name = value
+
+    if intel.score:
+        lead.lead_score = intel.score
+        lead.lead_score_reason = intel.reason
+
+
 @router.post("", response_model=ChatResponse)
 def chat(body: ChatRequest, db: Session = Depends(get_db), auth_user: AuthenticatedUser | None = Depends(optional_current_user)) -> ChatResponse:
     tenant_id, is_test = _resolve_tenant_id(db, auth_user, body.widget_key)
@@ -193,13 +291,19 @@ def chat(body: ChatRequest, db: Session = Depends(get_db), auth_user: Authentica
     db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=body.message))
     db.flush()
 
+    lead: Lead | None = None
     if not is_test:
-        existing_lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
-        if existing_lead is None:
-            db.add(Lead(tenant_id=tenant_id, conversation_id=conversation.id, channel=channel, stage="New"))
+        lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
+        if lead is None:
+            lead = Lead(tenant_id=tenant_id, conversation_id=conversation.id, channel=channel, stage="New")
+            db.add(lead)
+            db.flush()
+        if lead.stage != "Contacted":
+            _update_lead_intelligence(db, agent, lead, conversation.id)
 
-    knowledge_chunks = _retrieve_knowledge(db, agent, body.message)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks)
+    missing_lead_fields = _missing_required_lead_fields(agent, lead)
+    knowledge_chunks = [] if missing_lead_fields else _retrieve_knowledge(db, agent, body.message)
+    system_prompt = _build_system_prompt(agent, knowledge_chunks, missing_lead_fields)
     history = _load_history(db, conversation.id)
 
     try:
