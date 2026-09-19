@@ -8,6 +8,7 @@ import {
   LeadFieldMode,
   LeadFieldType,
   QuickQuestion,
+  TONES,
   updateAgent,
   uploadAgentAvatar,
 } from "../../lib/agents";
@@ -37,15 +38,17 @@ import {
   connectInstagram,
   disconnectInstagram,
   getInstagramConnection,
+  getOAuthRedirectUri,
   launchInstagramLogin,
   InstagramConnection as InstagramConnectionType,
 } from "../../lib/instagram";
-import { Button, Card, FieldError, Input, Label, Select, Spinner, Textarea } from "../../components/ui";
+import { Button, Card, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 
 type ChatBubble = { sender: "visitor" | "agent"; text: string };
-type StepId = "knowledge" | "branding" | "leads" | "chat" | "embed" | "whatsapp" | "messenger" | "instagram" | "finish";
+type StepId = "settings" | "knowledge" | "branding" | "leads" | "chat" | "embed" | "whatsapp" | "messenger" | "instagram" | "finish";
 
 const WEBSITE_STEPS: { id: StepId; label: string }[] = [
+  { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
   { id: "branding", label: "Branding" },
   { id: "leads", label: "Lead capture" },
@@ -54,25 +57,33 @@ const WEBSITE_STEPS: { id: StepId; label: string }[] = [
 ];
 
 const WHATSAPP_STEPS: { id: StepId; label: string }[] = [
+  { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
+  { id: "leads", label: "Lead capture" },
   { id: "chat", label: "Test chat" },
   { id: "whatsapp", label: "Connect WhatsApp" },
 ];
 
 const MESSENGER_STEPS: { id: StepId; label: string }[] = [
+  { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
+  { id: "leads", label: "Lead capture" },
   { id: "chat", label: "Test chat" },
   { id: "messenger", label: "Connect Messenger" },
 ];
 
 const INSTAGRAM_STEPS: { id: StepId; label: string }[] = [
+  { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
+  { id: "leads", label: "Lead capture" },
   { id: "chat", label: "Test chat" },
   { id: "instagram", label: "Connect Instagram" },
 ];
 
 const OTHER_CHANNEL_STEPS: { id: StepId; label: string }[] = [
+  { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
+  { id: "leads", label: "Lead capture" },
   { id: "chat", label: "Test chat" },
   { id: "finish", label: "Finish" },
 ];
@@ -131,6 +142,7 @@ export default function AgentWorkspace({
       </Card>
 
       <div key={currentId} className={direction === "forward" ? "animate-slide-in-right" : "animate-slide-in-left"}>
+        {currentId === "settings" && <SettingsPanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
         {currentId === "knowledge" && <KnowledgePanel token={token} agent={agent} />}
         {currentId === "branding" && <BrandingPanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
         {currentId === "leads" && <LeadCapturePanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
@@ -521,7 +533,7 @@ function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showTestMode, setShowTestMode] = useState(false);
-  const [pageId, setPageId] = useState("");
+  const [igAccountId, setIgAccountId] = useState("");
   const [accessToken, setAccessToken] = useState("");
 
   useEffect(() => {
@@ -531,27 +543,41 @@ function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
       .finally(() => setLoading(false));
   }, [token, agent.id]);
 
-  async function handleLogin() {
+  // Instagram's direct login is a full-page redirect (no popup/JS SDK), so
+  // the code lands back here as a query param after Instagram sends the
+  // browser to redirect_uri. `state` ties it back to this agent.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const state = params.get("state");
+    if (!code || state !== agent.id) return;
+    window.history.replaceState({}, "", window.location.pathname);
     setError(null); setConnecting(true);
-    try {
-      const result = await launchInstagramLogin();
-      setConnection(await connectInstagram(token, agent.id, { code: result.code, page_id: result.pageId }));
-    } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
-    finally { setConnecting(false); }
+    connectInstagram(token, agent.id, { code, redirect_uri: getOAuthRedirectUri() })
+      .then(setConnection)
+      .catch((err) => setError(err instanceof Error ? err.message : "Connection failed."))
+      .finally(() => setConnecting(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function handleLogin() {
+    setError(null);
+    launchInstagramLogin(agent.id);
   }
 
   async function handleTestConnect(e: FormEvent) {
     e.preventDefault(); setError(null); setConnecting(true);
     try {
-      setConnection(await connectInstagram(token, agent.id, { access_token: accessToken.trim(), page_id: pageId.trim() }));
-      setAccessToken(""); setPageId(""); setShowTestMode(false);
+      setConnection(await connectInstagram(token, agent.id, { access_token: accessToken.trim(), ig_account_id: igAccountId.trim() }));
+      setAccessToken(""); setIgAccountId(""); setShowTestMode(false);
     } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
     finally { setConnecting(false); }
   }
 
   async function handleDisconnect() {
     setError(null);
-    try { await disconnectInstagram(token, agent.id); setConnection({ connected: false, ig_account_id: null, ig_username: null, page_id: null, connected_at: null }); }
+    try { await disconnectInstagram(token, agent.id); setConnection({ connected: false, ig_account_id: null, ig_username: null, connected_at: null }); }
     catch (err) { setError(err instanceof Error ? err.message : "Failed to disconnect"); }
   }
 
@@ -572,17 +598,17 @@ function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
         ) : <>
           <div className="flex flex-col gap-2">
             <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Instagram"}</Button>
-            <p className="text-xs text-slate-400">Opens Facebook Login and connects the Instagram Professional account linked to a Page you manage.</p>
+            <p className="text-xs text-slate-400">Redirects to Instagram to log in with your Professional (Business or Creator) account — no Facebook Page needed.</p>
           </div>
           <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
             <strong>Not a Professional account yet?</strong> In Instagram, go to Settings &gt; Account type and tools &gt;
-            Switch to professional account, then link it to your Facebook Page before connecting.
+            Switch to professional account before connecting.
           </div>
-          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test Page token</button>
+          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test access token</button>
           {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-            <div><Label htmlFor="instagram-page-id">Page ID</Label><Input id="instagram-page-id" required value={pageId} onChange={(e) => setPageId(e.target.value)} /></div>
-            <div><Label htmlFor="instagram-token">Page access token</Label><Input id="instagram-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
-            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test Page</Button>
+            <div><Label htmlFor="instagram-account-id">Instagram account ID</Label><Input id="instagram-account-id" required value={igAccountId} onChange={(e) => setIgAccountId(e.target.value)} /></div>
+            <div><Label htmlFor="instagram-token">Access token</Label><Input id="instagram-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
+            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test account</Button>
           </form>}
         </>}
         <FieldError>{error}</FieldError>
@@ -1440,7 +1466,8 @@ function BrandingPanel({
             </div>
 
             {/* Footer */}
-            <div className="bg-slate-50 py-1 text-center text-[9px] text-slate-400">
+            <div className="flex items-center justify-center gap-1 bg-slate-50 py-1 text-center text-[9px] text-slate-400">
+              <img src="/dilogo.png" alt="Digidara" className="h-2.5 w-2.5 rounded-full object-contain" />
               Powered by Digidara
             </div>
           </div>
@@ -1596,7 +1623,8 @@ function LeadFormPreview({
       </div>
 
       {/* Footer */}
-      <div className="bg-slate-50 py-1 text-center text-[9px] text-slate-400">
+      <div className="flex items-center justify-center gap-1 bg-slate-50 py-1 text-center text-[9px] text-slate-400">
+        <img src="/dilogo.png" alt="Digidara" className="h-2.5 w-2.5 rounded-full object-contain" />
         Powered by Digidara
       </div>
     </div>
@@ -1609,6 +1637,102 @@ function makeFieldKey(): string {
   } catch {
     return `field_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   }
+}
+
+function SettingsPanel({
+  token,
+  agent,
+  onUpdated,
+}: {
+  token: string;
+  agent: Agent;
+  onUpdated?: (updated: Agent) => void;
+}) {
+  const [name, setName] = useState(agent.name);
+  const [tone, setTone] = useState(agent.tone);
+  const [rules, setRules] = useState(agent.rules || "");
+  const [saving, setSaving] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setName(agent.name);
+    setTone(agent.tone);
+    setRules(agent.rules || "");
+    setError(null);
+  }, [agent.id, agent.name, agent.tone, agent.rules]);
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSavedSuccess(false);
+    try {
+      const updated = await updateAgent(token, agent.id, { name, tone, rules });
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+      onUpdated?.(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save settings");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="overflow-hidden">
+      <PanelHeader
+        icon={
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" />
+          </svg>
+        }
+        title="Agent settings"
+        subtitle="Name, tone, and the system prompt that shapes how this agent thinks and responds — on every connected channel."
+      />
+      <form onSubmit={handleSave} className="flex flex-col gap-5 p-6">
+        <div>
+          <Label>Agent name</Label>
+          <Input type="text" required value={name} onChange={(e) => setName(e.target.value)} />
+          <p className="mt-1 text-xs text-slate-400">Shown to visitors as who they&apos;re chatting with.</p>
+        </div>
+        <div>
+          <Label>Tone of voice</Label>
+          <Select value={tone} onChange={(e) => setTone(e.target.value)}>
+            {TONES.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </Select>
+          <p className="mt-1 text-xs text-slate-400">How the agent should sound when it replies.</p>
+        </div>
+        <div>
+          <Label>System prompt <span className="normal-case text-slate-400">(optional)</span></Label>
+          <Textarea
+            rows={6}
+            placeholder={"e.g. You're a warm, patient travel consultant. Always confirm destination and dates before quoting prices. Never discuss competitors."}
+            value={rules}
+            onChange={(e) => setRules(e.target.value)}
+          />
+          <p className="mt-1 text-xs text-slate-400">
+            Describe exactly how this agent should think and behave. Injected into every reply this agent generates, on every connected channel.
+          </p>
+          <SystemPromptExamples onPick={(text) => setRules(text)} />
+        </div>
+        <FieldError>{error}</FieldError>
+        <div className="flex items-center gap-3 pt-1">
+          <Button type="submit" loading={saving}>{saving ? "Saving..." : "Save settings"}</Button>
+          {savedSuccess && (
+            <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
+              </svg>
+              Changes saved!
+            </span>
+          )}
+        </div>
+      </form>
+    </Card>
+  );
 }
 
 function LeadCapturePanel({
@@ -1693,7 +1817,7 @@ function LeadCapturePanel({
         subtitle="Define any custom fields you want. Asked conversationally after the visitor's first message — never before."
       />
 
-      <div className="grid grid-cols-1 gap-8 p-6 lg:grid-cols-2">
+      <div className={`grid grid-cols-1 gap-8 p-6 ${agent.channel === "website" ? "lg:grid-cols-2" : ""}`}>
         {/* Left: field configuration */}
         <form onSubmit={handleSave} className="flex flex-col gap-4">
           <div className="flex flex-col gap-3">
@@ -1775,23 +1899,28 @@ function LeadCapturePanel({
           </div>
         </form>
 
-        {/* Right: live form preview */}
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-6">
-          <div className="mb-3 flex w-full max-w-[320px] items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Widget Preview</span>
-            <span className="flex items-center gap-1 text-[11px] text-emerald-600">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Real-time
-            </span>
+        {/* Right: live widget preview — only meaningful for the website channel,
+            which is the only one with an embeddable chat widget. WhatsApp/
+            Messenger/Instagram collect these fields via natural conversation
+            in the platform's own DM interface, not a widget. */}
+        {agent.channel === "website" && (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-6">
+            <div className="mb-3 flex w-full max-w-[320px] items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Widget Preview</span>
+              <span className="flex items-center gap-1 text-[11px] text-emerald-600">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Real-time
+              </span>
+            </div>
+            <LeadFormPreview
+              fields={fields}
+              brandColor={activeBrandColor}
+              botName={agent.name}
+              avatarSrc={activeAvatarSrc}
+              avatarPreset={agent.avatar_preset}
+            />
           </div>
-          <LeadFormPreview
-            fields={fields}
-            brandColor={activeBrandColor}
-            botName={agent.name}
-            avatarSrc={activeAvatarSrc}
-            avatarPreset={agent.avatar_preset}
-          />
-        </div>
+        )}
       </div>
     </Card>
   );

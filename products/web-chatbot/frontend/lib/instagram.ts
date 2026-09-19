@@ -1,13 +1,10 @@
-import { META_APP_ID } from "./whatsapp";
-
 export type InstagramConnection = {
   connected: boolean;
   ig_account_id: string | null;
   ig_username: string | null;
-  page_id: string | null;
   connected_at: string | null;
 };
-export type InstagramConnectInput = { page_id: string; code?: string; access_token?: string; redirect_uri?: string };
+export type InstagramConnectInput = { code?: string; access_token?: string; ig_account_id?: string; redirect_uri?: string };
 
 export const PUBLIC_APP_BASE_URL =
   process.env.NEXT_PUBLIC_APP_BASE_URL ||
@@ -23,25 +20,25 @@ export function getOAuthRedirectUri(path: string = "/dashboard"): string {
   return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+const DEFAULT_SCOPE = "instagram_business_basic,instagram_business_manage_messages";
+
 export function buildInstagramOAuthUrl(options: {
-  clientId?: string;
+  appId?: string;
   redirectUri?: string;
-  configId?: string;
   scope?: string;
   state?: string;
 } = {}): string {
-  const clientId = options.clientId || META_APP_ID;
+  const appId = options.appId || process.env.NEXT_PUBLIC_INSTAGRAM_APP_ID || "";
   const redirectUri = options.redirectUri || getOAuthRedirectUri();
   const params = new URLSearchParams({
-    client_id: clientId,
+    force_reauth: "true",
+    client_id: appId,
     redirect_uri: redirectUri,
     response_type: "code",
+    scope: options.scope || DEFAULT_SCOPE,
   });
-  const configId = options.configId || process.env.NEXT_PUBLIC_INSTAGRAM_CONFIG_ID;
-  if (configId) params.set("config_id", configId);
-  if (options.scope) params.set("scope", options.scope);
   if (options.state) params.set("state", options.state);
-  return `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
+  return `https://www.instagram.com/oauth/authorize?${params.toString()}`;
 }
 
 function apiUrl(path: string): string { return `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}${path}`; }
@@ -69,28 +66,10 @@ export async function disconnectInstagram(token: string, agentId: string): Promi
   if (!res.ok) throw new Error(await detail(res));
 }
 
-export type InstagramLoginResult = { code: string; pageId: string };
-export async function launchInstagramLogin(): Promise<InstagramLoginResult> {
-  if (typeof window === "undefined") throw new Error("Not running in a browser.");
-  if (!window.FB) {
-    await new Promise<void>((resolve, reject) => {
-      window.fbAsyncInit = () => { window.FB!.init({ appId: META_APP_ID, autoLogAppEvents: true, xfbml: false, version: "v21.0" }); resolve(); };
-      const script = document.createElement("script"); script.src = "https://connect.facebook.net/en_US/sdk.js"; script.async = true; script.defer = true;
-      script.onerror = () => reject(new Error("Could not load Facebook Login.")); document.body.appendChild(script);
-    });
-  }
-  return new Promise((resolve, reject) => {
-    window.FB!.login((response) => {
-      const code = response.authResponse?.code;
-      if (!code) return reject(new Error("Facebook Login was cancelled."));
-      const pageId = window.prompt("Enter the Facebook Page ID linked to your Instagram Professional account:")?.trim();
-      if (!pageId) return reject(new Error("A Facebook Page ID is required."));
-      resolve({ code, pageId });
-    }, {
-      config_id: process.env.NEXT_PUBLIC_INSTAGRAM_CONFIG_ID,
-      response_type: "code",
-      override_default_response_type: true,
-      redirect_uri: getOAuthRedirectUri(),
-    });
-  });
+// Instagram's direct login has no JS SDK — it's a full-page redirect. The
+// caller returns to `redirectUri` with ?code=...&state=... in the URL,
+// which the dashboard page picks up (see AgentWorkspace's InstagramPanel).
+export function launchInstagramLogin(state?: string): void {
+  if (typeof window === "undefined") return;
+  window.location.href = buildInstagramOAuthUrl({ state });
 }

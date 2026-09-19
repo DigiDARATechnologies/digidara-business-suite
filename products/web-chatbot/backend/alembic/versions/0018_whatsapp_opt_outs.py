@@ -1,14 +1,14 @@
 """add whatsapp_opt_outs table
 
-Revision ID: 0017_whatsapp_opt_outs
-Revises: 0016_crm_credentials
+Revision ID: 0018_whatsapp_opt_outs
+Revises: 0017_one_agent_per_channel
 Create Date: 2026-09-17
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0017_whatsapp_opt_outs"
-down_revision = "0016_crm_credentials"
+revision = "0018_whatsapp_opt_outs"
+down_revision = "0017_one_agent_per_channel"
 branch_labels = None
 depends_on = None
 

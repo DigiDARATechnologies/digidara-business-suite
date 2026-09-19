@@ -37,6 +37,17 @@ def create_agent(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(current_user),
 ) -> Agent:
+    # One agent per channel per tenant (also enforced at the DB level via
+    # uq_agents_tenant_channel) — checked here first for a clean error
+    # message instead of a raw integrity-error 500.
+    existing = db.scalar(
+        select(Agent).where(Agent.tenant_id == user.tenant_id, Agent.channel == body.channel)
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"A {body.channel} agent already exists ('{existing.name}'). Manage that one instead of creating another.",
+        )
     agent = Agent(tenant_id=user.tenant_id, **body.model_dump())
     db.add(agent)
     db.commit()
