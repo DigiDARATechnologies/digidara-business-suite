@@ -12,6 +12,7 @@ Pure Python stdlib, zero network calls and zero vector-database dependency.
 
 import json
 import math
+import os
 import re
 import string
 from typing import Any, Dict, List, Optional, Tuple
@@ -126,14 +127,99 @@ _TA_QUERY_EXPANSIONS = {
 }
 
 
-def _expand_query(query: str, lang: str = "en") -> str:
-    if _normalize_lang(lang) != "ta":
-        return query
+# Query-expansion entries that name DigiDARA's own brand, products, people or
+# city. They are written for DigiDARA's own knowledge base, so they only ever
+# apply to DigiDARA's workspace (or unscoped legacy callers) -- never to
+# another tenant's queries. Everything else in `_TA_QUERY_EXPANSIONS` is
+# general Tamil/Tanglish vocabulary (fees, contact, timing, ...) that any
+# business's callers use.
+_DIGIDARA_ONLY_TA_KEYS = frozenset({
+    "enga", "chatbot", "agent", "services", "service", "product",
+    "lead flux", "leadflux", "founder", "iso",
+})
+_DIGIDARA_TA_EXPANSIONS = {
+    key: value for key, value in _TA_QUERY_EXPANSIONS.items()
+    if key in _DIGIDARA_ONLY_TA_KEYS
+}
+# Real calls run through Tamil speech-to-text, which writes "digital
+# marketing" as "டிஜிட்டலா ... மார்க்கெட்டிங்" -- the Latin-script KB text never
+# matches that (call 202, 2026-09-21).
+_DIGIDARA_TA_EXPANSIONS.update({
+    "டிஜிட்டல": "digital marketing",
+    "மார்க்கெட்டிங்": "digital marketing marketing",
+})
+_GENERAL_TA_EXPANSIONS = {
+    key: value for key, value in _TA_QUERY_EXPANSIONS.items()
+    if key not in _DIGIDARA_ONLY_TA_KEYS
+}
+# "offer" / "என்ன offer பண்ணறாங்க" means "what do you offer", but as a plain
+# keyword it matched the contact text ("...WhatsApp share offer பண்ணவும்")
+# instead of the business's services (call 202).
+_GENERAL_TA_EXPANSIONS.update({
+    "offer": "offer offers சலுகை services products plans details",
+    "offers": "offer offers சலுகை services products plans details",
+    "ஆஃபர்": "offer offers சலுகை services products plans details",
+    "ஆபர்": "offer offers சலுகை services products plans details",
+    "சலுகை": "offer offers சலுகை services products plans details",
+})
+
+
+def _is_digidara(tenant_id: Optional[int]) -> bool:
+    """DigiDARA's own workspace, or a legacy caller that passes no tenant."""
+    return tenant_id is None or tenant_id == DIGIDARA_TENANT_ID
+
+
+_SYNONYM_CACHE: Dict[int, List[Tuple[str, str, str]]] = {}
+
+
+def _tenant_synonyms(tenant_id: Optional[int], db: Any) -> List[Tuple[str, str, str]]:
+    """One tenant's own synonym rules as (lang, term, expansion), cached.
+
+    Tenants edit these in their knowledge base ("ஆஃபர்" -> "discount package").
+    Cached per tenant and rebuilt after `invalidate_tenant_index`. A database
+    without the table yet (older deployment) simply has no synonyms.
+    """
+    if tenant_id is None or db is None:
+        return []
+    if tenant_id in _SYNONYM_CACHE:
+        return _SYNONYM_CACHE[tenant_id]
+    rules: List[Tuple[str, str, str]] = []
+    try:
+        cursor = db.cursor()
+        cursor.execute(
+            "SELECT lang, term, expansion FROM tenant_synonyms WHERE tenant_id=%s",
+            (tenant_id,),
+        )
+        for row in cursor.fetchall():
+            term = str(row["term"] or "").strip().lower()
+            expansion = str(row["expansion"] or "").strip()
+            if term and expansion:
+                rules.append((str(row["lang"] or "").strip().lower(), term, expansion))
+    except Exception as exc:
+        print(f"[InMemoryKB] tenant {tenant_id} synonyms unavailable: {exc}")
+    _SYNONYM_CACHE[tenant_id] = rules
+    return rules
+
+
+def _expand_query(
+    query: str, lang: str = "en", tenant_id: Optional[int] = None, db: Any = None,
+) -> str:
+    lang_key = _normalize_lang(lang)
     lowered = (query or "").lower()
     extra = []
-    for key, expansion in _TA_QUERY_EXPANSIONS.items():
-        if key in lowered:
+    if lang_key == "ta":
+        tables = [_GENERAL_TA_EXPANSIONS]
+        if _is_digidara(tenant_id):
+            tables.append(_DIGIDARA_TA_EXPANSIONS)
+        for table in tables:
+            for key, expansion in table.items():
+                if key in lowered:
+                    extra.append(expansion)
+    for rule_lang, term, expansion in _tenant_synonyms(tenant_id, db):
+        if rule_lang in ("", "any", lang_key) and term in lowered:
             extra.append(expansion)
+    if lang_key != "ta" and not extra:
+        return query
     return f"{query} {' '.join(extra)}".strip()
 
 
@@ -375,6 +461,9 @@ def invalidate_tenant_index(tenant_id: int, lang: Optional[str] = None) -> None:
         cache_key = (tenant_id, lang_key)
         _CORPUS_CACHE.pop(cache_key, None)
         _INDEX_CACHE.pop(cache_key, None)
+        for core_key in [key for key in _CORE_FACTS_CACHE if key[:2] == cache_key]:
+            _CORE_FACTS_CACHE.pop(core_key, None)
+    _SYNONYM_CACHE.pop(tenant_id, None)
 
 
 _SIMPLE_TURNS = {
@@ -417,6 +506,164 @@ def is_simple_turn(text: str) -> bool:
     return False
 
 
+# Questions that ask about the business as a whole rather than one named
+# thing: "what do you offer", "any offers", "tell me more", "what information
+# do you have". This is language knowledge (English, Tamil and Tanglish), not
+# tenant knowledge, so it is the same for every tenant. Keyword retrieval
+# cannot answer them -- there is nothing specific to match.
+_GENERIC_INQUIRY_RE = re.compile("|".join([
+    r"\boffers?\b", r"\boffering\b", "ஆஃபர்", "ஆபர்", "சலுகை",
+    r"\bwhat\s+(?:do|can|will)\s+(?:you|u)\s+(?:offer|have|provide|sell|do|give|help)",
+    r"\bwhat(?:'s|\s+is|\s+are)\s+(?:available|offered|on\s+offer)",
+    r"\bwhat\s+(?:services|products|courses|plans|packages|options|things)\b",
+    r"\btell\s+me\s+(?:more\s+)?about\b",
+    r"\b(?:any|what|more|full|all|some|limited)\s+(?:details|information|info)\b",
+    r"\babout\s+(?:your|the)\s+(?:company|business|shop|clinic|store|firm)\b",
+    r"என்ன\s*(?:இருக்கு|இருக்கிறது|உள்ளது|செய்வீங்க|செய்றீங்க|பண்ணுவீங்க|பண்றீங்க|"
+    r"பண்ணறாங்க|செய்யறாங்க|தருவீங்க|தர்றீங்க)",
+    "இன்ஃபர்மேஷன்", "இன்பர்மேஷன்", "டீடெயில்ஸ்", "டீடெய்ல்ஸ்", "தகவல்", "விவரம்",
+    r"(?:பத்தி|பற்றி)\s*சொல்ல",
+]), re.IGNORECASE)
+
+
+def is_generic_inquiry(text: str) -> bool:
+    """Whether the caller's current turn asks about the business as a whole.
+
+    Only the caller's own words count: `knowledge_query_for_turn` folds the
+    assistant's previous sentence onto the end of the query, and what the
+    assistant just said must not make the next question look general.
+    """
+    current_turn = (text or "").lower().split("(assistant had just said:", 1)[0]
+    return bool(_GENERIC_INQUIRY_RE.search(current_turn))
+
+
+# DigiDARA's own overview documents, in the order that best answers "what do
+# you offer": the courses first, then who it is, then internships/services and
+# how to reach or join. Only used for DigiDARA's own workspace.
+_DIGIDARA_CORE_PRIORITY = (
+    "courses_overview", "company_overview", "internship_overview",
+    "services_overview", "contact_details", "pricing_info",
+    "enrollment_process", "book_demo", "products_overview",
+    "career_support_overview",
+)
+
+_CORE_FACTS_CACHE: Dict[Tuple[Optional[int], str, int], str] = {}
+_CORE_FACTS_DEFAULT_CHARS = 1400
+_CORE_FACTS_PER_DOC_CHARS = 360
+
+
+def _overview_chars() -> int:
+    """Character budget for a tenant's overview (TAMIL_CORE_FACTS_MAX_CHARS)."""
+    raw = (os.getenv("TAMIL_CORE_FACTS_MAX_CHARS") or "").split("#", 1)[0].strip()
+    try:
+        value = int(raw) if raw else _CORE_FACTS_DEFAULT_CHARS
+    except ValueError:
+        value = _CORE_FACTS_DEFAULT_CHARS
+    return min(max(value, 300), 3000)
+
+
+def _trim_fact(text: str, limit: int) -> str:
+    """Whole-word / whole-sentence trim so a fact is never cut mid-word."""
+    text = re.sub(r"\s+", " ", text or "").strip()
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    boundary = max(head.rfind(". "), head.rfind("? "), head.rfind("; "), head.rfind(" "))
+    return (head[:boundary] if boundary > limit * 0.5 else head).rstrip(" ,;:-")
+
+
+def _select_core_docs(corpus: List[Document], tenant_id: Optional[int]) -> List[Document]:
+    """The documents that best describe a tenant as a whole, most useful first.
+
+    1. Anything the tenant pinned (`metadata.core` true on the document).
+    2. For DigiDARA only, its own overview documents in a fixed order.
+    3. Then the first chunk of every document, taking one collection at a time
+       in turn, so every topic the tenant uploaded gets represented before any
+       single topic gets a second document.
+    Deterministic and free of any tenant-specific words.
+    """
+    ordered: List[Document] = []
+    seen = set()
+
+    def add(doc: Document) -> None:
+        if doc.id not in seen:
+            seen.add(doc.id)
+            ordered.append(doc)
+
+    for doc in corpus:
+        if str(doc.metadata.get("core", "")).strip().lower() in {"true", "1", "yes"}:
+            add(doc)
+    if _is_digidara(tenant_id):
+        by_canonical: Dict[str, Document] = {}
+        for doc in corpus:
+            by_canonical.setdefault(_canonical_id(doc), doc)
+        for canonical in _DIGIDARA_CORE_PRIORITY:
+            if canonical in by_canonical:
+                add(by_canonical[canonical])
+
+    first_chunks: Dict[str, List[Document]] = {}
+    seen_docs = set()
+    for doc in corpus:
+        base = doc.id.rsplit("__", 1)[0]
+        if base in seen_docs:
+            continue
+        seen_docs.add(base)
+        first_chunks.setdefault(doc.collection, []).append(doc)
+    queues = [list(docs) for docs in first_chunks.values()]
+    while any(queues):
+        for queue in queues:
+            if queue:
+                add(queue.pop(0))
+    return ordered
+
+
+def get_core_facts(
+    lang: str = "ta", tenant_id: Optional[int] = None, db: Any = None,
+    max_chars: Optional[int] = None,
+) -> str:
+    """A short, approved overview of ONE tenant, built from that tenant's own
+    knowledge base only.
+
+    Tamil calls start with no business knowledge in the prompt (retrieval is
+    per turn), so any question the keyword search misses left the model with
+    nothing and it answered "I have limited information". This overview is
+    the floor: what the business is and offers, in the tenant's own words.
+    Nothing here is DigiDARA-specific for other tenants, and DigiDARA's
+    content is never included for them (see `_build_corpus`).
+    """
+    lang_key = _normalize_lang(lang)
+    budget = min(max(int(max_chars), 300), 3000) if max_chars else _overview_chars()
+    cache_key = (tenant_id, lang_key, budget)
+    if cache_key in _CORE_FACTS_CACHE:
+        return _CORE_FACTS_CACHE[cache_key]
+    corpus = _build_corpus(lang_key, tenant_id, db)
+    header = (
+        "Business overview (approved facts). Use them to say what this business "
+        "offers and to answer general questions; do not read them out verbatim, "
+        "and rely on the per-question knowledge for specifics:"
+    )
+    lines = [header]
+    used = len(header)
+    for doc in _select_core_docs(corpus, tenant_id):
+        fact = _trim_fact(doc.text, _CORE_FACTS_PER_DOC_CHARS)
+        if not fact:
+            continue
+        line = f"- [{doc.collection}] {fact}"
+        remaining = budget - used - 1
+        if len(line) > remaining:
+            if remaining < 160:
+                break
+            line = _trim_fact(line, remaining)
+        lines.append(line)
+        used += len(line) + 1
+    result = "\n".join(lines) if len(lines) > 1 else ""
+    if result:
+        # An empty overview is not cached: a tenant that has not uploaded
+        # anything yet (or a build with no db) may have content next call.
+        _CORE_FACTS_CACHE[cache_key] = result
+    return result
+
+
 def search(
     query: str, lang: str = "en", top_k: int = 3, min_score: float = 0.2,
     tenant_id: Optional[int] = None, db: Any = None,
@@ -435,7 +682,7 @@ def search(
         return ""
     lang_key = _normalize_lang(lang)
     index = get_index(lang_key, tenant_id, db)
-    expanded_query = _expand_query(query, lang_key)
+    expanded_query = _expand_query(query, lang_key, tenant_id, db)
     # Wide net, not just top_k*4: every additional query-expansion entry
     # this file has ever gained has, at least once, pushed the one
     # relevant-but-not-top-scoring document (its collection dominated by
@@ -445,7 +692,13 @@ def search(
     # it. A tenant's corpus here is realistically dozens of documents, so
     # scanning generously more of it costs nothing measurable.
     results = index.query(expanded_query, top_k=max(top_k * 4, top_k, 60))
-    preferred = _preferred_collections(query, lang_key)
+    # The collection preferences and course-name hints below are written for
+    # DigiDARA's own collections ("courses", "pricing", ...). Another tenant's
+    # documents are named by that tenant, so for them retrieval is left to
+    # BM25 plus their own synonyms rather than filtered by DigiDARA's names.
+    preferred = (
+        _preferred_collections(query, lang_key) if _is_digidara(tenant_id) else []
+    )
     if preferred:
         # A strong signal like "syllabus" means the caller wants THAT
         # collection specifically -- a same-turn mention of an unrelated
@@ -473,14 +726,36 @@ def search(
             results = in_topic if in_topic else results
         results = sorted(results, key=lambda item: item[0], reverse=True)
     results = results[:top_k]
-    if not results:
-        return ""
-    lines = ["DigiDara Tamil Knowledge Base:" if lang_key == "ta" else "DigiDara Knowledge Base:"]
+    if _is_digidara(tenant_id):
+        header = "DigiDara Tamil Knowledge Base:" if lang_key == "ta" else "DigiDara Knowledge Base:"
+    else:
+        # Never brand another tenant's facts as DigiDARA's.
+        header = "Tamil Knowledge Base:" if lang_key == "ta" else "Knowledge Base:"
+    match_lines = []
+    used_texts = set()
     for score, doc in results:
         if score >= min_score:
             text = doc.text[:500] if len(doc.text) > 500 else doc.text
-            lines.append(f"- {text}")
-    return "\n".join(lines) if len(lines) > 1 else ""
+            match_lines.append(f"- {text}")
+            used_texts.add(doc.text)
+    generic = is_generic_inquiry(query)
+    overview_lines = []
+    # Keyword search cannot answer "what do you offer?" / "tell me more": those
+    # questions name nothing to match, or match an incidental word. Whenever the
+    # caller asks such a general question -- or nothing matched at all -- also
+    # hand the model this tenant's own overview, so it never has to say it has
+    # no information about a business whose knowledge base is loaded.
+    if generic or not match_lines:
+        overview = get_core_facts(lang_key, tenant_id, db)
+        for overview_line in overview.splitlines()[1:]:
+            fact = overview_line[2:] if overview_line.startswith("- ") else overview_line
+            if overview_line.strip() and not any(fact[:60] in text for text in used_texts):
+                overview_lines.append(overview_line)
+    # For a general question the overview leads: the per-turn context is length
+    # limited, and an incidental keyword hit (call 202: a registration form
+    # matched on the word "offer") must not push the real answer out of it.
+    body = overview_lines + match_lines if generic else match_lines + overview_lines
+    return "\n".join([header] + body) if body else ""
 
 
 def get_full_context_for_system_prompt(lang: str = "en") -> str:

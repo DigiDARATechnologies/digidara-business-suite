@@ -29,6 +29,7 @@ from app.services.sales_playbook import (
     enquiry_subject,
 )
 from app.livekit_agent.memory_kb import (
+    get_core_facts,
     get_fast_context,
     search as search_knowledge,
 )
@@ -120,7 +121,7 @@ def _instructions(
             customer, campaign, memory, knowledge, tenant_name,
         )
     return build_initial_session_instructions(
-        language, customer, campaign, memory, tenant_name,
+        language, customer, campaign, memory, tenant_name, knowledge,
     )
 
 
@@ -833,10 +834,14 @@ async def openai_realtime(
     # when the tool ran (see build_booking_unavailable_guardrail).
     appointments_enabled = bool(receptionist.get("appointment_enabled"))
     memory = build_memory_context(get_memory(db, customer_id))
-    # Preserve the established English flow. Tamil uses the newer lean,
-    # question-specific retrieval path.
-    knowledge = "" if language == "tamil" else get_fast_context(
-        "en", tenant_id=tenant_id, db=db,
+    # English keeps the established full-knowledge prompt. Tamil keeps the lean
+    # per-question retrieval path, but starts from this tenant's own short
+    # business overview rather than from nothing: a question the keyword
+    # search misses must still leave the model knowing what the business is
+    # and offers (calls 202/203, 2026-09-21: "I only have limited info").
+    knowledge = (
+        get_core_facts("ta", tenant_id=tenant_id, db=db) if language == "tamil"
+        else get_fast_context("en", tenant_id=tenant_id, db=db)
     )
     instructions = _instructions(
         customer, campaign, language, memory, knowledge, tenant_name,
@@ -847,7 +852,7 @@ async def openai_realtime(
         # booking flow, so their prompt is left as it was.
         instructions += "\n\n" + build_booking_unavailable_guardrail()
     prompt_metrics = (
-        initial_prompt_metrics(language, customer, campaign, memory, tenant_name)
+        initial_prompt_metrics(language, customer, campaign, memory, tenant_name, knowledge)
         if language == "tamil"
         else {
             "profile": SALES_CONVERSATION_PROFILE,
