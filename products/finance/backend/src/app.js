@@ -89,6 +89,7 @@ import { contractDocumentRouter, contractRouter } from './routes/contracts/contr
 import teamRoutes from './routes/team/teamRoutes.js';
 import saasRoutes from './routes/saas/saasRoutes.js';
 import billingRoutes from './routes/billing/billingRoutes.js';
+import razorpayTestRoutes from './routes/billing/razorpayTestRoutes.js';
 import { protect } from './middleware/authMiddleware.js';
 
 // --- Import Error Middleware ---
@@ -144,6 +145,7 @@ app.use('/api/contracts', contractRouter);
 app.use('/api/contract-documents', contractDocumentRouter);
 app.use('/api/saas', saasRoutes);
 app.use('/api/billing', billingRoutes);
+app.use('/api/razorpay-test', razorpayTestRoutes);
 
 // --- Centralized Error Handler ---
 // MUST be registered AFTER all routes. Express detects it as an error handler

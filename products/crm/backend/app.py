@@ -16,6 +16,7 @@ from routes.external_sources import bp as external_sources_bp
 from routes.integrations import bp as integrations_bp
 from routes.leads import bp as leads_bp
 from routes.notifications import bp as notifications_bp
+from routes.razorpay_test import bp as razorpay_test_bp
 from routes.reports import bp as reports_bp
 from routes.saved_views import bp as saved_views_bp
 from routes.settings import bp as settings_bp
@@ -537,7 +538,7 @@ def create_app():
         auth_bp, leads_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
-        workflows_bp, integrations_bp, external_sources_bp,
+        workflows_bp, integrations_bp, external_sources_bp, razorpay_test_bp,
     ]:
         app.register_blueprint(bp)
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { Agent, AgentChannel, createAgent, listAgents } from "../../lib/agents";
@@ -106,6 +107,7 @@ export default function DashboardPage() {
                 {formatTokens(usage.total_tokens_this_month)} tokens this month
               </span>
             )}
+            <Link href="/dashboard/razorpay-test" className="hidden text-sm text-indigo-600 hover:underline sm:inline">Razorpay test</Link>
             <span className="hidden text-sm text-slate-500 sm:inline">{user?.email}</span>
             <Button variant="secondary" onClick={handleLogout} className="px-3 py-1.5">
               Log out

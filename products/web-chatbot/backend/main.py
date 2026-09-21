@@ -19,6 +19,7 @@ from routers.instagram import router as instagram_router
 from routers.knowledge import router as knowledge_router
 from routers.leads import router as leads_router
 from routers.messenger import router as messenger_router
+from routers.razorpay_test import router as razorpay_test_router
 from routers.usage import router as usage_router
 from routers.whatsapp import router as whatsapp_router
 from routers.widget import router as widget_router
@@ -98,6 +99,7 @@ app.include_router(whatsapp_router)
 app.include_router(messenger_router)
 app.include_router(instagram_router)
 app.include_router(widget_router)
+app.include_router(razorpay_test_router)
 
 
 @app.get("/health")

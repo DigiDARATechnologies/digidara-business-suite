@@ -15,6 +15,7 @@ import {
   Bell,
   Menu,
   FileText,
+  CreditCard,
   Settings,
   ChevronRight,
   ListChecks,
@@ -107,6 +108,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { title: "Departments", icon: Building2, url: "/departments" },
     { title: "Announcements", icon: Bell, url: "/announcements" },
     { title: "Policies", icon: FileText, url: "/policies" },
+    { title: "Razorpay Test", icon: CreditCard, url: "/razorpay-test" },
     { title: "Settings", icon: Settings, url: "/settings" },
   ];
 
@@ -260,6 +262,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     '/payroll-run/history': 'Payroll History',
                     '/payroll-run/calculate-salary': 'Salary Calculator',
                     '/company-profile': 'Company Profile',
+                    '/razorpay-test': 'Razorpay Test',
                     '/settings': 'Settings',
                     '/employee/profile': 'My Profile',
                     '/employee/attendance': 'My Attendance',

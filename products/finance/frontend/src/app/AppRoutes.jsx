@@ -23,6 +23,7 @@ import ExpenseManagement from "../features/expenses/pages/ExpenseManagement";
 import PaymentReminders  from "../features/payments/pages/PaymentReminders";
 import SubscriptionList from "../features/subscriptions/pages/SubscriptionList";
 import SubscriptionDetail from "../features/subscriptions/pages/SubscriptionDetail";
+import RazorpayTest from "../features/razorpay-test/pages/RazorpayTest";
 
 import Settings             from "../features/settings/pages/Settings";
 import CompanyProfile       from "../features/settings/pages/CompanyProfile";
@@ -67,6 +68,7 @@ function AppRoutes() {
             <Route path="/payment-reminders" element={<PaymentReminders />} />
             <Route path="/subscriptions" element={<SubscriptionList />} />
             <Route path="/subscriptions/:id" element={<SubscriptionDetail />} />
+            <Route path="/razorpay-test" element={<RazorpayTest />} />
 
             {/* Settings Routes */}
             <Route path="/settings"                   element={<Settings />} />

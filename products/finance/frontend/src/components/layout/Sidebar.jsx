@@ -1,6 +1,6 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { FiBarChart2, FiBriefcase, FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiHome, FiLogOut, FiMail, FiRepeat, FiSettings, FiShield, FiTrendingDown, FiUsers, FiX } from "react-icons/fi";
+import { FiBarChart2, FiBriefcase, FiChevronLeft, FiChevronRight, FiCreditCard, FiFileText, FiFolder, FiHome, FiLogOut, FiMail, FiRepeat, FiSettings, FiShield, FiTrendingDown, FiUsers, FiX } from "react-icons/fi";
 import Logo from "../common/Logo";
 import { useAuth } from "../../context/AuthContext";
 
@@ -25,6 +25,7 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, onMobileC
       { to: "/reports", label: "AI Reports", Icon: FiBarChart2 },
     ]},
     { title: "Administration", items: [
+      ...(user?.role === "Admin" ? [{ to: "/razorpay-test", label: "Razorpay Test", Icon: FiCreditCard }] : []),
       { to: "/settings", label: "Settings", Icon: FiSettings, end: true },
     ]},
   ];

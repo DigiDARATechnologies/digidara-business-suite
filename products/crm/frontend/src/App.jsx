@@ -14,6 +14,7 @@ const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Employees = lazy(() => import("./pages/Employees.jsx"));
 const Leads = lazy(() => import("./pages/Leads.jsx"));
 const Login = lazy(() => import("./pages/Login.jsx"));
+const RazorpayTest = lazy(() => import("./pages/RazorpayTest.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Tasks = lazy(() => import("./pages/Tasks.jsx"));
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="/communication/whatsapp" element={<PrivateRoute page="whatsapp_messages"><WhatsAppMessages /></PrivateRoute>} />
           <Route path="/reports" element={<PrivateRoute page="reports"><Reports /></PrivateRoute>} />
           <Route path="/employees" element={<PrivateRoute page="employees"><Employees /></PrivateRoute>} />
+          <Route path="/razorpay-test" element={<PrivateRoute page="settings"><RazorpayTest /></PrivateRoute>} />
           <Route path="/settings" element={<PrivateRoute page="settings"><Settings /></PrivateRoute>} />
         </Routes>
       </Suspense>

@@ -39,4 +39,9 @@ networks:
     driver: bridge
 
 volumes:
+  # Preserve the pre-existing production/local data volume while the
+  # containers and shared network are recreated.  Marking it external
+  # prevents `docker compose down` from ever deleting it.
   shared_mysql_data:
+    external: true
+    name: infrastructure_shared-mysql-data

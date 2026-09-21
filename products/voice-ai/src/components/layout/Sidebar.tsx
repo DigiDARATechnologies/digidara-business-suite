@@ -7,7 +7,7 @@ const groups = [
   ["OVERVIEW", [{to:"/dashboard",label:"Overview",icon:BarChart3}]],
   ["ENGAGEMENT", [{to:"/customers",label:"Customers",icon:Users},{to:"/campaigns",label:"Campaigns",icon:Megaphone},{to:"/live-calls",label:"Live Calls",icon:Activity},{to:"/calls",label:"Call History",icon:PhoneCall},{to:"/bulk-calling",label:"Bulk Calling",icon:Sheet}]],
   ["SALES & INTELLIGENCE", [{to:"/leads",label:"Leads",icon:Flame},{to:"/analytics",label:"Analytics",icon:BarChart3},{to:"/knowledge-base",label:"Knowledge Base",icon:BookOpen,digidaraOnly:true},{to:"/my-knowledge-base",label:"My Knowledge Base",icon:Building2},{to:"/playground",label:"Playground",icon:Bot}]],
-  ["ADMINISTRATION", [{to:"/integrations",label:"Integrations",icon:Link2},{to:"/integrations/plivo-number",label:"Calling Number",icon:PhoneCall},{to:"/team",label:"Team & Roles",icon:Users},{to:"/billing",label:"Usage & Billing",icon:CreditCard},{to:"/security",label:"Security",icon:ShieldCheck},{to:"/audit-logs",label:"Audit Logs",icon:ScrollText},{to:"/settings",label:"Settings",icon:Settings}]],
+  ["ADMINISTRATION", [{to:"/integrations",label:"Integrations",icon:Link2},{to:"/integrations/plivo-number",label:"Calling Number",icon:PhoneCall},{to:"/team",label:"Team & Roles",icon:Users},{to:"/billing",label:"Usage & Billing",icon:CreditCard},{to:"/razorpay-test",label:"Razorpay Test",icon:CreditCard},{to:"/security",label:"Security",icon:ShieldCheck},{to:"/audit-logs",label:"Audit Logs",icon:ScrollText},{to:"/settings",label:"Settings",icon:Settings}]],
 ];
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
