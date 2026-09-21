@@ -204,17 +204,28 @@ def build_initial_session_instructions(
     campaign: Mapping[str, Any] | None,
     memory: Any = None,
     tenant_name: str = "DigiDara Technologies",
+    knowledge: str = "",
 ) -> str:
+    """Session prompt for the lean (Tamil) path.
+
+    `knowledge` is the tenant's own short business overview
+    (`memory_kb.get_core_facts`). Per-turn retrieval adds specifics, but a
+    question it misses used to leave the model with no business knowledge
+    at all -- this is the floor under it.
+    """
     language_policy = (
         build_tamil_language_policy()
         if language == "tamil" else build_english_language_policy()
     )
-    return "\n\n".join((
+    parts = [
         build_shared_conversation_policy(tenant_name),
         language_policy,
         build_campaign_context(campaign),
         build_customer_context(customer, memory),
-    ))
+    ]
+    if knowledge and knowledge.strip():
+        parts.append(knowledge.strip())
+    return "\n\n".join(parts)
 
 
 def build_existing_english_session_instructions(
@@ -654,6 +665,7 @@ def initial_prompt_metrics(
     campaign: Mapping[str, Any] | None,
     memory: Any = None,
     tenant_name: str = "DigiDara Technologies",
+    knowledge: str = "",
 ) -> dict[str, int | str]:
     shared = build_shared_conversation_policy(tenant_name)
     language_policy = (
@@ -666,7 +678,7 @@ def initial_prompt_metrics(
         static_policy=shared,
         campaign_context=campaign_context,
         customer_context=customer_context,
-        other=language_policy,
+        other=f"{language_policy}\n\n{knowledge}" if knowledge else language_policy,
     )
     metrics["shared_policy_tokens"] = estimate_prompt_tokens(shared)
     metrics["language_policy_tokens"] = estimate_prompt_tokens(language_policy)

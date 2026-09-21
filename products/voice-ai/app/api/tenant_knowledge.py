@@ -12,7 +12,7 @@ chat/Playground assistant instead and are not tenant-scoped.
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.auth import current_admin
 from app.database.db import get_db
@@ -109,6 +109,69 @@ async def add_document(
         doc_id=doc_id, text=combined_text,
     )
     return AddResult(doc_id=doc_id, collection=collection, lang=lang_normalized, chunks_inserted=chunks)
+
+
+SYNONYM_LANGS = {"any", "en", "ta"}
+
+
+class SynonymIn(BaseModel):
+    term: str = Field(..., min_length=1, max_length=120, description="What callers say, e.g. 'ஆஃபர்'")
+    expansion: str = Field(
+        ..., min_length=1, max_length=500,
+        description="The words your documents use for it, e.g. 'discount package plan'",
+    )
+    lang: str = Field("any", description="'any', 'en' or 'ta'")
+
+
+class SynonymOut(BaseModel):
+    id: int
+    lang: str
+    term: str
+    expansion: str
+
+
+@router.get("/synonyms", response_model=List[SynonymOut], summary="List this tenant's search synonyms")
+def list_synonyms(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    rows = tenant_knowledge_service.list_synonyms(db, admin["tenant_id"])
+    return [
+        SynonymOut(id=row["id"], lang=row["lang"], term=row["term"], expansion=row["expansion"])
+        for row in rows
+    ]
+
+
+@router.put(
+    "/synonyms",
+    response_model=SynonymOut,
+    summary="Add or replace one of this tenant's search synonyms",
+)
+def upsert_synonym(body: SynonymIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    """Teaches the live call lookup that a word callers use means something
+    your documents say differently -- for this tenant only."""
+    lang = body.lang.strip().lower()
+    if lang not in SYNONYM_LANGS:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, f"lang must be one of {sorted(SYNONYM_LANGS)}",
+        )
+    term, expansion = body.term.strip(), body.expansion.strip()
+    if not term or not expansion:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "term and expansion are required")
+    tenant_knowledge_service.upsert_synonym(
+        db, admin["tenant_id"], term=term, expansion=expansion, lang=lang,
+    )
+    row = next(
+        (r for r in tenant_knowledge_service.list_synonyms(db, admin["tenant_id"])
+         if r["term"] == term.lower() and r["lang"] == lang),
+        None,
+    )
+    if row is None:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Synonym was not saved")
+    return SynonymOut(id=row["id"], lang=row["lang"], term=row["term"], expansion=row["expansion"])
+
+
+@router.delete("/synonyms/{synonym_id}", response_model=DeleteResult, summary="Delete one of this tenant's search synonyms")
+def delete_synonym(synonym_id: int, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    deleted = tenant_knowledge_service.delete_synonym(db, admin["tenant_id"], synonym_id)
+    return DeleteResult(doc_id=str(synonym_id), deleted=deleted)
 
 
 @router.delete("/documents/{doc_id}", response_model=DeleteResult, summary="Delete one of this tenant's own documents")

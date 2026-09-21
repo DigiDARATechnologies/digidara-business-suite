@@ -94,6 +94,48 @@ def delete_document(db, tenant_id: int, doc_id: str) -> bool:
     return True
 
 
+def list_synonyms(db, tenant_id: int) -> list[dict[str, Any]]:
+    """A tenant's own search synonyms (see `memory_kb._tenant_synonyms`)."""
+    cursor = db.cursor()
+    cursor.execute(
+        """SELECT id, lang, term, expansion FROM tenant_synonyms
+           WHERE tenant_id=%s ORDER BY term, lang""",
+        (tenant_id,),
+    )
+    return list(cursor.fetchall())
+
+
+def upsert_synonym(db, tenant_id: int, *, term: str, expansion: str, lang: str = "any") -> None:
+    """Adds or replaces one synonym rule for a tenant and refreshes its cache.
+
+    `term` is matched as a lower-cased substring of the caller's words (so a
+    stem like "ஆஃபர்" also catches "ஆஃபர்லாம்"); `expansion` is the extra words
+    the tenant's documents actually use.
+    """
+    cursor = db.cursor()
+    cursor.execute(
+        """INSERT INTO tenant_synonyms (tenant_id, lang, term, expansion)
+           VALUES (%s,%s,%s,%s)
+           ON DUPLICATE KEY UPDATE expansion=VALUES(expansion)""",
+        (tenant_id, lang, term.strip().lower(), expansion.strip()),
+    )
+    db.commit()
+    invalidate_tenant_index(tenant_id)
+
+
+def delete_synonym(db, tenant_id: int, synonym_id: int) -> bool:
+    cursor = db.cursor()
+    cursor.execute(
+        "DELETE FROM tenant_synonyms WHERE tenant_id=%s AND id=%s",
+        (tenant_id, synonym_id),
+    )
+    deleted = cursor.rowcount > 0
+    db.commit()
+    if deleted:
+        invalidate_tenant_index(tenant_id)
+    return deleted
+
+
 def list_documents(db, tenant_id: int) -> list[dict[str, Any]]:
     """Lists a tenant's own uploaded documents (one row per doc_id,
     not per chunk)."""
