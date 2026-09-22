@@ -3358,3 +3358,9 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - Pending commit and push to `product/voice-ai`.
+
+## 2026-09-22 -- Do not classify non-interactions as Cold Leads
+
+- Server data confirmed that customer 47 had only failed or busy zero-duration attempts, whose default `unqualified` qualification was displayed as `Cold Lead` by the frontend.
+- `src/utils/leads.ts` now derives a lead tier only from the latest completed positive-duration call. Operational attempts remain in the call count but customers with no completed interaction display as `Not Yet Scored`.
+- `npm run build` passed locally. Awaiting deployment and push.
