@@ -186,7 +186,12 @@ def generate_response(
     if _is_mock:
         try:
             reply = _chat_completion_via_openai(messages)
-        except Exception:
+        except Exception as exc:
+            # Confirmed against a real Playground call (2026-09-22): this
+            # failure was previously silent, so a real OpenAI-side problem
+            # (e.g. a 429 rate limit, unrelated to this code) looked
+            # identical in the logs to Groq simply never being configured.
+            print(f"[Groq] OpenAI fallback failed, showing the simulation message: {type(exc).__name__}: {exc}")
             return "AI response simulation: Please configure GROQ_API_KEY."
     else:
         response = client.chat.completions.create(model=FAST_MODEL, messages=messages)
