@@ -3335,6 +3335,11 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - The prior `GeoPermissionError` was caused by the legacy stored value `09384283226` being dialed as `+09384283226`. A user-authorized server test using the canonical `+919384283226` was accepted by Plivo, proving the destination is permitted.
 - `telephony_service.normalize_phone()` now removes the eleven-digit domestic leading zero before applying the Indian E.164 prefix. Added a regression test; focused telephony/customer/campaign tests passed (25/25) and `python -m compileall -q app tests` passed.
 
+### Test-server deployment
+
+- Backed up `/opt/voice-ai-test/app/services/telephony_service.py`, deployed only that runtime file, and rebuilt/restarted `voice-ai-test-backend`.
+- The backend became healthy and the deployed function verified `09384283226 -> +919384283226`. Published in `392fa14`.
+
 ---
 
 ## 2026-09-22 -- Restore AI Playground after Groq model retirement
