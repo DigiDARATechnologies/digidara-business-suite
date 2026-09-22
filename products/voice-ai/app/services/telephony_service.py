@@ -31,6 +31,10 @@ def normalize_phone(phone: str) -> str:
     digits = re.sub(r"\D", "", (phone or "").strip())
     if not digits:
         raise ValueError("Phone number is empty")
+    # Legacy customer records may retain India's domestic trunk prefix.
+    # Plivo needs E.164, so 09384283226 must dial as +919384283226.
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
     if len(digits) == 10:
         return f"+91{digits}"
     if digits.startswith("91") and len(digits) == 12:

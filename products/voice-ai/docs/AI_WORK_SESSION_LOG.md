@@ -3330,6 +3330,11 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Letter-containing values are rejected. Legacy Excel values stored as a ten-digit number followed by `.0` remain readable; this corrected a temporary `/customers` response-validation failure during test-server verification.
 - Verification: focused customer/campaign tests 19/19 passed; `python -m compileall -q app tests` passed. Full suite ran 589 tests with only the two known unrelated Razorpay `pkg_resources` import errors and one skip. Test server backend was rebuilt and verified healthy; all 23 tenant-1 customer records validate through `CustomerResponse`.
 
+## 2026-09-22 -- Fix legacy Indian phone dialing
+
+- The prior `GeoPermissionError` was caused by the legacy stored value `09384283226` being dialed as `+09384283226`. A user-authorized server test using the canonical `+919384283226` was accepted by Plivo, proving the destination is permitted.
+- `telephony_service.normalize_phone()` now removes the eleven-digit domestic leading zero before applying the Indian E.164 prefix. Added a regression test; focused telephony/customer/campaign tests passed (25/25) and `python -m compileall -q app tests` passed.
+
 ---
 
 ## 2026-09-22 -- Restore AI Playground after Groq model retirement

@@ -7,7 +7,7 @@ from app.services.call_guardrail_service import (
     evaluate_call_guardrails,
 )
 from app.services.telephony.base import CreateCallResult
-from app.services.telephony_service import start_outbound_call
+from app.services.telephony_service import normalize_phone, start_outbound_call
 
 
 class CallGuardrailServiceTests(unittest.TestCase):
@@ -82,6 +82,9 @@ class CallGuardrailServiceTests(unittest.TestCase):
         with patch.dict(os.environ, {"CALL_MAX_DURATION_SECONDS": "invalid"}):
             with self.assertRaisesRegex(ValueError, "must be an integer"):
                 call_duration_limit_seconds()
+
+    def test_normalize_phone_removes_legacy_indian_trunk_prefix(self):
+        self.assertEqual(normalize_phone("09384283226"), "+919384283226")
 
     def test_shared_outbound_path_passes_duration_limit_to_provider(self):
         db = MagicMock()
