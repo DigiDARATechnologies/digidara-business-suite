@@ -27,6 +27,7 @@ export interface CallLog {
   customer_id?: number | null;
   campaign_id?: number | null;
   call_sid?: string | null;
+  call_direction?: "inbound" | "outbound" | string | null;
   provider?: string | null;
   provider_request_id?: string | null;
   provider_call_id?: string | null;

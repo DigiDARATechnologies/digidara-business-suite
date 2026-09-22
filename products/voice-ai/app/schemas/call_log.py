@@ -5,6 +5,10 @@ class CallLogBase(BaseModel):
     customer_id: Optional[int] = Field(None, description="The ID of the customer associated with the call")
     campaign_id: Optional[int] = Field(None, description="The ID of the campaign associated with the call")
     call_sid: Optional[str] = Field(None, description="Historical provider ID compatibility alias")
+    # Stored on every call_logs row (see plivo.py/call.py) but never returned
+    # to the frontend -- the Call History page had no way to tell an inbound
+    # call from an outbound one, or filter by it (Voice AI bug tracker).
+    call_direction: Optional[str] = Field(None, description="'inbound' or 'outbound'")
     provider: Optional[str] = None
     provider_request_id: Optional[str] = None
     provider_call_id: Optional[str] = None
