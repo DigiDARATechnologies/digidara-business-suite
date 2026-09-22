@@ -51,7 +51,9 @@ _is_mock = api_key == "mock_key_placeholder"
 
 # Fast model for live-call turns (latency-critical), heavier model only for
 # the post-call analysis/extraction passes where a few extra seconds is fine.
-FAST_MODEL = "llama-3.1-8b-instant"
+# Groq retired llama-3.1-8b-instant for developer-tier accounts on 2026-08-16.
+# Keep the Playground and non-Realtime reply paths on Groq's supported successor.
+FAST_MODEL = "openai/gpt-oss-20b"
 ANALYSIS_MODEL = "llama-3.3-70b-versatile"
 
 client = Groq(api_key=api_key) if not _is_mock else None

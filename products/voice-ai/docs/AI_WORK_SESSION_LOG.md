@@ -3322,3 +3322,22 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ### Commit/push status
 
 - No new commits from this entry -- this was verification only, using code already pushed in `1f3e7a2` (voice-ai) and `519fe38` (crm).
+
+---
+
+## 2026-09-22 -- Restore AI Playground after Groq model retirement
+
+### Root cause and fix
+
+- A real Playground request reached Groq successfully but returned HTTP 404 because the hard-coded `llama-3.1-8b-instant` model is retired for the configured developer-tier account.
+- Changed `FAST_MODEL` in `app/services/groq_service.py` to Groq's documented replacement, `openai/gpt-oss-20b`. This is used by the Playground and other non-Realtime Groq reply paths.
+- Added a unit assertion that the direct Groq response path sends the replacement model ID.
+
+### Verification
+
+- `python -m unittest tests.test_groq_service -v`: 8 tests passed.
+- Deployed to the test server only after local verification and confirmed the backend became healthy; a live Playground response succeeded.
+
+### Commit/push status
+
+- Pending commit and push to `product/voice-ai`.
