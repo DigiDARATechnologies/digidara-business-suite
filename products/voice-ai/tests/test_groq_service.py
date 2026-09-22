@@ -87,6 +87,26 @@ class PlaygroundOpenAIFallbackTests(unittest.TestCase):
             reply = generate_response("Sell the AI course.", "What are the fees?")
         self.assertEqual(reply, "AI response simulation: Please configure GROQ_API_KEY.")
 
+    def test_an_openai_side_failure_is_logged_not_swallowed_silently(self):
+        """Real incident (2026-09-22): the Playground showed the simulation
+        message while OpenAI was actually configured and reachable --
+        OpenAI itself was returning 429 Too Many Requests. That failure was
+        previously silent, indistinguishable in the logs from Groq simply
+        being unconfigured. Confirms the real exception now reaches stdout
+        (where the deployed container's logs come from) before falling
+        back to the friendly message."""
+
+        def _boom(_messages):
+            raise RuntimeError("429 Too Many Requests")
+
+        with patch.object(groq_service, "_is_mock", True), \
+             patch.object(groq_service, "_chat_completion_via_openai", side_effect=_boom), \
+             patch("builtins.print") as fake_print:
+            reply = generate_response("Sell the AI course.", "What are the fees?")
+        self.assertEqual(reply, "AI response simulation: Please configure GROQ_API_KEY.")
+        logged = " ".join(str(call) for call in fake_print.call_args_list)
+        self.assertIn("429 Too Many Requests", logged)
+
     def test_uses_groq_directly_when_it_is_configured_not_the_openai_fallback(self):
         fake_client = MagicMock()
         fake_client.chat.completions.create.return_value.choices = [
