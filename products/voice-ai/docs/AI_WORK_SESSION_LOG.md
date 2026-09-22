@@ -3365,6 +3365,12 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - `src/utils/leads.ts` now derives a lead tier only from the latest completed positive-duration call. Operational attempts remain in the call count but customers with no completed interaction display as `Not Yet Scored`.
 - `npm run build` passed locally. Awaiting deployment and push.
 
+## 2026-09-22 -- Show failure reasons for zero-duration failed calls
+
+- Zero-duration failed calls with no customer interaction previously received the misleading “No meaningful customer response captured” summary.
+- The fallback now states that the call did not connect and displays the stored provider failure reason, or clearly says when it was unavailable. `finalize_call_log` passes the stored reason to the summary builder.
+- Targeted call-summary/call-log tests passed (14/14), and compilation passed. Awaiting deployment and push.
+
 ### Test-server deployment
 
 - Backed up and deployed only `src/utils/leads.ts`, then rebuilt the frontend image. The container build completed successfully and the published frontend returned HTTP 200.

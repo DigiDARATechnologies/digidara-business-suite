@@ -245,6 +245,7 @@ def finalize_call_log(
     lead_score = log.get("lead_score")
     lead_status = log.get("lead_status")
     qualification = log.get("qualification") or "unqualified"
+    failure_reason = log.get("failure_reason")
     followup_required = bool(log.get("followup_required"))
 
     analysis_dict: Dict[str, Any] = {
@@ -301,7 +302,7 @@ def finalize_call_log(
             print("Failed to generate summary:", e)
 
     summary, quick_summary = build_call_summary(
-        analysis_dict, transcript or "", status
+        analysis_dict, transcript or "", status, failure_reason
     )
     # Calendar booking is a durable Voice-owned outcome. Preserve it alongside
     # (rather than instead of) the generated call summary during finalization.
