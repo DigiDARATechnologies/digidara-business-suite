@@ -3398,3 +3398,8 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - The active `/playground` route now keeps its conversation history in an independently scrollable panel, automatically following newly added messages rather than extending the entire page.
 - The message composer keeps a non-shrinking, single-line 96px Send button. The settings card remains content-height and the conversation panel stays clear of the fixed assistant widget on desktop and mobile.
 - The frontend production build passed. The user verified the deployment on the test server after the frontend-only corrective deployment.
+
+## 2026-09-23 -- Clear protected dashboard state on logout
+
+- Logout cancels and clears React Query's in-memory cache before removing the session token and user record, then replaces the browser location with `/login`. A later dashboard URL or refresh starts unauthenticated.
+- The frontend production build passed and the user verified the test-server deployment.
