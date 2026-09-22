@@ -37,6 +37,7 @@ export function Calls() {
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [statusFilter, setStatusFilter] = useState("");
+  const [directionFilter, setDirectionFilter] = useState<"all" | "inbound" | "outbound">("all");
   const [alertsOnly, setAlertsOnly] = useState(searchParams.get("alerts") === "1");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -70,6 +71,7 @@ export function Calls() {
           .toLowerCase();
         if (search && !haystack.includes(search.toLowerCase())) return false;
         if (statusFilter && normalizedStatus(log.status, log.call_status) !== statusFilter) return false;
+        if (directionFilter !== "all" && (log.call_direction || "") !== directionFilter) return false;
         if (alertsOnly && !log.is_abnormal) return false;
         const created = parsed(log.created_at);
         if (from && created && isBefore(created, parseISO(from))) return false;
@@ -81,12 +83,22 @@ export function Calls() {
         const tb = parsed(b.created_at)?.getTime() || 0;
         return tb - ta;
       });
-  }, [logs, search, statusFilter, alertsOnly, from, to, customerMap]);
+  }, [logs, search, statusFilter, directionFilter, alertsOnly, from, to, customerMap]);
 
   const uniqueStatuses = useMemo(
     () => Array.from(new Set(logs.map((log) => normalizedStatus(log.status, log.call_status)))).sort(),
     [logs]
   );
+
+  const directionCounts = useMemo(() => {
+    const counts = { all: 0, inbound: 0, outbound: 0 };
+    logs.forEach((log) => {
+      counts.all += 1;
+      if (log.call_direction === "inbound") counts.inbound += 1;
+      else if (log.call_direction === "outbound") counts.outbound += 1;
+    });
+    return counts;
+  }, [logs]);
 
   if (initialCalls.isLoading) return <Skeleton className="h-[70vh]" />;
 
@@ -127,6 +139,22 @@ export function Calls() {
       )}
 
       <Card>
+        <div className="source-filter-tabs" role="tablist" aria-label="Filter calls by direction">
+          {(["all", "inbound", "outbound"] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={directionFilter === key}
+              className={`source-filter-tab ${directionFilter === key ? "active" : ""}`}
+              onClick={() => setDirectionFilter(key)}
+            >
+              {key === "all" ? "All" : key === "inbound" ? "Inbound" : "Outbound"}
+              <span className="source-filter-count">{directionCounts[key]}</span>
+            </button>
+          ))}
+        </div>
+
         <div className="calls-filters">
           <label className="relative">
             <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
@@ -161,7 +189,7 @@ export function Calls() {
             <thead>
               <tr>
                 <th>Customer</th>
-                <th>Provider call ID</th>
+                <th>Direction</th>
                 <th>Status</th>
                 <th>Lead</th>
                 <th>Health</th>
@@ -187,8 +215,10 @@ export function Calls() {
                   <td className="font-semibold text-slate-900">
                     {log.customer_id ? (customerMap.get(log.customer_id) || `#${log.customer_id}`) : "--"}
                   </td>
-                  <td className="max-w-[160px] truncate font-mono text-xs text-slate-500">
-                    {log.provider_call_id || log.call_sid || `#${log.id}`}
+                  <td>
+                    <Badge tone={log.call_direction === "inbound" ? "blue" : "gray"}>
+                      {log.call_direction === "inbound" ? "Inbound" : log.call_direction === "outbound" ? "Outbound" : "--"}
+                    </Badge>
                   </td>
                   <td>
                     <Badge tone={statusTone(log.status, log.call_status)}>
@@ -233,9 +263,16 @@ export function Calls() {
               onClick={() => setSelected(log)}
             >
               <div className="flex items-center justify-between">
-                <Badge tone={statusTone(log.status, log.call_status)}>
-                  {normalizedStatus(log.status, log.call_status)}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge tone={statusTone(log.status, log.call_status)}>
+                    {normalizedStatus(log.status, log.call_status)}
+                  </Badge>
+                  {log.call_direction && (
+                    <Badge tone={log.call_direction === "inbound" ? "blue" : "gray"}>
+                      {log.call_direction === "inbound" ? "Inbound" : "Outbound"}
+                    </Badge>
+                  )}
+                </div>
                 <span className="text-sm font-bold tabular-nums">
                   <DurationCell log={log} />
                 </span>

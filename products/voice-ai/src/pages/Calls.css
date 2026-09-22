@@ -2,6 +2,29 @@
   @apply mb-4 grid gap-3 sm:grid-cols-2 md:grid-cols-[1fr_180px_160px_160px];
 }
 
+/* Same tab style as the Customers page's Inbound/Outbound filter, so the
+   Call History page offers the same way to separate inbound and outbound
+   calls (Voice AI bug tracker). */
+.source-filter-tabs {
+  @apply mb-4 flex w-fit gap-1 rounded-lg bg-slate-100 p-1;
+}
+
+.source-filter-tab {
+  @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-semibold text-slate-500 transition-colors;
+}
+
+.source-filter-tab.active {
+  @apply bg-white text-slate-900 shadow-sm;
+}
+
+.source-filter-count {
+  @apply rounded-full bg-slate-200 px-1.5 py-0.5 text-xs font-bold text-slate-600;
+}
+
+.source-filter-tab.active .source-filter-count {
+  @apply bg-indigo-100 text-indigo-700;
+}
+
 .live-strip {
   @apply flex flex-wrap items-center gap-3 overflow-x-auto rounded-xl border border-amber-100 bg-amber-50 p-3;
 }
