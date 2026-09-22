@@ -3373,5 +3373,10 @@ User approved three further fixes directly from the Call 123 investigation, agai
 
 ### Test-server deployment
 
+- Backed up and deployed only `app/services/call_summary.py` and `app/services/call_log_service.py`, then rebuilt/restarted `voice-ai-test-backend`.
+- Backend health returned successfully. The deployed fallback was directly verified to display `Failure reason: Destination Country Barred` and its concise failed-call label.
+
+### Test-server deployment
+
 - Backed up and deployed only `src/utils/leads.ts`, then rebuilt the frontend image. The container build completed successfully and the published frontend returned HTTP 200.
 - The frontend container's existing Docker health check probes a refused internal endpoint and reports unhealthy despite the working HTTP response; this is unrelated to the lead-derivation change and was not altered.
