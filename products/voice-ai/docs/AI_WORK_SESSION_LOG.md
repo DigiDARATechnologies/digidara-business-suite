@@ -3323,6 +3323,12 @@ User approved three further fixes directly from the Call 123 investigation, agai
 
 - No new commits from this entry -- this was verification only, using code already pushed in `1f3e7a2` (voice-ai) and `519fe38` (crm).
 
+## 2026-09-22 -- Prevent the customer page crashing on invalid phone validation
+
+- The API correctly rejected alphabetic customer phone input with FastAPI HTTP 422, but its Pydantic `detail` response is an array. The shared frontend error helper returned that array directly to `react-hot-toast`, causing React to attempt to render error objects and leave the customer page blank.
+- `src/api/client.ts` now turns array-form validation details into a readable text message. `src/pages/Customers.tsx` also blocks alphabetic phone input before sending the request, showing a clear validation message instead.
+- Frontend production build passed locally. User-authorized test-server deployment backed up the two affected runtime files in `/opt/voice-ai-test/.codex-backups/customer-phone-ui-20260922-230704/`, then rebuilt/recreated only the frontend service. The public `/customers` route returned HTTP 200 and serves the new hashed JavaScript bundle. No commit or push has been performed yet.
+
 ## 2026-09-22 -- Prevent duplicate customer records from equivalent phone formats
 
 - Root cause: customer creation only checked email and stored raw phone formatting. Tenant 21 on the test server contained both `9384283226` and `09384283226`; the database was read-only during diagnosis and no records were removed.

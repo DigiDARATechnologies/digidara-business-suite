@@ -122,6 +122,11 @@ export function Customers() {
       toast.error("Name and valid email are required.");
       return;
     }
+    const phone = form.phone?.trim() || "";
+    if (phone && !/^\+?[\d\s().-]+$/.test(phone)) {
+      toast.error("Phone number may contain only digits and phone formatting characters.");
+      return;
+    }
     try {
       await saveCustomer.mutateAsync({ id: editing?.id, payload: form });
       toast.success(editing ? "Customer updated." : "Customer added.");
