@@ -3392,3 +3392,9 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Customer create/edit now reject the reported `.cm` suffix and a suffix containing digits such as `.c0d`, without changing the text the user entered. The customer form performs the same validation before submitting.
 - Existing saved customer rows remain readable: `CustomerResponse` is separate from the create/edit validation model, so legacy invalid values cannot make the complete `/customers` API response fail.
 - Focused customer tests passed (11/11), Python compilation passed, and the frontend production build passed. The test server was deployed and verified: backend healthy, all 41 stored customer rows serializable, and public `/customers` returned HTTP 200. No customer records were changed or deleted.
+
+## 2026-09-23 -- Stabilize Playground conversation layout
+
+- The active `/playground` route now keeps its conversation history in an independently scrollable panel, automatically following newly added messages rather than extending the entire page.
+- The message composer keeps a non-shrinking, single-line 96px Send button. The settings card remains content-height and the conversation panel stays clear of the fixed assistant widget on desktop and mobile.
+- The frontend production build passed. The user verified the deployment on the test server after the frontend-only corrective deployment.
