@@ -874,10 +874,18 @@ async def openai_realtime(
         f"initial_estimate={prompt_metrics.get('total_estimated_tokens', 0)} "
         f"budget={max_initial_prompt_tokens}"
     )
+    # Tamil defaulted OFF since the original migration, with no recorded reason
+    # -- English has always defaulted ON. Real calls 204/206 (2026-09-21) show
+    # garbled Tamil transcripts (e.g. "மக்கனிக்கல் ஹுச்தாப் கோர்ஸ்") from a
+    # course-name question OpenAI's own reply proves it understood correctly,
+    # i.e. the model recovered but the stored/logged transcript did not --
+    # consistent with noisy/quiet raw audio reaching transcription unfiltered.
+    # Matching Tamil to English's default here (both now "true" unless a
+    # deployment opts out) is the fix for that class of failure.
     enhancement_setting = _clean_env_value(
         "INBOUND_AUDIO_ENHANCEMENT_TAMIL" if language == "tamil"
         else "INBOUND_AUDIO_ENHANCEMENT",
-        "false" if language == "tamil" else "true",
+        "true",
     )
     enhance_input = enhancement_setting.lower() in {"1", "true", "yes", "on"}
     input_enhancer = MuLawSpeechEnhancer(
