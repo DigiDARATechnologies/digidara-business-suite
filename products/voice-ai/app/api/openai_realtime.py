@@ -97,6 +97,7 @@ from app.services.conversation_policy_service import (
     count_response_sentences,
     count_response_words,
     initial_prompt_metrics,
+    is_dominantly_tamil_script,
     is_do_not_call_intent,
     is_end_call_intent,
     is_not_interested_intent,
@@ -2143,19 +2144,38 @@ async def openai_realtime(
                 if response_latency_started_at is None:
                     response_latency_started_at = time.monotonic()
 
+                previous_response_language = response_language
                 if latest_intent == "language_switch":
                     # resolve_named_language recognises the language name in
                     # either script -- a bare "english" in text.casefold()
                     # check here previously missed a Tamil-script request for
                     # English (e.g. "இங்கிலீஷ்ல பேசு") and silently defaulted
                     # it to Tamil instead.
-                    previous_response_language = response_language
                     response_language = resolve_named_language(text) or "tamil"
                     if response_language not in allowed_languages:
                         # This line does not speak the requested language
                         # (receptionist.allowed_languages): stay put. The voice
                         # re-resolve below is then a no-op for the same language.
                         response_language = previous_response_language
+                elif (
+                    response_language == "english"
+                    and "tamil" in allowed_languages
+                    and resolve_named_language(text) is None
+                    and is_dominantly_tamil_script(text)
+                ):
+                    # Bug tracker "AI Responds in English to Tamil Input"
+                    # (verified on real call 212, 2026-09-22): once switched to
+                    # English by an explicit request, a caller who simply
+                    # resumed speaking Tamil -- no new explicit request -- kept
+                    # being answered in English, because response_language
+                    # previously only ever changed on an explicit "switch"
+                    # intent. This re-syncs it to what the caller is actually
+                    # speaking, matching the language guardrail's own stated
+                    # rule. Left untouched: a request naming a language at all
+                    # (English, Tamil, or an unsupported one) -- that is
+                    # entirely the explicit-request branch above, unaffected.
+                    response_language = "tamil"
+                if response_language != previous_response_language:
                     # The initial session.update (voice/speed) is resolved once
                     # from the customer's starting language and never revisited,
                     # so a mid-call switch previously changed the reply *text*
