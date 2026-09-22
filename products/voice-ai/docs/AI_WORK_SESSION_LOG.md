@@ -3364,3 +3364,8 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Server data confirmed that customer 47 had only failed or busy zero-duration attempts, whose default `unqualified` qualification was displayed as `Cold Lead` by the frontend.
 - `src/utils/leads.ts` now derives a lead tier only from the latest completed positive-duration call. Operational attempts remain in the call count but customers with no completed interaction display as `Not Yet Scored`.
 - `npm run build` passed locally. Awaiting deployment and push.
+
+### Test-server deployment
+
+- Backed up and deployed only `src/utils/leads.ts`, then rebuilt the frontend image. The container build completed successfully and the published frontend returned HTTP 200.
+- The frontend container's existing Docker health check probes a refused internal endpoint and reports unhealthy despite the working HTTP response; this is unrelated to the lead-derivation change and was not altered.
