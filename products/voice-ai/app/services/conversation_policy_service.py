@@ -92,6 +92,33 @@ def resolve_named_language(text: str) -> str | None:
     return None
 
 
+_TAMIL_SCRIPT_RE = re.compile(r"[஀-௿]")
+_LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
+
+
+def is_dominantly_tamil_script(text: str) -> bool:
+    """Whether a turn's transcript is Tamil speech, not just a loanword or two.
+
+    Voice AI bug tracker, "AI Responds in English to Tamil Input" (verified
+    on real call 212, 2026-09-22): after an earlier explicit switch to
+    English, a caller who simply resumed speaking Tamil -- with no new
+    explicit "switch back" request -- kept being answered in English,
+    because response_language only ever changes on an explicit request.
+    This lets openai_realtime.py re-sync response_language to what the
+    caller is actually speaking, matching the language guardrail's own
+    stated rule ("stay in the language the caller is actually speaking").
+
+    Requires a real margin (at least 4 Tamil-script characters and more of
+    them than Latin letters) so a short Tanglish aside ("AI course-ah?") or
+    a single English loanword inside a mostly-Tamil sentence doesn't count
+    as "dominantly Tamil" on too little evidence, and a stray Tamil word
+    inside an English sentence doesn't trigger it either.
+    """
+    tamil_chars = len(_TAMIL_SCRIPT_RE.findall(text or ""))
+    latin_chars = len(_LATIN_LETTER_RE.findall(text or ""))
+    return tamil_chars >= 4 and tamil_chars > latin_chars
+
+
 SUPPORTED_CALL_LANGUAGES = ("english", "tamil")
 _LANGUAGE_LABELS = {"english": "English", "tamil": "Tamil"}
 

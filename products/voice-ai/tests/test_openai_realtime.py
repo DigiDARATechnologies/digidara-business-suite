@@ -753,6 +753,32 @@ class LanguageFlowTests(unittest.TestCase):
         self.assertIn("switched_voice", switch_block)
         self.assertIn("switched_speed", switch_block)
 
+    def test_caller_resuming_tamil_without_a_request_re_syncs_response_language(self):
+        """Bug tracker "AI Responds in English to Tamil Input" (real call
+        212, 2026-09-22): after an earlier explicit switch to English, a
+        caller who simply resumed speaking Tamil -- no new explicit "switch
+        back" request -- kept being answered in English, because
+        response_language previously only ever changed on a "language_switch"
+        classified intent. Explicit requests (English, Tamil, or an
+        unsupported language such as Hindi) are untouched -- they stay
+        entirely in the branch above."""
+        source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
+        switch_index = source.index("previous_response_language = response_language")
+        next_intent_index = source.index('if latest_intent == "stop":')
+        block = source[switch_index:next_intent_index]
+        self.assertIn('response_language == "english"', block)
+        self.assertIn('"tamil" in allowed_languages', block)
+        self.assertIn("resolve_named_language(text) is None", block)
+        self.assertIn("is_dominantly_tamil_script(text)", block)
+        self.assertIn('response_language = "tamil"', block)
+        # The voice/speed session.update must fire for this path too, not
+        # only for an explicit language_switch intent.
+        self.assertIn("if response_language != previous_response_language:", block)
+        self.assertLess(
+            block.index("if response_language != previous_response_language:"),
+            block.index("resolve_realtime_voice(response_language)"),
+        )
+
     def test_sarvam_tamil_tts_streams_sentence_by_sentence_and_reuses_barge_in_scaffolding(self):
         """Opt-in Sarvam Tamil voice (TAMIL_TTS_PROVIDER=sarvam), added after a
         direct comparison against a competitor's more natural-sounding Tamil
@@ -1437,7 +1463,7 @@ class InboundCallQualityRegressionTests(unittest.TestCase):
 
     def test_language_switch_only_happens_for_an_allowed_language(self):
         source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
-        switch_index = source.index('if latest_intent == "language_switch":')
+        switch_index = source.index("previous_response_language = response_language")
         switch_block = source[switch_index:source.index('if latest_intent == "stop":')]
         self.assertIn("previous_response_language = response_language", switch_block)
         self.assertIn("if response_language not in allowed_languages:", switch_block)

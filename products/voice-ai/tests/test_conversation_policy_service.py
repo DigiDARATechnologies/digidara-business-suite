@@ -20,6 +20,7 @@ from app.services.conversation_policy_service import (
     initial_prompt_metrics,
     is_callback_intent,
     is_do_not_call_intent,
+    is_dominantly_tamil_script,
     is_end_call_intent,
     is_not_interested_intent,
     is_repeat_request,
@@ -406,6 +407,28 @@ class IntentPlannerTests(unittest.TestCase):
         for text in ("இங்கிலீஷ்ல பேசு", "ஆங்கிலத்துல பேசுங்க"):
             self.assertEqual(classify_intent(text, "tamil"), "language_switch", text)
             self.assertEqual(resolve_named_language(text), "english", text)
+
+    def test_is_dominantly_tamil_script_recognises_real_tamil_speech(self):
+        """Voice AI bug tracker, "AI Responds in English to Tamil Input"
+        (real call 212, 2026-09-22): a caller's plain Tamil turn, naming no
+        language, must be recognised as Tamil speech so response_language
+        can re-sync to it."""
+        self.assertTrue(is_dominantly_tamil_script(
+            "எனக்கு சென்னையி அண்ட் ஏஜென்ட்கே கோர்ஸ் பற்றி கொஞ்சம் சொல்ல முடியுமா?"
+        ))
+        self.assertTrue(is_dominantly_tamil_script("கட்டணம் எவ்வளவு?"))
+
+    def test_is_dominantly_tamil_script_rejects_english_and_light_tanglish(self):
+        """A short Tanglish aside, or plain English, must not be mistaken
+        for a language switch back to Tamil -- only real margin counts."""
+        for text in (
+            "What are the course fees?",
+            "AI course-ah?",
+            "Okay",
+            "",
+            None,
+        ):
+            self.assertFalse(is_dominantly_tamil_script(text), text)
 
     def test_resolve_named_language_recognises_both_scripts(self):
         self.assertEqual(resolve_named_language("Speak in English"), "english")
