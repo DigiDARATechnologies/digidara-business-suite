@@ -16,7 +16,8 @@ from app.services.google_sheets_service import update_sheet_status
 class UpsertCustomerTests(unittest.TestCase):
     def test_creates_new_customer_when_none_matches_phone(self):
         conn = MagicMock()
-        with patch.object(customer_service, "get_customer_by_email", return_value=None) as get_mock, \
+        with patch.object(customer_service, "get_customer_by_normalized_phone", return_value=None), \
+             patch.object(customer_service, "get_customer_by_email", return_value=None) as get_mock, \
              patch.object(customer_service, "create_customer", return_value={"id": 42}) as create_mock, \
              patch.object(customer_service, "update_customer") as update_mock:
             customer_id = customer_service.upsert_customer(
@@ -49,6 +50,19 @@ class UpsertCustomerTests(unittest.TestCase):
         update_mock.assert_called_once()
         self.assertEqual(update_mock.call_args[0][1], 7)
 
+    def test_updates_an_existing_customer_when_only_phone_format_matches(self):
+        conn = MagicMock()
+        existing = {"id": 47, "name": "Existing"}
+        with patch.object(customer_service, "get_customer_by_normalized_phone", return_value=existing), \
+             patch.object(customer_service, "get_customer_by_email") as email_lookup, \
+             patch.object(customer_service, "create_customer") as create_mock, \
+             patch.object(customer_service, "update_customer") as update_mock:
+            customer_id = customer_service.upsert_customer(conn, tenant_id=21, name="Existing", phone="09384283226")
+        self.assertEqual(customer_id, 47)
+        email_lookup.assert_not_called()
+        create_mock.assert_not_called()
+        self.assertEqual(update_mock.call_args.args[3].phone, "9384283226")
+
     def test_rejects_empty_phone(self):
         conn = MagicMock()
         with self.assertRaises(ValueError):
@@ -58,7 +72,8 @@ class UpsertCustomerTests(unittest.TestCase):
         # customers.language is NOT NULL, so a brand-new customer can never be
         # created with language=None -- it must default to a real value.
         conn = MagicMock()
-        with patch.object(customer_service, "get_customer_by_email", return_value=None), \
+        with patch.object(customer_service, "get_customer_by_normalized_phone", return_value=None), \
+             patch.object(customer_service, "get_customer_by_email", return_value=None), \
              patch.object(customer_service, "create_customer", return_value={"id": 1}) as create_mock, \
              patch.object(customer_service, "update_customer"):
             customer_service.upsert_customer(conn, tenant_id=9, name="X", phone="9000000000", language="french")
@@ -70,7 +85,8 @@ class UpsertCustomerTests(unittest.TestCase):
         # Regression test: a sheet row with no Language column (language=None)
         # must not raise an IntegrityError against the NOT NULL column.
         conn = MagicMock()
-        with patch.object(customer_service, "get_customer_by_email", return_value=None), \
+        with patch.object(customer_service, "get_customer_by_normalized_phone", return_value=None), \
+             patch.object(customer_service, "get_customer_by_email", return_value=None), \
              patch.object(customer_service, "create_customer", return_value={"id": 2}) as create_mock, \
              patch.object(customer_service, "update_customer"):
             customer_service.upsert_customer(conn, tenant_id=9, name="Y", phone="9000000001", language=None)

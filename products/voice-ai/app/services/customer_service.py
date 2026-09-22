@@ -1,7 +1,7 @@
 import datetime
 import re
 from typing import List, Optional, Dict, Any
-from app.schemas.customer import CustomerCreate, CustomerUpdate
+from app.schemas.customer import CustomerCreate, CustomerUpdate, normalize_customer_phone
 
 # The standard column set for a customer record -- shared by every read
 # below so a schema change (e.g. a new column that should be part of the
@@ -43,6 +43,35 @@ def get_customer_by_email(
         return row_to_dict(row)
     return None
 
+
+def get_customer_by_normalized_phone(
+    conn: Any, phone: str, tenant_id: int, exclude_customer_id: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Find a tenant customer by phone despite legacy display formatting."""
+    normalized_phone = normalize_customer_phone(phone)
+    if not normalized_phone:
+        return None
+    cursor = conn.cursor()
+    exclusion = "" if exclude_customer_id is None else " AND id <> %s"
+    query = f"""
+        SELECT {_CUSTOMER_COLUMNS} FROM customers
+        WHERE tenant_id=%s
+          AND CASE
+                WHEN REGEXP_REPLACE(phone, '[^0-9]', '') REGEXP '^0[0-9]{{10}}$'
+                    THEN SUBSTRING(REGEXP_REPLACE(phone, '[^0-9]', ''), 2)
+                WHEN REGEXP_REPLACE(phone, '[^0-9]', '') REGEXP '^91[0-9]{{10}}$'
+                    THEN SUBSTRING(REGEXP_REPLACE(phone, '[^0-9]', ''), 3)
+                ELSE REGEXP_REPLACE(phone, '[^0-9]', '')
+              END = %s{exclusion}
+        ORDER BY id DESC LIMIT 1
+    """
+    values = [tenant_id, normalized_phone]
+    if exclude_customer_id is not None:
+        values.append(exclude_customer_id)
+    cursor.execute(query, tuple(values))
+    row = cursor.fetchone()
+    return row_to_dict(row) if row else None
+
 def get_all_customers(
     conn: Any, tenant_id: int, skip: int = 0, limit: int = 100,
 ) -> List[Dict[str, Any]]:
@@ -61,6 +90,7 @@ def create_customer(
     """Inserts a new customer. Raises pymysql.IntegrityError if email is a duplicate."""
     cursor = conn.cursor()
     data = customer_in.model_dump()
+    data["phone"] = normalize_customer_phone(data.get("phone"))
     fields = ["tenant_id"]
     placeholders = ["%s"]
     values = [tenant_id]
@@ -86,6 +116,8 @@ def update_customer(
         return None
 
     update_data = customer_in.model_dump(exclude_unset=True)
+    if "phone" in update_data:
+        update_data["phone"] = normalize_customer_phone(update_data["phone"])
     if not update_data:
         return existing
 
@@ -123,7 +155,7 @@ def upsert_customer(
     (`{digits}@example.com`) is used as the lookup/uniqueness key. Returns
     the customer id.
     """
-    clean_phone = re.sub(r"\D", "", phone or "")
+    clean_phone = normalize_customer_phone(phone)
     if not clean_phone:
         raise ValueError("Phone number is empty")
     mock_email = f"{clean_phone}@example.com"
@@ -132,12 +164,14 @@ def upsert_customer(
     if normalized_language not in (None, "english", "tamil"):
         normalized_language = None
 
-    existing = get_customer_by_email(conn, mock_email, tenant_id)
+    existing = get_customer_by_normalized_phone(conn, clean_phone, tenant_id)
+    if not existing:
+        existing = get_customer_by_email(conn, mock_email, tenant_id)
     if existing:
         customer_id = existing["id"]
         update_kwargs = {
             "name": name or existing.get("name"),
-            "phone": phone,
+            "phone": clean_phone,
             "investigated_course": investigated_course,
             "internship_or_course": internship_or_course,
             "course_duration": course_duration,
@@ -155,7 +189,7 @@ def upsert_customer(
         created = create_customer(conn, tenant_id, CustomerCreate(
             name=name or "Customer",
             email=mock_email,
-            phone=phone,
+            phone=clean_phone,
             # customers.language is NOT NULL; default brand-new customers to
             # english when no language is specified, matching the rest of the
             # app's established default (e.g. app/api/call.py).

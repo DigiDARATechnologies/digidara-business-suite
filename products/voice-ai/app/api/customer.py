@@ -30,6 +30,16 @@ def create_customer(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Customer with email '{customer_in.email}' already exists."
             )
+
+        if customer_in.phone:
+            existing_phone = customer_service.get_customer_by_normalized_phone(
+                db, customer_in.phone, admin["tenant_id"]
+            )
+            if existing_phone:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A customer with this phone number already exists."
+                )
         
         return customer_service.create_customer(
             db, admin["tenant_id"], customer_in
@@ -104,6 +114,16 @@ def update_customer(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Customer with email '{customer_in.email}' already exists."
+            )
+
+    if customer_in.phone:
+        existing_phone = customer_service.get_customer_by_normalized_phone(
+            db, customer_in.phone, admin["tenant_id"], exclude_customer_id=id
+        )
+        if existing_phone:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A customer with this phone number already exists."
             )
 
     try:

@@ -3323,6 +3323,13 @@ User approved three further fixes directly from the Call 123 investigation, agai
 
 - No new commits from this entry -- this was verification only, using code already pushed in `1f3e7a2` (voice-ai) and `519fe38` (crm).
 
+## 2026-09-22 -- Prevent duplicate customer records from equivalent phone formats
+
+- Root cause: customer creation only checked email and stored raw phone formatting. Tenant 21 on the test server contained both `9384283226` and `09384283226`; the database was read-only during diagnosis and no records were removed.
+- Customer phone values now normalize to a canonical Indian ten-digit form across create, update, and campaign-sheet upsert flows. The create/update routes reject an equivalent number in the same tenant with HTTP 400, and the lookup normalizes legacy stored formats in parameterized MySQL.
+- Letter-containing values are rejected. Legacy Excel values stored as a ten-digit number followed by `.0` remain readable; this corrected a temporary `/customers` response-validation failure during test-server verification.
+- Verification: focused customer/campaign tests 19/19 passed; `python -m compileall -q app tests` passed. Full suite ran 589 tests with only the two known unrelated Razorpay `pkg_resources` import errors and one skip. Test server backend was rebuilt and verified healthy; all 23 tenant-1 customer records validate through `CustomerResponse`.
+
 ---
 
 ## 2026-09-22 -- Restore AI Playground after Groq model retirement
