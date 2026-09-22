@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 from fastapi import HTTPException
 
 from app.api import customer as customer_api
-from app.schemas.customer import CustomerCreate
+from app.schemas.customer import CustomerCreate, CustomerResponse
 from app.services import customer_service
 
 
@@ -26,6 +26,21 @@ class SharedCustomerColumnsTests(unittest.TestCase):
 
 
 class CustomerPhoneValidationTests(unittest.TestCase):
+    def test_cm_email_typo_is_rejected_without_correction(self):
+        with self.assertRaises(ValueError):
+            CustomerCreate(name="Asha", email="asha@example.cm", phone="9384283226")
+
+    def test_email_domain_suffix_with_digits_is_rejected_without_correction(self):
+        with self.assertRaises(ValueError):
+            CustomerCreate(name="Asha", email="asha@example.c0d", phone="9384283226")
+
+    def test_response_allows_legacy_invalid_email_to_keep_customer_lists_readable(self):
+        customer = CustomerResponse(
+            id=49, name="Legacy customer", email="legacy@example.c0d",
+            phone="9874561230", created_at="2026-09-22 23:22:16",
+        )
+        self.assertEqual(customer.email, "legacy@example.c0d")
+
     def test_equivalent_indian_phone_formats_normalize_to_one_value(self):
         for phone in ("9384283226", "09384283226", "+91 93842 83226", "91-93842-83226", "9384283226.0"):
             customer = CustomerCreate(name="Asha", email="asha@example.com", phone=phone)

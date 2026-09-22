@@ -26,6 +26,17 @@ def normalize_customer_phone(value: Optional[str]) -> Optional[str]:
         raise ValueError("Enter a valid 10-digit Indian phone number")
     return digits
 
+
+def validate_customer_email(value: str) -> str:
+    """Apply customer-email policy without silently correcting user input."""
+    if value.lower().endswith(".cm"):
+        raise ValueError("Enter a valid email address; '.cm' is not accepted")
+    domain = value.rsplit("@", 1)[-1]
+    top_level_domain = domain.rsplit(".", 1)[-1]
+    if not re.fullmatch(r"[A-Za-z]{2,63}", top_level_domain):
+        raise ValueError("Enter a valid email address with a letter-only domain suffix")
+    return value
+
 class CustomerBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100, description="Customer name")
     email: str = Field(
@@ -44,6 +55,11 @@ class CustomerBase(BaseModel):
     def normalize_phone(cls, value: Optional[str]) -> Optional[str]:
         return normalize_customer_phone(value)
 
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return validate_customer_email(value)
+
 class CustomerCreate(CustomerBase):
     pass
 
@@ -60,8 +76,21 @@ class CustomerUpdate(BaseModel):
     internship_or_course: Optional[str] = Field(None, description="Whether it is an internship or a course")
     course_duration: Optional[str] = Field(None, description="Duration of the course")
 
-class CustomerResponse(CustomerBase):
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: Optional[str]) -> Optional[str]:
+        return validate_customer_email(value) if value is not None else value
+
+class CustomerResponse(BaseModel):
+    """Customer data returned from storage, including legacy values."""
     id: int
+    name: str
+    email: str
+    phone: Optional[str] = None
+    language: Optional[str] = None
+    investigated_course: Optional[str] = None
+    internship_or_course: Optional[str] = None
+    course_duration: Optional[str] = None
     source: str = Field("outbound", description="How this customer first reached the system: 'inbound' (called a receptionist DID) or 'outbound' (added manually, via a campaign sheet, or dialed as part of a campaign)")
     created_at: str
 

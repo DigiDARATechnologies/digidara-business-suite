@@ -3386,3 +3386,9 @@ User approved three further fixes directly from the Call 123 investigation, agai
 
 - Backed up and deployed only `src/utils/leads.ts`, then rebuilt the frontend image. The container build completed successfully and the published frontend returned HTTP 200.
 - The frontend container's existing Docker health check probes a refused internal endpoint and reports unhealthy despite the working HTTP response; this is unrelated to the lead-derivation change and was not altered.
+
+## 2026-09-22 -- Customer email validation and response-model repair
+
+- Customer create/edit now reject the reported `.cm` suffix and a suffix containing digits such as `.c0d`, without changing the text the user entered. The customer form performs the same validation before submitting.
+- Existing saved customer rows remain readable: `CustomerResponse` is separate from the create/edit validation model, so legacy invalid values cannot make the complete `/customers` API response fail.
+- Focused customer tests passed (11/11), Python compilation passed, and the frontend production build passed. The test server was deployed and verified: backend healthy, all 41 stored customer rows serializable, and public `/customers` returned HTTP 200. No customer records were changed or deleted.
