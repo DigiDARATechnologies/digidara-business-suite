@@ -131,6 +131,29 @@ def _build_grounded_system_prompt(
     return prompt + turn_contract + NO_HALLUCINATION_RULE
 
 
+def _chat_completion_via_openai(messages: list) -> str:
+    """Plain single-turn chat completion via OpenAI, mirroring the fallback
+    analyze_conversation() already uses when Groq isn't configured."""
+    openai_api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+    if not openai_api_key:
+        raise RuntimeError("Neither Groq nor OpenAI is configured for this reply")
+    model = (os.getenv("OPENAI_CHAT_MODEL") or "").strip()
+    if not model or model.lower() == "default":
+        model = "gpt-4.1-mini"
+    with httpx.Client(timeout=25.0) as http:
+        response = http.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {openai_api_key}",
+                "Content-Type": "application/json",
+            },
+            json={"model": model, "messages": messages},
+        )
+        response.raise_for_status()
+        payload = response.json()
+    return payload["choices"][0]["message"]["content"] or ""
+
+
 def generate_response(
     campaign_prompt: str,
     customer_message: str,
@@ -141,10 +164,17 @@ def generate_response(
     Synchronous, non-streaming reply generation. Used by the Playground and
     other non-realtime paths where streaming isn't needed. Live phone calls
     should use stream_response() instead for lower perceived latency.
-    """
-    if _is_mock:
-        return "AI response simulation: Please configure GROQ_API_KEY."
 
+    Voice AI bug tracker: "AI Playground is not working... responds with
+    'AI response simulation: Please configure GROQ_API_KEY.'" -- this
+    deployment has never had GROQ_API_KEY configured (it isn't even in
+    .env.example), but OPENAI_API_KEY is, and every real phone call already
+    runs entirely on OpenAI. analyze_conversation() already falls back to
+    OpenAI when Groq is unavailable; this function never did, so the
+    Playground (and the legacy call.py/conversation_relay.py/
+    twilio_service.py paths that also call this) hard-failed to the
+    "simulation" placeholder instead of actually answering.
+    """
     system_prompt = _build_grounded_system_prompt(campaign_prompt, customer_message, language=language)
 
     messages = [{"role": "system", "content": system_prompt}]
@@ -153,8 +183,14 @@ def generate_response(
             messages.append({"role": msg.get("role", "user"), "content": msg.get("content", "")})
     messages.append({"role": "user", "content": customer_message})
 
-    response = client.chat.completions.create(model=FAST_MODEL, messages=messages)
-    reply = response.choices[0].message.content or ""
+    if _is_mock:
+        try:
+            reply = _chat_completion_via_openai(messages)
+        except Exception:
+            return "AI response simulation: Please configure GROQ_API_KEY."
+    else:
+        response = client.chat.completions.create(model=FAST_MODEL, messages=messages)
+        reply = response.choices[0].message.content or ""
     return _strip_function_tags(reply).strip()
 
 

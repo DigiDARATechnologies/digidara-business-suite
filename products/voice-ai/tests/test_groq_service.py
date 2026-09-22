@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from app.services import groq_service
-from app.services.groq_service import ANALYSIS_PROMPT, _current_date_context, analyze_conversation
+from app.services.groq_service import ANALYSIS_PROMPT, _current_date_context, analyze_conversation, generate_response
 
 
 class LeadScoringRubricTests(unittest.TestCase):
@@ -55,6 +55,48 @@ class CurrentDateContextTests(unittest.TestCase):
         self.assertIn("Today's real date is", system_message)
         self.assertIn(ANALYSIS_PROMPT, system_message)
         self.assertEqual(datetime.date.today().isoformat(), sent_messages[0]["content"].split("Today's real date is ")[1][:10])
+
+
+class PlaygroundOpenAIFallbackTests(unittest.TestCase):
+    """Voice AI bug tracker: "AI Playground is not working... responds with
+    'AI response simulation: Please configure GROQ_API_KEY.'" GROQ_API_KEY
+    has never been configured for this deployment (not even in
+    .env.example), but OPENAI_API_KEY always has been, and every real phone
+    call already runs entirely on OpenAI. analyze_conversation() already
+    falls back to OpenAI when Groq is unavailable; generate_response()
+    (used by the Playground) previously did not."""
+
+    def test_falls_back_to_openai_when_groq_is_not_configured(self):
+        fake_response = MagicMock()
+        fake_response.raise_for_status = MagicMock()
+        fake_response.json.return_value = {
+            "choices": [{"message": {"content": "A real reply about the course."}}]
+        }
+        fake_http = MagicMock()
+        fake_http.__enter__.return_value.post.return_value = fake_response
+        with patch.object(groq_service, "_is_mock", True), \
+             patch.dict("os.environ", {"OPENAI_API_KEY": "sk-test-key"}), \
+             patch("httpx.Client", return_value=fake_http):
+            reply = generate_response("Sell the AI course.", "What are the fees?")
+        self.assertEqual(reply, "A real reply about the course.")
+        self.assertNotIn("simulation", reply.lower())
+
+    def test_still_shows_the_simulation_message_when_neither_provider_is_configured(self):
+        with patch.object(groq_service, "_is_mock", True), \
+             patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
+            reply = generate_response("Sell the AI course.", "What are the fees?")
+        self.assertEqual(reply, "AI response simulation: Please configure GROQ_API_KEY.")
+
+    def test_uses_groq_directly_when_it_is_configured_not_the_openai_fallback(self):
+        fake_client = MagicMock()
+        fake_client.chat.completions.create.return_value.choices = [
+            MagicMock(message=MagicMock(content="A Groq-generated reply."))
+        ]
+        with patch.object(groq_service, "_is_mock", False), patch.object(groq_service, "client", fake_client), \
+             patch("httpx.Client") as fake_httpx:
+            reply = generate_response("Sell the AI course.", "What are the fees?")
+        self.assertEqual(reply, "A Groq-generated reply.")
+        fake_httpx.assert_not_called()
 
 
 if __name__ == "__main__":
