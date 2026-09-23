@@ -3403,3 +3403,8 @@ User approved three further fixes directly from the Call 123 investigation, agai
 
 - Logout cancels and clears React Query's in-memory cache before removing the session token and user record, then replaces the browser location with `/login`. A later dashboard URL or refresh starts unauthenticated.
 - The frontend production build passed and the user verified the test-server deployment.
+
+## 2026-09-23 -- Answer Hot Lead counts from live tenant data
+
+- Hot Lead count questions now use a deterministic tenant-scoped query matching the Lead Pipeline: each customer's newest completed, non-zero-duration call is considered; explicit `hot` qualification is counted, with a score of 70+ used only when qualification is absent.
+- Python compilation and recognition checks passed. The deployed assistant returned the verified tenant-21 result, `You currently have 1 Hot Lead.`, and the user confirmed it in the UI.

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 import os
+import re
 import httpx
 from pydantic import BaseModel
 
@@ -16,6 +17,33 @@ router = APIRouter(tags=["AI"], dependencies=[Depends(current_admin)])
 class ChatRequest(BaseModel):
     message: str
     page: str | None = None
+
+
+def _is_hot_lead_count_question(message: str) -> bool:
+    """Recognise a request for the Lead Pipeline's Hot Lead total."""
+    normalized = " ".join((message or "").lower().split())
+    return bool(re.search(r"\b(?:how many|number of|count)\s+hot\s+leads?\b", normalized))
+
+
+def _hot_lead_count(cursor, tenant_id: int) -> int:
+    """Return the Lead Pipeline Hot Lead count for one tenant."""
+    cursor.execute(
+        """SELECT COUNT(*) AS total FROM (
+               SELECT customer_id, qualification, lead_score,
+                      ROW_NUMBER() OVER (
+                          PARTITION BY customer_id ORDER BY created_at DESC, id DESC
+                      ) AS latest_rank
+               FROM call_logs
+               WHERE tenant_id=%s AND customer_id IS NOT NULL
+                 AND status='completed' AND COALESCE(duration,0)>0
+             ) latest
+             WHERE latest_rank=1 AND (
+                 qualification='hot'
+                 OR (qualification IS NULL AND COALESCE(lead_score,0)>=70)
+             )""",
+        (tenant_id,),
+    )
+    return int((cursor.fetchone() or {}).get("total") or 0)
 
 def _dashboard_reply(prompt: str, question: str) -> str:
     if os.getenv("GROQ_API_KEY"):
@@ -40,6 +68,12 @@ def website_assistant(data: ChatRequest, admin=Depends(current_admin), db=Depend
     """
     cur=db.cursor()
     tenant_id = admin["tenant_id"]
+    if _is_hot_lead_count_question(data.message):
+        hot_leads = _hot_lead_count(cur, tenant_id)
+        reply = f"You currently have {hot_leads} Hot Lead{'s' if hot_leads != 1 else ''}."
+        cur.execute("INSERT INTO assistant_chat_messages (tenant_id,user_id,role,message,page_path) VALUES (%s,%s,'user',%s,%s)",(tenant_id,admin["id"],data.message,data.page))
+        cur.execute("INSERT INTO assistant_chat_messages (tenant_id,user_id,role,message,page_path) VALUES (%s,%s,'assistant',%s,%s)",(tenant_id,admin["id"],reply,data.page)); db.commit()
+        return {"reply":reply}
     cur.execute("SELECT COUNT(*) customers FROM customers WHERE tenant_id=%s AND deleted_at IS NULL", (tenant_id,))
     customers=(cur.fetchone() or {}).get("customers",0)
     cur.execute("SELECT COUNT(*) campaigns FROM campaigns WHERE tenant_id=%s", (tenant_id,))
