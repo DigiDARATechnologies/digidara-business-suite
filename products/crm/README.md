@@ -100,6 +100,7 @@ After password validation, login sends a WhatsApp OTP to the staff member's phon
 WHATSAPP_LOGIN_OTP_TEMPLATE_NAME=staff_login_otp
 WHATSAPP_LOGIN_OTP_URL_BUTTON_ENABLED=1
 WHATSAPP_COMMUNICATION_TEMPLATE_NAME=customer_communication_message
+WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME=customer_communication_message
 LOGIN_OTP_TTL_SECONDS=300
 LOGIN_OTP_RESEND_SECONDS=60
 LOGIN_OTP_MAX_ATTEMPTS=5
@@ -120,6 +121,11 @@ Status update: {{3}}
 
 Reply if you need clarification about this request.
 ```
+
+Lead quick-send messages use `WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME` with
+the same three parameters: lead name, lead service/enquiry, and the message
+entered by the CRM user. It defaults to `WHATSAPP_COMMUNICATION_TEMPLATE_NAME`
+so an existing approved communication template can be used immediately.
 
 ## Environment
 

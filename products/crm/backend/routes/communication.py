@@ -1,6 +1,7 @@
 import os
 import re
 from datetime import datetime, time
+from html import escape
 
 import pymysql
 from flask import Blueprint, current_app, jsonify, request
@@ -11,7 +12,7 @@ from permissions import has_permission
 from services.ai_service import summarize_communication
 from services.email_service import send_email
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
-from services.whatsapp_service import send_whatsapp, send_whatsapp_template
+from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp, send_whatsapp_template
 from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("communication", __name__, url_prefix="/api/communication")
@@ -217,13 +218,24 @@ def quick_send():
     person = scoped_person(rtype, rid)
     if not person:
         return jsonify({"message": "Recipient type must be customer, lead, or employee"}), 400
-    channel = data.get("channel", "WhatsApp")
+    channel_value = str(data.get("channel") or "WhatsApp").strip().lower()
+    channel = {"whatsapp": "WhatsApp", "email": "Email"}.get(channel_value)
+    if not channel:
+        return jsonify({"message": "Channel must be WhatsApp or Email"}), 400
     body = personalize_message((data.get("message_body") or "").strip(), person)
     if not body:
         return jsonify({"message": "Message body is required"}), 400
     template_used = data.get("template_used")
     if channel == "Email":
-        result = send_email(person.email, "Message from Digidara Technologies", body)
+        subject = (data.get("subject") or "Message from Digidara Technologies").strip()[:190]
+        result = send_email(getattr(person, "email", None), subject, f"<p>{escape(body).replace(chr(10), '<br>')}</p>")
+    elif getattr(person, "opted_out", False):
+        return jsonify({"message": "This recipient has opted out of WhatsApp messages."}), 409
+    elif rtype == "lead":
+        template_used = current_app.config.get("WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME")
+        language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
+        service = getattr(person, "service", None) or "your enquiry"
+        result = send_whatsapp_template(person.phone, template_used, language, [person.name, service, body])
     elif rtype == "customer":
         template_used = current_app.config.get("WHATSAPP_COMMUNICATION_TEMPLATE_NAME")
         language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
@@ -231,9 +243,27 @@ def quick_send():
         result = send_whatsapp_template(person.phone, template_used, language, [person.name, service, body])
     else:
         result = send_whatsapp(person.phone, body)
-    log = MessageLog(recipient_type=rtype, recipient_id=rid, recipient_name=person.name, channel=channel, message_body=body, template_used=template_used, status=message_status(result), tenant_id=person.tenant_id)
+    status = message_status(result)
+    error_message = str(result.get("error") or "")[:1000] or None
+    log = MessageLog(
+        recipient_type=rtype,
+        recipient_id=rid,
+        recipient_name=person.name,
+        recipient_phone=getattr(person, "phone", None),
+        channel=channel,
+        message_body=body,
+        template_used=template_used,
+        status=status,
+        provider_message_id=provider_message_id(result) or None,
+        provider_status="accepted" if result.get("ok") else status,
+        provider_response=safe_provider_response(result),
+        error_message=error_message,
+        tenant_id=person.tenant_id,
+    )
     db.session.add(log)
     db.session.commit()
+    if not result.get("ok"):
+        return jsonify({"message": error_message or f"{channel} message could not be sent", "delivery": log.to_dict()}), 502
     return jsonify(log.to_dict()), 201
 
 
@@ -340,6 +370,12 @@ def logs():
     recipient_type = (request.args.get("recipient_type") or "").strip()
     if recipient_type:
         query = query.filter(MessageLog.recipient_type == recipient_type)
+    channel_value = (request.args.get("channel") or "").strip().lower()
+    if channel_value:
+        channel = {"whatsapp": "WhatsApp", "email": "Email"}.get(channel_value)
+        if not channel:
+            return jsonify({"message": "Channel must be WhatsApp or Email"}), 400
+        query = query.filter(MessageLog.channel == channel)
     if not has_permission(user, "leads", "assign"):
         customer_ids = scoped_customers().with_entities(Customer.id)
         lead_ids = scoped_leads().with_entities(Lead.id)
