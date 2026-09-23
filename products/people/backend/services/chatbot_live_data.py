@@ -548,6 +548,7 @@ def payroll(text,tenant_id,kind="summary"):
                               SUM(py.net_salary) net_salary
                        FROM payments py JOIN employees e ON e.id=py.employee_id AND e.tenant_id=py.tenant_id
                        WHERE py.tenant_id=%s AND py.month=%s AND LOWER(py.status)='paid'
+                         AND e.status != 'Terminated'
                        GROUP BY e.id,e.first_name,e.last_name,e.department ORDER BY employee_name LIMIT 50""",(tenant_id,month))
         if not rows:return f"No employees were paid in {p['label']}."
         listing="\n".join(f"• {r['employee_name']} — {_money(r['net_salary'])}" for r in rows)
@@ -556,22 +557,25 @@ def payroll(text,tenant_id,kind="summary"):
         rows=_query("""SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,
                               p.net_salary,p.status
                        FROM payroll p JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id
-                       WHERE p.tenant_id=%s AND p.month=%s ORDER BY employee_name LIMIT 50""",(tenant_id,month))
+                       WHERE p.tenant_id=%s AND p.month=%s AND e.status != 'Terminated'
+                       ORDER BY employee_name LIMIT 50""",(tenant_id,month))
         if not rows:return f"No employees have payroll records for {p['label']}."
         listing="\n".join(f"• {r['employee_name']} — {r['status']} — {_money(r['net_salary'])}" for r in rows)
         return f"{len(rows)} employee{'s have' if len(rows)!=1 else ' has'} payroll records for {p['label']}:\n{listing}"
     if kind == "pending" or ("pending" in text.lower() and re.search(r"\b(show|which|who)\b",text.lower())):
-        rows=_query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,p.net_salary FROM payroll p JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id WHERE p.tenant_id=%s AND p.month=%s AND LOWER(p.status)='pending' ORDER BY e.first_name LIMIT 50",(tenant_id,month)); return (f"No payroll records are pending for {p['label']}." if not rows else f"{len(rows)} payroll records are pending for {p['label']}:\n{_names(rows)}")
+        rows=_query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,p.net_salary FROM payroll p JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id WHERE p.tenant_id=%s AND p.month=%s AND LOWER(p.status)='pending' AND e.status != 'Terminated' ORDER BY e.first_name LIMIT 50",(tenant_id,month)); return (f"No payroll records are pending for {p['label']}." if not rows else f"{len(rows)} payroll records are pending for {p['label']}:\n{_names(rows)}")
     row=_query("SELECT COUNT(*) record_count,SUM(LOWER(status) IN ('generated','paid','finalized')) generated_count,SUM(LOWER(status)='pending') pending_count,COALESCE(SUM(basic_salary+hra+allowances),0) gross,COALESCE(SUM(pf_deduction+tds+deductions),0) total_deductions,COALESCE(SUM(net_salary),0) net FROM payroll WHERE tenant_id=%s AND month=%s",(tenant_id,month),True)
     if not row or not row['record_count']:return f"No payroll records have been generated for {p['label']} yet."
     return f"{p['label']} Payroll Summary\n\nEmployees / records: {row['record_count']}\nGenerated / finalized: {int(row['generated_count'] or 0)}\nPending: {int(row['pending_count'] or 0)}\nGross payroll: {_money(row['gross'])}\nTotal deductions: {_money(row['total_deductions'])}\nNet payroll: {_money(row['net'])}"
 
 
 def _payroll_top_rows(tenant_id, month, limit, lowest=False):
+    # Person-level payroll listings exclude deleted (soft-deleted/Terminated)
+    # employees; money aggregates deliberately keep them for the ledger.
     return _query("SELECT e.id employee_id,CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,"
                   "SUM(p.net_salary) net_salary "
                   "FROM payroll p JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id "
-                  "WHERE p.tenant_id=%s AND p.month=%s "
+                  "WHERE p.tenant_id=%s AND p.month=%s AND e.status != 'Terminated' "
                   "GROUP BY e.id,e.first_name,e.last_name,e.department "
                   "ORDER BY net_salary " + ("ASC" if lowest else "DESC") + ",employee_name LIMIT "
                   + str(int(limit)), (tenant_id, month))

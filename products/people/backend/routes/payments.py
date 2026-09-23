@@ -16,7 +16,7 @@ def get_payments():
                p.basic_salary, p.bonus, p.deductions, p.net_salary, p.status as payment_status
         FROM payments p
         JOIN employees e ON p.employee_id=e.id AND p.tenant_id=e.tenant_id
-        WHERE p.tenant_id=%s
+        WHERE p.tenant_id=%s AND e.status != 'Terminated'
         ORDER BY p.month DESC
     """
     cursor.execute(query, (g.tenant_id,))

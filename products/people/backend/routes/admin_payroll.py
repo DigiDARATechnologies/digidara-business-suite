@@ -33,11 +33,14 @@ def get_payroll():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
+            # Deleting an employee is a soft delete (employees.status becomes
+            # 'Terminated'), so every operational listing must exclude them or a
+            # deleted employee keeps showing up on the payments page.
             query = """
                 SELECT p.*, e.first_name, e.last_name, e.department, e.upi_id
                 FROM payroll p
                 JOIN employees e ON p.employee_id=e.id AND p.tenant_id=e.tenant_id
-                WHERE p.month=%s AND p.tenant_id=%s
+                WHERE p.month=%s AND p.tenant_id=%s AND e.status != 'Terminated'
                 ORDER BY e.id ASC
             """
             cursor.execute(query, (month, g.tenant_id))
@@ -68,7 +71,7 @@ def get_payroll_history():
                        e.first_name, e.last_name, e.department
                 FROM payroll p
                 JOIN employees e ON p.employee_id=e.id AND p.tenant_id=e.tenant_id
-                WHERE p.tenant_id=%s
+                WHERE p.tenant_id=%s AND e.status != 'Terminated'
                 ORDER BY p.month DESC, e.id ASC
             """, (g.tenant_id,))
             results = cursor.fetchall()
@@ -308,12 +311,13 @@ def get_payroll_summary():
             cursor.execute("""
                 SELECT
                     COUNT(*) as total_records,
-                    SUM(CASE WHEN status = 'Paid'    THEN 1 ELSE 0 END) as paid_count,
-                    SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending_count,
-                    SUM(net_salary)  as total_payroll,
-                    SUM(deductions)  as total_deductions
-                FROM payroll
-                WHERE month=%s AND tenant_id=%s
+                    SUM(CASE WHEN p.status = 'Paid'    THEN 1 ELSE 0 END) as paid_count,
+                    SUM(CASE WHEN p.status = 'Pending' THEN 1 ELSE 0 END) as pending_count,
+                    SUM(p.net_salary)  as total_payroll,
+                    SUM(p.deductions)  as total_deductions
+                FROM payroll p
+                JOIN employees e ON p.employee_id=e.id AND p.tenant_id=e.tenant_id
+                WHERE p.month=%s AND p.tenant_id=%s AND e.status != 'Terminated'
             """, (month, g.tenant_id))
             summary = cursor.fetchone()
 

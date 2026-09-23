@@ -434,6 +434,7 @@ def get_credentials():
                 WHERE DATE(check_in_time) = %s
                 GROUP BY employee_id
             ) a ON a.employee_id = u.employee_id
+            WHERE (e.id IS NULL OR e.status != 'Terminated')
             ORDER BY u.id DESC
         """
         cursor.execute(query, (g.tenant_id, today))
