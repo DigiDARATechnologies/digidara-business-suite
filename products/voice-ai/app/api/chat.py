@@ -60,6 +60,13 @@ def _dashboard_reply(prompt: str, question: str) -> str:
         print(f"[Dashboard assistant] provider request failed: {exc}")
         return "I could not reach the configured AI provider. Please check the API key and model settings."
 
+def _tamil_only_prompt(prompt: str) -> str:
+    return f"{prompt}\n\nLANGUAGE REQUIREMENT: Respond only in Tamil script. Do not use English sentences, translations, or mixed Tamil-English text, even if the user writes in English."
+
+def _campaign_requires_tamil_only(prompt: str) -> bool:
+    normalized = " ".join((prompt or "").lower().split())
+    return "strictly in tamil" in normalized or "tamil only" in normalized
+
 @router.post("/assistant/chat")
 def website_assistant(data: ChatRequest, admin=Depends(current_admin), db=Depends(get_db)):
     """Ground the floating dashboard assistant in live aggregate data + RAG.
@@ -120,7 +127,7 @@ def chat(
         }
 
     reply = generate_response(
-        prompt,
+        _tamil_only_prompt(prompt) if _campaign_requires_tamil_only(prompt) else prompt,
         data.message
     )
 
@@ -144,8 +151,11 @@ def chat_with_customer(
             "error": "Campaign not found"
         }
 
-    if not customer_service.get_customer_by_id(db, customer_id, tenant_id):
+    customer = customer_service.get_customer_by_id(db, customer_id, tenant_id)
+    if not customer:
         return {"error": "Customer not found"}
+    if (customer.get("language") or "").strip().lower() == "tamil" or _campaign_requires_tamil_only(prompt):
+        prompt = _tamil_only_prompt(prompt)
 
     # Save user's message to conversation history
     save_conversation(db, customer_id, "user", data.message)
