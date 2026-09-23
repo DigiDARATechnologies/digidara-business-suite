@@ -112,12 +112,28 @@ def upload_policy_attachment(policy_id):
 @policies_bp.route("/<int:policy_id>/attachment", methods=["GET"])
 @require_permission("policies.read")
 def view_policy_attachment(policy_id):
-    manage = "policies.manage" in getattr(g,"permissions",()) or "*" in getattr(g,"permissions",())
-    conn=get_db_connection(); cursor=conn.cursor(dictionary=True)
+    manage = "policies.manage" in getattr(g, "permissions", ()) or "*" in getattr(g, "permissions", ())
+    conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     try:
-        query="SELECT attachment_name,attachment_path FROM company_policies WHERE id=%s AND tenant_id=%s"
+        query = "SELECT attachment_name,attachment_path FROM company_policies WHERE id=%s AND tenant_id=%s"
         if not manage: query += " AND is_published=TRUE"
-        cursor.execute(query,(policy_id,g.tenant_id)); item=cursor.fetchone()
-        if not item:return jsonify(success=False,message="Not found"),404
-        write_audit("policy.attachment.view","company_policy",policy_id); return attachment_response(item["attachment_path"],item["attachment_name"])
-    finally: close_safely(cursor,conn)
+        cursor.execute(query, (policy_id, g.tenant_id)); item = cursor.fetchone()
+        if not item: return jsonify(success=False, message="Not found"), 404
+        write_audit("policy.attachment.view", "company_policy", policy_id); return attachment_response(item["attachment_path"], item["attachment_name"])
+    finally: close_safely(cursor, conn)
+
+
+@policies_bp.route("/<int:policy_id>/attachment", methods=["DELETE"])
+@require_permission("policies.manage")
+def delete_policy_attachment(policy_id):
+    conn = get_db_connection(); cursor = conn.cursor(dictionary=True); removed = None
+    try:
+        cursor.execute("SELECT attachment_path FROM company_policies WHERE id=%s AND tenant_id=%s FOR UPDATE", (policy_id, g.tenant_id)); item = cursor.fetchone()
+        if not item: return jsonify(success=False, message="Not found"), 404
+        cursor.execute("UPDATE company_policies SET attachment_name=NULL,attachment_path=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=%s AND tenant_id=%s", (policy_id, g.tenant_id))
+        conn.commit(); removed = item["attachment_path"]; write_audit("policy.attachment.delete", "company_policy", policy_id)
+        return jsonify(success=True)
+    except Exception:
+        conn.rollback(); raise
+    finally:
+        remove_upload(removed); close_safely(cursor, conn)
