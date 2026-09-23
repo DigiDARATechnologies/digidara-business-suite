@@ -406,6 +406,24 @@ def view_announcement_attachment(announcement_id):
         cursor.close(); conn.close()
 
 
+@notifications_bp.route('/announcements/<int:announcement_id>/attachment', methods=['DELETE'])
+@require_permission('announcements.manage')
+def delete_announcement_attachment(announcement_id):
+    conn = get_db_connection(); cursor = conn.cursor(); removed = None
+    try:
+        cursor.execute("SELECT attachment_path,attachment_name FROM announcements WHERE id=%s AND tenant_id=%s FOR UPDATE", (announcement_id, g.tenant_id)); item = cursor.fetchone()
+        if not item: return jsonify(success=False, message='Not found'), 404
+        if not item['attachment_path']: return jsonify(success=False, message='No attachment to delete'), 404
+        cursor.execute("UPDATE announcements SET attachment_path=NULL,attachment_name=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=%s AND tenant_id=%s", (announcement_id, g.tenant_id))
+        conn.commit(); removed = item['attachment_path']; write_audit('announcement.attachment.delete', 'announcement', announcement_id)
+        return jsonify(success=True, data={'attachment_name': item['attachment_name']})
+    except Exception:
+        conn.rollback(); raise
+    finally:
+        if removed: remove_upload(removed)
+        cursor.close(); conn.close()
+
+
 @notifications_bp.route('/events', methods=['GET'])
 def get_events():
     conn = get_db_connection()
