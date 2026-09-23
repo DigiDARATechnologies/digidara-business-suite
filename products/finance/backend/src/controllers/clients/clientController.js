@@ -108,9 +108,17 @@ export const updateClient = asyncHandler(async (req, res) => {
     }
   }
 
+  const editableFields = {
+    clientName: req.body.clientName !== undefined ? req.body.clientName : client.clientName,
+    company: req.body.company !== undefined ? req.body.company : client.company,
+    email: req.body.email !== undefined ? req.body.email : client.email,
+    amount: req.body.amount !== undefined ? req.body.amount : client.amount,
+    status: req.body.status !== undefined ? req.body.status : client.status,
+  };
+
   const before = client.toJSON();
   await sequelize.transaction(async (transaction) => {
-    await tenantUpdate(client, req.body);
+    await tenantUpdate(client, editableFields);
     await recordAuditEvent({ action: 'CLIENT_UPDATED', entityType: 'Client', entityId: client.id, description: 'Client updated.', beforeData: before, afterData: client, context: auditContextFromRequest(req), transaction });
   });
   res.status(200).json({ message: 'Client updated successfully', client });

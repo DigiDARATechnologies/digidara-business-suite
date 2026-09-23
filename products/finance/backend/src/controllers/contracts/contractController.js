@@ -320,7 +320,7 @@ export const uploadContractDocument = asyncHandler(async (req, res) => {
 
 export const getContractDocumentFile = asyncHandler(async (req, res) => {
   const document = await ContractDocument.findByPk(req.params.id, { include: [{ model: Contract, as: 'contract' }] });
-  if (!document?.contract) throw Object.assign(new Error('Contract document not found.'), { statusCode: 404 });
+  if (!document?.contract || document.contract.tenantId !== req.user.tenantId) throw Object.assign(new Error('Contract document not found.'), { statusCode: 404 });
   const absolutePath = resolveContractDocumentPath(document.storagePath);
   try { await fs.access(absolutePath); } catch { throw Object.assign(new Error('Stored contract document is unavailable.'), { statusCode: 404 }); }
   const extension = document.mimeType === 'application/pdf' ? '.pdf' : document.mimeType === 'image/png' ? '.png' : '.jpg';

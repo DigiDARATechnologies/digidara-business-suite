@@ -44,7 +44,10 @@ export const webhook = asyncHandler(async (req, res) => {
     payload = JSON.stringify(payload);
   }
 
-  const secret = process.env.RAZORPAY_WEBHOOK_SECRET || 'dummy_secret';
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!secret || secret.trim() === '') {
+    return res.status(503).json({ success: false, message: 'Webhook verification is not configured' });
+  }
 
   if (!billingAdapter.verifyWebhookSignature(payload, signature, secret)) {
     return res.status(400).json({ success: false, message: 'Invalid signature' });

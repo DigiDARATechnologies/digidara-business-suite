@@ -86,7 +86,7 @@ export const recordRenewalPayment = async ({ subscription, user, body, auditCont
   if (existing) throw Object.assign(new Error('A payment has already been recorded for this renewal period.'), { statusCode: 409 });
   const amount = body.amount === undefined ? subscription.cost : body.amount;
   if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) throw Object.assign(new Error('Payment amount must be positive.'), { statusCode: 400 });
-  const expense = await createExpenseWithJournal({ category: subscription.category, expenseType: body.expenseType || 'Indirect', amount, expenseDate: body.expenseDate || todayDateOnly(), description: body.description || `${subscription.name} renewal - ${periodKey}`, isSubscription: false, expiryDate: null, subscriptionId: subscription.id }, transaction);
+  const expense = await createExpenseWithJournal({ category: subscription.category, expenseType: body.expenseType || 'Indirect', amount, expenseDate: body.expenseDate || todayDateOnly(), description: body.description || `${subscription.name} renewal - ${periodKey}`, isSubscription: false, expiryDate: null, subscriptionId: subscription.id, tenantId: user.tenantId }, transaction);
   const payment = await SubscriptionPayment.create({ subscriptionId: subscription.id, renewalPeriodKey: periodKey, expenseId: expense.id, recordedBy: user.id }, { transaction });
   const nextDate = addPeriod(periodKey, subscription.frequency, subscription.customIntervalDays);
   await subscription.update({ nextRenewalDate: nextDate, lastReviewedAt: new Date(), lastReviewedBy: user.id }, { transaction });

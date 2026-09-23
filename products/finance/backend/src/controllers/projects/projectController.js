@@ -128,7 +128,7 @@ export const getProjects = asyncHandler(async (req, res) => {
 // @desc  Get single project by ID
 // @route GET /api/projects/:id
 export const getProjectById = asyncHandler(async (req, res) => {
-  const project = await Project.findByPk(req.params.id, {
+  const project = await tenantFind(Project, req.params.id, req.user.tenantId, {
     include: [
       { model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'] },
       { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'] },

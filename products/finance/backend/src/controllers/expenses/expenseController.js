@@ -39,7 +39,10 @@ const normalizeExpenseDates = (body, currentExpense = null) => {
     }
 
     return {
-      ...body,
+      category: body.category,
+      expenseType: body.expenseType,
+      amount: body.amount,
+      description: body.description,
       expenseDate: expenseDate || new Date().toISOString().split('T')[0],
       isSubscription,
       expiryDate: isSubscription ? suppliedExpiryDate : null,
@@ -77,6 +80,7 @@ export const createExpense = asyncHandler(async (req, res) => {
   }
 
   const expense = await sequelize.transaction(async (transaction) => {
+    expenseData.tenantId = req.user.tenantId;
     const createdExpense = await createExpenseWithJournal(expenseData, transaction);
     
     const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('expenses');

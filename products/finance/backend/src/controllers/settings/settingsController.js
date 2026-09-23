@@ -13,17 +13,17 @@ const DEFAULT_COMPANY_PROFILE = {
   address: 'Chennai, Tamil Nadu, India - 600001',
 };
 
-const getOrCreateCompanyProfile = async () => {
+const getOrCreateCompanyProfile = async (tenantId) => {
   const [profile] = await CompanyProfile.findOrCreate({
-    where: { id: 1 },
-    defaults: DEFAULT_COMPANY_PROFILE,
+    where: { tenantId },
+    defaults: { ...DEFAULT_COMPANY_PROFILE, tenantId, id: undefined },
   });
 
   return profile;
 };
 
 export const getCompanyProfile = asyncHandler(async (req, res) => {
-  const profile = await getOrCreateCompanyProfile();
+  const profile = await getOrCreateCompanyProfile(req.user.tenantId);
   res.status(200).json(profile);
 });
 
@@ -35,7 +35,7 @@ export const updateCompanyProfile = asyncHandler(async (req, res) => {
     throw new Error('Company name and email are required.');
   }
 
-  const profile = await getOrCreateCompanyProfile();
+  const profile = await getOrCreateCompanyProfile(req.user.tenantId);
   const before = profile.toJSON();
   await sequelize.transaction(async (transaction) => {
     await profile.update({

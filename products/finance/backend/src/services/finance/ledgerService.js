@@ -9,16 +9,16 @@ const SYSTEM_ACCOUNTS = {
   operatingExpense: { code: '5000', name: 'Operating expense', type: 'Expense' },
 };
 
-const getSystemAccount = async (account, transaction) => {
+const getSystemAccount = async (account, tenantId, transaction) => {
   const [record] = await Account.findOrCreate({
-    where: { code: account.code },
-    defaults: { ...account, isSystem: true },
+    where: { code: account.code, tenantId },
+    defaults: { ...account, tenantId, isSystem: true },
     transaction,
   });
   return record;
 };
 
-const createBalancedEntry = async ({ entryDate, memo, sourceType, sourceId, lines }, transaction) => {
+const createBalancedEntry = async ({ entryDate, memo, sourceType, sourceId, tenantId, lines }, transaction) => {
   const debitTotal = lines.reduce((sum, line) => sum + Number(line.debit || 0), 0);
   const creditTotal = lines.reduce((sum, line) => sum + Number(line.credit || 0), 0);
 
@@ -26,7 +26,7 @@ const createBalancedEntry = async ({ entryDate, memo, sourceType, sourceId, line
     throw new Error('Journal entry must be balanced.');
   }
 
-  const entry = await JournalEntry.create({ entryDate, memo, sourceType, sourceId }, { transaction });
+  const entry = await JournalEntry.create({ entryDate, memo, sourceType, sourceId, tenantId }, { transaction });
   await JournalLine.bulkCreate(lines.map((line) => ({
     ...line,
     journalEntryId: entry.id,
@@ -39,14 +39,15 @@ export const postInvoiceJournal = async (invoice, transaction) => {
   const amount = Number(invoice.amount || 0);
   if (!amount) return null;
 
-  const receivable = await getSystemAccount(SYSTEM_ACCOUNTS.accountsReceivable, transaction);
-  const income = await getSystemAccount(SYSTEM_ACCOUNTS.serviceIncome, transaction);
+  const receivable = await getSystemAccount(SYSTEM_ACCOUNTS.accountsReceivable, invoice.tenantId, transaction);
+  const income = await getSystemAccount(SYSTEM_ACCOUNTS.serviceIncome, invoice.tenantId, transaction);
 
   return createBalancedEntry({
     entryDate: invoice.issueDate || new Date(),
     memo: `Invoice ${invoice.invoiceNumber}`,
     sourceType: 'Invoice',
     sourceId: invoice.id,
+    tenantId: invoice.tenantId,
     lines: [
       { accountId: receivable.id, debit: amount, credit: 0, memo: 'Accounts receivable' },
       { accountId: income.id, debit: 0, credit: amount, memo: 'Service income' },
@@ -58,14 +59,15 @@ export const postExpenseJournal = async (expense, transaction) => {
   const amount = Number(expense.amount || 0);
   if (!amount) return null;
 
-  const expenseAccount = await getSystemAccount(SYSTEM_ACCOUNTS.operatingExpense, transaction);
-  const bankCash = await getSystemAccount(SYSTEM_ACCOUNTS.bankCash, transaction);
+  const expenseAccount = await getSystemAccount(SYSTEM_ACCOUNTS.operatingExpense, expense.tenantId, transaction);
+  const bankCash = await getSystemAccount(SYSTEM_ACCOUNTS.bankCash, expense.tenantId, transaction);
 
   return createBalancedEntry({
     entryDate: expense.expenseDate || new Date(),
     memo: `Expense ${expense.category}`,
     sourceType: 'Expense',
     sourceId: expense.id,
+    tenantId: expense.tenantId,
     lines: [
       { accountId: expenseAccount.id, debit: amount, credit: 0, memo: expense.description || expense.category },
       { accountId: bankCash.id, debit: 0, credit: amount, memo: 'Bank and cash' },

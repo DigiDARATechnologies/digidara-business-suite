@@ -61,7 +61,7 @@ const detailRow = (doc, leftLabel, leftValue, rightLabel, rightValue) => {
 };
 
 export const buildContractPdf = async (contract) => {
-  const savedCompany = await CompanyProfile.findOne().catch(() => null);
+  const savedCompany = await CompanyProfile.findOne({ where: { tenantId: contract.tenantId } }).catch(() => null);
   const company = Object.fromEntries(Object.entries(CONTRACT_COMPANY_FALLBACK).map(([key, fallback]) => [key, safe(savedCompany?.[key], fallback)]));
   const companyName = company.companyName;
   const client = contract.project?.client || contract.client;

@@ -343,7 +343,17 @@ export const updateInvoice = asyncHandler(async (req, res) => {
       throw new Error('Invoice amount cannot be lower than completed payments.');
     }
   }
-  const nextValues = { ...req.body, ...metadata, ...(financials || {}), ...recipient, ...contractLink, ...billing, items: undefined, clientId: resolvedClientId, invoiceCategory: nextCategory, invoiceNumber: nextInvoiceNumber, issueDate: resolvedIssueDate, dueDate: resolvedDueDate };
+  const editableFields = {
+    description: req.body.description,
+    notes: req.body.notes,
+    terms: req.body.terms,
+    poNumber: req.body.poNumber,
+    paymentMethod: req.body.paymentMethod,
+    gstType: req.body.gstType,
+    clientName: req.body.clientName,
+    clientEmail: req.body.clientEmail,
+  };
+  const nextValues = { ...editableFields, ...metadata, ...(financials || {}), ...recipient, ...contractLink, ...billing, items: undefined, clientId: resolvedClientId, invoiceCategory: nextCategory, invoiceNumber: nextInvoiceNumber, issueDate: resolvedIssueDate, dueDate: resolvedDueDate };
   const completedPaidAmount = money(await Payment.sum('amount', { where: { invoiceId: invoice.id, status: 'completed' } }) || 0);
   nextValues.paymentStatus = deriveInvoicePaymentStatus({ invoice: { ...invoice.toJSON(), ...nextValues }, completedPaidAmount, hasAnyPayment: paymentCount > 0 });
   await sequelize.transaction(async (transaction) => {
@@ -373,7 +383,7 @@ export const deleteInvoice = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Deletion reason is required.');
   }
-  const invoice = await Invoice.findByPk(req.params.id);
+  const invoice = await tenantFind(Invoice, req.params.id, req.user.tenantId);
   if (!invoice) {
     res.status(404);
     throw new Error('Invoice not found.');

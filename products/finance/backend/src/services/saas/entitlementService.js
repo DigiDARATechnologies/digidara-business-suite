@@ -32,15 +32,15 @@ class EntitlementService {
     if (['invoices', 'payments', 'expenses'].includes(featureKey)) {
       const now = new Date();
       return {
-        periodStart: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
-        periodEnd: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).toISOString()
+        periodStart: new Date(now.getFullYear(), now.getMonth(), 1),
+        periodEnd: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999)
       };
     }
     if (['ai_chatbot', 'api_calls'].includes(featureKey)) {
       const now = new Date();
       return {
-        periodStart: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(),
-        periodEnd: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).toISOString()
+        periodStart: new Date(now.getFullYear(), now.getMonth(), now.getDate()),
+        periodEnd: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
       };
     }
     return { periodStart: null, periodEnd: null };

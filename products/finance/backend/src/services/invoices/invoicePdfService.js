@@ -19,7 +19,7 @@ const belowThousand = (value) => `${Math.floor(value / 100) ? `${small[Math.floo
 const amountWords = (value) => { let remaining = Math.round(number(value)); if (!remaining) return 'Indian Rupee Zero Only'; const groups = [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand']]; const parts = []; for (const [divisor, label] of groups) { const group = Math.floor(remaining / divisor); if (group) parts.push(`${belowThousand(group)} ${label}`); remaining %= divisor; } if (remaining) parts.push(belowThousand(remaining)); return `Indian Rupee ${parts.join(' ')} Only`; };
 
 export const buildPaidInvoicePdf = async (invoice) => {
-  const saved = await CompanyProfile.findOne().catch(() => null);
+  const saved = await CompanyProfile.findOne({ where: { tenantId: invoice.tenantId } }).catch(() => null);
   const company = Object.fromEntries(Object.entries(fallbackCompany).map(([key, value]) => [key, clean(saved?.[key], value)]));
   const recipient = invoice.student || invoice.client; const recipientName = clean(recipient?.name || recipient?.clientName || invoice.clientName, 'Customer'); const recipientEmail = clean(recipient?.email || invoice.clientEmail);
   const items = invoice.items?.length ? invoice.items : [{ description: invoice.description || 'Invoice amount', quantity: 1, unitPrice: invoice.amount, lineSubtotal: invoice.subtotal || invoice.amount, taxRate: 0, taxAmount: 0 }];

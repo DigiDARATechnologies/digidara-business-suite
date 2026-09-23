@@ -6,7 +6,7 @@ const AuditLog = sequelize.define('AuditLog', {
   id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
   tenantId: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    allowNull: true,
     references: {
       model: 'Tenants',
       key: 'id'
