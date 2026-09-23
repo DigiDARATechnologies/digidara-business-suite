@@ -3408,3 +3408,8 @@ User approved three further fixes directly from the Call 123 investigation, agai
 
 - Hot Lead count questions now use a deterministic tenant-scoped query matching the Lead Pipeline: each customer's newest completed, non-zero-duration call is considered; explicit `hot` qualification is counted, with a score of 70+ used only when qualification is absent.
 - Python compilation and recognition checks passed. The deployed assistant returned the verified tenant-21 result, `You currently have 1 Hot Lead.`, and the user confirmed it in the UI.
+
+## 2026-09-23 -- Exclude failed calls from Analytics Customer Usage
+
+- Customer Usage now counts only completed calls with a non-zero duration and derives qualification/minutes from those same valid calls. Failed zero-duration attempts remain operational history but are not reported as completed usage.
+- Python compilation passed. The deployed authenticated analytics response verified Dhanush and Sanjay M at zero valid calls and zero minutes; the user confirmed the change.
