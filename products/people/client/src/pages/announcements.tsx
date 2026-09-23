@@ -142,9 +142,17 @@ export default function Announcements() {
                         View document: {item.attachment_name}
                       </Button>
                       {manage && (
-                        <Button size="sm" variant="outline" onClick={() => removeAttachment(item.id)}>
-                          Remove attachment
-                        </Button>
+                        <>
+                          <Button size="sm" variant="outline" onClick={() => removeAttachment(item.id)}>
+                            Remove attachment
+                          </Button>
+                          <label>
+                            <input className="hidden" type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" onChange={e => upload(item, e.target.files?.[0])} />
+                            <Button size="sm" variant="outline" asChild disabled={uploading === item.id}>
+                              <span>{uploading === item.id ? "Uploading..." : "Replace document"}</span>
+                            </Button>
+                          </label>
+                        </>
                       )}
                     </div>
                   )}
@@ -152,7 +160,7 @@ export default function Announcements() {
                     <label>
                       <input className="hidden" type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" onChange={e => upload(item, e.target.files?.[0])} />
                       <Button size="sm" variant="outline" asChild disabled={uploading === item.id}>
-                        <span>{uploading === item.id ? "Uploading…" : item.attachment_name ? "Replace document" : "Upload document"}</span>
+                        <span>{uploading === item.id ? "Uploading..." : "Upload document"}</span>
                       </Button>
                     </label>
                   )}
