@@ -21,6 +21,11 @@ const IMPACT_METRICS = [
     { icon: CheckCircle2, value: "95%", label: "Placement Rate", color: "text-cyan-700", bg: "bg-cyan-50", border: "border-cyan-100" },
 ] as const;
 
+// Every social card must show the account it actually links to, so the address
+// on screen can be checked against the real profile instead of a generic
+// caption standing in for it.
+const socialAddress = (href: string) => href.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/+$/, "");
+
 export default function CompanyProfile() {
     const [isEditing, setIsEditing] = useState(false);
     const [data, setData] = useState({
@@ -46,7 +51,7 @@ export default function CompanyProfile() {
         email: "senthilsprd@gmail.com",
 
         facebook: "https://www.facebook.com/DigidaraTechnologies/",
-        instagram: "https://www.instagram.com/digidaratechnologies/",
+        instagram: "https://www.instagram.com/digidara.ai/",
         linkedin: "https://www.linkedin.com/company/104865843/",
         twitter: "https://x.com/digiDARA_Tech",
         youtube: "https://www.youtube.com/@DigiDARATechnologies",
@@ -214,9 +219,10 @@ export default function CompanyProfile() {
                                     { href: data.linkedin, icon: Linkedin, bg: "bg-sky-50/50", border: "border-sky-100", text: "text-sky-700", iconCol: "text-sky-600", label: "LinkedIn" },
                                     { href: data.twitter, icon: Twitter, bg: "bg-slate-50/50", border: "border-slate-200", text: "text-slate-700", iconCol: "text-slate-900", label: "Twitter / X" },
                                     { href: data.youtube, icon: Youtube, bg: "bg-red-50/50", border: "border-red-100", text: "text-red-700", iconCol: "text-red-600", label: "YouTube" }
-                                ].map((social, i) => (
+                                ].filter((social) => social.href.trim()).map((social) => (
                                     <a
-                                        key={i}
+                                        key={social.label}
+                                        title={social.href}
                                         href={social.href}
                                         target="_blank"
                                         rel="noreferrer"
@@ -230,7 +236,7 @@ export default function CompanyProfile() {
                                         </div>
                                         <div className="text-center">
                                             <p className={cn("text-sm font-black uppercase tracking-[0.2em] mb-1", social.text)}>{social.label}</p>
-                                            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">Connect Online</p>
+                                            <p className="text-[11px] font-bold text-slate-400 break-all">{socialAddress(social.href)}</p>
                                         </div>
                                     </a>
                                 ))}

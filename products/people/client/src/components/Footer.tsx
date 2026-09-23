@@ -104,7 +104,7 @@ export default function Footer() {
                 <WhatsAppIcon className="w-6 h-6" />
               </a>
               <a 
-                href="https://www.instagram.com/digidara_technologies" 
+                href="https://www.instagram.com/digidara.ai/" 
                 target="_blank" 
                 rel="noopener noreferrer"
                 className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-slate-300 hover:bg-pink-600 hover:text-white hover:border-pink-600 transition-all hover:-translate-y-1 shadow-lg"
