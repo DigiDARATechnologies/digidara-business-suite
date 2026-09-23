@@ -1,5 +1,6 @@
 """Exact-money payroll lifecycle and settlement invariants."""
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import datetime
 import re
 
 
@@ -11,6 +12,7 @@ class PayrollError(Exception):
 
 MONEY = Decimal('0.01')
 MONTH = re.compile(r'\d{4}-(0[1-9]|1[0-2])')
+DAY = re.compile(r'\d{4}-\d{2}-\d{2}')
 
 
 def dict_cursor(conn):
@@ -36,6 +38,31 @@ def month(value):
     if not isinstance(value,str) or not MONTH.fullmatch(value):
         raise PayrollError('INVALID_PERIOD')
     return value
+
+
+def payment_day(value,today=None):
+    """Validate the settlement date an administrator recorded.
+
+    The date is entered by hand, so it is validated as a real calendar day and
+    never allowed to sit in the future: an unearned settlement date would make
+    the payroll ledger show money that has not left the account yet.
+    """
+    if not isinstance(value,str) or not DAY.fullmatch(value):
+        raise PayrollError('INVALID_PAYMENT_DATE')
+    try:
+        day=datetime.date.fromisoformat(value)
+    except ValueError:
+        raise PayrollError('INVALID_PAYMENT_DATE') from None
+    if day > (today or datetime.date.today()):
+        raise PayrollError('INVALID_PAYMENT_DATE')
+    return day
+
+
+def settlement_moment(now,value,today=None):
+    """Return the settlement timestamp for a chosen calendar day."""
+    if value is None:
+        return now
+    return datetime.datetime.combine(payment_day(value,today),now.time())
 
 
 def totals(basic,hra,allowances,pf,tds):
@@ -178,5 +205,27 @@ def settle(conn,tenant_id,payroll_id,actor,now):
         cursor.execute("UPDATE payroll SET status='Paid',payment_date=%s WHERE id=%s AND tenant_id=%s AND status='Finalized'",(now.date() if hasattr(now,'date') else now,payroll_id,tenant_id))
         cursor.execute('SELECT * FROM payments WHERE id=%s',(payment_id,))
         return cursor.fetchone(),True
+    finally:
+        cursor.close()
+
+
+def reschedule(conn,tenant_id,payroll_id,actor,day):
+    """Correct the recorded settlement date of an already paid payroll record.
+
+    Only money that has already been settled can be re-dated, and the correction
+    is mirrored onto the payments ledger row so both records keep telling the
+    same story about when the employee was actually paid.
+    """
+    row=payroll(conn,tenant_id,payroll_id,True)
+    if row['status']!='Paid':
+        raise PayrollError('PAYROLL_NOT_PAID',409)
+    cursor=conn.cursor()
+    try:
+        cursor.execute('UPDATE payroll SET payment_date=%s WHERE id=%s AND tenant_id=%s AND status=%s',(day,payroll_id,tenant_id,'Paid'))
+        if not cursor.rowcount:
+            raise PayrollError('PAYROLL_NOT_PAID',409)
+        cursor.execute('UPDATE payments SET settled_at=%s WHERE tenant_id=%s AND payroll_id=%s',
+                       (datetime.datetime.combine(day,datetime.time()),tenant_id,payroll_id))
+        return day.isoformat()
     finally:
         cursor.close()

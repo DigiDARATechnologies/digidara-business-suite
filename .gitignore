@@ -1,0 +1,28 @@
+# Never commit secrets, API keys, credentials or .env files (CONTRIBUTING principle 6)
+
+# Environment files
+.env
+*.env
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
+
+# SSH / TLS material - private AND public key files must never be committed
+*.pem
+*.key
+*.ppk
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.pub
+authorized_keys
+known_hosts
+.ssh/
+**/.ssh/
+ssh_config

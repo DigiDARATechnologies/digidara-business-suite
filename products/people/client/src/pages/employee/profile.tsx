@@ -27,6 +27,24 @@ const TABS = [
 
 const Lock = ({ className }: any) => <Shield className={className} />;
 
+// Document slots that only accept one kind of file, mirroring the server-side
+// rule in backend/routes/documents.py. These slots must never be filled with an
+// arbitrary picture, so the format is checked here as well as on the server.
+const DOCUMENT_UPLOAD_RULES: Record<string, { accept: string; formats: string[]; description: string }> = {
+    "Aadhar Card": { accept: ".pdf,application/pdf", formats: ["pdf"], description: "PDF file" },
+    "PAN Card": { accept: ".pdf,application/pdf", formats: ["pdf"], description: "PDF file" },
+    "Passport Photo": { accept: ".png,.jpg,.jpeg,image/png,image/jpeg", formats: ["png", "jpg", "jpeg"], description: "PNG or JPG image" },
+};
+
+const documentUploadRule = (documentName: string) => DOCUMENT_UPLOAD_RULES[documentName];
+
+const documentFormatError = (documentName: string, file: File) => {
+    const rule = documentUploadRule(documentName);
+    if (!rule) return null;
+    const extension = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
+    return rule.formats.includes(extension) ? null : `${documentName} must be uploaded as a ${rule.description}.`;
+};
+
 const FieldInfo = ({ label, name, value, required = false, isInput = false, type = "text", placeholder = "", readOnly = false, isEditing = false, formData = {}, handleChange = (n: string, v: any) => { } }: any) => (
     <div className="min-w-0 w-full space-y-1.5">
         <Label className="max-w-full text-xs font-semibold text-[#6B7280] uppercase tracking-wider flex items-center gap-1 [overflow-wrap:anywhere]">
@@ -224,6 +242,11 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
     const handleFileUpload = async (docName: string, file: File) => {
         if (!profileData?.id) return;
+        const formatError = documentFormatError(docName, file);
+        if (formatError) {
+            toast.error(formatError);
+            return;
+        }
         setUploading(true);
         try {
             const formData = new FormData();
@@ -928,16 +951,24 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                                                     </Button>
                                                                 </div>
                                                             ) : (
-                                                                <div className="relative inline-block">
-                                                                    <input
-                                                                        type="file"
-                                                                        className="absolute inset-0 opacity-0 cursor-pointer"
-                                                                        onChange={(e) => {
-                                                                            const file = e.target.files?.[0];
-                                                                            if (file) handleFileUpload(name, file);
-                                                                        }}
-                                                                    />
-                                                                    <Button variant="outline" size="sm" className="border-[#2563EB]/30 text-[#2563EB] bg-[#2563EB]/5 hover:bg-[#2563EB]/10 h-8 font-medium shadow-none"><Upload className="h-3 w-3 mr-1.5" /> Upload Now</Button>
+                                                                <div className="flex flex-col items-end gap-1">
+                                                                    <div className="relative inline-block">
+                                                                        <input
+                                                                            type="file"
+                                                                            accept={documentUploadRule(name)?.accept}
+                                                                            aria-label={`Upload ${name}`}
+                                                                            className="absolute inset-0 opacity-0 cursor-pointer"
+                                                                            onChange={(e) => {
+                                                                                const file = e.target.files?.[0];
+                                                                                e.target.value = "";
+                                                                                if (file) handleFileUpload(name, file);
+                                                                            }}
+                                                                        />
+                                                                        <Button variant="outline" size="sm" className="border-[#2563EB]/30 text-[#2563EB] bg-[#2563EB]/5 hover:bg-[#2563EB]/10 h-8 font-medium shadow-none"><Upload className="h-3 w-3 mr-1.5" /> Upload Now</Button>
+                                                                    </div>
+                                                                    {documentUploadRule(name) && (
+                                                                        <span className="text-[11px] font-medium text-[#6B7280]">{documentUploadRule(name)!.description} only</span>
+                                                                    )}
                                                                 </div>
                                                             )}
                                                         </td>

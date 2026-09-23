@@ -331,3 +331,286 @@ class TestClassifierGuards:
     ])
     def test_knowledge_stays_knowledge(self, message):
         assert is_knowledge_query(message), message
+
+
+# ─── Empty-state answers for listing questions ───────────────────────────────
+
+class TestEmptyListingAnswers:
+    """A listing question with nothing published is a definitive empty state,
+    not a retrieval miss: it must be answered plainly instead of the generic
+    "couldn't find specific information" fallback."""
+
+    def test_policies_provider_reports_empty_state(self):
+        with _mock_provider_db("services.ai.providers.policies_provider", []):
+            result = PoliciesProvider().retrieve("show policies", 41)
+        text = result["chunks"][0]["text"]
+        assert "No company policies have been published yet" in text
+        assert KB_FALLBACK not in text
+
+    def test_announcements_provider_reports_empty_state(self):
+        with _mock_provider_db("services.ai.providers.announcements_provider", []):
+            result = AnnouncementsProvider().retrieve("show announcements", 41)
+        text = result["chunks"][0]["text"]
+        assert "No announcements have been published yet" in text
+        assert KB_FALLBACK not in text
+
+    def test_topic_search_without_rows_is_still_a_miss(self):
+        with _mock_provider_db("services.ai.providers.policies_provider", []):
+            assert PoliciesProvider().retrieve("what is the leave policy", 41) is None
+        with _mock_provider_db("services.ai.providers.announcements_provider", []):
+            assert AnnouncementsProvider().retrieve("announcement about holidays", 41) is None
+
+    def test_unified_show_policies_empty_is_grounded(self):
+        svc = UnifiedAIService()
+        with _mock_provider_db("services.ai.providers.policies_provider", []), \
+                _mock_provider_db("services.ai.providers.announcements_provider", []), \
+                _inject_providers(svc, {"Policies": PoliciesProvider(),
+                                        "Announcements": AnnouncementsProvider()}):
+            result = svc.handle_query("show policies", 41)
+        assert result["success"] is True
+        assert result["confidence"] > 0
+        assert "No company policies have been published yet" in result["answer"]
+        assert KB_FALLBACK not in result["answer"]
+
+    def test_chatbot_ask_show_policies_uses_empty_state_not_groq(self):
+        from routes.chatbot import chatbot_bp
+        client = _make_app(chatbot_bp, "/api/chatbot")
+        svc = UnifiedAIService()
+        with _mock_provider_db("services.ai.providers.policies_provider", []), \
+                _mock_provider_db("services.ai.providers.announcements_provider", []), \
+                _inject_providers(svc, {"Policies": PoliciesProvider(),
+                                        "Announcements": AnnouncementsProvider()}), \
+                patch("routes.chatbot._unified_service", svc), \
+                patch("routes.chatbot.AIWebsiteAssistant") as assistant:
+            resp = client.post("/api/chatbot/ask", json={"message": "show policies"})
+        data = resp.json
+        assert resp.status_code == 200
+        assert data["response_mode"] == "unified_rag"
+        assert "No company policies have been published yet" in data["response"]
+        assert KB_FALLBACK not in data["response"]
+        assistant.handle.assert_not_called()
+
+    def test_admin_legacy_service_reports_empty_state(self):
+        from services.admin_ai_chat_service import AdminAIChatService
+        with _mock_provider_db("services.admin_ai_chat_service", []):
+            policies = AdminAIChatService.list_all_policies(41)
+            announcements = AdminAIChatService.list_all_announcements(41)
+        assert policies is not None
+        assert "No company policies have been published yet" in policies["answer"]
+        assert policies["source_type"] == AdminAIChatService.SOURCE_POLICY
+        assert announcements is not None
+        assert "No announcements have been published yet" in announcements["answer"]
+        assert announcements["source_type"] == AdminAIChatService.SOURCE_ANNOUNCEMENT
+
+
+# ─── Dashboard phrasings that previously fell through to the AI-SQL refusal ──
+
+class _AnyRow(dict):
+    """Row stub: any column access returns 0 so count queries never KeyError."""
+
+    def __getitem__(self, key):
+        return self.get(key, 0)
+
+
+class TestDashboardPhrasings:
+    """`give me today's hr summary` and `what needs my attention today` are
+    natural phrasings of supported dashboard capabilities. They used to be
+    classified by the LLM alone (intent=DATABASE_QUERY) and answered with
+    "Live HR database questions are temporarily disabled ..."."""
+
+    @pytest.mark.parametrize("message", [
+        "give me today's hr summary",
+        "what needs my attention today",
+        "what needs attention today",
+        "show me the hr dashboard",
+    ])
+    def test_classifier_treats_dashboard_phrasings_as_operational(self, message):
+        assert classify_query(message)[0] is True
+
+    @pytest.mark.parametrize("message,expected_intent", [
+        ("what needs my attention today", "hr_alerts"),
+        ("what needs attention today", "hr_alerts"),
+        ("give me today's hr summary", "workforce_summary"),
+        ("show me the hr dashboard", "hr_dashboard"),
+    ])
+    def test_route_live_data_answers_dashboard_phrasings(self, monkeypatch, message, expected_intent):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 3))
+        monkeypatch.setattr(live, "get_company_holiday", lambda value: None)
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: _AnyRow() if one else [])
+        result = live.route_live_data(message, 41, ALLOW_ALL)
+        assert result is not None
+        assert result["intent"] == expected_intent
+        assert result["authorized"] is True
+
+
+# ─── Span questions, notice-period listing and empty-state wording ──────────
+
+class TestSpanAndListingPhrasings:
+    @pytest.mark.parametrize("message", [
+        "who is on late for last 10 days",
+        "who is on late for last ten days",
+    ])
+    def test_late_over_last_n_days_is_answered(self, monkeypatch, message):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        rows = [{"employee_name": "Late Person", "department": "AI", "days": 3}]
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {} if one else rows)
+        result = live.route_live_data(message, 41, ALLOW_ALL)
+        assert result["intent"] == "attendance_late_days"
+        assert "Late Person" in result["response"]
+        assert "the last 10 days" in result["response"]
+        assert KB_FALLBACK not in result["response"]
+
+    def test_late_over_span_is_not_a_single_date_lookup(self, monkeypatch):
+        """A span question must not fall into attendance_late's single-date handler."""
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {} if one else [])
+        result = live.route_live_data("who is on late for last 10 days", 41, ALLOW_ALL)
+        assert result["intent"] == "attendance_late_days"
+        assert "No employees were late during the last 10 days" in result["response"]
+
+    @pytest.mark.parametrize("message", [
+        "show notice period",
+        "show currently in notice period employee",
+    ])
+    def test_notice_period_listing(self, monkeypatch, message):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {} if one else [])
+        result = live.route_live_data(message, 41, ALLOW_ALL)
+        assert result["intent"] == "resignation_notice"
+        assert result["response"] == "No serving notice found."
+
+    def test_notice_period_definition_is_not_a_listing(self):
+        """`what is the notice period` must not be answered as a notice listing."""
+        result = live.route_live_data("what is the notice period", 41, ALLOW_ALL)
+        assert result is None or result["intent"] != "resignation_notice"
+
+    def test_leave_today_empty_state_reads_naturally(self, monkeypatch):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {} if one else [])
+        result = live.route_live_data("who is on leave today", 41, ALLOW_ALL)
+        assert result["response"] == "No employees are on leave today."
+
+
+# ─── Glued compounds and the named attendance summary ──────────────────────
+
+class TestGluedCompoundPhrasings:
+    @pytest.mark.parametrize("glued,spaced", [
+        ("who is onleave today", "who is on leave today"),
+        ("who is serving noticeperiod", "who is serving notice period"),
+    ])
+    def test_glued_compound_classifies_like_spaced_form(self, glued, spaced):
+        assert classify_query(glued) == classify_query(spaced)
+        assert classify_query(glued)[0] is True
+
+    @pytest.mark.parametrize("glued,intent,answer", [
+        ("who is onleave today", "leave_taken", "No employees are on leave today."),
+        ("who is serving noticeperiod", "resignation_notice", "No serving notice found."),
+    ])
+    def test_glued_compound_routes_to_live_data(self, monkeypatch, glued, intent, answer):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {} if one else [])
+        result = live.route_live_data(glued, 41, ALLOW_ALL)
+        assert result["intent"] == intent
+        assert result["response"] == answer
+        assert KB_FALLBACK not in result["response"]
+
+
+class TestAttendanceSummaryIncludesNames:
+    def test_summary_lists_employees_per_status(self, monkeypatch):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "get_company_holiday", lambda value: None)
+        counts = {"total": 2, "present": 1, "absent": 1, "late": 0, "on_leave": 0}
+        state_rows = {
+            "present": [{"employee_name": "Ann Present", "department": "AI"}],
+            "absent": [{"employee_name": "Bob Absent", "department": "AI"}],
+            "late": [],
+            "leave": [],
+        }
+        order = iter(("present", "absent", "late", "leave"))
+
+        def fake_query(sql, params, one=False):
+            if one:
+                return counts
+            return state_rows[next(order)]
+
+        monkeypatch.setattr(live, "_query", fake_query)
+        result = live.route_live_data("show today's attendance summary", 41, ALLOW_ALL)
+        assert result["intent"] == "attendance_summary"
+        response = result["response"]
+        assert "Employees: 2" in response
+        assert "Present (1):" in response and "Ann Present" in response
+        assert "Absent (1):" in response and "Bob Absent" in response
+        assert "Late (0):" in response
+        assert "On leave (0):" in response
+        assert "• None" in response
+
+    def test_workforce_digest_summary_stays_compact(self, monkeypatch):
+        """workforce_summary reuses attendance('summary'); the digest must keep
+        counts only, without the per-status name sections."""
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "get_company_holiday", lambda value: None)
+
+        def fail_row_queries(sql, params, one=False):
+            if one:
+                return {"total": 2, "present": 1, "absent": 1, "late": 0, "on_leave": 0}
+            raise AssertionError("compact summary must not query name rows")
+
+        monkeypatch.setattr(live, "_query", fail_row_queries)
+        response = live.attendance("summary", "today", 41)
+        assert "Employees: 2" in response
+        assert "Present (1):" not in response
+
+
+# ─── Singular listings, span attendance and the resignation funnel ─────────
+
+class TestLaterCapabilityPhrasings:
+    @pytest.mark.parametrize("message,intent", [
+        ("show inactive employee", "employee_inactive"),
+        ("show the inactive employees", "employee_inactive"),
+        ("show active employee", "employee_active"),
+    ])
+    def test_singular_and_plural_employee_listings(self, monkeypatch, message, intent):
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {} if one else [])
+        assert live.route_live_data(message, 41, ALLOW_ALL)["intent"] == intent
+
+    @pytest.mark.parametrize("message,intent,noun", [
+        ("who is on absent for last 10 days", "attendance_absent_days", "absent"),
+        ("who is on absent on last 10 days", "attendance_absent_days", "absent"),
+        ("who is on present for last 10 days", "attendance_present_days", "present"),
+        ("who is on late for last 10 days", "attendance_late_days", "late"),
+    ])
+    def test_span_attendance_empty_states(self, monkeypatch, message, intent, noun):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {} if one else [])
+        result = live.route_live_data(message, 41, ALLOW_ALL)
+        assert result["intent"] == intent
+        assert f"No employees were {noun} during the last 10 days" in result["response"]
+
+    def test_absence_span_skips_holidays_and_weekly_off(self, monkeypatch):
+        """A declared holiday is skipped and the weekly-off filter is applied, so
+        a weekend or holiday never reads as an absence."""
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        calls = []
+
+        def fake_query(sql, params, one=False):
+            calls.append((sql, params))
+            return [{"employee_name": "Absent Person", "department": "AI"}]
+
+        monkeypatch.setattr(live, "_query", fake_query)
+        result = live.route_live_data("who is on absent for last 10 days", 41, ALLOW_ALL)
+        assert result["intent"] == "attendance_absent_days"
+        assert "Absent Person" in result["response"]
+        # 2026-09-14 is a declared company holiday, so 9 of the 10 days are queried.
+        assert len(calls) == 9
+        assert all("weekly_off" in sql for sql, _ in calls)
+        assert "sunday" in {params[-1] for _, params in calls}
+
+    def test_resignation_status_routes_to_the_funnel(self, monkeypatch):
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 9, 23))
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: {
+            "pending_count": 2, "approved_count": 1, "rejected_count": 0, "applied_month": 3,
+        } if one else [])
+        result = live.route_live_data("show the resignation status", 41, ALLOW_ALL)
+        assert result["intent"] == "resignation_status"
+        assert "Pending: 2" in result["response"]
+        assert "Approved: 1" in result["response"]

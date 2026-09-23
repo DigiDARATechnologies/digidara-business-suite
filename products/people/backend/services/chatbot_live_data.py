@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from company_holidays import get_company_holiday
 from db import get_db_connection
+from services.query_classifier import normalize_compounds
 
 logger = logging.getLogger(__name__)
 
@@ -17,12 +18,41 @@ def today_local():
     return datetime.now(ZoneInfo(os.environ.get("APP_TIMEZONE", "Asia/Kolkata"))).date()
 
 
+_MONTH_NAMES = [name.lower() for name in calendar.month_name[1:]]
+
+
+def _fuzzy_month(value):
+    """Resolve a near-miss month token (e.g. 'augest') so a typo can never
+    silently select a different month. Only 5+ character tokens are compared
+    and short month names (may, june, july) stay exact-only, which keeps
+    ordinary words from being misread as a month."""
+    from difflib import SequenceMatcher
+    best = None
+    best_ratio = 0.0
+    for token in re.findall(r"[a-z]{5,}", value):
+        if token in _MONTH_NAMES:
+            continue
+        for name in _MONTH_NAMES:
+            if len(name) < 5:
+                continue
+            ratio = SequenceMatcher(None, token, name).ratio()
+            if ratio > best_ratio:
+                best, best_ratio = name, ratio
+    return best if best_ratio >= 0.8 else None
+
+
 def parse_period(text, today=None):
     today = today or today_local()
     value = text.lower()
-    match = re.search(r"\b(" + "|".join(m.lower() for m in calendar.month_name[1:]) + r")(?:\s+(20\d{2}))?\b", value)
+    match = re.search(r"\b(" + "|".join(_MONTH_NAMES) + r")(?:\s+(20\d{2}))?\b", value)
+    near_miss = None if match else _fuzzy_month(value)
     if match:
-        month = list(m.lower() for m in calendar.month_name).index(match.group(1)); year = int(match.group(2) or today.year)
+        month = _MONTH_NAMES.index(match.group(1)) + 1; year = int(match.group(2) or today.year)
+        start = date(year, month, 1); end = date(year, month, calendar.monthrange(year, month)[1])
+    elif near_miss:
+        month = _MONTH_NAMES.index(near_miss) + 1
+        year_match = re.search(r"\b(20\d{2})\b", value)
+        year = int(year_match.group(1)) if year_match else today.year
         start = date(year, month, 1); end = date(year, month, calendar.monthrange(year, month)[1])
     elif "last month" in value:
         end = today.replace(day=1) - timedelta(days=1); start = end.replace(day=1)
@@ -50,7 +80,7 @@ _DATE_PERIOD_HINTS = ("today", "yesterday", "tomorrow", "this week", "last week"
 def _has_date_period(text):
     """True when the message mentions a date period the handlers resolve."""
     value = text.lower()
-    return any(hint in value for hint in _DATE_PERIOD_HINTS)
+    return any(hint in value for hint in _DATE_PERIOD_HINTS) or _fuzzy_month(value) is not None
 
 
 def _money(value):
@@ -117,21 +147,112 @@ def _allowed(intent, can):
     return any(can(p) for p in intent.permissions)
 
 
-def attendance(kind, text, tenant_id):
+_NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                 "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fourteen": 14,
+                 "fifteen": 15, "twenty": 20, "thirty": 30}
+
+
+def _range_days(text):
+    """Day span for 'last N days' / 'last ten days' phrasing, else None."""
+    match = re.search(r"\blast\s+(\d{1,3}|[a-z]+)\s+days?\b", text, re.I)
+    if not match:
+        return None
+    token = match.group(1).lower()
+    span = int(token) if token.isdigit() else _NUMBER_WORDS.get(token)
+    return span if span and 1 <= span <= 90 else None
+
+
+# Shared single-date attendance SQL: `attendance()` and the span handler both
+# use these constants so "absent" keeps exactly one definition.
+_ATTENDANCE_BASE = ("FROM employees e LEFT JOIN attendance a ON a.employee_id=e.id AND a.tenant_id=e.tenant_id "
+                    "AND a.date=%s LEFT JOIN leave_requests l ON l.employee_id=e.id AND l.tenant_id=e.tenant_id "
+                    "AND LOWER(TRIM(l.status))='approved' AND %s BETWEEN l.start_date AND l.end_date "
+                    "WHERE e.tenant_id=%s AND LOWER(TRIM(e.status))='active'")
+_ATTENDANCE_CONDITIONS = {
+    "absent": " AND l.id IS NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late'))",
+    "present": " AND LOWER(TRIM(a.status)) IN ('present','active','wfh','late')",
+    "late": " AND LOWER(TRIM(a.status))='late'",
+    "wfh": " AND LOWER(TRIM(a.status))='wfh'",
+    "leave": " AND l.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late'))",
+}
+
+
+def _attendance_day_rows(state, target, tenant_id, working_day_only=False):
+    """Employees in `state` on one date, using the single-date definitions.
+
+    ``working_day_only`` also drops each employee's weekly off (defaulting to
+    Sunday, the same default the attendance page applies), so a weekend never
+    counts as an absence inside a multi-day window.
+    """
+    sql = ("SELECT DISTINCT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department "
+           + _ATTENDANCE_BASE + _ATTENDANCE_CONDITIONS[state])
+    params = (target, target, tenant_id) + ((target,) if state in ("absent", "leave") else ())
+    if working_day_only:
+        sql += " AND LOWER(COALESCE(NULLIF(TRIM(e.weekly_off),''),'sunday'))<>%s"
+        params = params + (target.strftime("%A").lower(),)
+    return _query(sql + " ORDER BY employee_name LIMIT 50", params) or []
+
+
+# Statuses read straight from the attendance column for a multi-day window.
+_ATTENDANCE_SPAN_STATUSES = {
+    "present": ("present", "active", "wfh", "late"),
+    "late": ("late",),
+    "wfh": ("wfh",),
+}
+_ATTENDANCE_SPAN_NOUNS = {"present": "present", "late": "late",
+                          "wfh": "working from home", "absent": "absent"}
+
+
+def attendance_last_days(kind, text, tenant_id):
+    """Employees in `kind` (late/present/absent) across the last N days.
+
+    ``attendance()`` resolves a single target date, so span questions need their
+    own handler ("who is on late for last 10 days"). Derived states (absent) are
+    aggregated day by day over working days; status states use one grouped query.
+    """
+    span = _range_days(text) or 10
+    end = today_local(); start = end - timedelta(days=span - 1)
+    window = f"the last {span} days ({start.isoformat()} to {end.isoformat()})"
+    noun = _ATTENDANCE_SPAN_NOUNS.get(kind, kind)
+    if kind in _ATTENDANCE_SPAN_STATUSES:
+        statuses = _ATTENDANCE_SPAN_STATUSES[kind]
+        rows = _query("SELECT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department,"
+                      "COUNT(DISTINCT a.date) days "
+                      "FROM attendance a JOIN employees e ON e.id=a.employee_id AND e.tenant_id=a.tenant_id "
+                      "WHERE a.tenant_id=%s AND a.date BETWEEN %s AND %s "
+                      "AND LOWER(TRIM(a.status)) IN (" + ",".join(["%s"] * len(statuses)) + ") "
+                      "GROUP BY e.id,employee_name,e.department ORDER BY days DESC,employee_name LIMIT 50",
+                      (tenant_id, start, end, *statuses))
+    else:
+        tally = {}
+        for offset in range(span):
+            day = start + timedelta(days=offset)
+            if get_company_holiday(day):
+                continue  # a declared company holiday is never an absence
+            for row in _attendance_day_rows(kind, day, tenant_id, working_day_only=True):
+                key = (row.get("employee_name"), row.get("department"))
+                tally[key] = tally.get(key, 0) + 1
+        rows = [{"employee_name": name, "department": department, "days": days}
+                for (name, department), days in sorted(
+                    tally.items(), key=lambda item: (-item[1], str(item[0][0])))[:50]]
+    if not rows:
+        return f"No employees were {noun} during {window}."
+    listing = "\n".join(
+        "• " + str(r["employee_name"]) + (f" — {r['department']}" if r.get("department") else "")
+        + f" — {r['days']} day{'s' if r['days'] != 1 else ''}" for r in rows)
+    return (f"{len(rows)} employee{'s were' if len(rows) != 1 else ' was'} {noun} "
+            f"during {window}:\n{listing}")
+
+
+def attendance(kind, text, tenant_id, include_names=False):
     period = parse_period(text); target = period["start"]
     target_label = "Today's" if target == today_local() else target.isoformat()
     if target == today_local() and get_company_holiday(target):
         holiday = get_company_holiday(target)
         return f"Today is a company holiday ({holiday['name']}), so nobody is counted as absent."
-    base = """FROM employees e LEFT JOIN attendance a ON a.employee_id=e.id AND a.tenant_id=e.tenant_id AND a.date=%s LEFT JOIN leave_requests l ON l.employee_id=e.id AND l.tenant_id=e.tenant_id AND LOWER(TRIM(l.status))='approved' AND %s BETWEEN l.start_date AND l.end_date WHERE e.tenant_id=%s AND LOWER(TRIM(e.status))='active'"""
+    base = _ATTENDANCE_BASE
     params = (target, target, tenant_id)
-    conditions = {
-        "absent": " AND l.id IS NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late'))",
-        "present": " AND LOWER(TRIM(a.status)) IN ('present','active','wfh','late')",
-        "late": " AND LOWER(TRIM(a.status))='late'",
-        "wfh": " AND LOWER(TRIM(a.status))='wfh'",
-        "leave": " AND l.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late'))",
-    }
+    conditions = _ATTENDANCE_CONDITIONS
     if kind == "detailed":
         sections = []
         for state, heading in (("present", "Present"), ("absent", "Absent"), ("leave", "On leave")):
@@ -141,7 +262,21 @@ def attendance(kind, text, tenant_id):
         return f"{target_label} Detailed Attendance\n\n" + "\n\n".join(sections)
     if kind == "summary":
         row = _query("""SELECT COUNT(DISTINCT e.id) total, COUNT(DISTINCT CASE WHEN LOWER(TRIM(a.status)) IN ('present','active','wfh','late') THEN e.id END) present, COUNT(DISTINCT CASE WHEN LOWER(TRIM(a.status))='late' THEN e.id END) late, COUNT(DISTINCT CASE WHEN l.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late')) THEN e.id END) on_leave, COUNT(DISTINCT CASE WHEN l.id IS NULL AND NOT EXISTS (SELECT 1 FROM attendance ap WHERE ap.tenant_id=e.tenant_id AND ap.employee_id=e.id AND ap.date=%s AND LOWER(TRIM(ap.status)) IN ('present','active','wfh','late')) THEN e.id END) absent """ + base, (target,target)+params, True)
-        return f"{target_label} Attendance Summary\n\nEmployees: {row['total']}\nPresent: {row['present']}\nAbsent: {row['absent']}\nLate: {row['late']}\nOn leave: {row['on_leave']}"
+        lines = [f"{target_label} Attendance Summary", "",
+                 f"Employees: {row['total']}",
+                 f"Present: {row['present']}",
+                 f"Absent: {row['absent']}",
+                 f"Late: {row['late']}",
+                 f"On leave: {row['on_leave']}"]
+        if include_names:
+            # Counts plus the who: an admin asking for the attendance summary
+            # wants the employees behind the numbers, not just the totals.
+            for state, heading in (("present", "Present"), ("absent", "Absent"),
+                                   ("late", "Late"), ("leave", "On leave")):
+                state_params = params + ((target,) if state in ("absent", "leave") else ())
+                state_rows = _query("SELECT DISTINCT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department " + base + conditions[state] + " ORDER BY employee_name LIMIT 50", state_params)
+                lines += ["", f"{heading} ({len(state_rows)}):", (_names(state_rows) if state_rows else "• None")]
+        return "\n".join(lines)
     query_params = params + ((target,) if kind in ("absent", "leave") else ())
     rows = _query("SELECT DISTINCT CONCAT(e.first_name,' ',e.last_name) employee_name,e.department " + base + conditions[kind] + " ORDER BY employee_name LIMIT 50", query_params)
     noun = {"absent":"absent", "present":"present", "late":"late", "wfh":"working from home", "leave":"on leave"}[kind]
@@ -264,7 +399,9 @@ def leave(kind,text,tenant_id):
     if kind != "pending": rows = _unique_employees(rows)
     label="pending leave requests" if kind=="pending" else ("on leave today" if p['start']==p['end']==today_local() else f"on approved leave during {p['label']}")
     if re.search(r"\b(how many|count)\b",text.lower()):return f"There {'is' if len(rows)==1 else 'are'} {len(rows)} {label}."
-    return (f"There are no {label}." if not rows else f"{len(rows)} employees/requests {label}:\n{_names(rows)}")
+    if not rows:
+        return "No employees are on leave today." if label == "on leave today" else f"There are no {label}."
+    return f"{len(rows)} employees/requests {label}:\n{_names(rows)}"
 
 
 def leave_ranking(text, tenant_id):
@@ -962,11 +1099,11 @@ LIVE_DATA_INTENTS = [
  Intent("company_policy","policies",("policies.read",),_company_policy_question,policy),
  Intent("workforce_summary","dashboard",("reports.read",),lambda s:re.search(r"workforce summary|today.?s hr summary|what.?s happening today",s,re.I),None),
  Intent("hr_dashboard","dashboard",("reports.read",),lambda s:re.search(r"\b(?:hr|workforce|management|organization|organisation)\s+dashboard\b|\b(?:organization|organisation)\s+summary\b|\bdaily\s+hr\s+report\b|\bexecutive\s+summary\b|\boperational\s+health\b",s,re.I),None),
- Intent("hr_alerts","dashboard",("reports.read",),lambda s:re.search(r"\bneeds?\s+attention\b|\b(?:hr|workforce)\s+alerts?\b|\bcritical\s+(?:issues|actions)\b|\bworkforce\s+risks?\b",s,re.I),None),
+ Intent("hr_alerts","dashboard",("reports.read",),lambda s:re.search(r"\bneeds?\s+(?:my\s+)?attention\b|\b(?:hr|workforce)\s+alerts?\b|\bcritical\s+(?:issues|actions)\b|\bworkforce\s+risks?\b",s,re.I),None),
  Intent("company_profile","company",("tenant.settings.read",),lambda s:("company profile" in s.lower() or "organization profile" in s.lower() or "about company" in s.lower() or "about the company" in s.lower() or "company information" in s.lower() or "company details" in s.lower() or "company info" in s.lower() or (re.search(r"\bbranches\b|\bbranch offices?\b|\blocations?\b|\bworking\s+hours?\b|\bshift\s+(?:configuration|timings?|hours)\b",s,re.I) and "policy" not in s.lower() and "handbook" not in s.lower())),company_info),
  Intent("attendance_after_time","attendance",("reports.read",),lambda s:re.search(r"\b(came|report(?:s|ed|ing)?|checked in|late)\b.*\bafter\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b",s,re.I),attendance_after),
- Intent("attendance_detailed","attendance",("reports.read",),lambda s:(re.search(r"show today.?s? attendance|show today attendance",s,re.I) or (_has_date_period(s) and "present" in s.lower() and "absent" in s.lower())),lambda s,t:attendance("detailed",s,t)),
- Intent("attendance_summary","attendance",("reports.read",),lambda s:re.search(r"(?:today.?s|attendance) (?:attendance )?summary|show today.?s attendance|^today.?s attendance$",s,re.I),lambda s,t:attendance("summary",s,t)),
+ Intent("attendance_detailed","attendance",("reports.read",),lambda s:((re.search(r"show today.?s? attendance|show today attendance",s,re.I) and "summary" not in s.lower()) or (_has_date_period(s) and "present" in s.lower() and "absent" in s.lower())),lambda s,t:attendance("detailed",s,t)),
+ Intent("attendance_summary","attendance",("reports.read",),lambda s:re.search(r"(?:today.?s|attendance) (?:attendance )?summary|show today.?s attendance|^today.?s attendance$",s,re.I),lambda s,t:attendance("summary",s,t,include_names=True)),
  Intent("attendance_ranking_least","attendance",("reports.read",),lambda s:re.search(r"\bpunctual\b|\bleast\s+(?:absent|late|absence|lateness)\b",s,re.I),lambda s,t:attendance_ranking_least("punctual" if "punctual" in s.lower() else ("least_late" if "late" in s.lower() else "least_absent"),s,t)),
  Intent("attendance_trend","attendance",("reports.read",),lambda s:("attendance" in s.lower() and "trend" in s.lower()),attendance_trend),
  Intent("attendance_by_department","attendance",("reports.read",),lambda s:("attendance" in s.lower() and re.search(r"\bdepartments?\b",s,re.I)),attendance_by_department),
@@ -976,6 +1113,9 @@ LIVE_DATA_INTENTS = [
  Intent("attendance_anomalies","attendance",("reports.read",),lambda s:(re.search(r"\banomal",s,re.I) and "policy" not in s.lower() and "handbook" not in s.lower()),attendance_anomalies),
  Intent("attendance_freq_absent","attendance",("reports.read",),lambda s:("frequent" in s.lower() or "frequently" in s.lower() or "highest" in s.lower() or "ranking" in s.lower() or "rank" in s.lower() or "most absent" in s.lower()) and ("absent" in s.lower() or "absentee" in s.lower() or "attendance" in s.lower()),lambda s,t:attendance_ranking("absent",s,t)),
  Intent("attendance_freq_late","attendance",("reports.read",),lambda s:"late" in s.lower() and ("frequent" in s.lower() or "frequently" in s.lower() or ("attendance" in s.lower() and "report" in s.lower()) or "most late" in s.lower()),lambda s,t:attendance_ranking("late",s,t)),
+ Intent("attendance_late_days","attendance",("reports.read",),lambda s:("late" in s.lower() or "latecomer" in s.lower()) and _range_days(s) is not None,lambda s,t:attendance_last_days("late",s,t)),
+ Intent("attendance_absent_days","attendance",("reports.read",),lambda s:("absent" in s.lower() or "not checked in" in s.lower()) and _range_days(s) is not None,lambda s,t:attendance_last_days("absent",s,t)),
+ Intent("attendance_present_days","attendance",("reports.read",),lambda s:("present" in s.lower() or "wfh" in s.lower() or "working from home" in s.lower()) and _range_days(s) is not None,lambda s,t:attendance_last_days("present" if "present" in s.lower() else "wfh",s,t)),
  Intent("attendance_late","attendance",("reports.read",),lambda s:"late" in s.lower() and _has_date_period(s),lambda s,t:attendance("late",s,t)),
  Intent("attendance_wfh","attendance",("reports.read",),lambda s:re.search(r"\b(wfh|work(?:ing)? from home|remote work)\b",s,re.I) and (_has_date_period(s) or "report" in s.lower()),lambda s,t:attendance("wfh",s,t)),
  Intent("attendance_present","attendance",("reports.read",),lambda s:"present" in s.lower() and _has_date_period(s),lambda s,t:attendance("present",s,t)),
@@ -992,8 +1132,8 @@ LIVE_DATA_INTENTS = [
  Intent("employee_search","employees",("employee.read",),lambda s:re.search(r"(?:find employee|details for)\s+.+",s,re.I),employee_search),
  Intent("employee_joined","employees",("employee.read","reports.read"),lambda s:("joined" in s.lower() or "joiners" in s.lower() or "new hire" in s.lower() or "new hires" in s.lower()),lambda s,t:employees("joined",s,t)),
  Intent("employee_active_vs_inactive","employees",("employee.read","reports.read"),lambda s:(re.search(r"\bactive\b",s,re.I) and "inactive" in s.lower()),employees_active_vs_inactive),
- Intent("employee_inactive","employees",("employee.read",),lambda s:"inactive employees" in s.lower(),lambda s,t:employees("inactive",s,t)),
- Intent("employee_active","employees",("employee.read",),lambda s:"active employees" in s.lower(),lambda s,t:employees("active",s,t)),
+ Intent("employee_inactive","employees",("employee.read",),lambda s:re.search(r"\binactive\s+employees?\b",s,re.I),lambda s,t:employees("inactive",s,t)),
+ Intent("employee_active","employees",("employee.read",),lambda s:re.search(r"\bactive\s+employees?\b",s,re.I),lambda s,t:employees("active",s,t)),
  Intent("employee_count","employees",("employee.read","reports.read"),lambda s:re.search(r"employee count|employee summary|how many employees do we have",s,re.I),lambda s,t:employees("count",s,t)),
  Intent("employee_headcount_growth","employees",("employee.read","reports.read"),lambda s:(("headcount" in s.lower() or "workforce" in s.lower()) and ("growth" in s.lower() or "trend" in s.lower())),headcount_growth),
  Intent("employee_distribution","employees",("employee.read","reports.read"),lambda s:("distribution" in s.lower() and re.search(r"\b(?:employees?|workforce|staff|headcount|departments?|teams?)\b",s,re.I)),lambda s,t:employees("departments",s,t)),
@@ -1027,7 +1167,8 @@ LIVE_DATA_INTENTS = [
  Intent("payroll_detail","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and ("detailed" in s.lower() or "employee wise" in s.lower() or "employee-wise" in s.lower() or "per employee" in s.lower() or "by employee" in s.lower() or "breakdown" in s.lower() or "details" in s.lower() or ("employees" in s.lower() and "list" in s.lower())),lambda s,t:payroll(s,t,"records")),
  Intent("payroll","payroll",("payroll.read","reports.read"),lambda s: (re.search(r"\bpayroll\b",s,re.I) and re.search(r"\b(?:show|summary|how many|total|pending|which|what|reports?|details?|information|status|this|current|today|month)\b",s,re.I)) or re.search(r"\bsalar(?:y|ies)\b[^\n]*\b(?:this|current|today|month|reports?|details?|information|status|summary)\b",s,re.I),payroll),
  Intent("payroll_report","payroll",("payroll.read","reports.read"),lambda s:("payroll" in s.lower() or "salary" in s.lower() or "paysli" in s.lower()) and _has_date_period(s),payroll),
- Intent("resignation_notice","resignation",("employee.read","reports.read"),lambda s:("serving notice" in s.lower() or ("notice" in s.lower() and "employ" in s.lower())),lambda s,t:resignations("notice",s,t)),
+ Intent("resignation_notice","resignation",("employee.read","reports.read"),lambda s:("serving notice" in s.lower() or ("notice" in s.lower() and "employ" in s.lower()) or (re.search(r"\bnotice\s+period\b",s,re.I) and re.search(r"\b(show|list|who|which|any|all|view|see|status)\b",s,re.I))),lambda s,t:resignations("notice",s,t)),
+ Intent("resignation_status","resignation",("employee.read","reports.read"),lambda s:bool(re.search(r"\bstatus\b",s,re.I)) and ("resignation" in s.lower() or "resigned" in s.lower()),resignation_analytics),
  Intent("resignation_month","resignation",("employee.read","reports.read"),lambda s:re.search(r"\b(?:resignations?|resigned)\b",s,re.I) and "month" in s.lower(),lambda s,t:resignations("month",s,t)),
  Intent("resignation_pending","resignation",("employee.read","reports.read"),lambda s:("pending resignation" in s.lower() or "pending resignations" in s.lower() or "resignation pending" in s.lower() or "resignations pending" in s.lower()),lambda s,t:resignations("pending",s,t)),
  Intent("resignation_approved","resignation",("employee.read","reports.read"),lambda s:(re.search(r"\b(?:approved|accepted|completed|relieved)\b",s,re.I) and ("resignation" in s.lower() or "resigned" in s.lower() or "relieved" in s.lower())),lambda s,t:resignations("relieved" if re.search(r"\b(?:relieved|completed|resigned)\b",s,re.I) else "approved",s,t)),
@@ -1040,6 +1181,8 @@ LIVE_DATA_INTENTS = [
 
 
 def route_live_data(message, tenant_id, can):
+    # Glued compounds ("who is onleave today") must match like the spaced form.
+    message = normalize_compounds(message)
     # "how much ..." is a data question ("how much salary was paid this month");
     # only other how-questions ("how do I ...") are workflow guidance.
     if re.search(r"\bhow (?!many\b|much\b).*\b(payroll|leave|attendance|employee|resignation)\b|\b(?:steps?|process)\b.*\b(payroll|leave|attendance|employee|resignation)\b|\bwhere\b.*\b(?:view|check|find|see)\b",message,re.I): return None

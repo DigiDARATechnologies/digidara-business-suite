@@ -15,11 +15,36 @@ PRIVATE_ROOT = os.path.abspath(os.environ.get("PRIVATE_DOCUMENT_ROOT", os.path.j
 LEGACY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "uploads", "documents"))
 MAX_BYTES = int(os.environ.get("DOCUMENT_MAX_BYTES", 10 * 1024 * 1024))
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "doc", "docx", "csv"}
+
+# Document slots that only accept one kind of file. An identity document must be
+# uploaded as a PDF and the passport photograph must be an image, so an
+# arbitrary picture can no longer be stored in those slots. Slots that are not
+# listed here keep the generic allowed-type behaviour above.
+PDF_ONLY = (("pdf", "application/pdf"),)
+IMAGE_ONLY = (("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"))
+DOCUMENT_TYPE_RULES = {
+    "Aadhar Card": {"formats": PDF_ONLY, "description": "PDF file"},
+    "PAN Card": {"formats": PDF_ONLY, "description": "PDF file"},
+    "Passport Photo": {"formats": IMAGE_ONLY, "description": "PNG or JPG image"},
+}
+
 os.makedirs(PRIVATE_ROOT, exist_ok=True)
 
 
 def _authorized(employee_id, permission):
     return has_permission(permission) and can_access_employee(employee_id, "documents.read", "employee.read")
+
+
+def document_type_error(document_name, extension, detected):
+    """Return the reason a file cannot fill this document slot, or None.
+
+    The extension alone is not trusted: a renamed image keeps its image magic
+    bytes, so the detected content type must match the slot as well.
+    """
+    rule = DOCUMENT_TYPE_RULES.get(document_name)
+    if rule is None or (extension, detected) in rule["formats"]:
+        return None
+    return f"{document_name} must be uploaded as a {rule['description']}."
 
 
 def _detected_mime(header, extension):
@@ -63,6 +88,9 @@ def upload_document():
     file.stream.seek(0)
     if not detected:
         return jsonify({"success": False, "message": "File content does not match an allowed type"}), 400
+    type_error = document_type_error(document_name, extension, detected)
+    if type_error:
+        return jsonify({"success": False, "message": type_error}), 400
     if size <= 0 or size > MAX_BYTES:
         return jsonify({"success": False, "message": "File exceeds the allowed size"}), 413
 

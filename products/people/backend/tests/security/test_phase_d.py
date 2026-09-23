@@ -22,7 +22,7 @@ def provider(monkeypatch):
         def json(self): return {'choices': [{'message': {'content': self.text}}]}
     def post(url, **kwargs):
         payloads.append(copy.deepcopy(kwargs['json']))
-        return Response('GREETING' if kwargs['json']['max_tokens'] == 20 else 'Provider-safe reply')
+        return Response('GREETING' if kwargs['json']['max_tokens'] == 1000 else 'Provider-safe reply')
     monkeypatch.setattr(ai, 'GROQ_API_KEY', 'synthetic-provider-secret')
     monkeypatch.setattr(ai.requests, 'post', post)
     monkeypatch.setattr(ai, 'get_website_knowledge', lambda: 'Public product help.')

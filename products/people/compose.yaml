@@ -34,8 +34,8 @@ services:
       PROFILE_PICTURE_ROOT: /app/backend/private_uploads/profile_pictures
       AI_SQL_ENABLED: "false"
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
-      GROQ_FALLBACK_MODEL: ${GROQ_FALLBACK_MODEL:-llama-3.1-8b-instant}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GROQ_FALLBACK_MODEL: ${GROQ_FALLBACK_MODEL:-openai/gpt-oss-20b}
       LEGACY_INTEGRATION_OWNER_SLUG: ${LEGACY_INTEGRATION_OWNER_SLUG:-digidara}
       PG_HOST: ${PG_HOST:-}
       PG_PORT: ${PG_PORT:-5432}

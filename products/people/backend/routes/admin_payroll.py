@@ -1,7 +1,7 @@
 from authorization import require_permission
 from flask import Blueprint, jsonify, request, g
 import pymysql
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, date
 from config import Config
 from authorization import can_access_employee
 from services.audit_service import write_audit
@@ -175,12 +175,22 @@ def set_salary(id):
 @admin_payroll_bp.route('/process/<int:id>', methods=['PUT'])
 @require_permission("payroll.finalize")
 def process_payroll_single(id):
-    """Mark a payroll record Paid and preserve the date of its first paid transition."""
+    """Mark a payroll record Paid and preserve the date of its first paid transition.
+
+    The settlement date may be supplied by the administrator (for example when an
+    earlier payment is being recorded after the fact). Without it the payment is
+    stamped with today's date exactly as before.
+    """
+    data = request.get_json(silent=True) or {}
+    reference = date.fromisoformat(get_payment_date())
+    try:
+        moment = integrity.settlement_moment(datetime.now(), data.get('payment_date'), reference)
+    except integrity.PayrollError as error:
+        return jsonify({"success": False, "code": error.code}), error.status
     conn = get_db_connection()
     try:
-        today = get_payment_date()
         with conn.cursor() as cursor:
-            payment,created=integrity.settle(conn,g.tenant_id,id,g.user_id,datetime.now())
+            payment,created=integrity.settle(conn,g.tenant_id,id,g.user_id,moment)
             payment_date=payment['settled_at']
 
             if hasattr(payment_date, 'isoformat'):
@@ -193,6 +203,31 @@ def process_payroll_single(id):
                 "message": "Payment processed successfully",
                 "payment_date": payment_date
             }), 200
+    except integrity.PayrollError as error:
+        conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
+    except Exception:
+        conn.rollback()
+        return jsonify({"success": False, "message": "Payroll unavailable"}), 500
+    finally:
+        conn.close()
+
+
+@admin_payroll_bp.route('/<int:id>/payment-date', methods=['PATCH'])
+@require_permission("payroll.finalize")
+def set_payment_date(id):
+    """Record or correct the settlement date of an already paid payroll record."""
+    data = request.get_json(silent=True) or {}
+    reference = date.fromisoformat(get_payment_date())
+    try:
+        day = integrity.payment_day(data.get('payment_date'), reference)
+    except integrity.PayrollError as error:
+        return jsonify({"success": False, "code": error.code}), error.status
+    conn = get_db_connection()
+    try:
+        recorded = integrity.reschedule(conn,g.tenant_id,id,g.user_id,day)
+        conn.commit()
+        write_audit("payroll.payment_date", "payroll", id, metadata={"payment_date": recorded})
+        return jsonify({"success": True, "message": "Payment date updated", "payment_date": recorded}), 200
     except integrity.PayrollError as error:
         conn.rollback(); return jsonify({"success":False,"code":error.code}),error.status
     except Exception:

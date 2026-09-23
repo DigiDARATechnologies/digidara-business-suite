@@ -47,10 +47,24 @@ class AnnouncementsProvider(BaseProvider):
                 (tenant_id,)
             )
             announcements = cursor.fetchall()
+            listing = bool(self._LIST_QUERY.search(query))
             if not announcements:
-                return None
+                if not listing:
+                    return None
+                # Listing question with nothing published: report the empty
+                # state explicitly instead of a generic knowledge miss.
+                return {
+                    "chunks": [{
+                        "text": "No announcements have been published yet. "
+                                "An authorized administrator can publish one from the Announcements screen.",
+                        "metadata": {"title": "Company Announcements"},
+                        "score": 0.5,
+                    }],
+                    "source": self.source_name,
+                    "source_type": self.source_type,
+                }
 
-            if self._LIST_QUERY.search(query):
+            if listing:
                 title_lines = []
                 for ann in announcements[:10]:
                     title = ann.get("title", "") or ""

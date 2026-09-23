@@ -92,9 +92,11 @@ class TestChatbotOperationalRouting:
         assert resp.status_code == 200
         assert data["success"] is True
         assert data["response_mode"] == "deterministic_live_data"
-        # Pre-existing routing: this phrasing hits attendance_detailed, which
-        # shadows attendance_summary — still operational live data.
-        assert "Detailed Attendance" in data["response"]
+        # "…attendance summary" now reaches the summary handler; the detailed
+        # matcher used to swallow it. The regression this test guards is that
+        # the phrasing is served by live data and never the KB fallback.
+        assert data["intent"] == "attendance_summary"
+        assert "Attendance Summary" in data["response"]
         gateway.handle_query.assert_not_called()
         assistant.handle.assert_not_called()
 

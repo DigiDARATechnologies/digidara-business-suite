@@ -188,8 +188,8 @@ Groq is optional. Without `GROQ_API_KEY`, live HR queries and workflow guidance 
 
 ```dotenv
 GROQ_API_KEY=replace-with-your-runtime-secret
-GROQ_MODEL=llama-3.3-70b-versatile
-GROQ_FALLBACK_MODEL=llama-3.1-8b-instant
+GROQ_MODEL=openai/gpt-oss-120b
+GROQ_FALLBACK_MODEL=openai/gpt-oss-20b
 ```
 
 ```powershell

@@ -49,10 +49,25 @@ class PoliciesProvider(BaseProvider):
                 (tenant_id,)
             )
             policies = cursor.fetchall()
+            listing = bool(self._LIST_QUERY.search(query))
             if not policies:
-                return None
+                if not listing:
+                    return None
+                # A listing question with nothing published is a definitive
+                # empty state, not a retrieval miss: answer it explicitly so
+                # the assistant never claims it could not find any policies.
+                return {
+                    "chunks": [{
+                        "text": "No company policies have been published yet. "
+                                "An authorized administrator can publish them from the Policies screen.",
+                        "metadata": {"title": "Company Policies"},
+                        "score": 0.5,
+                    }],
+                    "source": self.source_name,
+                    "source_type": self.source_type,
+                }
 
-            if self._LIST_QUERY.search(query):
+            if listing:
                 title_lines = [f"• {policy.get('title') or ''}" for policy in policies]
                 return {
                     "chunks": [{

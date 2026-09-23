@@ -41,3 +41,20 @@ def test_permission_denial_is_terminal():
 def test_registry_covers_requested_domains():
     domains = {intent.domain for intent in live.LIVE_DATA_INTENTS}
     assert {"attendance", "employees", "leave", "payroll", "dashboard", "resignation"} <= domains
+
+
+def test_date_parser_tolerates_month_typos():
+    today = date(2026, 9, 3)
+    # A misspelled month must resolve to that month. Previously it fell through
+    # to the current month, so "payroll for augest 2026" silently answered
+    # September payroll.
+    assert live.parse_period("payroll for augest 2026", today)["month"] == "2026-08"
+    assert live.parse_period("augest 2026", today)["label"] == "August 2026"
+    assert live._has_date_period("who was late in augest") is True
+
+    # Ordinary words and supported exact periods keep their behaviour.
+    assert live.parse_period("how many employees joined", today)["month"] == "2026-09"
+    assert live.parse_period("show attendance yesterday", today)["start"] == date(2026, 9, 2)
+    assert live.parse_period("August 2026", today)["month"] == "2026-08"
+    assert live._has_date_period("show attendance summary") is False
+

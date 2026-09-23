@@ -75,7 +75,8 @@ _STRONG_OPERATIONAL = re.compile(
     r"|most\s+absent|most\s+late|most\s+punctual|least\s+absent|least\s+late"
     r"|hr\s+dashboard|workforce\s+dashboard|management\s+dashboard"
     r"|organi[sz]ation\s+summary|daily\s+hr\s+report"
-    r"|needs?\s+attention|hr\s+alerts?|workforce\s+alerts?|workforce\s+risks?|critical\s+issues?"
+    r"|needs?\s+(?:my\s+)?attention|hr\s+alerts?|workforce\s+alerts?|workforce\s+risks?|critical\s+issues?"
+    r"|hr\s+summary|workforce\s+summary"
     r"|headcount\s+growth|upcoming\s+(?:leaves?|pto|vacations?|time\s+off)"
     # Capability-gap audit vocabulary: overtime/attrition/exits are operational
     # HR data requests on their own; dashboard aliases ("executive summary",
@@ -114,6 +115,28 @@ _KNOWLEDGE_NOUNS = re.compile(
     r"\bpolic(?:y|ies)\b|\bannouncements?\b|\bdocuments?\b|\bhandbooks?\b"
     r"|\bmanuals?\b|\bknowledge base\b|\bhr rules?\b", re.I)
 
+# Admins often glue multi-word HR terms together ("who is onleave today",
+# "who is serving noticeperiod"). Split the known glued compounds before any
+# pattern matching so both classification and the live-data matchers see the
+# well-spaced form. Only these exact tokens are touched.
+_COMPOUND_SPLITS = {
+    "onleave": "on leave",
+    "onleaves": "on leaves",
+    "noticeperiod": "notice period",
+    "servingnotice": "serving notice",
+    "leaverequest": "leave request",
+    "leaverequests": "leave requests",
+}
+_COMPOUND_RE = re.compile(r"\b(" + "|".join(_COMPOUND_SPLITS) + r")\b", re.I)
+
+
+def normalize_compounds(message: str) -> str:
+    """Split glued HR compounds ("onleave" -> "on leave"), leaving the rest of
+    the message byte-for-byte unchanged."""
+    if not isinstance(message, str):
+        return message
+    return _COMPOUND_RE.sub(lambda match: _COMPOUND_SPLITS[match.group(0).lower()], message)
+
 KNOWLEDGE_DOMAIN_PATTERNS = (
     ("policy", re.compile(
         r"\bpolic(?:y|ies)\b|\brules?\b|\bguidelines?\b|\bregulations?\b", re.I)),
@@ -141,6 +164,7 @@ def classify_query(message: str):
 def _classify_query(message: str):
     if not isinstance(message, str) or not message.strip():
         return (False, None)
+    message = normalize_compounds(message)
     # How-to questions ("How do I edit an employee?") are workflow-guidance
     # requests, not live-data requests: historically route_live_data never
     # matched them and route_workflow_guidance answered. Vetoed before the

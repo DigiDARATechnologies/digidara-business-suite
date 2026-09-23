@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 
 # ─── LLM Client Setup ─────────────────────────────────────────────────────────
 GROQ_API_KEY = os.getenv("GROQ_API_KEY") or os.getenv("Grok_API_Key")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile"
-GROQ_FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"
+GROQ_FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b").strip() or "openai/gpt-oss-20b"
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 # ─── Website Knowledge Base ───────────────────────────────────────────────────
@@ -57,6 +57,11 @@ def _call_llm(messages: list, temperature: float = 0.2, max_tokens: int = 1500, 
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        # Groq's gpt-oss reasoning models spend the completion budget on
+        # hidden reasoning before any visible text; keep effort low so short
+        # completions (intent labels) still return non-empty content.
+        if "gpt-oss" in model:
+            payload["reasoning_effort"] = "low"
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
 
@@ -105,7 +110,7 @@ Respond with ONLY the intent label. No explanation, no punctuation."""
     result = _call_llm(
         [{"role": "system", "content": system_prompt}, {"role": "user", "content": question}],
         temperature=0.0,
-        max_tokens=20
+        max_tokens=1000  # Reasoning models consume budget before the label; 20 returned empty content.
     ).strip().upper()
 
     for label in INTENT_LABELS:

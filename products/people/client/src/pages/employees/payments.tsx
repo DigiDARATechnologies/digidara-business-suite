@@ -6,9 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FileDown, CheckCircle, RefreshCcw, Pencil, IndianRupee, Search } from "lucide-react";
+import { FileDown, CheckCircle, RefreshCcw, Pencil, IndianRupee, Search, CalendarDays } from "lucide-react";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { toast } from "sonner";
+
+/** Today as the date input expects it (local calendar day, never UTC-shifted). */
+const todayValue = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 interface PayrollRecord {
     id: number;
@@ -79,7 +85,14 @@ export default function EmployeePayments() {
     /* ─── Pay Confirm Modal ─── */
     const [payModalOpen, setPayModalOpen] = useState(false);
     const [payRecord, setPayRecord] = useState<PayrollRecord | null>(null);
+    const [payDate, setPayDate] = useState("");
     const [isPaying, setIsPaying] = useState(false);
+
+    /* ─── Payment Date Modal ─── */
+    const [dateModalOpen, setDateModalOpen] = useState(false);
+    const [dateRecord, setDateRecord] = useState<PayrollRecord | null>(null);
+    const [editDateValue, setEditDateValue] = useState("");
+    const [isSavingDate, setIsSavingDate] = useState(false);
 
     const fetchData = async () => {
         setLoading(true);
@@ -206,16 +219,26 @@ export default function EmployeePayments() {
     /* ── Pay Now Modal handlers ── */
     const openPayModal = (record: PayrollRecord) => {
         setPayRecord(record);
+        setPayDate(todayValue());
         setPayModalOpen(true);
     };
 
     const handleConfirmPayment = async () => {
         if (!payRecord) return;
+        if (!payDate) {
+            toast.error("Choose the payment date before confirming.");
+            return;
+        }
+        if (payDate > todayValue()) {
+            toast.error("The payment date cannot be in the future.");
+            return;
+        }
         setIsPaying(true);
         try {
             const res = await fetchWithAuth(`/api/admin/payroll/process/${payRecord.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ payment_date: payDate }),
             });
             const data = await res.json();
             if (data.success) {
@@ -234,12 +257,53 @@ export default function EmployeePayments() {
                 toast.success(`Payment marked for ${payRecord.first_name} ${payRecord.last_name}!`);
                 setPayModalOpen(false);
             } else {
-                toast.error(data.message || "Payment failed");
+                toast.error(data.message || (data.code === "INVALID_PAYMENT_DATE" ? "Invalid payment date." : "Payment failed"));
             }
         } catch {
             toast.error("Error processing payment");
         } finally {
             setIsPaying(false);
+        }
+    };
+
+    /* ── Correct the recorded payment date ── */
+    const openDateModal = (record: PayrollRecord) => {
+        setDateRecord(record);
+        setEditDateValue(record.payment_date ? String(record.payment_date).slice(0, 10) : todayValue());
+        setDateModalOpen(true);
+    };
+
+    const handleSavePaymentDate = async () => {
+        if (!dateRecord) return;
+        if (!editDateValue) {
+            toast.error("Choose the payment date before saving.");
+            return;
+        }
+        if (editDateValue > todayValue()) {
+            toast.error("The payment date cannot be in the future.");
+            return;
+        }
+        setIsSavingDate(true);
+        try {
+            const res = await fetchWithAuth(`/api/admin/payroll/${dateRecord.id}/payment-date`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ payment_date: editDateValue }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                setRecords((prev) =>
+                    prev.map((r) => (r.id === dateRecord.id ? { ...r, payment_date: data.payment_date } : r))
+                );
+                toast.success(`Payment date updated for ${dateRecord.first_name} ${dateRecord.last_name}.`);
+                setDateModalOpen(false);
+            } else {
+                toast.error(data.message || (data.code === "INVALID_PAYMENT_DATE" ? "Invalid payment date." : "Failed to update payment date"));
+            }
+        } catch {
+            toast.error("Error updating the payment date");
+        } finally {
+            setIsSavingDate(false);
         }
     };
 
@@ -461,16 +525,29 @@ export default function EmployeePayments() {
                                                             Pay Now
                                                         </Button>
                                                     ) : (
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            variant="outline"
-                                                            disabled
-                                                            className="salary-record-paid-action h-9 w-full rounded-lg border-emerald-300 bg-emerald-50 px-3 font-bold text-emerald-700 opacity-100 disabled:cursor-default disabled:opacity-100"
-                                                            aria-label={`${r.first_name} ${r.last_name} payment completed`}
-                                                        >
-                                                            <CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Paid
-                                                        </Button>
+                                                        <div className="grid grid-cols-1 gap-2">
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                onClick={() => openDateModal(r)}
+                                                                className="salary-record-date-action h-9 w-full rounded-lg border-[#CBD5E1] bg-white px-2.5 font-bold text-[#475569] hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700"
+                                                                title="Change the recorded payment date"
+                                                                aria-label={`Edit payment date for ${r.first_name} ${r.last_name}`}
+                                                            >
+                                                                <CalendarDays className="w-3 h-3 mr-1" /> Edit date
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                disabled
+                                                                className="salary-record-paid-action h-9 w-full rounded-lg border-emerald-300 bg-emerald-50 px-3 font-bold text-emerald-700 opacity-100 disabled:cursor-default disabled:opacity-100"
+                                                                aria-label={`${r.first_name} ${r.last_name} payment completed`}
+                                                            >
+                                                                <CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Paid
+                                                            </Button>
+                                                        </div>
                                                     )}
                                                 </div>
                                             </TableCell>
@@ -597,9 +674,22 @@ export default function EmployeePayments() {
                                 <p className="text-3xl font-black text-emerald-700">{fmt(payRecord.net_salary)}</p>
                                 <p className="text-xs text-emerald-500 font-bold mt-1 uppercase tracking-widest">Net Salary · {month}</p>
                             </div>
-                            <p className="text-xs text-[#6B7280]">
-                                Clicking <strong>Confirm</strong> will mark this payment as <strong>Paid</strong> and stamp today's date automatically.
-                            </p>
+                            <div className="space-y-2 text-left">
+                                <label htmlFor="pay-payment-date" className="text-xs font-bold uppercase tracking-widest text-[#6B7280]">
+                                    Payment date
+                                </label>
+                                <Input
+                                    id="pay-payment-date"
+                                    type="date"
+                                    value={payDate}
+                                    max={todayValue()}
+                                    onChange={(e) => setPayDate(e.target.value)}
+                                    className="h-12 rounded-xl border-[#E5E7EB] font-semibold"
+                                />
+                                <p className="text-xs text-[#6B7280]">
+                                    Clicking <strong>Confirm</strong> will mark this payment as <strong>Paid</strong> and record it on the date above. Keep today's date to pay now, or pick the day the money actually left the account.
+                                </p>
+                            </div>
                             <div className="flex gap-3">
                                 <Button variant="outline" onClick={() => setPayModalOpen(false)} className="flex-1 h-12 rounded-xl font-bold border-[#E5E7EB]">
                                     Cancel
@@ -610,6 +700,52 @@ export default function EmployeePayments() {
                                     className="flex-1 h-12 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                                 >
                                     {isPaying ? "Processing..." : "✓ Confirm Payment"}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            {/* ── PAYMENT DATE MODAL ── */}
+            <Dialog open={dateModalOpen} onOpenChange={setDateModalOpen}>
+                <DialogContent className="bg-white rounded-2xl sm:max-w-[380px]">
+                    <DialogHeader className="border-b border-[#E5E7EB] pb-4">
+                        <DialogTitle className="text-xl font-bold text-[#1F2937]">Payment Date</DialogTitle>
+                    </DialogHeader>
+                    {dateRecord && (
+                        <div className="pt-4 space-y-5">
+                            <div className="text-center">
+                                <p className="text-[#6B7280] text-xs font-bold uppercase tracking-widest mb-1">Recorded payment for</p>
+                                <h3 className="text-lg font-black text-[#1F2937]">{dateRecord.first_name} {dateRecord.last_name}</h3>
+                                <p className="text-[#6B7280] text-xs mt-1">#{dateRecord.employee_id} · {dateRecord.month} · {fmt(dateRecord.net_salary)}</p>
+                            </div>
+                            <div className="space-y-2">
+                                <label htmlFor="edit-payment-date" className="text-xs font-bold uppercase tracking-widest text-[#6B7280]">
+                                    Payment date
+                                </label>
+                                <Input
+                                    id="edit-payment-date"
+                                    type="date"
+                                    value={editDateValue}
+                                    max={todayValue()}
+                                    onChange={(e) => setEditDateValue(e.target.value)}
+                                    className="h-12 rounded-xl border-[#E5E7EB] font-semibold"
+                                />
+                                <p className="text-xs text-[#6B7280]">
+                                    Correct the day this salary was actually paid. The employee's salary page and payslip follow this date.
+                                </p>
+                            </div>
+                            <div className="flex gap-3">
+                                <Button variant="outline" onClick={() => setDateModalOpen(false)} className="flex-1 h-12 rounded-xl font-bold border-[#E5E7EB]">
+                                    Cancel
+                                </Button>
+                                <Button
+                                    onClick={handleSavePaymentDate}
+                                    disabled={isSavingDate}
+                                    className="flex-1 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                                >
+                                    {isSavingDate ? "Saving..." : "Save date"}
                                 </Button>
                             </div>
                         </div>

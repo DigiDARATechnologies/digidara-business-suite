@@ -286,7 +286,15 @@ class AdminAIChatService:
             policies = cursor.fetchall()
             if not policies:
                 logger.info("No active policies found for tenant_id=%s", tenant_id)
-                return None
+                # Definitive empty state for a listing request: say so plainly
+                # instead of the generic "couldn't find specific information"
+                # fallback, which reads like a failed search.
+                return {
+                    "answer": "No company policies have been published yet. "
+                              "An authorized administrator can publish them from the Policies screen.",
+                    "source_type": cls.SOURCE_POLICY,
+                    "source_name": "Company Policies"
+                }
             
             policy_list = "\n".join([f"• {p['title']}" for p in policies])
             answer = f"Here are the active company policies:\n\n{policy_list}"
@@ -319,7 +327,13 @@ class AdminAIChatService:
             announcements = cursor.fetchall()
             if not announcements:
                 logger.info("No published announcements found for tenant_id=%s", tenant_id)
-                return None
+                # Same empty-state contract as list_all_policies.
+                return {
+                    "answer": "No announcements have been published yet. "
+                              "An authorized administrator can publish one from the Announcements screen.",
+                    "source_type": cls.SOURCE_ANNOUNCEMENT,
+                    "source_name": "Company Announcements"
+                }
             
             ann_lines = []
             for a in announcements:
