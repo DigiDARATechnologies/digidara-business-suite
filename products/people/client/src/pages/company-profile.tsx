@@ -299,9 +299,44 @@ export default function CompanyProfile() {
                                     <AvatarFallback className="bg-gradient-to-br from-blue-600 to-blue-900 text-white font-black text-2xl md:text-3xl uppercase">RS</AvatarFallback>
                                 </Avatar>
                                 <div className="relative z-10 text-center lg:text-left min-w-0 flex-1">
-                                    <h3 className="font-black text-xl sm:text-2xl text-[#0F172A] uppercase tracking-tighter mb-2 break-words leading-tight">Rajamarthandan S.</h3>
+                                    <h3 className="font-black text-xl sm:text-2xl text-[#0F172A] uppercase tracking-tighter mb-2 break-words leading-tight">Senthil Rajamarthandan</h3>
                                     <p className="font-black text-blue-600 flex items-center justify-center lg:justify-start gap-2 mt-3 text-xs sm:text-sm uppercase tracking-[0.15em] bg-blue-50 w-fit mx-auto lg:mx-0 px-4 py-2 rounded-full"><Briefcase className="h-4 w-4" /> MD & Founder</p>
                                     <p className="text-sm text-slate-500 mt-4 font-bold uppercase tracking-widest opacity-80 leading-relaxed max-w-xl">27+ Years of pioneering expertise in International IT Delivery & AI Education.</p>
+                                </div>
+                            </div>
+
+                            {/* Professional Biography Section */}
+                            <div className="mt-6 pt-6 border-t border-slate-200">
+                                <h4 className="text-sm font-bold text-[#0F172A] uppercase tracking-widest mb-3 flex items-center gap-2">
+                                    <span className="w-1.5 h-1.5 bg-blue-600 rounded-full"></span>
+                                    Professional Biography
+                                </h4>
+                                <p className="text-sm text-slate-600 leading-relaxed">
+                                    Senthil Rajamarthandan is a visionary AI Transformation Leader with over 27 years of comprehensive experience in the global IT industry. As the Managing Director and Founder of DigiDARA Technologies, he leads the company's mission to bridge the AI knowledge gap through innovative training programs, AI development services, and strategic consulting engagements.
+                                </p>
+                                <p className="text-sm text-slate-600 leading-relaxed mt-3">
+                                    With a proven track record spanning multiple countries and industries, He has successfully spearheaded numerous digital transformation initiatives, helping organizations harness the power of emerging technologies including Artificial Intelligence, Machine Learning, and Cloud Computing to drive business growth and operational excellence.
+                                </p>
+                                <p className="text-sm text-slate-600 leading-relaxed mt-3">
+                                    His expertise extends across IT service delivery, education technology, AI consulting, and talent development. He is passionate about creating accessible, practical AI education that empowers professionals and businesses to thrive in an increasingly AI-driven world.
+                                </p>
+                            </div>
+
+                            {/* Expertise Areas */}
+                            <div className="mt-6 pt-6 border-t border-slate-200">
+                                <h4 className="text-sm font-bold text-[#0F172A] uppercase tracking-widest mb-3 flex items-center gap-2">
+                                    <span className="w-1.5 h-1.5 bg-blue-600 rounded-full"></span>
+                                    Area of Expertise
+                                </h4>
+                                <div className="flex flex-wrap gap-2">
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">AI & ML Strategy</Badge>
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Digital Transformation</Badge>
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">IT Service Delivery</Badge>
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Cloud Architecture</Badge>
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">EdTech Innovation</Badge>
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Team Leadership</Badge>
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Business Consulting</Badge>
+                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Technology Training</Badge>
                                 </div>
                             </div>
                         </div>
@@ -332,20 +367,45 @@ export default function CompanyProfile() {
                                 </div>
                             ))}
                         </div>
+
+                        {/* Career Highlights */}
+                        <div className="mt-6 pt-6 border-t border-slate-200">
+                            <h4 className="text-sm font-bold text-[#0F172A] uppercase tracking-widest mb-4 flex items-center gap-2">
+                                <span className="w-1.5 h-1.5 bg-emerald-600 rounded-full"></span>
+                                Career Highlights
+                            </h4>
+                            <div className="space-y-3">
+                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
+                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                                    <p className="text-sm text-slate-600">Founded DigiDARA Technologies with a vision to democratize AI education globally</p>
+                                </div>
+                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
+                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                                    <p className="text-sm text-slate-600">Led international IT delivery operations across 15+ countries</p>
+                                </div>
+                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
+                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                                    <p className="text-sm text-slate-600">Successfully delivered 500+ technology projects for diverse clients</p>
+                                </div>
+                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
+                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                                    <p className="text-sm text-slate-600">Trained and mentored 10,000+ professionals in AI and emerging technologies</p>
+                                </div>
+                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
+                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                                    <p className="text-sm text-slate-600">Established global hubs for AI education and consulting services</p>
+                                </div>
+                                                        </div>
+                        </div>
                     </CardContent>
-                </Card>
-
-
+                                </Card>
 
                 <div className="flex flex-col items-center justify-center pt-12 border-t border-slate-100 mt-8">
-                    <div className="flex items-center gap-4 mb-4">
-                        <div className="w-12 h-[1px] bg-slate-200"></div>
-                        <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                        <div className="w-12 h-[1px] bg-slate-200"></div>
-                    </div>
-                    <p className="text-sm font-bold text-[#64748B] uppercase tracking-[0.3em] opacity-60">Verified Corporate Profile</p>
-                    <p className="text-xs font-bold text-[#94A3B8] mt-2 uppercase tracking-widest">Last Updated: 28th February 2026</p>
+                    <div className="w-12 h-[1px] bg-slate-200"></div>
+                    <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                    <div className="w-12 h-[1px] bg-slate-200"></div>
                 </div>
+                
             </div>
         </Layout>
     );
