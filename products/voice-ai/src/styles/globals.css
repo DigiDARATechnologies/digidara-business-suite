@@ -92,6 +92,10 @@ select {
 }
 
 .playground-lab > article:first-child { align-self: start; }
+@media (min-width: 768px) {
+  .playground-lab > article:first-child { order: 2; }
+  .playground-lab > .playground-conversation { order: 1; }
+}
 .playground-conversation { display: flex; flex-direction: column; height: min(600px, calc(100vh - 250px)); min-height: 420px; }
 .playground-conversation h2 { flex: 0 0 auto; }
 .playground-conversation-history { min-height: 0; flex: 1 1 auto; overflow-y: auto; padding-right: 6px; scrollbar-gutter: stable; }
