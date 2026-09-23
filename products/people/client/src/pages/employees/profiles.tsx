@@ -57,10 +57,10 @@ export default function EmployeeProfiles() {
         try {
             setLoading(true);
             // Server-side search/filter: name/email/designation/ID via search,
-            // department via department_id, Active/Inactive via status. "On
-            // Leave" is a derived display status without a stored column, so it
-            // stays a client-side complement on the default server result.
-            const serverStatus = statusFilter === "Active" || statusFilter === "Inactive" ? statusFilter : undefined;
+            // department via department_id, and the stored employment status
+            // (Active / Inactive / On Leave) via status -- all server-side so the
+            // pagination totals match exactly what the directory displays.
+            const serverStatus = statusFilter === "all" ? undefined : statusFilter;
             const [sortField, sortDirection] = sortBy ? sortBy.split("-") : [];
             const result = await getEmployeesPage({
                 search: debouncedQuery || undefined,
@@ -83,11 +83,10 @@ export default function EmployeeProfiles() {
     // Refetch from the server whenever filters or pagination change
     useEffect(() => { fetchEmployees(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [debouncedQuery, statusFilter, departmentFilter, serverPage, sortBy]);
 
-    // Server already applied search/department/status; keep the Terminated
-    // exclusion and the derived "On Leave" display filter client-side.
+    // The server already applied search/department/status (including the stored
+    // "On Leave" value), so only the Terminated exclusion stays local.
     const filteredEmployees = employees.filter((emp: any) => {
         if (emp.status === "Terminated") return false;
-        if (statusFilter === "On Leave" && emp.status !== "On Leave") return false;
         return true;
     });
 
@@ -166,8 +165,14 @@ export default function EmployeeProfiles() {
 
     const handleSubmit = async (e: any) => {
         e.preventDefault();
-        if (!formData.firstName || !formData.lastName || !formData.email || !formData.department || !formData.role) {
-            toast.error("Please fill in all required fields marked with *");
+        // Department is mandatory for everyone except Administrator/Admin accounts
+        // (new employees are always the Employee role, so the Add form always
+        // requires it).
+        const isAdminRole = ["administrator", "admin"].includes((formData.role || "").trim().toLowerCase());
+        if (!formData.firstName || !formData.lastName || !formData.email || !formData.role || (!isAdminRole && !formData.department)) {
+            toast.error(isAdminRole || formData.department
+                ? "Please fill in all required fields marked with *"
+                : "Please select a department for the employee.");
             return;
         }
         setSubmitting(true);
@@ -222,6 +227,10 @@ export default function EmployeeProfiles() {
             return isNaN(d.getTime()) ? "—" : d.toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' });
         } catch { return "—"; }
     };
+
+    // Department is optional only for Administrator/Admin accounts; employees
+    // must always have one. Drives the required-asterisk in the modal form.
+    const isAdminRoleLabel = ["administrator", "admin"].includes((formData.role || "").trim().toLowerCase());
 
     if (loading) return (
         <Layout>
@@ -302,7 +311,7 @@ export default function EmployeeProfiles() {
                                     Review employee identity, role, payment, status, and available actions in one place.
                                 </p>
                             </div>
-                            <div className="employee-directory-filters flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+                            <div className="employee-directory-filters flex w-full flex-wrap flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
                                 {/* Search */}
                                 <div className="employee-directory-search relative flex min-w-0 items-center">
                                     <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9CA3AF] z-10" />
@@ -346,11 +355,28 @@ export default function EmployeeProfiles() {
                                     <option value="">Sort: Employee ID</option>
                                     <option value="name-asc">Name A → Z</option>
                                     <option value="name-desc">Name Z → A</option>
-                                    <option value="joining-desc">Newest joiners</option>
-                                    <option value="joining-asc">Longest serving</option>
+                                    <option value="joining_date-desc">Newest joiners</option>
+                                    <option value="joining_date-asc">Longest serving</option>
                                     <option value="email-asc">Email A → Z</option>
                                     <option value="department-asc">Department A → Z</option>
                                 </select>
+                                {/* Reset: clears search, filters and sort back to defaults */}
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                        setSearchQuery("");
+                                        setStatusFilter("all");
+                                        setDepartmentFilter("all");
+                                        setSortBy("");
+                                        setServerPage(1);
+                                    }}
+                                    className="h-10 shrink-0 border-[#E5E7EB] rounded-xl bg-white text-[#374151] hover:bg-[#F3F4F6] hover:text-[#1F2937] px-4 font-medium"
+                                    aria-label="Reset filters"
+                                >
+                                    <X className="w-4 h-4 mr-1.5" />
+                                    Reset
+                                </Button>
                             </div>
                         </div>
                     </CardHeader>
@@ -538,7 +564,10 @@ export default function EmployeeProfiles() {
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Department <span className="text-red-500">*</span></Label>
+                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">
+                                        Department
+                                        {!isAdminRoleLabel && <span className="text-red-500">*</span>}
+                                    </Label>
                                     <Select value={formData.department} onValueChange={v => handleSelectChange('department', v)}>
                                         <SelectTrigger className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
                                             <SelectValue placeholder="Select department" />

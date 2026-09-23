@@ -6,7 +6,7 @@ import os
 import secrets
 import hashlib
 from db import get_db_connection
-from rate_limits import limiter as _limiter, account_key
+from rate_limits import limiter as _limiter, account_key, actor_key, activation_recipient_key
 from session_security import issue_session, exchange_session, revoke_user_sessions, security_event
 from authorization import require_permission
 from config import Config
@@ -259,7 +259,8 @@ def activate_account():
 
 @auth_bp.route('/credentials/<int:user_id>/resend-activation', methods=['POST'])
 @require_permission("tenant.settings.update")
-@_limiter.limit("5 per hour")
+@_limiter.limit("5 per hour", key_func=activation_recipient_key)
+@_limiter.limit("30 per hour", key_func=actor_key)
 def resend_activation(user_id):
     """Rotate and email an activation link for a user in the admin's tenant."""
     conn = get_db_connection()

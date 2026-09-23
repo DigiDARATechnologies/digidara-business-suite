@@ -1722,6 +1722,7 @@ input[cmdk-input]::placeholder {
 .employee-management-page .employee-directory-search {
   width: 18rem;
   max-width: 100%;
+  flex-shrink: 0;
 }
 
 .employee-management-page .employee-directory-search > input {

@@ -66,7 +66,10 @@ const FieldInfo = ({ label, name, value, required = false, isInput = false, type
 );
 
 export default function EmployeeProfile({ params }: { params?: { id?: string } }) {
-    const { user, updateUser } = useAuth();
+    const { user: authUser, updateUser } = useAuth();
+    // This route is wrapped by ProtectedRoute, so a signed-in user is guaranteed
+    // here; the non-null alias keeps the extensive JSX type-safe without ?.
+    const user = authUser as NonNullable<typeof authUser>;
     const [activeTab, setActiveTab] = useState("personal");
     const [isEditing, setIsEditing] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -141,6 +144,14 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
     const handleSave = async () => {
         if (!user || !profileData?.id || isSaving) return;
+
+        // Department is mandatory on the employee profile: it is only editable
+        // by Administrator/Admin here, so require it whenever that editor shows.
+        const isAdminEditing = user.role === "Administrator" || user.role === "Admin";
+        if (isAdminEditing && !String(formData.department || "").trim()) {
+            toast.error("Please select a department before saving.");
+            return;
+        }
 
         const bankFields = ["bank_holder", "bank_name", "bank_account", "bank_ifsc", "bank_branch", "account_type"];
         const normalizedFormData = { ...formData };
@@ -632,7 +643,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
 
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("joining_date")} formData={formData} handleChange={handleChange} label="Date of Joining" name="joining_date" value={profileData.joining_date ? format(new Date(profileData.joining_date), "dd MMMM yyyy") : "—"} />
                                     <div className="min-w-0 w-full space-y-1.5">
-                                        <Label className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Department</Label>
+                                        <Label className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Department <span className="text-red-500">*</span></Label>
                                         {isEditing && (user.role === "Administrator" || user.role === "Admin") ? <Select value={formData.department || ""} onValueChange={value => handleChange("department", value)}><SelectTrigger className="h-12 bg-white"><SelectValue placeholder="Select active department" /></SelectTrigger><SelectContent>{departments.map(department => <SelectItem key={department.id} value={department.name}>{department.name}</SelectItem>)}</SelectContent></Select> : <p className="min-w-0 max-w-full text-sm font-medium text-[#1F2937] bg-white/60 p-2.5 rounded-lg border border-[#E5E7EB]">{profileData.department || "Not specified"}</p>}
                                     </div>
 

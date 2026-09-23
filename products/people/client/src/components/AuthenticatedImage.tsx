@@ -18,7 +18,7 @@ export function AuthenticatedImage({ src, avatar = false, ...props }: Props) {
         }).catch(() => {});
         return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
     }, [src]);
-    const url = image?.source === src ? image.url : undefined;
+    const url = image && image.source === src ? image.url : undefined;
     if (avatar) return <AvatarImage {...props} src={url} />;
     return url ? <img {...props} src={url} /> : null;
 }

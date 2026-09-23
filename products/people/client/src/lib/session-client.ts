@@ -93,11 +93,12 @@ async function rotate(expiredToken: string | null): Promise<boolean> {
 
 export function refreshSession(expiredToken = localStorage.getItem('jwt_token')): Promise<boolean> {
     if (!refreshing) {
-        const run = () => rotate(expiredToken);
+        const run = (): Promise<boolean> => rotate(expiredToken);
         // Web Locks coordinate tabs when available. The promise also coordinates
         // all requests in this tab on browsers without that API.
-        refreshing = (navigator.locks ? navigator.locks.request('people-refresh', run) : run())
-            .finally(() => { refreshing = null; });
+        refreshing = Promise.resolve(
+            navigator.locks ? navigator.locks.request('people-refresh', run) : run()
+        ).finally(() => { refreshing = null; });
     }
     return refreshing;
 }

@@ -63,7 +63,7 @@ const buildUpiLink = (app: string, resolvedUpiId: string, name: string, amount: 
 
 // Enhanced employee data with attendance and detailed salary components
 interface EmployeeSalaryData {
-    id: number;
+    id: string;
     employee_id: number;
     first_name: string;
     last_name: string;
@@ -81,6 +81,29 @@ interface EmployeeSalaryData {
     payment_date?: string;
     upi_id?: string;
     transaction_status?: string;
+    // Attendance inputs
+    total_working_days?: number;
+    present_days?: number;
+    absent_days?: number;
+    late_entries?: number;
+    overtime_hours?: number;
+    phone_number?: string;
+    // Calculated salary components
+    daily_salary?: number;
+    attendance_salary?: number;
+    leave_deduction?: number;
+    overtime_pay?: number;
+    house_rent_allowance?: number;
+    transport_allowance?: number;
+    food_allowance?: number;
+    internet_allowance?: number;
+    allowance_total?: number;
+    tax?: number;
+    pf?: number;
+    insurance?: number;
+    late_penalty?: number;
+    total_deductions?: number;
+    gross_salary?: number;
 }
 
 const calculateEmployeeSalary = (
@@ -90,7 +113,7 @@ const calculateEmployeeSalary = (
     absentDays: number,
     lateEntries: number,
     overtimeHours: number
-): Partial<EmployeeSalaryData> => {
+): Pick<EmployeeSalaryData, 'daily_salary' | 'attendance_salary' | 'leave_deduction' | 'overtime_pay' | 'house_rent_allowance' | 'transport_allowance' | 'food_allowance' | 'internet_allowance' | 'allowance_total' | 'tax' | 'pf' | 'insurance' | 'late_penalty' | 'total_deductions' | 'gross_salary' | 'net_salary'> => {
     const safeWorkingDays = Math.max(1, workingDays);
     // Daily Salary
     const daily_salary = basic / safeWorkingDays;
@@ -231,11 +254,11 @@ export default function CalculateSalary() {
         setData(data.map(emp => {
             const calculated = calculateEmployeeSalary(
                 emp.basic_salary,
-                emp.total_working_days,
-                emp.present_days,
-                emp.absent_days,
-                emp.late_entries,
-                emp.overtime_hours
+                emp.total_working_days ?? 22,
+                emp.present_days ?? 0,
+                emp.absent_days ?? 0,
+                emp.late_entries ?? 0,
+                emp.overtime_hours ?? 0
             );
             return { ...emp, ...calculated } as EmployeeSalaryData;
         }));
@@ -243,9 +266,9 @@ export default function CalculateSalary() {
     };
 
     const filteredData = data.filter(e =>
-        e.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        e.department.toLowerCase().includes(searchTerm.toLowerCase())
+        (e.name || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+        String(e.id).toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (e.department || "").toLowerCase().includes(searchTerm.toLowerCase())
     );
 
     // Payroll Summary Calculations
@@ -278,11 +301,11 @@ export default function CalculateSalary() {
             if (selectedEmployees.includes(emp.id)) {
                 const calculated = calculateEmployeeSalary(
                     emp.basic_salary,
-                    emp.total_working_days,
-                    emp.present_days,
-                    emp.absent_days,
-                    emp.late_entries,
-                    emp.overtime_hours
+                    emp.total_working_days ?? 22,
+                    emp.present_days ?? 0,
+                    emp.absent_days ?? 0,
+                    emp.late_entries ?? 0,
+                    emp.overtime_hours ?? 0
                 );
                 return { ...emp, ...calculated, status: "Calculated" } as EmployeeSalaryData;
             }
@@ -322,7 +345,7 @@ export default function CalculateSalary() {
         setPaymentStage('redirecting');
 
         const resolvedId = resolveUpiId(upiInput);
-        const upiUrl = buildUpiLink(upiApp, resolvedId, paymentRecord.name, editableAmount || paymentRecord.net_salary || 0);
+        const upiUrl = buildUpiLink(upiApp, resolvedId, paymentRecord.name || "", editableAmount || paymentRecord.net_salary || 0);
 
         setTimeout(() => {
             window.location.href = upiUrl;
@@ -540,7 +563,7 @@ export default function CalculateSalary() {
                                         <TableCell className="px-2">
                                             <div className="flex items-center gap-2">
                                                 <Avatar className="h-8 w-8 border border-[#E5E7EB]">
-                                                    <AvatarFallback className="bg-[#2563EB]/10 text-[#2563EB] text-[10px] font-black">{c.name.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+                                                    <AvatarFallback className="bg-[#2563EB]/10 text-[#2563EB] text-[10px] font-black">{(c.name || "").split(' ').map(n => n[0]).join('')}</AvatarFallback>
                                                 </Avatar>
                                                 <div>
                                                     <div className="font-bold text-xs text-[#1F2937] whitespace-nowrap">{c.name}</div>

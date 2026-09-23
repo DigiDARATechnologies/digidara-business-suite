@@ -154,6 +154,14 @@ export default function EmployeeCredentials() {
       const response = await fetchWithAuth(`/api/credentials/${account.user_id}/resend-activation`, {
         method: "POST",
       });
+      // Rate limits arrive with a Retry-After hint, so answer them before the
+      // content-type guard: the wait time is the useful part of the message.
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get("Retry-After") || 0);
+        const wait = retryAfter >= 3600 ? `${Math.round(retryAfter / 3600)} hour(s)`
+          : retryAfter >= 60 ? `${Math.round(retryAfter / 60)} minute(s)` : "a moment";
+        throw new Error(`Activation email limit reached. Please wait about ${wait} and send the link again later.`);
+      }
       const contentType = response.headers.get("content-type") || "";
       if (!contentType.includes("application/json")) {
         throw new Error("The People service returned an invalid response. Please wait a moment and try again.");

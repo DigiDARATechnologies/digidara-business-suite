@@ -77,7 +77,7 @@ def get_employees():
         order_clause = "ORDER BY e.id ASC"
 
     # Optional server-side search/filter support:
-    # ?search=<term>&department_id=<int>&role=<designation>&status=<Active|Inactive>
+    # ?search=<term>&department_id=<int>&role=<designation>&status=<Active|Inactive|On Leave>
     # Every condition is a developer-controlled SQL fragment appended to the
     # WHERE clause; user input is bound exclusively through query parameters.
     conditions = ["e.tenant_id = %s"]
@@ -85,13 +85,14 @@ def get_employees():
 
     status_value = request.args.get('status', '')
     if status_value:
-        if status_value not in ('Active', 'Inactive'):
-            return jsonify({'success': False, 'message': "Status must be 'Active' or 'Inactive'."}), 400
+        if status_value not in ('Active', 'Inactive', 'On Leave'):
+            return jsonify({'success': False, 'message': "Status must be 'Active', 'Inactive' or 'On Leave'."}), 400
         conditions.append("LOWER(e.status) = %s")
         params.append(status_value.lower())
     else:
-        # Existing default visibility is preserved: Active employees only.
-        conditions.append("e.status = 'Active'")
+        # Active employees stay visible, and so do stored "On Leave" rows -- the
+        # directory renders an On Leave badge/filter for them.
+        conditions.append("e.status IN ('Active', 'On Leave')")
 
     department_value = request.args.get('department_id', '')
     if department_value:
@@ -469,7 +470,7 @@ def update_employee(id):
         roles = {'Admin': 'COMPANY_ADMIN', 'Administrator': 'COMPANY_ADMIN', 'COMPANY_ADMIN': 'COMPANY_ADMIN', 'HR_ADMIN': 'HR_ADMIN', 'Employee': 'EMPLOYEE', 'EMPLOYEE': 'EMPLOYEE'}
         if data.get('role') and data['role'] not in roles:
             return jsonify({'success': False, 'message': 'Invalid role'}), 400
-        if 'status' in data and data['status'] not in ('Active', 'Inactive', 'Suspended', 'Terminated', 'Resigned'):
+        if 'status' in data and data['status'] not in ('Active', 'Inactive', 'Suspended', 'Terminated', 'Resigned', 'On Leave'):
             return jsonify({'success': False, 'message': 'Invalid employment status'}), 400
 
         # 1. Pre-define all necessary variables to avoid NameError

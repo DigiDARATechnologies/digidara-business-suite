@@ -555,9 +555,10 @@ export default function EmployeeDashboard() {
                                     <Tooltip 
                                         cursor={{ fill: '#F3F4F6' }} 
                                         contentStyle={{ borderRadius: '16px', border: 'none', padding: '12px', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
-                                        formatter={(value: number) => {
-                                            const h = Math.floor(value);
-                                            const m = Math.round((value - h) * 60);
+                                        formatter={(value: unknown) => {
+                                            const num = Number(value) || 0;
+                                            const h = Math.floor(num);
+                                            const m = Math.round((num - h) * 60);
                                             return [`${h}h ${m}m`, "Hours Logged"];
                                         }}
                                         labelStyle={{ fontWeight: '800', color: '#1F2937', marginBottom: '4px' }}

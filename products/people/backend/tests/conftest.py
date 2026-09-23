@@ -27,6 +27,24 @@ def context_app():
 
 
 @pytest.fixture(autouse=True)
+def isolated_rate_limits():
+    """Stop one test's counters from consuming the next test's budget.
+
+    ``import app`` (used by several security phases) initializes the
+    process-wide limiter, and flask-limiter's storage keeps its counters on that
+    singleton. Without a reset, the login / reset-password budgets leak across
+    modules and later tests fail with spurious 429s whenever module order
+    changes.
+    """
+    from rate_limits import limiter
+    if limiter.initialized:
+        limiter.reset()
+    yield
+    if limiter.initialized:
+        limiter.reset()
+
+
+@pytest.fixture(autouse=True)
 def no_external_io(monkeypatch):
     import mysql.connector
     import pymysql

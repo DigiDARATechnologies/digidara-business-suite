@@ -159,7 +159,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 onClick={() => {
                   localStorage.clear();
                   sessionStorage.clear();
-                  window.location.reload(true);
+                  window.location.reload();
                 }}
                 style={{
                   background: 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)',

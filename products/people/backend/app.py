@@ -10,7 +10,7 @@ root_env = Path(__file__).resolve().parents[1] / '.env'
 if root_env.exists():
     load_dotenv(dotenv_path=root_env, override=False)
 
-from rate_limits import limiter
+from rate_limits import limiter, register_rate_limit_handler
 from db import init_db
 from routes.employees import employees_bp
 from routes.attendance import attendance_bp
@@ -73,6 +73,7 @@ mail = Mail(app)
 
 # ─── Rate Limiting ─────────────────────────────────────────────────────────────
 limiter.init_app(app)
+register_rate_limit_handler(app)
 
 # ─── Register JWT Auth Middleware ──────────────────────────────────────────────
 register_auth_middleware(app)

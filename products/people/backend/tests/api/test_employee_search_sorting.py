@@ -160,3 +160,34 @@ def test_employee_role_cannot_use_sorting_endpoint():
         resp = client.get("/api/employees?sort=name")
     assert resp.status_code == 403
     assert cursor.executed == []
+
+
+# ── Stored "On Leave" status visibility ─────────────────────────────────────
+
+def test_on_leave_is_an_accepted_status_filter():
+    client = _make_app()
+    cursor, db_patch = _db_env(rows=[ROW], total=1)
+    with db_patch:
+        resp = client.get("/api/employees?status=On%20Leave")
+    assert resp.status_code == 200
+    count_sql, count_params = cursor.executed[0]
+    assert "LOWER(e.status) = %s" in count_sql
+    assert "on leave" in count_params
+
+
+def test_default_visibility_keeps_on_leave_employees_visible():
+    client = _make_app()
+    cursor, db_patch = _db_env(rows=[ROW], total=1)
+    with db_patch:
+        resp = client.get("/api/employees")
+    assert resp.status_code == 200
+    assert "e.status IN ('Active', 'On Leave')" in cursor.executed[0][0]
+
+
+def test_unsupported_status_is_still_rejected():
+    client = _make_app()
+    cursor, db_patch = _db_env()
+    with db_patch:
+        resp = client.get("/api/employees?status=Holiday")
+    assert resp.status_code == 400
+    assert cursor.executed == []
