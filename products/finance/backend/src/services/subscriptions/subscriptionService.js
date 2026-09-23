@@ -1,6 +1,6 @@
 import { Op } from 'sequelize';
 import sequelize from '../../config/db.js';
-import { tenantFindAll } from '../../utils/tenantHelpers.js';
+import { tenantFindAll, tenantFind } from '../../utils/tenantHelpers.js';
 import Subscription from '../../models/Subscription.js';
 import SubscriptionPayment from '../../models/SubscriptionPayment.js';
 import SubscriptionReminderConfiguration, { SUBSCRIPTION_REMINDER_DEFAULTS } from '../../models/SubscriptionReminderConfiguration.js';

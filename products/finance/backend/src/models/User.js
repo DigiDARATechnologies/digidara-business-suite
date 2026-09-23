@@ -46,6 +46,15 @@ const User = sequelize.define('User', {
     allowNull: true,
   },
   status: { type: DataTypes.ENUM(...Object.values(USER_STATUSES)), allowNull: false, defaultValue: USER_STATUSES.ACTIVE },
+  failedLoginAttempts: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    defaultValue: 0,
+  },
+  lockedUntil: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
 }, {
   timestamps: true,
 });

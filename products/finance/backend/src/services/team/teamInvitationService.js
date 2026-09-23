@@ -83,13 +83,17 @@ export const createInvitation = async ({ email, role = 'User', req }) => {
 
   // Send invitation email (best-effort; failure must not block invitation creation)
   try {
+    const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
+    const companyProfile = await CompanyProfile.findOne({ where: { tenantId } }).catch(() => null);
+    const companyName = companyProfile?.companyName || 'Finance Team';
+
     await sendEmailNotification({
       destination: cleanEmail,
       recipientType: 'invited_user',
       type: 'TEAM_INVITATION',
-      title: 'You have been invited to join DigiDARA Finance',
-      message: `You were invited to join DigiDARA Finance as a ${cleanRole}. Click here to accept your invitation: ${inviteUrl}`,
-      html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #333;"><h2>You're Invited!</h2><p>You have been invited to join DigiDARA Finance as <strong>${cleanRole}</strong>.</p><p><a href="${inviteUrl}" style="background-color: #4F46E5; color: white; padding: 12px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">Accept Invitation</a></p><p style="color: #666; font-size: 12px;">This invitation will expire in 7 days.</p></div>`,
+      title: `You have been invited to join ${companyName}`,
+      message: `You were invited to join ${companyName} as a ${cleanRole}. Click here to accept your invitation: ${inviteUrl}`,
+      html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #333;"><h2>You're Invited!</h2><p>You have been invited to join ${companyName} as <strong>${cleanRole}</strong>.</p><p><a href="${inviteUrl}" style="background-color: #4F46E5; color: white; padding: 12px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">Accept Invitation</a></p><p style="color: #666; font-size: 12px;">This invitation will expire in 7 days.</p></div>`,
     });
   } catch {
     // Email delivery is best-effort; invitation is still created successfully
@@ -135,13 +139,17 @@ export const resendInvitation = async ({ invitationId, req }) => {
   const inviteUrl = formatInviteUrl(rawToken);
 
   try {
+    const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
+    const companyProfile = await CompanyProfile.findOne({ where: { tenantId } }).catch(() => null);
+    const companyName = companyProfile?.companyName || 'Finance Team';
+
     await sendEmailNotification({
       destination: invitation.email,
       recipientType: 'invited_user',
       type: 'TEAM_INVITATION_RESENT',
-      title: 'Reminder: Invitation to join DigiDARA Finance',
-      message: `Your invitation to join DigiDARA Finance has been updated. Accept here: ${inviteUrl}`,
-      html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #333;"><h2>Invitation Reminder</h2><p>Your invitation to join DigiDARA Finance as <strong>${invitation.role}</strong> was updated.</p><p><a href="${inviteUrl}" style="background-color: #4F46E5; color: white; padding: 12px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">Accept Invitation</a></p></div>`,
+      title: `Reminder: Invitation to join ${companyName}`,
+      message: `Your invitation to join ${companyName} has been updated. Accept here: ${inviteUrl}`,
+      html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #333;"><h2>Invitation Reminder</h2><p>Your invitation to join ${companyName} as <strong>${invitation.role}</strong> was updated.</p><p><a href="${inviteUrl}" style="background-color: #4F46E5; color: white; padding: 12px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">Accept Invitation</a></p></div>`,
     });
   } catch {
     // Email delivery is best-effort

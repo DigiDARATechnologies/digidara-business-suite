@@ -18,6 +18,8 @@ test('Billing Webhook API', async (t) => {
     return crypto.createHmac('sha256', secret).update(payload).digest('hex');
   };
 
+  process.env.RAZORPAY_WEBHOOK_SECRET = secret;
+
   await t.test('POST /api/billing/webhook - Validates signature', async () => {
     const payload = JSON.stringify({ event: 'subscription.charged', account_id: 'acc_test' });
     const signature = generateSignature(payload, 'wrong_secret');

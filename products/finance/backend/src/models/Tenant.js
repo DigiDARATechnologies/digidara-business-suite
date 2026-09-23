@@ -21,6 +21,14 @@ const Tenant = sequelize.define('Tenant', {
     allowNull: false,
     unique: true,
   },
+  providerCustomerId: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
+  billingEmail: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
   status: {
     type: DataTypes.ENUM(...Object.values(TENANT_STATUSES)),
     allowNull: false,

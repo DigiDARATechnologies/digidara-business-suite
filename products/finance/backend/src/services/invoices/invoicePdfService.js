@@ -7,7 +7,6 @@ import CompanyProfile from '../../models/CompanyProfile.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const logoPath = path.join(root, 'frontend', 'src', 'assets', 'logos', 'DD logo.jpg');
 const signaturePath = path.join(root, 'frontend', 'public', 'assets', 'DD Signature.png');
-const fallbackCompany = { companyName: 'DigiDARA Technologies Private Limited', address: 'No 8, Periyasamy Tower, 2nd Floor, Chathiram Bus Stand Near, Trichy Tamil Nadu 620002', gst: '33AALCD2580N1ZB', phone: '9500406945', email: 'senthilkumar@digidaratechnologies.com', website: 'www.digidaratechnologies.com' };
 const clean = (value, fallback = '') => String(value ?? '').replace(/[\u2010-\u2015]/g, '-').trim() || fallback;
 const date = (value) => value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Not set';
 const number = (value) => Number(value || 0);
@@ -19,8 +18,15 @@ const belowThousand = (value) => `${Math.floor(value / 100) ? `${small[Math.floo
 const amountWords = (value) => { let remaining = Math.round(number(value)); if (!remaining) return 'Indian Rupee Zero Only'; const groups = [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand']]; const parts = []; for (const [divisor, label] of groups) { const group = Math.floor(remaining / divisor); if (group) parts.push(`${belowThousand(group)} ${label}`); remaining %= divisor; } if (remaining) parts.push(belowThousand(remaining)); return `Indian Rupee ${parts.join(' ')} Only`; };
 
 export const buildPaidInvoicePdf = async (invoice) => {
-  const saved = await CompanyProfile.findOne({ where: { tenantId: invoice.tenantId } }).catch(() => null);
-  const company = Object.fromEntries(Object.entries(fallbackCompany).map(([key, value]) => [key, clean(saved?.[key], value)]));
+  const savedCompany = await CompanyProfile.findOne({ where: { tenantId: invoice.tenantId } }).catch(() => null);
+  const company = {
+    companyName: savedCompany?.companyName || 'Finance Team',
+    address: savedCompany?.address || '',
+    gst: savedCompany?.gst || '',
+    phone: savedCompany?.phone || '',
+    email: savedCompany?.email || '',
+    website: savedCompany?.website || '',
+  };
   const recipient = invoice.student || invoice.client; const recipientName = clean(recipient?.name || recipient?.clientName || invoice.clientName, 'Customer'); const recipientEmail = clean(recipient?.email || invoice.clientEmail);
   const items = invoice.items?.length ? invoice.items : [{ description: invoice.description || 'Invoice amount', quantity: 1, unitPrice: invoice.amount, lineSubtotal: invoice.subtotal || invoice.amount, taxRate: 0, taxAmount: 0 }];
   const payments = (invoice.payments || []).filter((payment) => payment.status === 'completed'); const paidAmount = payments.reduce((sum, payment) => sum + number(payment.amount), 0) || number(invoice.amount);
@@ -53,7 +59,7 @@ export const buildPaidInvoicePdf = async (invoice) => {
     doc.font('Helvetica-Bold').fontSize(7.5).text('Amount in Words', 49, detailTop + 9); doc.font('Helvetica-BoldOblique').fontSize(7.2).text(amountWords(grandTotal), 49, detailTop + 24, { width: 265, lineGap: 2 });
     const totals = [['Sub Total', subtotal], ['CGST9 (9%)', cgst], ['SGST9 (9%)', sgst], ['Adjustment', number(invoice.adjustment)], ['Total', grandTotal], ['Payment Made', paidAmount], ['Balance Due', balanceDue]]; totals.forEach(([name, value], index) => { const rowY = detailTop + 9 + index * 15; const bold = ['Total', 'Balance Due'].includes(name); doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.4).fillColor('#111111').text(name, totalsX + 10, rowY, { width: 95, align: 'right' }); doc.fillColor(name === 'Payment Made' ? '#15803d' : '#111111').text(amount(value), totalsX + 115, rowY, { width: 100, align: 'right' }); });
     const signatureY = detailTop + 108; doc.moveTo(totalsX, signatureY).lineTo(right, signatureY).stroke(); if (fs.existsSync(signaturePath)) { try { doc.image(signaturePath, 381, signatureY + 3, { width: 125, height: 45 }); } catch {} } else doc.moveTo(370, signatureY + 46).lineTo(505, signatureY + 46).stroke();
-    doc.font('Helvetica-Bold').fontSize(6.5).fillColor('#111111').text('Authorized Signature', 348, signatureY + 51, { width: 187, align: 'center' }); doc.text('Senthil Kumar Rajamanthandan', 348, signatureY + 64, { width: 187, align: 'center' }); doc.font('Helvetica').text('Founder & CEO', 348, signatureY + 76, { width: 187, align: 'center' });
+    doc.font('Helvetica-Bold').fontSize(6.5).fillColor('#111111').text('Authorized Signature', 348, signatureY + 51, { width: 187, align: 'center' }); doc.text(company.companyName, 348, signatureY + 64, { width: 187, align: 'center' }); doc.font('Helvetica').text('Authorized Signatory', 348, signatureY + 76, { width: 187, align: 'center' });
     const thanksY = detailTop + 200; doc.moveTo(left, thanksY).lineTo(right, thanksY).stroke(); doc.font('Helvetica-Bold').fontSize(8).text('Thank you for your business.', left, thanksY + 8, { width, align: 'center' }); doc.font('Helvetica').fontSize(6.5).fillColor('#555555').text('We appreciate your trust and look forward to serving you again.', left, thanksY + 20, { width, align: 'center' });
     const range = doc.bufferedPageRange(); for (let index = range.start; index < range.start + range.count; index += 1) { doc.switchToPage(index); doc.page.margins.bottom = 0; doc.font('Helvetica').fontSize(7).fillColor('#777777').text(`${company.companyName} | ${clean(invoice.invoiceNumber)} | Page ${index + 1} of ${range.count}`, 40, 806, { width: 515, align: 'center', lineBreak: false }); }
     doc.end();

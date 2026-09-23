@@ -40,7 +40,9 @@ export const webhook = asyncHandler(async (req, res) => {
   const signature = req.headers['x-razorpay-signature'];
   let payload = req.rawBody || req.body;
   
-  if (typeof payload === 'object') {
+  if (Buffer.isBuffer(payload)) {
+    payload = payload.toString('utf8');
+  } else if (typeof payload === 'object') {
     payload = JSON.stringify(payload);
   }
 

@@ -8,8 +8,9 @@ import {
   getExpiringSubscriptionsHandler,
   triggerSubscriptionExpiryHandler,
 } from '../../controllers/expenses/expenseController.js';
-import { protect } from '../../middleware/authMiddleware.js';
+import { protect, authorizeRoles } from '../../middleware/authMiddleware.js';
 import { requireEntitlement } from '../../middleware/entitlementMiddleware.js';
+import { USER_ROLES } from '../../models/User.js';
 
 const router = express.Router();
 
@@ -17,7 +18,7 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/expiring-soon', getExpiringSubscriptionsHandler);
-router.post('/check-expiries', triggerSubscriptionExpiryHandler);
+router.post('/check-expiries', authorizeRoles(USER_ROLES.ADMIN), triggerSubscriptionExpiryHandler);
 
 router.post('/', requireEntitlement('expenses'), createExpense);
 router.get('/', getExpenses);

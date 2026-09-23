@@ -22,7 +22,7 @@ const formatDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2
  * @param {string} triggeredBy - 'agent' or 'human'
  * @param {object} auditContext
  */
-export const runSubscriptionExpiryAgent = async (triggeredBy = 'agent', auditContext = null) => {
+export const runSubscriptionExpiryAgent = async (triggeredBy = 'agent', auditContext = null, options = {}) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -33,19 +33,25 @@ export const runSubscriptionExpiryAgent = async (triggeredBy = 'agent', auditCon
   twoDaysFromNow.setDate(twoDaysFromNow.getDate() + 2);
   twoDaysFromNow.setHours(23, 59, 59, 999);
 
+  const whereClause = {
+    isSubscription: true,
+    expiryDate: {
+      [Op.ne]: null,
+      [Op.lte]: twoDaysFromNow,
+    },
+    [Op.or]: [
+      { lastExpiryReminderSentAt: null },
+      { lastExpiryReminderSentAt: { [Op.lt]: startOfToday } },
+    ],
+  };
+
+  if (options.tenantId) {
+    whereClause.tenantId = options.tenantId;
+  }
+
   // Find candidate subscriptions expiring soon or today
   const candidateExpenses = await Expense.findAll({
-    where: {
-      isSubscription: true,
-      expiryDate: {
-        [Op.ne]: null,
-        [Op.lte]: twoDaysFromNow,
-      },
-      [Op.or]: [
-        { lastExpiryReminderSentAt: null },
-        { lastExpiryReminderSentAt: { [Op.lt]: startOfToday } },
-      ],
-    },
+    where: whereClause,
   });
 
   const results = {
@@ -174,7 +180,7 @@ export const runSubscriptionExpiryAgent = async (triggeredBy = 'agent', auditCon
 /**
  * Fetch list of subscriptions expiring in the next 7 days for the UI banner
  */
-export const getExpiringSubscriptions = async () => {
+export const getExpiringSubscriptions = async ({ tenantId } = {}) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -182,14 +188,20 @@ export const getExpiringSubscriptions = async () => {
   sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
   sevenDaysFromNow.setHours(23, 59, 59, 999);
 
-  return Expense.findAll({
-    where: {
-      isSubscription: true,
-      expiryDate: {
-        [Op.ne]: null,
-        [Op.lte]: sevenDaysFromNow,
-      },
+  const whereClause = {
+    isSubscription: true,
+    expiryDate: {
+      [Op.ne]: null,
+      [Op.lte]: sevenDaysFromNow,
     },
+  };
+
+  if (tenantId) {
+    whereClause.tenantId = tenantId;
+  }
+
+  return Expense.findAll({
+    where: whereClause,
     order: [['expiryDate', 'ASC']],
   });
 };

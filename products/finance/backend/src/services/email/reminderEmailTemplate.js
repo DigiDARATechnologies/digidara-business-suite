@@ -37,8 +37,20 @@ export const buildBrandedReminderEmail = ({
   greeting,
   body,
   details = [],
-  footer = 'For any clarification, please contact the DigiDARA finance team.',
+  companyProfile,
+  footer,
 }) => {
+  const companyName = companyProfile?.companyName || 'Finance Team';
+  const companyGst = companyProfile?.gst || 'Not registered';
+  const companyPhone = companyProfile?.phone || '';
+  const companyEmail = companyProfile?.email || '';
+  const companyWebsite = companyProfile?.website || '';
+  const companyAddress = companyProfile?.address || '';
+  
+  if (!footer) {
+    footer = `For any clarification, please contact the ${companyName} finance team.`;
+  }
+
   const colors = {
     violet: ['#5B3FD6', '#EEE9FF'],
     green: ['#047857', '#D1FAE5'],
@@ -50,10 +62,16 @@ export const buildBrandedReminderEmail = ({
     .filter((row) => row?.label && row?.value !== undefined && row?.value !== null)
     .map((row) => `<tr><td style="padding:10px 12px;color:#64748b;font-size:13px;border-bottom:1px solid #e2e8f0">${escapeHtml(row.label)}</td><td style="padding:10px 12px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0">${escapeHtml(row.value)}</td></tr>`)
     .join('');
+  
   const logo = logoAvailable
-    ? `<img src="cid:${LOGO_CID}" alt="DigiDARA logo" width="54" height="54" style="display:block;width:54px;height:54px;border-radius:12px;object-fit:cover;border:1px solid rgba(255,255,255,0.35)" />`
-    : '<div style="width:54px;height:54px;border-radius:12px;background:#ffffff;color:#271442;display:table-cell;vertical-align:middle;text-align:center;font-size:18px;font-weight:900">DD</div>';
-  const companyLine = `${COMPANY.name} | GSTIN: ${COMPANY.gst} | ${COMPANY.phone} | ${COMPANY.email}`;
+    ? `<img src="cid:${LOGO_CID}" alt="Company logo" width="54" height="54" style="display:block;width:54px;height:54px;border-radius:12px;object-fit:cover;border:1px solid rgba(255,255,255,0.35)" />`
+    : `<div style="width:54px;height:54px;border-radius:12px;background:#ffffff;color:#271442;display:table-cell;vertical-align:middle;text-align:center;font-size:18px;font-weight:900">${companyName.slice(0, 2).toUpperCase()}</div>`;
+  
+  const companyLineParts = [companyName];
+  if (companyGst !== 'Not registered') companyLineParts.push(`GSTIN: ${companyGst}`);
+  if (companyPhone) companyLineParts.push(companyPhone);
+  if (companyEmail) companyLineParts.push(companyEmail);
+  const companyLine = companyLineParts.join(' | ');
 
   return `<!doctype html>
 <html>
@@ -68,9 +86,8 @@ export const buildBrandedReminderEmail = ({
                   <tr>
                     <td style="width:68px;vertical-align:middle">${logo}</td>
                     <td style="vertical-align:middle">
-                      <div style="font-size:26px;font-weight:900;letter-spacing:0">DigiDARA</div>
+                      <div style="font-size:26px;font-weight:900;letter-spacing:0">${escapeHtml(companyName)}</div>
                       <div style="margin-top:5px;color:#ddd3ec;font-size:14px;font-weight:700">Finance Reminder</div>
-                      <div style="margin-top:7px;color:#c7b9df;font-size:12px;line-height:1.5">${escapeHtml(COMPANY.name)}</div>
                     </td>
                   </tr>
                 </table>
@@ -84,15 +101,15 @@ export const buildBrandedReminderEmail = ({
                 <p style="margin:0 0 24px;color:#334155;font-size:15px;line-height:1.7">${escapeHtml(body)}</p>
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden">${rows}</table>
                 <p style="margin:26px 0 0;color:#475569;font-size:14px;line-height:1.7">${escapeHtml(footer)}</p>
-                <p style="margin:18px 0 0;color:#0f172a;font-size:14px;line-height:1.7">Regards,<br><strong>DigiDARA Finance Team</strong></p>
+                <p style="margin:18px 0 0;color:#0f172a;font-size:14px;line-height:1.7">Regards,<br><strong>${escapeHtml(companyName)} Team</strong></p>
               </td>
             </tr>
             <tr>
               <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:18px;text-align:center;color:#64748b;font-size:12px;line-height:1.6">
-                <strong style="color:#475569">${escapeHtml(COMPANY.name)}</strong><br />
-                ${escapeHtml(COMPANY.address)}<br />
-                ${escapeHtml(companyLine)} | ${escapeHtml(COMPANY.website)}<br />
-                Automated reminder from DigiDARA Finance. Please do not share sensitive payment information by email.
+                <strong style="color:#475569">${escapeHtml(companyName)}</strong><br />
+                ${companyAddress ? escapeHtml(companyAddress) + '<br />' : ''}
+                ${escapeHtml(companyLine)}${companyWebsite ? ' | ' + escapeHtml(companyWebsite) : ''}<br />
+                Automated reminder from ${escapeHtml(companyName)}. Please do not share sensitive payment information by email.
               </td>
             </tr>
           </table>

@@ -1,69 +1,81 @@
-export const up = async ({ context: queryInterface }) => {
-  const { Sequelize } = queryInterface;
-  
-  await queryInterface.addColumn('Tenants', 'providerCustomerId', {
-    type: Sequelize.STRING,
-    allowNull: true,
-  });
-
-  await queryInterface.addColumn('Tenants', 'billingEmail', {
-    type: Sequelize.STRING,
-    allowNull: true,
-  });
-
-  await queryInterface.addColumn('TenantSubscriptions', 'providerSubscriptionId', {
-    type: Sequelize.STRING,
-    allowNull: true,
-  });
-
-  await queryInterface.addColumn('TenantSubscriptions', 'currentPeriodStart', {
-    type: Sequelize.DATE,
-    allowNull: true,
-  });
-
-  await queryInterface.addColumn('TenantSubscriptions', 'currentPeriodEnd', {
-    type: Sequelize.DATE,
-    allowNull: true,
-  });
-
-  await queryInterface.addColumn('TenantSubscriptions', 'cancelAtPeriodEnd', {
-    type: Sequelize.BOOLEAN,
-    allowNull: false,
-    defaultValue: false,
-  });
-
-  await queryInterface.createTable('WebhookEvents', {
-    eventId: {
-      type: Sequelize.STRING,
-      primaryKey: true,
-    },
-    type: {
-      type: Sequelize.STRING,
-      allowNull: false,
-    },
-    status: {
-      type: Sequelize.ENUM('PENDING', 'PROCESSED', 'FAILED'),
-      allowNull: false,
-      defaultValue: 'PENDING',
-    },
-    processedAt: {
-      type: Sequelize.DATE,
+export const up = async (queryInterface, DataTypes) => {
+  try {
+    await queryInterface.addColumn('Tenants', 'providerCustomerId', {
+      type: DataTypes.STRING,
       allowNull: true,
-    },
-    createdAt: {
-      type: Sequelize.DATE,
+    });
+  } catch (err) {}
+
+  try {
+    await queryInterface.addColumn('Tenants', 'billingEmail', {
+      type: DataTypes.STRING,
+      allowNull: true,
+    });
+  } catch (err) {}
+
+  try {
+    await queryInterface.addColumn('TenantSubscriptions', 'providerSubscriptionId', {
+      type: DataTypes.STRING,
+      allowNull: true,
+    });
+  } catch (err) {}
+
+  try {
+    await queryInterface.addColumn('TenantSubscriptions', 'currentPeriodStart', {
+      type: DataTypes.DATE,
+      allowNull: true,
+    });
+  } catch (err) {}
+
+  try {
+    await queryInterface.addColumn('TenantSubscriptions', 'currentPeriodEnd', {
+      type: DataTypes.DATE,
+      allowNull: true,
+    });
+  } catch (err) {}
+
+  try {
+    await queryInterface.addColumn('TenantSubscriptions', 'cancelAtPeriodEnd', {
+      type: DataTypes.BOOLEAN,
       allowNull: false,
-      defaultValue: Sequelize.fn('NOW'),
-    },
-    updatedAt: {
-      type: Sequelize.DATE,
-      allowNull: false,
-      defaultValue: Sequelize.fn('NOW'),
-    }
-  });
+      defaultValue: false,
+    });
+  } catch (err) {}
+
+  try {
+    await queryInterface.createTable('WebhookEvents', {
+      eventId: {
+        type: DataTypes.STRING,
+        primaryKey: true,
+      },
+      type: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      status: {
+        type: DataTypes.ENUM('PENDING', 'PROCESSED', 'FAILED'),
+        allowNull: false,
+        defaultValue: 'PENDING',
+      },
+      processedAt: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
+      createdAt: {
+        type: DataTypes.DATE,
+        allowNull: false,
+        defaultValue: queryInterface.sequelize.fn('NOW'),
+      },
+      updatedAt: {
+        type: DataTypes.DATE,
+        allowNull: false,
+        defaultValue: queryInterface.sequelize.fn('NOW'),
+      }
+    });
+  } catch (err) {}
 };
 
-export const down = async ({ context: queryInterface }) => {
+export const down = async (queryInterface, DataTypes) => {
   await queryInterface.dropTable('WebhookEvents');
   await queryInterface.removeColumn('TenantSubscriptions', 'cancelAtPeriodEnd');
   await queryInterface.removeColumn('TenantSubscriptions', 'currentPeriodEnd');

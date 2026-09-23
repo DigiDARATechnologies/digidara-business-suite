@@ -2,6 +2,7 @@ import { DataTypes } from 'sequelize';
 import * as createSaaSPlans from '../../migrations/20260915000200-create-saas-plans.js';
 import * as backfillTenantSubscriptions from '../../migrations/20260915001000-backfill-tenant-subscriptions.js';
 import * as tenantSubscriptions from '../../migrations/20260915002000-create-tenant-subscriptions.js';
+import * as addBillingFieldsAndWebhooks from '../migrations/20260916000000-add-billing-fields-and-webhooks.js';
 import * as core from '../../migrations/20260601000100-create-core-operational-schema.js';
 import * as ledger from '../../migrations/20260703000100-create-ledger-foundation.js';
 import * as runtimeColumns from '../../migrations/20260811000000-migrate-runtime-columns.js';
@@ -36,6 +37,7 @@ import * as tenantInvitations from '../../migrations/20260915000100-create-tenan
 import * as createFeatureEntitlements from '../../migrations/20260920000100-create-feature-entitlements.js';
 import * as seedFreePlanEntitlements from '../../migrations/20260920000200-seed-free-plan-entitlements.js';
 import * as createUsageCounters from '../../migrations/20260921000100-create-usage-counters.js';
+import * as addLockoutToUsers from '../migrations/20260923000000-add-lockout-to-users.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -72,9 +74,11 @@ export const migrations = Object.freeze([
   ['20260915000200-create-saas-plans.js', createSaaSPlans],
   ['20260915002000-create-tenant-subscriptions.js', tenantSubscriptions],
   ['20260915001000-backfill-tenant-subscriptions.js', backfillTenantSubscriptions],
+  ['20260916000000-add-billing-fields-and-webhooks.js', addBillingFieldsAndWebhooks],
 ['20260920000100-create-feature-entitlements.js', createFeatureEntitlements],
 ['20260920000200-seed-free-plan-entitlements.js', seedFreePlanEntitlements],
 ['20260921000100-create-usage-counters.js', createUsageCounters],
+['20260923000000-add-lockout-to-users.js', addLockoutToUsers],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

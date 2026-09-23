@@ -143,6 +143,10 @@ export const updateExpense = asyncHandler(async (req, res) => {
   }
 
   const before = expense.toJSON();
+  
+  // SECURITY: Prevent mass assignment of tenantId
+  delete expenseData.tenantId;
+
   await sequelize.transaction(async (transaction) => {
     await expense.update(expenseData, { transaction });
     await recordAuditEvent({ action: 'EXPENSE_UPDATED', entityType: 'Expense', entityId: expense.id, description: 'Expense updated.', beforeData: before, afterData: expense, context: auditContextFromRequest(req), transaction });
@@ -208,13 +212,13 @@ export const deleteExpense = asyncHandler(async (req, res) => {
 // @desc  Get expiring subscriptions for alert banner
 // @route GET /api/expenses/expiring-soon
 export const getExpiringSubscriptionsHandler = asyncHandler(async (req, res) => {
-  const subscriptions = await getExpiringSubscriptions();
+  const subscriptions = await getExpiringSubscriptions({ tenantId: req.user.tenantId });
   res.status(200).json({ subscriptions });
 });
 
 // @desc  Trigger subscription expiry agent check manually
 // @route POST /api/expenses/check-expiries
 export const triggerSubscriptionExpiryHandler = asyncHandler(async (req, res) => {
-  const summary = await runSubscriptionExpiryAgent('human', auditContextFromRequest(req));
+  const summary = await runSubscriptionExpiryAgent('human', auditContextFromRequest(req), { tenantId: req.user.tenantId });
   res.status(200).json({ message: 'Subscription expiry agent check complete', summary });
 });

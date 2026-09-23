@@ -276,8 +276,8 @@ export const activateContract = asyncHandler(async (req, res) => {
   res.json({ contract: contractResponse(await getContract(contract.id, req.user.tenantId)) });
 });
 
-export const listContractTemplates = asyncHandler(async (_req, res) => {
-  const templates = await ContractTemplate.findAll({ include: [templateSectionInclude], order: [['name', 'ASC']] });
+export const listContractTemplates = asyncHandler(async (req, res) => {
+  const templates = await ContractTemplate.findAll({ where: { tenantId: req.user.tenantId }, include: [templateSectionInclude], order: [['name', 'ASC']] });
   res.json({ templates });
 });
 
@@ -286,7 +286,7 @@ export const createContractTemplate = asyncHandler(async (req, res) => {
   const contractType = String(req.body.contractType || '').trim();
   if (!name || !contractType) throw Object.assign(new Error('Template name and contract type are required.'), { statusCode: 400 });
   const template = await sequelize.transaction(async (transaction) => {
-    const created = await ContractTemplate.create({ name, contractType, defaultCurrency: String(req.body.defaultCurrency || 'INR').toUpperCase(), description: req.body.description || null, terms: req.body.terms || null, isActive: req.body.isActive !== false }, { transaction });
+    const created = await ContractTemplate.create({ tenantId: req.user.tenantId, name, contractType, defaultCurrency: String(req.body.defaultCurrency || 'INR').toUpperCase(), description: req.body.description || null, terms: req.body.terms || null, isActive: req.body.isActive !== false }, { transaction });
     const sections = (req.body.sections || []).filter((section) => section.title && section.body).map((section, index) => ({ templateId: created.id, title: String(section.title).trim(), body: String(section.body).trim(), isLegalProtection: Boolean(section.isLegalProtection), sortOrder: Number(section.sortOrder ?? index) }));
     if (sections.length) await ContractSection.bulkCreate(sections, { transaction });
     return created;

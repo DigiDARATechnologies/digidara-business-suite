@@ -9,6 +9,7 @@ import SaaSPlan from '../../models/SaaSPlan.js';
 import TenantSubscription from '../../models/TenantSubscription.js';
 import { auditContextFromRequest, recordSecurityEvent } from '../../services/audit/auditService.js';
 import { createSession, hashToken, revokeUserSessions } from '../../services/auth/sessionService.js';
+import Session from '../../models/Session.js';
 
 const httpError = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const safeUser = (user, token = null) => ({
@@ -137,14 +138,33 @@ export const loginUser = asyncHandler(async (req, res) => {
     ? await User.findOne({ where: { email } })
     : await User.findOne({ where: { username } });
 
+  if (user && user.lockedUntil && user.lockedUntil > new Date()) {
+    await safeAudit({ action: 'AUTH_LOGIN_LOCKED', entityId: user.id, description: 'Attempted login to locked account.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
+    throw httpError('Your account has been temporarily locked due to multiple failed login attempts. Please try again later.', 423);
+  }
+
   if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (user) {
+      user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+      if (user.failedLoginAttempts >= 5) {
+        user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000); // Lock for 15 minutes
+      }
+      await user.save();
+    }
     await safeAudit({ action: 'AUTH_LOGIN_FAILURE', description: 'Authentication failed.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
     throw httpError('Invalid credentials', 401);
   }
+
   if (user.status === USER_STATUSES.DISABLED) {
     await safeAudit({ action: 'AUTH_LOGIN_DISABLED', entityId: user.id, description: 'Disabled account attempted login.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
     throw httpError('This account is disabled. Contact an administrator.', 403);
   }
+
+  // Reset lockout
+  user.failedLoginAttempts = 0;
+  user.lockedUntil = null;
+  await user.save();
+
   const { token, session, context } = await issueSession(user, req);
   await safeAudit({ action: 'AUTH_LOGIN_SUCCESS', entityId: user.id, description: 'User signed in.', metadata: { sessionId: session.id }, context: { ...context, actorUserId: user.id, actorUsername: user.username, actorRole: user.role } });
   return res.status(200).json(safeUser(user, token));

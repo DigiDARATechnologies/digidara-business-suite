@@ -356,6 +356,10 @@ export const updateInvoice = asyncHandler(async (req, res) => {
   const nextValues = { ...editableFields, ...metadata, ...(financials || {}), ...recipient, ...contractLink, ...billing, items: undefined, clientId: resolvedClientId, invoiceCategory: nextCategory, invoiceNumber: nextInvoiceNumber, issueDate: resolvedIssueDate, dueDate: resolvedDueDate };
   const completedPaidAmount = money(await Payment.sum('amount', { where: { invoiceId: invoice.id, status: 'completed' } }) || 0);
   nextValues.paymentStatus = deriveInvoicePaymentStatus({ invoice: { ...invoice.toJSON(), ...nextValues }, completedPaidAmount, hasAnyPayment: paymentCount > 0 });
+  
+  // SECURITY: Prevent mass assignment of tenantId
+  delete nextValues.tenantId;
+
   await sequelize.transaction(async (transaction) => {
     await invoice.update(nextValues, { transaction });
     if (contractLink.milestoneId) await ContractMilestone.update({ status: 'Invoiced' }, { where: { id: contractLink.milestoneId }, transaction });

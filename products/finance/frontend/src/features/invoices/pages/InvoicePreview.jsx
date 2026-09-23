@@ -5,8 +5,8 @@ import Loader from "../../../components/common/Loader";
 import PageHeader from "../../../components/ui/PageHeader";
 import ActionButton from "../../../components/ui/ActionButton";
 import { getInvoiceById } from "../services/invoiceService";
+import { getCompanyProfile } from "../../settings/services/settingsService";
 import {
-  COMPANY_PROFILE,
   exportInvoicePDF,
   formatInvoiceDate,
   getCleanSignatureDataUrl,
@@ -25,17 +25,23 @@ export default function InvoicePreview() {
   const navigate = useNavigate();
   const { addToast } = useToast();
   const [invoice, setInvoice] = useState(null);
+  const [companyProfile, setCompanyProfile] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [signatureMissing, setSignatureMissing] = useState(false);
   const [signatureSrc, setSignatureSrc] = useState("");
 
   useEffect(() => {
-    const fetchInvoice = async () => {
+    const fetchData = async () => {
       setLoading(true);
       setError("");
       try {
-        setInvoice(await getInvoiceById(id));
+        const [fetchedInvoice, fetchedProfile] = await Promise.all([
+          getInvoiceById(id),
+          getCompanyProfile().catch(() => ({})),
+        ]);
+        setInvoice(fetchedInvoice);
+        setCompanyProfile(fetchedProfile);
       } catch (err) {
         setError(err.response?.data?.message || "Unable to load invoice preview.");
       } finally {
@@ -43,7 +49,7 @@ export default function InvoicePreview() {
       }
     };
 
-    fetchInvoice();
+    fetchData();
   }, [id]);
 
   useEffect(() => {
@@ -68,7 +74,7 @@ export default function InvoicePreview() {
 
   const handleDownload = async () => {
     if (!invoice) return;
-    await exportInvoicePDF(invoice);
+    await exportInvoicePDF(invoice, companyProfile);
     addToast("Invoice PDF downloaded", "success");
   };
 
@@ -118,12 +124,12 @@ export default function InvoicePreview() {
               <img src={logoImg} alt="DigiDARA logo" className="h-[136px] w-[136px] object-contain" />
             </div>
             <div className="p-4">
-              <h2 className="whitespace-nowrap text-[16px] font-black leading-tight">DigiDARA Technologies Private Limited</h2>
+              <h2 className="whitespace-nowrap text-[16px] font-black leading-tight">{companyProfile.companyName || companyProfile.name || "Finance Team"}</h2>
               <div className="mt-3 space-y-1 text-[10px] font-medium leading-snug text-neutral-800">
-                <p>{COMPANY_PROFILE.address}</p>
-                <p><span className="font-bold">GSTIN:</span> {COMPANY_PROFILE.gstin}</p>
-                <p><span className="font-bold">Contact:</span> {COMPANY_PROFILE.phone} · {COMPANY_PROFILE.email}</p>
-                <p>{COMPANY_PROFILE.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}</p>
+                <p>{companyProfile.address}</p>
+                <p><span className="font-bold">GSTIN:</span> {companyProfile.gstin || companyProfile.gst || "Not registered"}</p>
+                <p><span className="font-bold">Contact:</span> {companyProfile.phone} · {companyProfile.email}</p>
+                <p>{(companyProfile.website || "").replace(/^https?:\/\//, "").replace(/\/$/, "")}</p>
               </div>
             </div>
             <div className="flex items-end justify-end p-3">
@@ -229,9 +235,9 @@ export default function InvoicePreview() {
                   )}
                 </div>
                 <p className="mt-1 text-[9px] font-black">Authorized Signature</p>
-                <p className="text-[9px] font-black">{COMPANY_PROFILE.founder}</p>
-                <p className="text-[8px]">{COMPANY_PROFILE.founderTitle}</p>
-                <p className="text-[8px]">{COMPANY_PROFILE.legalName}</p>
+                <p className="text-[9px] font-black">{companyProfile.founder || ""}</p>
+                <p className="text-[8px]">{companyProfile.founderTitle || ""}</p>
+                <p className="text-[8px]">{companyProfile.companyName || companyProfile.name || "Finance Team"}</p>
               </div>
             </div>
           </div>

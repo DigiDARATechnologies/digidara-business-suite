@@ -12,7 +12,8 @@ export const currentReminderSlot = (now = new Date()) => {
   return 'evening';
 };
 
-export const buildSubscriptionReminderCandidates = (sub, offsets, today, { slot = currentReminderSlot() } = {}) => {
+export const buildSubscriptionReminderCandidates = (sub, offsets, today, { slot = currentReminderSlot(), companyProfile } = {}) => {
+  const companyName = companyProfile?.companyName || 'Finance Team';
   const daysUntilRenewal = differenceInCalendarDays(sub.nextRenewalDate, today);
   const daysUntilExpiry = sub.expiryDate ? differenceInCalendarDays(sub.expiryDate, today) : null;
   const candidates = [];
@@ -21,7 +22,7 @@ export const buildSubscriptionReminderCandidates = (sub, offsets, today, { slot 
       type: 'SUBSCRIPTION_EXPIRED',
       scheduledDate: today,
       title: `${sub.name} subscription is expired`,
-      message: `This is a DigiDARA Finance reminder that the ${sub.vendor} subscription expired on ${sub.expiryDate}. Renewal amount: ${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}.`,
+      message: `This is a ${companyName} reminder that the ${sub.vendor} subscription expired on ${sub.expiryDate}. Renewal amount: ${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}.`,
       daysUntilRenewal,
       daysUntilExpiry,
       kind: 'expired',
@@ -45,7 +46,7 @@ export const buildSubscriptionReminderCandidates = (sub, offsets, today, { slot 
     candidates.push({
       type: 'SUBSCRIPTION_CANCELLATION_DEADLINE', scheduledDate: today,
       title: `${sub.name} cancellation deadline is today`,
-      message: `This is a DigiDARA Finance cancellation reminder. Cancel ${sub.name} with ${sub.vendor} today to avoid the ${sub.nextRenewalDate} renewal charge of ${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}.`,
+      message: `This is a ${companyName} cancellation reminder. Cancel ${sub.name} with ${sub.vendor} today to avoid the ${sub.nextRenewalDate} renewal charge of ${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}.`,
       daysUntilRenewal, kind: 'cancellation_deadline',
     });
   }
@@ -57,14 +58,18 @@ export const runSubscriptionReminderAgent = async (triggeredBy = 'agent', auditC
   if (!config.enabled) return summary;
   const subscriptions = await Subscription.findAll({ where: { status: ['Active', 'Paused'], remindersEnabled: true, ...(subscriptionId ? { id: subscriptionId } : {}), ...(tenantId ? { tenantId } : {}) } }); const today = todayDateOnly();
   for (const sub of subscriptions) {
-    summary.totalEvaluated += 1; const candidates = buildSubscriptionReminderCandidates(sub, config.reminderOffsets || [], today);
+    summary.totalEvaluated += 1; 
+    const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
+    const companyProfile = await CompanyProfile.findOne({ where: { tenantId: sub.tenantId } }).catch(() => null);
+    const companyName = companyProfile?.companyName || 'Finance Team';
+    const candidates = buildSubscriptionReminderCandidates(sub, config.reminderOffsets || [], today, { companyProfile });
     if (!candidates.length) { summary.skippedCount += 1; continue; }
     const recipient = await chooseRecipient(sub);
     if (!recipient) { summary.skippedCount += 1; summary.details.push({ subscriptionId: sub.id, status: 'missing_recipient' }); continue; }
     for (const candidate of candidates) try {
-      const outcomes = []; const { type, title, scheduledDate } = candidate; const message = candidate.kind === 'renewal' ? `This is a DigiDARA Finance reminder for ${sub.name} from ${sub.vendor}. Renewal amount: ${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}. Renewal date: ${sub.nextRenewalDate}.` : candidate.message;
+      const outcomes = []; const { type, title, scheduledDate } = candidate; const message = candidate.kind === 'renewal' ? `This is a ${companyName} reminder for ${sub.name} from ${sub.vendor}. Renewal amount: ${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}. Renewal date: ${sub.nextRenewalDate}.` : candidate.message;
       if (config.internalNotificationEnabled && recipient.id) outcomes.push(await sendInAppNotification({ userId: recipient.id, type, title, message, entityType: 'Subscription', entityId: sub.id, scheduledDate }));
-      if (config.emailEnabled) { const expired = candidate.kind === 'expired' || candidate.daysUntilRenewal < 0; const html = buildBrandedReminderEmail({ badge: candidate.kind === 'cancellation_deadline' ? 'Cancellation deadline' : expired ? 'Overdue' : candidate.daysUntilRenewal === 0 ? 'Due today' : 'Upcoming', badgeTone: candidate.kind === 'cancellation_deadline' ? 'rose' : expired || candidate.daysUntilRenewal === 0 ? 'amber' : 'green', heading: title, greeting: `Hi ${recipient.username || 'Team'},`, body: message, details: [{ label: 'Subscription', value: sub.name }, { label: 'Vendor', value: sub.vendor }, { label: 'Renewal amount', value: `${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}` }, { label: 'Renewal date', value: sub.nextRenewalDate }, { label: 'Expiry date', value: sub.expiryDate || 'Not set' }, { label: 'Cancellation notice', value: sub.cancellationNoticeDays === null ? 'Not set' : `${sub.cancellationNoticeDays} days` }] }); outcomes.push(await sendEmailNotification({ destination: recipient.email, recipientType: recipient.recipientType || 'responsible_user', type, title, message, html, entityType: 'Subscription', entityId: sub.id, scheduledDate })); }
+      if (config.emailEnabled) { const expired = candidate.kind === 'expired' || candidate.daysUntilRenewal < 0; const html = buildBrandedReminderEmail({ companyProfile, badge: candidate.kind === 'cancellation_deadline' ? 'Cancellation deadline' : expired ? 'Overdue' : candidate.daysUntilRenewal === 0 ? 'Due today' : 'Upcoming', badgeTone: candidate.kind === 'cancellation_deadline' ? 'rose' : expired || candidate.daysUntilRenewal === 0 ? 'amber' : 'green', heading: title, greeting: `Hi ${recipient.username || 'Team'},`, body: message, details: [{ label: 'Subscription', value: sub.name }, { label: 'Vendor', value: sub.vendor }, { label: 'Renewal amount', value: `${sub.currency} ${Number(sub.cost).toLocaleString('en-IN')}` }, { label: 'Renewal date', value: sub.nextRenewalDate }, { label: 'Expiry date', value: sub.expiryDate || 'Not set' }, { label: 'Cancellation notice', value: sub.cancellationNoticeDays === null ? 'Not set' : `${sub.cancellationNoticeDays} days` }] }); outcomes.push(await sendEmailNotification({ destination: recipient.email, recipientType: recipient.recipientType || 'responsible_user', type, title, message, html, entityType: 'Subscription', entityId: sub.id, scheduledDate })); }
       const sent = outcomes.some((o) => o.status === 'sent'); const duplicate = outcomes.length && outcomes.every((o) => o.status === 'duplicate');
       if (sent) summary.sentCount += 1; else if (duplicate || !outcomes.length) summary.skippedCount += 1; else summary.failedCount += 1;
       summary.details.push({ subscriptionId: sub.id, kind: candidate.kind, daysUntilRenewal: candidate.daysUntilRenewal, slot: candidate.slot, outcomes });

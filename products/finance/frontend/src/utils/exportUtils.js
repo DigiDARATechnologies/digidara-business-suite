@@ -223,7 +223,8 @@ const drawTextLines = (doc, lines, x, y, options = {}) => {
   return currentY;
 };
 
-export const exportInvoicePDF = async (invoice = {}) => {
+export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
+  const profile = companyProfile || COMPANY_PROFILE;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const financials = getInvoiceFinancials(invoice);
@@ -256,14 +257,14 @@ export const exportInvoicePDF = async (invoice = {}) => {
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text('DigiDARA Technologies Private Limited', left + 47, top + 6);
+  doc.text(profile.companyName || profile.name || 'Finance Team', left + 47, top + 6);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.8);
   drawTextLines(doc, [
-    COMPANY_PROFILE.address,
-    `GSTIN: ${COMPANY_PROFILE.gstin}`,
-    `Contact: ${COMPANY_PROFILE.phone} | ${COMPANY_PROFILE.email}`,
-    COMPANY_PROFILE.website.replace(/^https?:\/\//, '').replace(/\/$/, ''),
+    profile.address,
+    `GSTIN: ${profile.gstin || profile.gst || 'Not registered'}`,
+    `Contact: ${profile.phone} | ${profile.email}`,
+    (profile.website || '').replace(/^https?:\/\//, '').replace(/\/$/, ''),
   ], left + 47, top + 12, { maxWidth: 91, lineHeight: 3.45 });
 
   doc.setFont('helvetica', 'bold');
@@ -408,10 +409,9 @@ export const exportInvoicePDF = async (invoice = {}) => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6);
   doc.text('Authorized Signature', totalsX + 51, signatureY + 32, { align: 'center' });
-  doc.text(COMPANY_PROFILE.founder, totalsX + 51, signatureY + 37, { align: 'center' });
+  doc.text(profile.companyName || profile.name || 'Finance Team', totalsX + 51, signatureY + 37, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.text(COMPANY_PROFILE.founderTitle, totalsX + 51, signatureY + 40.5, { align: 'center' });
-  doc.text(COMPANY_PROFILE.legalName, totalsX + 51, signatureY + 44, { align: 'center' });
+  doc.text('Authorized Signatory', totalsX + 51, signatureY + 40.5, { align: 'center' });
 
   const thankYouY = detailTop + 90;
   doc.line(left, thankYouY, right, thankYouY);

@@ -36,7 +36,8 @@ const formatDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2
 /**
  * Determine overdue tier and build template parameters based on days overdue
  */
-export const getReminderTier = (daysOverdue, invoiceNumber, amount, dueDate, recipientName) => {
+export const getReminderTier = (daysOverdue, invoiceNumber, amount, dueDate, recipientName, companyProfile) => {
+  const companyName = companyProfile?.companyName || 'Finance Team';
   const name = recipientName || 'Valued Customer';
   const amtFormatted = inr(amount);
   const dateFormatted = formatDate(dueDate);
@@ -93,7 +94,7 @@ export const getReminderTier = (daysOverdue, invoiceNumber, amount, dueDate, rec
 <body>
   <div class="container">
     <div class="header">
-      <h1>DigiDARA Finance</h1>
+      <h1>${companyName}</h1>
       <p>Billing & Financial Intelligence</p>
     </div>
     <div class="content">
@@ -111,8 +112,8 @@ export const getReminderTier = (daysOverdue, invoiceNumber, amount, dueDate, rec
       <p class="message" style="font-size: 12px; color: #94a3b8; text-align: center;">If you have already made this payment, please disregard this automated notification.</p>
     </div>
     <div class="footer">
-      &copy; 2026 DigiDARA Finance. All rights reserved.<br/>
-      This is an automated payment reminder sent on behalf of DigiDARA Technologies.
+      &copy; ${new Date().getFullYear()} ${companyName}. All rights reserved.<br/>
+      This is an automated payment reminder sent on behalf of ${companyName}.
     </div>
   </div>
 </body>
@@ -231,6 +232,9 @@ export const runPaymentReminderAgent = async (triggeredBy = 'agent', auditContex
       const nowTime = new Date().getTime();
       const daysOverdue = Math.floor((nowTime - dueTime) / (1000 * 60 * 60 * 24));
 
+      const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
+      const companyProfile = await CompanyProfile.findOne({ where: { tenantId: invoice.tenantId } }).catch(() => null);
+
       // Get email tier template
       const template = getReminderTier(
         daysOverdue,
@@ -238,6 +242,7 @@ export const runPaymentReminderAgent = async (triggeredBy = 'agent', auditContex
         position.balanceDue,
         invoice.dueDate,
         recipient.name,
+        companyProfile,
       );
 
       // Attempt sending email
@@ -324,7 +329,7 @@ export const runPaymentReminderAgent = async (triggeredBy = 'agent', auditContex
 // History & Reporting Queries
 // --------------------------------------------------------------------------
 
-export const getPaymentRemindersHistory = async ({ limit = 50, tier, status } = {}) => {
+export const getPaymentRemindersHistory = async ({ limit = 50, tier, status, tenantId } = {}) => {
   const where = {};
   if (tier) where.tier = tier;
   if (status) where.status = status;
@@ -336,6 +341,7 @@ export const getPaymentRemindersHistory = async ({ limit = 50, tier, status } = 
         model: Invoice,
         as: 'invoice',
         attributes: ['id', 'invoiceNumber', 'amount', 'dueDate', 'paymentStatus'],
+        where: tenantId ? { tenantId } : undefined,
       },
     ],
     order: [['sentAt', 'DESC']],
@@ -343,14 +349,16 @@ export const getPaymentRemindersHistory = async ({ limit = 50, tier, status } = 
   });
 };
 
-export const getPaymentReminderStats = async () => {
+export const getPaymentReminderStats = async ({ tenantId } = {}) => {
+  const include = tenantId ? [{ model: Invoice, as: 'invoice', where: { tenantId }, attributes: [] }] : [];
+
   const [totalSent, upcomingCount, politeCount, firmCount, finalCount, failedCount] = await Promise.all([
-    PaymentReminder.count({ where: { status: 'sent' } }),
-    PaymentReminder.count({ where: { tier: 'upcoming', status: 'sent' } }),
-    PaymentReminder.count({ where: { tier: 'polite', status: 'sent' } }),
-    PaymentReminder.count({ where: { tier: 'firm', status: 'sent' } }),
-    PaymentReminder.count({ where: { tier: 'final_notice', status: 'sent' } }),
-    PaymentReminder.count({ where: { status: 'failed' } }),
+    PaymentReminder.count({ where: { status: 'sent' }, include }),
+    PaymentReminder.count({ where: { tier: 'upcoming', status: 'sent' }, include }),
+    PaymentReminder.count({ where: { tier: 'polite', status: 'sent' }, include }),
+    PaymentReminder.count({ where: { tier: 'firm', status: 'sent' }, include }),
+    PaymentReminder.count({ where: { tier: 'final_notice', status: 'sent' }, include }),
+    PaymentReminder.count({ where: { status: 'failed' }, include }),
   ]);
 
   return {

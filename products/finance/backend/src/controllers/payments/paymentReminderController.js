@@ -15,8 +15,8 @@ export const listPaymentReminders = asyncHandler(async (req, res) => {
   const { tier, status } = req.query;
 
   const [reminders, stats] = await Promise.all([
-    getPaymentRemindersHistory({ limit, tier, status }),
-    getPaymentReminderStats(),
+    getPaymentRemindersHistory({ limit, tier, status, tenantId: req.user.tenantId }),
+    getPaymentReminderStats({ tenantId: req.user.tenantId }),
   ]);
 
   return res.status(200).json({ reminders, stats });
@@ -28,7 +28,7 @@ export const listPaymentReminders = asyncHandler(async (req, res) => {
  */
 export const triggerReminders = asyncHandler(async (req, res) => {
   const auditContext = auditContextFromRequest(req);
-  const summary = await runInvoiceCollectionAgent('human', auditContext);
+  const summary = await runInvoiceCollectionAgent('human', auditContext, { tenantId: req.user.tenantId });
 
   return res.status(200).json({
     message: `Payment reminder agent execution complete. Sent: ${summary.sentCount}, Failed: ${summary.failedCount}, Skipped: ${summary.skippedCount}.`,
@@ -41,6 +41,6 @@ export const triggerReminders = asyncHandler(async (req, res) => {
  * Get reminder metrics by tier and status
  */
 export const getReminderStatsHandler = asyncHandler(async (req, res) => {
-  const stats = await getPaymentReminderStats();
+  const stats = await getPaymentReminderStats({ tenantId: req.user.tenantId });
   return res.status(200).json({ stats });
 });

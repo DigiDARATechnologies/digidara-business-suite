@@ -117,6 +117,10 @@ export const updateClient = asyncHandler(async (req, res) => {
   };
 
   const before = client.toJSON();
+  
+  // SECURITY: Prevent mass assignment of tenantId
+  delete editableFields.tenantId;
+
   await sequelize.transaction(async (transaction) => {
     await tenantUpdate(client, editableFields);
     await recordAuditEvent({ action: 'CLIENT_UPDATED', entityType: 'Client', entityId: client.id, description: 'Client updated.', beforeData: before, afterData: client, context: auditContextFromRequest(req), transaction });

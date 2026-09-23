@@ -1,5 +1,6 @@
 import express from 'express';
-import { protect } from '../../middleware/authMiddleware.js';
+import { protect, authorizeRoles } from '../../middleware/authMiddleware.js';
+import { USER_ROLES } from '../../models/User.js';
 import {
   listPaymentReminders,
   triggerReminders,
@@ -14,6 +15,6 @@ router.get('/', listPaymentReminders);
 router.get('/stats', getReminderStatsHandler);
 
 // POST manual trigger
-router.post('/trigger', triggerReminders);
+router.post('/trigger', authorizeRoles(USER_ROLES.ADMIN), triggerReminders);
 
 export default router;

@@ -7,14 +7,7 @@ import { getContractTypeDisplay } from './contractValidationService.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const logoPath = path.join(root, 'frontend', 'src', 'assets', 'logos', 'DD logo.jpg');
-const CONTRACT_COMPANY_FALLBACK = Object.freeze({
-  companyName: 'DigiDARA Technologies Private Limited',
-  address: 'No 8, Periyasamy Tower, 2nd Floor, Chathiram Bus Stand Near, Trichy Tamil Nadu 620002',
-  gst: '33AALCD2580N1ZB',
-  phone: '9500406945',
-  email: 'senthilkumar@digidaratechnologies.com',
-  website: 'www.digidaratechnologies.com',
-});
+// No fallback constant needed, using dynamic CompanyProfile
 const safe = (value, fallback = 'Not specified') => String(value || '').trim() || fallback;
 const date = (value) => value ? new Date(`${String(value).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'Not specified';
 const money = (value, currency) => value === null || value === undefined ? 'Not specified' : `${currency || 'INR'} ${Number(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -62,7 +55,14 @@ const detailRow = (doc, leftLabel, leftValue, rightLabel, rightValue) => {
 
 export const buildContractPdf = async (contract) => {
   const savedCompany = await CompanyProfile.findOne({ where: { tenantId: contract.tenantId } }).catch(() => null);
-  const company = Object.fromEntries(Object.entries(CONTRACT_COMPANY_FALLBACK).map(([key, fallback]) => [key, safe(savedCompany?.[key], fallback)]));
+  const company = {
+    companyName: savedCompany?.companyName || 'Finance Team',
+    address: savedCompany?.address || '',
+    gst: savedCompany?.gst || '',
+    phone: savedCompany?.phone || '',
+    email: savedCompany?.email || '',
+    website: savedCompany?.website || '',
+  };
   const companyName = company.companyName;
   const client = contract.project?.client || contract.client;
   const project = contract.project;
@@ -73,7 +73,7 @@ export const buildContractPdf = async (contract) => {
     drawLetterhead(doc, company);
     doc.font('Helvetica-Bold').fontSize(22).fillColor('#111827').text(escapePdfText(contract.title || 'Contract Agreement'), 54, 149, { width: 487, align: 'center' });
     doc.font('Helvetica-Bold').fontSize(10).fillColor('#6d28d9').text(`${safe(contract.contractNumber)} | ${escapePdfText(getContractTypeDisplay(contract))}`, 54, doc.y + 7, { width: 487, align: 'center' });
-    section(doc, 'Parties', `This agreement is between ${companyName} ("DigiDARA") and ${safe(client?.clientName || project?.student?.name, 'the Client')} ${client?.company ? `of ${client.company}` : ''}, in relation to the project identified below.`);
+    section(doc, 'Parties', `This agreement is between ${companyName} and ${safe(client?.clientName || project?.student?.name, 'the Client')} ${client?.company ? `of ${client.company}` : ''}, in relation to the project identified below.`);
     detailRow(doc, 'Client / Customer', client?.clientName || project?.student?.name, 'Company', client?.company || 'Not specified');
     // Workflow states such as "Under Review" are internal controls and must not
     // be frozen into the client-facing PDF generated during the review stage.
@@ -87,7 +87,7 @@ export const buildContractPdf = async (contract) => {
     if (doc.y > 560) doc.addPage();
     section(doc, 'Signatures', 'By signing below, each party confirms acceptance of the recorded contract terms.');
     const signatureY = doc.y + 18;
-    for (const [x, heading] of [[54, 'For DigiDARA'], [310, 'For Client']]) {
+    for (const [x, heading] of [[54, `For ${companyName}`], [310, 'For Client']]) {
       doc.font('Helvetica-Bold').fontSize(10).fillColor('#111827').text(heading, x, signatureY, { width: 220 });
       doc.font('Helvetica').fontSize(9).fillColor('#475569').text('Authorized Signatory\n\nName: __________________________\nTitle:  __________________________\nSignature: _______________________\nDate:   __________________________', x, signatureY + 25, { width: 220, lineGap: 8 });
     }

@@ -17,28 +17,37 @@ export const evaluateInvoiceReminder = ({ invoice, balanceDue, today, configurat
   return null;
 };
 const customerName = (invoice) => invoice.clientName || invoice.client?.clientName || invoice.student?.name || 'Customer';
-export const buildReminderMessage = ({ invoice, balanceDue, evaluation }) => {
+export const buildReminderMessage = ({ invoice, balanceDue, evaluation, companyProfile }) => {
+  const companyName = companyProfile?.companyName || 'Finance Team';
   const amount = formatInvoiceCurrency(balanceDue, invoice.currency); const client = customerName(invoice); const partial = String(invoice.paymentStatus).toLowerCase() === 'partial'; let title; let message;
-  if (evaluation.reminderType === 'INVOICE_DUE_SOON') { const days = Math.abs(evaluation.daysOverdue); title = `Invoice ${invoice.invoiceNumber} due soon`; message = `This is a DigiDARA Finance reminder that invoice ${invoice.invoiceNumber} for ${client} is due in ${days} day${days === 1 ? '' : 's'}. Outstanding amount: ${amount}.`; }
-  else if (evaluation.reminderType === 'INVOICE_DUE_TODAY') { title = `Invoice ${invoice.invoiceNumber} is due today`; message = `This is a DigiDARA Finance reminder that invoice ${invoice.invoiceNumber} for ${client} is due today. Outstanding amount: ${amount}.`; }
-  else { title = `Invoice ${invoice.invoiceNumber} is overdue`; message = `This is a DigiDARA Finance reminder that invoice ${invoice.invoiceNumber} for ${client} is overdue by ${evaluation.daysOverdue} day${evaluation.daysOverdue === 1 ? '' : 's'}. Outstanding amount: ${amount}.`; }
+  if (evaluation.reminderType === 'INVOICE_DUE_SOON') { const days = Math.abs(evaluation.daysOverdue); title = `Invoice ${invoice.invoiceNumber} due soon`; message = `This is a ${companyName} reminder that invoice ${invoice.invoiceNumber} for ${client} is due in ${days} day${days === 1 ? '' : 's'}. Outstanding amount: ${amount}.`; }
+  else if (evaluation.reminderType === 'INVOICE_DUE_TODAY') { title = `Invoice ${invoice.invoiceNumber} is due today`; message = `This is a ${companyName} reminder that invoice ${invoice.invoiceNumber} for ${client} is due today. Outstanding amount: ${amount}.`; }
+  else { title = `Invoice ${invoice.invoiceNumber} is overdue`; message = `This is a ${companyName} reminder that invoice ${invoice.invoiceNumber} for ${client} is overdue by ${evaluation.daysOverdue} day${evaluation.daysOverdue === 1 ? '' : 's'}. Outstanding amount: ${amount}.`; }
   if (partial) message = `${client} has partially paid invoice ${invoice.invoiceNumber}. ${amount} remains outstanding. ${message}`;
   const badge = evaluation.reminderType === 'INVOICE_DUE_SOON' ? 'Upcoming' : evaluation.reminderType === 'INVOICE_DUE_TODAY' ? 'Due today' : 'Overdue';
-  const html = buildBrandedReminderEmail({ badge, badgeTone: evaluation.reminderType === 'INVOICE_DUE_SOON' ? 'green' : evaluation.reminderType === 'INVOICE_DUE_TODAY' ? 'amber' : 'rose', heading: title, greeting: `Hi ${client},`, body: message, details: [{ label: 'Invoice number', value: invoice.invoiceNumber }, { label: 'Outstanding amount', value: amount }, { label: 'Due date', value: invoice.dueDate }, { label: 'Payment status', value: invoice.paymentStatus }] });
+  const html = buildBrandedReminderEmail({ companyProfile, badge, badgeTone: evaluation.reminderType === 'INVOICE_DUE_SOON' ? 'green' : evaluation.reminderType === 'INVOICE_DUE_TODAY' ? 'amber' : 'rose', heading: title, greeting: `Hi ${client},`, body: message, details: [{ label: 'Invoice number', value: invoice.invoiceNumber }, { label: 'Outstanding amount', value: amount }, { label: 'Due date', value: invoice.dueDate }, { label: 'Payment status', value: invoice.paymentStatus }] });
   return { title, message, html, notificationType: partial ? 'INVOICE_PARTIALLY_PAID' : evaluation.reminderType };
 };
 const responsibleUser = async (invoice) => invoice.creator?.status === USER_STATUSES.ACTIVE ? invoice.creator : (invoice.createdBy ? await User.findOne({ where: { id: invoice.createdBy, status: USER_STATUSES.ACTIVE } }) : null) || User.findOne({ where: { role: USER_ROLES.ADMIN, status: USER_STATUSES.ACTIVE }, order: [['id', 'ASC']] });
 export const runInvoiceCollectionAgent = async (triggeredBy = 'agent', auditContext = null, options = {}) => {
   const configuration = await getReminderConfiguration(); const today = options.today || todayDateOnly();
   if (!configuration.invoiceRemindersEnabled) return { totalEvaluated: 0, sentCount: 0, failedCount: 0, skippedCount: 0, details: [{ reason: 'reminders_disabled' }] };
-  const invoices = await Invoice.findAll({ where: { invoiceStatus: 'Sent', dueDate: { [Op.ne]: null }, paymentStatus: { [Op.notIn]: ['Paid', 'paid', 'Cancelled', 'cancelled'] } }, include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'email', 'status'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'status'], required: false }, { model: User, as: 'creator', attributes: ['id', 'username', 'email', 'role', 'status'], required: false }] });
+  
+  const whereClause = { invoiceStatus: 'Sent', dueDate: { [Op.ne]: null }, paymentStatus: { [Op.notIn]: ['Paid', 'paid', 'Cancelled', 'cancelled'] } };
+  if (options.tenantId) {
+    whereClause.tenantId = options.tenantId;
+  }
+  
+  const invoices = await Invoice.findAll({ where: whereClause, include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'email', 'status'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'status'], required: false }, { model: User, as: 'creator', attributes: ['id', 'username', 'email', 'role', 'status'], required: false }] });
   const results = { totalEvaluated: invoices.length, sentCount: 0, failedCount: 0, skippedCount: 0, details: [] };
   for (const invoice of invoices) try {
     if (invoice.clientId && (!invoice.client || String(invoice.client.status || '').toLowerCase() !== 'active')) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'invalid_client' }); continue; }
     if (invoice.studentId && (!invoice.student || String(invoice.student.status || '').toLowerCase() !== 'active')) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'invalid_student' }); continue; }
     const position = await getInvoicePaymentPosition(invoice, invoice.tenantId); const evaluation = evaluateInvoiceReminder({ invoice, balanceDue: position.balanceDue, today, configuration });
     if (!evaluation) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'not_scheduled' }); continue; }
-    const content = buildReminderMessage({ invoice, balanceDue: position.balanceDue, evaluation }); const channels = {};
+    const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
+    const companyProfile = await CompanyProfile.findOne({ where: { tenantId: invoice.tenantId } }).catch(() => null);
+    const content = buildReminderMessage({ invoice, balanceDue: position.balanceDue, evaluation, companyProfile }); const channels = {};
     if (configuration.internalNotificationEnabled) { const owner = await responsibleUser(invoice); channels.internal = owner ? await sendInAppNotification({ userId: owner.id, type: content.notificationType, title: content.title, message: content.message, entityType: 'Invoice', entityId: invoice.id, scheduledDate: today }) : { status: 'skipped', reason: 'no_responsible_user' }; }
     if (configuration.customerEmailEnabled) { const email = invoice.clientEmail || invoice.client?.email || invoice.student?.email; channels.customerEmail = await sendEmailNotification({ destination: email, type: evaluation.reminderType, title: content.title, message: content.message, html: content.html, entityType: 'Invoice', entityId: invoice.id, scheduledDate: today }); if (!['duplicate', 'skipped'].includes(channels.customerEmail.status)) await PaymentReminder.create({ invoiceId: invoice.id, recipientEmail: email, recipientName: customerName(invoice), tier: evaluation.reminderType === 'INVOICE_DUE_SOON' ? 'upcoming' : evaluation.daysOverdue <= 7 ? 'polite' : evaluation.daysOverdue <= 20 ? 'firm' : 'final_notice', daysOverdue: evaluation.daysOverdue, sentAt: new Date(), status: channels.customerEmail.status === 'sent' ? 'sent' : 'failed', errorMessage: channels.customerEmail.error || null, sentBy: triggeredBy }); }
     const statuses = Object.values(channels).map(({ status }) => status); if (statuses.includes('sent')) results.sentCount++; else if (statuses.includes('failed')) results.failedCount++; else results.skippedCount++;

@@ -35,6 +35,23 @@ const TenantSubscription = sequelize.define('TenantSubscription', {
     type: DataTypes.DATE,
     allowNull: true,
   },
+  providerSubscriptionId: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
+  currentPeriodStart: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  currentPeriodEnd: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  cancelAtPeriodEnd: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
   // audit fields
   createdAt: {
     type: DataTypes.DATE,
