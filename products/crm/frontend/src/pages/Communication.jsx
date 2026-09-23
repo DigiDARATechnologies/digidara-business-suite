@@ -40,7 +40,7 @@ export default function Communication() {
 
   const load = () => Promise.all([
     api.get("/communication/customer-recipients"),
-    api.get("/communication/message-log", { params: { recipient_type: "customer" } }),
+    api.get("/communication/message-log", { params: { recipient_type: "customer", channel: "WhatsApp" } }),
   ]).then(([recipients, history]) => {
     setCustomers(recipients.data.items || []);
     setRecipientTotal(recipients.data.total || 0);
