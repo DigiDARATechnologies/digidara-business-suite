@@ -149,9 +149,12 @@ class EnsureSubaccountTests(unittest.TestCase):
         self.assertEqual(result["auth_id"], "SANEW1")
 
 
+APPROVED_ROW = {"status": "accepted", "provisioned_number": None}
+
+
 class ProvisionNumberTests(unittest.TestCase):
     def test_buys_and_assigns_the_exact_chosen_number(self):
-        conn, cursor = _conn_with()
+        conn, cursor = _conn_with(APPROVED_ROW)
         fake_client = MagicMock()
         with patch.object(
             provisioning, "_ensure_subaccount",
@@ -173,7 +176,7 @@ class ProvisionNumberTests(unittest.TestCase):
         conn.commit.assert_called()
 
     def test_wraps_buy_failure_as_provisioning_error(self):
-        conn, _cursor = _conn_with()
+        conn, _cursor = _conn_with(APPROVED_ROW)
         fake_client = MagicMock()
         fake_client.numbers.buy.side_effect = RuntimeError("insufficient balance")
         with patch.object(

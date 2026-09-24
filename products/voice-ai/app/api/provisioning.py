@@ -110,5 +110,7 @@ def buy_number(
         return provisioning.provision_number(
             db, admin["tenant_id"], number, compliance_application_id,
         )
+    except provisioning.PurchasePolicyError as exc:
+        raise HTTPException(422, str(exc)) from exc  # refused by our rules; nothing was bought
     except provisioning.ProvisioningError as exc:
         raise HTTPException(502, str(exc)) from exc
