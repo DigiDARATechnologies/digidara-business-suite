@@ -12,7 +12,10 @@ class CustomerDocument(db.Model):
     file_name = db.Column(db.Text, nullable=False)
     mime_type = db.Column(db.Text)
     file_size = db.Column(db.Integer, default=0)
-    content_base64 = db.Column(db.Text, nullable=False)
+    # Legacy rows retain content_base64 until migrated. New uploads use a
+    # private file in CUSTOMER_DOCUMENT_DIR and store only its opaque key.
+    content_base64 = db.Column(db.Text)
+    storage_key = db.Column(db.String(64), unique=True)
     description = db.Column(db.Text)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     customer = db.relationship("Customer", foreign_keys=[customer_id])
@@ -22,6 +25,6 @@ class CustomerDocument(db.Model):
         data = {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
-            if include_content or c.name != "content_base64"
+            if include_content or c.name not in {"content_base64", "storage_key"}
         }
         return data | {"user_name": self.user.name if self.user else None}

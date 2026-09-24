@@ -10,20 +10,30 @@ const baseURL = isLocalFrontend
 // Keep network failures from leaving forms in a permanent loading state. The
 // backend's slowest external request (WhatsApp) is capped at 15 seconds, so a
 // 20-second browser timeout gives it time to return a useful error first.
-const api = axios.create({ baseURL, timeout: 20_000 });
+const api = axios.create({ baseURL, timeout: 20_000, withCredentials: true });
 let refreshPromise = null;
 
 export const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 export const SESSION_RENEW_INTERVAL_MS = 15 * 60 * 1000;
 export const SESSION_LAST_ACTIVITY_KEY = "session_last_activity";
 export const SESSION_LAST_RENEWAL_KEY = "session_last_renewal";
+export const SESSION_EVENT_KEY = "session_event";
 
-export function clearSession() {
+// Remove JWTs left by older builds immediately. Authentication cookies are
+// HttpOnly and therefore cannot be read or copied by application JavaScript.
+if (globalThis.localStorage) {
+  localStorage.removeItem("access_token");
+  localStorage.removeItem("refresh_token");
+  localStorage.removeItem("user");
+}
+
+export function clearSession({ broadcast = true } = {}) {
   localStorage.removeItem("access_token");
   localStorage.removeItem("refresh_token");
   localStorage.removeItem("user");
   localStorage.removeItem(SESSION_LAST_ACTIVITY_KEY);
   localStorage.removeItem(SESSION_LAST_RENEWAL_KEY);
+  if (broadcast) localStorage.setItem(SESSION_EVENT_KEY, `logout:${Date.now()}`);
 }
 
 export function sessionIsIdle(now = Date.now()) {
@@ -32,35 +42,33 @@ export function sessionIsIdle(now = Date.now()) {
 }
 
 function isPublicAuthRequest(url = "") {
-  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh"]
+  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso"]
     .some((path) => url.includes(path));
 }
 
-function expiresSoon(token, marginSeconds = 60) {
-  try {
-    const encodedPayload = token.split(".")[1];
-    const base64 = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
-    const normalized = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-    const payload = JSON.parse(atob(normalized));
-    return Number(payload.exp || 0) * 1000 <= Date.now() + marginSeconds * 1000;
-  } catch {
-    return true;
-  }
+function cookieValue(name) {
+  const prefix = `${name}=`;
+  const value = document.cookie.split(";").map((item) => item.trim()).find((item) => item.startsWith(prefix));
+  return value ? decodeURIComponent(value.slice(prefix.length)) : "";
+}
+
+function csrfTokenFor(url = "") {
+  const usesRefreshCookie = url.includes("/auth/refresh") || url.includes("/auth/logout");
+  return cookieValue(usesRefreshCookie ? "csrf_refresh_token" : "csrf_access_token");
 }
 
 export function refreshSession() {
   if (refreshPromise) return refreshPromise;
-  const refreshToken = localStorage.getItem("refresh_token");
-  if (!refreshToken) return Promise.reject(new Error("No refresh token"));
   if (sessionIsIdle()) return Promise.reject(new Error("Session is inactive"));
+  const csrfToken = csrfTokenFor("/auth/refresh");
+  if (!csrfToken) return Promise.reject(new Error("No refresh session"));
 
   refreshPromise = axios.post(`${baseURL}/auth/refresh`, null, {
-    headers: { Authorization: `Bearer ${refreshToken}` },
+    withCredentials: true,
+    headers: { "X-CSRF-TOKEN": csrfToken },
   }).then(({ data }) => {
-    localStorage.setItem("access_token", data.access_token);
-    localStorage.setItem("refresh_token", data.refresh_token);
     localStorage.setItem(SESSION_LAST_RENEWAL_KEY, String(Date.now()));
-    return data.access_token;
+    return data;
   }).finally(() => {
     refreshPromise = null;
   });
@@ -73,16 +81,11 @@ function redirectToLogin() {
 }
 
 api.interceptors.request.use(async (config) => {
-  let token = localStorage.getItem("access_token");
-  if (token && !isPublicAuthRequest(config.url) && expiresSoon(token) && localStorage.getItem("refresh_token")) {
-    try {
-      token = await refreshSession();
-    } catch {
-      redirectToLogin();
-      throw new axios.CanceledError("Session renewal failed");
-    }
+  const method = String(config.method || "get").toLowerCase();
+  if (!["get", "head", "options"].includes(method)) {
+    const csrfToken = csrfTokenFor(config.url);
+    if (csrfToken) config.headers["X-CSRF-TOKEN"] = csrfToken;
   }
-  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
@@ -93,8 +96,8 @@ api.interceptors.response.use(
     if (err.response?.status === 401 && request && !request._sessionRetry && !isPublicAuthRequest(request.url)) {
       request._sessionRetry = true;
       try {
-        const token = await refreshSession();
-        request.headers.Authorization = `Bearer ${token}`;
+        await refreshSession();
+        delete request.headers.Authorization;
         return api(request);
       } catch {
         redirectToLogin();

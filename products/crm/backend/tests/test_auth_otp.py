@@ -10,13 +10,18 @@ os.environ["JWT_SECRET_KEY"] = "test-jwt-secret"
 from flask_jwt_extended import create_refresh_token, decode_token
 from app import create_app
 from extensions import db
-from models import LoginOtpChallenge, Tenant, User
+from models import AuthSession, LoginOtpChallenge, Tenant, User
 
 
 class LoginOtpTestCase(unittest.TestCase):
     def setUp(self):
         self.app = create_app()
-        self.app.config.update(TESTING=True, LOGIN_OTP_RESEND_SECONDS=60)
+        self.app.config.update(
+            TESTING=True,
+            LOGIN_OTP_RESEND_SECONDS=60,
+            LOGIN_OTP_MAX_SENDS=3,
+            JWT_COOKIE_SECURE=False,
+        )
         self.context = self.app.app_context()
         self.context.push()
         db.drop_all()
@@ -47,6 +52,24 @@ class LoginOtpTestCase(unittest.TestCase):
         db.session.add(staff)
         db.session.commit()
         self.client = self.app.test_client()
+
+    def login_staff(self):
+        return self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+        })
+
+    def refresh_csrf(self):
+        cookie = self.client.get_cookie("csrf_refresh_token")
+        self.assertIsNotNone(cookie)
+        return cookie.value
+
+    def access_cookie(self):
+        return self.client.get_cookie("access_token_cookie", path="/api")
+
+    def refresh_cookie(self):
+        return self.client.get_cookie("refresh_token_cookie", path="/api/auth")
 
     def tearDown(self):
         db.session.remove()
@@ -97,7 +120,9 @@ class LoginOtpTestCase(unittest.TestCase):
             "otp": captured["otp"],
         })
         self.assertEqual(verified.status_code, 200)
-        self.assertIn("access_token", verified.get_json())
+        self.assertTrue(verified.get_json()["authenticated"])
+        self.assertNotIn("access_token", verified.get_json())
+        self.assertNotIn("refresh_token", verified.get_json())
         self.assertEqual(verified.get_json()["user"]["login_id"], "admin")
 
         reused = self.client.post("/api/auth/verify-otp", json={
@@ -184,6 +209,74 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertEqual(new_otp.status_code, 200)
 
     @patch("routes.auth.send_whatsapp_template")
+    def test_otp_must_be_exactly_six_ascii_digits(self, send_template):
+        send_template.return_value = {"ok": True}
+        with patch("routes.auth.new_otp", return_value="123456"):
+            started = self.client.post("/api/auth/login", json={
+                "email": "admin", "password": "Admin@1234", "login_type": "admin",
+            }).get_json()
+
+        malformed = self.client.post("/api/auth/verify-otp", json={
+            "challenge_id": started["challenge_id"], "otp": "1a2b3c4d5e6",
+        })
+        self.assertEqual(malformed.status_code, 401)
+        self.assertEqual(db.session.get(LoginOtpChallenge, started["challenge_id"]).attempts, 1)
+
+    @patch("routes.auth.send_whatsapp_template")
+    def test_resend_preserves_the_incorrect_attempt_budget(self, send_template):
+        send_template.return_value = {"ok": True}
+        self.app.config["LOGIN_OTP_RESEND_SECONDS"] = 0
+        with patch("routes.auth.new_otp", side_effect=["123456", "654321"]):
+            started = self.client.post("/api/auth/login", json={
+                "email": "admin", "password": "Admin@1234", "login_type": "admin",
+            }).get_json()
+            self.client.post("/api/auth/verify-otp", json={
+                "challenge_id": started["challenge_id"], "otp": "000000",
+            })
+            resent = self.client.post("/api/auth/resend-otp", json={
+                "challenge_id": started["challenge_id"],
+            })
+
+        self.assertEqual(resent.status_code, 200)
+        challenge = db.session.get(LoginOtpChallenge, started["challenge_id"])
+        self.assertEqual(challenge.attempts, 1)
+        self.assertEqual(challenge.send_attempts, 2)
+
+    @patch("routes.auth.send_whatsapp_template")
+    def test_resend_limit_stops_unbounded_otp_delivery(self, send_template):
+        send_template.return_value = {"ok": True}
+        self.app.config.update(LOGIN_OTP_RESEND_SECONDS=0, LOGIN_OTP_MAX_SENDS=2)
+        with patch("routes.auth.new_otp", side_effect=["123456", "654321"]):
+            started = self.client.post("/api/auth/login", json={
+                "email": "admin", "password": "Admin@1234", "login_type": "admin",
+            }).get_json()
+            first_resend = self.client.post("/api/auth/resend-otp", json={
+                "challenge_id": started["challenge_id"],
+            })
+            blocked = self.client.post("/api/auth/resend-otp", json={
+                "challenge_id": started["challenge_id"],
+            })
+
+        self.assertEqual(first_resend.status_code, 200)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn("resend limit", blocked.get_json()["message"])
+        self.assertEqual(send_template.call_count, 2)
+
+    @patch("routes.auth.send_whatsapp_template")
+    def test_repeated_password_login_reuses_the_active_otp_challenge(self, send_template):
+        send_template.return_value = {"ok": True}
+        self.app.config["LOGIN_OTP_RESEND_SECONDS"] = 0
+        credentials = {"email": "admin", "password": "Admin@1234", "login_type": "admin"}
+
+        first = self.client.post("/api/auth/login", json=credentials)
+        second = self.client.post("/api/auth/login", json=credentials)
+
+        self.assertEqual(first.status_code, 202)
+        self.assertEqual(second.status_code, 202)
+        self.assertEqual(first.get_json()["challenge_id"], second.get_json()["challenge_id"])
+        self.assertEqual(send_template.call_count, 1)
+
+    @patch("routes.auth.send_whatsapp_template")
     def test_explicitly_disabled_otp_keeps_legacy_login_compatible(self, send_template):
         user = User.query.filter_by(login_id="admin").one()
         user.otp_enabled = 0
@@ -196,7 +289,10 @@ class LoginOtpTestCase(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("access_token", response.get_json())
+        self.assertTrue(response.get_json()["authenticated"])
+        self.assertNotIn("access_token", response.get_json())
+        self.assertIsNotNone(self.access_cookie())
+        self.assertIsNotNone(self.refresh_cookie())
         send_template.assert_not_called()
 
     def test_admin_login_rejects_staff_accounts(self):
@@ -222,50 +318,79 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertNotIn("access_token", response.get_json())
 
     def test_staff_login_accepts_non_admin_accounts(self):
-        response = self.client.post("/api/auth/login", json={
-            "email": "staff",
-            "password": "Staff@1234",
-            "login_type": "staff",
-        })
+        response = self.login_staff()
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["user"]["role"], "staff")
-        self.assertIn("access_token", response.get_json())
-        self.assertIn("refresh_token", response.get_json())
+        self.assertNotIn("access_token", response.get_json())
+        self.assertNotIn("refresh_token", response.get_json())
+        self.assertEqual(AuthSession.query.count(), 1)
 
     def test_refresh_rotates_tokens_and_keeps_an_active_user_signed_in(self):
-        login = self.client.post("/api/auth/login", json={
-            "email": "staff",
-            "password": "Staff@1234",
-            "login_type": "staff",
-        }).get_json()
+        self.login_staff()
+        old_refresh = self.refresh_cookie().value
+        old_jti = AuthSession.query.one().refresh_jti
 
         renewed = self.client.post(
             "/api/auth/refresh",
-            headers={"Authorization": f"Bearer {login['refresh_token']}"},
+            headers={"X-CSRF-TOKEN": self.refresh_csrf()},
         )
 
         self.assertEqual(renewed.status_code, 200)
-        self.assertIn("access_token", renewed.get_json())
-        self.assertIn("refresh_token", renewed.get_json())
-        me = self.client.get(
-            "/api/auth/me",
-            headers={"Authorization": f"Bearer {renewed.get_json()['access_token']}"},
-        )
+        self.assertNotIn("access_token", renewed.get_json())
+        self.assertNotIn("refresh_token", renewed.get_json())
+        self.assertNotEqual(old_refresh, self.refresh_cookie().value)
+        self.assertNotEqual(old_jti, AuthSession.query.one().refresh_jti)
+        me = self.client.get("/api/auth/me")
         self.assertEqual(me.status_code, 200)
         self.assertEqual(me.get_json()["login_id"], "staff")
 
-    def test_refresh_token_session_window_is_thirty_minutes(self):
-        login = self.client.post("/api/auth/login", json={
-            "email": "staff",
-            "password": "Staff@1234",
-            "login_type": "staff",
-        }).get_json()
+        replay = self.app.test_client().post(
+            "/api/auth/refresh",
+            headers={"Authorization": f"Bearer {old_refresh}"},
+        )
+        self.assertEqual(replay.status_code, 401)
 
-        claims = decode_token(login["refresh_token"])
+    def test_refresh_token_session_window_is_thirty_minutes(self):
+        self.login_staff()
+
+        claims = decode_token(self.refresh_cookie().value)
         self.assertGreaterEqual(claims["exp"] - claims["iat"], 29 * 60)
         self.assertLessEqual(claims["exp"] - claims["iat"], 30 * 60)
         self.assertEqual(claims["session_policy"], "idle-30-v1")
+        self.assertEqual(claims["sid"], AuthSession.query.one().id)
+
+    def test_logout_revokes_the_server_session_and_clears_auth_cookies(self):
+        self.login_staff()
+        refresh_token = self.refresh_cookie().value
+
+        response = self.client.post(
+            "/api/auth/logout",
+            headers={"X-CSRF-TOKEN": self.refresh_csrf()},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        session = AuthSession.query.one()
+        self.assertIsNotNone(session.revoked_at)
+        self.assertEqual(session.revoke_reason, "logout")
+        self.assertIsNone(self.access_cookie())
+        self.assertIsNone(self.refresh_cookie())
+        replay = self.app.test_client().post(
+            "/api/auth/refresh",
+            headers={"Authorization": f"Bearer {refresh_token}"},
+        )
+        self.assertEqual(replay.status_code, 401)
+
+    def test_production_auth_cookies_are_secure_httponly_and_samesite_lax(self):
+        self.app.config["JWT_COOKIE_SECURE"] = True
+        response = self.login_staff()
+        cookies = response.headers.getlist("Set-Cookie")
+        access = next(value for value in cookies if value.startswith("access_token_cookie="))
+        refresh = next(value for value in cookies if value.startswith("refresh_token_cookie="))
+        for cookie in (access, refresh):
+            self.assertIn("HttpOnly", cookie)
+            self.assertIn("Secure", cookie)
+            self.assertIn("SameSite=Lax", cookie)
 
     def test_refresh_rejects_tokens_from_the_old_long_lived_policy(self):
         staff = User.query.filter_by(login_id="staff").one()

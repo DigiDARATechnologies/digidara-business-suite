@@ -1,7 +1,8 @@
 """Production-safe AI follow-up cron entry point.
 
 Run from the backend directory with: python run_followups.py --limit 50
-The database idempotency key and row claim protect overlapping invocations.
+The MySQL advisory lock serializes invocations across workers and hosts;
+the database idempotency key protects individual follow-up records.
 """
 import argparse
 import json

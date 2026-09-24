@@ -121,6 +121,18 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         self.assertEqual(second["sent"], 0)
         self.assertEqual(sender.call_count, 1)
 
+    def test_busy_scheduler_does_not_claim_or_send(self):
+        self.lead(ai_next_followup_at=datetime.utcnow() - timedelta(minutes=1))
+        with patch("routes.ai_followups.followup_run_lock") as lock, patch(
+            "routes.ai_followups.send_whatsapp_template"
+        ) as sender:
+            lock.return_value.__enter__.return_value = False
+            result = process_due_followups()
+        self.assertTrue(result["busy"])
+        self.assertEqual(result["claimed"], 0)
+        sender.assert_not_called()
+        self.assertEqual(AIFollowUpHistory.query.count(), 0)
+
     def test_business_hours_and_working_days_are_honored(self):
         lead = self.lead("hot")
         self.settings.ai_followup_hot_interval_days = 2

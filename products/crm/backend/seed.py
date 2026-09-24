@@ -12,6 +12,12 @@ from routes.utils import current_tenant_id
 
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+KNOWN_INSECURE_PASSWORDS = {
+    "admin" + "@1234",
+    "emp" + "@1234",
+    "password",
+    "password123",
+}
 
 
 def schema_statements(sql):
@@ -68,11 +74,26 @@ def run_schema_sql():
     print("Schema applied successfully.")
 
 
-def ensure_user(name, login_id, email, password, phone, role, branch, department, initials, color):
-    user = User.query.filter_by(email=email).first()
+def bootstrap_password(value, variable_name):
+    password = str(value or "")
+    if not password:
+        raise RuntimeError(
+            f"{variable_name} is required when creating a new seeded account. "
+            "Set a unique password in the environment; no default password is provided."
+        )
+    if len(password) < 12 or password.casefold() in KNOWN_INSECURE_PASSWORDS or password.startswith("replace_with_"):
+        raise RuntimeError(
+            f"{variable_name} must contain at least 12 characters and must not be a known or placeholder password."
+        )
+    return password
+
+
+def ensure_user(name, login_id, email, password, phone, role, branch, department, initials, color, password_variable):
+    user = User.query.filter_by(tenant_id=current_tenant_id(), email=email).first()
     if user:
         return user
 
+    password = bootstrap_password(password, password_variable)
     user = User(email=email, tenant_id=current_tenant_id())
     db.session.add(user)
     user.name = name
@@ -87,6 +108,36 @@ def ensure_user(name, login_id, email, password, phone, role, branch, department
     user.otp_enabled = 1 if phone else 0
     user.set_password(password)
     return user
+
+
+def ensure_initial_admin():
+    existing = User.query.filter_by(
+        tenant_id=current_tenant_id(), role="admin", is_active=1,
+    ).order_by(User.id).first()
+    if existing:
+        return existing
+
+    email = os.getenv("INITIAL_ADMIN_EMAIL", "").strip().lower()
+    if not email or "@" not in email:
+        raise RuntimeError(
+            "INITIAL_ADMIN_EMAIL is required when the database has no active administrator."
+        )
+    login_id = os.getenv("INITIAL_ADMIN_LOGIN_ID", "").strip() or email.split("@", 1)[0]
+    name = os.getenv("INITIAL_ADMIN_NAME", "").strip() or "CRM Administrator"
+    phone = os.getenv("INITIAL_ADMIN_PHONE", "").strip() or None
+    return ensure_user(
+        name,
+        login_id,
+        email,
+        os.getenv("INITIAL_ADMIN_PASSWORD", ""),
+        phone,
+        "admin",
+        os.getenv("INITIAL_ADMIN_BRANCH", "").strip() or "Head Office",
+        "management",
+        "".join(part[0] for part in name.split()[:2]).upper() or "CA",
+        "#534AB7",
+        "INITIAL_ADMIN_PASSWORD",
+    )
 
 
 def ensure_company_settings():
@@ -230,14 +281,15 @@ if __name__ == "__main__":
         app = create_app()
 
     with app.app_context():
-        admin = ensure_user("Digidara Admin", "admin", "admin@digidaratechnologies.com", "Admin@1234", "+916369979579", "admin", "Coimbatore", "management", "DA", "#534AB7")
+        admin = ensure_initial_admin()
         ensure_company_settings()
 
         demo_seeded = False
         if args.demo:
-            arjun = ensure_user("Arjun Kumar", "arjun", "arjun@digidaratechnologies.com", "Emp@1234", "+91 98765 11111", "employee", "Coimbatore", "sales", "AK", "#1D9E75")
-            sneha = ensure_user("Sneha Thilak", "sneha", "sneha@digidaratechnologies.com", "Emp@1234", "+91 98765 22222", "employee", "Coimbatore", "support", "ST", "#BA7517")
-            karthik = ensure_user("Karthik M", "karthik", "karthik@digidaratechnologies.com", "Emp@1234", "+91 98765 33333", "employee", "Coimbatore", "marketing", "KM", "#A32D2D")
+            demo_password = os.getenv("DEMO_USER_PASSWORD", "")
+            arjun = ensure_user("Arjun Kumar", "arjun", "arjun@digidaratechnologies.com", demo_password, "+91 98765 11111", "employee", "Coimbatore", "sales", "AK", "#1D9E75", "DEMO_USER_PASSWORD")
+            sneha = ensure_user("Sneha Thilak", "sneha", "sneha@digidaratechnologies.com", demo_password, "+91 98765 22222", "employee", "Coimbatore", "support", "ST", "#BA7517", "DEMO_USER_PASSWORD")
+            karthik = ensure_user("Karthik M", "karthik", "karthik@digidaratechnologies.com", demo_password, "+91 98765 33333", "employee", "Coimbatore", "marketing", "KM", "#A32D2D", "DEMO_USER_PASSWORD")
             db.session.flush()
             demo_seeded = seed_demo_data(admin, arjun, sneha, karthik)
             seed_new_modules(admin, arjun, sneha)

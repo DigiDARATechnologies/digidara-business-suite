@@ -119,6 +119,37 @@ CREATE TABLE IF NOT EXISTS login_otp_challenges (
     CONSTRAINT chk_login_otp_attempts CHECK (attempts <= max_attempts)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS auth_rate_limits (
+    bucket_hash CHAR(64) NOT NULL,
+    scope       VARCHAR(16) NOT NULL,
+    attempts    INT UNSIGNED NOT NULL DEFAULT 0,
+    expires_at  DATETIME(6) NOT NULL,
+    updated_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (bucket_hash),
+    KEY idx_auth_rate_limits_scope (scope),
+    KEY idx_auth_rate_limits_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    id                VARCHAR(36) NOT NULL,
+    user_id           INT UNSIGNED NOT NULL,
+    refresh_jti       VARCHAR(36) NOT NULL,
+    expires_at        DATETIME(6) NOT NULL,
+    last_refreshed_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    revoked_at        DATETIME(6) NULL,
+    revoke_reason     VARCHAR(40) NULL,
+    created_at        DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_auth_sessions_refresh_jti (refresh_jti),
+    KEY idx_auth_sessions_user (user_id),
+    KEY idx_auth_sessions_expires (expires_at),
+    CONSTRAINT fk_auth_sessions_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS role_permissions (
     id        INT UNSIGNED NOT NULL AUTO_INCREMENT,
     tenant_id INT UNSIGNED NOT NULL DEFAULT 1,
@@ -477,11 +508,13 @@ CREATE TABLE IF NOT EXISTS customer_documents (
     file_name      VARCHAR(255) NOT NULL,
     mime_type      VARCHAR(120) NULL,
     file_size      INT NOT NULL DEFAULT 0,
-    content_base64 LONGTEXT NOT NULL,
+    content_base64 LONGTEXT NULL,
+    storage_key VARCHAR(64) NULL,
     description    TEXT NULL,
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
+    UNIQUE KEY uq_customer_documents_storage_key (storage_key),
     KEY idx_customer_documents_tenant (tenant_id),
     CONSTRAINT fk_customer_documents_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     KEY idx_customer_documents_customer (customer_id),
@@ -1638,28 +1671,8 @@ DROP PROCEDURE IF EXISTS modify_column_if_exists;
 DROP PROCEDURE IF EXISTS add_index_if_missing;
 DROP PROCEDURE IF EXISTS add_column_if_missing;
 
--- Starter users for development/client setup.
--- Login:
--- Admin:    admin@digidaratechnologies.com / Admin@1234
--- Employee: arjun@digidaratechnologies.com / Emp@1234
--- Employee: sneha@digidaratechnologies.com / Emp@1234
--- Employee: karthik@digidaratechnologies.com / Emp@1234
-
-INSERT IGNORE INTO users
-    (id, tenant_id, name, login_id, email, phone, password_hash, role, branch, department, avatar_initials, avatar_color, is_active)
-VALUES
-    (1, 1, 'Digidara Admin', 'admin', 'admin@digidaratechnologies.com', '+916369979579', 'pbkdf2:sha256:1000000$qxmbmIL54dBOY1Tr$d4b08afc3213c296cbf35f35c5c1e490d500e54fd90c2f3678f8fabc1fa8ed3e', 'admin', 'Coimbatore', 'management', 'DA', '#534AB7', 1),
-    (2, 1, 'Arjun Kumar', 'arjun', 'arjun@digidaratechnologies.com', '+91 98765 11111', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'sales', 'AK', '#1D9E75', 1),
-    (3, 1, 'Sneha Thilak', 'sneha', 'sneha@digidaratechnologies.com', '+91 98765 22222', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'support', 'ST', '#BA7517', 1),
-    (4, 1, 'Karthik M', 'karthik', 'karthik@digidaratechnologies.com', '+91 98765 33333', 'pbkdf2:sha256:1000000$XLrhDyHgg0g0D5nF$dd1875f919900a91f9b35616b887b3963cfeaa6c91fa02d865a184caa2c17912', 'employee', 'Coimbatore', 'marketing', 'KM', '#A32D2D', 1);
-
-UPDATE users
-SET phone = '+916369979579', otp_enabled = 1
-WHERE id = 1 OR login_id = 'admin' OR email = 'admin@digidaratechnologies.com';
-
-UPDATE users
-SET otp_enabled = 1
-WHERE is_active = 1 AND phone IS NOT NULL AND phone != '';
+-- User accounts are intentionally not inserted by the schema. Run seed.py
+-- with explicit INITIAL_ADMIN_* environment values to bootstrap a new system.
 
 INSERT INTO roles (`key`, label, description, is_system, is_active)
 VALUES

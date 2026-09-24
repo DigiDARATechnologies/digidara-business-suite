@@ -1,8 +1,9 @@
 import json
 from extensions import db
-from models import MessageLog, Notification, User, WorkflowRule, WorkflowRuleRun
+from models import MessageLog, User, WorkflowRule, WorkflowRuleRun
 from routes.utils import log_activity
 from services.email_service import send_email
+from services.notification_service import notify_user_and_admins
 from services.whatsapp_service import send_whatsapp
 
 
@@ -75,7 +76,7 @@ def execute_action(action, lead, actor_user):
             raise ValueError("Notification target user is invalid")
         title = render_template(action.get("title") or "Workflow notification", lead)
         body = render_template(action.get("body") or f"Lead {lead.name} matched a workflow rule.", lead)
-        db.session.add(Notification(user_id=user.id, type="workflow", title=title, body=body, tenant_id=lead.tenant_id))
+        notify_user_and_admins(user.id, lead.tenant_id, "workflow", title, body)
         return f"Notification created for {user.name}"
 
     if action_type == "send_whatsapp":
