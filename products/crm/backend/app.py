@@ -1,8 +1,10 @@
 import os
+from datetime import datetime
 from threading import Event, Thread
 from flask import Flask, jsonify
+from werkzeug.exceptions import RequestEntityTooLarge
 from sqlalchemy import text
-from config import Config
+from config import Config, validate_security_secrets
 from extensions import cors, db, jwt
 from routes.auth import bp as auth_bp
 from routes.ai_copilot import bp as ai_copilot_bp
@@ -16,7 +18,6 @@ from routes.external_sources import bp as external_sources_bp
 from routes.integrations import bp as integrations_bp
 from routes.leads import bp as leads_bp
 from routes.notifications import bp as notifications_bp
-from routes.razorpay_test import bp as razorpay_test_bp
 from routes.reports import bp as reports_bp
 from routes.saved_views import bp as saved_views_bp
 from routes.settings import bp as settings_bp
@@ -24,7 +25,7 @@ from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
 from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
-from models import Role, RolePermission
+from models import AuthSession, Role, RolePermission
 
 
 MYSQL_REQUIRED_TABLES = {
@@ -56,6 +57,8 @@ MYSQL_REQUIRED_TABLES = {
     "workflow_rules",
     "workflow_rule_runs",
     "login_otp_challenges",
+    "auth_rate_limits",
+    "auth_sessions",
     "integrations",
 }
 
@@ -523,22 +526,57 @@ def ensure_role_permissions(app):
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
+    # Read signing keys for each app instance rather than relying on Config's
+    # import-time snapshot. This also makes rotations effective on restart.
+    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "")
+    app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "")
+    validate_security_secrets(app.config)
     app.url_map.strict_slashes = False
+
+    @app.errorhandler(RequestEntityTooLarge)
+    def request_too_large(_error):
+        limit_mb = app.config["MAX_CONTENT_LENGTH"] / (1024 * 1024)
+        return jsonify({"message": f"Request is too large. The maximum request size is {limit_mb:g} MB."}), 413
+
     db.init_app(app)
     jwt.init_app(app)
+
+    @jwt.token_in_blocklist_loader
+    def token_is_revoked(_jwt_header, jwt_payload):
+        session_id = str(jwt_payload.get("sid") or "")
+        # Most unit tests create short-lived header tokens directly. Browser
+        # sessions issued by auth routes always carry a server-side session.
+        if app.config.get("TESTING") and not session_id:
+            return False
+        if not session_id:
+            return True
+        auth_session = db.session.get(AuthSession, session_id)
+        return (
+            not auth_session
+            or auth_session.revoked_at is not None
+            or auth_session.expires_at <= datetime.utcnow()
+            or (
+                jwt_payload.get("type") == "refresh"
+                and auth_session.refresh_jti != jwt_payload.get("jti")
+            )
+        )
     cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
     cors_origins.extend(
         origin.strip().rstrip("/")
         for origin in os.getenv("CORS_ORIGINS", "").split(",")
         if origin.strip()
     )
-    cors.init_app(app, resources={r"/api/*": {"origins": cors_origins}})
+    cors.init_app(
+        app,
+        resources={r"/api/*": {"origins": cors_origins}},
+        supports_credentials=True,
+    )
 
     for bp in [
         auth_bp, leads_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
-        workflows_bp, integrations_bp, external_sources_bp, razorpay_test_bp,
+        workflows_bp, integrations_bp, external_sources_bp,
     ]:
         app.register_blueprint(bp)
 

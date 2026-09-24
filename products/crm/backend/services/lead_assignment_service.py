@@ -3,6 +3,7 @@ from flask import current_app
 from extensions import db
 from models import MessageLog
 from services.lead_acknowledgement_service import lead_interest
+from services.notification_service import notify_user_and_admins
 from services.whatsapp_service import send_whatsapp_template
 
 
@@ -27,6 +28,13 @@ def message_status(result):
 
 def send_lead_assignment_notification(lead, staff):
     body, template_params = assignment_message(lead, staff)
+    notify_user_and_admins(
+        staff.id,
+        lead.tenant_id,
+        "lead_assigned",
+        f"Lead assigned: {lead.name}",
+        body,
+    )
     template_name = current_app.config.get("WHATSAPP_LEAD_ASSIGNMENT_TEMPLATE_NAME")
     language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
     result = send_whatsapp_template(

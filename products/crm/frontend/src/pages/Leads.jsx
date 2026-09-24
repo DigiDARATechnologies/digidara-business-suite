@@ -149,8 +149,12 @@ export default function Leads() {
   const [editing, setEditing] = useState(null);
   const [messageLead, setMessageLead] = useState(null);
   const [messageChannel, setMessageChannel] = useState("WhatsApp");
+  const [messageSubject, setMessageSubject] = useState("");
   const [messageBody, setMessageBody] = useState("");
+  const [messageSending, setMessageSending] = useState(false);
   const [form, setForm] = useState(emptyLead);
+  const [leadSaving, setLeadSaving] = useState(false);
+  const leadSavingRef = useRef(false);
   const [courseOptions, setCourseOptions] = useState(defaultCourses);
   const [internshipOptions, setInternshipOptions] = useState(defaultInternships);
   const [businessServices, setBusinessServices] = useState(defaultBusinessServices);
@@ -343,6 +347,7 @@ export default function Leads() {
     const text = defaultMessage(lead);
     setMessageLead(lead);
     setMessageChannel(channel);
+    setMessageSubject(`Lead follow-up - ${interestName(lead)}`);
     setMessageBody(text);
     setMessageOpen(true);
   };
@@ -383,26 +388,36 @@ export default function Leads() {
 
   const save = (e) => {
     e.preventDefault();
+    if (leadSavingRef.current) return;
+    leadSavingRef.current = true;
+    setLeadSaving(true);
     const request = editing ? api.put(`/leads/${editing.id}`, payload()) : api.post("/leads", payload());
     request.then(() => {
       setToast({ type: "success", message: editing ? "Lead updated" : "Lead added and acknowledgement queued" });
       setFormOpen(false);
       load();
-    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Lead save failed" }));
+    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Lead save failed" }))
+      .finally(() => {
+        leadSavingRef.current = false;
+        setLeadSaving(false);
+      });
   };
 
   const sendMessage = (e) => {
     e.preventDefault();
+    setMessageSending(true);
     api.post("/communication/quick-send", {
       recipient_type: "lead",
       recipient_id: messageLead.id,
       channel: messageChannel,
       template_used: `${messageChannel} lead follow-up`,
+      subject: messageChannel === "Email" ? messageSubject : undefined,
       message_body: messageBody,
-    }).then(() => {
-      setToast({ type: "success", message: `${messageChannel} message sent` });
+    }).then(({ data }) => {
+      setToast({ type: "success", message: `${messageChannel} message ${data.status === "sent" ? "sent" : "accepted"}` });
       setMessageOpen(false);
-    }).catch(() => setToast({ type: "error", message: `${messageChannel} send failed` }));
+    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || `${messageChannel} send failed` }))
+      .finally(() => setMessageSending(false));
   };
 
   const classify = (lead) => {
@@ -750,7 +765,7 @@ export default function Leads() {
       )}
 
       <Drawer open={formOpen} title={editing ? "Edit Lead" : "Add Lead"} onClose={() => setFormOpen(false)}>
-        <LeadForm form={form} set={set} save={save} editing={editing} onCancel={() => setFormOpen(false)} courseOptions={courseOptions} internshipOptions={internshipOptions} businessServices={businessServices} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} />
+        <LeadForm form={form} set={set} save={save} saving={leadSaving} editing={editing} onCancel={() => setFormOpen(false)} courseOptions={courseOptions} internshipOptions={internshipOptions} businessServices={businessServices} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} />
       </Drawer>
 
       <Drawer open={messageOpen} title={`Send ${messageChannel}`} onClose={() => setMessageOpen(false)}>
@@ -762,10 +777,11 @@ export default function Leads() {
               <span>{messageLead.name} - {messageChannel === "Email" ? messageLead.email || "No email available" : messageLead.phone}</span>
             </div>
           </div>
+          {messageChannel === "Email" && <label className="field wide"><span>Subject</span><input value={messageSubject} onChange={(e) => setMessageSubject(e.target.value)} required /></label>}
           <label className="field wide"><span>Message Body</span><textarea className="message-box" value={messageBody} onChange={(e) => setMessageBody(e.target.value)} required /></label>
           <div className="composer-actions">
-            <button type="button" className="ghost-action" onClick={() => setMessageOpen(false)}>Cancel</button>
-            <Button><IconSend size={16} />Send {messageChannel}</Button>
+            <button type="button" className="ghost-action" onClick={() => setMessageOpen(false)} disabled={messageSending}>Cancel</button>
+            <Button disabled={messageSending}><IconSend size={16} />{messageSending ? "Sending..." : `Send ${messageChannel}`}</Button>
           </div>
         </form>}
       </Drawer>
@@ -844,7 +860,7 @@ export default function Leads() {
   );
 }
 
-function LeadForm({ form, set, save, editing, onCancel, courseOptions, internshipOptions, businessServices, canConvert, canAssign, assignees }) {
+function LeadForm({ form, set, save, saving, editing, onCancel, courseOptions, internshipOptions, businessServices, canConvert, canAssign, assignees }) {
   const isBusiness = form.lead_category === "business";
   const visibleCategories = editing ? categories.filter((item) => item.value === form.lead_category) : categories;
   return (
@@ -893,15 +909,17 @@ function LeadForm({ form, set, save, editing, onCancel, courseOptions, internshi
           {(form.status || "new") === "lost" && <label className="field wide"><span>Why Lost</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
           {(form.status || "new") === "lost" && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} placeholder="Briefly explain why this lead was lost" required /></label>}
           <label className="field wide"><span>Notes</span><textarea value={form.notes || ""} onChange={(e) => set("notes", e.target.value)} /></label>
-          <label className="toggle wide"><input type="checkbox" checked={Boolean(form.marketing_opt_in)} onChange={(e) => set("marketing_opt_in", e.target.checked)} />Marketing consent recorded</label>
-          <label className="toggle wide"><input type="checkbox" checked={Boolean(form.whatsapp_opt_in)} onChange={(e) => set("whatsapp_opt_in", e.target.checked)} />WhatsApp opt-in recorded</label>
+          <div className="lead-consent-options wide">
+            <label className="lead-consent-option"><input type="checkbox" checked={Boolean(form.marketing_opt_in)} onChange={(e) => set("marketing_opt_in", e.target.checked)} /><span>Marketing consent recorded</span></label>
+            <label className="lead-consent-option"><input type="checkbox" checked={Boolean(form.whatsapp_opt_in)} onChange={(e) => set("whatsapp_opt_in", e.target.checked)} /><span>WhatsApp opt-in recorded</span></label>
+          </div>
           {editing && <label className="toggle wide"><input type="checkbox" checked={Boolean(form.opted_out)} onChange={(e) => set("opted_out", e.target.checked)} />Do Not Message / opted out</label>}
         </div>
       </div>
 
       <div className="composer-actions wide">
-        <button type="button" className="ghost-action" onClick={onCancel}>Cancel</button>
-        <Button>{editing ? "Update Lead" : "Add Lead and Send Message"}</Button>
+        <button type="button" className="ghost-action" onClick={onCancel} disabled={saving}>Cancel</button>
+        <Button disabled={saving}>{saving ? (editing ? "Updating Lead..." : "Adding Lead...") : (editing ? "Update Lead" : "Add Lead and Send Message")}</Button>
       </div>
     </form>
   );

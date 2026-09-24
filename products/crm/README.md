@@ -31,7 +31,7 @@ DB_NAME=digidara_crm12
 
 Replace `YOUR_MYSQL_PASSWORD` with your real MySQL password in `backend/.env`. The database name is `digidara_crm12`.
 
-Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. It does not insert demo CRM records unless you explicitly pass `--demo`.
+Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. The schema contains no user accounts or reusable passwords. Before the first run, set `INITIAL_ADMIN_EMAIL` and a unique `INITIAL_ADMIN_PASSWORD` of at least 12 characters. It does not insert demo CRM records unless you explicitly pass `--demo`.
 
 ## Run Step By Step
 
@@ -48,7 +48,20 @@ python app.py
 
 The backend runs at `http://localhost:5002`.
 
-`python seed.py` is safe to rerun: existing users, settings, and CRM data are left unchanged, so records you intentionally delete do not reappear. For a disposable demo database, run `python seed.py --demo` once to add sample employees, leads, customers, tasks, campaigns, and education records.
+Customer document uploads accept files up to 5 MB, and the backend rejects
+request bodies above 10 MB with HTTP 413. New document bytes are stored in the
+private `CUSTOMER_DOCUMENT_DIR` directory; the database stores the file metadata
+and an opaque storage key. Back up this directory together with MySQL. Docker
+Compose mounts a persistent `crm-customer-documents` volume for it.
+
+Before rolling out this storage change to an existing MySQL database, back up
+the `customer_documents` table and run `python migrate_customer_documents.py`
+from the backend directory. The migration adds the storage key column, moves
+legacy document bytes into the private directory, and clears their database
+copies. It is safe to rerun after an interrupted migration. Mount the same
+directory in the production backend container before running the migration.
+
+`python seed.py` is safe to rerun: existing users, passwords, settings, and CRM data are left unchanged. For a disposable demo database, set a unique `DEMO_USER_PASSWORD` and run `python seed.py --demo` once to add sample employees, leads, customers, tasks, campaigns, and education records.
 
 After updating an existing installation, rerun `backend/schema.sql` in MySQL Workbench. It adds the current permissions and CRM structures. The removed standalone Courses page is not registered by the backend or frontend; course and internship interest remains available as lead data.
 
@@ -89,10 +102,9 @@ Expected response:
 {"app":"Digidara CRM","ok":true}
 ```
 
-## Demo Logins
+## Login Provisioning
 
-- Admin: `admin@digidaratechnologies.com` / `Admin@1234`
-- Employee: `arjun@digidaratechnologies.com` / `Emp@1234`
+The project does not ship working login credentials. A new database receives its first administrator only from the explicit `INITIAL_ADMIN_*` environment values. Optional demo employees use the operator-supplied `DEMO_USER_PASSWORD`; never reuse that password in production.
 
 After password validation, login sends a WhatsApp OTP to the staff member's phone stored in the database; users do not enter a phone number on the login form. The approved template defaults to `staff_login_otp` with one body variable containing the six-digit OTP. Optional environment overrides are:
 
@@ -100,9 +112,11 @@ After password validation, login sends a WhatsApp OTP to the staff member's phon
 WHATSAPP_LOGIN_OTP_TEMPLATE_NAME=staff_login_otp
 WHATSAPP_LOGIN_OTP_URL_BUTTON_ENABLED=1
 WHATSAPP_COMMUNICATION_TEMPLATE_NAME=customer_communication_message
+WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME=customer_communication_message
 LOGIN_OTP_TTL_SECONDS=300
 LOGIN_OTP_RESEND_SECONDS=60
 LOGIN_OTP_MAX_ATTEMPTS=5
+LOGIN_OTP_MAX_SENDS=3
 CRM_AGENCY_ID=2
 ```
 
@@ -120,6 +134,11 @@ Status update: {{3}}
 
 Reply if you need clarification about this request.
 ```
+
+Lead quick-send messages use `WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME` with
+the same three parameters: lead name, lead service/enquiry, and the message
+entered by the CRM user. It defaults to `WHATSAPP_COMMUNICATION_TEMPLATE_NAME`
+so an existing approved communication template can be used immediately.
 
 ## Environment
 
@@ -188,6 +207,8 @@ See [CHANGELOG.md](CHANGELOG.md).
 - Owner Settings is organized around company/integration setup, controlled course/internship/project lead options, validated AI follow-up policies, and role-first access management. Administrator access is permanently protected; Staff/custom roles can be granted page and action permissions independently, non-view actions require page access, and every permission save records `updated_by`/`updated_at`. Integration secrets are write-only and are never returned by the settings API. Rerun `backend/schema.sql` on an existing MySQL database to add the permission audit columns/index.
 - The MySQL upgrade block safely detects the legacy `leads.assigned_to_id` column before migrating assignments, so the complete schema can be rerun on both old and current databases without MySQL error 1054.
 - Flask starts with the production-safe reloader/debug mode disabled by default. Set `FLASK_DEBUG=1` only for interactive development; `FLASK_HOST` and `FLASK_PORT` can override the default `127.0.0.1:5002` listener.
+- `docker compose up` uses the production targets with Flask debug mode forced off. For an interactive local development stack, opt in explicitly with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`.
+- WhatsApp bot administration requires `BOT_ADMIN_API_KEY`. Send it as `Authorization: Bearer <key>` or `X-Bot-Admin-Key`; credentials in `?secret=` URLs are intentionally rejected so they cannot leak through browser history or access logs.
 - Persistent light/dark theme toggle
 - Business-specific responsive Login artwork representing course enquiries, internships, client projects, customer relationships, team execution and CRM analytics, with theme-safe overlays and mobile-aware cropping
 - Official Digidara Technologies company logo is used consistently on Login, sidebar navigation and the browser tab

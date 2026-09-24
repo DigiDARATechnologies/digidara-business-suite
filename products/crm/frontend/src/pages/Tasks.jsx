@@ -15,6 +15,7 @@ const emptyTask = { title: "", notes: "", related_type: "internal", related_name
 export default function Tasks() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
+  const requestedTaskId = Number(searchParams.get("task") || 0);
   const isManager = can(user, "tasks", "assign");
   const [items, setItems] = useState([]);
   const [assignees, setAssignees] = useState([]);
@@ -43,6 +44,7 @@ export default function Tasks() {
   }), [items, user?.id]);
 
   const rows = items.filter((task) => {
+    if (requestedTaskId) return task.id === requestedTaskId;
     if (filter === "mine") return task.assigned_to === user?.id && task.status !== "done";
     if (filter === "today") return dueToday(task);
     if (filter === "upcoming") return task.status !== "done" && task.due_date && task.due_date > localDateKey(new Date());

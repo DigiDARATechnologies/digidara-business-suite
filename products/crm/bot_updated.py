@@ -10,10 +10,11 @@ Summary: One team lead report daily at 6:30 PM Asia/Kolkata
 
 import os, re, json, http.client, threading, time, logging, sys, hashlib, hmac
 from datetime import datetime, date, timedelta, timezone
+from functools import wraps
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from dotenv import load_dotenv
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, make_response
 import pymysql, pymysql.cursors
 import schedule
 
@@ -61,6 +62,7 @@ if len(OWNER_NUMBERS) != 3:
         f"currently configured: {len(OWNER_NUMBERS)}"
     )
 SUMMARY_SECRET  = os.getenv("SUMMARY_SECRET", "")
+BOT_ADMIN_API_KEY = (os.getenv("BOT_ADMIN_API_KEY") or SUMMARY_SECRET).strip()
 PORT            = int(os.getenv("PORT", 3002))
 COMPANY_DOMAIN  = "https://www.digidaratechnologies.com"
 
@@ -1713,29 +1715,47 @@ def summary_schedule_label():
 # ─────────────────────────────────────────────────────────────
 app = Flask(__name__)
 
+INSECURE_ADMIN_KEYS = {"", "secret", "dev-secret", "change-me", "changeme", "replace-me"}
+
+
+def require_admin_auth(view):
+    """Protect bot administration without putting credentials in URLs."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        expected = (BOT_ADMIN_API_KEY or "").strip()
+        if expected.lower() in INSECURE_ADMIN_KEYS:
+            log.error("Bot admin endpoint rejected: BOT_ADMIN_API_KEY is not securely configured")
+            response = jsonify({"error": "Bot administration is not configured"})
+            response.status_code = 503
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        provided = request.headers.get("X-Bot-Admin-Key", "").strip()
+        authorization = request.headers.get("Authorization", "").strip()
+        if authorization.lower().startswith("bearer "):
+            provided = authorization[7:].strip()
+
+        if not provided or not hmac.compare_digest(provided, expected):
+            response = jsonify({"error": "Unauthorized"})
+            response.status_code = 401
+            response.headers["WWW-Authenticate"] = "Bearer"
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        response = make_response(view(*args, **kwargs))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    return wrapped
+
 @app.get("/")
 def health():
-    openai_cfg = bool((OPENAI_API_KEY or "").strip())
-    ollama_ok = False
-    try:
-        c = http.client.HTTPConnection(OLLAMA_HOST, OLLAMA_PORT, timeout=3)
-        c.request("GET", "/api/tags")
-        r = c.getresponse(); r.read(); c.close()
-        ollama_ok = r.status == 200
-    except Exception:
-        pass
-
+    # Public liveness must not expose providers, internal hosts, models,
+    # knowledge-base size, or operational schedules.
     return jsonify({
-        "name"       : "DigiDARA WhatsApp Bot v9.0",
-        "status"     : "✅ Running",
-        "openai"     : f"configured ({OPENAI_MODEL})" if openai_cfg else "OPENAI_API_KEY not set - using Ollama only",
-        "ollama"     : f"✅ {OLLAMA_MODEL} ready" if ollama_ok else f"❌ Ollama not reachable at {OLLAMA_HOST}:{OLLAMA_PORT}",
-        "knowledge"  : f"✅ {len(KNOWLEDGE_BASE)//1024}KB loaded (~{len(KNOWLEDGE_BASE)//4} tokens)",
-        "summary"    : summary_schedule_label(),
-        "summary_mode": SUMMARY_MODE,
-        "app_timezone": APP_TZ_NAME,
-        "next_summary_run_server_time": next_summary_run_label(),
-        "time"       : app_now().isoformat()
+        "name": "DigiDARA WhatsApp Bot v9.0",
+        "status": "running",
+        "time": app_now().isoformat(),
     })
 
 @app.get("/webhook")
@@ -1823,16 +1843,14 @@ def receive():
     return "OK", 200
 
 @app.get("/send-summary")
+@require_admin_auth
 def manual_summary():
-    if request.args.get("secret") != SUMMARY_SECRET:
-        return jsonify({"error": "Unauthorized"}), 403
     threading.Thread(target=run_daily_summary, daemon=True).start()
     return jsonify({"success": True, "message": "Summary job started!"})
 
 @app.get("/stats")
+@require_admin_auth
 def stats():
-    if request.args.get("secret") != SUMMARY_SECRET:
-        return jsonify({"error": "Unauthorized"}), 403
     return jsonify({
         "today"    : today_stats(),
         "new_users": new_users_today(),
@@ -1840,6 +1858,7 @@ def stats():
     })
 
 @app.get("/ollama-status")
+@require_admin_auth
 def ollama_status():
     """Check which models are available in Ollama."""
     try:
@@ -1862,6 +1881,7 @@ def ollama_status():
 @app.get("/admin1")
 @app.get("/whatsappaichatbot")
 @app.get("/whatsapp_ai_chatbot")
+@require_admin_auth
 def admin_page():
     """Serve the admin UI."""
     admin_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin.html")
@@ -1871,10 +1891,9 @@ def admin_page():
     return "admin.html not found", 404
 
 @app.get("/api/chats")
+@require_admin_auth
 def api_chats():
     """Return all conversations for download."""
-    if request.args.get("secret") != SUMMARY_SECRET:
-        return jsonify({"error": "Unauthorized"}), 403
     rows = many("""
         SELECT m.phone, m.name, m.chat_date, m.conversation,
                DATE_FORMAT(m.chat_date, '%%Y-%%m-%%d') AS chat_date_iso,
@@ -1890,10 +1909,9 @@ def api_chats():
     return jsonify({"chats": rows, "total": len(rows)})
 
 @app.get("/api/chats/download")
+@require_admin_auth
 def download_chats():
     """Download all chats as a formatted text file."""
-    if request.args.get("secret") != SUMMARY_SECRET:
-        return jsonify({"error": "Unauthorized"}), 403
     rows = many("""
         SELECT m.phone, m.name, m.chat_date, m.conversation, s.summary_text
         FROM messages m
@@ -1922,15 +1940,13 @@ def download_chats():
     )
 
 @app.post("/api/upload-knowledge")
+@require_admin_auth
 def upload_knowledge():
     """
     Upload a document (PDF/TXT/DOCX) → extract text →
     ask LLM to merge it into knowledge base → save updated knowledge.txt
     """
     global KNOWLEDGE_BASE
-    if request.args.get("secret") != SUMMARY_SECRET:
-        return jsonify({"error": "Unauthorized"}), 403
-
     if "file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
 
@@ -2014,10 +2030,9 @@ Return ONLY the extracted knowledge base text, nothing else."""
         return jsonify({"error": str(e)}), 500
 
 @app.get("/api/knowledge-status")
+@require_admin_auth
 def api_knowledge_status():
     """Return current knowledge base info."""
-    if request.args.get("secret") != SUMMARY_SECRET:
-        return jsonify({"error": "Unauthorized"}), 403
     return jsonify({
         "size_chars" : len(KNOWLEDGE_BASE),
         "size_kb"    : len(KNOWLEDGE_BASE) // 1024,
@@ -2026,12 +2041,9 @@ def api_knowledge_status():
     })
 
 @app.get("/test-summary")
+@require_admin_auth
 def test_summary():
     """Trigger the single evening summary manually."""
-    secret = request.args.get("secret", "")
-    if secret != SUMMARY_SECRET:
-        return jsonify({"error": "Unauthorized"}), 403
-
     try:
         step("🧪", "TEST: Triggering evening summary...")
         run_daily_summary(schedule_time="TEST")
@@ -2040,7 +2052,7 @@ def test_summary():
         log.error(f"❌ Test error: {e}")
         import traceback
         log.error(traceback.format_exc())
-        return jsonify({"error": str(e), "traceback": traceback.format_exc()}), 500
+        return jsonify({"error": "Summary test failed"}), 500
 
 if __name__ == "__main__":
     print()

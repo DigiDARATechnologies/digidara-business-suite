@@ -175,6 +175,7 @@ h1, h2, h3, p { margin-top: 0; }
 
 .sidebar-pulse {
   position: relative;
+  flex: 0 0 auto;
   overflow: hidden;
   border: 1px solid var(--border);
   background: linear-gradient(135deg, rgba(234, 240, 255, .95), rgba(226, 247, 244, .9));
@@ -187,6 +188,7 @@ h1, h2, h3, p { margin-top: 0; }
   display: block;
   color: var(--primary-dark);
   font-size: 13px;
+  line-height: 1.35;
 }
 
 .sidebar-pulse span {
@@ -194,9 +196,13 @@ h1, h2, h3, p { margin-top: 0; }
   color: var(--text2);
   font-size: 12px;
   margin-top: 5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .sidebar nav {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
 }

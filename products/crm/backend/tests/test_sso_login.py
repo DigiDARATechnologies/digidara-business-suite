@@ -33,7 +33,11 @@ def people_token(email="ada@example.com", name="Ada Lovelace", role="EMPLOYEE", 
 class SsoLoginTestCase(unittest.TestCase):
     def setUp(self):
         self.app = create_app()
-        self.app.config.update(TESTING=True, PEOPLE_CRM_SSO_SECRET=SSO_SECRET)
+        self.app.config.update(
+            TESTING=True,
+            PEOPLE_CRM_SSO_SECRET=SSO_SECRET,
+            JWT_COOKIE_SECURE=False,
+        )
         self.context = self.app.app_context()
         self.context.push()
         db.drop_all()
@@ -51,8 +55,12 @@ class SsoLoginTestCase(unittest.TestCase):
         response = self.client.post("/api/auth/sso", json={"token": people_token()})
         self.assertEqual(200, response.status_code)
         body = response.get_json()
-        self.assertIn("access_token", body)
+        self.assertTrue(body["authenticated"])
+        self.assertNotIn("access_token", body)
+        self.assertNotIn("refresh_token", body)
         self.assertEqual("ada@example.com", body["user"]["email"])
+        self.assertIsNotNone(self.client.get_cookie("access_token_cookie", path="/api"))
+        self.assertIsNotNone(self.client.get_cookie("refresh_token_cookie", path="/api/auth"))
 
         user = User.query.filter_by(email="ada@example.com").one()
         self.assertEqual("Ada Lovelace", user.name)

@@ -6,7 +6,7 @@ from models import CompanySettings, RolePermission, User
 from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
-from services.whatsapp_service import whatsapp_credentials
+from services.whatsapp_service import whatsapp_credentials, whatsapp_meta_config
 from .utils import admin_required, current_tenant_id, current_user, login_required, log_activity, permission_required
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
@@ -23,7 +23,7 @@ AI_FIELDS = [
 ]
 PUBLIC_FIELDS = COMPANY_FIELDS + OPTION_FIELDS + AI_FIELDS
 INTEGRATION_FIELDS = {
-    "whatsapp": ["whatsapp_phone_number_id", "whatsapp_api_token"],
+    "whatsapp": ["whatsapp_business_account_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
     "gmail": ["gmail_address", "gmail_app_password"],
     "google_reviews": ["google_review_url", "google_review_place_id", "google_review_api_key"],
 }
@@ -48,10 +48,13 @@ def public_company(settings):
 
 def integration_payload(settings):
     whatsapp_token, whatsapp_phone_number_id, _ = whatsapp_credentials()
+    whatsapp_config = whatsapp_meta_config()
     _, gmail_address, gmail_password, _, _ = email_credentials()
     return {
         "whatsapp": {
             "configured": bool(whatsapp_token and whatsapp_phone_number_id),
+            "templates_configured": bool(whatsapp_token and whatsapp_config["waba_id"]),
+            "business_account_id": whatsapp_config["waba_id"] or "",
             "phone_number_id": whatsapp_phone_number_id or "",
             "secret_configured": bool(whatsapp_token),
         },
@@ -196,15 +199,21 @@ def update_integrations():
         value = str(data[field] or "").strip()
         if field in SECRET_FIELDS and not value:
             continue
+        if field == "whatsapp_business_account_id":
+            continue
         setattr(settings, field, value)
     if provider == "gmail" and settings.gmail_address and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", settings.gmail_address):
         return jsonify({"message": "Enter a valid Gmail sender address"}), 400
     if provider == "whatsapp":
         current = integration_config("whatsapp")
+        waba_id = str(data.get("whatsapp_business_account_id") or "").strip()
+        if waba_id and not waba_id.isdigit():
+            return jsonify({"message": "WhatsApp Business Account ID must contain numbers only"}), 400
         save_integration_config("whatsapp", {
             "api_url": current.get("api_url") or "https://graph.facebook.com/v19.0",
             "sender_number": settings.whatsapp_phone_number_id,
             "api_key": str(data.get("whatsapp_api_token") or "").strip() or current.get("api_key"),
+            "waba_id": waba_id or current.get("waba_id") or current.get("business_account_id"),
             "app_secret": current.get("app_secret", ""),
             "verify_token": current.get("verify_token", ""),
             "template_namespace": current.get("template_namespace", ""),

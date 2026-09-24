@@ -333,7 +333,8 @@ def test_campaign(campaign_id):
     result = send_whatsapp_template(phone, campaign.template_name, campaign.template_language, params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None)
     tracked = CampaignRecipient(
         agency_id=campaign.agency_id, campaign_id=campaign.id, recipient_name="Test recipient",
-        recipient_phone=phone, normalized_phone=f"test:{uuid.uuid4().hex}", rendered_variables={str(i + 1): value for i, value in enumerate(params)},
+        # VARCHAR(32): keep a unique test marker without overflowing MySQL.
+        recipient_phone=phone, normalized_phone=f"test:{uuid.uuid4().hex[:27]}", rendered_variables={str(i + 1): value for i, value in enumerate(params)},
         status="accepted" if result.get("ok") else "failed", provider_message_id=provider_message_id(result) or None,
         provider_response=safe_provider_response(result), accepted_at=datetime.utcnow() if result.get("ok") else None,
         error_message=None if result.get("ok") else str(result.get("error") or "Test send failed")[:1000], skip_reason="test_recipient",
