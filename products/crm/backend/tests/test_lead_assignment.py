@@ -91,6 +91,28 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(assignment_notification.call_args.args[1].id, self.staff.id)
 
     @patch("routes.leads.send_lead_acknowledgement")
+    @patch("routes.leads.send_lead_assignment_notification")
+    def test_changing_stage_does_not_promote_cold_lead(self, assignment_notification, acknowledgement):
+        created = self.client.post(
+            "/api/leads/",
+            json=self.lead_payload(assigned_to=self.staff.id, notes="Lead has no current requirement."),
+            headers=self.admin_headers,
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.get_json()["tag"], "cold")
+
+        changed = self.client.put(
+            f"/api/leads/{created.get_json()['id']}",
+            json={"status": "qualified"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.get_json()["status"], "qualified")
+        self.assertEqual(changed.get_json()["tag"], "cold")
+        self.assertEqual(changed.get_json()["ai_scored_at"], created.get_json()["ai_scored_at"])
+
+    @patch("routes.leads.send_lead_acknowledgement")
     def test_staff_created_lead_is_assigned_to_the_creator(self, acknowledgement):
         response = self.client.post(
             "/api/leads/",
