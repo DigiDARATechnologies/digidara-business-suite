@@ -5,7 +5,6 @@ import { BulkCalling } from "./pages/BulkCalling";
 import { Calls } from "./pages/Calls";
 import { Campaigns } from "./pages/Campaigns";
 import { Customers } from "./pages/Customers";
-import { Dashboard } from "./pages/Dashboard";
 import { KnowledgeBase } from "./pages/KnowledgeBase";
 import { LeadManagement } from "./pages/LeadManagement";
 import { LeadScoring } from "./pages/LeadScoring";
