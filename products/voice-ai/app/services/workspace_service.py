@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 
 import pymysql
@@ -45,6 +46,16 @@ def _unique_slug(cursor, base: str) -> str:
         candidate = f"{slug}-{suffix}"
 
 
+def _claimable_slugs() -> set:
+    """Pre-provisioned (empty) workspaces that open signup may claim.
+
+    BUG-010: any visitor could claim -- and rename -- ANY existing workspace that
+    happened to have no users yet, just by typing its slug. Claiming is now an
+    explicit operator decision: list the slug in WORKSPACE_CLAIMABLE_SLUGS
+    (comma-separated). Empty by default, so no workspace is claimable."""
+    return {value.strip().lower() for value in os.getenv("WORKSPACE_CLAIMABLE_SLUGS", "").split(",") if value.strip()}
+
+
 def create_workspace_with_admin(
     db,
     *,
@@ -65,6 +76,8 @@ def create_workspace_with_admin(
         )
         existing = cursor.fetchone()
         if existing:
+            if slug not in _claimable_slugs():
+                raise WorkspaceConflictError("That workspace ID is already registered")
             tenant_id = int(existing["id"])
             cursor.execute(
                 "SELECT COUNT(*) total FROM app_users WHERE tenant_id=%s",
