@@ -1,20 +1,24 @@
 import { Bell, LogOut, Menu, Moon, Radio, Search, Sun } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { getApiBaseUrl } from "../../api/client";
 import { useEffect, useState } from "react";
 
 export function Topbar({ onMenu }: { onMenu: () => void }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [dark,setDark]=useState(()=>localStorage.getItem("digidara-theme")==="dark");
   const [search,setSearch]=useState("");
   const user=(()=>{try{return JSON.parse(localStorage.getItem("digidara-user")||"{}") as {full_name?:string;role_code?:string;workspace_slug?:string}}catch{return {}}})();
   const displayName=user.full_name||"Administrator";const initials=displayName.split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase();
   useEffect(()=>{document.documentElement.dataset.theme=dark?"dark":"light";localStorage.setItem("digidara-theme",dark?"dark":"light")},[dark]);
 
-  function logout() {
+  async function logout() {
+    await queryClient.cancelQueries();
+    queryClient.clear();
     localStorage.removeItem("digidara-token");
     localStorage.removeItem("digidara-user");
-    navigate("/login");
+    window.location.replace("/login");
   }
   function runSearch(event: React.FormEvent) {
     event.preventDefault();

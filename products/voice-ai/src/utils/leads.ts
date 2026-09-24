@@ -45,7 +45,11 @@ export function buildLeads(customers: Customer[], callLogs: CallLog[]): DerivedL
       const tb = b.created_at ? new Date(b.created_at.replace(" ", "T")).getTime() : 0;
       return tb - ta;
     });
-    const latestCall = calls[0] || null;
+    // Failed, busy, and zero-duration attempts are operational history, not
+    // customer interactions. They must not assign a Cold Lead tier.
+    const latestCall = calls.find(
+      (call) => call.status === "completed" && Number(call.duration || 0) > 0
+    ) || null;
     const leadScore = latestCall?.lead_score ?? null;
     const leadStatus = latestCall?.lead_status ?? null;
 

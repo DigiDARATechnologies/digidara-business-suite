@@ -52,6 +52,14 @@ class SummaryFormattingTests(unittest.TestCase):
         self.assertIn("No meaningful customer response", full)
         self.assertEqual(quick, "No meaningful customer response captured")
 
+    def test_failed_zero_interaction_call_displays_failure_reason(self):
+        full, quick = fallback_summary(
+            "assistant: Welcome", "failed", "Destination Country Barred"
+        )
+        self.assertIn("The call did not connect", full)
+        self.assertIn("Failure reason: Destination Country Barred", full)
+        self.assertEqual(quick, "Call failed: Destination Country Barred")
+
     def test_full_transcript_fallback_uses_need_and_assistant_discussion(self):
         transcript = "\n".join([
             "assistant: Welcome to DigiDARA.",

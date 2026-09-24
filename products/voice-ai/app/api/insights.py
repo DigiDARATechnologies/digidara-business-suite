@@ -117,8 +117,10 @@ def analytics_report(admin=Depends(current_admin), db=Depends(get_db)):
         row["cost_usd"] = costs["openai_estimated_usd"] + costs["plivo_recorded_usd"]
         row["cost_per_qualified_usd"] = round(row["cost_usd"]/qualified,4) if qualified else 0
         row["cost_per_qualified_inr"] = round(costs["total_estimated_inr"]/qualified,2) if qualified else 0
-    cur.execute("""SELECT c.id,c.name,c.language,COUNT(l.id) calls,
-        MAX(l.qualification) latest_qualification,COALESCE(SUM(l.duration),0) seconds,
+    cur.execute("""SELECT c.id,c.name,c.language,
+        SUM(CASE WHEN COALESCE(l.call_status,l.status)='completed' AND COALESCE(l.duration,0)>0 THEN 1 ELSE 0 END) calls,
+        MAX(CASE WHEN COALESCE(l.call_status,l.status)='completed' AND COALESCE(l.duration,0)>0 THEN l.qualification END) latest_qualification,
+        COALESCE(SUM(CASE WHEN COALESCE(l.call_status,l.status)='completed' AND COALESCE(l.duration,0)>0 THEN l.duration ELSE 0 END),0) seconds,
         COALESCE(SUM(l.estimated_openai_cost_usd),0) openai_usd,
         COALESCE(SUM(l.estimated_telephony_cost_usd),0) telephony_usd
         FROM customers c LEFT JOIN call_logs l

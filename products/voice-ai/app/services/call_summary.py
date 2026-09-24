@@ -78,13 +78,23 @@ def _fallback_next_action(customer_turns: list[str]) -> str:
     return "No confirmed follow-up was captured; review the call before scheduling the next contact."
 
 
-def fallback_summary(transcript: str, status: str) -> Tuple[str, str]:
+def fallback_summary(
+    transcript: str, status: str, failure_reason: str | None = None,
+) -> Tuple[str, str]:
     """Create a factual summary without inventing intent when analysis is unavailable."""
     customer_turns = _speaker_turns(transcript, "user|customer")
     assistant_turns = _speaker_turns(transcript, "assistant|ai assistant|ai")
     meaningful = [turn for turn in customer_turns if _is_meaningful(turn)]
     clean_status = _clean(status).replace("-", " ") or "completed"
     if not meaningful:
+        if clean_status == "failed":
+            reason = _clean(failure_reason) or "Provider did not supply a failure reason."
+            summary = (
+                "Call outcome: The call did not connect.\n"
+                f"Failure reason: {reason}\n"
+                "Next action: Correct the issue and retry the call if appropriate."
+            )
+            return summary, f"Call failed: {_shorten(reason, 145)}"
         summary = (
             "Customer need: No meaningful customer response was captured.\n"
             f"Outcome: Call status was {clean_status}.\n"
@@ -112,10 +122,11 @@ def fallback_summary(transcript: str, status: str) -> Tuple[str, str]:
 
 
 def build_call_summary(
-    analysis: Dict[str, Any], transcript: str, status: str
+    analysis: Dict[str, Any], transcript: str, status: str,
+    failure_reason: str | None = None,
 ) -> Tuple[str, str]:
     """Return three or four short, factual details for the History page."""
-    fallback_full, fallback_quick = fallback_summary(transcript, status)
+    fallback_full, fallback_quick = fallback_summary(transcript, status, failure_reason)
     customer_need = _clean(analysis.get("customer_need"))
     discussion = _clean(analysis.get("discussion"))
     outcome = _clean(analysis.get("outcome"))

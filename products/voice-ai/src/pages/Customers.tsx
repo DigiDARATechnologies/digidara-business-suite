@@ -118,8 +118,18 @@ export function Customers() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!form.name.trim() || !form.email.includes("@")) {
+    const email = form.email.trim();
+    if (!form.name.trim() || !/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,63}$/.test(email)) {
       toast.error("Name and valid email are required.");
+      return;
+    }
+    if (email.toLowerCase().endsWith(".cm")) {
+      toast.error("Enter a valid email address; '.cm' is not accepted.");
+      return;
+    }
+    const phone = form.phone?.trim() || "";
+    if (phone && !/^\+?[\d\s().-]+$/.test(phone)) {
+      toast.error("Phone number may contain only digits and phone formatting characters.");
       return;
     }
     try {

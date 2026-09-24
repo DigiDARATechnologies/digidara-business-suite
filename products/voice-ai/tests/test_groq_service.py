@@ -116,6 +116,10 @@ class PlaygroundOpenAIFallbackTests(unittest.TestCase):
              patch("httpx.Client") as fake_httpx:
             reply = generate_response("Sell the AI course.", "What are the fees?")
         self.assertEqual(reply, "A Groq-generated reply.")
+        self.assertEqual(
+            fake_client.chat.completions.create.call_args.kwargs["model"],
+            "openai/gpt-oss-20b",
+        )
         fake_httpx.assert_not_called()
 
 

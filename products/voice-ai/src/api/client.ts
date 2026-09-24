@@ -29,7 +29,25 @@ export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const axiosError = error as AxiosError<ApiErrorBody>;
     const body = axiosError.response?.data;
-    return body?.detail || body?.error || body?.message || axiosError.message;
+    const detail = body?.detail;
+    // FastAPI/Pydantic validation failures use an array of error objects for
+    // `detail`. Passing that array to react-hot-toast makes React attempt to
+    // render an object and can unmount the application instead of showing the
+    // validation message.
+    if (Array.isArray(detail)) {
+      const messages = detail
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (item && typeof item === "object" && "msg" in item && typeof item.msg === "string") {
+            return item.msg;
+          }
+          return null;
+        })
+        .filter((message): message is string => Boolean(message));
+      if (messages.length) return messages.join(". ");
+      return "Please correct the highlighted fields and try again.";
+    }
+    return typeof detail === "string" ? detail : body?.error || body?.message || axiosError.message;
   }
   return error instanceof Error ? error.message : "Something went wrong";
 }
