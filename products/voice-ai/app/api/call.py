@@ -28,6 +28,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from difflib import SequenceMatcher
+from app.api.pagination import Limit, Skip
 
 
 
@@ -662,8 +663,8 @@ def bulk_upload_export(sheet_url: str, user=Depends(current_user), db: pymysql.C
     dependencies=[Depends(current_user)],
 )
 def read_call_logs(
-    skip: int = 0,
-    limit: int = 100,
+    skip: Skip = 0,
+    limit: Limit = 100,
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):

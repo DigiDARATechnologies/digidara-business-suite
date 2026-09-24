@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from app.database.db import get_db
 from app.api.auth import current_admin
 from app.services.usage_cost_service import provider_cost_summary
+from app.api.pagination import Limit, Skip
 
 router = APIRouter(tags=["Insights"], dependencies=[Depends(current_admin)])
 
@@ -143,7 +144,7 @@ def integrations():
     return [{"name": name, "status": "configured" if bool(os.getenv(key)) else "not_configured"} for name,key in checks]
 
 @router.get("/system/audit-logs")
-def audit_logs(limit: int = 100, admin=Depends(current_admin), db=Depends(get_db)):
+def audit_logs(limit: Limit = 100, admin=Depends(current_admin), db=Depends(get_db)):
     cur=db.cursor(); cur.execute("SELECT id,action,resource_type,resource_id,result,created_at FROM audit_logs WHERE tenant_id=%s ORDER BY created_at DESC LIMIT %s", (admin["tenant_id"],min(max(limit,1),500))); return cur.fetchall()
 
 @router.get("/system/team")

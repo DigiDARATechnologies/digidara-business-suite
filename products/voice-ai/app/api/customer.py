@@ -5,6 +5,7 @@ from app.database.db import get_db
 from app.api.auth import current_user
 from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerResponse
 from app.services import customer_service
+from app.api.pagination import Limit, Skip
 
 router = APIRouter(dependencies=[Depends(current_user)])
 
@@ -57,8 +58,8 @@ def create_customer(
     description="Fetches a list of customers with pagination support."
 )
 def read_customers(
-    skip: int = 0, 
-    limit: int = 100, 
+    skip: Skip = 0,
+    limit: Limit = 100,
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):

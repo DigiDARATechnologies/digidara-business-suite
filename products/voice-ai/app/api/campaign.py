@@ -6,6 +6,7 @@ from app.database.db import get_db
 from app.api.auth import current_user
 from app.schemas.campaign import CampaignCreate, CampaignUpdate, CampaignResponse
 from app.services import campaign_service
+from app.api.pagination import Limit, Skip
 
 router = APIRouter(dependencies=[Depends(current_user)])
 
@@ -38,8 +39,8 @@ def create_campaign(
     description="Fetches a list of all active/configured campaigns."
 )
 def read_campaigns(
-    skip: int = 0, 
-    limit: int = 100, 
+    skip: Skip = 0,
+    limit: Limit = 100,
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):

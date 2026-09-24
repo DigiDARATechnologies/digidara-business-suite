@@ -5,6 +5,7 @@ from app.database.db import get_db
 from app.api.auth import current_user
 from app.schemas.lead_score import LeadScoreRequest
 from app.services.lead_scoring import calculate_lead_score
+from app.api.pagination import Limit, Skip
 
 router = APIRouter(tags=["Lead Scoring"], dependencies=[Depends(current_user)])
 
@@ -23,8 +24,8 @@ def generate_score(data: LeadScoreRequest):
 def list_lead_qualifications(
     customer_id: Optional[int] = None,
     qualification: Optional[str] = None,
-    limit: int = 100,
-    skip: int = 0,
+    limit: Limit = 100,
+    skip: Skip = 0,
     admin=Depends(current_user),
     db=Depends(get_db)
 ):
