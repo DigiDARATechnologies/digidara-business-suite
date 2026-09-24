@@ -13,7 +13,7 @@ from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import create_access_token, create_refresh_token, get_jwt, get_jwt_identity, jwt_required
 from sqlalchemy import or_
 from extensions import db
-from models import LoginOtpChallenge, Role, User
+from models import LoginOtpChallenge, Role, Tenant, User
 from permissions import permission_role, serialize_permissions
 from services.whatsapp_service import send_whatsapp_template
 from services.integration_service import integration_config
@@ -129,6 +129,37 @@ def issue_tokens(user):
     }
 
 
+def resolve_login_user(login, password, tenant_slug=None, login_type=None):
+    """Find the one user this sign-in means.
+
+    Emails and login ids are unique per tenant, not globally, so the same
+    address can exist in several workspaces. Only accounts whose password
+    matches are considered: if exactly one does, that is the user; if several
+    do, the caller must say which workspace (`tenant` = slug) and gets the
+    list to choose from. Returns (user, None), (None, None) for bad
+    credentials, or (None, [workspace, ...]) when a choice is needed.
+    """
+    query = (
+        User.query.join(Tenant, Tenant.id == User.tenant_id)
+        .filter(or_(User.email == login, User.login_id == login), Tenant.status == "active")
+    )
+    slug = str(tenant_slug or "").strip().lower()
+    if slug:
+        query = query.filter(Tenant.slug == slug)
+    matches = [user for user in query.order_by(User.id).all() if user.is_active and user.check_password(password)]
+    if not matches:
+        return None, None
+    # Admin Login / Staff Login narrows the choice: the same person may be an
+    # admin in one workspace and staff in another. When nothing fits the chosen
+    # portal keep the matches so the caller can say "use the other login".
+    matches = [user for user in matches if (user.role == "admin") == (login_type == "admin")] or matches
+    if len(matches) > 1:
+        tenants = {tenant.id: tenant for tenant in Tenant.query.filter(Tenant.id.in_({user.tenant_id for user in matches})).all()}
+        return None, [{"slug": tenants[user.tenant_id].slug, "name": tenants[user.tenant_id].name} for user in matches]
+    # Re-select with a row lock: the OTP challenge below must not race.
+    return User.query.filter_by(id=matches[0].id).with_for_update().first(), None
+
+
 @bp.post("/login")
 def login():
     data = request.get_json() or {}
@@ -138,12 +169,17 @@ def login():
     login = data.get("email", "").strip().lower()
     if login_rate_limited(login):
         return jsonify({"message": "Too many login attempts. Please wait one minute and try again."}), 429
-    user = User.query.filter(or_(User.email == login, User.login_id == login)).with_for_update().first()
-    if (
-        not user
-        or not user.check_password(data.get("password", ""))
-        or not user.is_active
-    ):
+    user, workspaces = resolve_login_user(login, data.get("password", ""), data.get("tenant"), login_type)
+    if workspaces:
+        # Same email and password exist in more than one workspace. Only
+        # revealed after the password matched, so this leaks nothing to
+        # someone who does not already hold valid credentials.
+        return jsonify({
+            "code": "workspace_required",
+            "message": "This account belongs to more than one workspace. Choose one to continue.",
+            "workspaces": workspaces,
+        }), 409
+    if user is None:
         record_failed_login(login)
         return jsonify({"message": "Invalid credentials"}), 401
 

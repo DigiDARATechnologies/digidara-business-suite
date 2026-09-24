@@ -105,8 +105,10 @@ export function AuthProvider({ children }) {
     return data;
   }
 
-  async function login(email, password, loginType) {
-    const { data } = await api.post("/auth/login", { email, password, login_type: loginType });
+  async function login(email, password, loginType, tenant) {
+    const payload = { email, password, login_type: loginType };
+    if (tenant) payload.tenant = tenant;
+    const { data } = await api.post("/auth/login", payload);
     return data.otp_required ? data : completeLogin(data);
   }
 

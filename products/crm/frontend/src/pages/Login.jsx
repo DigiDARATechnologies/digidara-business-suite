@@ -13,6 +13,9 @@ export default function Login() {
   const [credentialsEditable, setCredentialsEditable] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [challenge, setChallenge] = useState(null);
+  // Set when the same email and password exist in more than one workspace.
+  const [workspaces, setWorkspaces] = useState(null);
+  const [tenant, setTenant] = useState("");
   const [otp, setOtp] = useState("");
   const [resendIn, setResendIn] = useState(0);
   const [toast, setToast] = useState(null);
@@ -35,7 +38,7 @@ export default function Login() {
         await verifyOtp(challenge.challenge_id, otp);
         navigate("/dashboard");
       } else {
-        const result = await login(form.email, form.password, loginType);
+        const result = await login(form.email, form.password, loginType, workspaces ? tenant : undefined);
         if (result.otp_required) {
           setChallenge(result);
           setResendIn(result.resend_in || 0);
@@ -50,10 +53,14 @@ export default function Login() {
         setChallenge(data);
         setResendIn(data.resend_in || 0);
       }
+      if (data?.code === "workspace_required" && Array.isArray(data.workspaces) && data.workspaces.length) {
+        setWorkspaces(data.workspaces);
+        setTenant(data.workspaces[0].slug);
+      }
       const message = error.code === "ECONNABORTED"
         ? "The backend did not respond in time. Confirm it is running on port 5002, then try again."
         : data?.message || "Unable to sign in. Please try again.";
-      setToast({ type: "error", message });
+      setToast({ type: data?.code === "workspace_required" ? "info" : "error", message });
     } finally {
       requestInFlight.current = false;
       setLoading(false);
@@ -98,5 +105,5 @@ export default function Login() {
     setShowPassword(false);
     setCredentialsEditable(false);
   }
-  return <div className="login-page"><button className="login-theme" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}{theme === "dark" ? "Light" : "Dark"}</button><section><div className="login-mark company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Digidara Technologies" /></div><h1>DigiDARA CRM</h1><p>The operating system for course enquiries, internships, client projects and team execution.</p>{["Live business overview", "Lead and customer management", "Tasks, campaigns and communication", "Database-connected AI Chat"].map((x) => <span key={x}>{x}</span>)}</section><form onSubmit={submit} className="login-card" autoComplete="off"><small>SECURE WORKSPACE</small><h2>{challenge ? "Verify your login" : "Welcome back"}</h2><p>{challenge ? `Enter the 6-digit OTP sent to WhatsApp number ${challenge.phone_hint}.` : `Sign in to the ${loginType === "admin" ? "administrator" : "staff"} workspace.`}</p>{challenge ? <><label>One-time password<input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required autoFocus /></label><Button disabled={loading || otp.length !== 6}>{loading ? "Verifying..." : "Verify and sign in"}</Button><div className="otp-actions"><button type="button" onClick={backToLogin}>Back to login</button><button type="button" onClick={resend} disabled={loading || resendIn > 0}>{resendIn > 0 ? `Resend in ${resendIn}s` : "Resend OTP"}</button></div></> : <><div className="seg" aria-label="Login type"><button type="button" aria-pressed={loginType === "admin"} onClick={() => chooseLoginType("admin")}>Admin Login</button><button type="button" aria-pressed={loginType === "staff"} onClick={() => chooseLoginType("staff")}>Staff Login</button></div><label>Email or login ID<input autoComplete="off" readOnly={!credentialsEditable} value={form.email} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label><label>Password<div className="password-input"><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label><Button disabled={loading}>{loading ? "Sending OTP..." : "Continue securely"}</Button></>}</form><Toast toast={toast} /></div>;
+  return <div className="login-page"><button className="login-theme" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}{theme === "dark" ? "Light" : "Dark"}</button><section><div className="login-mark company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Digidara Technologies" /></div><h1>DigiDARA CRM</h1><p>The operating system for course enquiries, internships, client projects and team execution.</p>{["Live business overview", "Lead and customer management", "Tasks, campaigns and communication", "Database-connected AI Chat"].map((x) => <span key={x}>{x}</span>)}</section><form onSubmit={submit} className="login-card" autoComplete="off"><small>SECURE WORKSPACE</small><h2>{challenge ? "Verify your login" : "Welcome back"}</h2><p>{challenge ? `Enter the 6-digit OTP sent to WhatsApp number ${challenge.phone_hint}.` : `Sign in to the ${loginType === "admin" ? "administrator" : "staff"} workspace.`}</p>{challenge ? <><label>One-time password<input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required autoFocus /></label><Button disabled={loading || otp.length !== 6}>{loading ? "Verifying..." : "Verify and sign in"}</Button><div className="otp-actions"><button type="button" onClick={backToLogin}>Back to login</button><button type="button" onClick={resend} disabled={loading || resendIn > 0}>{resendIn > 0 ? `Resend in ${resendIn}s` : "Resend OTP"}</button></div></> : <><div className="seg" aria-label="Login type"><button type="button" aria-pressed={loginType === "admin"} onClick={() => chooseLoginType("admin")}>Admin Login</button><button type="button" aria-pressed={loginType === "staff"} onClick={() => chooseLoginType("staff")}>Staff Login</button></div><label>Email or login ID<input autoComplete="off" readOnly={!credentialsEditable} value={form.email} onFocus={() => setCredentialsEditable(true)} onChange={(e) => { setForm({ ...form, email: e.target.value }); setWorkspaces(null); }} required /></label><label>Password<div className="password-input"><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => { setForm({ ...form, password: e.target.value }); setWorkspaces(null); }} required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>{workspaces && <label>Workspace<select value={tenant} onChange={(e) => setTenant(e.target.value)}>{workspaces.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}</select></label>}<Button disabled={loading}>{loading ? "Sending OTP..." : "Continue securely"}</Button></>}</form><Toast toast={toast} /></div>;
 }
