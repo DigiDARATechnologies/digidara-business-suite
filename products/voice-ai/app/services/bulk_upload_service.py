@@ -122,8 +122,12 @@ def create_batch(
     return f"{UPLOAD_PREFIX}{upload_id}"
 
 
-def read_rows(sheet_url: str) -> list[dict[str, Any]]:
-    """Drop-in match for google_sheets_service.read_sheet_data's signature/shape."""
+def read_rows(sheet_url: str, *, tenant_id: int) -> list[dict[str, Any]]:
+    """Drop-in match for google_sheets_service.read_sheet_data's signature/shape.
+
+    BUG-002: an upload_id is only a lookup key, not an authorization -- every
+    query is scoped to the caller's tenant, so another tenant's reference
+    simply matches nothing."""
     from app.database.db import get_db_connection
 
     db = get_db_connection()
@@ -132,8 +136,8 @@ def read_rows(sheet_url: str) -> list[dict[str, Any]]:
         cursor.execute(
             """SELECT row_index, name, phone, language, status,
                       investigated_course, internship_or_course, course_duration
-               FROM bulk_upload_rows WHERE upload_id=%s ORDER BY row_index""",
-            (_upload_id(sheet_url),),
+               FROM bulk_upload_rows WHERE upload_id=%s AND tenant_id=%s ORDER BY row_index""",
+            (_upload_id(sheet_url), tenant_id),
         )
         rows = cursor.fetchall()
     finally:
@@ -153,7 +157,7 @@ def read_rows(sheet_url: str) -> list[dict[str, Any]]:
     ]
 
 
-def update_status(sheet_url: str, row_number: int, status: str) -> None:
+def update_status(sheet_url: str, row_number: int, status: str, *, tenant_id: int) -> None:
     """Drop-in match for google_sheets_service.update_sheet_status."""
     from app.database.db import get_db_connection
 
@@ -161,15 +165,15 @@ def update_status(sheet_url: str, row_number: int, status: str) -> None:
     try:
         cursor = db.cursor()
         cursor.execute(
-            "UPDATE bulk_upload_rows SET status=%s WHERE upload_id=%s AND row_index=%s",
-            (status, _upload_id(sheet_url), row_number),
+            "UPDATE bulk_upload_rows SET status=%s WHERE upload_id=%s AND row_index=%s AND tenant_id=%s",
+            (status, _upload_id(sheet_url), row_number, tenant_id),
         )
         db.commit()
     finally:
         db.close()
 
 
-def update_feedback(sheet_url: str, row_number: int, feedback_data: dict[str, Any]) -> None:
+def update_feedback(sheet_url: str, row_number: int, feedback_data: dict[str, Any], *, tenant_id: int) -> None:
     """Drop-in match for google_sheets_service.update_sheet_feedback.
 
     There is no live document to write summary/transcript/etc. back to, so
@@ -177,7 +181,17 @@ def update_feedback(sheet_url: str, row_number: int, feedback_data: dict[str, An
     """
     status = feedback_data.get("status")
     if status:
-        update_status(sheet_url, row_number, status)
+        update_status(sheet_url, row_number, status, tenant_id=tenant_id)
+
+
+def upload_exists(db, sheet_url: str, *, tenant_id: int) -> bool:
+    """True when this upload reference belongs to the caller's tenant."""
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT 1 AS present FROM bulk_upload_rows WHERE upload_id=%s AND tenant_id=%s LIMIT 1",
+        (_upload_id(sheet_url), tenant_id),
+    )
+    return cursor.fetchone() is not None
 
 
 _RESULT_HEADERS = (
@@ -188,7 +202,7 @@ _RESULT_HEADERS = (
 )
 
 
-def build_results_workbook(db, sheet_url: str) -> bytes:
+def build_results_workbook(db, sheet_url: str, *, tenant_id: int) -> bytes:
     """Build a downloadable .xlsx with each uploaded row's original data plus
     its actual call outcome -- the uploaded-file equivalent of what
     update_sheet_feedback already writes back to a live Google Sheet.
@@ -209,10 +223,10 @@ def build_results_workbook(db, sheet_url: str) -> bytes:
                   cl.followup_date, cl.joining_date
            FROM bulk_upload_rows bur
            LEFT JOIN call_logs cl
-               ON cl.sheet_url = %s AND cl.sheet_row = bur.row_index
-           WHERE bur.upload_id = %s
+               ON cl.sheet_url = %s AND cl.sheet_row = bur.row_index AND cl.tenant_id = bur.tenant_id
+           WHERE bur.upload_id = %s AND bur.tenant_id = %s
            ORDER BY bur.row_index""",
-        (sheet_url, upload_id),
+        (sheet_url, upload_id, tenant_id),
     )
     rows = cursor.fetchall()
 

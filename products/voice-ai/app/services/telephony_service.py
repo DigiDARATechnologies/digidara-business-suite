@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 import hashlib
 import os
 import json
@@ -268,7 +269,8 @@ def trigger_next_queued_call(
     from app.services import bulk_upload_service, customer_service, google_sheets_service
 
     if bulk_upload_service.is_upload_reference(sheet_url):
-        read_rows, write_status = bulk_upload_service.read_rows, bulk_upload_service.update_status
+        read_rows = partial(bulk_upload_service.read_rows, tenant_id=tenant_id)
+        write_status = partial(bulk_upload_service.update_status, tenant_id=tenant_id)
     else:
         read_rows, write_status = google_sheets_service.read_sheet_data, google_sheets_service.update_sheet_status
 
