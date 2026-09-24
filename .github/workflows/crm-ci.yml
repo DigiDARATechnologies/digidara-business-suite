@@ -34,7 +34,11 @@ jobs:
       - name: Verify no env/secret files are committed
         working-directory: products/crm
         run: |
-          if git ls-files | grep -E '(^|/)\.env(\..*)?$'; then
+          # .env.example documents configuration; all other tracked .env files
+          # may contain credentials and must fail the build.
+          tracked_env_files=$(git ls-files | grep -E '(^|/)\.env(\..*)?$' | grep -Ev '(^|/)\.env\.example$' || true)
+          if [ -n "$tracked_env_files" ]; then
+            printf '%s\n' "$tracked_env_files"
             echo "::error::A .env file is tracked under products/crm. Keep secrets out of source control."
             exit 1
           fi
