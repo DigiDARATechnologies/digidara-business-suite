@@ -18,7 +18,7 @@ const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 // @desc  Create a new client
 // @route POST /api/clients
 export const createClient = asyncHandler(async (req, res) => {
-  const { clientName, email, amount } = req.body;
+  const { clientName, email, amount, phone, address } = req.body;
 
   if (!clientName || !email) {
     res.status(400);
@@ -28,9 +28,24 @@ export const createClient = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Please provide a valid email address.');
   }
-  if (amount !== undefined && amount !== '' && Number(amount) < 0) {
+  if (clientName.length > 255) {
     res.status(400);
-    throw new Error('Amount must be a positive number.');
+    throw new Error('Client name cannot exceed 255 characters.');
+  }
+  if (email.length > 255) {
+    res.status(400);
+    throw new Error('Email cannot exceed 255 characters.');
+  }
+  if (phone && phone.length > 50) {
+    res.status(400);
+    throw new Error('Phone cannot exceed 50 characters.');
+  }
+  if (amount !== undefined && amount !== null && amount !== '') {
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount < 0 || numAmount > 99999999.99) {
+      res.status(400);
+      throw new Error('Amount must be a positive number up to 99,999,999.99.');
+    }
   }
 
   const existing = await Client.findOne({ where: { email, tenantId: req.user.tenantId } });
@@ -83,7 +98,7 @@ export const getClientById = asyncHandler(async (req, res) => {
 // @desc  Update a client
 // @route PUT /api/clients/:id
 export const updateClient = asyncHandler(async (req, res) => {
-  const { email, amount } = req.body;
+  const { email, amount, phone, address } = req.body;
 
   const client = await tenantFind(Client, req.params.id, req.user.tenantId);
   if (!client) {
@@ -95,9 +110,24 @@ export const updateClient = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Please provide a valid email address.');
   }
-  if (amount !== undefined && amount !== '' && Number(amount) < 0) {
+  if (req.body.clientName && req.body.clientName.length > 255) {
     res.status(400);
-    throw new Error('Amount must be a positive number.');
+    throw new Error('Client name cannot exceed 255 characters.');
+  }
+  if (email && email.length > 255) {
+    res.status(400);
+    throw new Error('Email cannot exceed 255 characters.');
+  }
+  if (phone && phone.length > 50) {
+    res.status(400);
+    throw new Error('Phone cannot exceed 50 characters.');
+  }
+  if (amount !== undefined && amount !== null && amount !== '') {
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount < 0 || numAmount > 99999999.99) {
+      res.status(400);
+      throw new Error('Amount must be a positive number up to 99,999,999.99.');
+    }
   }
 
   if (email && email !== client.email) {
@@ -114,6 +144,8 @@ export const updateClient = asyncHandler(async (req, res) => {
     email: req.body.email !== undefined ? req.body.email : client.email,
     amount: req.body.amount !== undefined ? req.body.amount : client.amount,
     status: req.body.status !== undefined ? req.body.status : client.status,
+    phone: req.body.phone !== undefined ? req.body.phone : client.phone,
+    address: req.body.address !== undefined ? req.body.address : client.address,
   };
 
   const before = client.toJSON();

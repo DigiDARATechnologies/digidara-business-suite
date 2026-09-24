@@ -135,9 +135,6 @@ const validate = (data) => {
     err.dueDate = 'Due date must be on or after issue date.';
   if (!data.clientName?.trim()) err.clientName = 'Bill to name is required.';
   if (!data.clientEmail?.trim()) err.clientEmail = 'Recipient email is required.';
-  if (!data.clientPhone?.trim()) err.clientPhone = 'Phone number is required.';
-  if (!data.clientCompany?.trim()) err.clientCompany = 'Company or course is required.';
-  if (!data.clientAddress?.trim()) err.clientAddress = 'Billing address is required.';
   data.items.forEach((item, i) => {
     if (!item.description?.trim()) err[`item_${i}_desc`] = 'Required.';
     if (!item.unitPrice || Number(item.unitPrice) <= 0) err[`item_${i}_price`] = 'Required.';
@@ -495,16 +492,16 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
           <Field label="Recipient Email" required error={errors.clientEmail}>
             <Input type="email" value={formData.clientEmail} placeholder="john@company.com" onChange={e => setField('clientEmail', e.target.value)} />
           </Field>
-          <Field label="Phone Number" required error={errors.clientPhone}>
+          <Field label="Phone Number" error={errors.clientPhone}>
             <Input value={formData.clientPhone} placeholder="+91 98765 43210" onChange={e => setField('clientPhone', e.target.value)} />
           </Field>
-          <Field label="Company / Course" required error={errors.clientCompany}>
+          <Field label="Company / Course" error={errors.clientCompany}>
             <Input value={formData.clientCompany} placeholder="Acme Corp Pvt. Ltd." onChange={e => setField('clientCompany', e.target.value)} />
           </Field>
           <Field label="GSTIN Number">
             <Input value={formData.clientGST} placeholder="29AABCU9603R1ZX" onChange={e => setField('clientGST', e.target.value)} />
           </Field>
-          <Field label="Billing Address" required error={errors.clientAddress}>
+          <Field label="Billing Address" error={errors.clientAddress}>
             <Input value={formData.clientAddress} placeholder="123, MG Road, Bengaluru" onChange={e => setField('clientAddress', e.target.value)} />
           </Field>
         </div>
@@ -533,22 +530,26 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
                     onChange={e => updateItem(idx, 'description', e.target.value)}
                   />
                 </Field>
-                <Field>
-                  <Input type="number" value={item.qty} min="1" className="w-full text-center"
-                    onChange={e => updateItem(idx, 'qty', e.target.value)} />
+                                <Field label="Qty">
+                  <Input
+                    type="number"
+                    value={item.qty}
+                    min="1"
+                    className="w-full text-center"
+                    onChange={e => updateItem(idx, 'qty', e.target.value)}
+                  />
                 </Field>
-                <Field error={errors[`item_${idx}_price`]}>
-                  <Input type="number" value={item.unitPrice} placeholder="0.00" className="w-full text-right"
-                    onChange={e => updateItem(idx, 'unitPrice', e.target.value)} />
+                <Field label="Unit Price">
+                  <Input type="number" value={item.unitPrice} placeholder="0.00" className="w-full text-right" onChange={e => updateItem(idx, 'unitPrice', e.target.value)} />
                 </Field>
-                <Field>
-                  <Input type="number" value={item.tax} min="0" max="100" className="w-full text-center"
-                    onChange={e => updateItem(idx, 'tax', e.target.value)} />
+                <Field label="Tax %">
+                  <Input type="number" value={item.tax} min="0" max="100" className="w-full text-center" onChange={e => updateItem(idx, 'tax', e.target.value)} />
                 </Field>
-                <Field>
-                  <Input type="number" value={item.discount} min="0" max="100" className="w-full text-center"
-                    onChange={e => updateItem(idx, 'discount', e.target.value)} />
+                <Field label="Discount %">
+                  <Input type="number" value={item.discount} min="0" max="100" className="w-full text-center" onChange={e => updateItem(idx, 'discount', e.target.value)} />
                 </Field>
+
+
                 <div className="flex items-start pt-1">
                   <button type="button" onClick={() => removeItem(idx)}
                     className="p-2 rounded-lg text-slate-300 hover:text-rose-500 hover:bg-rose-50 transition-colors disabled:opacity-30"

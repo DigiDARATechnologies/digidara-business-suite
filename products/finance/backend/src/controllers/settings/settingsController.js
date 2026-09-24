@@ -23,7 +23,12 @@ const getOrCreateCompanyProfile = async (tenantId) => {
 };
 
 export const getCompanyProfile = asyncHandler(async (req, res) => {
-  const profile = await getOrCreateCompanyProfile(req.user.tenantId);
+  // The tenant is attached by the auth middleware (req.tenant). Fall back to req.user.tenantId for safety.
+  const tenantId = req.tenant?.id || req.user?.tenantId;
+  if (!tenantId) {
+    return res.status(400).json({ message: 'Tenant context missing.' });
+  }
+  const profile = await getOrCreateCompanyProfile(tenantId);
   res.status(200).json(profile);
 });
 

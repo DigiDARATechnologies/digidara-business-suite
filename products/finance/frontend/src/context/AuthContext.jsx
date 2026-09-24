@@ -21,7 +21,7 @@ export const AuthProvider = ({ children }) => {
   const [error, setError] = useState(null);
 
   const clearSession = () => {
-    localStorage.removeItem('token');
+    // Token stored in httpOnly cookie; clear user data only.
     localStorage.removeItem('user');
     setUser(null);
   };
@@ -56,7 +56,7 @@ export const AuthProvider = ({ children }) => {
       const response = await api.post('/auth/login', { email, password });
       const { token, ...userData } = response.data;
       if (!token) throw new Error('The server did not return a valid session.');
-      localStorage.setItem('token', token);
+      // Token is set as httpOnly cookie by the server.
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       setInitializing(false);
@@ -78,7 +78,7 @@ export const AuthProvider = ({ children }) => {
       const response = await api.post('/auth/register', { username, email, password, organizationName });
       const { token, ...userData } = response.data;
       if (!token) throw new Error('The server did not return a valid session.');
-      localStorage.setItem('token', token);
+      // Token is set via httpOnly cookie; no client-side storage needed.
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       setInitializing(false);

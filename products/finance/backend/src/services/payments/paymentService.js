@@ -32,7 +32,7 @@ const fingerprintPayment = (targetType, targetId, payload) => createHash('sha256
 
 const findIdempotentPayment = async (idempotencyKey, requestFingerprint, transaction) => {
   if (!idempotencyKey) return null;
-  const existing = await Payment.findOne({ where: { idempotencyKey }, transaction, lock: transaction.LOCK.UPDATE });
+  const existing = await Payment.findOne({ where: { idempotencyKey }, transaction });
   if (!existing) return null;
   if (existing.requestFingerprint !== requestFingerprint) throw serviceError('Idempotency key was already used for a different payment request.', 409);
   return existing;

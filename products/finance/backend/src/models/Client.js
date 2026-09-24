@@ -27,6 +27,12 @@ const Client = sequelize.define('Client', {
     allowNull: false,
     unique: true,
   },
+  phone: {
+    type: DataTypes.STRING,
+  },
+  address: {
+    type: DataTypes.TEXT,
+  },
   amount: {
     type: DataTypes.DECIMAL(10, 2),
   },

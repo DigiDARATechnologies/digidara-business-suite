@@ -7,14 +7,6 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const logoPath = path.resolve(__dirname, '../../../../frontend/src/assets/logos/DD logo.jpg');
 const LOGO_CID = 'digidara-logo';
-const COMPANY = {
-  name: 'DigiDARA Technologies Private Limited',
-  gst: '33AALCD2580N1ZB',
-  phone: '9500406945',
-  email: 'senthilkumar@digidaratechnologies.com',
-  website: 'www.digidaratechnologies.com',
-  address: 'No 8, Periyasamy Tower, 2nd Floor, Chathiram Bus Stand Near, Trichy Tamil Nadu 620002',
-};
 let logoAvailable = false;
 
 try {

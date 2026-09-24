@@ -474,8 +474,8 @@ export default function Reports() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <InsightPanel
           title="Cash Attention"
-          value={report.outstanding > 0 ? inr(report.outstanding) : "Clear"}
-          helper={report.outstanding > 0 ? "Unpaid or partial invoices need follow-up in this period." : "All selected-period invoice value is collected."}
+          value={report.selectedMonthInvoices > 0 ? (report.outstanding > 0 ? inr(report.outstanding) : "Clear") : "N/A"}
+          helper={report.selectedMonthInvoices > 0 ? (report.outstanding > 0 ? "Unpaid or partial invoices need follow-up in this period." : "All selected-period invoice value is collected.") : "No invoices for the selected period."}
           tone="border-sky-200 bg-sky-50/80"
         />
         <InsightPanel

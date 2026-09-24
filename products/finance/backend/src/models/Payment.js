@@ -26,9 +26,12 @@ const Payment = sequelize.define('Payment', {
   notes: { type: DataTypes.TEXT, allowNull: true },
   status: { type: DataTypes.ENUM('completed', 'reversed'), allowNull: false, defaultValue: 'completed' },
   recordedBy: { type: DataTypes.INTEGER, allowNull: true },
-  idempotencyKey: { type: DataTypes.STRING(128), allowNull: true, unique: true },
+  idempotencyKey: { type: DataTypes.STRING(128), allowNull: true },
   requestFingerprint: { type: DataTypes.STRING(64), allowNull: true },
 }, {
+  indexes: [
+    { unique: true, fields: ['tenantId', 'idempotencyKey'], name: 'payments_tenant_idempotency_key_uq' }
+  ],
   timestamps: true,
   validate: {
     validPaymentTarget() {

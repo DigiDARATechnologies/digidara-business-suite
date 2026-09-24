@@ -17,10 +17,11 @@ class EntitlementService {
   /**
    * Retrieves the current SaaS Plan for the given tenant
    */
-  static async getCurrentTenantPlan(tenantId) {
+  static async getCurrentTenantPlan(tenantId, transaction = null) {
     const subscription = await TenantSubscription.findOne({
       where: { tenantId, status: 'active' },
-      include: [{ model: SaaSPlan, as: 'plan' }]
+      include: [{ model: SaaSPlan, as: 'plan' }],
+      transaction
     });
     return subscription?.plan || null;
   }
@@ -49,9 +50,10 @@ class EntitlementService {
   /**
    * Retrieves the feature entitlement limits for a given plan
    */
-  static async getFeatureEntitlement(planId, featureKey) {
+  static async getFeatureEntitlement(planId, featureKey, transaction = null) {
     return FeatureEntitlement.findOne({
-      where: { planId, featureKey }
+      where: { planId, featureKey },
+      transaction
     });
   }
 
@@ -104,40 +106,62 @@ class EntitlementService {
   /**
    * Safely increments the usage counter for a given feature using DB atomic increment
    */
-  static async incrementUsage(tenantId, featureKey, amount = 1, periodStart = null, periodEnd = null, transaction = null) {
-    // 1. Resolve current plan
-    const plan = await this.getCurrentTenantPlan(tenantId);
-    if (!plan) throw new Error('No active plan found for tenant');
+  static async incrementUsage(tenantId, featureKey, amount = 1, periodStart = null, periodEnd = null, externalTransaction = null) {
+    const executeLogic = async (transaction) => {
+      // 1. Resolve current plan
+      const plan = await this.getCurrentTenantPlan(tenantId, transaction);
+      if (!plan) throw new Error('No active plan found for tenant');
 
-    // 2. Check entitlement exists
-    const entitlement = await this.getFeatureEntitlement(plan.id, featureKey);
-    if (!entitlement) throw new Error(`Feature ${featureKey} not entitled for current plan`);
+      // 2. Check entitlement exists
+      const entitlement = await this.getFeatureEntitlement(plan.id, featureKey, transaction);
+      if (!entitlement) throw new Error(`Feature ${featureKey} not entitled for current plan`);
 
-    // 3. Ensure counter exists
-    await this.getOrCreateUsageCounter(tenantId, featureKey, periodStart, periodEnd, transaction);
+      // 3. Try to get without lock first to avoid gap locks on non-existent rows
+      let counter = await UsageCounter.findOne({
+        where: { tenantId, featureKey, periodStart, periodEnd },
+        transaction
+      });
 
-    // 4. Atomic increment
-    await UsageCounter.increment('value', {
-      by: amount,
-      where: { tenantId, featureKey, periodStart, periodEnd },
-      transaction
-    });
+      // 4. Create if not exists (only one thread will succeed if they all raced)
+      if (!counter) {
+        try {
+          counter = await UsageCounter.create({
+            tenantId, featureKey, periodStart, periodEnd, value: 0
+          }, { transaction });
+        } catch (error) {
+          if (error.name === 'SequelizeUniqueConstraintError') {
+             // Another thread inserted it, so we can now safely fetch with lock
+          } else {
+             throw error;
+          }
+        }
+      }
 
-    // 5. Reload to get new value
-    const updatedCounter = await this.getUsage(tenantId, featureKey, periodStart, periodEnd, transaction);
+      // Now we know it exists (either we created it, or it was there, or another thread created it)
+      // Fetch it WITH a row lock to serialize increments
+      counter = await UsageCounter.findOne({
+        where: { tenantId, featureKey, periodStart, periodEnd },
+        lock: transaction.LOCK.UPDATE,
+        transaction
+      });
 
-    // 6. Check hard limit
-    if (entitlement.hardLimit !== null && updatedCounter.value > entitlement.hardLimit) {
-       // rollback
-       await UsageCounter.decrement('value', {
-          by: amount,
-          where: { tenantId, featureKey, periodStart, periodEnd },
-          transaction
-       });
-       throw new EntitlementLimitError(`Hard limit reached for feature ${featureKey}`, featureKey, entitlement.hardLimit);
+      // 5. Check hard limit BEFORE incrementing
+      if (entitlement.hardLimit !== null && (counter.value + amount) > entitlement.hardLimit) {
+        throw new EntitlementLimitError(`Hard limit reached for feature ${featureKey}`, featureKey, entitlement.hardLimit);
+      }
+
+      // 6. Update value
+      counter.value += amount;
+      await counter.save({ transaction });
+
+      return counter;
+    };
+
+    if (externalTransaction) {
+      return executeLogic(externalTransaction);
+    } else {
+      return sequelize.transaction(executeLogic);
     }
-
-    return updatedCounter;
   }
 }
 

@@ -4,6 +4,8 @@ import app from '../../../src/app.js';
 import User, { USER_ROLES } from '../../../src/models/User.js';
 import Tenant, { TENANT_STATUSES } from '../../../src/models/Tenant.js';
 import CompanyProfile from '../../../src/models/CompanyProfile.js';
+import SaaSPlan from '../../../src/models/SaaSPlan.js';
+import TenantSubscription from '../../../src/models/TenantSubscription.js';
 import Session from '../../../src/models/Session.js';
 import AuditLog from '../../../src/models/AuditLog.js';
 import sequelize from '../../../src/config/db.js';
@@ -57,12 +59,17 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
     let createdTenantData = null;
     let createdUserData = null;
     let createdCompanyData = null;
+    
+    const originalSaaSPlanFindOne = SaaSPlan.findOne;
+    const originalTenantSubscriptionCreate = TenantSubscription.create;
 
     Tenant.findOne = async () => null;
     Tenant.create = async (values) => { createdTenantData = { id: 201, ...values }; return createdTenantData; };
     User.findOne = async () => null;
     User.create = async (values) => { createdUserData = { id: 501, ...values }; return createdUserData; };
     CompanyProfile.create = async (values) => { createdCompanyData = { id: 201, ...values }; return createdCompanyData; };
+    SaaSPlan.findOne = async () => ({ id: 1, slug: 'free' });
+    TenantSubscription.create = async (values) => ({ id: 1, ...values });
 
     try {
       await withServer(async (baseUrl) => {
@@ -94,6 +101,8 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
       User.findOne = originalUserFindOne;
       User.create = originalUserCreate;
       CompanyProfile.create = originalCompanyProfileCreate;
+      SaaSPlan.findOne = originalSaaSPlanFindOne;
+      TenantSubscription.create = originalTenantSubscriptionCreate;
     }
   });
 
@@ -129,6 +138,8 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
     const originalUserFindOne = User.findOne;
     const originalUserCreate = User.create;
     const originalCompanyProfileCreate = CompanyProfile.create;
+    const originalSaaSPlanFindOne = SaaSPlan.findOne;
+    const originalTenantSubscriptionCreate = TenantSubscription.create;
 
     let createdTenantData = null;
 
@@ -138,6 +149,8 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
     User.findOne = async () => null;
     User.create = async (values) => ({ id: 502, ...values });
     CompanyProfile.create = async (values) => ({ id: 202, ...values });
+    SaaSPlan.findOne = async () => ({ id: 1, slug: 'free' });
+    TenantSubscription.create = async (values) => ({ id: 1, ...values });
 
     try {
       await withServer(async (baseUrl) => {
@@ -161,6 +174,8 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
       User.findOne = originalUserFindOne;
       User.create = originalUserCreate;
       CompanyProfile.create = originalCompanyProfileCreate;
+      SaaSPlan.findOne = originalSaaSPlanFindOne;
+      TenantSubscription.create = originalTenantSubscriptionCreate;
     }
   });
 

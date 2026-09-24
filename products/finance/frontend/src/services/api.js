@@ -18,14 +18,7 @@ let redirectingToLogin = false;
 // Reads the JWT token from localStorage and attaches it to the Authorization header.
 api.interceptors.request.use(
   (config) => {
-    // Get the JWT token from localStorage
-    const token = localStorage.getItem('token');
-
-    // If the token exists, add it to the Authorization header
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-
+    // Cookies will be sent automatically; no manual token handling needed.
     return config;
   },
   (error) => {

@@ -31,6 +31,15 @@ const hasStrongPassword = (password) => (
   && /\d/.test(password)
   && /[^A-Za-z0-9]/.test(password)
 );
+
+// Simple list of common passwords to reject (can be expanded)
+const COMMON_PASSWORDS = [
+  '123456', '12345678', '123456789', 'password', 'qwerty', 'abc123', '111111', '123123', 'password1', '12345',
+];
+const isCommonPassword = (pwd) => {
+  const lower = pwd.trim().toLowerCase();
+  return COMMON_PASSWORDS.includes(lower);
+};
 const issueSession = async (user, req) => {
   const context = auditContextFromRequest(req);
   const session = await createSession(user.id, context);
@@ -44,6 +53,11 @@ const validateRegistration = ({ username, email, password, organizationName }) =
   if (String(username).trim().length < 2 || String(username).trim().length > 80) throw httpError('Full name must be between 2 and 80 characters.', 400);
   if (!String(email || '').trim()) throw httpError('Email is required.', 400);
   if (!emailPattern.test(String(email))) throw httpError('Enter a valid email address.', 400);
+  // Enforce bcrypt max length (72 characters) before other checks
+  if (String(password || '').length > 72) throw httpError('Password must be at most 72 characters.', 400);
+  // Reject common passwords
+  if (isCommonPassword(String(password || ''))) throw httpError('Password is too common. Choose a more secure password.', 400);
+  // Enforce strong password requirements
   if (!hasStrongPassword(String(password || ''))) throw httpError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
   if (organizationName !== undefined && organizationName !== null && String(organizationName).trim().length > 0) {
     if (String(organizationName).trim().length < 2 || String(organizationName).trim().length > 100) {
@@ -134,12 +148,13 @@ export const loginUser = asyncHandler(async (req, res) => {
   const password = String(req.body?.password || '');
   if ((!email && !username) || !password) throw httpError('Email or username and password are required.', 400);
 
-  const user = email
+  if (String(password || '').length > 72) throw httpError('Password must be at most 72 characters.', 400);
+    const user = email
     ? await User.findOne({ where: { email } })
     : await User.findOne({ where: { username } });
 
   if (user && user.lockedUntil && user.lockedUntil > new Date()) {
-    await safeAudit({ action: 'AUTH_LOGIN_LOCKED', entityId: user.id, description: 'Attempted login to locked account.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
+    await safeAudit({ action: 'AUTH_LOGIN_LOCKED', entityId: user.id, description: 'Attempted login to locked account.', metadata: { attemptedIdentity: email || username }, context: { ...auditContextFromRequest(req), tenantId: user.tenantId } });
     throw httpError('Your account has been temporarily locked due to multiple failed login attempts. Please try again later.', 423);
   }
 
@@ -151,12 +166,12 @@ export const loginUser = asyncHandler(async (req, res) => {
       }
       await user.save();
     }
-    await safeAudit({ action: 'AUTH_LOGIN_FAILURE', description: 'Authentication failed.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
+    await safeAudit({ action: 'AUTH_LOGIN_FAILURE', description: 'Authentication failed.', metadata: { attemptedIdentity: email || username }, context: { ...auditContextFromRequest(req), tenantId: user?.tenantId } });
     throw httpError('Invalid credentials', 401);
   }
 
   if (user.status === USER_STATUSES.DISABLED) {
-    await safeAudit({ action: 'AUTH_LOGIN_DISABLED', entityId: user.id, description: 'Disabled account attempted login.', metadata: { attemptedIdentity: email || username }, context: auditContextFromRequest(req) });
+    await safeAudit({ action: 'AUTH_LOGIN_DISABLED', entityId: user.id, description: 'Disabled account attempted login.', metadata: { attemptedIdentity: email || username }, context: { ...auditContextFromRequest(req), tenantId: user.tenantId } });
     throw httpError('This account is disabled. Contact an administrator.', 403);
   }
 
@@ -166,7 +181,14 @@ export const loginUser = asyncHandler(async (req, res) => {
   await user.save();
 
   const { token, session, context } = await issueSession(user, req);
-  await safeAudit({ action: 'AUTH_LOGIN_SUCCESS', entityId: user.id, description: 'User signed in.', metadata: { sessionId: session.id }, context: { ...context, actorUserId: user.id, actorUsername: user.username, actorRole: user.role } });
+  await safeAudit({ action: 'AUTH_LOGIN_SUCCESS', entityId: user.id, description: 'User signed in.', metadata: { sessionId: session.id }, context: { ...context, tenantId: user.tenantId, actorUserId: user.id, actorUsername: user.username, actorRole: user.role } });
+  // Set JWT as httpOnly cookie
+  res.cookie('token', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+  });
   return res.status(200).json(safeUser(user, token));
 });
 
@@ -195,6 +217,8 @@ export const updateProfile = asyncHandler(async (req, res) => {
 export const logoutUser = asyncHandler(async (req, res) => {
   await req.session.update({ revokedAt: new Date() });
   await recordSecurityEvent({ action: 'AUTH_LOGOUT', entityId: req.user.id, description: 'Current session signed out.', metadata: { sessionId: req.session.id }, context: auditContextFromRequest(req) });
+  // Clear httpOnly auth cookie
+  res.clearCookie('token');
   return res.status(200).json({ message: 'Signed out successfully.' });
 });
 

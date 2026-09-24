@@ -18,12 +18,10 @@ const Account = sequelize.define('Account', {
   name: {
     type: DataTypes.STRING,
     allowNull: false,
-    unique: true,
   },
   code: {
     type: DataTypes.STRING,
     allowNull: false,
-    unique: true,
   },
   type: {
     type: DataTypes.ENUM('Asset', 'Liability', 'Equity', 'Income', 'Expense'),
@@ -35,6 +33,18 @@ const Account = sequelize.define('Account', {
   },
 }, {
   timestamps: true,
+  indexes: [
+    {
+      unique: true,
+      fields: ['tenantId', 'name'],
+      name: 'Accounts_tenantId_name_unique'
+    },
+    {
+      unique: true,
+      fields: ['tenantId', 'code'],
+      name: 'Accounts_tenantId_code_unique'
+    }
+  ]
 });
 // 
 export default Account;

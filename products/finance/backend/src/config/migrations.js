@@ -38,6 +38,9 @@ import * as createFeatureEntitlements from '../../migrations/20260920000100-crea
 import * as seedFreePlanEntitlements from '../../migrations/20260920000200-seed-free-plan-entitlements.js';
 import * as createUsageCounters from '../../migrations/20260921000100-create-usage-counters.js';
 import * as addLockoutToUsers from '../migrations/20260923000000-add-lockout-to-users.js';
+import * as scopeInvoiceContractNumbers from '../../migrations/20260924000100-scope-invoice-contract-numbers-to-tenant.js';
+import * as addPhoneAndAddressToClients from '../migrations/20260924000000-add-phone-and-address-to-clients.js';
+import * as enforceTenantId from '../../migrations/20261001000000-enforce-tenantid-not-null.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -79,6 +82,9 @@ export const migrations = Object.freeze([
 ['20260920000200-seed-free-plan-entitlements.js', seedFreePlanEntitlements],
 ['20260921000100-create-usage-counters.js', createUsageCounters],
 ['20260923000000-add-lockout-to-users.js', addLockoutToUsers],
+['20260924000100-scope-invoice-contract-numbers-to-tenant.js', scopeInvoiceContractNumbers],
+['20260924000000-add-phone-and-address-to-clients.js', addPhoneAndAddressToClients],
+['20261001000000-enforce-tenantid-not-null.js', enforceTenantId],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

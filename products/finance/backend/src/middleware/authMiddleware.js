@@ -4,13 +4,20 @@ import Tenant, { TENANT_STATUSES } from '../models/Tenant.js';
 import Session from '../models/Session.js';
 import { hashToken } from '../services/auth/sessionService.js';
 
+// Inactivity timeout (15 minutes) – reject tokens if no activity within this period
+const INACTIVITY_LIMIT_MS = 15 * 60 * 1000;
+
 const unauthorized = (res, message = 'Authentication required. Please sign in.') => res.status(401).json({ message });
 
 export const protect = async (req, res, next) => {
-  const authorization = req.headers.authorization;
-  if (!authorization?.startsWith('Bearer ')) return unauthorized(res);
-
-  const token = authorization.slice(7).trim();
+// Prefer Authorization header, fall back to httpOnly cookie
+  const authHeader = req.headers.authorization;
+  let token;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+  } else if (req.cookies && req.cookies.token) {
+    token = req.cookies.token;
+  }
   if (!token) return unauthorized(res);
 
   try {
@@ -27,7 +34,8 @@ export const protect = async (req, res, next) => {
     req.tenant = tenant;
     const session = await Session.findByPk(decoded.sid);
     if (!session || Number(session.userId) !== Number(user.id) || session.revokedAt || new Date(session.expiresAt) <= new Date() || session.sessionTokenHash !== hashToken(token)) return unauthorized(res, 'Your session has been revoked or expired. Please sign in again.');
-
+    // Idle timeout: reject if lastSeenAt exceeds inactivity limit
+    if (session.lastSeenAt && Date.now() - new Date(session.lastSeenAt).getTime() > INACTIVITY_LIMIT_MS) return unauthorized(res, 'Session idle timeout. Please sign in again.');
     req.user = user;
     req.session = session;
     if (!session.lastSeenAt || Date.now() - new Date(session.lastSeenAt).getTime() > 5 * 60 * 1000) await session.update({ lastSeenAt: new Date() });

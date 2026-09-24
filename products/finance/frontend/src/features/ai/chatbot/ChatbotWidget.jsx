@@ -250,7 +250,7 @@ export default function ChatbotWidget({ compact = false }) {
       {!open && <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className={`chatbot-widget no-print fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[80] flex items-center rounded-2xl bg-violet-700 text-white shadow-[0_14px_32px_-12px_rgba(76,29,149,0.7)] ring-1 ring-white/40 transition hover:-translate-y-0.5 hover:bg-violet-800 sm:bottom-6 sm:right-6 ${compact ? "h-11 w-11 justify-center p-1" : "h-12 gap-2 px-2"}`}
+        className={`chatbot-widget no-print fixed bottom-[max(3rem,env(safe-area-inset-bottom))] right-4 z-[80] flex items-center rounded-2xl bg-violet-700 text-white shadow-[0_14px_32px_-12px_rgba(76,29,149,0.7)] ring-1 ring-white/40 transition hover:-translate-y-0.5 hover:bg-violet-800 sm:bottom-6 sm:right-6 ${compact ? "h-11 w-11 justify-center p-1" : "h-12 gap-2 px-2"}`}
         aria-label={open ? "Close DigiDARA AI Assistant" : "Open DigiDARA AI Assistant"}
         aria-expanded={open}
       >

@@ -13,7 +13,7 @@ const Contract = sequelize.define('Contract', {
   },
   clientId: { type: DataTypes.INTEGER, allowNull: true },
   projectId: { type: DataTypes.INTEGER, allowNull: true },
-  contractNumber: { type: DataTypes.STRING, allowNull: true, unique: true },
+  contractNumber: { type: DataTypes.STRING, allowNull: true },
   title: { type: DataTypes.STRING, allowNull: true },
   description: { type: DataTypes.TEXT, allowNull: true },
   contractType: { type: DataTypes.STRING, allowNull: true },
@@ -40,6 +40,15 @@ const Contract = sequelize.define('Contract', {
   currentVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
   notes: { type: DataTypes.TEXT, allowNull: true },
   createdBy: { type: DataTypes.INTEGER, allowNull: true },
-}, { timestamps: true });
+}, {
+  timestamps: true,
+  indexes: [
+    {
+      unique: true,
+      fields: ['tenantId', 'contractNumber'],
+      name: 'contracts_tenant_contractnumber_unique'
+    }
+  ]
+});
 
 export default Contract;

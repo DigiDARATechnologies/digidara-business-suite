@@ -17,6 +17,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { useSearchParams } from "react-router-dom";
 import PaymentModalContent from "../../payments/components/PaymentModalContent";
 import { getInvoicePayments, recordInvoicePayment, reversePayment } from "../../payments/services/paymentService";
+import { getCompanyProfile } from "../../settings/services/settingsService";
 
 const inr = (value) => `Rs. ${Number(value || 0).toLocaleString("en-IN")}`;
 const formatDate = (value) => value ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Not set";
@@ -171,8 +172,13 @@ export default function InvoiceList() {
   };
 
   const handlePdf = async (invoice) => {
-    await exportInvoicePDF(invoice);
-    addToast("Invoice PDF downloaded", "success");
+    try {
+      const profile = await getCompanyProfile();
+      await exportInvoicePDF(invoice, profile);
+      addToast("Invoice PDF downloaded", "success");
+    } catch (err) {
+      addToast("Failed to download PDF", "error");
+    }
   };
 
   const handleCreateForSamePerson = (invoice) => {

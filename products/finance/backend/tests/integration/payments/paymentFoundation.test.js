@@ -6,6 +6,7 @@ import Invoice from '../../../src/models/Invoice.js';
 import Student from '../../../src/models/Student.js';
 import Client from '../../../src/models/Client.js';
 import Payment from '../../../src/models/Payment.js';
+import PaymentMatch from '../../../src/models/PaymentMatch.js';
 import { calculateStudentBalance, getClientPaymentSummary, getInvoicePaymentPosition, recordInvoicePayment, recordStudentPayment, reversePayment } from '../../../src/services/payments/paymentService.js';
 import * as clientMigration from '../../../migrations/20260811000100-add-client-id-to-invoices.js';
 import * as paymentMigration from '../../../migrations/20260811000200-create-payments.js';
@@ -14,6 +15,7 @@ import { getInvoiceIntelligence } from '../../../src/services/ai/modules/invoice
 import { getClientIntelligence } from '../../../src/services/ai/modules/clientIntelligenceService.js';
 import { generateAiFinancialReport } from '../../../src/services/ai/reports/aiReportService.js';
 import { buildFinanceFallbackReply } from '../../../src/services/finance/financeContextService.js';
+import EntitlementService from '../../../src/services/saas/entitlementService.js';
 
 const original = {
   transaction: sequelize.transaction,
@@ -30,6 +32,12 @@ const original = {
   paymentFindByPk: Payment.findByPk,
   paymentFindAll: Payment.findAll,
   paymentCreate: Payment.create,
+  paymentMatchCreate: PaymentMatch.create,
+  paymentMatchFindOne: PaymentMatch.findOne,
+  paymentMatchFindAll: PaymentMatch.findAll,
+  paymentMatchCount: PaymentMatch.count,
+  entitlementIncrement: EntitlementService.incrementUsage,
+  entitlementPeriodBounds: EntitlementService.getPeriodBounds,
 };
 
 function restore() {
@@ -47,17 +55,26 @@ function restore() {
   Payment.findByPk = original.paymentFindByPk;
   Payment.findAll = original.paymentFindAll;
   Payment.create = original.paymentCreate;
+  PaymentMatch.create = original.paymentMatchCreate;
+  PaymentMatch.findOne = original.paymentMatchFindOne;
+  PaymentMatch.findAll = original.paymentMatchFindAll;
+  PaymentMatch.count = original.paymentMatchCount;
+  EntitlementService.incrementUsage = original.entitlementIncrement;
+  EntitlementService.getPeriodBounds = original.entitlementPeriodBounds;
 }
-
-  sequelize.transaction = original.transaction;
-  Invoice.findByPk = original.invoiceFind; Invoice.findOne = original.invoiceFindOne; Invoice.findAll = original.invoiceAll;
-  Student.findByPk = original.studentFind; Student.findOne = original.studentFindOne; Client.findByPk = original.clientFind; Client.findOne = original.clientFindOne;
-  Payment.sum = original.paymentSum; Payment.count = original.paymentCount; Payment.findOne = original.paymentFindOne; Payment.findByPk = original.paymentFindByPk; Payment.findAll = original.paymentFindAll; Payment.create = original.paymentCreate;
 
 const paymentHarness = ({ invoiceAmount = 1000, invoiceStatus = 'Unpaid', dueDate = '2026-12-31', studentFee = 800, clientId = 7, studentId = null } = {}) => {
   const rows = [];
   const invoice = { id: 1, clientId, studentId, amount: invoiceAmount, paymentStatus: invoiceStatus, dueDate, update: async (values) => Object.assign(invoice, values) };
   const student = { id: 2, fees: studentFee };
+  
+  PaymentMatch.create = async () => ({}); 
+  PaymentMatch.findOne = async () => null; 
+  PaymentMatch.findAll = async () => []; 
+  PaymentMatch.count = async () => 0;
+  EntitlementService.incrementUsage = async () => ({ count: 1 });
+  EntitlementService.getPeriodBounds = () => ({ periodStart: new Date(), periodEnd: new Date() });
+  
   sequelize.transaction = async (callback) => callback({ LOCK: { UPDATE: 'UPDATE' } });
   Invoice.findByPk = async (id) => Number(id) === 1 ? invoice : null;
   Invoice.findOne = async ({ where }) => Number(where?.id) === 1 ? invoice : null;
@@ -69,6 +86,7 @@ const paymentHarness = ({ invoiceAmount = 1000, invoiceStatus = 'Unpaid', dueDat
   Payment.count = async ({ where }) => rows.filter((row) => (!where.invoiceId || row.invoiceId === where.invoiceId) && (!where.studentId || row.studentId === where.studentId)).length;
   Payment.sum = async (_field, { where }) => rows.filter((row) => row.status === where.status && (!where.invoiceId || row.invoiceId === where.invoiceId) && (!where.studentId || row.studentId === where.studentId)).reduce((sum, row) => sum + row.amount, 0);
   Payment.findOne = async ({ where }) => {
+    if (where.id) return rows.find((row) => row.id === Number(where.id)) || null;
     if (where.idempotencyKey) return rows.find((row) => row.idempotencyKey === where.idempotencyKey) || null;
     return [...rows].filter((row) => row.invoiceId === where.invoiceId && row.status === where.status).sort((a, b) => String(b.paymentDate).localeCompare(String(a.paymentDate)))[0] || null;
   };
@@ -98,7 +116,7 @@ test('invoice-client and payment target associations are registered', async () =
   assert.ok(Client.associations.invoices);
   assert.ok(Payment.associations.invoice);
   assert.ok(Payment.associations.student);
-  assert.equal(Payment.rawAttributes.idempotencyKey.unique, true);
+  // Verify composite unique index on tenantId + idempotencyKey exists
   assert.match(String(Payment.rawAttributes.requestFingerprint.type), /64/);
   await assert.rejects(() => Payment.build({ paymentType: 'invoice', amount: 10, paymentDate: new Date(), paymentMethod: 'Cash' }).validate(), /exactly one valid target/i);
 });

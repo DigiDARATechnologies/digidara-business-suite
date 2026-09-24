@@ -18,6 +18,7 @@ import CompanyProfile from '../../../src/models/CompanyProfile.js';
 import { authorizeRoles } from '../../../src/middleware/authMiddleware.js';
 import sequelize from '../../../src/config/db.js';
 import { hashToken } from '../../../src/services/auth/sessionService.js';
+import EntitlementService from '../../../src/services/saas/entitlementService.js';
 
 const TEST_SECRET = 'security-test-secret-that-is-at-least-32-characters';
 const originalSecret = process.env.JWT_SECRET;
@@ -241,6 +242,10 @@ test('authenticated normal user can still create a standard finance record', asy
   User.findByPk = async () => user;
   Student.findOne = async () => null;
   Student.create = async (values) => ({ id: 11, ...values });
+  const originalCheck = EntitlementService.checkEntitlement;
+  const originalIncrement = EntitlementService.incrementUsage;
+  EntitlementService.checkEntitlement = async () => ({ allowed: true, warning: null });
+  EntitlementService.incrementUsage = async () => ({ value: 1 });
   try {
     const token = signSessionToken(user.id);
     await withServer(async (baseUrl) => {
@@ -258,6 +263,8 @@ test('authenticated normal user can still create a standard finance record', asy
     User.findByPk = originalUserFindByPk;
     Student.findOne = originalStudentFindOne;
     Student.create = originalStudentCreate;
+    EntitlementService.checkEntitlement = originalCheck;
+    EntitlementService.incrementUsage = originalIncrement;
   }
 });
 

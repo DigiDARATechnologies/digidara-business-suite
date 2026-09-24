@@ -1,0 +1,47 @@
+import request from 'supertest';
+import app from '../../../src/app.js';
+import { sequelize } from '../../../src/config/db.js';
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert';
+
+
+describe('Audit logging on login', () => {
+  before(async () => {
+    await sequelize.authenticate();
+    // Register a test user for login
+    await request(app)
+      .post('/api/auth/register')
+      .send({
+        email: `testuser${Date.now()}@example.com`,
+        password: 'Password123!',
+        username: `Test User ${Date.now()}`,
+        organizationName: 'Test Org'
+      })
+      .expect(201);
+  });
+
+  after(async () => {
+    await sequelize.close();
+  });
+
+  it('records AUTH_LOGIN_SUCCESS with tenantId', async () => {
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'testuser@example.com', password: 'Password123!' })
+      .expect(200);
+
+    const token = loginRes.body.token;
+    assert.ok(token, 'Token should be truthy');
+
+    const auditRes = await request(app)
+      .get('/api/audit?limit=5')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+
+    const logs = auditRes.body;
+    const loginLog = logs.find(l => l.action === 'AUTH_LOGIN_SUCCESS');
+    assert.ok(loginLog, 'Login log should be defined');
+    assert.ok(loginLog.tenantId, 'tenantId should be truthy');
+    assert.strictEqual(String(loginLog.tenantId), String(loginRes.body.tenantId), 'tenantId should match');
+  });
+});

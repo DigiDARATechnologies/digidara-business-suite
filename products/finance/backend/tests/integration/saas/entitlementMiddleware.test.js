@@ -18,16 +18,19 @@ test('requireEntitlement middleware', async (t) => {
     
     // Mock the service
     const originalCheck = EntitlementService.checkEntitlement;
-    EntitlementService.checkEntitlement = async () => ({ warning: null });
+    const originalBounds = EntitlementService.getPeriodBounds;
+    EntitlementService.checkEntitlement = async () => ({ warning: null, allowed: true });
+    EntitlementService.getPeriodBounds = () => ({ periodStart: new Date(), periodEnd: new Date() });
     
     const middleware = requireEntitlement('invoices');
     await middleware(req, res, next);
     
     assert.strictEqual(nextCalled, true);
-    assert.strictEqual(req.entitlementWarning, null);
+    assert.strictEqual(req.entitlementWarning, undefined);
     
     // Restore
     EntitlementService.checkEntitlement = originalCheck;
+    EntitlementService.getPeriodBounds = originalBounds;
   });
 
   await t.test('attaches warning to req when entitlement passes with warning', async () => {
@@ -42,15 +45,18 @@ test('requireEntitlement middleware', async (t) => {
     };
     
     const originalCheck = EntitlementService.checkEntitlement;
-    EntitlementService.checkEntitlement = async () => ({ warning: 'You have reached 80% of your invoices limit.' });
+    const originalBounds = EntitlementService.getPeriodBounds;
+    EntitlementService.checkEntitlement = async () => ({ warning: 'You have reached 80% of your invoices limit.', allowed: true });
+    EntitlementService.getPeriodBounds = () => ({ periodStart: new Date(), periodEnd: new Date() });
     
     const middleware = requireEntitlement('invoices');
     await middleware(req, res, next);
     
     assert.strictEqual(nextCalled, true);
-    assert.strictEqual(req.entitlementWarning, 'You have reached 80% of your invoices limit.');
+    assert.deepEqual(req.entitlementWarning, { code: 'ENTITLEMENT_SOFT_LIMIT', feature: 'invoices' });
     
     EntitlementService.checkEntitlement = originalCheck;
+    EntitlementService.getPeriodBounds = originalBounds;
   });
 
   await t.test('returns 429 when limit is reached', async () => {
@@ -67,7 +73,9 @@ test('requireEntitlement middleware', async (t) => {
     };
     
     const originalCheck = EntitlementService.checkEntitlement;
+    const originalBounds = EntitlementService.getPeriodBounds;
     EntitlementService.checkEntitlement = async () => ({ allowed: false, currentUsage: 10, hardLimit: 10 });
+    EntitlementService.getPeriodBounds = () => ({ periodStart: new Date(), periodEnd: new Date() });
     
     const middleware = requireEntitlement('invoices');
     await middleware(req, res, next);
@@ -78,5 +86,6 @@ test('requireEntitlement middleware', async (t) => {
     assert.strictEqual(jsonBody.feature, 'invoices');
     
     EntitlementService.checkEntitlement = originalCheck;
+    EntitlementService.getPeriodBounds = originalBounds;
   });
 });

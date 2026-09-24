@@ -17,7 +17,7 @@ const validate = (data) => {
 
 function ClientForm({ initialData, onSubmit, onCancel }) {
   const [formData, setFormData] = useState({
-    clientName: '', company: '', email: '', amount: '', status: 'Active'
+    clientName: '', company: '', email: '', phone: '', address: '', amount: '', status: 'Active'
   });
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
@@ -29,6 +29,8 @@ function ClientForm({ initialData, onSubmit, onCancel }) {
         clientName: initialData.clientName || '',
         company: initialData.company || '',
         email: initialData.email || '',
+        phone: initialData.phone || '',
+        address: initialData.address || '',
         amount: initialData.amount || '',
         status: initialData.status || 'Active',
       });
@@ -71,7 +73,11 @@ function ClientForm({ initialData, onSubmit, onCancel }) {
       <div className="space-y-1 flex-1">
         <FormInput label="Client Name" name="clientName" value={formData.clientName} onChange={handleChange} required error={errors.clientName} />
         <FormInput label="Company Name" name="company" value={formData.company} onChange={handleChange} />
-        <FormInput label="Email Address" type="email" name="email" value={formData.email} onChange={handleChange} required error={errors.email} />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormInput label="Email Address" type="email" name="email" value={formData.email} onChange={handleChange} required error={errors.email} />
+          <FormInput label="Phone Number" type="tel" name="phone" value={formData.phone} onChange={handleChange} />
+        </div>
+        <FormInput label="Billing Address" name="address" value={formData.address} onChange={handleChange} type="textarea" rows={2} />
         
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>

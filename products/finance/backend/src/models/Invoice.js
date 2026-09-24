@@ -18,7 +18,6 @@ const Invoice = sequelize.define('Invoice', {
   invoiceNumber: {
     type: DataTypes.STRING,
     allowNull: false,
-    unique: true,
   },
   invoiceCategory: {
     type: DataTypes.ENUM('BB', 'BC', 'BE'),
@@ -66,6 +65,13 @@ const Invoice = sequelize.define('Invoice', {
   },
 }, {
   timestamps: true,
+  indexes: [
+    {
+      unique: true,
+      fields: ['tenantId', 'invoiceNumber'],
+      name: 'invoices_tenant_invoicenumber_unique'
+    }
+  ]
 });
 
 export default Invoice;

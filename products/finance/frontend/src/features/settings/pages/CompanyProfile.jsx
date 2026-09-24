@@ -4,12 +4,12 @@ import { getCompanyProfile, updateCompanyProfile } from "../services/settingsSer
 import { useAuth } from "../../../context/AuthContext";
 
 const DEFAULT_COMPANY_PROFILE = {
-  companyName: "DigiDARA Technologies",
-  email: "info@digidaratechnologies.com",
-  phone: "+91 98765 43210",
-  gst: "29ABCDE1234F1Z5",
-  website: "https://digidaratechnologies.com",
-  address: "Chennai, Tamil Nadu, India - 600001",
+  companyName: "",
+  email: "",
+  phone: "",
+  gst: "",
+  website: "",
+  address: "",
 };
 
 function CompanyProfile() {

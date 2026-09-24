@@ -73,8 +73,8 @@ const validateBillingDetails = (values) => {
     clientCompany: String(values.clientCompany || '').trim(),
     clientAddress: String(values.clientAddress || '').trim(),
   };
-  const missing = Object.entries(billing).filter(([, value]) => !value).map(([key]) => key);
-  if (missing.length) throw Object.assign(new Error('Bill to name, email, phone, company/course, and billing address are required.'), { statusCode: 400 });
+  const missing = Object.entries(billing).filter(([key, value]) => !value && ['clientName', 'clientEmail'].includes(key)).map(([key]) => key);
+  if (missing.length) throw Object.assign(new Error('Bill to name and email are required.'), { statusCode: 400 });
   return billing;
 };
 
@@ -138,7 +138,7 @@ const getFinancialYear = (dateValue = new Date()) => {
   return `${String(startYear).slice(-2)}-${String(endYear).slice(-2)}`;
 };
 
-const getNextInvoiceNumber = async (category, issueDate, transaction) => {
+const getNextInvoiceNumber = async (tenantId, category, issueDate, transaction) => {
   const invoiceCategory = invoiceCategories.includes(normalizeInvoiceCategory(category)) ? normalizeInvoiceCategory(category) : 'BC';
   const financialYear = getFinancialYear(issueDate);
   const prefix = `DD/${invoiceCategory}/${financialYear}/`;
@@ -146,6 +146,7 @@ const getNextInvoiceNumber = async (category, issueDate, transaction) => {
   const invoices = await Invoice.findAll({
     attributes: ['invoiceNumber'],
     where: {
+      tenantId,
       invoiceNumber: {
         [Op.like]: `${prefix}%`,
       },
@@ -173,7 +174,7 @@ export const getNextInvoiceNumberPreview = asyncHandler(async (req, res) => {
     throw new Error('Invalid invoice category.');
   }
 
-  const invoiceNumber = await getNextInvoiceNumber(requestedCategory, issueDate);
+  const invoiceNumber = await getNextInvoiceNumber(req.user.tenantId, requestedCategory, issueDate);
   res.status(200).json({ invoiceNumber });
 });
 
@@ -207,7 +208,7 @@ export const createInvoice = asyncHandler(async (req, res) => {
     const recipient = await validateRecipient({ clientId, studentId }, req.user.tenantId, transaction);
     const contractLink = await validateContractLink({ contractId, milestoneId, ...recipient }, req.user.tenantId, transaction);
     const billing = validateBillingDetails({ ...req.body, ...recipient });
-    const invoiceNumber = validateInvoiceNumber(normalizeInvoiceNumber(requestedInvoiceNumber) || await getNextInvoiceNumber(requestedCategory, resolvedIssueDate, transaction), requestedCategory);
+    const invoiceNumber = validateInvoiceNumber(normalizeInvoiceNumber(requestedInvoiceNumber) || await getNextInvoiceNumber(req.user.tenantId, requestedCategory, resolvedIssueDate, transaction), requestedCategory);
     const existingInvoiceList = await tenantFindAll(Invoice, req.user.tenantId, { where: { invoiceNumber }, lock: true, transaction });
   const existingInvoice = existingInvoiceList.length ? existingInvoiceList[0] : null;
     if (existingInvoice) throw Object.assign(new Error('An invoice with this invoice number already exists.'), { statusCode: 409 });

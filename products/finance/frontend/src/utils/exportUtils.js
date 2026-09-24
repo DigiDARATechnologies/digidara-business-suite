@@ -8,20 +8,16 @@ import logoImg from '../assets/logos/DD logo.jpg';
 export const SIGNATURE_IMAGE_PATH = '/assets/DD Signature.png';
 
 export const COMPANY_PROFILE = {
-  name: 'DigiDARA Technologies Private Limited',
-  addressLines: [
-    'No 8, Periyasamy Tower',
-    '2nd Floor, Chathiram Bus Stand Near',
-    'Trichy Tamil Nadu 620002',
-  ],
-  address: 'No 8, Periyasamy Tower, 2nd Floor, Chathiram Bus Stand Near, Trichy Tamil Nadu 620002',
-  gstin: '33AALCD2580N1ZB',
-  phone: '9500406945',
-  email: 'senthilkumar@digidaratechnologies.com',
-  website: 'https://www.digidaratechnologies.com/',
-  founder: 'Senthil Kumar Rajamanthandan',
-  founderTitle: 'Founder & CEO',
-  legalName: 'DigiDARA Technologies Private Limited',
+  name: 'Finance Team',
+  addressLines: [],
+  address: '',
+  gstin: '',
+  phone: '',
+  email: '',
+  website: '',
+  founder: '',
+  founderTitle: '',
+  legalName: 'Finance Team',
 };
 
 const toBase64 = (url, options = {}) =>
@@ -251,19 +247,28 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
   doc.rect(left, top, width, bottom - top);
 
   doc.rect(left, top, width, 40);
-  if (logoBase64) {
+  const companyName = profile.companyName || profile.name || 'Finance Team';
+  const isDigidara = companyName.toLowerCase().includes('digidara');
+  if (logoBase64 && isDigidara) {
     doc.addImage(logoBase64, 'JPEG', left + 3, top + 1.5, 40, 37);
+  } else {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(20);
+    doc.text(companyName.slice(0, 2).toUpperCase(), left + 14, top + 22, { align: 'center' });
   }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text(profile.companyName || profile.name || 'Finance Team', left + 47, top + 6);
+  doc.text(companyName, left + 47, top + 6);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.8);
+  const contacts = [];
+  if (profile.gstin || profile.gst) contacts.push(`GSTIN: ${profile.gstin || profile.gst}`);
+  if (profile.phone || profile.email) contacts.push(`Contact: ${[profile.phone, profile.email].filter(Boolean).join(' | ')}`);
+  
   drawTextLines(doc, [
     profile.address,
-    `GSTIN: ${profile.gstin || profile.gst || 'Not registered'}`,
-    `Contact: ${profile.phone} | ${profile.email}`,
+    ...contacts,
     (profile.website || '').replace(/^https?:\/\//, '').replace(/\/$/, ''),
   ], left + 47, top + 12, { maxWidth: 91, lineHeight: 3.45 });
 
@@ -398,7 +403,7 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
 
   const signatureY = detailTop + 42;
   doc.line(totalsX, signatureY, right, signatureY);
-  if (signatureBase64) {
+  if (signatureBase64 && isDigidara) {
     doc.addImage(signatureBase64, 'PNG', totalsX + 18, signatureY + 8, 58, 21, undefined, 'FAST');
   } else {
     doc.setDrawColor(0, 0, 0);
@@ -409,7 +414,7 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6);
   doc.text('Authorized Signature', totalsX + 51, signatureY + 32, { align: 'center' });
-  doc.text(profile.companyName || profile.name || 'Finance Team', totalsX + 51, signatureY + 37, { align: 'center' });
+  doc.text(companyName, totalsX + 51, signatureY + 37, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.text('Authorized Signatory', totalsX + 51, signatureY + 40.5, { align: 'center' });
 
@@ -424,7 +429,7 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
   doc.text('We appreciate your trust and look forward to serving you again.', left + width / 2, thankYouY + 6.8, { align: 'center' });
   doc.setTextColor(0, 0, 0);
 
-  doc.save(`DigiDARA_Tax_Invoice_${invoice.invoiceNumber || 'Draft'}.pdf`);
+  doc.save(`Tax_Invoice_${invoice.invoiceNumber || 'Draft'}.pdf`);
 };
 
 export const exportToExcel = (data, fileName, sheetName = 'Invoices') => {

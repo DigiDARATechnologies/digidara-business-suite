@@ -62,13 +62,15 @@ const getTransporter = () => {
  * Send an email
  * @param {object} opts - { to, subject, text, html }
  */
-export const sendEmail = async ({ to, subject, text, html, attachments = [] }) => {
-  const from = String(process.env.SMTP_FROM_EMAIL || 'billing@digidara.com').trim();
-  const brandedSubject = String(subject || '').startsWith('[DigiDARA Finance]') ? subject : `[DigiDARA Finance] ${subject}`;
-  const brandedText = `${text || ''}\n\nRegards,\nDigiDARA Finance Team\nDigiDARA Technologies Private Limited`;
+export const sendEmail = async ({ to, subject, text, html, attachments = [], companyProfile = null }) => {
+  const companyName = companyProfile?.companyName || 'Finance Team';
+  const fromEmail = companyProfile?.email || process.env.SMTP_FROM_EMAIL || 'billing@digidara.com';
+  const from = String(fromEmail).trim();
+  const brandedSubject = String(subject || '').startsWith(`[${companyName}]`) ? subject : `[${companyName}] ${subject}`;
+  const brandedText = `${text || ''}\n\nRegards,\n${companyName}`;
   const transporter = getTransporter();
   return transporter.sendMail({
-    from: `"DigiDARA Finance" <${from}>`,
+    from: `"${companyName}" <${from}>`,
     to,
     subject: brandedSubject,
     text: brandedText,

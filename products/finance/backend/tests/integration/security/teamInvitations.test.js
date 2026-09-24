@@ -9,6 +9,7 @@ import AuditLog from '../../../src/models/AuditLog.js';
 import jwt from 'jsonwebtoken';
 import { hashToken } from '../../../src/services/auth/sessionService.js';
 import crypto from 'node:crypto';
+import EntitlementService from '../../../src/services/saas/entitlementService.js';
 
 const TEST_SECRET = 'security-test-secret-that-is-at-least-32-characters';
 const originalSecret = process.env.JWT_SECRET;
@@ -18,6 +19,8 @@ const sessions = new Map();
 const originalSessionCreate = Session.create;
 const originalSessionFindByPk = Session.findByPk;
 const originalAuditCreate = AuditLog.create;
+const originalCheckEntitlement = EntitlementService.checkEntitlement;
+const originalIncrementUsage = EntitlementService.incrementUsage;
 
 test.before(() => {
   Session.create = async (values) => {
@@ -27,12 +30,16 @@ test.before(() => {
   };
   Session.findByPk = async (id) => sessions.get(id) || null;
   AuditLog.create = async (values) => ({ id: 1, ...values });
+  EntitlementService.checkEntitlement = async () => ({ allowed: true, warning: null });
+  EntitlementService.incrementUsage = async () => ({ value: 1 });
 });
 
 test.after(() => {
   Session.create = originalSessionCreate;
   Session.findByPk = originalSessionFindByPk;
   AuditLog.create = originalAuditCreate;
+  EntitlementService.checkEntitlement = originalCheckEntitlement;
+  EntitlementService.incrementUsage = originalIncrementUsage;
   if (originalSecret === undefined) delete process.env.JWT_SECRET;
   else process.env.JWT_SECRET = originalSecret;
 });

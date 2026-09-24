@@ -23,6 +23,7 @@ import { removeContractDocumentFile, resolveContractDocumentPath, storeContractD
 import { buildContractPdf } from '../../services/contracts/contractPdfService.js';
 import { sendEmail } from '../../services/email/emailService.js';
 import { assertContractActivation, assertContractTransition, contractEmailContent } from '../../services/contracts/contractWorkflowService.js';
+import CompanyProfile from '../../models/CompanyProfile.js';
 import EntitlementService from '../../services/saas/entitlementService.js';
 
 const projectInclude = { model: Project, as: 'project', include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'company', 'email'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'course', 'email'], required: false }] };
@@ -59,14 +60,14 @@ const getProject = async (projectId, tenantId) => { const project = await tenant
 const getClient = async (clientId, tenantId) => { const client = await tenantFind(Client, clientId, tenantId); if (!client) throw Object.assign(new Error('Client not found.'), { statusCode: 404 }); return client; };
 const getContract = async (id, tenantId) => { const contract = await tenantFind(Contract, id, tenantId, { include: [projectInclude, clientInclude, documentInclude, milestoneInclude, versionInclude, invoiceInclude, sendHistoryInclude] }); if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 }); return contract; };
 const safeFilename = (header) => { try { return decodeURIComponent(String(header || '')); } catch { return String(header || ''); } };
-const nextContractNumber = async (transaction) => {
+const nextContractNumber = async (tenantId, transaction) => {
   const prefix = `CON-${new Date().getFullYear()}-`;
-  const rows = await Contract.findAll({ attributes: ['contractNumber'], where: sequelize.where(sequelize.col('contractNumber'), 'LIKE', `${prefix}%`), transaction, lock: transaction ? true : undefined });
+  const rows = await Contract.findAll({ attributes: ['contractNumber'], where: { ...sequelize.where(sequelize.col('contractNumber'), 'LIKE', `${prefix}%`), tenantId }, transaction, lock: transaction ? true : undefined });
   const next = rows.reduce((max, row) => Math.max(max, Number(String(row.contractNumber || '').replace(prefix, '')) || 0), 0) + 1;
   return `${prefix}${String(next).padStart(4, '0')}`;
 };
-export const getNextContractNumberPreview = asyncHandler(async (_req, res) => {
-  res.status(200).json({ contractNumber: await nextContractNumber() });
+export const getNextContractNumberPreview = asyncHandler(async (req, res) => {
+  res.status(200).json({ contractNumber: await nextContractNumber(req.user.tenantId) });
 });
 const createVersion = async (contract, changeSummary, userId, transaction) => {
   const versionNumber = Number(contract.currentVersion || 1);
@@ -92,7 +93,7 @@ export const createProjectContract = asyncHandler(async (req, res) => {
   const input = validateContractInput({ ...req.body, contractNumber: null, status: 'Draft' });
   if (input.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber, tenantId: req.user.tenantId } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
   const contract = await sequelize.transaction(async (transaction) => {
-    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(transaction), projectId: project.id, clientId: project.clientId || null, tenantId: req.user.tenantId, createdBy: req.user.id }, { transaction });
+    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(req.user.tenantId, transaction), projectId: project.id, clientId: project.clientId || null, tenantId: req.user.tenantId, createdBy: req.user.id }, { transaction });
     await createVersion(created, 'Initial contract version.', req.user?.id, transaction);
     
     const { periodStart, periodEnd } = EntitlementService.getPeriodBounds('contracts');
@@ -109,8 +110,15 @@ export const createProjectContract = asyncHandler(async (req, res) => {
 });
 
 export const listContracts = asyncHandler(async (req, res) => {
+  // Ensure client exists if clientId is provided in params or query
+  const clientId = req.params.clientId || req.query.clientId;
+  if (clientId) {
+    // getClient throws 404 if not found
+    await getClient(clientId, req.user.tenantId);
+  }
+
   const where = {};
-  if (req.query.clientId || req.params.clientId) where.clientId = req.query.clientId || req.params.clientId;
+  if (clientId) where.clientId = clientId;
   if (req.query.status) where.status = req.query.status;
   const contracts = await Contract.findAll({ where: { ...where, tenantId: req.user.tenantId }, include: [clientInclude, projectInclude, documentInclude, milestoneInclude, invoiceInclude], order: [['updatedAt', 'DESC']] });
   res.json({ contracts: contracts.map(contractResponse) });
@@ -118,15 +126,16 @@ export const listContracts = asyncHandler(async (req, res) => {
 
 export const createClientContract = asyncHandler(async (req, res) => {
   const clientId = req.body.clientId || req.params.clientId;
+  if (!clientId) throw Object.assign(new Error('Client is required.'), { statusCode: 400 });
   const client = await getClient(clientId, req.user.tenantId);
   if (!req.body.projectId) throw Object.assign(new Error('Project is required.'), { statusCode: 400 });
   const project = await getProject(req.body.projectId, req.user.tenantId);
   if (project && Number(project.clientId) !== Number(client.id)) throw Object.assign(new Error('Selected project does not belong to the selected client.'), { statusCode: 400 });
   const input = validateContractInput({ ...req.body, contractNumber: null, status: 'Draft' });
-  if (input.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
+  if (input.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber, tenantId: req.user.tenantId } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
   const milestones = sanitizeMilestones(req.body.milestones || []);
   const contract = await sequelize.transaction(async (transaction) => {
-    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(transaction), clientId: client.id, projectId: project?.id || null, tenantId: req.user?.tenantId, createdBy: req.user?.id || null }, { transaction });
+    const created = await Contract.create({ ...input, contractNumber: input.contractNumber || await nextContractNumber(req.user.tenantId, transaction), clientId: client.id, projectId: project?.id || null, tenantId: req.user?.tenantId, createdBy: req.user?.id || null }, { transaction });
     if (milestones.length) await ContractMilestone.bulkCreate(milestones.map((item) => ({ ...item, contractId: created.id })), { transaction });
     await createVersion(created, 'Initial contract version.', req.user?.id, transaction);
     
@@ -144,7 +153,11 @@ export const createClientContract = asyncHandler(async (req, res) => {
 });
 
 export const getContractById = asyncHandler(async (req, res) => {
-  const contract = contractResponse(await tenantFind(Contract, req.params.id, req.user.tenantId, { include: [projectInclude, clientInclude, documentInclude, milestoneInclude, versionInclude, invoiceInclude, sendHistoryInclude] }));
+  const contractRecord = await tenantFind(Contract, req.params.id, req.user.tenantId, { include: [projectInclude, clientInclude, documentInclude, milestoneInclude, versionInclude, invoiceInclude, sendHistoryInclude] });
+  if (!contractRecord) {
+    throw Object.assign(new Error('Contract not found.'), { statusCode: 404 });
+  }
+  const contract = contractResponse(contractRecord);
   contract.workflowHistory = await AuditLog.findAll({ where: { entityType: 'Contract', entityId: String(contract.id) }, attributes: ['id', 'action', 'description', 'createdAt', 'actorUsername'], order: [['createdAt', 'ASC']] });
   res.json({ contract });
 });
@@ -241,7 +254,8 @@ export const sendContractToClient = asyncHandler(async (req, res) => {
   const contract = await getContract(req.params.id, req.user.tenantId);
   if (contract.status !== 'Ready to Send') throw Object.assign(new Error('Contract must be Ready to Send before emailing it.'), { statusCode: 409 });
   const project = contract.project; const client = project?.client;
-  const email = contractEmailContent(contract);
+  const companyProfile = await CompanyProfile.findOne({ where: { tenantId: req.user.tenantId } });
+  const email = contractEmailContent(contract, companyProfile);
   const document = await ContractDocument.findOne({ where: { id: req.body.contractDocumentId, contractId: contract.id, documentType: 'Generated Contract' } });
   if (!document) throw Object.assign(new Error('Select a generated PDF belonging to this contract.'), { statusCode: 400 });
   const latest = await latestGeneratedPdf(contract.id);
@@ -251,7 +265,7 @@ export const sendContractToClient = asyncHandler(async (req, res) => {
   if (await ContractSendHistory.findOne({ where: { contractId: contract.id, status: 'Pending' } })) throw Object.assign(new Error('A send attempt is already in progress for this contract.'), { statusCode: 409 });
   const pending = await ContractSendHistory.create({ contractId: contract.id, contractDocumentId: document.id, recipientEmail: client.email, sentBy: req.user?.id || null, status: 'Pending' });
   try {
-    const result = await sendEmail({ ...email, attachments: [{ filename: document.originalFilename, content, contentType: 'application/pdf' }] });
+    const result = await sendEmail({ ...email, attachments: [{ filename: document.originalFilename, content, contentType: 'application/pdf' }], companyProfile });
     await sequelize.transaction(async (transaction) => {
       await pending.update({ status: 'Sent', sentAt: new Date(), messageId: safeMailValue(result?.messageId).slice(0, 255) || null }, { transaction });
       await contract.update({ status: 'Pending Signature' }, { transaction });

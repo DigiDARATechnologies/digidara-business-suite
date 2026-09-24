@@ -27,7 +27,7 @@ const studentPayload = (body) => ({
   feeRemindersEnabled: body.feeRemindersEnabled !== false,
 });
 
-const hasInvalidFees = (fees) => fees !== null && (!Number.isFinite(fees) || fees < 0);
+const hasInvalidFees = (fees) => fees !== null && (!Number.isFinite(fees) || fees < 0 || fees > 99999999.99);
 
 // @desc  Create a new student
 // @route POST /api/students
@@ -44,9 +44,17 @@ export const createStudent = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Please provide a valid email address.');
   }
+  if (name.length > 255) {
+    res.status(400);
+    throw new Error('Name cannot exceed 255 characters.');
+  }
+  if (email.length > 255) {
+    res.status(400);
+    throw new Error('Email cannot exceed 255 characters.');
+  }
   if (hasInvalidFees(fees)) {
     res.status(400);
-    throw new Error('Fees must be a positive number.');
+    throw new Error('Fees must be a positive number up to 99,999,999.99.');
   }
   if (payload.feeDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(payload.feeDueDate)) { res.status(400); throw new Error('Fee due date must use YYYY-MM-DD.'); }
 
@@ -111,9 +119,17 @@ export const updateStudent = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Please provide a valid email address.');
   }
+  if (payload.name && payload.name.length > 255) {
+    res.status(400);
+    throw new Error('Name cannot exceed 255 characters.');
+  }
+  if (email && email.length > 255) {
+    res.status(400);
+    throw new Error('Email cannot exceed 255 characters.');
+  }
   if (hasInvalidFees(fees)) {
     res.status(400);
-    throw new Error('Fees must be a positive number.');
+    throw new Error('Fees must be a positive number up to 99,999,999.99.');
   }
   if (payload.feeDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(payload.feeDueDate)) { res.status(400); throw new Error('Fee due date must use YYYY-MM-DD.'); }
 
