@@ -1,18 +1,18 @@
-import { Edit3, History, PhoneCall, Plus, Search, Trash2 } from "lucide-react";
+import { Edit3, History, PhoneCall, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
 import { useCallLogs, useStartCall } from "../api/calls";
 import { getErrorMessage } from "../api/client";
-import { useCustomers, useDeleteCustomer, useSaveCustomer } from "../api/customers";
+import { useAddCustomerField, useCustomerFields, useCustomers, useDeleteCustomer, useDeleteCustomerField, useSaveCustomer } from "../api/customers";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Drawer } from "../components/ui/Drawer";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
-import type { Customer, CustomerPayload } from "../types";
+import type { Customer, CustomerField, CustomerPayload } from "../types";
 import { formatDuration } from "../utils/formatDuration";
 import { buildLeads, tierLabel, tierTone } from "../utils/leads";
 import { normalizedStatus, statusTone } from "../utils/statusBadge";
@@ -31,7 +31,8 @@ const emptyCustomer: CustomerPayload = {
   language: "english",
   investigated_course: "",
   internship_or_course: "",
-  course_duration: ""
+  course_duration: "",
+  custom_fields: {}
 };
 
 export function Customers() {
@@ -57,6 +58,12 @@ export function Customers() {
   const formFields = showCourseFields
     ? (["name", "email", "phone", "language", ...COURSE_FIELDS] as const)
     : (["name", "email", "phone", "language"] as const);
+  // Every other workspace defines its own extra fields instead of the course ones.
+  const customFields = useCustomerFields();
+  const addField = useAddCustomerField();
+  const deleteField = useDeleteCustomerField();
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [newField, setNewField] = useState({ label: "", type: "text" as CustomerField["type"], options: "" });
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
@@ -109,9 +116,10 @@ export function Customers() {
             language: customer.language || "english",
             investigated_course: customer.investigated_course || "",
             internship_or_course: customer.internship_or_course || "",
-            course_duration: customer.course_duration || ""
+            course_duration: customer.course_duration || "",
+            custom_fields: { ...(customer.custom_fields || {}) }
           }
-        : emptyCustomer
+        : { ...emptyCustomer, custom_fields: {} }
     );
     setFormOpen(true);
   }
@@ -137,6 +145,31 @@ export function Customers() {
       toast.success(editing ? "Customer updated." : "Customer added.");
       setEditing(null);
       setFormOpen(false);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  }
+
+  async function submitNewField() {
+    const label = newField.label.trim();
+    if (!label) {
+      toast.error("Give the field a name.");
+      return;
+    }
+    const options = newField.options.split(",").map((item) => item.trim()).filter(Boolean);
+    try {
+      await addField.mutateAsync({ label, type: newField.type, options });
+      setNewField({ label: "", type: "text", options: "" });
+      toast.success(`Added "${label}".`);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  }
+
+  async function removeField(field: CustomerField) {
+    if (!confirm(`Remove the "${field.label}" field? Values already saved on customers are kept but no longer shown.`)) return;
+    try {
+      await deleteField.mutateAsync(field.id);
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
@@ -310,10 +343,74 @@ export function Customers() {
 
       <Modal title={editing ? "Edit customer" : "Add customer"} open={formOpen} onClose={() => setFormOpen(false)}>
         <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
+          {!showCourseFields && (
+            <div className="md:col-span-2">
+              <Button type="button" variant="secondary" onClick={() => setFieldsOpen((open) => !open)}>
+                <SlidersHorizontal size={15} />
+                Add fields
+              </Button>
+              {fieldsOpen && (
+                <div className="mt-3 space-y-3 rounded-xl border border-slate-200 p-3">
+                  {(customFields.data || []).length > 0 && (
+                    <ul className="space-y-1">
+                      {(customFields.data || []).map((field) => (
+                        <li key={field.id} className="flex items-center justify-between text-sm">
+                          <span>{field.label} <span className="text-slate-400">({field.type})</span></span>
+                          <button type="button" className="icon-btn" title="Remove field" onClick={() => removeField(field)}>
+                            <X size={14} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <label>
+                      <span className="label">Field name</span>
+                      <input className="field" value={newField.label} maxLength={60} placeholder="e.g. Budget" onChange={(event) => setNewField({ ...newField, label: event.target.value })} />
+                    </label>
+                    <label>
+                      <span className="label">Type</span>
+                      <select className="field" value={newField.type} onChange={(event) => setNewField({ ...newField, type: event.target.value as CustomerField["type"] })}>
+                        <option value="text">Text</option>
+                        <option value="number">Number</option>
+                        <option value="date">Date</option>
+                        <option value="select">Dropdown</option>
+                      </select>
+                    </label>
+                    {newField.type === "select" && (
+                      <label className="md:col-span-2">
+                        <span className="label">Options (comma separated)</span>
+                        <input className="field" value={newField.options} placeholder="Basic, Pro, Enterprise" onChange={(event) => setNewField({ ...newField, options: event.target.value })} />
+                      </label>
+                    )}
+                  </div>
+                  <Button type="button" disabled={addField.isPending} onClick={submitNewField}>Add field</Button>
+                </div>
+              )}
+            </div>
+          )}
           {formFields.map((field) => (
             <label key={field} className={field === "investigated_course" ? "md:col-span-2" : ""}>
               <span className="label">{field.replace(/_/g, " ")}</span>
               <input className="field" value={form[field] || ""} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
+            </label>
+          ))}
+          {!showCourseFields && (customFields.data || []).map((field) => (
+            <label key={field.key}>
+              <span className="label">{field.label}</span>
+              {field.type === "select" ? (
+                <select className="field" value={form.custom_fields?.[field.key] || ""} onChange={(event) => setForm({ ...form, custom_fields: { ...form.custom_fields, [field.key]: event.target.value } })}>
+                  <option value="">--</option>
+                  {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              ) : (
+                <input
+                  className="field"
+                  type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+                  value={form.custom_fields?.[field.key] || ""}
+                  onChange={(event) => setForm({ ...form, custom_fields: { ...form.custom_fields, [field.key]: event.target.value } })}
+                />
+              )}
             </label>
           ))}
           <div className="flex gap-3 md:col-span-2">

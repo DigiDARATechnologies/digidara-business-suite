@@ -302,6 +302,8 @@ def init_db():
         cursor.execute("ALTER TABLE customers ADD COLUMN internship_or_course VARCHAR(100) NULL")
     if "course_duration" not in cust_columns:
         cursor.execute("ALTER TABLE customers ADD COLUMN course_duration VARCHAR(100) NULL")
+    if "custom_fields" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN custom_fields JSON NULL")
     customers_source_just_added = "source" not in cust_columns
     if customers_source_just_added:
         # Which channel first brought this customer in -- 'inbound' (they
@@ -703,6 +705,22 @@ def init_db():
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uq_tenant_synonym (tenant_id, lang, term),
             INDEX idx_tenant_synonym (tenant_id)
+        )
+    """)
+    # Per-tenant custom customer fields ("Add fields" in the Add customer popup).
+    # Values live in customers.custom_fields (JSON) keyed by field_key.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS customer_field_definitions (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            field_key VARCHAR(40) NOT NULL,
+            label VARCHAR(60) NOT NULL,
+            field_type VARCHAR(10) NOT NULL DEFAULT 'text',
+            options JSON NULL,
+            position INT NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_customer_field (tenant_id, field_key),
+            INDEX idx_customer_field_tenant (tenant_id)
         )
     """)
     cursor.execute("""

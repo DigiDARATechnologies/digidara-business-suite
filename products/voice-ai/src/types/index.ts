@@ -7,8 +7,17 @@ export interface Customer {
   investigated_course?: string | null;
   internship_or_course?: string | null;
   course_duration?: string | null;
+  custom_fields?: Record<string, string>;
   source: "inbound" | "outbound";
   created_at: string;
+}
+
+export interface CustomerField {
+  id: number;
+  key: string;
+  label: string;
+  type: "text" | "number" | "date" | "select";
+  options: string[];
 }
 
 export type CustomerPayload = Omit<Customer, "id" | "created_at" | "source">;
