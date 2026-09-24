@@ -5,8 +5,15 @@ from extensions import db
 class Role(db.Model):
     __tablename__ = "roles"
 
+    __table_args__ = (
+        # A custom role belongs to one tenant: two tenants may each define
+        # their own "manager" role without colliding or seeing each other's.
+        db.UniqueConstraint("tenant_id", "key", name="uq_roles_tenant_key"),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
-    key = db.Column(db.Text, nullable=False, unique=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    key = db.Column(db.Text, nullable=False)
     label = db.Column(db.Text, nullable=False)
     description = db.Column(db.Text)
     is_system = db.Column(db.Integer, nullable=False, default=0)

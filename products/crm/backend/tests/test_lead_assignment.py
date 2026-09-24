@@ -361,7 +361,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(response.get_json()["message"], "This follow-up has already been sent.")
 
     def test_staff_scheduled_run_is_scoped_to_assigned_leads(self):
-        db.session.add(RolePermission(role="staff", page_key="ai_followups", action="run", allowed=1))
+        db.session.add(RolePermission(tenant_id=1, role="staff", page_key="ai_followups", action="run", allowed=1))
         settings = CompanySettings(id=1, ai_followups_enabled=True, ai_followup_max_count=6, tenant_id=1)
         own = Lead(
             name="My Due Lead", phone="9000000014", service="Course", assigned_to=self.staff.id,
@@ -383,8 +383,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     def test_staff_menu_access_follows_configured_permission_rows(self):
         db.session.add_all([
-            RolePermission(role="staff", page_key="leads", action="assign", allowed=1),
-            RolePermission(role="staff", page_key="reports", action="view", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="leads", action="assign", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="reports", action="view", allowed=1),
         ])
         db.session.commit()
 

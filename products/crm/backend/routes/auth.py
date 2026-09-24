@@ -49,10 +49,10 @@ def record_failed_login(login):
 
 def auth_user(user):
     data = user.to_dict()
-    data["permission_role"] = permission_role(user.role)
-    role = Role.query.filter_by(key=data["permission_role"]).first()
+    data["permission_role"] = permission_role(user.role, user.tenant_id)
+    role = Role.query.filter_by(tenant_id=user.tenant_id, key=data["permission_role"]).first()
     data["role_label"] = role.label if role else ("Administrator" if data["permission_role"] == "admin" else "Staff")
-    data["permissions"] = serialize_permissions(user.role)
+    data["permissions"] = serialize_permissions(user.role, user.tenant_id)
     return data
 
 

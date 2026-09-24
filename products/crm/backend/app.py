@@ -23,8 +23,8 @@ from routes.settings import bp as settings_bp
 from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
-from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
-from models import Role, RolePermission
+from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed, ensure_tenant_roles
+from models import Role, RolePermission, Tenant
 
 
 MYSQL_REQUIRED_TABLES = {
@@ -64,9 +64,10 @@ def is_sqlite(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite")
 
 
-# Every table that carries a tenant_id column (all models except Role/
-# RolePermission, which stay tenant-agnostic -- see models/role.py,
-# models/role_permission.py and migrations/20260916_tenant_isolation.sql).
+# Every table that carries a tenant_id column. Role/RolePermission joined
+# the list in migrations/20260924_tenant_scoped_roles.sql: roles and the
+# permission matrix are per tenant, so one tenant's admin can never change
+# another tenant's access rules.
 TENANT_OWNED_TABLES = [
     "users", "login_otp_challenges", "leads", "ai_followup_history",
     "ai_followup_templates", "ai_followup_prompt_logs", "customers",
@@ -75,7 +76,8 @@ TENANT_OWNED_TABLES = [
     "ai_action_logs", "workflow_rules", "workflow_rule_runs", "campaigns",
     "campaign_recipients", "whatsapp_templates", "message_events",
     "message_logs", "communication_summaries", "activity_log",
-    "notifications", "company_settings", "integrations",
+    "notifications", "company_settings", "integrations", "roles",
+    "role_permissions",
 ]
 
 
@@ -500,23 +502,24 @@ def ensure_role_permissions(app):
             if name not in existing:
                 db.session.execute(text(f"ALTER TABLE role_permissions ADD COLUMN {name} {kind}"))
         db.session.commit()
-        for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
-            if not Role.query.filter_by(key=key).first():
-                db.session.add(Role(key=key, label=label, description=description, is_system=1, is_active=1))
-        db.session.flush()
-        configured_roles = [{"key": role.key} for role in Role.query.filter(Role.is_active == 1).all()]
-        for role in configured_roles:
-            role_key = role["key"]
-            for page in PERMISSION_PAGES:
-                for action in page["actions"]:
-                    exists = RolePermission.query.filter_by(role=role_key, page_key=page["key"], action=action).first()
-                    if not exists:
-                        db.session.add(RolePermission(
-                            role=role_key,
-                            page_key=page["key"],
-                            action=action,
-                            allowed=1 if default_allowed(role_key, page["key"], action) else 0,
-                        ))
+        # Roles and their permission rows belong to a tenant: seed each
+        # tenant's own admin/staff roles and default permission matrix.
+        for tenant in Tenant.query.all():
+            ensure_tenant_roles(tenant.id)
+            db.session.flush()
+            for role in Role.query.filter(Role.tenant_id == tenant.id, Role.is_active == 1).all():
+                role_key = role.key
+                for page in PERMISSION_PAGES:
+                    for action in page["actions"]:
+                        exists = RolePermission.query.filter_by(tenant_id=tenant.id, role=role_key, page_key=page["key"], action=action).first()
+                        if not exists:
+                            db.session.add(RolePermission(
+                                tenant_id=tenant.id,
+                                role=role_key,
+                                page_key=page["key"],
+                                action=action,
+                                allowed=1 if default_allowed(role_key, page["key"], action, tenant.id) else 0,
+                            ))
         db.session.commit()
 
 

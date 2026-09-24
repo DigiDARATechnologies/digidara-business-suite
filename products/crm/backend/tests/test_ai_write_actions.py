@@ -133,7 +133,7 @@ class AIWriteActionsTestCase(unittest.TestCase):
 
     def test_confirm_is_denied_when_permission_was_revoked_after_proposal(self):
         action = self.make_pending_action("task_update", "task", self.task.id, {"priority": "High"}, self.staff.id)
-        db.session.add(RolePermission(role="staff", page_key="tasks", action="update", allowed=0))
+        db.session.add(RolePermission(tenant_id=1, role="staff", page_key="tasks", action="update", allowed=0))
         db.session.commit()
 
         response = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.staff_headers)

@@ -32,6 +32,7 @@ DROP TABLE IF EXISTS program_enrollments;
 
 CREATE TABLE IF NOT EXISTS roles (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id   INT UNSIGNED NOT NULL DEFAULT 1,
     `key`       VARCHAR(30) NOT NULL,
     label       VARCHAR(80) NOT NULL,
     description VARCHAR(255) NULL,
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS roles (
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     PRIMARY KEY (id),
-    UNIQUE KEY uq_roles_key (`key`),
+    UNIQUE KEY uq_roles_tenant_key (tenant_id, `key`),
     KEY idx_roles_active_label (is_active, label),
     CONSTRAINT chk_roles_system CHECK (is_system IN (0, 1)),
     CONSTRAINT chk_roles_active CHECK (is_active IN (0, 1))
@@ -120,6 +121,7 @@ CREATE TABLE IF NOT EXISTS login_otp_challenges (
 
 CREATE TABLE IF NOT EXISTS role_permissions (
     id        INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL DEFAULT 1,
     role      VARCHAR(30) NOT NULL,
     page_key  VARCHAR(80) NOT NULL,
     action    VARCHAR(80) NOT NULL,
@@ -128,7 +130,7 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     updated_at DATETIME NULL,
 
     PRIMARY KEY (id),
-    UNIQUE KEY uq_role_permissions_scope (role, page_key, action),
+    UNIQUE KEY uq_role_permissions_scope (tenant_id, role, page_key, action),
     KEY idx_role_permissions_role (role),
     KEY idx_role_permissions_page (page_key),
     KEY idx_role_permissions_updated (role, updated_at),
