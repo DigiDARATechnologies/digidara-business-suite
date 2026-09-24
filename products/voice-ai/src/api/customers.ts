@@ -64,6 +64,15 @@ export function useAddCustomerField() {
   });
 }
 
+export function useUpdateCustomerField() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: number; label: string; options: string[] }) =>
+      (await api.put<CustomerField>(`/customers/fields/${input.id}`, { label: input.label, options: input.options })).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: fieldsKey })
+  });
+}
+
 export function useDeleteCustomerField() {
   const queryClient = useQueryClient();
   return useMutation({

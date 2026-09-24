@@ -104,6 +104,37 @@ def create_definition(
             "options": cleaned if field_type == "select" else []}
 
 
+def update_definition(
+    conn: Any, tenant_id: int, definition_id: int, label: str, options: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Rename a field and/or change a dropdown's options.
+
+    The key and the type are fixed: values already saved on customers are stored
+    under the key, and changing the type could leave them invalid. Returns None
+    when the field does not exist for this tenant.
+    """
+    current = next((item for item in list_definitions(conn, tenant_id) if item["id"] == definition_id), None)
+    if current is None:
+        return None
+    label = (label or "").strip()
+    if not label or len(label) > MAX_LABEL_LENGTH:
+        raise CustomFieldError(f"Field name is required (max {MAX_LABEL_LENGTH} characters).")
+    cleaned: List[str] = current["options"]
+    if current["type"] == "select":
+        cleaned = _clean_options(options)
+        if not cleaned:
+            raise CustomFieldError("A dropdown field needs at least one option.")
+        if len(cleaned) > MAX_OPTIONS:
+            raise CustomFieldError(f"A dropdown field can have at most {MAX_OPTIONS} options.")
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE customer_field_definitions SET label=%s, options=%s WHERE id=%s AND tenant_id=%s",
+        (label, json.dumps(cleaned) if current["type"] == "select" else None, definition_id, tenant_id),
+    )
+    conn.commit()
+    return {**current, "label": label, "options": cleaned if current["type"] == "select" else []}
+
+
 def delete_definition(conn: Any, tenant_id: int, definition_id: int) -> bool:
     cursor = conn.cursor()
     cursor.execute(

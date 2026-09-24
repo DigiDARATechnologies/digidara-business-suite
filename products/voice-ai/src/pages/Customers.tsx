@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
 import { useCallLogs, useStartCall } from "../api/calls";
 import { getErrorMessage } from "../api/client";
-import { useAddCustomerField, useCustomerFields, useCustomers, useDeleteCustomer, useDeleteCustomerField, useSaveCustomer } from "../api/customers";
+import { useAddCustomerField, useCustomerFields, useCustomers, useDeleteCustomer, useDeleteCustomerField, useSaveCustomer, useUpdateCustomerField } from "../api/customers";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -62,6 +62,8 @@ export function Customers() {
   const customFields = useCustomerFields();
   const addField = useAddCustomerField();
   const deleteField = useDeleteCustomerField();
+  const updateField = useUpdateCustomerField();
+  const [editingFieldId, setEditingFieldId] = useState<number | null>(null);
   const [fieldsOpen, setFieldsOpen] = useState(false);
   const [newField, setNewField] = useState({ label: "", type: "text" as CustomerField["type"], options: [] as string[], draft: "" });
 
@@ -141,7 +143,16 @@ export function Customers() {
       return;
     }
     try {
-      await saveCustomer.mutateAsync({ id: editing?.id, payload: form });
+      // A dropdown option that was removed from the field can no longer be saved
+      // (the server only accepts current options); drop such stale values.
+      const definitions = customFields.data || [];
+      const custom_fields = Object.fromEntries(
+        Object.entries(form.custom_fields || {}).filter(([key, value]) => {
+          const definition = definitions.find((item) => item.key === key);
+          return definition ? definition.type !== "select" || definition.options.includes(value) : false;
+        })
+      );
+      await saveCustomer.mutateAsync({ id: editing?.id, payload: { ...form, custom_fields } });
       toast.success(editing ? "Customer updated." : "Customer added.");
       setEditing(null);
       setFormOpen(false);
@@ -163,9 +174,15 @@ export function Customers() {
       return;
     }
     try {
-      await addField.mutateAsync({ label, type: newField.type, options: newField.type === "select" ? options : [] });
+      if (editingFieldId !== null) {
+        await updateField.mutateAsync({ id: editingFieldId, label, options: newField.type === "select" ? options : [] });
+        toast.success(`Updated "${label}".`);
+      } else {
+        await addField.mutateAsync({ label, type: newField.type, options: newField.type === "select" ? options : [] });
+        toast.success(`Added "${label}".`);
+      }
+      setEditingFieldId(null);
       setNewField({ label: "", type: "text", options: [], draft: "" });
-      toast.success(`Added "${label}".`);
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
@@ -180,10 +197,21 @@ export function Customers() {
     setNewField((state) => ({ ...state, options: commitOption(state.options, state.draft), draft: "" }));
   }
 
+  function startEditField(field: CustomerField) {
+    setEditingFieldId(field.id);
+    setNewField({ label: field.label, type: field.type, options: [...field.options], draft: "" });
+  }
+
+  function cancelEditField() {
+    setEditingFieldId(null);
+    setNewField({ label: "", type: "text", options: [], draft: "" });
+  }
+
   async function removeField(field: CustomerField) {
     if (!confirm(`Remove the "${field.label}" field? Values already saved on customers are kept but no longer shown.`)) return;
     try {
       await deleteField.mutateAsync(field.id);
+      if (editingFieldId === field.id) cancelEditField();
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
@@ -370,9 +398,14 @@ export function Customers() {
                       {(customFields.data || []).map((field) => (
                         <li key={field.id} className="flex items-center justify-between text-sm">
                           <span>{field.label} <span className="text-slate-400">({field.type === "select" ? `dropdown: ${field.options.join(", ")}` : field.type})</span></span>
-                          <button type="button" className="icon-btn" title="Remove field" onClick={() => removeField(field)}>
-                            <X size={14} />
-                          </button>
+                          <span className="flex gap-1">
+                            <button type="button" className="icon-btn" title="Edit field" onClick={() => startEditField(field)}>
+                              <Edit3 size={14} />
+                            </button>
+                            <button type="button" className="icon-btn" title="Remove field" onClick={() => removeField(field)}>
+                              <X size={14} />
+                            </button>
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -384,7 +417,7 @@ export function Customers() {
                     </label>
                     <label>
                       <span className="label">Type</span>
-                      <select className="field" value={newField.type} onChange={(event) => setNewField({ ...newField, type: event.target.value as CustomerField["type"] })}>
+                      <select className="field" value={newField.type} disabled={editingFieldId !== null} title={editingFieldId !== null ? "The type of an existing field can't be changed" : undefined} onChange={(event) => setNewField({ ...newField, type: event.target.value as CustomerField["type"] })}>
                         <option value="text">Text</option>
                         <option value="number">Number</option>
                         <option value="date">Date</option>
@@ -425,7 +458,14 @@ export function Customers() {
                       </div>
                     )}
                   </div>
-                  <Button type="button" disabled={addField.isPending} onClick={submitNewField}>Add field</Button>
+                  <div className="flex gap-2">
+                    <Button type="button" disabled={addField.isPending || updateField.isPending} onClick={submitNewField}>
+                      {editingFieldId !== null ? "Save field" : "Add field"}
+                    </Button>
+                    {editingFieldId !== null && (
+                      <Button type="button" variant="secondary" onClick={cancelEditField}>Cancel</Button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

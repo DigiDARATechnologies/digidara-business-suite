@@ -72,6 +72,32 @@ class DefinitionTests(unittest.TestCase):
         with self.assertRaises(fields.CustomFieldError):
             fields.create_definition(conn, 7, "Too big", "select", many + ["one more"])
 
+    def test_update_renames_and_replaces_options_but_keeps_key_and_type(self):
+        conn = MagicMock()
+        cursor = conn.cursor.return_value
+        cursor.fetchall.return_value = [{"id": 4, "field_key": "plan", "label": "Plan", "field_type": "select", "options": '["Basic"]'}]
+        out = fields.update_definition(conn, 7, 4, "Pricing plan", ["Basic", "Pro", "Pro", " "])
+        self.assertEqual({"id": 4, "key": "plan", "label": "Pricing plan", "type": "select", "options": ["Basic", "Pro"]}, out)
+        sql, params = cursor.execute.call_args.args
+        self.assertIn("UPDATE customer_field_definitions SET label=%s, options=%s WHERE id=%s AND tenant_id=%s", sql)
+        self.assertEqual(("Pricing plan", '["Basic", "Pro"]', 4, 7), params)
+
+    def test_update_of_a_non_select_ignores_options_and_rules_apply(self):
+        conn = MagicMock()
+        cursor = conn.cursor.return_value
+        cursor.fetchall.return_value = [{"id": 1, "field_key": "budget", "label": "Budget", "field_type": "number", "options": None}]
+        self.assertEqual([], fields.update_definition(conn, 7, 1, "Max budget", ["x"])["options"])
+        with self.assertRaises(fields.CustomFieldError):
+            fields.update_definition(conn, 7, 1, "  ", None)
+        cursor.fetchall.return_value = [{"id": 2, "field_key": "plan", "label": "Plan", "field_type": "select", "options": '["a"]'}]
+        with self.assertRaises(fields.CustomFieldError):
+            fields.update_definition(conn, 7, 2, "Plan", [])
+
+    def test_update_of_another_tenants_or_missing_field_is_none(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = []
+        self.assertIsNone(fields.update_definition(conn, 7, 99, "X", None))
+
     def test_field_limit(self):
         conn, _ = self._conn([f"f{i}" for i in range(fields.MAX_FIELDS_PER_TENANT)])
         with self.assertRaises(fields.CustomFieldError):
@@ -134,6 +160,13 @@ class FieldRoutesTests(unittest.TestCase):
         with patch.object(api.customer_fields_service, "delete_definition", return_value=False):
             with self.assertRaises(HTTPException) as raised:
                 api.delete_customer_field(3, admin={"tenant_id": 5}, db=MagicMock())
+        self.assertEqual(404, raised.exception.status_code)
+
+    def test_updating_a_missing_field_is_a_404(self):
+        from app.api import customer as api
+        with patch.object(api.customer_fields_service, "update_definition", return_value=None):
+            with self.assertRaises(HTTPException) as raised:
+                api.update_customer_field(3, api.FieldDefinitionUpdate(label="X"), admin={"tenant_id": 5}, db=MagicMock())
         self.assertEqual(404, raised.exception.status_code)
 
     def test_field_routes_are_registered_before_the_id_route(self):

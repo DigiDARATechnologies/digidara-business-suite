@@ -89,6 +89,22 @@ def add_customer_field(body: FieldDefinitionIn, admin=Depends(current_admin), db
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
 
 
+class FieldDefinitionUpdate(BaseModel):
+    label: str = Field(..., min_length=1, max_length=60)
+    options: list[str] = Field(default_factory=list, description="Choices for a select field")
+
+
+@router.put("/customers/fields/{field_id}", summary="Rename a custom customer field or change its dropdown options")
+def update_customer_field(field_id: int, body: FieldDefinitionUpdate, admin=Depends(current_admin), db: pymysql.Connection = Depends(get_db)):
+    try:
+        updated = customer_fields_service.update_definition(db, admin["tenant_id"], field_id, body.label, body.options)
+    except customer_fields_service.CustomFieldError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    if updated is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Field not found.")
+    return updated
+
+
 @router.delete("/customers/fields/{field_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Remove a custom customer field")
 def delete_customer_field(field_id: int, admin=Depends(current_admin), db: pymysql.Connection = Depends(get_db)):
     if not customer_fields_service.delete_definition(db, admin["tenant_id"], field_id):
