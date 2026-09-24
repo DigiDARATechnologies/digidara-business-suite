@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - product/crm
+      - product/crm_latest
     paths:
       - "products/crm/**"
       - ".github/workflows/crm-ci.yml"
