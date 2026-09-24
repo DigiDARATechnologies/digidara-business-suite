@@ -13,6 +13,7 @@ const TABS = [
   ["options", "Lead Options", "Course, internship and project lists"],
   ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards"],
   ["permissions", "Permissions", "Role-based page and action access"],
+  ["connections", "Connected products", "Voice AI and Chatbot links"],
 ];
 
 export default function Settings() {
@@ -23,6 +24,7 @@ export default function Settings() {
   const [integrationDraft, setIntegrationDraft] = useState({});
   const [permissionConfig, setPermissionConfig] = useState({ roles: [], pages: [], permissions: {} });
   const [selectedRole, setSelectedRole] = useState("staff");
+  const [connections, setConnections] = useState([]);
   const [newOption, setNewOption] = useState({ courses: "", internships: "", services: "" });
   const [saving, setSaving] = useState("");
   const [toast, setToast] = useState(null);
@@ -32,8 +34,9 @@ export default function Settings() {
   const load = async () => {
     try {
       const requests = [api.get("/settings/company"), api.get("/settings/integrations")];
-      if (mayManage) requests.push(api.get("/settings/permissions"));
-      const [company, integrationStatus, permissions] = await Promise.all(requests);
+      if (mayManage) requests.push(api.get("/settings/permissions"), api.get("/settings/connections"));
+      const [company, integrationStatus, permissions, links] = await Promise.all(requests);
+      if (links) setConnections(links.data);
       setForm(company.data);
       setIntegrations(integrationStatus.data);
       setIntegrationDraft({
@@ -182,7 +185,21 @@ export default function Settings() {
     }
   };
 
-  const visibleTabs = TABS.filter(([key]) => key !== "permissions" || mayManage);
+  const visibleTabs = TABS.filter(([key]) => !["permissions", "connections"].includes(key) || mayManage);
+  const pendingConnections = connections.filter((link) => link.status === "pending").length;
+
+  const decideConnection = async (link, decision) => {
+    setSaving(`link-${link.id}`);
+    try {
+      const { data } = await api.post(`/settings/connections/${link.id}/${decision}`);
+      setConnections((rows) => rows.map((row) => (row.id === data.id ? data : row)));
+      setToast({ type: "success", message: decision === "approve" ? "Connected. Leads from this account will now arrive here." : "Connection declined. Its leads stay on hold." });
+    } catch (error) {
+      notifyError(error, "Could not update the connection", setToast);
+    } finally {
+      setSaving("");
+    }
+  };
   const [startTime = "09:00", endTime = "18:00"] = String(form.ai_followup_business_hours || "09:00-18:00").split("-");
   const workingDays = String(form.ai_followup_working_days || "").split(",");
 
@@ -204,7 +221,7 @@ export default function Settings() {
       <nav className="settings-nav" aria-label="Settings sections">
         {visibleTabs.map(([key, label, description]) => (
           <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
-            <strong>{label}</strong><span>{description}</span>
+            <strong>{label}{key === "connections" && pendingConnections > 0 ? ` (${pendingConnections} to approve)` : ""}</strong><span>{description}</span>
           </button>
         ))}
       </nav>
@@ -301,6 +318,31 @@ export default function Settings() {
               </div>
             </section>
           </div>
+        </Card>
+      )}
+
+      {tab === "connections" && mayManage && (
+        <Card>
+          <SettingsHead title="Connected products" description="Voice AI and Chatbot accounts are matched to this CRM by the account owner's email. A match only starts sending leads after an administrator here approves it." />
+          {connections.length === 0 ? (
+            <p className="muted">No products have asked to connect yet. When a Voice AI or Chatbot account whose owner email matches an administrator here syncs a lead, it will appear for approval.</p>
+          ) : (
+            <div className="settings-stack">
+              {connections.map((link) => (
+                <div key={link.id} className="settings-row">
+                  <div>
+                    <strong>{integrationName(link.source_system.replace("_", "-"))}</strong>
+                    <p className="muted">Account {link.owner_email || link.source_tenant_id} · workspace {link.source_tenant_id}</p>
+                    <strong className={`link-status ${link.status}`}>{{ active: "Connected", pending: "Waiting for your approval", rejected: "Declined" }[link.status] || link.status}</strong>
+                  </div>
+                  <div>
+                    {link.status !== "active" && <Button disabled={saving === `link-${link.id}`} onClick={() => decideConnection(link, "approve")}>{link.status === "pending" ? "Approve" : "Reconnect"}</Button>}
+                    {link.status !== "rejected" && <Button variant="ghost" disabled={saving === `link-${link.id}`} onClick={() => decideConnection(link, "reject")}>{link.status === "pending" ? "Decline" : "Disconnect"}</Button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       )}
 

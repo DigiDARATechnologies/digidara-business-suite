@@ -117,6 +117,24 @@ def ensure_tenant_columns(app):
         db.session.commit()
 
 
+def ensure_tenant_sync_source_columns(app):
+    """SQLite dev parity for migrations/20260924_tenant_link_confirmation_up.sql."""
+    if not is_sqlite(app):
+        return
+    with app.app_context():
+        existing = {row[1] for row in db.session.execute(text("PRAGMA table_info(tenant_sync_sources)")).all()}
+        columns = {
+            "status": "VARCHAR(20) NOT NULL DEFAULT 'active'",
+            "owner_email": "VARCHAR(190)",
+            "confirmed_by": "INTEGER",
+            "confirmed_at": "DATETIME",
+        }
+        for name, kind in columns.items():
+            if existing and name not in existing:
+                db.session.execute(text(f"ALTER TABLE tenant_sync_sources ADD COLUMN {name} {kind}"))
+        db.session.commit()
+
+
 def validate_mysql_schema(app):
     if is_sqlite(app):
         return
@@ -557,6 +575,7 @@ def create_app():
         with app.app_context():
             db.create_all()
         ensure_tenant_columns(app)
+        ensure_tenant_sync_source_columns(app)
         ensure_company_settings_columns(app)
         ensure_lead_columns(app)
         ensure_campaign_columns(app)

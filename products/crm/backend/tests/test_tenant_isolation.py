@@ -309,19 +309,23 @@ class TenantIsolationTestCase(unittest.TestCase):
         lead = Lead.query.filter_by(phone="9000009999").first()
         self.assertEqual(lead.tenant_id, 2)
 
-    def test_unmapped_source_tenant_falls_back_to_legacy_tenant(self):
+    def test_unmapped_source_tenant_is_not_routed_to_another_customers_tenant(self):
+        # Two customers exist, so an unmapped source must NOT land in tenant 1
+        # (the old behavior leaked every unmapped customer's leads into it).
         response = self._post_synced_lead("9000008888", "some-unmapped-voice-tenant")
-        self.assertEqual(response.status_code, 201)
-        lead = Lead.query.filter_by(phone="9000008888").first()
-        self.assertEqual(lead.tenant_id, 1)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["code"], "tenant_link_unmatched")
+        self.assertIsNone(Lead.query.filter_by(phone="9000008888").first())
 
     def test_dedup_does_not_merge_two_tenants_leads_with_the_same_phone(self):
         db.session.add(TenantSyncSource(crm_tenant_id=2, source_system="voice_ai", source_tenant_id="voice-tenant-99"))
         db.session.commit()
 
         same_phone = "9000007777"
+        db.session.add(TenantSyncSource(crm_tenant_id=1, source_system="voice_ai", source_tenant_id="voice-tenant-1"))
+        db.session.commit()
         self._post_synced_lead(same_phone, "voice-tenant-99")  # -> tenant 2
-        self._post_synced_lead(same_phone, None)  # unmapped -> tenant 1 (legacy)
+        self._post_synced_lead(same_phone, "voice-tenant-1")  # -> tenant 1
 
         leads = Lead.query.filter_by(phone=same_phone).all()
         self.assertEqual(len(leads), 2)

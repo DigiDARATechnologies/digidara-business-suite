@@ -1114,6 +1114,10 @@ CREATE TABLE IF NOT EXISTS tenant_sync_sources (
     source_system    VARCHAR(40) NOT NULL,
     source_tenant_id VARCHAR(190) NOT NULL,
     created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status           VARCHAR(20) NOT NULL DEFAULT 'active',
+    owner_email      VARCHAR(190) NULL,
+    confirmed_by     INT UNSIGNED NULL,
+    confirmed_at     DATETIME NULL,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_tenant_sync_source (source_system, source_tenant_id),

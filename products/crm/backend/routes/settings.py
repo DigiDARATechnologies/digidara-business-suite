@@ -1,8 +1,9 @@
 import re
+from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, abort, jsonify, request
 from extensions import db
-from models import CompanySettings, RolePermission, User
+from models import CompanySettings, RolePermission, TenantSyncSource, User
 from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
@@ -320,3 +321,46 @@ def save_permissions():
             continue
     db.session.commit()
     return jsonify(permission_response())
+
+
+def _connection_or_404(link_id):
+    link = TenantSyncSource.query.filter_by(id=link_id, crm_tenant_id=current_tenant_id()).first()
+    if link is None:
+        abort(404)
+    return link
+
+
+@bp.get("/connections")
+@admin_required
+def list_connections():
+    """Other DigiDARA products (Voice AI, Chatbot) linked to this CRM
+    workspace. A link found by matching the product's owner email starts as
+    "pending" and routes nothing until an admin approves it."""
+    rows = TenantSyncSource.query.filter_by(crm_tenant_id=current_tenant_id())
+    return jsonify([link.to_dict() for link in rows.order_by(TenantSyncSource.status, TenantSyncSource.id.desc()).all()])
+
+
+@bp.post("/connections/<int:link_id>/approve")
+@admin_required
+def approve_connection(link_id):
+    link = _connection_or_404(link_id)
+    link.status = "active"
+    link.confirmed_by = current_user().id
+    link.confirmed_at = datetime.utcnow()
+    log_activity(current_user().id, "product_link_approved", "tenant_sync_source", link.id, f"{link.source_system}:{link.source_tenant_id}")
+    db.session.commit()
+    return jsonify(link.to_dict())
+
+
+@bp.post("/connections/<int:link_id>/reject")
+@admin_required
+def reject_connection(link_id):
+    """Decline a pending request, or disconnect an active link. Leads from
+    that product are held (never rerouted) until it is approved again."""
+    link = _connection_or_404(link_id)
+    link.status = "rejected"
+    link.confirmed_by = current_user().id
+    link.confirmed_at = datetime.utcnow()
+    log_activity(current_user().id, "product_link_rejected", "tenant_sync_source", link.id, f"{link.source_system}:{link.source_tenant_id}")
+    db.session.commit()
+    return jsonify(link.to_dict())
