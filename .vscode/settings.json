@@ -1,0 +1,10 @@
+{
+  // Tailwind directives are resolved by PostCSS at build time
+  // (products/people/client/postcss.config.js + tailwind.config.js), so
+  // `@tailwind base/components/utilities` in
+  // products/people/client/src/index.css are valid. VS Code's built-in CSS
+  // validator does not know them and reports "Unknown at rule @tailwind".
+  // The real verification is `npm run build`, so that editor hint is disabled
+  // here instead of being reported on every open of the stylesheet.
+  "css.lint.unknownAtRules": "ignore"
+}
