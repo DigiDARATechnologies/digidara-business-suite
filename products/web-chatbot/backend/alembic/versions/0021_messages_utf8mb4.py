@@ -15,10 +15,18 @@ forward. ALTER DATABASE with no name applies to the connection's current
 database, so this doesn't need to know the schema name (it differs across
 environments -- see the DATABASE_URL values in .env.example).
 
+Every table is converted, not just messages: MySQL 8 rejects converting one
+side of a foreign key on its own (error 3780, e.g. messages.conversation_id
+vs conversations.id), so the whole schema moves together with
+FOREIGN_KEY_CHECKS off for the duration and ends up consistent again.
+Tables already on utf8mb4_unicode_ci are skipped, so this is a no-op on
+databases that were provisioned with that default.
+
 Revision ID: 0021_messages_utf8mb4
 Revises: 0020_processed_webhook_events
 Create Date: 2026-09-24
 """
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0021_messages_utf8mb4"
@@ -29,11 +37,21 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
-    op.execute("ALTER TABLE messages CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    tables = op.get_bind().execute(sa.text(
+        "SELECT TABLE_NAME FROM information_schema.TABLES "
+        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' "
+        "AND (TABLE_COLLATION IS NULL OR TABLE_COLLATION <> 'utf8mb4_unicode_ci')"
+    )).scalars().all()
+    op.execute("SET FOREIGN_KEY_CHECKS = 0")
+    try:
+        for table in tables:
+            op.execute(f"ALTER TABLE `{table}` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    finally:
+        op.execute("SET FOREIGN_KEY_CHECKS = 1")
 
 
 def downgrade() -> None:
-    # Safe only if no 4-byte character has been stored since the upgrade --
-    # MySQL itself enforces that: this fails loudly with error 1366 rather
-    # than silently truncating/corrupting data if that's not the case.
-    op.execute("ALTER TABLE messages CONVERT TO CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci")
+    # Intentionally a no-op: the upgrade only widens the charset, and
+    # narrowing back to utf8mb3 would fail (error 1366) on any row that has
+    # since stored a 4-byte character.
+    pass
