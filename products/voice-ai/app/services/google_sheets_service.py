@@ -11,6 +11,7 @@ import traceback
 
 import urllib.request
 import datetime
+from urllib.parse import urljoin, urlparse
 import email.utils
 import google.auth._helpers
 
@@ -48,21 +49,80 @@ def _ensure_time_sync():
         print(f"[GoogleSheets][TimeSync] Warning: could not measure time offset: {e}")
 
 
+class InvalidSheetUrlError(ValueError):
+    """sheet_url is not a Google Sheets link or spreadsheet ID we may fetch."""
+
+
+_SHEET_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
+_SHEET_PATH_RE = re.compile(r"/spreadsheets/d/([A-Za-z0-9_-]+)(?:/.*)?")
+# The only host a sheet link may point at. Everything the server fetches or
+# opens is rebuilt from the extracted spreadsheet ID, never from the raw input.
+_ALLOWED_SHEET_HOSTS = {"docs.google.com"}
+# Google's CSV export may redirect to a per-document download host.
+_ALLOWED_REDIRECT_HOST_SUFFIXES = (".google.com", ".googleusercontent.com")
+_MAX_REDIRECTS = 5
+
+
+def extract_spreadsheet_id(sheet_url: str) -> str:
+    """Return the spreadsheet ID from a Google Sheets link or a bare ID.
+
+    BUG-001 (SSRF): sheet_url is client input and used to be fetched verbatim
+    (any http(s) URL: loopback, private ranges, cloud metadata). Only an https
+    docs.google.com/spreadsheets/d/<id> link, or a bare ID, is accepted.
+    """
+    value = str(sheet_url or "").strip()
+    if _SHEET_ID_RE.fullmatch(value):
+        return value
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError:
+        raise InvalidSheetUrlError("sheet_url is not a valid Google Sheets link") from None
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in _ALLOWED_SHEET_HOSTS or port not in (None, 443) or parsed.username or parsed.password:
+        raise InvalidSheetUrlError(
+            "sheet_url must be a Google Sheets link (https://docs.google.com/spreadsheets/d/<id>/...) or a spreadsheet ID"
+        )
+    match = _SHEET_PATH_RE.fullmatch(parsed.path)
+    if not match:
+        raise InvalidSheetUrlError("sheet_url must point to a Google spreadsheet (/spreadsheets/d/<id>)")
+    return match.group(1)
+
+
 def get_csv_url(sheet_url: str) -> str:
-    """Extracts the spreadsheet ID and returns a public CSV export URL."""
-    match = re.search(r"/d/([a-zA-Z0-9-_]+)", sheet_url)
-    if match:
-        spreadsheet_id = match.group(1)
-        return f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv"
-    return sheet_url
+    """Public CSV export URL, always rebuilt from the validated spreadsheet ID."""
+    return f"https://docs.google.com/spreadsheets/d/{extract_spreadsheet_id(sheet_url)}/export?format=csv"
+
 
 def normalize_sheet_url(sheet_url: str) -> str:
-    """Ensures sheet_url is a full Google Sheets URL. Converts bare spreadsheet IDs."""
-    sheet_url = sheet_url.strip()
-    if not sheet_url.startswith("http://") and not sheet_url.startswith("https://"):
-        if "/" not in sheet_url:
-            sheet_url = f"https://docs.google.com/spreadsheets/d/{sheet_url}/edit"
-    return sheet_url
+    """Validate sheet_url and return the canonical Google Sheets URL."""
+    return f"https://docs.google.com/spreadsheets/d/{extract_spreadsheet_id(sheet_url)}/edit"
+
+
+def _redirect_target_is_allowed(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (
+        host in _ALLOWED_SHEET_HOSTS or host.endswith(_ALLOWED_REDIRECT_HOST_SUFFIXES)
+    )
+
+
+def _download_public_csv(csv_url: str):
+    """GET the CSV export, following redirects only to Google hosts.
+
+    Redirects are followed by hand so every hop is re-validated; requests'
+    automatic redirect handling would happily follow one to an internal host.
+    """
+    url = csv_url
+    for _ in range(_MAX_REDIRECTS + 1):
+        response = requests.get(url, timeout=10, allow_redirects=False)
+        if response.status_code in (301, 302, 303, 307, 308):
+            url = urljoin(url, response.headers.get("Location", ""))
+            if not _redirect_target_is_allowed(url):
+                raise RuntimeError("Sheet download was redirected to a host that is not allowed")
+            continue
+        return response
+    raise RuntimeError("Sheet download was redirected too many times")
 
 
 def find_credentials_file() -> str:
@@ -240,7 +300,7 @@ def read_sheet_data(sheet_url: str) -> List[Dict[str, Any]]:
     # 2. Fallback to Public CSV export download
     csv_url = get_csv_url(sheet_url)
     try:
-        response = requests.get(csv_url, timeout=10)
+        response = _download_public_csv(csv_url)
         if response.status_code != 200:
             raise RuntimeError(f"HTTP GET returned status code {response.status_code}")
             
