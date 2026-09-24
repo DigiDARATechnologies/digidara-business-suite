@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 from dotenv import load_dotenv
 
 from app.services import call_log_service
+from app.services import suppression_service
 from app.services import entitlement_service
 from app.services import realtime_prewarm
 from app.services.call_guardrail_service import call_duration_limit_seconds
@@ -68,16 +69,17 @@ def is_suppressed(
         return True
 
     raw_phone = phone_number or customer.get("phone") or ""
-    digits = re.sub(r"\D+", "", str(raw_phone))
-    if not digits:
+    if not re.sub(r"\D+", "", str(raw_phone)):
         return False
-    phone_hash = hashlib.sha256(digits.encode("utf-8")).hexdigest()
     if not customer or not customer.get("tenant_id"):
         return True
     org_id = int(customer["tenant_id"])
+    # BUG-011: match the number, not its spelling -- see suppression_service.
+    phone_hashes = suppression_service.suppression_hashes(raw_phone)
+    placeholders = ",".join(["%s"] * len(phone_hashes))
     cursor.execute(
-        "SELECT 1 FROM suppression_list WHERE tenant_id=%s AND phone_hash=%s LIMIT 1",
-        (org_id, phone_hash),
+        f"SELECT 1 FROM suppression_list WHERE tenant_id=%s AND phone_hash IN ({placeholders}) LIMIT 1",
+        (org_id, *phone_hashes),
     )
     return cursor.fetchone() is not None
 
