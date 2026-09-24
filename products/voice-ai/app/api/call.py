@@ -29,6 +29,7 @@ import tempfile
 from pathlib import Path
 from difflib import SequenceMatcher
 from app.api.pagination import Limit, Skip
+from app.api.request_limits import MAX_BULK_ROWS, MAX_UPLOAD_BYTES, rate_limit
 
 
 
@@ -335,7 +336,7 @@ def start_call_without_customer_context(phone_number: str):
     "/calls/start/{customer_id}/{campaign_id}",
     summary="Start outbound call for customer and campaign",
     description="Loads customer and campaign context, then places a provider-neutral outbound call.",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(current_user), Depends(rate_limit("call-start", 30))],
 )
 def start_outbound_call(
     customer_id: int,
@@ -519,7 +520,7 @@ def _trigger_campaign_rows(
     "/calls/run-sheet",
     summary="Trigger calls from Google Sheets data",
     description="Reads name, ph.no, and language from a Google Sheet, creates customers, and runs outbound calls.",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(current_user), Depends(rate_limit("bulk-calling", 10))],
 )
 def run_sheet(
     request_data: SheetCallRequest,
@@ -556,7 +557,7 @@ def run_sheet(
     summary="Trigger calls from an uploaded Excel/CSV file",
     description="Parses an uploaded .csv or .xlsx lead list and runs the same "
     "campaign trigger flow as /calls/run-sheet, without needing Google Sheets access.",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(current_user), Depends(rate_limit("bulk-calling", 10))],
 )
 async def run_upload(
     campaign_id: int = Form(...),
@@ -572,11 +573,22 @@ async def run_upload(
             detail=f"Campaign with ID {campaign_id} not found."
         )
 
-    content = await file.read()
+    # BUG-008: never buffer an unbounded upload -- read one byte past the cap to detect it
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Uploaded file is too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).",
+        )
     try:
         rows = bulk_upload_service.parse_file(file.filename or "", content)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    if len(rows) > MAX_BULK_ROWS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Too many rows ({len(rows)}); the limit is {MAX_BULK_ROWS} per upload.",
+        )
     if not rows:
         return {"message": "No data rows found in the uploaded file.", "calls_triggered": []}
 

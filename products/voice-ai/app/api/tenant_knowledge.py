@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.api.auth import current_admin
 from app.database.db import get_db
 from app.services import tenant_knowledge_service
+from app.api.request_limits import MAX_UPLOAD_BYTES, rate_limit
 
 router = APIRouter(prefix="/tenant-knowledge-base", tags=["Tenant Knowledge Base"])
 
@@ -61,6 +62,7 @@ def list_documents(admin: dict = Depends(current_admin), db=Depends(get_db)):
     response_model=AddResult,
     status_code=status.HTTP_201_CREATED,
     summary="Add or update a document in this tenant's own knowledge base",
+    dependencies=[Depends(rate_limit("kb-write", 20))],
 )
 async def add_document(
     collection: str = Form(..., description="Topic label, e.g. 'pricing', 'faq', 'policies'"),
@@ -89,8 +91,12 @@ async def add_document(
     combined_text = text.strip()
     if file is not None and file.filename:
         try:
-            file_bytes = await file.read()
+            file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)  # BUG-008: bounded read
+            if len(file_bytes) > MAX_UPLOAD_BYTES:
+                raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"File is too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)")
             extracted = tenant_knowledge_service.extract_text_from_file(file.filename, file_bytes)
+        except HTTPException:
+            raise  # e.g. the 413 above must not be re-labelled as a 422
         except ValueError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
         except Exception as exc:
