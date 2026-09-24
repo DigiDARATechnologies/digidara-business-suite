@@ -139,9 +139,10 @@ def analytics_report(admin=Depends(current_admin), db=Depends(get_db)):
 @router.get("/system/integrations")
 def integrations():
     # Reports configuration presence only; never returns secret values.
-    checks = [("Plivo", "PLIVO_AUTH_ID"), ("OpenAI Realtime", "OPENAI_API_KEY"),
-              ("Google Sheets", "GOOGLE_SERVICE_ACCOUNT_JSON"), ("ElevenLabs (legacy)", "ELEVENLABS_API_KEY")]
-    return [{"name": name, "status": "configured" if bool(os.getenv(key)) else "not_configured"} for name,key in checks]
+    from app.services import google_sheets_service
+    checks = [("Plivo", bool(os.getenv("PLIVO_AUTH_ID"))), ("OpenAI Realtime", bool(os.getenv("OPENAI_API_KEY"))),
+              ("Google Sheets", google_sheets_service.is_configured()), ("ElevenLabs (legacy)", bool(os.getenv("ELEVENLABS_API_KEY")))]
+    return [{"name": name, "status": "configured" if configured else "not_configured"} for name, configured in checks]
 
 @router.get("/system/audit-logs")
 def audit_logs(limit: Limit = 100, admin=Depends(current_admin), db=Depends(get_db)):
