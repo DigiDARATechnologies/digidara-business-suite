@@ -1,7 +1,46 @@
 import type { NextConfig } from "next";
 
+// The FastAPI backend the dashboard/widget calls -- included in CSP connect-src
+// so fetches aren't blocked. Baked in at build time same as NEXT_PUBLIC_API_URL.
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
+
+// A per-request nonce would be the stronger script-src, but several routes
+// (this app statically prerenders public pages -- x-nextjs-prerender in
+// production) serve the same cached HTML to every visitor, so a random
+// per-request nonce could never match what's baked into that HTML: verified
+// in a real browser that Next's own hydration scripts render with no nonce
+// attribute here, which would make a nonce-only policy block the app outright
+// on every load. 'unsafe-inline' is a deliberate, scoped tradeoff for that
+// constraint -- script-src otherwise stays a closed allowlist (no wildcard
+// hosts, no 'unsafe-eval').
+const CSP = [
+  "default-src 'self'",
+  // connect.facebook.net serves Meta's JS SDK, used by the WhatsApp/Messenger
+  // Embedded Signup flow on the dashboard (see lib/whatsapp.ts, lib/messenger.ts).
+  "script-src 'self' 'unsafe-inline' https://connect.facebook.net",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  `connect-src 'self' ${API_ORIGIN} https://graph.facebook.com https://*.facebook.com`,
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+const SECURITY_HEADERS = [
+  { key: "Content-Security-Policy", value: CSP },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // Browsers ignore this over plain HTTP, so it's safe to always send.
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+];
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  async headers() {
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+  },
 };
 
 export default nextConfig;

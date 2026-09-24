@@ -37,6 +37,12 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(50), nullable=False, default="owner")
+    # NULL until the first password reset -- session JWTs issued (iat) before
+    # this timestamp are rejected in auth.current_user, so a password reset
+    # revokes every previously-issued token instead of leaving them valid
+    # until their own 7-day expiry. NULL means no reset has happened yet, so
+    # no existing session is affected until one actually does.
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     tenant: Mapped["Tenant"] = relationship(back_populates="users")
 
@@ -268,6 +274,27 @@ class WhatsAppConnection(Base):
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     display_phone_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class ProcessedWebhookEvent(Base):
+    """Idempotency guard for Meta webhook deliveries (WhatsApp/Messenger/
+    Instagram). Meta redelivers the same event on retry (network blips,
+    slow acks), and each provider's message id is unique per provider — the
+    UNIQUE constraint here lets a handler atomically "claim" an event id
+    before processing it: the first delivery's INSERT succeeds, any
+    redelivery's INSERT hits the constraint and is treated as a no-op
+    instead of generating a second AI reply / lead / token charge.
+    """
+
+    __tablename__ = "processed_webhook_events"
+    __table_args__ = (
+        UniqueConstraint("provider", "event_id", name="uq_processed_webhook_events_provider_event"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    event_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 
 class MessengerConnection(Base):

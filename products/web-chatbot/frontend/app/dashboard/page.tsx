@@ -42,6 +42,10 @@ export default function DashboardPage() {
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
   const [view, setView] = useState<"channels" | "leads">("channels");
+  // Sidebar is a fixed 256px column -- on narrow viewports it has to become an
+  // off-canvas drawer instead of always-visible, or the content column next to
+  // it never fits (see "horizontal overflow at 390px" bug).
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   function refreshUsage(t: string) {
     fetchUsageSummary(t).then(setUsage).catch(() => {});
@@ -54,6 +58,7 @@ export default function DashboardPage() {
 
   function goToChannel(channel: AgentChannel) {
     setView("channels"); setActiveChannel(channel); setSelectedAgentId(null); setShowForm(false);
+    setSidebarOpen(false);
   }
 
   useEffect(() => {
@@ -104,8 +109,21 @@ export default function DashboardPage() {
         <div className="absolute right-0 top-[40%] h-[300px] w-[400px] rounded-full bg-fuchsia-200/30 blur-[100px]" />
       </div>
 
-      {/* ── Fixed Left Sidebar ─────────────────────── */}
-      <aside className="fixed inset-y-0 left-0 z-20 flex w-64 flex-col border-r border-white/5 bg-[#09091f]">
+      {/* ── Mobile backdrop (closes the drawer on tap) ── */}
+      {sidebarOpen && (
+        <div
+          aria-hidden
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-20 bg-slate-900/50 md:hidden"
+        />
+      )}
+
+      {/* ── Left Sidebar: fixed on desktop, off-canvas drawer on mobile ── */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-30 flex w-64 flex-col border-r border-white/5 bg-[#09091f] transition-transform duration-200 md:translate-x-0 ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
 
         {/* Brand */}
         <div className="border-b border-white/5 p-4">
@@ -126,7 +144,7 @@ export default function DashboardPage() {
           <nav className="mb-4 flex flex-col gap-1">
             <button
               type="button"
-              onClick={() => { setView("leads"); setSelectedAgentId(null); setShowForm(false); }}
+              onClick={() => { setView("leads"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
               className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
                 view === "leads"
                   ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
@@ -207,12 +225,22 @@ export default function DashboardPage() {
       </aside>
 
       {/* ── Right: top bar + content ───────────────── */}
-      <div className="flex min-h-screen flex-1 flex-col pl-64">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col md:pl-64">
 
         {/* Top bar */}
-        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/80 px-6 py-3 backdrop-blur-xl">
-          <div className="flex items-center gap-3">
-            <span className="flex h-8 w-8 items-center justify-center">
+        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-xl sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open menu"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50 md:hidden"
+            >
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center">
               {view === "leads" ? (
                 <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z" />
@@ -221,9 +249,9 @@ export default function DashboardPage() {
                 <ChannelIcon channel={activeChannel} className="h-7 w-7 drop-shadow-md" />
               )}
             </span>
-            <div>
-              <p className="text-sm font-bold text-slate-900">{view === "leads" ? "Leads" : activeChannelMeta.label}</p>
-              <p className="text-[10px] text-slate-400">{view === "leads" ? "All captured contacts across channels" : "Automation workspace"}</p>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-slate-900">{view === "leads" ? "Leads" : activeChannelMeta.label}</p>
+              <p className="truncate text-[10px] text-slate-400">{view === "leads" ? "All captured contacts across channels" : "Automation workspace"}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -677,7 +705,12 @@ function WelcomePanel({ agents, onCreateAgent }: { agents: Agent[]; onCreateAgen
             </div>
             <p className="mt-1 text-sm text-slate-400">Get your AI automation up and running in minutes.</p>
           </div>
-          <button onClick={() => setDismissed(true)} className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition hover:bg-slate-50 hover:text-slate-600">
+          <button
+            type="button"
+            onClick={() => setDismissed(true)}
+            aria-label="Dismiss welcome panel"
+            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition hover:bg-slate-50 hover:text-slate-600"
+          >
             <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
             </svg>

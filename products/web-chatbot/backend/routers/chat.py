@@ -2,7 +2,7 @@ import logging
 import os
 
 import openai
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from auth import AuthenticatedUser, optional_current_user
 from database import get_db
 from embeddings import cosine_similarity, embed_texts
 from models import Agent, Conversation, KnowledgeChunk, Lead, Message, Tenant, TokenUsage
+from rate_limit import enforce_chat_limits
 from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, ChatRequest, ChatResponse
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -49,14 +50,32 @@ def _get_or_create_conversation(db: Session, tenant_id: str, agent: Agent, visit
     return conversation
 
 
-def _retrieve_knowledge(db: Session, agent: Agent, message: str) -> list[KnowledgeChunk]:
+def _build_retrieval_query(message: str, history: list[dict[str, str]]) -> str:
+    """A short elliptical follow-up ("Are you open on Saturday?") often
+    doesn't share enough vocabulary with its own topic's knowledge chunk to
+    clear the relevance threshold on its own, and a non-English query scores
+    lower still against English-authored knowledge -- both push a genuinely
+    on-topic question below MIN_RELEVANCE_SCORE. Folding the immediately
+    preceding exchange into the embedded query gives retrieval that missing
+    context without diluting a self-contained question (only the last
+    exchange is used, not the full history, to avoid the opposite problem:
+    a multi-topic query spreading similarity thin across several chunks).
+    """
+    context = history[-2:]
+    if not context:
+        return message
+    context_text = " ".join(m["content"] for m in context)
+    return f"{context_text} {message}"
+
+
+def _retrieve_knowledge(db: Session, agent: Agent, query: str) -> list[KnowledgeChunk]:
     chunks = list(
         db.scalars(select(KnowledgeChunk).where(KnowledgeChunk.agent_id == agent.id, KnowledgeChunk.tenant_id == agent.tenant_id))
     )
     if not chunks:
         return []
     try:
-        query_embedding = embed_texts([message])[0]
+        query_embedding = embed_texts([query])[0]
     except Exception as exc:  # openai SDK errors
         logger.error("Embedding request failed during retrieval: %s", exc)
         return []
@@ -185,7 +204,12 @@ def _build_system_prompt(
             "services using ONLY facts found in the KNOWLEDGE BASE above.\n"
             "- Do NOT use general/world knowledge or assumptions to fill in gaps about the "
             "business, even if you think you know the answer.\n"
-            "- If the KNOWLEDGE BASE does not cover something, say so plainly — e.g. "
+            "- You MAY draw a direct logical inference from a KNOWLEDGE BASE fact even if the "
+            "visitor's exact wording isn't in it — e.g. if hours are listed for specific days, "
+            "a question about a day not listed is answered by that same fact (closed that day), "
+            "not treated as missing information.\n"
+            "- If the KNOWLEDGE BASE truly does not cover something (no fact bears on it even "
+            "indirectly), say so plainly — e.g. "
             "\"I don't have that information yet, but I can pass your question along to the "
             "team.\" Never guess or make something up.\n"
             "- Ordinary conversation (greetings, small talk, clarifying questions) is fine "
@@ -277,8 +301,17 @@ def _update_lead_intelligence(db: Session, agent: Agent, lead: Lead, conversatio
         lead.lead_score_reason = intel.reason
 
 
+def _check_chat_rate_limit(request: Request, body: ChatRequest) -> None:
+    enforce_chat_limits(request, body.agent_id)
+
+
 @router.post("", response_model=ChatResponse)
-def chat(body: ChatRequest, db: Session = Depends(get_db), auth_user: AuthenticatedUser | None = Depends(optional_current_user)) -> ChatResponse:
+def chat(
+    body: ChatRequest,
+    db: Session = Depends(get_db),
+    auth_user: AuthenticatedUser | None = Depends(optional_current_user),
+    _rate_limit: None = Depends(_check_chat_rate_limit),
+) -> ChatResponse:
     tenant_id, is_test = _resolve_tenant_id(db, auth_user, body.widget_key)
 
     agent = db.scalar(select(Agent).where(Agent.id == body.agent_id, Agent.tenant_id == tenant_id))
@@ -301,10 +334,15 @@ def chat(body: ChatRequest, db: Session = Depends(get_db), auth_user: Authentica
         if lead.stage != "Contacted":
             _update_lead_intelligence(db, agent, lead, conversation.id)
 
-    missing_lead_fields = _missing_required_lead_fields(agent, lead)
-    knowledge_chunks = [] if missing_lead_fields else _retrieve_knowledge(db, agent, body.message)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks, missing_lead_fields)
+    # _load_history includes the visitor message just added above (it's the
+    # last entry once reversed into chronological order), so the prior
+    # exchange used to enrich retrieval is everything before that.
     history = _load_history(db, conversation.id)
+    retrieval_query = _build_retrieval_query(body.message, history[:-1])
+
+    missing_lead_fields = _missing_required_lead_fields(agent, lead)
+    knowledge_chunks = [] if missing_lead_fields else _retrieve_knowledge(db, agent, retrieval_query)
+    system_prompt = _build_system_prompt(agent, knowledge_chunks, missing_lead_fields)
 
     try:
         reply = generate_reply(system_prompt=system_prompt, history=history)

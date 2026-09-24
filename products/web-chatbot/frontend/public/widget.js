@@ -333,12 +333,48 @@
     }, 260);
   }
 
+  // Mirrors backend/lead_validation.py -- kept in sync rather than shared,
+  // since this runs in the browser and that runs server-side. The server
+  // re-validates independently; this is the fast, friendly first line so a
+  // visitor gets an immediate re-prompt instead of a silently dropped lead.
+  function isValidEmail(value) {
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+  }
+
+  function normalizePhone(value) {
+    var cleaned = value.replace(/[\s\-().]/g, "");
+    return /^\+?\d{7,15}$/.test(cleaned) ? cleaned : null;
+  }
+
   function handleLeadAnswer(rawText) {
     var field = pendingFields[pendingIndex];
-    var lower = rawText.trim().toLowerCase();
+    var trimmed = rawText.trim();
+    var lower = trimmed.toLowerCase();
     var skipped = field.mode === "optional" && (lower === "skip" || lower === "no" || lower === "none" || lower === "n/a");
     appendMessage(rawText, "user");
-    if (!skipped) collectedLead[field.key] = rawText.trim();
+
+    if (!skipped) {
+      if (field.type === "email" && !isValidEmail(trimmed)) {
+        setTimeout(function () {
+          appendMessage("That doesn't look like a valid email address. Could you try again?", "bot");
+          input.focus();
+        }, 260);
+        return;
+      }
+      if (field.type === "phone") {
+        var normalizedPhone = normalizePhone(trimmed);
+        if (normalizedPhone === null) {
+          setTimeout(function () {
+            appendMessage("That doesn't look like a valid phone number. Could you try again?", "bot");
+            input.focus();
+          }, 260);
+          return;
+        }
+        collectedLead[field.key] = normalizedPhone;
+      } else {
+        collectedLead[field.key] = trimmed;
+      }
+    }
     pendingIndex++;
     if (pendingIndex < pendingFields.length) {
       askNextField();

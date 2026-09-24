@@ -20,6 +20,7 @@ from routers.chat import (
     _retrieve_knowledge, _update_lead_intelligence,
 )
 from schemas import WhatsAppConnectRequest, WhatsAppConnectionOut
+from webhook_idempotency import claim_webhook_event
 from whatsapp_client import (
     WhatsAppAPIError,
     exchange_code_for_long_lived_token,
@@ -230,6 +231,11 @@ def _process_webhook_payload(payload: dict, db: Session) -> None:
             if not phone_number_id:
                 continue
             for message in value.get("messages", []):
+                # Meta's per-message id (wamid) is unique per WhatsApp account --
+                # claim it before processing so a retried delivery of the same
+                # message is a no-op instead of a second AI reply/lead/charge.
+                if not claim_webhook_event(db, "whatsapp", message.get("id", "")):
+                    continue
                 _handle_inbound_message(db, phone_number_id, message)
 
 

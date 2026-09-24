@@ -2,7 +2,7 @@ import hmac
 import logging
 import os
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session
 from auth import AuthenticatedUser, current_user
 from crm_outbox_service import deliver_pending, enqueue_lead
 from database import get_db
+from lead_validation import is_valid_email, normalize_phone
 from models import Agent, Conversation, Lead, Tenant
+from rate_limit import enforce_leads_limits
 from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse, LeadOut
 
 logger = logging.getLogger("digidara.leads")
@@ -113,8 +115,18 @@ def _validate_and_extract(
         if not value:
             continue
 
-        cleaned[key] = value
         field_type = field.get("type", "text")
+        if field_type == "email" and not is_valid_email(value):
+            errors.append(f"{label} must be a valid email address.")
+            continue
+        if field_type == "phone":
+            normalized_phone = normalize_phone(value)
+            if normalized_phone is None:
+                errors.append(f"{label} must be a valid phone number.")
+                continue
+            value = normalized_phone
+
+        cleaned[key] = value
         if field_type == "email" and email is None:
             email = value
         elif field_type == "phone" and phone is None:
@@ -128,13 +140,25 @@ def _validate_and_extract(
     return cleaned, name, email, phone
 
 
+def _check_leads_rate_limit(request: Request, body: LeadCaptureRequest) -> None:
+    enforce_leads_limits(request, body.agent_id)
+
+
 @router.post("/capture", response_model=LeadCaptureResponse, status_code=status.HTTP_201_CREATED)
-def capture_lead(body: LeadCaptureRequest, db: Session = Depends(get_db)) -> LeadCaptureResponse:
+def capture_lead(
+    body: LeadCaptureRequest,
+    db: Session = Depends(get_db),
+    _rate_limit: None = Depends(_check_leads_rate_limit),
+) -> LeadCaptureResponse:
     """Public endpoint called by the widget's conversational lead capture.
 
     Validates the supplied answers against the agent's configured
     lead-capture fields, then upserts a Lead (creating a Conversation if none
     exists yet) so the business owner sees the visitor's details immediately.
+
+    Rate limiting is a sub-dependency (not a plain `request: Request` param)
+    so this keeps its original (body, db) positional signature -- existing
+    tests call capture_lead(body, db) directly without going through HTTP.
     """
     # Resolve tenant from widget_key (same pattern as /api/chat)
     tenant = db.scalar(select(Tenant).where(Tenant.widget_key == body.widget_key))

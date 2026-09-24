@@ -42,11 +42,11 @@ class InstagramTenantIsolationTest(unittest.TestCase):
             db.flush()
             db.add_all([
                 InstagramConnection(
-                    tenant_id=tenant_a.id, agent_id=agent_a.id, ig_account_id="ig-a", page_id="page-a",
+                    tenant_id=tenant_a.id, agent_id=agent_a.id, ig_account_id="ig-a",
                     access_token=encrypt_token("token-a"), ig_username="brand_a",
                 ),
                 InstagramConnection(
-                    tenant_id=tenant_b.id, agent_id=agent_b.id, ig_account_id="ig-b", page_id="page-b",
+                    tenant_id=tenant_b.id, agent_id=agent_b.id, ig_account_id="ig-b",
                     access_token=encrypt_token("token-b"), ig_username="brand_b",
                 ),
             ])
@@ -68,7 +68,7 @@ class InstagramTenantIsolationTest(unittest.TestCase):
             messages = list(db.scalars(select(Message)))
             self.assertTrue(all(message.tenant_id in {tenant_a.id, tenant_b.id} for message in messages))
             self.assertEqual(send.call_count, 2)
-            self.assertEqual({call.kwargs["page_access_token"] for call in send.call_args_list}, {"token-a", "token-b"})
+            self.assertEqual({call.kwargs["access_token"] for call in send.call_args_list}, {"token-a", "token-b"})
             self.assertEqual({call.kwargs["ig_account_id"] for call in send.call_args_list}, {"ig-a", "ig-b"})
 
     def test_unknown_ig_account_is_ignored_without_leaking_to_any_tenant(self):
@@ -80,7 +80,7 @@ class InstagramTenantIsolationTest(unittest.TestCase):
             db.add(agent_a)
             db.flush()
             db.add(InstagramConnection(
-                tenant_id=tenant_a.id, agent_id=agent_a.id, ig_account_id="ig-a", page_id="page-a",
+                tenant_id=tenant_a.id, agent_id=agent_a.id, ig_account_id="ig-a",
                 access_token=encrypt_token("token-a"), ig_username="brand_a",
             ))
             db.commit()

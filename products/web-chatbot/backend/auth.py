@@ -66,6 +66,19 @@ def current_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User no longer exists")
+
+    # Revoke every session token issued before the user's last password
+    # reset -- otherwise a stolen/leaked token stays valid for its full
+    # 7-day life even after the password that could have been compromised
+    # alongside it is changed.
+    if user.password_changed_at is not None:
+        issued_at = claims.get("iat")
+        password_changed_at = user.password_changed_at.replace(tzinfo=timezone.utc)
+        # <=, not <: iat has whole-second precision, so a token issued in the
+        # same second as a password change must not survive it.
+        if issued_at is None or datetime.fromtimestamp(issued_at, tz=timezone.utc) <= password_changed_at:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired, please log in again")
+
     return AuthenticatedUser(user_id=user.id, tenant_id=user.tenant_id, email=user.email, role=user.role)
 
 

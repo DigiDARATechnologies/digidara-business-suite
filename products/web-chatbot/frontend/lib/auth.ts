@@ -82,7 +82,11 @@ export async function fetchTenant(token: string): Promise<TenantInfo | null> {
 }
 
 export function storeSession(token: string) {
-  document.cookie = `${SESSION_COOKIE}=${token}; path=/; max-age=${SESSION_MAX_AGE_SECONDS}; samesite=lax`;
+  // Secure is only valid over HTTPS -- browsers silently refuse to set the
+  // cookie at all if it's present on a plain-HTTP page, so this can't be
+  // hardcoded on (would break local http://localhost dev).
+  const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; secure" : "";
+  document.cookie = `${SESSION_COOKIE}=${token}; path=/; max-age=${SESSION_MAX_AGE_SECONDS}; samesite=lax${secure}`;
 }
 
 export function clearSession() {

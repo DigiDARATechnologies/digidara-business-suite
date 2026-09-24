@@ -12,6 +12,7 @@ from ai_client import generate_reply
 from auth import AuthenticatedUser, current_user
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
+from handoff import HANDOFF_REPLY, requests_handoff
 from instagram_client import (
     InstagramAPIError, exchange_code_for_ig_token, fetch_ig_username, send_instagram_text, subscribe_ig_account,
 )
@@ -21,8 +22,8 @@ from routers.chat import (
     _build_system_prompt, _get_or_create_conversation, _load_history, _missing_required_lead_fields,
     _retrieve_knowledge, _update_lead_intelligence,
 )
-from routers.messenger import HANDOFF_KEYWORDS, HANDOFF_REPLY
 from schemas import InstagramConnectRequest, InstagramConnectionOut
+from webhook_idempotency import claim_webhook_event
 
 logger = logging.getLogger("digidara.instagram")
 router = APIRouter(tags=["instagram"])
@@ -153,6 +154,11 @@ def _process_webhook_payload(payload: dict, db: Session) -> None:
             # Ignore delivery/read events, echoes of our own sends, and attachments.
             if message.get("is_echo") or not message.get("text"):
                 continue
+            # Meta's per-message id (mid) is unique per IG account -- claim it
+            # before processing so a retried delivery is a no-op instead of a
+            # second AI reply/lead/charge.
+            if not claim_webhook_event(db, "instagram", message.get("mid", "")):
+                continue
             _handle_inbound_message(db, ig_account_id, str(event.get("sender", {}).get("id", "")), message["text"].strip())
 
 
@@ -183,7 +189,7 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
         _update_lead_intelligence(db, agent, lead, conversation.id)
 
     # Meta requires channels to hand off to a human on request; same trigger as Messenger.
-    requested_handoff = text.casefold().strip(" .!?") in HANDOFF_KEYWORDS
+    requested_handoff = requests_handoff(text)
     if requested_handoff:
         lead.stage = "Contacted"
         db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="agent", text=HANDOFF_REPLY))

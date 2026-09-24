@@ -76,6 +76,33 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
         return response
 
 
+_DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """Standard browser hardening headers on every response. The API only
+    ever returns JSON (never renders untrusted content), so the CSP is the
+    strict 'default-src none' recommended for JSON APIs rather than the
+    richer policy the frontend needs for scripts/styles/images -- except on
+    FastAPI's own /docs and /redoc pages, which render real HTML that loads
+    Swagger/ReDoc's JS and CSS from cdn.jsdelivr.net; 'default-src none'
+    would silently blank those pages out, so they keep every header except
+    CSP.
+    """
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        response = await call_next(request)
+        if request.url.path not in _DOCS_PATHS:
+            response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        # Browsers ignore this over plain HTTP, so it's safe to always send.
+        response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload")
+        return response
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SmartCORSMiddleware)
 
 app.include_router(auth_router)

@@ -193,6 +193,8 @@ function Stepper({
               type="button"
               onClick={() => isClickable && onStepClick(i)}
               disabled={!isClickable}
+              aria-label={`${step.label} step${isActive ? ", current" : isDone ? ", completed" : ""}`}
+              aria-current={isActive ? "step" : undefined}
               className={`flex flex-col items-center gap-1.5 ${isClickable ? "cursor-pointer" : "cursor-default"}`}
             >
               <span
