@@ -20,7 +20,7 @@ COURSE_FIELDS = ("investigated_course", "internship_or_course", "course_duration
 
 FIELD_TYPES = ("text", "number", "date", "select")
 MAX_FIELDS_PER_TENANT = 30
-MAX_OPTIONS = 20
+MAX_OPTIONS = 50
 MAX_VALUE_LENGTH = 255
 MAX_LABEL_LENGTH = 60
 

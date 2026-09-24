@@ -65,6 +65,13 @@ class DefinitionTests(unittest.TestCase):
                 with self.assertRaises(fields.CustomFieldError):
                     fields.create_definition(conn, 7, label, kind, options)
 
+    def test_a_dropdown_can_have_many_options_up_to_the_limit(self):
+        conn, _ = self._conn()
+        many = [f"Option {i}" for i in range(fields.MAX_OPTIONS)]
+        self.assertEqual(many, fields.create_definition(conn, 7, "Big list", "select", many)["options"])
+        with self.assertRaises(fields.CustomFieldError):
+            fields.create_definition(conn, 7, "Too big", "select", many + ["one more"])
+
     def test_field_limit(self):
         conn, _ = self._conn([f"f{i}" for i in range(fields.MAX_FIELDS_PER_TENANT)])
         with self.assertRaises(fields.CustomFieldError):

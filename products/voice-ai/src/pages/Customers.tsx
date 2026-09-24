@@ -63,7 +63,7 @@ export function Customers() {
   const addField = useAddCustomerField();
   const deleteField = useDeleteCustomerField();
   const [fieldsOpen, setFieldsOpen] = useState(false);
-  const [newField, setNewField] = useState({ label: "", type: "text" as CustomerField["type"], options: "" });
+  const [newField, setNewField] = useState({ label: "", type: "text" as CustomerField["type"], options: [] as string[], draft: "" });
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
@@ -156,14 +156,28 @@ export function Customers() {
       toast.error("Give the field a name.");
       return;
     }
-    const options = newField.options.split(",").map((item) => item.trim()).filter(Boolean);
+    // Whatever is still typed in the option box counts too (the user may not have pressed Enter).
+    const options = commitOption(newField.options, newField.draft);
+    if (newField.type === "select" && options.length === 0) {
+      toast.error("Add at least one option for the dropdown.");
+      return;
+    }
     try {
-      await addField.mutateAsync({ label, type: newField.type, options });
-      setNewField({ label: "", type: "text", options: "" });
+      await addField.mutateAsync({ label, type: newField.type, options: newField.type === "select" ? options : [] });
+      setNewField({ label: "", type: "text", options: [], draft: "" });
       toast.success(`Added "${label}".`);
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
+  }
+
+  function commitOption(current: string[], draft: string): string[] {
+    const value = draft.trim();
+    return value && !current.some((item) => item.toLowerCase() === value.toLowerCase()) ? [...current, value] : current;
+  }
+
+  function addOption() {
+    setNewField((state) => ({ ...state, options: commitOption(state.options, state.draft), draft: "" }));
   }
 
   async function removeField(field: CustomerField) {
@@ -355,7 +369,7 @@ export function Customers() {
                     <ul className="space-y-1">
                       {(customFields.data || []).map((field) => (
                         <li key={field.id} className="flex items-center justify-between text-sm">
-                          <span>{field.label} <span className="text-slate-400">({field.type})</span></span>
+                          <span>{field.label} <span className="text-slate-400">({field.type === "select" ? `dropdown: ${field.options.join(", ")}` : field.type})</span></span>
                           <button type="button" className="icon-btn" title="Remove field" onClick={() => removeField(field)}>
                             <X size={14} />
                           </button>
@@ -378,10 +392,37 @@ export function Customers() {
                       </select>
                     </label>
                     {newField.type === "select" && (
-                      <label className="md:col-span-2">
-                        <span className="label">Options (comma separated)</span>
-                        <input className="field" value={newField.options} placeholder="Basic, Pro, Enterprise" onChange={(event) => setNewField({ ...newField, options: event.target.value })} />
-                      </label>
+                      <div className="md:col-span-2">
+                        <span className="label">Options ({newField.options.length} added)</span>
+                        <div className="flex gap-2">
+                          <input
+                            className="field"
+                            value={newField.draft}
+                            maxLength={80}
+                            placeholder="Type an option, press Enter"
+                            onChange={(event) => setNewField({ ...newField, draft: event.target.value })}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.preventDefault();
+                                addOption();
+                              }
+                            }}
+                          />
+                          <Button type="button" variant="secondary" onClick={addOption}>Add option</Button>
+                        </div>
+                        {newField.options.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {newField.options.map((option) => (
+                              <span key={option} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-sm">
+                                {option}
+                                <button type="button" title="Remove option" onClick={() => setNewField((state) => ({ ...state, options: state.options.filter((item) => item !== option) }))}>
+                                  <X size={12} />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                   <Button type="button" disabled={addField.isPending} onClick={submitNewField}>Add field</Button>
