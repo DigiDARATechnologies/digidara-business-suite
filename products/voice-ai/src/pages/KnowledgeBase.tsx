@@ -11,7 +11,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { isDigidaraWorkspace } from "../utils/workspace";
 import "./KnowledgeBase.css";
 
-const COLLECTIONS = ["company", "courses", "internships", "services", "products", "career", "contact", "enrollment", "pricing", "founder", "case_studies", "policies"];
+const COLLECTIONS = ["company", "courses", "internships", "services", "products", "career", "contact", "enrollment", "pricing", "founder", "faq", "case_studies", "policies"];
 
 export function KnowledgeBase() {
   const allowed = isDigidaraWorkspace();
