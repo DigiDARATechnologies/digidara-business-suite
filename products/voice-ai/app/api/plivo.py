@@ -507,27 +507,26 @@ async def fallback(
 
 @router.post("/compliance-webhook")
 async def compliance_webhook(
-    request: Request, db: pymysql.Connection = Depends(get_db),
+    request: Request, tenant: int | None = None, token: str = "",
+    db: pymysql.Connection = Depends(get_db),
 ) -> dict[str, str]:
     """Plivo calls this when a submitted KYC compliance application is
     approved or rejected (see plivo_provisioning_service.submit_compliance_application).
 
-    KNOWN GAP: this endpoint does not validate a Plivo signature. The Voice
-    V3 signing scheme other handlers in this file use is specific to voice
-    callbacks; the Compliance API's webhook authentication mechanism has not
-    been confirmed yet. Until it is, this accepts any POST body shaped like
-    a compliance callback, which is a real (if narrow) spoofing surface: at
-    worst, someone could falsely mark an application as approved/rejected in
-    our own tracking table. It cannot be used to place calls, access data,
-    or bypass Plivo's own approval, since Plivo alone controls when a number
-    can actually be bought against an application. Track down the real
-    authentication mechanism before this handles anything higher-stakes.
+    Authentication (BUG-006): the Compliance API documents no callback
+    signature, so the callback URL we register with Plivo carries a per-tenant
+    HMAC token (plivo_provisioning_service.compliance_callback_token). Requests
+    without a valid token for the tenant in the URL are refused, and a valid
+    token can only ever update that tenant's own application.
     """
     from app.services import plivo_provisioning_service
+
+    if not plivo_provisioning_service.verify_compliance_callback(tenant, token):
+        raise HTTPException(status_code=403, detail="Invalid compliance webhook token")
 
     try:
         payload = await request.json()
     except Exception:
         payload = dict(await request.form())
-    plivo_provisioning_service.handle_compliance_webhook(db, payload)
+    plivo_provisioning_service.handle_compliance_webhook(db, payload, tenant_id=tenant)
     return {"status": "ok"}

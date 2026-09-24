@@ -19,6 +19,8 @@ credentials from yet.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 from typing import Any, Optional
@@ -123,23 +125,66 @@ def submit_compliance_application(
     return payload
 
 
-def handle_compliance_webhook(db, payload: dict) -> Optional[dict]:
-    """Update our stored application's status from Plivo's compliance callback."""
+def _callback_secret() -> str:
+    for name in ("PLIVO_COMPLIANCE_WEBHOOK_SECRET", "PLIVO_STREAM_TOKEN_SECRET", "JWT_SECRET"):
+        value = (os.getenv(name) or "").strip()
+        if len(value) >= 16:
+            return value
+    return ""
+
+
+def compliance_callback_token(tenant_id: int) -> str:
+    """Per-tenant capability token embedded in the callback URL given to Plivo.
+
+    BUG-006: Plivo's Compliance API has no documented callback signature, so the
+    endpoint accepted any POST shaped like a callback and let an anonymous caller
+    mark any tenant's application approved/rejected. The URL we hand Plivo at
+    submission now carries HMAC(server secret, tenant), which only we and Plivo
+    (from our own request) ever see; the webhook rejects anything without it."""
+    secret = _callback_secret()
+    if not secret:
+        raise ProvisioningError(
+            "No webhook signing secret is configured (set PLIVO_COMPLIANCE_WEBHOOK_SECRET); "
+            "the compliance callback cannot be protected"
+        )
+    return hmac.new(
+        secret.encode("utf-8"), f"plivo-compliance-callback:{int(tenant_id)}".encode("utf-8"), hashlib.sha256,
+    ).hexdigest()
+
+
+def verify_compliance_callback(tenant_id, token) -> bool:
+    """Constant-time check; fails closed when the tenant or the secret is missing."""
+    try:
+        expected = compliance_callback_token(int(tenant_id))
+    except (ProvisioningError, TypeError, ValueError):
+        return False
+    return hmac.compare_digest(expected, str(token or ""))
+
+
+def handle_compliance_webhook(db, payload: dict, tenant_id: Optional[int] = None) -> Optional[dict]:
+    """Update our stored application's status from Plivo's compliance callback.
+
+    With `tenant_id` (the authenticated callback path) only that tenant's
+    application can be touched, so one tenant's token can never move another
+    tenant's application."""
     compliance_id = payload.get("compliance_id") or payload.get("id")
     status_value = (payload.get("status") or "").strip().lower()
     if not compliance_id or not status_value:
         return None
+    scope_sql, scope_params = ("", ())
+    if tenant_id is not None:
+        scope_sql, scope_params = (" AND tenant_id=%s", (int(tenant_id),))
     cursor = db.cursor()
     cursor.execute(
-        """UPDATE plivo_compliance_applications
+        f"""UPDATE plivo_compliance_applications
            SET status=%s, raw_response=%s
-           WHERE plivo_compliance_id=%s""",
-        (status_value, json.dumps(payload, default=str), compliance_id),
+           WHERE plivo_compliance_id=%s{scope_sql}""",
+        (status_value, json.dumps(payload, default=str), compliance_id, *scope_params),
     )
     db.commit()
     cursor.execute(
-        "SELECT * FROM plivo_compliance_applications WHERE plivo_compliance_id=%s",
-        (compliance_id,),
+        f"SELECT * FROM plivo_compliance_applications WHERE plivo_compliance_id=%s{scope_sql}",
+        (compliance_id, *scope_params),
     )
     return cursor.fetchone()
 

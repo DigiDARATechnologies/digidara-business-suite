@@ -54,7 +54,11 @@ async def submit_compliance(
     base_url = (os.getenv("WEBHOOK_BASE_URL") or "").strip().rstrip("/")
     if not base_url:
         raise HTTPException(503, "WEBHOOK_BASE_URL is not configured; Plivo cannot call back with a decision")
-    callback_url = f"{base_url}/api/plivo/compliance-webhook"
+    try:
+        callback_token = provisioning.compliance_callback_token(admin["tenant_id"])
+    except provisioning.ProvisioningError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    callback_url = f"{base_url}/api/plivo/compliance-webhook?tenant={admin['tenant_id']}&token={callback_token}"
 
     saved_paths: list[str] = []
     try:
