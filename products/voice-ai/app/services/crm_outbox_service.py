@@ -47,8 +47,14 @@ def _iso_utc(value: Any) -> str | None:
 
 def _fetch_customer(db: Any, tenant_id: Any, customer_id: Any) -> dict | None:
     cursor = db.cursor()
+    # tenant_owner_email: the tenant's earliest active admin. CRM matches it to
+    # the administrator of the customer's CRM workspace so the two separate
+    # products can be linked (the CRM admin then approves the link). Fetched in
+    # the same query so no extra round trip is added per completed call.
     cursor.execute(
-        "SELECT name, email, phone, investigated_course, internship_or_course "
+        "SELECT name, email, phone, investigated_course, internship_or_course, "
+        "(SELECT a.email FROM app_users a WHERE a.tenant_id=customers.tenant_id "
+        "AND a.role_code='admin' AND a.is_active=1 ORDER BY a.id LIMIT 1) AS tenant_owner_email "
         "FROM customers WHERE id=%s AND tenant_id=%s",
         (customer_id, tenant_id),
     )
@@ -77,6 +83,8 @@ def _build_payload(customer: dict, call_log: dict) -> dict:
             call_log.get("updated_at") or call_log.get("created_at")
         ),
         "tenant_id": call_log["tenant_id"],
+        # Lets CRM find which of ITS workspaces this tenant belongs to.
+        "tenant_owner_email": customer.get("tenant_owner_email") or None,
         "call_reference": call_log.get("provider_call_id") or call_log.get("call_sid"),
         # Customer identity from the Voice customer record (never the transcript).
         "name": customer["name"],

@@ -107,6 +107,41 @@ class CrmOutboxEnqueueTests(unittest.TestCase):
         self.assertFalse(any("INSERT IGNORE" in sql for sql in execute_sqls))
 
 
+class CrmOutboxTenantOwnerEmailTests(unittest.TestCase):
+    """CRM links a Voice AI tenant to the customer's CRM workspace by the
+    tenant owner's email (the CRM admin then approves it), so every synced
+    lead must carry it."""
+
+    def _enqueued_payload(self, customer):
+        db = MagicMock()
+        cursor = db.cursor.return_value
+        cursor.fetchone.return_value = customer
+        cursor.lastrowid = 11
+        crm_outbox_service.enqueue_completed_call(db, dict(CALL_LOG))
+        return json.loads(cursor.execute.call_args_list[1].args[1][3])
+
+    def test_payload_carries_the_tenant_owner_email(self):
+        payload = self._enqueued_payload(dict(CUSTOMER, tenant_owner_email="owner@acme.example"))
+        self.assertEqual("owner@acme.example", payload["tenant_owner_email"])
+        self.assertEqual(9, payload["tenant_id"])
+
+    def test_payload_owner_email_is_null_when_the_tenant_has_no_active_admin(self):
+        self.assertIsNone(self._enqueued_payload(dict(CUSTOMER))["tenant_owner_email"])
+
+    def test_owner_email_comes_from_the_same_customer_query_scoped_to_the_tenant(self):
+        db = MagicMock()
+        cursor = db.cursor.return_value
+        cursor.fetchone.return_value = dict(CUSTOMER)
+        cursor.lastrowid = 11
+        crm_outbox_service.enqueue_completed_call(db, dict(CALL_LOG))
+        sql, params = cursor.execute.call_args_list[0].args
+        self.assertIn("app_users", sql)
+        self.assertIn("role_code='admin'", sql)
+        self.assertIn("a.tenant_id=customers.tenant_id", sql)
+        self.assertEqual((4, 9), params)
+        self.assertEqual(2, len(cursor.execute.call_args_list), "no extra query per completed call")
+
+
 class CrmSignatureTests(unittest.TestCase):
     def test_signature_matches_crm_receiver_algorithm(self):
         body = b'{"name": "Priya"}'
