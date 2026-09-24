@@ -36,7 +36,7 @@ def send_email(to, subject, html):
     msg["To"] = to
     msg.attach(MIMEText(html, "html"))
     try:
-        with smtplib.SMTP(host, port) as server:
+        with smtplib.SMTP(host, port, timeout=30) as server:
             if use_tls:
                 server.starttls()
             server.login(user, password)

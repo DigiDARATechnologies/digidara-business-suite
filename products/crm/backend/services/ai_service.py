@@ -1,8 +1,53 @@
 import json
-import json
 import re
 from datetime import datetime
 from flask import current_app
+
+
+STRONG_NEGATIVE_NOTE_PATTERNS = (
+    r"\bnot interested\b",
+    r"\bno longer interested\b",
+    r"\bdo not contact\b",
+    r"\bdon['’]?t contact\b",
+    r"\bstop (?:calling|messaging|contacting)\b",
+    r"\bwrong number\b",
+    r"\balready (?:joined|enrolled) elsewhere\b",
+    r"\bno (?:current )?(?:need|requirement|interest)\b",
+)
+URGENCY_NOTE_PATTERN = re.compile(
+    r"\b(?:immediate(?:ly)?|asap|right away|today|this week|at once|urgent(?:ly)?|earliest)\b",
+    re.IGNORECASE,
+)
+COMMITMENT_NOTE_PATTERN = re.compile(
+    r"\b(?:join|joining|enrol|enroll|register|start|buy|purchase|proceed|pay|admission|need|needs|needed|want|wants|ready)\b",
+    re.IGNORECASE,
+)
+TRANSACTIONAL_NOTE_PATTERNS = (
+    r"\b(?:ready|want|wants|need|needs) to (?:join|enrol|enroll|register|start|proceed|pay)\b",
+    r"\b(?:join|enrol|enroll|register|book) me\b",
+    r"\b(?:send|share) (?:the )?(?:payment|registration|enrolment|enrollment) link\b",
+    r"\bhow (?:can|do) (?:i|we) (?:pay|join|enrol|enroll|register|proceed)\b",
+)
+INTEREST_NOTE_PATTERN = re.compile(
+    r"\b(?:interested|fees?|pricing|price|cost|details?|brochure|syllabus|availability|batch)\b",
+    re.IGNORECASE,
+)
+
+
+def note_intent_signal(notes):
+    """Return an explicit sales-temperature signal found in free-form notes."""
+    text = " ".join(str(notes or "").casefold().split())
+    if not text:
+        return None
+    if any(re.search(pattern, text, re.IGNORECASE) for pattern in STRONG_NEGATIVE_NOTE_PATTERNS):
+        return "cold"
+    if any(re.search(pattern, text, re.IGNORECASE) for pattern in TRANSACTIONAL_NOTE_PATTERNS):
+        return "hot"
+    if URGENCY_NOTE_PATTERN.search(text) and COMMITMENT_NOTE_PATTERN.search(text):
+        return "hot"
+    if INTEREST_NOTE_PATTERN.search(text):
+        return "warm"
+    return None
 
 
 def lead_scoring_context(lead, message_count=0, successful_messages=0, open_tasks=0):
@@ -45,11 +90,24 @@ def lead_scoring_context(lead, message_count=0, successful_messages=0, open_task
         factors.append(f"Open tasks -{min(12, open_tasks * 3)}")
     score = max(0, min(100, score))
     tag = "hot" if score >= 75 else "warm" if score >= 50 else "cold"
+    note_signal = note_intent_signal(lead.notes)
+    if note_signal == "hot":
+        score = max(score, 82)
+        tag = "hot"
+        factors.append("Notes show immediate or transactional intent")
+    elif note_signal == "cold":
+        score = min(score, 30)
+        tag = "cold"
+        factors.append("Notes show explicit negative intent")
+    elif note_signal == "warm" and tag == "cold":
+        score = max(score, 55)
+        tag = "warm"
+        factors.append("Notes show active information or pricing interest")
     action = next_best_action(lead, score, tag, message_count, open_tasks)
     return {
         "tag": tag,
         "score": score,
-        "reason": f"{tag.title()} lead with {score}/100 score based on source, stage, engagement, and CRM completeness.",
+        "reason": f"{tag.title()} lead with {score}/100 score based on stated intent, source, stage, engagement, and CRM completeness.",
         "factors": "; ".join(factors),
         "next_best_action": action,
     }
@@ -85,8 +143,12 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
             "decision authority, objections, and negative or low-intent language. Never invent missing intent. "
             "Return only valid JSON with tag, score, reason, factors, and next_best_action. "
             "tag must be exactly hot, warm, or cold; score must be an integer from 0 to 100. "
-            "Hot means clear near-term buying intent or an actionable request. Warm means genuine interest that needs "
-            "qualification or nurturing. Cold means weak, unclear, negative, or no current intent. "
+            "Classification rules, in priority order: (1) Cold when notes explicitly say not interested, do not contact, "
+            "wrong number, or no requirement. (2) Hot when notes say the person wants, needs, or is ready to join, "
+            "enrol, register, start, proceed, or pay immediately, today, this week, ASAP, or at the earliest; this remains "
+            "hot even when the stage is New. A payment/registration request is also hot. (3) A fees, pricing, brochure, "
+            "or details enquiry without commitment or urgency is warm. (4) Cold means weak, unclear, or no current intent. "
+            "Do not downgrade explicit immediate joining intent because profile fields are incomplete. "
             f"Name: {lead.name}; category: {lead.lead_category}; service: {lead.service}; source: {lead.source}; "
             f"stage: {lead.status}; deal_value: {lead.deal_value}; notes: {lead.notes}; "
             f"message_count: {message_count}; successful_messages: {successful_messages}; open_tasks: {open_tasks}"
@@ -102,13 +164,29 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
         tag = str(data.get("tag") or fallback["tag"]).strip().lower()
         if tag not in {"hot", "warm", "cold"}:
             tag = fallback["tag"]
-        return {
+        result = {
             "tag": tag,
             "score": max(0, min(100, int(data.get("score", fallback["score"])))),
             "reason": data.get("reason", fallback["reason"]),
             "factors": data.get("factors", fallback["factors"]),
             "next_best_action": data.get("next_best_action", fallback["next_best_action"]),
         }
+        note_signal = note_intent_signal(lead.notes)
+        if note_signal == "hot" and result["tag"] != "hot":
+            result.update(
+                tag="hot",
+                score=max(result["score"], 82),
+                reason="Hot lead because the notes show immediate or transactional intent.",
+                next_best_action=next_best_action(lead, max(result["score"], 82), "hot", message_count, open_tasks),
+            )
+        elif note_signal == "cold" and result["tag"] != "cold":
+            result.update(
+                tag="cold",
+                score=min(result["score"], 30),
+                reason="Cold lead because the notes contain an explicit negative-intent instruction.",
+                next_best_action=next_best_action(lead, min(result["score"], 30), "cold", message_count, open_tasks),
+            )
+        return result
     except Exception:
         return fallback
 
@@ -201,7 +279,7 @@ def generate_followup_message(lead, context, settings, variation_index=0, templa
     if key:
         try:
             from groq import Groq
-            client = Groq(api_key=key)
+            client = Groq(api_key=key, timeout=30.0)
             chat = client.chat.completions.create(
                 model=model,
                 messages=[{"role": "user", "content": prompt}],

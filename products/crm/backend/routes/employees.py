@@ -9,6 +9,7 @@ from models import (
     MessageLog, Notification, Role, RolePermission, SavedView, Task, User, WorkflowRule,
 )
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
+from services.notification_service import notify_user_and_admins
 from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model
 
 bp = Blueprint("employees", __name__, url_prefix="/api/employees")
@@ -189,6 +190,14 @@ def create_employee():
     user.avatar_initials = "".join(part[0] for part in user.name.split()[:2]).upper()
     user.set_password(password)
     db.session.add(user)
+    db.session.flush()
+    notify_user_and_admins(
+        user.id,
+        user.tenant_id,
+        "employee_created",
+        "CRM access created",
+        f"{user.name} was added with the {role.label} role.",
+    )
     db.session.commit()
     return jsonify(employee_dict(user)), 201
 

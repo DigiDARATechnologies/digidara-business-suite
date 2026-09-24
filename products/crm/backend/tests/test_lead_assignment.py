@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import ActivityLog, AIFollowUpHistory, CompanySettings, Lead, MessageLog, RolePermission, Tenant, User
+from models import ActivityLog, AIFollowUpHistory, CompanySettings, Lead, MessageLog, Notification, RolePermission, Tenant, User
 from services.ai_service import generate_followup_message
 from services.lead_assignment_service import send_lead_assignment_notification
 from routes.ai_followups import skip_reason
@@ -130,6 +130,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
         log = MessageLog.query.filter_by(recipient_type="employee", recipient_id=self.staff.id).one()
         self.assertEqual(log.status, "sent")
         self.assertEqual(log.template_used, "staff_lead_assignment")
+        recipients = {row.user_id for row in Notification.query.filter_by(type="lead_assigned").all()}
+        self.assertEqual(recipients, {self.admin.id, self.staff.id})
 
     @patch("routes.leads.send_lead_assignment_notification")
     def test_reassignment_notifies_only_when_assignee_changes(self, assignment_notification):

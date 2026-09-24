@@ -1,50 +1,130 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 import uuid
 import time
-from collections import defaultdict, deque
-from threading import Lock
 
 import jwt
 from flask import Blueprint, current_app, jsonify, request
-from flask_jwt_extended import create_access_token, create_refresh_token, get_jwt, get_jwt_identity, jwt_required
+from flask_jwt_extended import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    get_jwt,
+    get_jwt_identity,
+    jwt_required,
+    set_access_cookies,
+    set_refresh_cookies,
+    unset_jwt_cookies,
+)
 from sqlalchemy import or_
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from extensions import db
-from models import LoginOtpChallenge, Role, User
+from models import AuthRateLimit, AuthSession, LoginOtpChallenge, Role, User
 from permissions import permission_role, serialize_permissions
 from services.whatsapp_service import send_whatsapp_template
 from services.integration_service import integration_config
 from .utils import current_tenant_id, current_user, login_required
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
-_login_attempts = defaultdict(deque)
-_login_attempts_lock = Lock()
 
 
-def login_rate_key(login):
-    return (id(current_app._get_current_object()), request.remote_addr or "unknown", login)
+def client_ip():
+    raw_ip = request.remote_addr or "unknown"
+    proxy_hops = max(0, int(current_app.config.get("AUTH_LOGIN_PROXY_HOPS") or 0))
+    if proxy_hops:
+        forwarded = [item.strip() for item in request.headers.get("X-Forwarded-For", "").split(",") if item.strip()]
+        if len(forwarded) >= proxy_hops:
+            raw_ip = forwarded[-proxy_hops]
+
+    try:
+        parsed = ipaddress.ip_address(raw_ip)
+        if getattr(parsed, "ipv4_mapped", None):
+            parsed = parsed.ipv4_mapped
+        return parsed.compressed
+    except ValueError:
+        return "unknown"
 
 
-def login_rate_limited(login):
+def rate_limit_value(config_key, default):
+    match = re.match(r"\s*(\d+)", str(current_app.config.get(config_key) or default))
+    return max(1, int(match.group(1))) if match else default
+
+
+def rate_bucket_hash(scope, value, window_id):
+    signing_key = current_app.config["SECRET_KEY"].encode("utf-8")
+    raw = f"{scope}:{value}:{window_id}".encode("utf-8")
+    return hmac.new(signing_key, raw, hashlib.sha256).hexdigest()
+
+
+def increment_rate_bucket(scope, value, window_id, expires_at, now):
+    bucket_hash = rate_bucket_hash(scope, value, window_id)
+    values = {
+        "bucket_hash": bucket_hash,
+        "scope": scope,
+        "attempts": 1,
+        "expires_at": expires_at,
+        "updated_at": now,
+    }
+    dialect = db.session.get_bind().dialect.name
+    if dialect == "mysql":
+        statement = mysql_insert(AuthRateLimit).values(**values)
+        statement = statement.on_duplicate_key_update(
+            attempts=AuthRateLimit.attempts + 1,
+            updated_at=now,
+        )
+    elif dialect == "sqlite":
+        statement = sqlite_insert(AuthRateLimit).values(**values)
+        statement = statement.on_conflict_do_update(
+            index_elements=[AuthRateLimit.bucket_hash],
+            set_={"attempts": AuthRateLimit.attempts + 1, "updated_at": now},
+        )
+    else:
+        row = db.session.get(AuthRateLimit, bucket_hash)
+        if row:
+            row.attempts += 1
+            row.updated_at = now
+            return row
+        row = AuthRateLimit(**values)
+        db.session.add(row)
+        db.session.flush()
+        return row
+
+    db.session.execute(statement)
+    db.session.flush()
+    return db.session.get(AuthRateLimit, bucket_hash, populate_existing=True)
+
+
+def consume_login_rate_limit(login):
     if current_app.config.get("TESTING"):
-        return False
-    match = re.match(r"\s*(\d+)", str(current_app.config.get("AUTH_LOGIN_RATE_LIMIT") or "5"))
-    limit = max(1, int(match.group(1))) if match else 5
-    cutoff = time.monotonic() - 60
-    key = login_rate_key(login)
-    with _login_attempts_lock:
-        attempts = _login_attempts[key]
-        while attempts and attempts[0] < cutoff:
-            attempts.popleft()
-        return len(attempts) >= limit
+        return 0
 
+    window_seconds = max(10, int(current_app.config.get("AUTH_LOGIN_RATE_WINDOW_SECONDS") or 60))
+    now_epoch = time.time()
+    window_id = int(now_epoch // window_seconds)
+    expires_epoch = (window_id + 1) * window_seconds
+    now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
+    expires_at = datetime.fromtimestamp(expires_epoch, timezone.utc).replace(tzinfo=None)
+    address = client_ip()
+    normalized_login = (login or "").strip().lower()
+    buckets = [
+        ("pair", f"{address}:{normalized_login}", rate_limit_value("AUTH_LOGIN_RATE_LIMIT", 5)),
+        ("account", normalized_login, rate_limit_value("AUTH_LOGIN_ACCOUNT_RATE_LIMIT", 5)),
+        ("ip", address, rate_limit_value("AUTH_LOGIN_IP_RATE_LIMIT", 30)),
+    ]
 
-def record_failed_login(login):
-    with _login_attempts_lock:
-        _login_attempts[login_rate_key(login)].append(time.monotonic())
+    limited = False
+    for scope, value, limit in buckets:
+        row = increment_rate_bucket(scope, value, window_id, expires_at, now)
+        limited = limited or row.attempts > limit
+
+    AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
+    db.session.commit()
+    return max(1, int(expires_epoch - now_epoch)) if limited else 0
 
 
 def auth_user(user):
@@ -76,8 +156,12 @@ def masked_phone(phone):
 
 
 def otp_digest(challenge_id, otp):
-    key = current_app.config["SECRET_KEY"].encode("utf-8")
-    return hmac.new(key, f"{challenge_id}:{otp}".encode("utf-8"), hashlib.sha256).hexdigest()
+    # Derive a purpose-specific key so OTP digests and Flask session signing do
+    # not use the same key material directly. The challenge ID prevents the
+    # same OTP from producing the same digest across login attempts.
+    root_key = current_app.config["SECRET_KEY"].encode("utf-8")
+    otp_key = hmac.new(root_key, b"crm-login-otp-v1", hashlib.sha256).digest()
+    return hmac.new(otp_key, f"{challenge_id}:{otp}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def new_otp():
@@ -119,14 +203,47 @@ def meta_message_id(result):
     return str(messages[0].get("id") or "")[:190] if messages else None
 
 
-def issue_tokens(user):
-    user.last_login = datetime.utcnow()
-    claims = {"session_policy": current_app.config["JWT_SESSION_POLICY"]}
-    return {
-        "access_token": create_access_token(identity=str(user.id), additional_claims=claims),
-        "refresh_token": create_refresh_token(identity=str(user.id), additional_claims=claims),
-        "user": auth_user(user),
+def issue_tokens(user, auth_session=None):
+    now = datetime.utcnow()
+    if auth_session is None:
+        AuthSession.query.filter(AuthSession.expires_at <= now).delete(synchronize_session=False)
+        auth_session = AuthSession(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            refresh_jti=str(uuid.uuid4()),
+            expires_at=now,
+            last_refreshed_at=now,
+        )
+        db.session.add(auth_session)
+        user.last_login = now
+
+    claims = {
+        "session_policy": current_app.config["JWT_SESSION_POLICY"],
+        "sid": auth_session.id,
     }
+    access_token = create_access_token(identity=str(user.id), additional_claims=claims)
+    refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
+    refresh_claims = decode_token(refresh_token)
+    auth_session.refresh_jti = refresh_claims["jti"]
+    auth_session.expires_at = datetime.fromtimestamp(refresh_claims["exp"], timezone.utc).replace(tzinfo=None)
+    auth_session.last_refreshed_at = now
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "user": auth_user(user),
+        "session": auth_session,
+    }
+
+
+def authenticated_response(tokens, include_user=True):
+    payload = {"authenticated": True}
+    if include_user:
+        payload["user"] = tokens["user"]
+    response = jsonify(payload)
+    set_access_cookies(response, tokens["access_token"])
+    set_refresh_cookies(response, tokens["refresh_token"])
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.post("/login")
@@ -136,15 +253,18 @@ def login():
     if login_type not in {"admin", "staff"}:
         return jsonify({"message": "Select Admin Login or Staff Login."}), 400
     login = data.get("email", "").strip().lower()
-    if login_rate_limited(login):
-        return jsonify({"message": "Too many login attempts. Please wait one minute and try again."}), 429
+    retry_after = consume_login_rate_limit(login)
+    if retry_after:
+        response = jsonify({"message": "Too many login attempts. Please wait and try again."})
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
     user = User.query.filter(or_(User.email == login, User.login_id == login)).with_for_update().first()
     if (
         not user
         or not user.check_password(data.get("password", ""))
         or not user.is_active
     ):
-        record_failed_login(login)
         return jsonify({"message": "Invalid credentials"}), 401
 
     is_admin = user.role == "admin"
@@ -156,18 +276,18 @@ def login():
     if not user.otp_enabled:
         payload = issue_tokens(user)
         db.session.commit()
-        return jsonify(payload)
+        return authenticated_response(payload)
 
     if not phone_digits(user.phone):
         return jsonify({"message": "No registered phone number is available for this account. Contact your administrator."}), 409
 
     now = datetime.utcnow()
     latest = LoginOtpChallenge.query.filter_by(user_id=user.id, consumed_at=None).order_by(LoginOtpChallenge.created_at.desc()).first()
-    resend_seconds = current_app.config["LOGIN_OTP_RESEND_SECONDS"]
-    if latest and (now - latest.last_sent_at).total_seconds() < resend_seconds:
-        return jsonify(otp_response(latest)), 202
-
     if latest:
+        if latest.expires_at > now:
+            # Re-entering valid credentials must not create another challenge,
+            # reset the guess budget, or silently send another paid message.
+            return jsonify(otp_response(latest)), 202
         latest.consumed_at = now
     challenge = LoginOtpChallenge(
         id=str(uuid.uuid4()),
@@ -260,14 +380,14 @@ def sso_login():
 
     payload = issue_tokens(user)
     db.session.commit()
-    return jsonify(payload)
+    return authenticated_response(payload)
 
 
 @bp.post("/verify-otp")
 def verify_otp():
     data = request.get_json() or {}
     challenge_id = str(data.get("challenge_id") or "").strip()
-    otp = re.sub(r"\D+", "", str(data.get("otp") or ""))
+    otp = str(data.get("otp") or "")
     challenge = LoginOtpChallenge.query.filter_by(id=challenge_id).with_for_update().first() if challenge_id else None
     now = datetime.utcnow()
 
@@ -283,7 +403,7 @@ def verify_otp():
         return jsonify({"message": "Too many incorrect attempts. Please sign in again."}), 429
 
     challenge.attempts += 1
-    if len(otp) != 6 or not hmac.compare_digest(challenge.otp_hash, otp_digest(challenge.id, otp)):
+    if not re.fullmatch(r"[0-9]{6}", otp) or not hmac.compare_digest(challenge.otp_hash, otp_digest(challenge.id, otp)):
         remaining = challenge.max_attempts - challenge.attempts
         if remaining <= 0:
             challenge.consumed_at = now
@@ -295,7 +415,7 @@ def verify_otp():
     challenge.consumed_at = now
     payload = issue_tokens(challenge.user)
     db.session.commit()
-    return jsonify(payload)
+    return authenticated_response(payload)
 
 
 @bp.post("/resend-otp")
@@ -307,13 +427,15 @@ def resend_otp():
     if not challenge or challenge.consumed_at or not challenge.user or not challenge.user.is_active or challenge.expires_at <= now:
         return jsonify({"message": "This OTP request is no longer valid. Please sign in again."}), 401
 
+    if challenge.send_attempts >= current_app.config["LOGIN_OTP_MAX_SENDS"]:
+        return jsonify({"message": "The OTP resend limit has been reached. Please sign in again after this request expires."}), 429
+
     wait_seconds = current_app.config["LOGIN_OTP_RESEND_SECONDS"] - int((now - challenge.last_sent_at).total_seconds())
     if wait_seconds > 0:
         return jsonify({"message": f"Please wait {wait_seconds} seconds before requesting another OTP.", **otp_response(challenge)}), 429
 
     otp = new_otp()
     challenge.otp_hash = otp_digest(challenge.id, otp)
-    challenge.attempts = 0
     challenge.expires_at = now + timedelta(seconds=current_app.config["LOGIN_OTP_TTL_SECONDS"])
     challenge.last_sent_at = now
     challenge.send_attempts += 1
@@ -333,9 +455,18 @@ def resend_otp():
 
 
 @bp.post("/logout")
-@login_required
+@jwt_required(refresh=True)
 def logout():
-    return jsonify({"message": "Logged out"})
+    session_id = str(get_jwt().get("sid") or "")
+    auth_session = AuthSession.query.filter_by(id=session_id).with_for_update().first() if session_id else None
+    if auth_session and auth_session.revoked_at is None:
+        auth_session.revoked_at = datetime.utcnow()
+        auth_session.revoke_reason = "logout"
+        db.session.commit()
+    response = jsonify({"message": "Logged out"})
+    unset_jwt_cookies(response)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.get("/me")
@@ -364,10 +495,17 @@ def refresh():
         return jsonify({"message": "This session is no longer active. Please sign in again."}), 401
     if get_jwt().get("session_policy") != current_app.config["JWT_SESSION_POLICY"]:
         return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
-    # Rotate both tokens. Each successful renewal extends the session for an
-    # active user without weakening the short lifetime of access tokens.
-    claims = {"session_policy": current_app.config["JWT_SESSION_POLICY"]}
-    return jsonify({
-        "access_token": create_access_token(identity=str(user.id), additional_claims=claims),
-        "refresh_token": create_refresh_token(identity=str(user.id), additional_claims=claims),
-    })
+    session_id = str(get_jwt().get("sid") or "")
+    auth_session = AuthSession.query.filter_by(id=session_id).with_for_update().first() if session_id else None
+    if (
+        not auth_session
+        or auth_session.revoked_at is not None
+        or auth_session.refresh_jti != get_jwt().get("jti")
+    ):
+        return jsonify({"message": "This session is no longer active. Please sign in again."}), 401
+
+    # Rotate both cookies and the stored refresh JTI. Replaying the previous
+    # refresh token is rejected by the blocklist callback.
+    tokens = issue_tokens(user, auth_session=auth_session)
+    db.session.commit()
+    return authenticated_response(tokens, include_user=False)

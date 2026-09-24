@@ -45,7 +45,7 @@ def whatsapp_meta_config():
     return {
         "token": token,
         "phone_number_id": phone_number_id,
-        "waba_id": current_app.config.get("WHATSAPP_BUSINESS_ACCOUNT_ID") or configured.get("waba_id") or configured.get("business_account_id") or "",
+        "waba_id": configured.get("waba_id") or configured.get("business_account_id") or current_app.config.get("WHATSAPP_BUSINESS_ACCOUNT_ID") or "",
         "api_url": api_url,
         "app_secret": current_app.config.get("WHATSAPP_APP_SECRET") or configured.get("app_secret") or "",
         "verify_token": current_app.config.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") or configured.get("verify_token") or "",
@@ -84,24 +84,12 @@ def derive_waba_id():
     config = whatsapp_meta_config()
     if config["waba_id"]:
         return {"ok": True, "waba_id": config["waba_id"]}
-    if not config["token"] or not config["phone_number_id"]:
-        return {"ok": False, "error": "WhatsApp access token and Phone Number ID are required."}
-    try:
-        response = requests.get(
-            f"{config['api_url']}/{config['phone_number_id']}",
-            params={"fields": "whatsapp_business_account"},
-            headers={"Authorization": f"Bearer {config['token']}"},
-            timeout=15,
-        )
-        result = safe_response(response)
-        account = (result.get("data") or {}).get("whatsapp_business_account") or {}
-        if result["ok"] and account.get("id"):
-            result["waba_id"] = str(account["id"])
-        elif result["ok"]:
-            result.update({"ok": False, "error": "Meta did not return a WhatsApp Business Account ID."})
-        return result
-    except requests.RequestException as exc:
-        return {"ok": False, "error": f"Meta connection failed: {exc}", "transient": True}
+    return {
+        "ok": False,
+        "status_code": 400,
+        "error_code": "missing_waba_id",
+        "error": "WhatsApp Business Account ID is required. Add it in Settings > Company & Integrations, then refresh templates again.",
+    }
 
 
 def fetch_approved_templates(after=None, limit=100):

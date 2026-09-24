@@ -1,6 +1,7 @@
 from datetime import date, timedelta
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 import base64
+import binascii
 import csv
 import io
 from extensions import db
@@ -11,6 +12,7 @@ from services.ai_followup_service import cancel_followups
 from services.email_service import send_email
 from services.google_reviews_service import find_customer_review
 from services.whatsapp_service import send_whatsapp
+from services.customer_document_storage import read_document, remove_document, store_document
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
 
 bp = Blueprint("customers", __name__, url_prefix="/api/customers")
@@ -320,21 +322,44 @@ def add_document(id):
     customer = scoped().filter_by(id=id).first_or_404()
     data = request.get_json() or {}
     content = data.get("content_base64") or ""
-    if not data.get("file_name") or not content:
+    if not isinstance(content, str) or not isinstance(data.get("file_name"), str) or not data["file_name"].strip():
         return jsonify({"message": "File name and content are required"}), 400
+    max_bytes = current_app.config["CUSTOMER_DOCUMENT_MAX_BYTES"]
+    if len(content) > ((max_bytes + 2) // 3) * 4:
+        return jsonify({"message": "Document exceeds the configured upload limit"}), 413
+    try:
+        decoded = base64.b64decode(content, validate=True)
+    except (ValueError, binascii.Error):
+        return jsonify({"message": "Document content must be valid base64"}), 400
+    if not decoded:
+        return jsonify({"message": "File name and content are required"}), 400
+    if len(decoded) > max_bytes:
+        return jsonify({"message": "Document exceeds the configured upload limit"}), 413
+    try:
+        declared_size = int(data.get("file_size"))
+    except (TypeError, ValueError):
+        return jsonify({"message": "Document size must match its content"}), 400
+    if declared_size != len(decoded):
+        return jsonify({"message": "Document size must match its content"}), 400
+    storage_key = store_document(decoded)
     document = CustomerDocument(
         customer_id=customer.id,
         user_id=current_user().id,
         file_name=data["file_name"],
         mime_type=data.get("mime_type") or "application/octet-stream",
-        file_size=int(data.get("file_size") or 0),
-        content_base64=content,
+        file_size=len(decoded),
+        storage_key=storage_key,
         description=data.get("description"),
         tenant_id=customer.tenant_id,
     )
-    db.session.add(document)
-    log_activity(current_user().id, "customer_document_added", "customer", customer.id, customer.name)
-    db.session.commit()
+    try:
+        db.session.add(document)
+        log_activity(current_user().id, "customer_document_added", "customer", customer.id, customer.name)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        remove_document(storage_key)
+        raise
     return jsonify(document.to_dict()), 201
 
 
@@ -343,7 +368,7 @@ def add_document(id):
 def download_document(id, document_id):
     customer = scoped().filter_by(id=id).first_or_404()
     document = CustomerDocument.query.filter_by(id=document_id, customer_id=id, tenant_id=customer.tenant_id).first_or_404()
-    content = base64.b64decode(document.content_base64)
+    content = read_document(document.storage_key) if document.storage_key else base64.b64decode(document.content_base64)
     return Response(content, mimetype=document.mime_type or "application/octet-stream", headers={"Content-Disposition": f"attachment; filename={document.file_name}"})
 
 

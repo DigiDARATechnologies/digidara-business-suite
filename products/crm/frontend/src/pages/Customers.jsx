@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { IconChevronLeft, IconChevronRight, IconDownload, IconSearch } from "@tabler/icons-react";
+import { useSearchParams } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
@@ -23,9 +24,11 @@ const segments = [
 
 export default function Customers() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const requestedSearch = searchParams.get("search") || "";
   const [items, setItems] = useState([]);
   const [overview, setOverview] = useState(emptyOverview);
-  const [filters, setFilters] = useState({ search: "", status: "", attention: "", segment: "all", page: 1 });
+  const [filters, setFilters] = useState({ search: requestedSearch, status: "", attention: "", segment: "all", page: 1 });
   const [pagination, setPagination] = useState({ total: 0, pages: 1 });
   const [selected, setSelected] = useState(null);
   const [customer360, setCustomer360] = useState(null);
@@ -49,7 +52,11 @@ export default function Customers() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [filters.status, filters.attention, filters.segment, filters.page]);
+  useEffect(() => { load(); }, [filters.search, filters.status, filters.attention, filters.segment, filters.page]);
+
+  useEffect(() => {
+    setFilters((old) => old.search === requestedSearch ? old : { ...old, search: requestedSearch, page: 1 });
+  }, [requestedSearch]);
 
   useEffect(() => {
     if (!selected?.id) {
@@ -85,6 +92,10 @@ export default function Customers() {
   const addDocument = async (event) => {
     event.preventDefault();
     if (!docForm.file) return;
+    if (docForm.file.size > 5 * 1024 * 1024) {
+      setToast({ type: "error", message: "Documents must be 5 MB or smaller" });
+      return;
+    }
     const content = await fileToBase64(docForm.file);
     api.post(`/customers/${current.id}/documents`, {
       file_name: docForm.file.name,
@@ -93,7 +104,7 @@ export default function Customers() {
       content_base64: content,
       description: docForm.description,
     }).then(() => { setDocForm({ file: null, description: "" }); setToast({ type: "success", message: "Document uploaded" }); reload360(); })
-      .catch(() => setToast({ type: "error", message: "Upload failed" }));
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Upload failed" }));
   };
 
   const downloadDocument = (doc) => api.get(`/customers/${current.id}/documents/${doc.id}`, { responseType: "blob" }).then((response) => {

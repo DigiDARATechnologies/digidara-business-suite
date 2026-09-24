@@ -3,6 +3,7 @@ import { Component, Suspense, lazy } from "react";
 import Shell from "./components/Layout/Shell.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
 import { can } from "./permissions.js";
+import { clearSession } from "./api/client.js";
 
 const AIChat = lazy(() => import("./pages/AIChat.jsx"));
 const AIFollowups = lazy(() => import("./pages/AIFollowups.jsx"));
@@ -46,9 +47,7 @@ class AppErrorBoundary extends Component {
             <strong>Digidara CRM could not load this screen.</strong>
             <span>Clear the browser cache or sign in again. The app is still running.</span>
             <button onClick={() => {
-              localStorage.removeItem("access_token");
-              localStorage.removeItem("refresh_token");
-              localStorage.removeItem("user");
+              clearSession();
               location.href = "/login";
             }}>Return to login</button>
           </div>

@@ -7,6 +7,10 @@ services:
     env_file:
       - .env
     environment:
+      # Production-safe even when a developer's .env contains FLASK_DEBUG=1.
+      FLASK_DEBUG: "0"
+      FLASK_ENV: production
+      JWT_COOKIE_SECURE: "1"
       # LOCAL DEV: reach the one shared MySQL already running on the host
       # instead of this file's own `mysql` service, to avoid running a
       # second, separate MySQL server just for CRM. Mirrors Voice AI's and
@@ -19,6 +23,8 @@ services:
       BOT_DB_PORT: "3306"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - crm-customer-documents:/app/customer_documents
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
     ports:
@@ -80,7 +86,7 @@ services:
     command:
       - sh
       - -c
-      - while true; do python run_followups.py --limit 50; sleep "$${FOLLOWUP_POLL_SECONDS:-300}"; done
+      - while true; do timeout -k 10s 1800s python run_followups.py --limit 50; result=$$?; if [ "$$result" -ne 0 ]; then echo "follow-up batch exited with status $$result" >&2; fi; sleep "$${FOLLOWUP_POLL_SECONDS:-300}"; done
     networks:
       - crm-net
       - digidara-shared-net
@@ -108,3 +114,6 @@ networks:
     driver: bridge
   digidara-shared-net:
     external: true
+
+volumes:
+  crm-customer-documents:

@@ -88,10 +88,12 @@ The system must provide:
 - Current user lookup.
 - Password change.
 
-Seeded demo users:
+Account bootstrap requirements:
 
-- Admin: `admin@digidaratechnologies.com` / `Admin@1234`
-- Employee: `arjun@digidaratechnologies.com` / `Emp@1234`
+- The schema must not contain a pre-created user or password hash.
+- The first administrator must be provisioned from explicit environment values.
+- Optional demo users must use an operator-supplied password.
+- Seed reruns must never reset an existing user's password.
 
 ## 5. Functional Requirements
 

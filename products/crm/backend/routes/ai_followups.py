@@ -11,6 +11,7 @@ from services.ai_followup_schedule_service import schedule_next_followup, test_m
 from services.ai_followup_service import DEFAULT_TEMPLATE_BODIES, SEQUENCE_LENGTH, SUCCESS_STATUSES, automation_stop_reason, cancel_followups, effective_sequence_limit, history_recipient, next_sequence_step, provider_details, render_template, seed_sequence_templates, successful_sequence_count
 from services.ai_service import generate_followup_message
 from services.email_service import send_email
+from services.followup_run_lock import followup_run_lock
 from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
@@ -426,6 +427,13 @@ def run_scheduler():
 
 
 def process_due_followups(limit=25, actor_id=None):
+    with followup_run_lock(db.engine) as acquired:
+        if not acquired:
+            return {"sent": 0, "skipped": 0, "failed": 0, "generated": 0, "claimed": 0, "busy": True}
+        return _process_due_followups_unlocked(limit, actor_id)
+
+
+def _process_due_followups_unlocked(limit, actor_id):
     settings = settings_row()
     now = datetime.utcnow()
     query = Lead.query.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)

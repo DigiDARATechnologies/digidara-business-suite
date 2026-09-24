@@ -10,6 +10,38 @@ RETIRED_GROQ_MODELS = {
     "llama-3.1-8b-instant": "openai/gpt-oss-20b",
 }
 
+INSECURE_SECRET_VALUES = {
+    "",
+    "dev-secret",
+    "dev-jwt-secret",
+    "secret",
+    "change-me",
+    "changeme",
+    "replace-me",
+    "replace_with_a_random_secret",
+    "replace_with_a_different_random_secret",
+}
+
+
+def validate_security_secrets(settings):
+    """Fail startup when session-signing secrets are missing or predictable."""
+    secret_key = str(settings.get("SECRET_KEY") or "").strip()
+    jwt_secret_key = str(settings.get("JWT_SECRET_KEY") or "").strip()
+    invalid = []
+
+    if secret_key.lower() in INSECURE_SECRET_VALUES:
+        invalid.append("SECRET_KEY")
+    if jwt_secret_key.lower() in INSECURE_SECRET_VALUES:
+        invalid.append("JWT_SECRET_KEY")
+    if secret_key and jwt_secret_key and secret_key == jwt_secret_key:
+        invalid.append("SECRET_KEY and JWT_SECRET_KEY must be different")
+
+    if invalid:
+        raise RuntimeError(
+            "Secure application secrets are required: " + ", ".join(invalid) + ". "
+            "Set independent, randomly generated values before starting the CRM."
+        )
+
 
 def mysql_database_url():
     host = os.getenv("DB_HOST", "localhost")
@@ -22,15 +54,30 @@ def mysql_database_url():
 
 
 class Config:
-    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret")
-    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-jwt-secret")
+    MAX_CONTENT_LENGTH = max(1024, int(os.getenv("CRM_MAX_REQUEST_BYTES", str(10 * 1024 * 1024))))
+    CUSTOMER_DOCUMENT_MAX_BYTES = max(1, int(os.getenv("CUSTOMER_DOCUMENT_MAX_BYTES", str(5 * 1024 * 1024))))
+    CUSTOMER_DOCUMENT_DIR = os.getenv("CUSTOMER_DOCUMENT_DIR", "customer_documents")
+    # There are deliberately no development fallbacks: silently using a known
+    # value would let an attacker forge Flask sessions or JWTs.
+    SECRET_KEY = os.getenv("SECRET_KEY", "")
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
     # Access is short lived and may only be renewed inside the 30-minute
     # rolling session window.  A refresh token must never survive for days on
     # a shared CRM workstation.
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "15")))
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_REFRESH_TOKEN_MINUTES", "30")))
     JWT_SESSION_POLICY = os.getenv("JWT_SESSION_POLICY", "idle-30-v1")
+    JWT_TOKEN_LOCATION = ["headers", "cookies"]
+    JWT_COOKIE_SECURE = os.getenv("JWT_COOKIE_SECURE", "1") == "1"
+    JWT_COOKIE_SAMESITE = "Lax"
+    JWT_COOKIE_CSRF_PROTECT = True
+    JWT_ACCESS_COOKIE_PATH = "/api"
+    JWT_REFRESH_COOKIE_PATH = "/api/auth"
     AUTH_LOGIN_RATE_LIMIT = os.getenv("AUTH_LOGIN_RATE_LIMIT", "5 per minute")
+    AUTH_LOGIN_ACCOUNT_RATE_LIMIT = os.getenv("AUTH_LOGIN_ACCOUNT_RATE_LIMIT", AUTH_LOGIN_RATE_LIMIT)
+    AUTH_LOGIN_IP_RATE_LIMIT = os.getenv("AUTH_LOGIN_IP_RATE_LIMIT", "30 per minute")
+    AUTH_LOGIN_RATE_WINDOW_SECONDS = max(10, int(os.getenv("AUTH_LOGIN_RATE_WINDOW_SECONDS", "60")))
+    AUTH_LOGIN_PROXY_HOPS = max(0, int(os.getenv("AUTH_LOGIN_PROXY_HOPS", "0")))
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or mysql_database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     BOT_DB_HOST = os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost"))
@@ -123,6 +170,7 @@ class Config:
     LOGIN_OTP_TTL_SECONDS = int(os.getenv("LOGIN_OTP_TTL_SECONDS", "300"))
     LOGIN_OTP_RESEND_SECONDS = int(os.getenv("LOGIN_OTP_RESEND_SECONDS", "60"))
     LOGIN_OTP_MAX_ATTEMPTS = int(os.getenv("LOGIN_OTP_MAX_ATTEMPTS", "5"))
+    LOGIN_OTP_MAX_SENDS = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS", "3")))
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
     SMTP_USER = os.getenv("SMTP_USER") or os.getenv("GMAIL_ADDRESS", "")
