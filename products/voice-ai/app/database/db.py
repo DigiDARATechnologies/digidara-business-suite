@@ -866,6 +866,14 @@ def init_db():
         )
     """)
 
+    # BUG-007: give every tenant-scoped table a foreign key to tenants(id)
+    # (skips tables with orphan rows; never blocks startup).
+    try:
+        from app.database.tenant_foreign_keys import ensure_tenant_foreign_keys
+        ensure_tenant_foreign_keys(cursor)
+    except Exception as exc:
+        print(f"[DB] tenant foreign keys not applied: {type(exc).__name__}: {exc}")
+
     conn.commit()
     conn.close()
 
