@@ -102,6 +102,36 @@
     color: #FFFFFF !important;
   }
 
+  /* Sidebar sub-navigation (e.g. Employees → Employee Management).
+     The 16px/600 link rule above also applied to these nested links, and
+     shadcn's SidebarMenuSubButton clamps its row to a single truncated line
+     (`h-7 overflow-hidden [&>span:last-child]:truncate`). Inside the 18.25rem
+     sidebar those two rules cut the labels down to "Employee Manag…".
+     Secondary links therefore use a slightly lighter face and are allowed to
+     wrap instead of being clipped. */
+  .sidebar [data-sidebar="menu-sub-button"],
+  [data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] {
+    height: auto !important;
+    min-height: 2.25rem;
+    align-items: center;
+  }
+
+  .sidebar [data-sidebar="menu-sub-button"] > span:last-child,
+  [data-sidebar="sidebar"] [data-sidebar="menu-sub-button"] > span:last-child {
+    overflow: hidden !important;
+    font-size: 0.9375rem !important;
+    font-weight: 500 !important;
+    line-height: 1.4 !important;
+    white-space: normal !important;
+    text-overflow: clip !important;
+    word-break: break-word;
+  }
+
+  .sidebar [data-sidebar="menu-sub-button"][data-active="true"] > span:last-child,
+  [data-sidebar="sidebar"] [data-sidebar="menu-sub-button"][data-active="true"] > span:last-child {
+    font-weight: 600 !important;
+  }
+
   /* ─── CARDS ──────────────────────────────────────────────── */
   .card,
   .box,

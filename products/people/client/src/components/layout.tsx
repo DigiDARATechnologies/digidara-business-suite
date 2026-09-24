@@ -175,7 +175,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                                 </SidebarMenuButton>
                               </CollapsibleTrigger>
                               <CollapsibleContent>
-                                <SidebarMenuSub className="ml-9 border-l border-white/20 pl-4 mt-2 mb-4 space-y-2 relative">
+                                <SidebarMenuSub className="ml-6 border-l border-white/20 pl-3 mt-2 mb-4 space-y-2 relative">
                                   {item.subItems.map((subItem: any) => {
                                     const isSubActive = location === subItem.url;
                                     return (
