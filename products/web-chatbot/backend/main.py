@@ -50,7 +50,11 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
         origin = request.headers.get("origin", "")
         norm_origin = origin.strip().rstrip("/")
         path = request.url.path.rstrip("/")
-        is_widget_path = path == "/api/chat" or path.startswith("/api/widget") or path.startswith("/api/leads")
+        is_widget_path = (
+            path in ("/api/chat", "/api/chat/history")
+            or path.startswith("/api/widget")
+            or path.startswith("/api/leads")
+        )
 
         # Handle pre-flight
         if request.method == "OPTIONS":

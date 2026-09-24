@@ -2,7 +2,7 @@ import logging
 import os
 
 import openai
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,8 +11,8 @@ from auth import AuthenticatedUser, optional_current_user
 from database import get_db
 from embeddings import cosine_similarity, embed_texts
 from models import Agent, Conversation, KnowledgeChunk, Lead, Message, Tenant, TokenUsage
-from rate_limit import enforce_chat_limits
-from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, ChatRequest, ChatResponse
+from rate_limit import enforce_chat_history_limits, enforce_chat_limits
+from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, ChatHistoryMessage, ChatHistoryResponse, ChatRequest, ChatResponse
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = logging.getLogger("digidara.chat")
@@ -20,6 +20,8 @@ logger = logging.getLogger("digidara.chat")
 TOP_K_CHUNKS = int(os.environ.get("TOP_K_CHUNKS", 3))
 MIN_RELEVANCE_SCORE = float(os.environ.get("MIN_RELEVANCE_SCORE", 0.35))
 MAX_HISTORY_MESSAGES = int(os.environ.get("MAX_HISTORY_MESSAGES", 6))
+# How many past messages the widget redraws for a returning visitor.
+WIDGET_HISTORY_LIMIT = 50
 
 
 def _resolve_tenant_id(db: Session, auth_user: AuthenticatedUser | None, widget_key: str | None) -> tuple[str, bool]:
@@ -373,3 +375,51 @@ def chat(
     db.commit()
 
     return ChatResponse(conversation_id=conversation.id, reply=reply.text)
+
+
+def _check_chat_history_rate_limit(request: Request) -> None:
+    enforce_chat_history_limits(request)
+
+
+@router.get("/history", response_model=ChatHistoryResponse)
+def chat_history(
+    agent_id: str = Query(...),
+    widget_key: str = Query(...),
+    visitor_id: str = Query(min_length=1, max_length=255),
+    db: Session = Depends(get_db),
+    _rate_limit: None = Depends(_check_chat_history_rate_limit),
+) -> ChatHistoryResponse:
+    """Public endpoint the website widget calls on page load to redraw a
+    returning visitor's conversation. The visitor_id is the widget's own
+    random per-browser id, which acts as the read credential here.
+
+    Deliberately limited to website conversations: on WhatsApp, Messenger
+    and Instagram the visitor_id is the sender's phone number / platform
+    user id, which is guessable -- serving those here would let anyone
+    holding the (public) widget key read another customer's DMs.
+    """
+    tenant_id, _ = _resolve_tenant_id(db, None, widget_key)
+    agent = db.scalar(select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id))
+    if agent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+    if agent.channel != "website":
+        return ChatHistoryResponse(messages=[])
+
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.tenant_id == tenant_id,
+            Conversation.agent_id == agent.id,
+            Conversation.visitor_id == visitor_id,
+            Conversation.channel == "website",
+        )
+    )
+    if conversation is None:
+        return ChatHistoryResponse(messages=[])
+
+    recent = db.scalars(
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.created_at.desc())
+        .limit(WIDGET_HISTORY_LIMIT)
+    ).all()
+    return ChatHistoryResponse(messages=[ChatHistoryMessage(sender=m.sender, text=m.text) for m in reversed(recent)])

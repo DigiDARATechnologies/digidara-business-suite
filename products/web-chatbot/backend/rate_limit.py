@@ -99,6 +99,11 @@ LEADS_IP_WINDOW = float(os.environ.get("RATE_LIMIT_LEADS_IP_WINDOW", 60))
 LEADS_AGENT_LIMIT = int(os.environ.get("RATE_LIMIT_LEADS_AGENT", 30))
 LEADS_AGENT_WINDOW = float(os.environ.get("RATE_LIMIT_LEADS_AGENT_WINDOW", 60))
 
+# The widget fetches history once per page load, so this only needs to
+# absorb normal browsing (reloads, multi-page navigation), not chat volume.
+CHAT_HISTORY_IP_LIMIT = int(os.environ.get("RATE_LIMIT_CHAT_HISTORY_IP", 30))
+CHAT_HISTORY_IP_WINDOW = float(os.environ.get("RATE_LIMIT_CHAT_HISTORY_IP_WINDOW", 60))
+
 # Auth endpoints: bounded per IP (brute force from one source) and,
 # independently, per account/email (credential stuffing or reset-spam
 # spread across many IPs against one target account).
@@ -113,6 +118,10 @@ RESET_PASSWORD_IP_LIMIT, RESET_PASSWORD_IP_WINDOW = 10, 300
 def enforce_chat_limits(request: Request, agent_id: str) -> None:
     enforce(chat_limiter, f"ip:{client_ip(request)}", CHAT_IP_LIMIT, CHAT_IP_WINDOW)
     enforce(chat_limiter, f"agent:{agent_id}", CHAT_AGENT_LIMIT, CHAT_AGENT_WINDOW)
+
+
+def enforce_chat_history_limits(request: Request) -> None:
+    enforce(chat_limiter, f"history:ip:{client_ip(request)}", CHAT_HISTORY_IP_LIMIT, CHAT_HISTORY_IP_WINDOW)
 
 
 def enforce_leads_limits(request: Request, agent_id: str) -> None:

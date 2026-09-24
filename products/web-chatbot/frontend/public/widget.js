@@ -73,25 +73,41 @@
   };
 
   /* --- Visitor session ------------------------------------------------- */
+  // Kept in localStorage (not sessionStorage) so the conversation survives
+  // page reloads and closed tabs; it expires after SESSION_TTL_MS without
+  // activity, at which point the visitor starts a fresh conversation.
   var STORAGE_KEY      = "dg_visitor_" + agentId;
   var LEAD_DONE_KEY    = "dg_lead_done_" + agentId;
+  var SESSION_TTL_MS   = 24 * 60 * 60 * 1000;
+
+  function newVisitorId() {
+    return "v-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + "-" + Date.now().toString(36);
+  }
+
+  function saveSession(id) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ id: id, ts: Date.now() })); } catch (e) { /* ignore */ }
+  }
+
   var visitorId = (function () {
-    try {
-      var stored = sessionStorage.getItem(STORAGE_KEY);
-      if (stored) return stored;
-      var id = "v-" + Math.random().toString(36).slice(2) + "-" + Date.now().toString(36);
-      sessionStorage.setItem(STORAGE_KEY, id);
-      return id;
-    } catch (e) {
-      return "v-" + Math.random().toString(36).slice(2);
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch (e) { saved = null; }
+    if (saved && saved.id && Date.now() - saved.ts < SESSION_TTL_MS) {
+      saveSession(saved.id);
+      return saved.id;
     }
+    // Expired or first visit: the lead-done flag belongs to the old
+    // conversation, so the new one must ask again.
+    try { localStorage.removeItem(LEAD_DONE_KEY); } catch (e) { /* ignore */ }
+    var id = newVisitorId();
+    saveSession(id);
+    return id;
   })();
 
   function leadAlreadyDone() {
-    try { return !!sessionStorage.getItem(LEAD_DONE_KEY); } catch (e) { return false; }
+    try { return !!localStorage.getItem(LEAD_DONE_KEY); } catch (e) { return false; }
   }
   function markLeadDone() {
-    try { sessionStorage.setItem(LEAD_DONE_KEY, "1"); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(LEAD_DONE_KEY, "1"); } catch (e) { /* ignore */ }
   }
 
   /* --- Colour helpers -------------------------------------------------- */
@@ -213,7 +229,7 @@
   }
 
   var welcomeHtml = welcome
-    ? '<div class="dg-msg bot">' + _esc(welcome) + '</div>'
+    ? '<div class="dg-msg bot" id="dg-welcome">' + _esc(welcome) + '</div>'
     : '<p class="dg-empty">Say hello to start the conversation.</p>';
 
   var root = document.createElement("div");
@@ -512,18 +528,18 @@
         }
       }
     }
-    if (cfg.welcome_message && !userHasSent) {
+    if (cfg.welcome_message) {
       welcome = cfg.welcome_message;
-      var existingBot = messages.querySelector(".dg-msg.bot");
-      if (existingBot) {
-        existingBot.textContent = welcome;
-      } else {
+      // Always the first message, even when restored history arrived first.
+      var welcomeEl = document.getElementById("dg-welcome");
+      if (!welcomeEl) {
         removeEmpty();
-        var div = document.createElement("div");
-        div.className = "dg-msg bot";
-        div.textContent = welcome;
-        messages.insertBefore(div, typing);
+        welcomeEl = document.createElement("div");
+        welcomeEl.className = "dg-msg bot";
+        welcomeEl.id = "dg-welcome";
+        messages.insertBefore(welcomeEl, messages.firstChild);
       }
+      welcomeEl.textContent = welcome;
     }
     // Update lead-capture field configuration from live dashboard settings.
     if (cfg.lead_capture_fields && cfg.lead_capture_fields.length) {
@@ -542,6 +558,25 @@
     .then(function (res) { return res.ok ? res.json() : null; })
     .then(function (cfg) { applyBranding(cfg); })
     .catch(function () { /* fallback to data-* values */ });
+
+  /* Redraw a returning visitor's conversation (see SESSION_TTL_MS) */
+  fetch(
+    apiBase + "/api/chat/history?agent_id=" + encodeURIComponent(agentId) +
+    "&widget_key=" + encodeURIComponent(widgetKey) +
+    "&visitor_id=" + encodeURIComponent(visitorId)
+  )
+    .then(function (res) { return res.ok ? res.json() : null; })
+    .then(function (data) {
+      // If the visitor already sent something before this arrived, their
+      // new exchange is on screen -- don't splice older messages around it.
+      if (!data || !data.messages || !data.messages.length || userHasSent) return;
+      for (var i = 0; i < data.messages.length; i++) {
+        appendMessage(data.messages[i].text, data.messages[i].sender === "visitor" ? "user" : "bot");
+      }
+      userHasSent = true;
+      showQuickQuestions(false);
+    })
+    .catch(function () { /* no history is fine -- start fresh */ });
 
   /* --- Open / close ---------------------------------------------------- */
   function openWidget() {
@@ -592,7 +627,10 @@
         }
         return res.json();
       })
-      .then(function (data) { appendMessage(data.reply || "...", "bot"); })
+      .then(function (data) {
+        appendMessage(data.reply || "...", "bot");
+        saveSession(visitorId);
+      })
       .catch(function (err) {
         var errDiv = document.createElement("div");
         errDiv.className = "dg-msg err";

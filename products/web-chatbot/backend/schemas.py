@@ -183,6 +183,18 @@ class ChatResponse(BaseModel):
     reply: str
 
 
+class ChatHistoryMessage(BaseModel):
+    sender: Literal["visitor", "agent"]
+    text: str
+
+
+class ChatHistoryResponse(BaseModel):
+    """Returned by the public GET /api/chat/history endpoint the widget uses
+    to redraw a returning visitor's conversation after a page reload."""
+
+    messages: list[ChatHistoryMessage]
+
+
 class AgentUsageOut(BaseModel):
     agent_id: str
     agent_name: str
