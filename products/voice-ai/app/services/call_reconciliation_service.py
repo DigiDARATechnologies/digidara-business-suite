@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import os
+import time
 from typing import Any
 
 from app.services import call_log_service
@@ -11,6 +13,31 @@ from app.services.telephony.status import map_plivo_status
 
 
 TERMINAL_CALL_STATUSES = {"completed", "busy", "no-answer", "canceled", "failed"}
+
+# BUG-016: GET /calls/logs runs this on EVERY poll (the Live Calls screen polls every
+# few seconds), and each candidate cost a provider CDR request -- up to 10 per poll,
+# the same calls asked about again and again. A call is now looked up at most once
+# per cooldown; the cooldown is per process (a handful of workers at most).
+_LOOKUP_COOLDOWN_SECONDS = max(5, int(os.getenv("RECONCILE_LOOKUP_COOLDOWN_SECONDS", "60") or 60))
+_CANDIDATE_WINDOW = 50  # look past calls still cooling down so newer ones are never starved
+_last_lookup: dict = {}
+
+
+def reset_lookup_cooldown() -> None:
+    _last_lookup.clear()
+
+
+def _due_for_lookup(key: tuple, now: float) -> bool:
+    last = _last_lookup.get(key)
+    return last is None or now - last >= _LOOKUP_COOLDOWN_SECONDS
+
+
+def _remember_lookup(key: tuple, now: float) -> None:
+    _last_lookup[key] = now
+    if len(_last_lookup) > 2000:  # keep the cache bounded
+        cutoff = now - 10 * _LOOKUP_COOLDOWN_SECONDS
+        for stale in [k for k, t in _last_lookup.items() if t < cutoff]:
+            _last_lookup.pop(stale, None)
 
 
 def reconcile_unstarted_provider_calls(
@@ -41,18 +68,26 @@ def reconcile_unstarted_provider_calls(
              AND provider_stream_id IS NULL
              AND answered_at IS NOT NULL AND answered_at < %s
            ORDER BY id ASC LIMIT %s""",
-        (tenant_id, cutoff, max(1, min(int(limit), 50))),
+        (tenant_id, cutoff, _CANDIDATE_WINDOW),
     )
     candidates = cursor.fetchall()
     if not candidates:
         return 0
 
-    telephony = provider or get_telephony_provider(conn, tenant_id)
-    reconciled = 0
+    now = time.monotonic()
+    due = []
     for log in candidates:
         call_id = str(log.get("provider_call_id") or log.get("call_sid") or "")
-        if not call_id:
-            continue
+        if call_id and _due_for_lookup((tenant_id, call_id), now):
+            due.append((log, call_id))
+    due = due[: max(1, min(int(limit), 50))]
+    if not due:
+        return 0
+
+    telephony = provider or get_telephony_provider(conn, tenant_id)
+    reconciled = 0
+    for log, call_id in due:
+        _remember_lookup((tenant_id, call_id), now)  # even a failed lookup waits out the cooldown
         try:
             details = telephony.get_call(call_id)
         except Exception as exc:
