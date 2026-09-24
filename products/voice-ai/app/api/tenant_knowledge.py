@@ -9,6 +9,7 @@ in-memory BM25 index — the retrieval mechanism the live call path
 chat/Playground assistant instead and are not tenant-scoped.
 """
 
+import re
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -20,6 +21,22 @@ from app.services import tenant_knowledge_service
 from app.api.request_limits import MAX_UPLOAD_BYTES, rate_limit
 
 router = APIRouter(prefix="/tenant-knowledge-base", tags=["Tenant Knowledge Base"])
+
+_COLLECTION_LABEL = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+
+
+def normalize_collection_label(value: str) -> str:
+    """A tenant's collection is a free-form topic label ('pricing', 'refund policy'),
+    but not arbitrary text: trimmed, lower-cased, spaces become underscores, then it
+    must be a short slug (BUG-018 -- 'collections' with empty, control-character or
+    multi-kilobyte names could be created and never found again)."""
+    label = re.sub(r"\s+", "_", str(value or "").strip().lower())
+    if not _COLLECTION_LABEL.fullmatch(label):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Collection must be a short topic label: letters, digits, '-' or '_' (max 40 characters), e.g. 'pricing' or 'refund_policy'.",
+        )
+    return label
 
 SUPPORTED_LANGS = {"en", "ta"}
 
@@ -82,6 +99,7 @@ async def add_document(
     when both are given, the extracted file text is appended after the
     pasted text.
     """
+    collection = normalize_collection_label(collection)  # BUG-018: raises 422 on junk
     lang_normalized = lang.strip().lower()
     if lang_normalized not in SUPPORTED_LANGS:
         raise HTTPException(
