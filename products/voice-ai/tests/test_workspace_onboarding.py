@@ -38,8 +38,10 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         self.assertEqual("example-company", user["workspace_slug"])
         statements = cursor.execute.call_args_list
         self.assertIn("INSERT INTO tenants", statements[1].args[0])
+        # BUG-017: a new workspace starts a real, bounded trial
+        self.assertIn("current_period_end", statements[1].args[0])
         self.assertEqual(
-            ("Example Company", "example-company"), statements[1].args[1]
+            ("Example Company", "example-company", 14, 100), statements[1].args[1]
         )
         self.assertIn("INSERT INTO app_users", statements[2].args[0])
         self.assertEqual(41, statements[2].args[1][0])

@@ -7,6 +7,7 @@ import re
 import pymysql
 
 from app.services.auth_service import WorkspaceRequiredError, hash_password
+from app.services import entitlement_service
 
 
 class WorkspaceConflictError(Exception):
@@ -71,14 +72,21 @@ def create_workspace_with_admin(
             )
             if int((cursor.fetchone() or {}).get("total") or 0) != 0:
                 raise WorkspaceConflictError("That workspace ID is already registered")
+            trial_days, trial_calls = entitlement_service.trial_terms()
             cursor.execute(
-                "UPDATE tenants SET name=%s,status='active' WHERE id=%s",
-                (tenant_name.strip(), tenant_id),
+                "UPDATE tenants SET name=%s,status='active',"
+                " current_period_start=COALESCE(current_period_start,NOW()),"
+                " current_period_end=COALESCE(current_period_end,DATE_ADD(NOW(),INTERVAL %s DAY)),"
+                " monthly_call_limit=IF(current_period_end IS NULL,%s,monthly_call_limit) WHERE id=%s",
+                (tenant_name.strip(), trial_days, trial_calls, tenant_id),
             )
         else:
+            trial_days, trial_calls = entitlement_service.trial_terms()
             cursor.execute(
-                "INSERT INTO tenants (name,slug,status) VALUES (%s,%s,'active')",
-                (tenant_name.strip(), slug),
+                "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
+                "current_period_end,monthly_call_limit) "
+                "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s)",
+                (tenant_name.strip(), slug, trial_days, trial_calls),
             )
             tenant_id = int(cursor.lastrowid)
 
@@ -168,9 +176,12 @@ def find_or_create_user_via_google(db, *, email: str, full_name: str) -> dict:
     tenant_name = _default_workspace_name(email, full_name)
     try:
         slug = _unique_slug(cursor, tenant_name)
+        trial_days, trial_calls = entitlement_service.trial_terms()
         cursor.execute(
-            "INSERT INTO tenants (name,slug,status) VALUES (%s,%s,'active')",
-            (tenant_name, slug),
+            "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
+            "current_period_end,monthly_call_limit) "
+            "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s)",
+            (tenant_name, slug, trial_days, trial_calls),
         )
         tenant_id = int(cursor.lastrowid)
         cursor.execute(
