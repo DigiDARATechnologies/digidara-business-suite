@@ -18,6 +18,7 @@ export interface CustomerField {
   label: string;
   type: "text" | "number" | "date" | "select";
   options: string[];
+  cleared_values?: number;
 }
 
 export type CustomerPayload = Omit<Customer, "id" | "created_at" | "source">;

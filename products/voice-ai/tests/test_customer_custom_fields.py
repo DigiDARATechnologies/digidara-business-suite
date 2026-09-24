@@ -72,26 +72,62 @@ class DefinitionTests(unittest.TestCase):
         with self.assertRaises(fields.CustomFieldError):
             fields.create_definition(conn, 7, "Too big", "select", many + ["one more"])
 
-    def test_update_renames_and_replaces_options_but_keeps_key_and_type(self):
+    def _update_conn(self, key, kind, options, stored_rows=()):
+        """First fetchall = definitions, second = the customers holding a value for the field."""
         conn = MagicMock()
         cursor = conn.cursor.return_value
-        cursor.fetchall.return_value = [{"id": 4, "field_key": "plan", "label": "Plan", "field_type": "select", "options": '["Basic"]'}]
-        out = fields.update_definition(conn, 7, 4, "Pricing plan", ["Basic", "Pro", "Pro", " "])
-        self.assertEqual({"id": 4, "key": "plan", "label": "Pricing plan", "type": "select", "options": ["Basic", "Pro"]}, out)
-        sql, params = cursor.execute.call_args.args
-        self.assertIn("UPDATE customer_field_definitions SET label=%s, options=%s WHERE id=%s AND tenant_id=%s", sql)
-        self.assertEqual(("Pricing plan", '["Basic", "Pro"]', 4, 7), params)
+        definition = {"id": 4, "field_key": key, "label": key.title(), "field_type": kind,
+                      "options": json.dumps(options) if options is not None else None}
+        cursor.fetchall.side_effect = [[definition], list(stored_rows)]
+        return conn, cursor
 
-    def test_update_of_a_non_select_ignores_options_and_rules_apply(self):
-        conn = MagicMock()
-        cursor = conn.cursor.return_value
-        cursor.fetchall.return_value = [{"id": 1, "field_key": "budget", "label": "Budget", "field_type": "number", "options": None}]
-        self.assertEqual([], fields.update_definition(conn, 7, 1, "Max budget", ["x"])["options"])
+    def _updates(self, cursor):
+        return [c.args for c in cursor.execute.call_args_list if c.args[0].startswith("UPDATE")]
+
+    def test_rename_only_touches_the_definition(self):
+        conn, cursor = self._update_conn("plan", "select", ["Basic"])
+        out = fields.update_definition(conn, 7, 4, "Pricing plan", ["Basic"])
+        self.assertEqual({"id": 4, "key": "plan", "label": "Pricing plan", "type": "select", "options": ["Basic"], "cleared_values": 0}, out)
+        updates = self._updates(cursor)
+        self.assertEqual(1, len(updates))
+        self.assertEqual(("Pricing plan", "select", '["Basic"]', 4, 7), updates[0][1])
+
+    def test_new_options_are_cleaned_and_kept(self):
+        conn, cursor = self._update_conn("plan", "select", ["Basic"])
+        out = fields.update_definition(conn, 7, 4, "Plan", ["Basic", "Pro", "Pro", " "])
+        self.assertEqual(["Basic", "Pro"], out["options"])
+
+    def test_changing_the_type_clears_only_values_that_no_longer_fit(self):
+        rows = [{"id": 1, "custom_fields": '{"budget": "12", "notes": "n"}'},
+                {"id": 2, "custom_fields": '{"budget": "abc"}'},
+                {"id": 3, "custom_fields": '{"budget": "7.5"}'}]
+        conn, cursor = self._update_conn("budget", "text", None, rows)
+        out = fields.update_definition(conn, 7, 4, "Budget", None, "number")
+        self.assertEqual("number", out["type"])
+        self.assertEqual(1, out["cleared_values"])
+        updates = self._updates(cursor)
+        customer_updates = [u for u in updates if u[0].startswith("UPDATE customers")]
+        self.assertEqual([(None, 2, 7)], [u[1] for u in customer_updates])
+        self.assertTrue(any(u[0].startswith("UPDATE customer_field_definitions") and u[1][1] == "number" for u in updates))
+
+    def test_removed_dropdown_options_clear_their_values(self):
+        rows = [{"id": 1, "custom_fields": '{"plan": "Basic"}'}, {"id": 2, "custom_fields": '{"plan": "Gold", "x": "1"}'}]
+        conn, cursor = self._update_conn("plan", "select", ["Basic", "Gold"], rows)
+        out = fields.update_definition(conn, 7, 4, "Plan", ["Basic"])
+        self.assertEqual(1, out["cleared_values"])
+        customer_updates = [u for u in self._updates(cursor) if u[0].startswith("UPDATE customers")]
+        self.assertEqual([('{"x": "1"}', 2, 7)], [u[1] for u in customer_updates])
+
+    def test_switching_to_a_dropdown_needs_options_and_rules_apply(self):
+        conn, _ = self._update_conn("budget", "number", None)
         with self.assertRaises(fields.CustomFieldError):
-            fields.update_definition(conn, 7, 1, "  ", None)
-        cursor.fetchall.return_value = [{"id": 2, "field_key": "plan", "label": "Plan", "field_type": "select", "options": '["a"]'}]
+            fields.update_definition(conn, 7, 4, "Budget", [], "select")
+        conn, _ = self._update_conn("budget", "number", None)
         with self.assertRaises(fields.CustomFieldError):
-            fields.update_definition(conn, 7, 2, "Plan", [])
+            fields.update_definition(conn, 7, 4, "Budget", None, "blob")
+        conn, _ = self._update_conn("budget", "number", None)
+        with self.assertRaises(fields.CustomFieldError):
+            fields.update_definition(conn, 7, 4, "  ", None)
 
     def test_update_of_another_tenants_or_missing_field_is_none(self):
         conn = MagicMock()

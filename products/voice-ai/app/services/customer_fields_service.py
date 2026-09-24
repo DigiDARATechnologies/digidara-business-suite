@@ -104,14 +104,24 @@ def create_definition(
             "options": cleaned if field_type == "select" else []}
 
 
-def update_definition(
-    conn: Any, tenant_id: int, definition_id: int, label: str, options: Optional[List[str]] = None,
-) -> Optional[Dict[str, Any]]:
-    """Rename a field and/or change a dropdown's options.
+def _value_fits(definition: Dict[str, Any], value: str) -> bool:
+    try:
+        validate_values([definition], {definition["key"]: value})
+        return True
+    except CustomFieldError:
+        return False
 
-    The key and the type are fixed: values already saved on customers are stored
-    under the key, and changing the type could leave them invalid. Returns None
-    when the field does not exist for this tenant.
+
+def update_definition(
+    conn: Any, tenant_id: int, definition_id: int, label: str,
+    options: Optional[List[str]] = None, field_type: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Rename a field, change its type, and/or change a dropdown's options.
+
+    The key never changes (saved values are stored under it). When the type or the
+    options change, saved customer values that no longer fit the definition are
+    removed from those customers; the count is returned as `cleared_values`.
+    Returns None when the field does not exist for this tenant.
     """
     current = next((item for item in list_definitions(conn, tenant_id) if item["id"] == definition_id), None)
     if current is None:
@@ -119,20 +129,42 @@ def update_definition(
     label = (label or "").strip()
     if not label or len(label) > MAX_LABEL_LENGTH:
         raise CustomFieldError(f"Field name is required (max {MAX_LABEL_LENGTH} characters).")
-    cleaned: List[str] = current["options"]
-    if current["type"] == "select":
-        cleaned = _clean_options(options)
+    new_type = field_type or current["type"]
+    if new_type not in FIELD_TYPES:
+        raise CustomFieldError(f"Field type must be one of: {', '.join(FIELD_TYPES)}.")
+    cleaned: List[str] = []
+    if new_type == "select":
+        cleaned = _clean_options(options if options is not None else current["options"])
         if not cleaned:
             raise CustomFieldError("A dropdown field needs at least one option.")
         if len(cleaned) > MAX_OPTIONS:
             raise CustomFieldError(f"A dropdown field can have at most {MAX_OPTIONS} options.")
+    updated = {**current, "label": label, "type": new_type, "options": cleaned}
+
     cursor = conn.cursor()
+    cleared = 0
+    if new_type != current["type"] or (new_type == "select" and cleaned != current["options"]):
+        cursor.execute(
+            "SELECT id, custom_fields FROM customers WHERE tenant_id=%s AND custom_fields IS NOT NULL "
+            "AND JSON_CONTAINS_PATH(custom_fields, 'one', %s)",
+            (tenant_id, "$." + json.dumps(current["key"])),
+        )
+        for row in cursor.fetchall():
+            stored = parse_stored(row["custom_fields"])
+            value = stored.get(current["key"])
+            if value is not None and not _value_fits(updated, value):
+                stored.pop(current["key"])
+                cursor.execute(
+                    "UPDATE customers SET custom_fields=%s WHERE id=%s AND tenant_id=%s",
+                    (json.dumps(stored) if stored else None, row["id"], tenant_id),
+                )
+                cleared += 1
     cursor.execute(
-        "UPDATE customer_field_definitions SET label=%s, options=%s WHERE id=%s AND tenant_id=%s",
-        (label, json.dumps(cleaned) if current["type"] == "select" else None, definition_id, tenant_id),
+        "UPDATE customer_field_definitions SET label=%s, field_type=%s, options=%s WHERE id=%s AND tenant_id=%s",
+        (label, new_type, json.dumps(cleaned) if new_type == "select" else None, definition_id, tenant_id),
     )
     conn.commit()
-    return {**current, "label": label, "options": cleaned if current["type"] == "select" else []}
+    return {**updated, "cleared_values": cleared}
 
 
 def delete_definition(conn: Any, tenant_id: int, definition_id: int) -> bool:

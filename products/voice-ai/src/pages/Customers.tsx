@@ -175,8 +175,13 @@ export function Customers() {
     }
     try {
       if (editingFieldId !== null) {
-        await updateField.mutateAsync({ id: editingFieldId, label, options: newField.type === "select" ? options : [] });
-        toast.success(`Updated "${label}".`);
+        const original = (customFields.data || []).find((item) => item.id === editingFieldId);
+        if (original && original.type !== newField.type &&
+            !confirm(`Change "${original.label}" from ${original.type} to ${newField.type}? Saved values that don't fit the new type will be cleared from customers.`)) {
+          return;
+        }
+        const saved = await updateField.mutateAsync({ id: editingFieldId, label, type: newField.type, options: newField.type === "select" ? options : [] });
+        toast.success(saved.cleared_values ? `Updated "${label}". Cleared ${saved.cleared_values} value(s) that no longer fit.` : `Updated "${label}".`);
       } else {
         await addField.mutateAsync({ label, type: newField.type, options: newField.type === "select" ? options : [] });
         toast.success(`Added "${label}".`);
@@ -417,7 +422,7 @@ export function Customers() {
                     </label>
                     <label>
                       <span className="label">Type</span>
-                      <select className="field" value={newField.type} disabled={editingFieldId !== null} title={editingFieldId !== null ? "The type of an existing field can't be changed" : undefined} onChange={(event) => setNewField({ ...newField, type: event.target.value as CustomerField["type"] })}>
+                      <select className="field" value={newField.type} onChange={(event) => setNewField({ ...newField, type: event.target.value as CustomerField["type"] })}>
                         <option value="text">Text</option>
                         <option value="number">Number</option>
                         <option value="date">Date</option>

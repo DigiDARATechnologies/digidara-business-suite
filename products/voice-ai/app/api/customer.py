@@ -1,6 +1,6 @@
 import pymysql
 from fastapi import APIRouter, Depends, HTTPException, status
-from typing import List
+from typing import List, Optional
 from app.database.db import get_db
 from app.api.auth import current_admin, current_user
 from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerResponse
@@ -91,13 +91,16 @@ def add_customer_field(body: FieldDefinitionIn, admin=Depends(current_admin), db
 
 class FieldDefinitionUpdate(BaseModel):
     label: str = Field(..., min_length=1, max_length=60)
+    type: Optional[str] = Field(None, description="text | number | date | select; omit to keep the current type")
     options: list[str] = Field(default_factory=list, description="Choices for a select field")
 
 
 @router.put("/customers/fields/{field_id}", summary="Rename a custom customer field or change its dropdown options")
 def update_customer_field(field_id: int, body: FieldDefinitionUpdate, admin=Depends(current_admin), db: pymysql.Connection = Depends(get_db)):
     try:
-        updated = customer_fields_service.update_definition(db, admin["tenant_id"], field_id, body.label, body.options)
+        updated = customer_fields_service.update_definition(
+            db, admin["tenant_id"], field_id, body.label, body.options, body.type
+        )
     except customer_fields_service.CustomFieldError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     if updated is None:
