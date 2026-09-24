@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import time
+import threading
 import json
 import os
 from pathlib import Path
@@ -17,11 +20,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from app.database.db import get_db
 from app.services import call_log_service
 from app.services.language_prompt_audio import normalize_language_prompt_wav
-from app.services.plivo_stream import build_answer_xml, build_language_prompt_xml, stream_token
+from app.services.plivo_stream import _stream_secret, build_answer_xml, build_language_prompt_xml, stream_token
 from app.services import realtime_prewarm
 from app.services.telephony import get_telephony_provider
 from app.services.telephony.status import map_plivo_status
 from app.services import receptionist_service
+from app.api.request_limits import rate_limit
 
 router = APIRouter(prefix="/api/plivo", tags=["Plivo"])
 
@@ -33,27 +37,73 @@ _LANGUAGE_PROMPT_PATH = (
 )
 
 
-def _ensure_language_prompt_audio() -> Path:
-    """Render the bilingual DTMF-menu prompt once via ElevenLabs and cache it on disk.
+# BUG-019: the clip is a paid ElevenLabs render. It used to be synthesized by ANY
+# anonymous GET when the file was missing -- once per container, on every deploy
+# (Dockerfile never copied static/, *.wav is gitignored), and again on every
+# request while ElevenLabs was failing. Now: serve the file if it exists;
+# synthesize only for a signed URL (the one we hand Plivo), one render at a time,
+# with a cooldown after a failure. Ship the clip once with
+# scripts/generate_language_prompt.py, or mount LANGUAGE_PROMPT_DIR as a volume.
+_PROMPT_LOCK = threading.Lock()
+_PROMPT_FAILURE_COOLDOWN_SECONDS = 300
+_prompt_failed_at: float | None = None
+
+
+def _language_prompt_path() -> Path:
+    override = (os.getenv("LANGUAGE_PROMPT_DIR") or "").strip()
+    return Path(override) / _LANGUAGE_PROMPT_PATH.name if override else _LANGUAGE_PROMPT_PATH
+
+
+def language_prompt_token() -> str:
+    """Signature carried by the URL we give Plivo; empty when no secret is set."""
+    return stream_token(0, 0, "language-prompt-v3") if _stream_secret() else ""
+
+
+def _valid_language_prompt_token(token: str) -> bool:
+    expected = language_prompt_token()
+    return bool(expected) and hmac.compare_digest(expected, token or "")
+
+
+def _ensure_language_prompt_audio(allow_synthesis: bool = True) -> Path:
+    """Return the cached DTMF-menu clip, rendering it via ElevenLabs only if allowed.
 
     Plivo's own <Speak> engine has no Tamil voice, so this clip is played
     back with <Play> instead of relying on provider-native TTS.
     """
-    if _LANGUAGE_PROMPT_PATH.exists() and _LANGUAGE_PROMPT_PATH.stat().st_size > 0:
-        return _LANGUAGE_PROMPT_PATH
-    from app.services.elevenlabs_service import text_to_speech_elevenlabs
-    audio = text_to_speech_elevenlabs(_LANGUAGE_PROMPT_TEXT, language="tamil")
-    _LANGUAGE_PROMPT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _LANGUAGE_PROMPT_PATH.write_bytes(
-        normalize_language_prompt_wav(audio)
-    )
-    return _LANGUAGE_PROMPT_PATH
+    global _prompt_failed_at
+    path = _language_prompt_path()
+    if path.exists() and path.stat().st_size > 0:
+        return path
+    if not allow_synthesis:
+        raise FileNotFoundError(path.name)
+    with _PROMPT_LOCK:  # one paid render at a time; a waiter re-checks the file first
+        if path.exists() and path.stat().st_size > 0:
+            return path
+        if _prompt_failed_at is not None and time.monotonic() - _prompt_failed_at < _PROMPT_FAILURE_COOLDOWN_SECONDS:
+            raise RuntimeError("language prompt synthesis recently failed; cooling down")
+        try:
+            from app.services.elevenlabs_service import text_to_speech_elevenlabs
+            audio = text_to_speech_elevenlabs(_LANGUAGE_PROMPT_TEXT, language="tamil")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_bytes(normalize_language_prompt_wav(audio))
+            temporary.replace(path)  # atomic: a reader never sees a half-written clip
+        except Exception:
+            _prompt_failed_at = time.monotonic()
+            raise
+        _prompt_failed_at = None
+        return path
 
 
-@router.get("/language-prompt.mp3", include_in_schema=False)
-@router.get("/language-prompt-v2.wav")
-async def language_prompt_audio() -> Response:
-    path = await asyncio.to_thread(_ensure_language_prompt_audio)
+@router.get("/language-prompt.mp3", include_in_schema=False, dependencies=[Depends(rate_limit("language-prompt", 60))])
+@router.get("/language-prompt-v2.wav", dependencies=[Depends(rate_limit("language-prompt", 60))])
+async def language_prompt_audio(t: str = "") -> Response:
+    try:
+        path = await asyncio.to_thread(_ensure_language_prompt_audio, _valid_language_prompt_token(t))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Language prompt audio is not available")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Language prompt audio is temporarily unavailable")
     return Response(path.read_bytes(), media_type="audio/wav")
 
 
@@ -321,7 +371,8 @@ async def answer(
             "customer_id": customer_id, "campaign_id": campaign_id, "correlation_id": correlation_id,
         })
         action_url = f"{base}/api/plivo/language-select?{action_query}"
-        play_url = f"{base}/api/plivo/language-prompt-v2.wav"
+        prompt_token = language_prompt_token()
+        play_url = f"{base}/api/plivo/language-prompt-v2.wav" + (f"?t={prompt_token}" if prompt_token else "")
         # No provider <Speak>: the DTMF menu is a pre-rendered clip, and OpenAI
         # Realtime owns the single greeting/voice once the stream connects.
         xml = build_language_prompt_xml(action_url, play_url, stream_url, record_url, stream_status_url)
