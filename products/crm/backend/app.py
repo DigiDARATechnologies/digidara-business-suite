@@ -4,6 +4,7 @@ from threading import Event, Thread
 from flask import Flask, jsonify
 from werkzeug.exceptions import RequestEntityTooLarge
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from config import Config, validate_security_secrets
 from extensions import cors, db, jwt
 from routes.auth import bp as auth_bp
@@ -527,22 +528,29 @@ def ensure_role_permissions(app):
         # Roles and their permission rows belong to a tenant: seed each
         # tenant's own admin/staff roles and default permission matrix.
         for tenant in Tenant.query.all():
-            ensure_tenant_roles(tenant.id)
-            db.session.flush()
-            for role in Role.query.filter(Role.tenant_id == tenant.id, Role.is_active == 1).all():
-                role_key = role.key
-                for page in PERMISSION_PAGES:
-                    for action in page["actions"]:
-                        exists = RolePermission.query.filter_by(tenant_id=tenant.id, role=role_key, page_key=page["key"], action=action).first()
-                        if not exists:
-                            db.session.add(RolePermission(
-                                tenant_id=tenant.id,
-                                role=role_key,
-                                page_key=page["key"],
-                                action=action,
-                                allowed=1 if default_allowed(role_key, page["key"], action, tenant.id) else 0,
-                            ))
+            _seed_tenant_permissions(tenant)
+
+
+def _seed_tenant_permissions(tenant):
+    """Give one tenant its own roles and default permission matrix. Guarded
+    for concurrent startup: whichever process loses the race to insert the
+    same (tenant, role, page, action) rows rolls back and moves on."""
+    try:
+        ensure_tenant_roles(tenant.id)
+        for role in Role.query.filter(Role.tenant_id == tenant.id, Role.is_active == 1).all():
+            for page in PERMISSION_PAGES:
+                for action in page["actions"]:
+                    if not RolePermission.query.filter_by(tenant_id=tenant.id, role=role.key, page_key=page["key"], action=action).first():
+                        db.session.add(RolePermission(
+                            tenant_id=tenant.id,
+                            role=role.key,
+                            page_key=page["key"],
+                            action=action,
+                            allowed=1 if default_allowed(role.key, page["key"], action, tenant.id) else 0,
+                        ))
         db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
 
 
 def create_app():

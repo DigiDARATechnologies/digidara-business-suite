@@ -117,5 +117,52 @@ class TenantScopedRolesTestCase(unittest.TestCase):
         self.assertFalse(staff["employees"]["view"])
 
 
+class ConcurrentStartupSeedingTests(unittest.TestCase):
+    """Found starting the Docker stack (backend x3 + follow-up + campaign
+    workers boot together): every process tried to create a new tenant's
+    roles and the losers crashed with `Duplicate entry '2-admin' for key
+    'roles.uq_roles_tenant_key'`, raised from the query's autoflush."""
+
+    setUp = TenantScopedRolesTestCase.setUp
+    tearDown = TenantScopedRolesTestCase.tearDown
+
+    def test_losing_the_race_at_commit_is_not_an_error(self):
+        from sqlalchemy.exc import IntegrityError
+        from unittest.mock import patch
+
+        db.session.add(Tenant(id=3, name="Tenant C", slug="tenant-c", status="active"))
+        db.session.commit()
+        with patch.object(db.session, "commit", side_effect=IntegrityError("insert", {}, Exception("duplicate"))):
+            self.assertFalse(ensure_tenant_roles(3))
+        # the session is usable again (rolled back), and a later call still seeds
+        self.assertTrue(ensure_tenant_roles(3))
+        self.assertEqual({"admin", "staff"}, {role.key for role in Role.query.filter_by(tenant_id=3).all()})
+
+    def test_losing_the_race_at_query_autoflush_is_not_an_error(self):
+        from sqlalchemy.exc import IntegrityError
+        from unittest.mock import MagicMock, patch
+
+        db.session.add(Tenant(id=3, name="Tenant C", slug="tenant-c", status="active"))
+        db.session.commit()
+        broken = MagicMock()
+        broken.query.filter_by.return_value.first.side_effect = IntegrityError("flush", {}, Exception("duplicate"))
+        with patch("permissions.Role", broken):
+            self.assertFalse(ensure_tenant_roles(3))
+        self.assertTrue(ensure_tenant_roles(3))
+
+    def test_startup_seeding_tolerates_a_tenant_seeded_by_another_process(self):
+        from app import _seed_tenant_permissions
+        from sqlalchemy.exc import IntegrityError
+        from unittest.mock import patch
+
+        tenant = Tenant.query.get(2)
+        _seed_tenant_permissions(tenant)  # first "process" wins
+        count = RolePermission.query.filter_by(tenant_id=2).count()
+        self.assertGreater(count, 0)
+        with patch.object(db.session, "commit", side_effect=IntegrityError("insert", {}, Exception("duplicate"))):
+            _seed_tenant_permissions(tenant)  # loser: must not raise
+        self.assertEqual(count, RolePermission.query.filter_by(tenant_id=2).count(), "no duplicates")
+
+
 if __name__ == "__main__":
     unittest.main()

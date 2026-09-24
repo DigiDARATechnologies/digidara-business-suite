@@ -1,4 +1,5 @@
 from flask import g, has_app_context
+from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import Role, RolePermission
@@ -65,16 +66,26 @@ def resolve_tenant_id(tenant_id=None):
 
 def ensure_tenant_roles(tenant_id=None):
     """Idempotently give a tenant its own admin/staff role rows. Call when a
-    tenant is created; also self-heals a tenant that predates this."""
+    tenant is created; also self-heals a tenant that predates this.
+
+    Safe when several processes start at once (gunicorn workers, follow-up and
+    campaign workers all boot together): the loser of the race hits the unique
+    key, rolls back and simply finds the rows the winner created. The conflict
+    can surface at the query's autoflush as well as at commit, so the whole
+    body is guarded."""
     tenant_id = resolve_tenant_id(tenant_id)
-    created = False
-    for key, label, description in SYSTEM_ROLES:
-        if not Role.query.filter_by(tenant_id=tenant_id, key=key).first():
-            db.session.add(Role(tenant_id=tenant_id, key=key, label=label, description=description, is_system=1, is_active=1))
-            created = True
-    if created:
-        db.session.commit()
-    return created
+    try:
+        created = False
+        for key, label, description in SYSTEM_ROLES:
+            if not Role.query.filter_by(tenant_id=tenant_id, key=key).first():
+                db.session.add(Role(tenant_id=tenant_id, key=key, label=label, description=description, is_system=1, is_active=1))
+                created = True
+        if created:
+            db.session.commit()
+        return created
+    except IntegrityError:
+        db.session.rollback()
+        return False
 
 
 def permission_role(role, tenant_id=None):
