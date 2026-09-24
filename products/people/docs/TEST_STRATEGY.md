@@ -8,7 +8,7 @@ python -m pip install -r backend/requirements.txt
 python -m compileall -q backend
 python -m pytest -q
 npm ci
-node --experimental-strip-types --test client/tests/session-client.test.mjs client/tests/phase-c-session.test.mjs client/tests/phase-d-chat-privacy.test.mjs
+node --experimental-strip-types --test client/tests/session-client.test.mjs client/tests/phase-c-session.test.mjs client/tests/phase-d-chat-privacy.test.mjs client/tests/attendance-status-filter.test.mjs
 npm run build
 docker compose config --quiet
 docker build -f backend/Dockerfile -t digidara-people-backend:test .

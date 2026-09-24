@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Calendar, Download, Filter, Loader2, LogIn, LogOut, RefreshCw, Search, X } from "lucide-react";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { isAttendanceStatusFilter, matchesAttendanceStatus } from "@/lib/attendance-status";
 
 const getLocalDateValue = (date = new Date()) => {
     const timezoneOffset = date.getTimezoneOffset() * 60_000;
@@ -83,9 +84,7 @@ const escapeCsv = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""'
 export default function AttendanceDetailed() {
     const initialParams = new URLSearchParams(window.location.search);
     const requestedStatus = initialParams.get("status")?.toLowerCase() || "all";
-    const initialStatus = ["present", "late", "absent", "leave", "wfh"].includes(requestedStatus)
-        ? requestedStatus
-        : "all";
+    const initialStatus = isAttendanceStatusFilter(requestedStatus) ? requestedStatus : "all";
     const requestedDate = initialParams.get("date");
     const initialDate = requestedDate?.toLowerCase() === "today"
         ? getLocalDateValue()
@@ -149,13 +148,7 @@ export default function AttendanceDetailed() {
             employeeName.toLowerCase().includes(search) ||
             employeeId.toLowerCase().includes(search);
 
-        const recordStatus = String(record?.status || "").toLowerCase();
-        const matchesStatus = statusFilter === "all" ||
-            (statusFilter === "present"
-                ? ["present", "active", "late"].some((status) => recordStatus.includes(status))
-                : statusFilter === "leave"
-                    ? recordStatus.includes("leave")
-                    : recordStatus.includes(statusFilter));
+        const matchesStatus = matchesAttendanceStatus(record?.status, statusFilter);
 
         return matchesSearch && matchesStatus;
     });
