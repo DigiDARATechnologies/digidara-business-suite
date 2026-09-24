@@ -460,7 +460,7 @@ def update_feedback_and_trigger_next(
     from app.services import bulk_upload_service, google_sheets_service, telephony_service
     try:
         if bulk_upload_service.is_upload_reference(sheet_url):
-            bulk_upload_service.update_feedback(sheet_url, row_number, feedback_data)
+            bulk_upload_service.update_feedback(sheet_url, row_number, feedback_data, tenant_id=tenant_id)
         else:
             google_sheets_service.update_sheet_feedback(sheet_url, row_number, feedback_data)
     except Exception as e:

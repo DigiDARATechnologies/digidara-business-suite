@@ -130,7 +130,7 @@ class SheetEndpointTests(unittest.TestCase):
         for url in ("http://127.0.0.1:8000/docs", "http://169.254.169.254/latest/meta-data/"):
             with self.subTest(url=url), patch.object(sheets.requests, "get") as get:
                 with self.assertRaises(HTTPException) as raised:
-                    sheet_status(url)
+                    sheet_status(url, user={"tenant_id": 1})
                 self.assertEqual(400, raised.exception.status_code)
                 self.assertIn("Google Sheets link", raised.exception.detail)
                 get.assert_not_called()
@@ -150,7 +150,7 @@ class SheetEndpointTests(unittest.TestCase):
     def test_a_valid_sheet_link_is_still_read(self):
         rows = [{"row_number": 2, "name": "A", "phone": "9384283226", "language": "english", "status": ""}]
         with patch.object(sheets, "read_sheet_data", return_value=rows):
-            result = sheet_status("https://docs.google.com/spreadsheets/d/abc123/edit")
+            result = sheet_status("https://docs.google.com/spreadsheets/d/abc123/edit", user={"tenant_id": 1})
         self.assertEqual("9384283226", result["rows"][0]["phone"])
 
 

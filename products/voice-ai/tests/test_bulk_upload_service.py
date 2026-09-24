@@ -107,7 +107,7 @@ class ReadAndUpdateRowsTests(unittest.TestCase):
              "status": "queue", "investigated_course": "", "internship_or_course": "", "course_duration": ""}
         ]
         with patch("app.database.db.get_db_connection", return_value=fake_db):
-            rows = bulk_upload_service.read_rows("upload:test-id")
+            rows = bulk_upload_service.read_rows("upload:test-id", tenant_id=7)
         self.assertEqual(rows[0]["row_number"], 2)
         self.assertEqual(rows[0]["status"], "queue")
         fake_db.close.assert_called_once()
@@ -117,19 +117,19 @@ class ReadAndUpdateRowsTests(unittest.TestCase):
         fake_cursor = MagicMock()
         fake_db.cursor.return_value = fake_cursor
         with patch("app.database.db.get_db_connection", return_value=fake_db):
-            bulk_upload_service.update_status("upload:test-id", 2, "ongoing")
+            bulk_upload_service.update_status("upload:test-id", 2, "ongoing", tenant_id=7)
         args = fake_cursor.execute.call_args[0][1]
-        self.assertEqual(args, ("ongoing", "test-id", 2))
+        self.assertEqual(args, ("ongoing", "test-id", 2, 7))
         fake_db.commit.assert_called_once()
 
     def test_update_feedback_only_writes_when_status_present(self):
         with patch.object(bulk_upload_service, "update_status") as update_mock:
-            bulk_upload_service.update_feedback("upload:test-id", 2, {"summary": "no status here"})
+            bulk_upload_service.update_feedback("upload:test-id", 2, {"summary": "no status here"}, tenant_id=7)
         update_mock.assert_not_called()
 
         with patch.object(bulk_upload_service, "update_status") as update_mock:
-            bulk_upload_service.update_feedback("upload:test-id", 2, {"status": "completed"})
-        update_mock.assert_called_once_with("upload:test-id", 2, "completed")
+            bulk_upload_service.update_feedback("upload:test-id", 2, {"status": "completed"}, tenant_id=7)
+        update_mock.assert_called_once_with("upload:test-id", 2, "completed", tenant_id=7)
 
 
 class BuildResultsWorkbookTests(unittest.TestCase):
@@ -147,12 +147,12 @@ class BuildResultsWorkbookTests(unittest.TestCase):
         db.cursor.return_value = cursor
         cursor.fetchall.return_value = []
 
-        bulk_upload_service.build_results_workbook(db, "upload:test-id")
+        bulk_upload_service.build_results_workbook(db, "upload:test-id", tenant_id=7)
 
         executed_sql, params = cursor.execute.call_args.args
         self.assertIn("cl.sheet_url = %s AND cl.sheet_row = bur.row_index", executed_sql)
-        self.assertIn("WHERE bur.upload_id = %s", executed_sql)
-        self.assertEqual(("upload:test-id", "test-id"), params)
+        self.assertIn("WHERE bur.upload_id = %s AND bur.tenant_id = %s", executed_sql)
+        self.assertEqual(("upload:test-id", "test-id", 7), params)
 
     def test_workbook_contains_original_data_and_call_outcome_columns(self):
         db = MagicMock()
@@ -168,7 +168,7 @@ class BuildResultsWorkbookTests(unittest.TestCase):
             },
         ]
 
-        workbook_bytes = bulk_upload_service.build_results_workbook(db, "upload:test-id")
+        workbook_bytes = bulk_upload_service.build_results_workbook(db, "upload:test-id", tenant_id=7)
 
         from openpyxl import load_workbook
         workbook = load_workbook(io.BytesIO(workbook_bytes))
@@ -199,7 +199,7 @@ class BuildResultsWorkbookTests(unittest.TestCase):
             },
         ]
 
-        workbook_bytes = bulk_upload_service.build_results_workbook(db, "upload:test-id")
+        workbook_bytes = bulk_upload_service.build_results_workbook(db, "upload:test-id", tenant_id=7)
 
         from openpyxl import load_workbook
         workbook = load_workbook(io.BytesIO(workbook_bytes))

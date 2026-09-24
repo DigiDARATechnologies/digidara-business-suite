@@ -1,4 +1,5 @@
 import pymysql
+from functools import partial
 import os
 import uuid
 import requests
@@ -581,11 +582,12 @@ async def run_upload(
     upload_reference = bulk_upload_service.create_batch(
         db, tenant_id, campaign_id, file.filename or "upload", rows
     )
-    stored_rows = bulk_upload_service.read_rows(upload_reference)
+    stored_rows = bulk_upload_service.read_rows(upload_reference, tenant_id=tenant_id)
 
     return _trigger_campaign_rows(
         db, tenant_id, campaign_id, upload_reference, stored_rows,
-        bulk_upload_service.update_status, bulk_upload_service.update_feedback,
+        partial(bulk_upload_service.update_status, tenant_id=tenant_id),
+        partial(bulk_upload_service.update_feedback, tenant_id=tenant_id),
         "uploaded file",
     )
 
@@ -598,10 +600,10 @@ async def run_upload(
     "the operator having to open the spreadsheet itself.",
     dependencies=[Depends(current_user)],
 )
-def sheet_status(sheet_url: str):
+def sheet_status(sheet_url: str, user=Depends(current_user)):
     try:
         if bulk_upload_service.is_upload_reference(sheet_url):
-            rows = bulk_upload_service.read_rows(sheet_url)
+            rows = bulk_upload_service.read_rows(sheet_url, tenant_id=user["tenant_id"])
         else:
             rows = google_sheets_service.read_sheet_data(sheet_url)
     except Exception as e:
@@ -632,13 +634,18 @@ def sheet_status(sheet_url: str):
     "(status, duration, summary, lead score, qualification).",
     dependencies=[Depends(current_user)],
 )
-def bulk_upload_export(sheet_url: str, db: pymysql.Connection = Depends(get_db)):
+def bulk_upload_export(sheet_url: str, user=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
     if not bulk_upload_service.is_upload_reference(sheet_url):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Export is only available for uploaded files -- open the Google Sheet directly for updated results.",
         )
-    workbook_bytes = bulk_upload_service.build_results_workbook(db, sheet_url)
+    tenant_id = user["tenant_id"]
+    if not bulk_upload_service.upload_exists(db, sheet_url, tenant_id=tenant_id):
+        # Same answer for "not yours" and "does not exist": never confirm that
+        # another tenant's upload_id is real.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded batch not found.")
+    workbook_bytes = bulk_upload_service.build_results_workbook(db, sheet_url, tenant_id=tenant_id)
     filename = f"call-results-{sheet_url.split(bulk_upload_service.UPLOAD_PREFIX, 1)[-1]}.xlsx"
     return Response(
         content=workbook_bytes,
