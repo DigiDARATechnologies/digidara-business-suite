@@ -139,14 +139,25 @@ def update_selected_language(
 
 def get_all_call_logs(
     conn: Any, tenant_id: int, skip: int = 0, limit: int = 100,
+    customer_id: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
-    """Retrieves a list of all call logs with pagination."""
+    """Retrieves a list of call logs with pagination, optionally for one customer.
+
+    BUG-004/012: a customer's history used to be found by filtering the newest
+    100 call logs in the browser, so anything older silently disappeared."""
     cursor = conn.cursor()
-    cursor.execute(
-        "SELECT * FROM call_logs WHERE tenant_id=%s "
-        "ORDER BY id DESC LIMIT %s OFFSET %s",
-        (tenant_id, limit, skip)
-    )
+    if customer_id is not None:
+        cursor.execute(
+            "SELECT * FROM call_logs WHERE tenant_id=%s AND customer_id=%s "
+            "ORDER BY id DESC LIMIT %s OFFSET %s",
+            (tenant_id, customer_id, limit, skip)
+        )
+    else:
+        cursor.execute(
+            "SELECT * FROM call_logs WHERE tenant_id=%s "
+            "ORDER BY id DESC LIMIT %s OFFSET %s",
+            (tenant_id, limit, skip)
+        )
     rows = cursor.fetchall()
     return [row_to_dict(row) for row in rows]
 

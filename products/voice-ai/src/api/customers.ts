@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { fetchAllPages } from "./fetchAll";
 import type { Customer, CustomerPayload } from "../types";
 
 export const customersKey = ["customers"] as const;
@@ -7,10 +8,17 @@ export const customersKey = ["customers"] as const;
 export function useCustomers() {
   return useQuery({
     queryKey: customersKey,
-    queryFn: async () => {
-      const { data } = await api.get<Customer[]>("/customers");
-      return data;
-    }
+    queryFn: () => fetchAllPages<Customer>("/customers")
+  });
+}
+
+/** One customer by id -- not looked up inside a (possibly truncated) list. */
+export function useCustomer(id?: string | number) {
+  return useQuery({
+    queryKey: [...customersKey, "one", id],
+    queryFn: async () => (await api.get<Customer>(`/customers/${id}`)).data,
+    enabled: Boolean(id),
+    retry: false
   });
 }
 

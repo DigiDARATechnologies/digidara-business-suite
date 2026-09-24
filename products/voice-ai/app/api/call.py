@@ -4,9 +4,9 @@ import os
 import uuid
 import requests
 from requests.exceptions import RequestException, Timeout
-from fastapi import APIRouter, Depends, File, Form, HTTPException, status, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, HTTPException, status, Request, Response, UploadFile, WebSocket, WebSocketDisconnect, Query
 from fastapi.responses import FileResponse
-from typing import List, Optional
+from typing import List, Optional, Annotated
 from dotenv import load_dotenv
 from app.database.db import get_db, get_db_connection
 from app.schemas.call import CallStartRequest, CallStartResponse, SheetCallRequest
@@ -665,6 +665,7 @@ def bulk_upload_export(sheet_url: str, user=Depends(current_user), db: pymysql.C
 def read_call_logs(
     skip: Skip = 0,
     limit: Limit = 100,
+    customer_id: Annotated[Optional[int], Query(ge=1, le=2_147_483_647)] = None,
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
@@ -681,7 +682,7 @@ def read_call_logs(
     return [
         with_call_guardrails(log)
         for log in call_log_service.get_all_call_logs(
-            db, admin["tenant_id"], skip=skip, limit=limit
+            db, admin["tenant_id"], skip=skip, limit=limit, customer_id=customer_id
         )
     ]
 
