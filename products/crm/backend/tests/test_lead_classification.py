@@ -8,6 +8,7 @@ os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 from flask import Flask
 
 from services.ai_service import classify_lead, note_intent_signal
+from services.lead_scoring_service import lead_scoring_signature
 
 
 def lead(notes, **overrides):
@@ -48,6 +49,30 @@ class LeadClassificationTestCase(unittest.TestCase):
         result = classify_lead(lead("He is asking for the internship fee structure."))
         self.assertEqual(result["tag"], "warm")
 
+    def test_stage_does_not_make_uninterested_or_unqualified_notes_hot(self):
+        for notes, expected in (
+            ("", "cold"),
+            ("Staff called, but the lead has no current requirement.", "cold"),
+            ("Asked only for the course fees.", "warm"),
+        ):
+            with self.subTest(notes=notes):
+                result = classify_lead(lead(notes, status="qualified"))
+                self.assertEqual(result["tag"], expected)
+                self.assertLess(result["score"], 75)
+
+    def test_status_only_edit_does_not_change_scoring_signature(self):
+        before = lead("Not interested", status="new")
+        after = lead("Not interested", status="qualified")
+        self.assertEqual(lead_scoring_signature(before), lead_scoring_signature(after))
+
+    def test_staff_suggestion_does_not_override_lead_reply(self):
+        notes = "Staff: You can join immediately. Lead: I only want the fee details."
+        self.assertEqual(note_intent_signal(notes), "warm")
+
+    def test_latest_explicit_lead_intent_wins(self):
+        notes = "Lead: Not interested last week. Lead: I want to join immediately now."
+        self.assertEqual(note_intent_signal(notes), "hot")
+
     def test_negative_intent_takes_priority_over_urgency_words(self):
         self.assertEqual(note_intent_signal("Not interested. Do not contact me today."), "cold")
         result = classify_lead(lead("Not interested. Do not contact me today."))
@@ -67,6 +92,21 @@ class LeadClassificationTestCase(unittest.TestCase):
 
         self.assertEqual(result["tag"], "hot")
         self.assertGreaterEqual(result["score"], 82)
+
+    @patch("groq.Groq")
+    def test_llm_hot_response_cannot_promote_fee_only_notes(self, groq):
+        self.app.config["GROQ_API_KEY"] = "test-key"
+        response = MagicMock()
+        response.choices[0].message.content = (
+            '{"tag":"hot","score":92,"reason":"Qualified stage",'
+            '"factors":"Stage","next_best_action":"Call now"}'
+        )
+        groq.return_value.chat.completions.create.return_value = response
+
+        result = classify_lead(lead("Asked only for the course fees.", status="qualified"))
+
+        self.assertEqual(result["tag"], "warm")
+        self.assertLess(result["score"], 75)
 
 
 if __name__ == "__main__":

@@ -91,6 +91,28 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(assignment_notification.call_args.args[1].id, self.staff.id)
 
     @patch("routes.leads.send_lead_acknowledgement")
+    @patch("routes.leads.send_lead_assignment_notification")
+    def test_changing_stage_does_not_promote_cold_lead(self, assignment_notification, acknowledgement):
+        created = self.client.post(
+            "/api/leads/",
+            json=self.lead_payload(assigned_to=self.staff.id, notes="Lead has no current requirement."),
+            headers=self.admin_headers,
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.get_json()["tag"], "cold")
+
+        changed = self.client.put(
+            f"/api/leads/{created.get_json()['id']}",
+            json={"status": "qualified"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.get_json()["status"], "qualified")
+        self.assertEqual(changed.get_json()["tag"], "cold")
+        self.assertEqual(changed.get_json()["ai_scored_at"], created.get_json()["ai_scored_at"])
+
+    @patch("routes.leads.send_lead_acknowledgement")
     def test_staff_created_lead_is_assigned_to_the_creator(self, acknowledgement):
         response = self.client.post(
             "/api/leads/",
@@ -240,6 +262,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     @patch("routes.ai_followups.generate_followup_message")
     def test_generate_button_reloads_updated_notes_and_changes_variation(self, generate_message):
+        # The test must not depend on a developer's untracked .env file.
+        self.app.config["AI_FOLLOWUP_TEST_MODE"] = True
         generate_message.side_effect = lambda lead, context, settings, variation_index=0: {
             "message": f"Variation {variation_index}: {lead.notes}",
             "prompt": context,
