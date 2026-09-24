@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
-import { ProtectedRoute } from "./components/layout/ProtectedRoute";
+import { AdminRoute, ProtectedRoute } from "./components/layout/ProtectedRoute";
 import { BulkCalling } from "./pages/BulkCalling";
 import { Calls } from "./pages/Calls";
 import { Campaigns } from "./pages/Campaigns";
@@ -28,30 +28,34 @@ export default function App() {
         <Route path="/onboarding" element={<AdminOnboarding />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            <Route path="/dashboard" element={<OverviewPage />} />
+            {/* Agent-accessible: every endpoint behind these accepts the agent role. */}
             <Route path="/customers" element={<Customers />} />
             <Route path="/customers/:id" element={<Customer360 />} />
             <Route path="/campaigns" element={<Campaigns />} />
             <Route path="/campaigns/new" element={<CampaignBuilder />} />
             <Route path="/campaigns/:id/edit" element={<CampaignBuilder />} />
             <Route path="/leads" element={<LeadsPipeline />} />
-            <Route path="/playground" element={<PlaygroundLab />} />
             <Route path="/live-calls" element={<LiveOperations />} />
             <Route path="/calls" element={<Calls />} />
             <Route path="/calls/:id" element={<CallDetail />} />
             <Route path="/bulk-calling" element={<BulkCalling />} />
             <Route path="/lead-scoring" element={<LeadScoring />} />
-            <Route path="/analytics" element={<Analytics />} />
-            <Route path="/knowledge-base" element={<KnowledgeBase />} />
-            <Route path="/my-knowledge-base" element={<TenantKnowledgeBase />} />
-            <Route path="/integrations" element={<AdminPage type="integrations" />} />
-            <Route path="/integrations/plivo-number" element={<PlivoProvisioning />} />
-            <Route path="/team" element={<AdminPage type="team" />} />
-            <Route path="/billing" element={<AdminPage type="billing" />} />
-            <Route path="/razorpay-test" element={<RazorpayTest />} />
-            <Route path="/audit-logs" element={<AdminPage type="audit" />} />
-            <Route path="/security" element={<AdminPage type="security" />} />
-            <Route path="/settings" element={<SettingsCenter />} />
+            {/* Admin-only: their endpoints answer an agent with 403 (BUG-003). */}
+            <Route element={<AdminRoute />}>
+              <Route path="/dashboard" element={<OverviewPage />} />
+              <Route path="/playground" element={<PlaygroundLab />} />
+              <Route path="/analytics" element={<Analytics />} />
+              <Route path="/knowledge-base" element={<KnowledgeBase />} />
+              <Route path="/my-knowledge-base" element={<TenantKnowledgeBase />} />
+              <Route path="/integrations" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/integrations/plivo-number" element={<PlivoProvisioning />} />
+              <Route path="/team" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/billing" element={<AdminPage type="billing" />} />
+              <Route path="/razorpay-test" element={<RazorpayTest />} />
+              <Route path="/audit-logs" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/security" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/settings" element={<SettingsCenter />} />
+            </Route>
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
