@@ -95,29 +95,79 @@ def last_error() -> Optional[str]:
     return _init_error
 
 
+def _split_long_sentence(sentence: str, limit: int) -> List[str]:
+    """Break one over-long 'sentence' into pieces of at most `limit` characters,
+    at word boundaries where there is a sensible one, else hard at the limit."""
+    pieces: List[str] = []
+    rest = sentence.strip()
+    while len(rest) > limit:
+        cut = rest.rfind(" ", 0, limit + 1)
+        if cut < limit // 2:  # no usable space (one huge token, a URL, unspaced script)
+            cut = limit
+        piece = rest[:cut].strip()
+        if piece:
+            pieces.append(piece)
+        rest = rest[cut:].strip()
+    if rest:
+        pieces.append(rest)
+    return pieces
+
+
+def _with_overlap(previous: str, sentence: str, overlap: int, max_chars: int) -> str:
+    """Start a new chunk with the tail of the previous one (for context), but only
+    as much as fits under max_chars and never starting in the middle of a word."""
+    keep = min(overlap, max_chars - len(sentence) - 1)
+    if not previous or keep <= 0:
+        return sentence
+    tail = previous[-keep:]
+    if len(previous) > keep and not previous[-keep - 1].isspace():  # cut landed inside a word
+        tail = tail.split(" ", 1)[1] if " " in tail else ""
+    tail = tail.strip()
+    return f"{tail} {sentence}".strip() if tail else sentence
+
+
 def chunk_text(text: str, max_chars: int = 600, overlap: int = 80) -> List[str]:
     """
     Splits long text into overlapping chunks on sentence boundaries where
     possible, so each chunk stays semantically coherent for embedding.
     Short documents (most FAQ-style entries) return as a single chunk.
+
+    BUG-021: max_chars is a real limit. Text without sentence punctuation (one
+    huge "sentence") used to come back as a single chunk of any size, and the
+    carried-over overlap could push even a normal chunk past the limit, so
+    embeddings/prompt budgets sized on max_chars were silently exceeded. Now
+    over-long sentences are split at word boundaries (hard-cut only when there is
+    no space), and the overlap is trimmed to what fits: every chunk is at most
+    max_chars characters and every character of the input is still covered.
     """
     text = text.strip()
+    max_chars = max(1, int(max_chars))
     if len(text) <= max_chars:
         return [text]
+    overlap = max(0, min(int(overlap), max_chars // 2))
 
-    sentences = re.split(r"(?<=[.!?])\s+", text)
+    # (text, continues_previous): the 2nd+ piece of an over-long sentence is a
+    # continuation, so no overlap is inserted in the middle of it.
+    sentences: List[tuple] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        if len(sentence) > max_chars:
+            pieces = _split_long_sentence(sentence, max_chars)
+            sentences.extend((piece, index > 0) for index, piece in enumerate(pieces))
+        else:
+            sentences.append((sentence, False))
+
     chunks: List[str] = []
     current = ""
-    for sentence in sentences:
+    for sentence, continues_previous in sentences:
         if len(current) + len(sentence) + 1 <= max_chars:
             current = f"{current} {sentence}".strip()
         else:
             if current:
                 chunks.append(current)
-            # start new chunk, carrying a small overlap from the end of the
-            # previous chunk for continuity
-            tail = current[-overlap:] if current else ""
-            current = f"{tail} {sentence}".strip()
+            current = sentence if continues_previous else _with_overlap(current, sentence, overlap, max_chars)
     if current:
         chunks.append(current)
     return chunks or [text]
