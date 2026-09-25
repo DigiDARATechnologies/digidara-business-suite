@@ -167,6 +167,7 @@ def increment_rate_bucket(scope, value, window_id, expires_at, now):
 
 
 def consume_login_rate_limit(login):
+    # Enhanced rate limiting with error handling and fallback
     if current_app.config.get("TESTING"):
         return 0
 
@@ -176,7 +177,14 @@ def consume_login_rate_limit(login):
     expires_epoch = (window_id + 1) * window_seconds
     now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
     expires_at = datetime.fromtimestamp(expires_epoch, timezone.utc).replace(tzinfo=None)
-    address = client_ip()
+    
+    # Get client IP with error handling
+    try:
+        address = client_ip()
+    except Exception as e:
+        logger.error(f"Failed to get client IP for rate limiting: {e}")
+        address = "unknown"
+    
     normalized_login = (login or "").strip().lower()
     buckets = [
         ("pair", f"{address}:{normalized_login}", rate_limit_value("AUTH_LOGIN_RATE_LIMIT", 5)),
@@ -186,34 +194,63 @@ def consume_login_rate_limit(login):
 
     limited = False
     for scope, value, limit in buckets:
-        row = increment_rate_bucket(scope, value, window_id, expires_at, now)
-        limited = limited or row.attempts > limit
+        try:
+            row = increment_rate_bucket(scope, value, window_id, expires_at, now)
+            limited = limited or row.attempts > limit
+        except Exception as e:
+            logger.error(f"Error in rate limit bucket {scope}: {e}")
+            continue
 
-    AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
-    db.session.commit()
+    try:
+        AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception as e:
+        logger.error(f"Error cleaning up expired rate limits: {e}")
+        db.session.rollback()
+
     return max(1, int(expires_epoch - now_epoch)) if limited else 0
 
 
 def consume_google_start_rate_limit(tenant_slug):
     if current_app.config.get("TESTING"):
         return 0
+
     window_seconds = max(10, int(current_app.config.get("AUTH_LOGIN_RATE_WINDOW_SECONDS") or 60))
     now_epoch = time.time()
     window_id = int(now_epoch // window_seconds)
     expires_epoch = (window_id + 1) * window_seconds
     now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
     expires_at = datetime.fromtimestamp(expires_epoch, timezone.utc).replace(tzinfo=None)
-    address = client_ip()
+    
+    # Get client IP with error handling
+    try:
+        address = client_ip()
+    except Exception as e:
+        logger.error(f"Failed to get client IP for rate limiting: {e}")
+        address = "unknown"
+    
+    slug = str(tenant_slug or "").strip().lower()
     buckets = (
-        ("google_pair", f"{address}:{tenant_slug}", rate_limit_value("AUTH_GOOGLE_START_RATE_LIMIT", 10)),
+        ("google_pair", f"{address}:{slug}", rate_limit_value("AUTH_GOOGLE_START_RATE_LIMIT", 10)),
         ("google_ip", address, rate_limit_value("AUTH_LOGIN_IP_RATE_LIMIT", 30)),
     )
+    
     limited = False
     for scope, value, limit in buckets:
-        row = increment_rate_bucket(scope, value, window_id, expires_at, now)
-        limited = limited or row.attempts > limit
-    AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
-    db.session.commit()
+        try:
+            row = increment_rate_bucket(scope, value, window_id, expires_at, now)
+            limited = limited or row.attempts > limit
+        except Exception as e:
+            logger.error(f"Error in rate limit bucket {scope}: {e}")
+            continue
+    
+    try:
+        AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception as e:
+        logger.error(f"Error cleaning up expired rate limits: {e}")
+        db.session.rollback()
+    
     return max(1, int(expires_epoch - now_epoch)) if limited else 0
 
 

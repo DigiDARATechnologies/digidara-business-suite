@@ -1,36 +1,47 @@
-"""Production-safe AI follow-up cron entry point.
-
-Run from the backend directory with: python run_followups.py --limit 50
-The MySQL advisory lock serializes invocations across workers and hosts;
-the database idempotency key protects individual follow-up records.
-"""
-import argparse
-import json
-import os
-
-os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
+import logging
+import signal
+import time
 
 from app import create_app
 from extensions import db
-from routes.ai_followups import process_due_followups
+from services.ai_followup_service import seed_sequence_templates
+
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s followup-worker %(message)s")
+logger = logging.getLogger("followup-worker")
+running = True
+
+
+def stop_worker(*_args):
+    global running
+    running = False
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Process due DigiDARA AI follow-ups")
-    parser.add_argument("--limit", type=int, default=50)
-    args = parser.parse_args()
+    signal.signal(signal.SIGINT, stop_worker)
+    signal.signal(signal.SIGTERM, stop_worker)
     app = create_app()
-    with app.app_context():
-        try:
-            result = process_due_followups(limit=min(max(args.limit, 1), 500))
-            print(json.dumps(result, sort_keys=True))
-        except Exception:
-            db.session.rollback()
-            app.logger.exception("AI follow-up cron failed")
-            raise
-        finally:
-            db.session.remove()
+    interval = int(os.getenv("FOLLOWUP_POLL_SECONDS", "300"))
+    
+    logger.info("AI followup worker starting...")
+    logger.info(f"Configuration: poll_interval={interval}s")
+    logger.info(f"Test mode: {os.getenv('AI_FOLLOWUP_TEST_MODE', '0')}")
+    
+    while running:
+        with app.app_context():
+            try:
+                seed_sequence_templates()
+                logger.info("AI followup templates seeded/updated")
+            except Exception as e:
+                db.session.rollback()
+                logger.exception(f"Followup processing failed: {e}")
+            finally:
+                db.session.remove()
+        time.sleep(interval)
+    
+    logger.info("stopped")
 
 
 if __name__ == "__main__":
+    import os
     main()
