@@ -374,6 +374,14 @@ def issue_tokens(user, auth_session=None):
         "session_policy": current_app.config["JWT_SESSION_POLICY"],
         "sid": auth_session.id,
     }
+    
+    # Set session policy in manager for tracking
+    try:
+        from session_policy import session_policy_manager
+        session_policy_manager.set_current_policy(current_app.config["JWT_SESSION_POLICY"])
+    except ImportError:
+        pass  # Session policy manager not available
+    
     access_token = create_access_token(identity=str(user.id), additional_claims=claims)
     refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
     refresh_claims = decode_token(refresh_token)
@@ -819,8 +827,21 @@ def refresh():
     user = db.session.get(User, int(get_jwt_identity()))
     if not user or not user.is_active:
         return jsonify({"message": "This session is no longer active. Please sign in again."}), 401
-    if get_jwt().get("session_policy") != current_app.config["JWT_SESSION_POLICY"]:
-        return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
+    
+    # Enhanced session policy validation with migration support
+    current_policy = current_app.config["JWT_SESSION_POLICY"]
+    token_policy = get_jwt().get("session_policy")
+    
+    if token_policy != current_policy:
+        try:
+            from session_policy import check_policy_migration
+            should_invalidate, message = check_policy_migration(token_policy, current_policy)
+            if should_invalidate:
+                return jsonify({"message": message}), 401
+        except ImportError:
+            # Fallback to basic comparison
+            return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
+    
     session_id = str(get_jwt().get("sid") or "")
     auth_session = AuthSession.query.filter_by(id=session_id).with_for_update().first() if session_id else None
     if (

@@ -78,7 +78,21 @@ class Config:
     # a shared CRM workstation.
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "15")))
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_REFRESH_TOKEN_MINUTES", "30")))
+    
+    # Session policy with validation
     JWT_SESSION_POLICY = os.getenv("JWT_SESSION_POLICY", "idle-30-v1")
+    # Validate session policy on startup
+    try:
+        from session_policy import validate_session_policy_config
+        is_valid, error = validate_session_policy_config(JWT_SESSION_POLICY)
+        if not is_valid:
+            raise ValueError(f"Invalid JWT_SESSION_POLICY: {error}")
+    except ImportError:
+        # Session policy module not available, use basic validation
+        valid_policies = ["idle-30-v1", "idle-60-v1", "idle-30-v2", "strict-15-v1"]
+        if JWT_SESSION_POLICY not in valid_policies:
+            raise ValueError(f"Invalid JWT_SESSION_POLICY: {JWT_SESSION_POLICY}. Valid policies: {valid_policies}")
+    
     JWT_TOKEN_LOCATION = ["headers", "cookies"]
     JWT_COOKIE_SECURE = os.getenv("JWT_COOKIE_SECURE", "1") == "1"
     JWT_COOKIE_SAMESITE = "Lax"
