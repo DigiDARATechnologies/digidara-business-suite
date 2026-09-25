@@ -33,7 +33,7 @@ const Invoice = sequelize.define('Invoice', {
   milestoneId: { type: DataTypes.INTEGER, allowNull: true },
   createdBy: { type: DataTypes.INTEGER, allowNull: true },
   amount: {
-    type: DataTypes.DECIMAL(10, 2),
+    type: DataTypes.DECIMAL(12, 2),
     allowNull: false,
   },
   currency: { type: DataTypes.STRING(3), allowNull: false, defaultValue: 'INR' },

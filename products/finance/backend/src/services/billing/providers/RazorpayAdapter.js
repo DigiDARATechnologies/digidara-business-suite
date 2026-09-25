@@ -5,13 +5,21 @@ import BillingProviderService from '../BillingProviderService.js';
 class RazorpayAdapter extends BillingProviderService {
   constructor() {
     super();
-    this.razorpay = new Razorpay({
-      key_id: process.env.RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET,
-    });
+    if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+      this.razorpay = new Razorpay({
+        key_id: process.env.RAZORPAY_KEY_ID,
+        key_secret: process.env.RAZORPAY_KEY_SECRET,
+      });
+    } else {
+      console.warn('Razorpay credentials not set – Razorpay integration disabled');
+      this.razorpay = null;
+    }
   }
 
   async createCustomer(tenant, user) {
+    if (!this.razorpay) {
+      throw new Error('Razorpay not configured – cannot create customer');
+    }
     const customer = await this.razorpay.customers.create({
       name: tenant.name,
       email: tenant.billingEmail || user.email,
@@ -24,6 +32,9 @@ class RazorpayAdapter extends BillingProviderService {
   }
 
   async createSubscription(customerId, planId) {
+    if (!this.razorpay) {
+      throw new Error('Razorpay not configured – cannot create subscription');
+    }
     const subscription = await this.razorpay.subscriptions.create({
       plan_id: planId,
       customer_id: customerId,
@@ -40,6 +51,10 @@ class RazorpayAdapter extends BillingProviderService {
   }
 
   async cancelSubscription(subscriptionId, atPeriodEnd = true) {
+    if (!this.razorpay) {
+      console.warn('Razorpay not configured – cancelSubscription noop');
+      return;
+    }
     await this.razorpay.subscriptions.cancel(subscriptionId, atPeriodEnd ? 1 : 0);
   }
 

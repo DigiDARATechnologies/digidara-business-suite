@@ -14,15 +14,16 @@ const api = axios.create({
 let redirectingToLogin = false;
 
 // --- Request Interceptor ---
-// Runs before every single request sent by Axios.
 // Reads the JWT token from localStorage and attaches it to the Authorization header.
 api.interceptors.request.use(
   (config) => {
-    // Cookies will be sent automatically; no manual token handling needed.
+    const token = localStorage.getItem('token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
     return config;
   },
   (error) => {
-    // If there's an error before sending the request, reject it
     return Promise.reject(error);
   }
 );

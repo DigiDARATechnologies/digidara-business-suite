@@ -38,6 +38,7 @@ app.use((req, res, next) => {
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Content-Security-Policy': "default-src 'none'",
   });
   if (process.env.NODE_ENV === 'production') res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   if (req.path.startsWith('/api/auth')) res.set('Cache-Control', 'no-store');
@@ -101,7 +102,7 @@ app.get('/', (req, res) => {
   res.json({ message: "DigiDARA Finance Backend Running" });
 });
 
-app.get('/health', async (req, res) => {
+app.get('/api/health', async (req, res) => {
   try {
     await sequelize.authenticate();
     return res.status(200).json({ status: 'ok', database: 'up' });
@@ -145,6 +146,13 @@ app.use('/api/contracts', contractRouter);
 app.use('/api/contract-documents', contractDocumentRouter);
 app.use('/api/saas', saasRoutes);
 app.use('/api/billing', billingRoutes);
+
+// Catch-all for undefined API routes to return a 404 JSON instead of HTML
+app.use('/api', (req, res, next) => {
+  const error = new Error(`API route not found: ${req.method} ${req.originalUrl}`);
+  error.statusCode = 404;
+  next(error);
+});
 
 // --- Centralized Error Handler ---
 // MUST be registered AFTER all routes. Express detects it as an error handler

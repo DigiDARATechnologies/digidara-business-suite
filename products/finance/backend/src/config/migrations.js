@@ -41,6 +41,7 @@ import * as addLockoutToUsers from '../migrations/20260923000000-add-lockout-to-
 import * as scopeInvoiceContractNumbers from '../../migrations/20260924000100-scope-invoice-contract-numbers-to-tenant.js';
 import * as addPhoneAndAddressToClients from '../migrations/20260924000000-add-phone-and-address-to-clients.js';
 import * as enforceTenantId from '../../migrations/20261001000000-enforce-tenantid-not-null.js';
+import * as fixInvoiceAmountPrecision from '../migrations/20260925000000-fix-invoice-amount-precision.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -85,6 +86,7 @@ export const migrations = Object.freeze([
 ['20260924000100-scope-invoice-contract-numbers-to-tenant.js', scopeInvoiceContractNumbers],
 ['20260924000000-add-phone-and-address-to-clients.js', addPhoneAndAddressToClients],
 ['20261001000000-enforce-tenantid-not-null.js', enforceTenantId],
+['20260925000000-fix-invoice-amount-precision.js', fixInvoiceAmountPrecision],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

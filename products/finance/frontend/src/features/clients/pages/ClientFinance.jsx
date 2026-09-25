@@ -211,7 +211,7 @@ export default function ClientFinance() {
               <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl shadow-lg ${iconTone}`}><Icon size={20} aria-hidden="true" /></span>
             </div>
             <div className="mt-4 flex items-center justify-between gap-3">
-              <p className="min-w-0 truncate text-xs font-bold text-slate-500">{helper}</p>
+              <p className="min-w-0 text-xs font-bold text-slate-500">{helper}</p>
               <span className="shrink-0 text-[10px] font-black uppercase text-violet-700 opacity-0 transition group-hover:opacity-100">Details</span>
             </div>
           </button>

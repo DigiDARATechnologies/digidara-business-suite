@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
+import * as XLSX from '@e965/xlsx';
 import { saveAs } from 'file-saver';
 import html2canvas from 'html2canvas';
 import logoImg from '../assets/logos/DD logo.jpg';

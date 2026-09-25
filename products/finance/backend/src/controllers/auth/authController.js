@@ -143,6 +143,9 @@ export const registerUser = asyncHandler(async (req, res) => {
 });
 
 export const loginUser = asyncHandler(async (req, res) => {
+  if (req.body?.email !== undefined && typeof req.body.email !== 'string') throw httpError('Email must be a string.', 400);
+  if (req.body?.username !== undefined && typeof req.body.username !== 'string') throw httpError('Username must be a string.', 400);
+  if (req.body?.password !== undefined && typeof req.body.password !== 'string') throw httpError('Password must be a string.', 400);
   const email = String(req.body?.email || '').trim().toLowerCase();
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
