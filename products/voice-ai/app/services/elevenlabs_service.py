@@ -17,6 +17,7 @@ Tamil calls use Sarvam (ElevenLabs has no Tamil support).
 import hashlib
 import io
 import os
+import wave
 from typing import Optional
 
 import httpx
@@ -136,6 +137,46 @@ def text_to_speech_elevenlabs(
     except Exception as e:
         print(f"[ElevenLabs TTS] Error: {e} — falling back to Sarvam")
         raise
+
+
+def text_to_speech_elevenlabs_wav(
+    text: str,
+    language: str = "english",
+    sample_rate: int = 16000,
+    voice_id: Optional[str] = None,
+) -> bytes:
+    """ElevenLabs TTS as a mono 16-bit PCM WAV file.
+
+    The `Accept: audio/wav` header does not select ElevenLabs' output format --
+    only the `output_format` query parameter does, and its default is MP3. So
+    raw PCM is requested explicitly and wrapped in a WAV header here. Used for
+    the pre-rendered language-menu clip (BUG-019), which must be a WAV.
+    """
+    if not _is_configured():
+        raise RuntimeError("ELEVENLABS_API_KEY is not configured")
+    vid = _voice_id_for(language, voice_id)
+    if not vid:
+        raise RuntimeError(f"ElevenLabs voice is not configured for {language}")
+    response = _get_sync_client().post(
+        ELEVENLABS_TTS_URL.format(voice_id=vid),
+        params={"output_format": f"pcm_{int(sample_rate)}"},
+        json=_build_payload(text),
+        headers={"xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json"},
+    )
+    if response.status_code not in (200, 201):
+        raise RuntimeError(f"ElevenLabs API returned {response.status_code}: {response.text[:200]}")
+    pcm = response.content
+    if not pcm:
+        raise RuntimeError("ElevenLabs returned no audio")
+    if len(pcm) % 2:
+        pcm = pcm[:-1]
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(int(sample_rate))
+        out.writeframes(pcm)
+    return buffer.getvalue()
 
 
 async def text_to_speech_elevenlabs_async(

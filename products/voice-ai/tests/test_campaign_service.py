@@ -24,7 +24,7 @@ def _mock_db(fetchone_returns):
 
 
 class CreateCampaignTests(unittest.TestCase):
-    @patch("app.services.campaign_service.campaign_qa_service.generate_qa_bank")
+    @patch("app.services.campaign_service.campaign_qa_service.schedule_qa_bank")
     def test_generates_the_qa_bank_for_the_new_campaign(self, generate_mock):
         created_row = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "prompt"}
         db, _cursor = _mock_db([created_row])
@@ -32,11 +32,11 @@ class CreateCampaignTests(unittest.TestCase):
             db, 1, CampaignCreate(campaign_name="A", objective="obj", ai_prompt="prompt"),
         )
         self.assertEqual(created_row, result)
-        generate_mock.assert_called_once_with(db, 1, 5, created_row)
+        generate_mock.assert_called_once_with(1, 5, created_row)
 
 
 class UpdateCampaignTests(unittest.TestCase):
-    @patch("app.services.campaign_service.campaign_qa_service.generate_qa_bank")
+    @patch("app.services.campaign_service.campaign_qa_service.schedule_qa_bank")
     def test_regenerates_when_the_objective_changes(self, generate_mock):
         """Cache invalidation on a successful regeneration is
         generate_qa_bank's own responsibility now (tested in
@@ -51,9 +51,9 @@ class UpdateCampaignTests(unittest.TestCase):
             db, 5, 1, CampaignUpdate(objective="new"),
         )
         self.assertEqual(updated, result)
-        generate_mock.assert_called_once_with(db, 1, 5, updated)
+        generate_mock.assert_called_once_with(1, 5, updated)
 
-    @patch("app.services.campaign_service.campaign_qa_service.generate_qa_bank")
+    @patch("app.services.campaign_service.campaign_qa_service.schedule_qa_bank")
     def test_regenerates_when_the_ai_prompt_changes(self, generate_mock):
         existing = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "old"}
         updated = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "new"}
@@ -61,7 +61,7 @@ class UpdateCampaignTests(unittest.TestCase):
         campaign_service.update_campaign(db, 5, 1, CampaignUpdate(ai_prompt="new"))
         generate_mock.assert_called_once()
 
-    @patch("app.services.campaign_service.campaign_qa_service.generate_qa_bank")
+    @patch("app.services.campaign_service.campaign_qa_service.schedule_qa_bank")
     def test_name_only_change_does_not_regenerate(self, generate_mock):
         """The Q&A bank only depends on objective/ai_prompt -- renaming a
         campaign shouldn't cost an LLM call for no reason."""
@@ -74,7 +74,7 @@ class UpdateCampaignTests(unittest.TestCase):
         self.assertEqual(updated, result)
         generate_mock.assert_not_called()
 
-    @patch("app.services.campaign_service.campaign_qa_service.generate_qa_bank")
+    @patch("app.services.campaign_service.campaign_qa_service.schedule_qa_bank")
     def test_missing_campaign_returns_none_without_generating(self, generate_mock):
         db, _cursor = _mock_db([None])
         result = campaign_service.update_campaign(db, 999, 1, CampaignUpdate(objective="new"))
