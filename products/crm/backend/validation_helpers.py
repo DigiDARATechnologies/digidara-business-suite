@@ -7,7 +7,7 @@ import re
 from flask import jsonify
 
 
-def validate_email(email: str) -> tuple[bool, str]:
+def validate_email(email: str):
     """
     Validate email format
     Returns (is_valid, error_message)
@@ -40,7 +40,7 @@ def validate_email(email: str) -> tuple[bool, str]:
     return True, ""
 
 
-def validate_required_string(value: str, field_name: str, min_length: int = 1, max_length: int = 255) -> tuple[bool, str]:
+def validate_required_string(value: str, field_name: str, min_length: int = 1, max_length: int = 255):
     """
     Validate a required string field
     Returns (is_valid, error_message)
@@ -59,7 +59,7 @@ def validate_required_string(value: str, field_name: str, min_length: int = 1, m
     return True, ""
 
 
-def validate_phone(phone: str) -> tuple[bool, str]:
+def validate_phone(phone: str):
     """
     Validate phone number format
     Returns (is_valid, error_message)
@@ -79,7 +79,7 @@ def validate_phone(phone: str) -> tuple[bool, str]:
     return True, ""
 
 
-def validate_password(password: str, confirm_password: str = None) -> tuple[bool, str]:
+def validate_password(password: str, confirm_password: str = None):
     """
     Validate password strength
     Returns (is_valid, error_message)
@@ -99,7 +99,7 @@ def validate_password(password: str, confirm_password: str = None) -> tuple[bool
     return True, ""
 
 
-def validate_title(title: str, field_name: str = "Title") -> tuple[bool, str]:
+def validate_title(title: str, field_name: str = "Title"):
     """
     Validate title field (e.g., task title, lead title)
     Returns (is_valid, error_message)
@@ -121,7 +121,7 @@ def validate_title(title: str, field_name: str = "Title") -> tuple[bool, str]:
     return True, ""
 
 
-def validate_required_fields(data: dict, required_fields: list) -> tuple[bool, str]:
+def validate_required_fields(data: dict, required_fields: list):
     """
     Validate that all required fields are present and non-empty
     Returns (is_valid, error_message)
@@ -134,7 +134,7 @@ def validate_required_fields(data: dict, required_fields: list) -> tuple[bool, s
     return True, ""
 
 
-def validate_field_length(value: str, field_name: str, min_length: int = 0, max_length: int = 255) -> tuple[bool, str]:
+def validate_field_length(value: str, field_name: str, min_length: int = 0, max_length: int = 255):
     """
     Validate field length
     Returns (is_valid, error_message)
@@ -153,7 +153,7 @@ def validate_field_length(value: str, field_name: str, min_length: int = 0, max_
     return True, ""
 
 
-def validate_positive_integer(value, field_name: str) -> tuple[bool, str]:
+def validate_positive_integer(value, field_name: str):
     """
     Validate that a value is a positive integer
     Returns (is_valid, error_message)
