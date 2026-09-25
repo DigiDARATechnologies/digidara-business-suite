@@ -18,3 +18,21 @@
 .chat-bubble-ai {
   @apply max-w-[80%] rounded-lg bg-slate-100 px-4 py-3 text-sm text-slate-800;
 }
+
+.playground-message-form {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.playground-message-form .field {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.playground-send-button {
+  flex: 0 0 auto;
+  min-width: 96px;
+  white-space: nowrap;
+}

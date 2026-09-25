@@ -4,14 +4,22 @@
 
 .source-filter-tabs {
   @apply mb-4 flex w-fit gap-1 rounded-lg bg-slate-100 p-1;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
 }
 
 .source-filter-tab {
   @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-semibold text-slate-500 transition-colors;
+  min-height: 36px;
+  white-space: nowrap;
 }
 
 .source-filter-tab.active {
   @apply bg-white text-slate-900 shadow-sm;
+  color: var(--accent);
 }
 
 .source-filter-count {
@@ -25,6 +33,12 @@
 .customers-table .type-cell {
   white-space: nowrap;
 }
+
+.customers-toolbar { padding: 4px 0 2px; }
+.customers-toolbar .field { min-height: 44px; }
+.customers-table { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 55%, transparent); }
+.customers-table tbody tr { transition: background-color .16s ease; }
+.customers-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 38%, transparent); }
 
 .customer-mobile-card {
   @apply rounded-lg border border-slate-100 bg-white p-4 shadow-sm md:hidden;
