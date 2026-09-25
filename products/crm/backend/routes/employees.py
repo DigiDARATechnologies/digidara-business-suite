@@ -25,6 +25,17 @@ def make_login_id(name, email):
     return candidate
 
 
+def normalize_active_flag(data):
+    """Normalize the JSON active flag before applying security checks."""
+    if "is_active" not in data:
+        return None
+    value = data["is_active"]
+    if type(value) not in (bool, int) or value not in (0, 1):
+        return jsonify({"message": "is_active must be true or false."}), 400
+    data["is_active"] = 1 if value else 0
+    return None
+
+
 def role_key(label):
     key = re.sub(r"[^a-z0-9]+", "_", (label or "").strip().lower()).strip("_")[:30]
     return key
@@ -241,7 +252,11 @@ def update(id):
     user = tenant_get_or_404(User, id)
     data = request.get_json() or {}
     actor = current_user()
-    if user.id == actor.id and (data.get("is_active") is False or ("role" in data and permission_role(data["role"]) != permission_role(user.role))):
+    active_flag_error = normalize_active_flag(data)
+    if active_flag_error:
+        return active_flag_error
+    deactivates_user = data.get("is_active") == 0
+    if user.id == actor.id and (deactivates_user or ("role" in data and permission_role(data["role"]) != permission_role(user.role))):
         return jsonify({"message": "You cannot deactivate or change your own role."}), 400
     if "role" in data:
         role, error = valid_role_or_error(data["role"])
@@ -250,7 +265,7 @@ def update(id):
         if actor.role != "admin" and permission_role(role.key) != permission_role(user.role):
             return jsonify({"message": "Only an administrator can change CRM roles."}), 403
         data["role"] = role.key
-    if user.role == "admin" and (data.get("is_active") is False or data.get("role", "admin") != "admin"):
+    if user.role == "admin" and (deactivates_user or data.get("role", "admin") != "admin"):
         if User.query.filter_by(tenant_id=current_tenant_id(), role="admin", is_active=1).count() <= 1:
             return jsonify({"message": "At least one active administrator is required."}), 400
     update_model(user, data, ["name", "phone", "role", "branch", "department", "avatar_color", "is_active"])

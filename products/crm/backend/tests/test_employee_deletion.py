@@ -89,6 +89,17 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIsNotNone(db.session.get(User, self.admin.id))
 
+    def test_only_admin_cannot_deactivate_self_with_numeric_zero(self):
+        response = self.client.put(
+            f"/api/employees/{self.admin.id}",
+            json={"is_active": 0},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("cannot deactivate", response.get_json()["message"].lower())
+        self.assertEqual(db.session.get(User, self.admin.id).is_active, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

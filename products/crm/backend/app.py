@@ -546,13 +546,24 @@ def ensure_role_permissions(app):
         db.session.commit()
 
 
-def create_app():
+def create_app(config_overrides=None):
     app = Flask(__name__)
     app.config.from_object(Config)
     # Read signing keys for each app instance rather than relying on Config's
     # import-time snapshot. This also makes rotations effective on restart.
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "")
     app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "")
+    if config_overrides:
+        app.config.update(config_overrides)
+
+    # A test suite must never be able to create, update, or drop records in a
+    # persistent CRM database.  Apply test configuration before db.init_app()
+    # and reject anything except an isolated SQLite database.
+    if app.config.get("TESTING") and not is_sqlite(app):
+        raise RuntimeError(
+            "Refusing to start a testing app with a persistent database. "
+            "Set SQLALCHEMY_DATABASE_URI to sqlite:///:memory:."
+        )
     validate_security_secrets(app.config)
     app.url_map.strict_slashes = False
     
