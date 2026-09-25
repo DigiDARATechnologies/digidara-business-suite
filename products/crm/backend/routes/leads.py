@@ -16,6 +16,10 @@ from services.lead_scoring_service import lead_scoring_signature, rescore_if_cha
 from services.lost_reason_service import canonical_lost_reason, validate_lost_reason
 from services.whatsapp_service import send_whatsapp
 from services.workflow_service import run_lead_workflows
+from validation_helpers import (
+    validate_allowed_value, validate_email, validate_field_length, validate_lead_name, 
+    validate_phone_with_normalize
+)
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, update_model
 
 bp = Blueprint("leads", __name__, url_prefix="/api/leads")
@@ -29,6 +33,8 @@ ALLOWED = [
     "opted_out_reason"
 ]
 SOURCES = {"website", "chatbot", "whatsapp", "email", "inperson"}
+STATUSES = {"new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"}
+CATEGORIES = {"course", "internship", "business"}
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
@@ -98,6 +104,85 @@ def normalize_consent(lead, data, actor_id=None):
             cancel_followups(lead, "Lead opted out of WhatsApp communication", actor_id)
         else:
             lead.ai_followup_enabled = False
+
+
+def validate_lead_data(data, is_update=False):
+    """
+    Validate lead data before creation or update
+    Returns (is_valid, error_message, validated_data)
+    """
+    validated = {}
+    
+    # Validate name (required for new leads)
+    name = data.get("name", "")
+    is_valid, error, normalized = validate_lead_name(name)
+    if not is_valid and not is_update:
+        return False, error, None
+    if normalized:
+        validated["name"] = normalized
+    
+    # Validate and normalize phone (required for new leads)
+    phone = data.get("phone", "")
+    is_valid, error, normalized = validate_phone_with_normalize(phone)
+    if not is_valid and not is_update:
+        return False, error, None
+    if normalized:
+        validated["phone"] = normalized
+    
+    # Validate email (optional but must be valid if provided)
+    email = data.get("email", "")
+    if email:
+        is_valid, error = validate_email(email)
+        if not is_valid:
+            return False, error, None
+        validated["email"] = email.strip().lower()
+    
+    # Validate status (must be in allowed set)
+    status = data.get("status", "new")
+    is_valid, error = validate_allowed_value(status, STATUSES, "Status")
+    if not is_valid:
+        return False, error, None
+    validated["status"] = status
+    
+    # Validate source (must be in allowed set)
+    source = data.get("source", "website")
+    is_valid, error = validate_allowed_value(source, SOURCES, "Source")
+    if not is_valid:
+        return False, error, None
+    validated["source"] = source
+    
+    # Validate category (must be in allowed set)
+    category = data.get("lead_category", "course")
+    is_valid, error = validate_allowed_value(category, CATEGORIES, "Lead category")
+    if not is_valid:
+        return False, error, None
+    validated["lead_category"] = category
+    
+    # Validate company name length
+    company = data.get("company", "")
+    if company:
+        is_valid, error = validate_field_length(company, "Company", min_length=2, max_length=255)
+        if not is_valid:
+            return False, error, None
+        validated["company"] = company.strip()
+    
+    # Validate city length
+    city = data.get("city", "")
+    if city:
+        is_valid, error = validate_field_length(city, "City", min_length=2, max_length=100)
+        if not is_valid:
+            return False, error, None
+        validated["city"] = city.strip()
+    
+    # Validate notes length
+    notes = data.get("notes", "")
+    if notes:
+        is_valid, error = validate_field_length(notes, "Notes", min_length=0, max_length=5000)
+        if not is_valid:
+            return False, error, None
+        validated["notes"] = notes.strip()
+    
+    return True, "", validated
             lead.ai_next_followup_at = None
             lead.ai_followup_paused_reason = "Lead opted out of WhatsApp communication"
             lead.ai_followup_stop_reason = "Lead opted out of WhatsApp communication"
@@ -405,6 +490,15 @@ def bulk_update():
 @permission_required("leads", "create")
 def create_lead():
     data = request.get_json() or {}
+    
+    # Validate lead data
+    is_valid, error, validated_data = validate_lead_data(data, is_update=False)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Merge validated data with original data
+    data = {**data, **validated_data}
+    
     try:
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
             data.get("status") or "new", data.get("lost_reason"), data.get("lost_reason_detail"),
@@ -466,6 +560,15 @@ def update(id):
     lead = scoped().filter_by(id=id).first_or_404()
     previous_scoring_signature = lead_scoring_signature(lead)
     data = request.get_json() or {}
+    
+    # Validate lead data (allow partial updates)
+    is_valid, error, validated_data = validate_lead_data(data, is_update=True)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Merge validated data with original data
+    data = {**data, **validated_data}
+    
     try:
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
             data.get("status", lead.status),

@@ -168,3 +168,59 @@ def validate_positive_integer(value, field_name: str):
         return True, ""
     except (ValueError, TypeError):
         return False, f"{field_name} must be a valid number"
+
+
+def validate_phone_with_normalize(phone: str):
+    """
+    Validate and normalize phone number
+    Returns (is_valid, error_message, normalized_phone)
+    """
+    if not phone or not isinstance(phone, str):
+        return False, "Phone number is required", None
+    
+    phone = phone.strip()
+    
+    # Remove common formatting characters
+    normalized = re.sub(r'[\s\-\(\)\+]', '', phone)
+    
+    # Check if it's mostly digits
+    if not re.match(r'^[0-9]{10,15}$', normalized):
+        return False, "Phone number must be 10-15 digits", None
+    
+    return True, "", normalized
+
+
+def validate_allowed_value(value: str, allowed_values: set, field_name: str):
+    """
+    Validate that a value is in the allowed set
+    Returns (is_valid, error_message)
+    """
+    if not value:
+        return True, ""  # Optional field
+    
+    if value not in allowed_values:
+        return False, f"{field_name} must be one of: {', '.join(sorted(allowed_values))}"
+    
+    return True, ""
+
+
+def validate_lead_name(name: str):
+    """
+    Validate lead name specifically
+    Returns (is_valid, error_message, normalized_name)
+    """
+    if not name or not isinstance(name, str):
+        return False, "Name is required", None
+    
+    name = name.strip()
+    
+    if not name:
+        return False, "Name cannot be empty", None
+    
+    if len(name) < 2:
+        return False, "Name must be at least 2 characters", None
+    
+    if len(name) > 255:
+        return False, "Name is too long (max 255 characters)", None
+    
+    return True, "", name
