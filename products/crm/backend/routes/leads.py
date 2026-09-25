@@ -104,6 +104,14 @@ def normalize_consent(lead, data, actor_id=None):
             cancel_followups(lead, "Lead opted out of WhatsApp communication", actor_id)
         else:
             lead.ai_followup_enabled = False
+            lead.ai_next_followup_at = None
+            lead.ai_followup_paused_reason = "Lead opted out of WhatsApp communication"
+            lead.ai_followup_stop_reason = "Lead opted out of WhatsApp communication"
+            lead.ai_followup_stopped_at = now
+    elif data.get("opted_out") is False:
+        lead.opted_out_at = None
+        lead.opted_out_reason = None
+    return lead
 
 
 def validate_lead_data(data, is_update=False):
@@ -183,14 +191,6 @@ def validate_lead_data(data, is_update=False):
         validated["notes"] = notes.strip()
     
     return True, "", validated
-            lead.ai_next_followup_at = None
-            lead.ai_followup_paused_reason = "Lead opted out of WhatsApp communication"
-            lead.ai_followup_stop_reason = "Lead opted out of WhatsApp communication"
-            lead.ai_followup_stopped_at = now
-    elif data.get("opted_out") is False:
-        lead.opted_out_at = None
-        lead.opted_out_reason = None
-    return lead
 
 
 def message_status(result):
