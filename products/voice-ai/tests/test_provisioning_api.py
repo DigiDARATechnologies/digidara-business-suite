@@ -20,7 +20,7 @@ class _FakeUpload:
         self.filename = filename
         self._content = content
 
-    async def read(self) -> bytes:
+    async def read(self, size: int = -1) -> bytes:
         return self._content
 
 
@@ -81,12 +81,13 @@ class SubmitComplianceTests(unittest.TestCase):
             captured_paths.extend(kwargs["document_paths"])
             self.assertTrue(all(os.path.exists(p) for p in captured_paths))
             self.assertEqual(1, tenant_id)
+            token = provisioning.provisioning.compliance_callback_token(1)
             self.assertEqual(
-                f"https://example.test/api/plivo/compliance-webhook", kwargs["callback_url"],
+                f"https://example.test/api/plivo/compliance-webhook?tenant=1&token={token}", kwargs["callback_url"],
             )
             return {"compliance_id": "abc-123"}
 
-        with patch.dict(os.environ, {"WEBHOOK_BASE_URL": "https://example.test"}), \
+        with patch.dict(os.environ, {"WEBHOOK_BASE_URL": "https://example.test", "PLIVO_COMPLIANCE_WEBHOOK_SECRET": "test-secret-0123456789abcdef"}), \
              patch.object(provisioning.provisioning, "submit_compliance_application", side_effect=fake_submit):
             result = _run(provisioning.submit_compliance(
                 business_name="Acme", business_email="a@acme.in", address_line1="x",
@@ -99,6 +100,21 @@ class SubmitComplianceTests(unittest.TestCase):
         self.assertTrue(captured_paths)
         self.assertFalse(os.path.exists(captured_paths[0]))
 
+    def test_submission_is_refused_when_the_callback_cannot_be_protected(self):
+        # BUG-006: without a signing secret the callback URL would be unauthenticated
+        env = {"WEBHOOK_BASE_URL": "https://example.test", "PLIVO_COMPLIANCE_WEBHOOK_SECRET": "", "PLIVO_STREAM_TOKEN_SECRET": "", "JWT_SECRET": ""}
+        with patch.dict(os.environ, env), patch.object(provisioning.provisioning, "submit_compliance_application") as submit:
+            with self.assertRaises(HTTPException) as raised:
+                _run(provisioning.submit_compliance(
+                    business_name="Acme", business_email="a@acme.in", address_line1="x",
+                    city="Bangalore", state="Karnataka", postal_code="560001",
+                    registration_number="U1234", document_type_ids="doc-1",
+                    documents=[_FakeUpload("a.pdf", b"x")],
+                    admin={"tenant_id": 1}, db=MagicMock(),
+                ))
+        self.assertEqual(503, raised.exception.status_code)
+        submit.assert_not_called()
+
     def test_cleans_up_temp_files_even_when_submission_fails(self):
         captured_paths = []
 
@@ -106,7 +122,7 @@ class SubmitComplianceTests(unittest.TestCase):
             captured_paths.extend(kwargs["document_paths"])
             raise ProvisioningError("plivo said no")
 
-        with patch.dict(os.environ, {"WEBHOOK_BASE_URL": "https://example.test"}), \
+        with patch.dict(os.environ, {"WEBHOOK_BASE_URL": "https://example.test", "PLIVO_COMPLIANCE_WEBHOOK_SECRET": "test-secret-0123456789abcdef"}), \
              patch.object(provisioning.provisioning, "submit_compliance_application", side_effect=fake_submit):
             with self.assertRaises(HTTPException) as raised:
                 _run(provisioning.submit_compliance(

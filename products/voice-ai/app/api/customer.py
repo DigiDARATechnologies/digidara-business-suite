@@ -1,10 +1,12 @@
 import pymysql
 from fastapi import APIRouter, Depends, HTTPException, status
-from typing import List
+from typing import List, Optional
 from app.database.db import get_db
-from app.api.auth import current_user
+from app.api.auth import current_admin, current_user
 from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerResponse
-from app.services import customer_service
+from app.services import customer_fields_service, customer_service
+from pydantic import BaseModel, Field
+from app.api.pagination import Limit, Skip
 
 router = APIRouter(dependencies=[Depends(current_user)])
 
@@ -44,6 +46,8 @@ def create_customer(
         return customer_service.create_customer(
             db, admin["tenant_id"], customer_in
         )
+    except customer_fields_service.CustomFieldError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     except pymysql.IntegrityError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -57,14 +61,58 @@ def create_customer(
     description="Fetches a list of customers with pagination support."
 )
 def read_customers(
-    skip: int = 0, 
-    limit: int = 100, 
+    skip: Skip = 0,
+    limit: Limit = 100,
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
     return customer_service.get_all_customers(
         db, admin["tenant_id"], skip=skip, limit=limit
     )
+
+class FieldDefinitionIn(BaseModel):
+    label: str = Field(..., min_length=1, max_length=60)
+    type: str = Field("text", description="text | number | date | select")
+    options: list[str] = Field(default_factory=list, description="Choices for a select field")
+
+
+@router.get("/customers/fields", summary="List this workspace's custom customer fields")
+def list_customer_fields(admin=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+    return customer_fields_service.list_definitions(db, admin["tenant_id"])
+
+
+@router.post("/customers/fields", status_code=status.HTTP_201_CREATED, summary="Add a custom customer field")
+def add_customer_field(body: FieldDefinitionIn, admin=Depends(current_admin), db: pymysql.Connection = Depends(get_db)):
+    try:
+        return customer_fields_service.create_definition(db, admin["tenant_id"], body.label, body.type, body.options)
+    except customer_fields_service.CustomFieldError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
+class FieldDefinitionUpdate(BaseModel):
+    label: str = Field(..., min_length=1, max_length=60)
+    type: Optional[str] = Field(None, description="text | number | date | select; omit to keep the current type")
+    options: list[str] = Field(default_factory=list, description="Choices for a select field")
+
+
+@router.put("/customers/fields/{field_id}", summary="Rename a custom customer field or change its dropdown options")
+def update_customer_field(field_id: int, body: FieldDefinitionUpdate, admin=Depends(current_admin), db: pymysql.Connection = Depends(get_db)):
+    try:
+        updated = customer_fields_service.update_definition(
+            db, admin["tenant_id"], field_id, body.label, body.options, body.type
+        )
+    except customer_fields_service.CustomFieldError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    if updated is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Field not found.")
+    return updated
+
+
+@router.delete("/customers/fields/{field_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Remove a custom customer field")
+def delete_customer_field(field_id: int, admin=Depends(current_admin), db: pymysql.Connection = Depends(get_db)):
+    if not customer_fields_service.delete_definition(db, admin["tenant_id"], field_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Field not found.")
+
 
 @router.get(
     "/customers/{id}", 
@@ -131,6 +179,8 @@ def update_customer(
             db, id, admin["tenant_id"], customer_in
         )
         return updated
+    except customer_fields_service.CustomFieldError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
     except pymysql.IntegrityError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

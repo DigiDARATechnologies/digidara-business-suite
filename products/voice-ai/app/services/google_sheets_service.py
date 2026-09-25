@@ -144,6 +144,16 @@ def find_credentials_file() -> str:
     return str(Path(os.getcwd()) / "credentials.json")
 
 
+def is_configured() -> bool:
+    """True when a Sheets service account is available -- the same two sources
+    load_service_account_credentials() actually reads (BUG-005: the Integrations
+    page looked at an env var nothing else in the app uses, so it always said
+    'not configured')."""
+    if (os.getenv("GOOGLE_SHEETS_CREDENTIALS_JSON") or "").strip():
+        return True
+    return Path(find_credentials_file()).exists()
+
+
 class GoogleSheetsCredentialsError(RuntimeError):
     """Neither GOOGLE_SHEETS_CREDENTIALS_JSON nor a credentials.json file was available."""
 

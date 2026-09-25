@@ -93,6 +93,20 @@ class UnknownProviderError(Exception):
     """The requested provider is not one this app stores tenant credentials for."""
 
 
+# BUG-022: a credential set is only usable as a whole. A tenant's Plivo auth id with
+# the shared auth token (or, worse, a tenant's CRM endpoint with the operator's shared
+# api key/signing secret -- delivered to a tenant-controlled URL) mixes two owners.
+REQUIRED_FIELDS = {
+    "plivo": ("auth_id", "auth_token"),
+    "openai": ("api_key",),
+    "crm": ("endpoint", "api_key", "signing_secret"),
+}
+
+
+def _complete(provider: str, stored: Optional[dict]) -> bool:
+    return bool(stored) and all((stored.get(field) or "").strip() for field in REQUIRED_FIELDS.get(provider, ()))
+
+
 def _fernet() -> Fernet:
     key = (os.getenv("DATA_ENCRYPTION_KEY") or "").strip()
     if not key:
@@ -117,15 +131,24 @@ def _last_four(fields: dict[str, str]) -> Optional[str]:
 
 
 def set_credential(db, tenant_id: int, provider: str, fields: dict[str, str]) -> None:
-    """Encrypt and store (or replace) one provider's credential set for a tenant."""
+    """Encrypt and store one provider's credential set for a tenant.
+
+    Fields left blank keep their stored value, so changing just the token does
+    not erase the rest (it used to overwrite the whole set with empties). The
+    resulting set must be complete -- see REQUIRED_FIELDS."""
     if provider not in PROVIDERS:
         raise UnknownProviderError(f"Unsupported provider: {provider!r}")
     allowed = PROVIDER_FIELDS[provider]
-    clean = {key: (fields.get(key) or "").strip() for key in allowed}
-    if not any(clean.values()):
+    provided = {key: (fields.get(key) or "").strip() for key in allowed}
+    if not any(provided.values()):
         raise ValueError("At least one credential field must be provided")
+    existing = get_credential(db, tenant_id, provider) or {}
+    clean = {key: provided[key] or (existing.get(key) or "") for key in allowed}
     if provider == "crm" and clean.get("endpoint"):
         validate_safe_https_endpoint(clean["endpoint"])
+    missing = [field for field in REQUIRED_FIELDS.get(provider, ()) if not clean.get(field)]
+    if missing:
+        raise ValueError(f"Missing required {provider} field(s): {', '.join(missing)}")
     ciphertext = _fernet().encrypt(json.dumps(clean).encode()).decode()
     cursor = db.cursor()
     cursor.execute(
@@ -192,10 +215,17 @@ def delete_credential(db, tenant_id: int, provider: str) -> None:
 def resolve_plivo_credentials(db, tenant_id: Optional[int]) -> dict[str, Optional[str]]:
     """Per-tenant Plivo credentials if configured, else the shared .env values."""
     stored = get_credential(db, tenant_id, "plivo") if tenant_id else None
+    if _complete("plivo", stored):
+        # the tenant's own account: id and token always come from the same source
+        return {
+            "auth_id": stored["auth_id"],
+            "auth_token": stored["auth_token"],
+            "from_number": stored.get("from_number") or os.getenv("PLIVO_FROM_NUMBER"),
+        }
     return {
-        "auth_id": (stored or {}).get("auth_id") or os.getenv("PLIVO_AUTH_ID"),
-        "auth_token": (stored or {}).get("auth_token") or os.getenv("PLIVO_AUTH_TOKEN"),
-        "from_number": (stored or {}).get("from_number") or os.getenv("PLIVO_FROM_NUMBER"),
+        "auth_id": os.getenv("PLIVO_AUTH_ID"),
+        "auth_token": os.getenv("PLIVO_AUTH_TOKEN"),
+        "from_number": os.getenv("PLIVO_FROM_NUMBER"),
     }
 
 
@@ -207,11 +237,16 @@ def resolve_openai_api_key(db, tenant_id: Optional[int]) -> Optional[str]:
 
 def resolve_crm_credentials(db, tenant_id: int) -> dict[str, str]:
     """CRM delivery is tenant-specific; shared env remains legacy fallback."""
-    stored = get_credential(db, tenant_id, "crm") or {}
+    stored = get_credential(db, tenant_id, "crm")
+    if _complete("crm", stored):
+        return {field: stored[field].strip() for field in ("endpoint", "api_key", "signing_secret")}
+    # Never combine a tenant's endpoint with the shared key/secret (that would send
+    # the operator's credentials to a tenant-controlled URL): all three come from
+    # the shared environment, or none do.
     return {
-        "endpoint": (stored.get("endpoint") or os.getenv("CRM_INTEGRATION_URL") or "").strip(),
-        "api_key": (stored.get("api_key") or os.getenv("CRM_INTEGRATION_API_KEY") or "").strip(),
-        "signing_secret": (stored.get("signing_secret") or os.getenv("CRM_INTEGRATION_SIGNING_SECRET") or "").strip(),
+        "endpoint": (os.getenv("CRM_INTEGRATION_URL") or "").strip(),
+        "api_key": (os.getenv("CRM_INTEGRATION_API_KEY") or "").strip(),
+        "signing_secret": (os.getenv("CRM_INTEGRATION_SIGNING_SECRET") or "").strip(),
     }
 
 

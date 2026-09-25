@@ -6,6 +6,8 @@ from app.database.db import get_db
 from app.api.auth import current_user
 from app.schemas.campaign import CampaignCreate, CampaignUpdate, CampaignResponse
 from app.services import campaign_service
+from app.api.pagination import Limit, Skip
+from app.api.request_limits import rate_limit
 
 router = APIRouter(dependencies=[Depends(current_user)])
 
@@ -14,7 +16,8 @@ router = APIRouter(dependencies=[Depends(current_user)])
     response_model=CampaignResponse, 
     status_code=status.HTTP_201_CREATED,
     summary="Create a new campaign",
-    description="Creates a new campaign detailing its name, objective, and instructions/prompt."
+    description="Creates a new campaign detailing its name, objective, and instructions/prompt.",
+    dependencies=[Depends(rate_limit("campaign-save", 20))],
 )
 def create_campaign(
     campaign_in: CampaignCreate, 
@@ -38,8 +41,8 @@ def create_campaign(
     description="Fetches a list of all active/configured campaigns."
 )
 def read_campaigns(
-    skip: int = 0, 
-    limit: int = 100, 
+    skip: Skip = 0,
+    limit: Limit = 100,
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
@@ -70,6 +73,7 @@ def read_campaign(
     "/campaigns/{id}", 
     response_model=CampaignResponse,
     summary="Update an existing campaign",
+    dependencies=[Depends(rate_limit("campaign-save", 20))],
     description="Modifies specified fields of a campaign by ID."
 )
 def update_campaign(

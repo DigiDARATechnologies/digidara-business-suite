@@ -19,6 +19,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database.db import get_db_connection
 from app.services import call_log_service, calendar_service, campaign_qa_service, campaign_service, realtime_prewarm
+from app.services import suppression_service
 from app.services.conversation_service import save_conversation
 from app.services.conversation_end import (
     farewell_instruction,
@@ -2233,7 +2234,7 @@ async def openai_realtime(
                         )
                         if is_do_not_call_intent(text):
                             phone = re.sub(r"\D+", "", str(customer.get("phone") or ""))
-                            phone_hash = hashlib.sha256(phone.encode("utf-8")).hexdigest()
+                            phone_hash = suppression_service.suppression_hash(phone)
                             cur.execute(
                                 """UPDATE customers SET do_not_call=TRUE,
                                    is_active=FALSE, customer_status='do_not_call'
@@ -2658,7 +2659,7 @@ async def openai_realtime(
                                             )
                                             if is_do_not_call_intent(text):
                                                 phone = re.sub(r"\D+", "", str(customer.get("phone") or ""))
-                                                phone_hash = hashlib.sha256(phone.encode("utf-8")).hexdigest()
+                                                phone_hash = suppression_service.suppression_hash(phone)
                                                 cur.execute(
                                                     """UPDATE customers SET do_not_call=TRUE,
                                                        is_active=FALSE, customer_status='do_not_call'
@@ -2789,7 +2790,7 @@ async def openai_realtime(
                                 )
                                 if end_reason == "customer_do_not_call":
                                     phone = re.sub(r"\D+", "", str(customer.get("phone") or ""))
-                                    phone_hash = hashlib.sha256(phone.encode("utf-8")).hexdigest()
+                                    phone_hash = suppression_service.suppression_hash(phone)
                                     cur.execute(
                                         """UPDATE customers SET do_not_call=TRUE,
                                            is_active=FALSE, customer_status='do_not_call'

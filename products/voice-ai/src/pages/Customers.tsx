@@ -1,18 +1,18 @@
-import { Edit3, History, PhoneCall, Plus, Search, Trash2 } from "lucide-react";
+import { Edit3, History, PhoneCall, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { FormEvent, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
 import { useCallLogs, useStartCall } from "../api/calls";
 import { getErrorMessage } from "../api/client";
-import { useCustomers, useDeleteCustomer, useSaveCustomer } from "../api/customers";
+import { useAddCustomerField, useCustomerFields, useCustomers, useDeleteCustomer, useDeleteCustomerField, useSaveCustomer, useUpdateCustomerField } from "../api/customers";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Drawer } from "../components/ui/Drawer";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
-import type { Customer, CustomerPayload } from "../types";
+import type { Customer, CustomerField, CustomerPayload } from "../types";
 import { formatDuration } from "../utils/formatDuration";
 import { buildLeads, tierLabel, tierTone } from "../utils/leads";
 import { normalizedStatus, statusTone } from "../utils/statusBadge";
@@ -31,7 +31,8 @@ const emptyCustomer: CustomerPayload = {
   language: "english",
   investigated_course: "",
   internship_or_course: "",
-  course_duration: ""
+  course_duration: "",
+  custom_fields: {}
 };
 
 export function Customers() {
@@ -57,6 +58,14 @@ export function Customers() {
   const formFields = showCourseFields
     ? (["name", "email", "phone", "language", ...COURSE_FIELDS] as const)
     : (["name", "email", "phone", "language"] as const);
+  // Every other workspace defines its own extra fields instead of the course ones.
+  const customFields = useCustomerFields();
+  const addField = useAddCustomerField();
+  const deleteField = useDeleteCustomerField();
+  const updateField = useUpdateCustomerField();
+  const [editingFieldId, setEditingFieldId] = useState<number | null>(null);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [newField, setNewField] = useState({ label: "", type: "text" as CustomerField["type"], options: [] as string[], draft: "" });
 
   const filtered = useMemo(() => {
     const term = search.toLowerCase();
@@ -109,9 +118,10 @@ export function Customers() {
             language: customer.language || "english",
             investigated_course: customer.investigated_course || "",
             internship_or_course: customer.internship_or_course || "",
-            course_duration: customer.course_duration || ""
+            course_duration: customer.course_duration || "",
+            custom_fields: { ...(customer.custom_fields || {}) }
           }
-        : emptyCustomer
+        : { ...emptyCustomer, custom_fields: {} }
     );
     setFormOpen(true);
   }
@@ -133,10 +143,80 @@ export function Customers() {
       return;
     }
     try {
-      await saveCustomer.mutateAsync({ id: editing?.id, payload: form });
+      // A dropdown option that was removed from the field can no longer be saved
+      // (the server only accepts current options); drop such stale values.
+      const definitions = customFields.data || [];
+      const custom_fields = Object.fromEntries(
+        Object.entries(form.custom_fields || {}).filter(([key, value]) => {
+          const definition = definitions.find((item) => item.key === key);
+          return definition ? definition.type !== "select" || definition.options.includes(value) : false;
+        })
+      );
+      await saveCustomer.mutateAsync({ id: editing?.id, payload: { ...form, custom_fields } });
       toast.success(editing ? "Customer updated." : "Customer added.");
       setEditing(null);
       setFormOpen(false);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  }
+
+  async function submitNewField() {
+    const label = newField.label.trim();
+    if (!label) {
+      toast.error("Give the field a name.");
+      return;
+    }
+    // Whatever is still typed in the option box counts too (the user may not have pressed Enter).
+    const options = commitOption(newField.options, newField.draft);
+    if (newField.type === "select" && options.length === 0) {
+      toast.error("Add at least one option for the dropdown.");
+      return;
+    }
+    try {
+      if (editingFieldId !== null) {
+        const original = (customFields.data || []).find((item) => item.id === editingFieldId);
+        if (original && original.type !== newField.type &&
+            !confirm(`Change "${original.label}" from ${original.type} to ${newField.type}? Saved values that don't fit the new type will be cleared from customers.`)) {
+          return;
+        }
+        const saved = await updateField.mutateAsync({ id: editingFieldId, label, type: newField.type, options: newField.type === "select" ? options : [] });
+        toast.success(saved.cleared_values ? `Updated "${label}". Cleared ${saved.cleared_values} value(s) that no longer fit.` : `Updated "${label}".`);
+      } else {
+        await addField.mutateAsync({ label, type: newField.type, options: newField.type === "select" ? options : [] });
+        toast.success(`Added "${label}".`);
+      }
+      setEditingFieldId(null);
+      setNewField({ label: "", type: "text", options: [], draft: "" });
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  }
+
+  function commitOption(current: string[], draft: string): string[] {
+    const value = draft.trim();
+    return value && !current.some((item) => item.toLowerCase() === value.toLowerCase()) ? [...current, value] : current;
+  }
+
+  function addOption() {
+    setNewField((state) => ({ ...state, options: commitOption(state.options, state.draft), draft: "" }));
+  }
+
+  function startEditField(field: CustomerField) {
+    setEditingFieldId(field.id);
+    setNewField({ label: field.label, type: field.type, options: [...field.options], draft: "" });
+  }
+
+  function cancelEditField() {
+    setEditingFieldId(null);
+    setNewField({ label: "", type: "text", options: [], draft: "" });
+  }
+
+  async function removeField(field: CustomerField) {
+    if (!confirm(`Remove the "${field.label}" field? Values already saved on customers are kept but no longer shown.`)) return;
+    try {
+      await deleteField.mutateAsync(field.id);
+      if (editingFieldId === field.id) cancelEditField();
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
@@ -310,10 +390,113 @@ export function Customers() {
 
       <Modal title={editing ? "Edit customer" : "Add customer"} open={formOpen} onClose={() => setFormOpen(false)}>
         <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
+          {!showCourseFields && (
+            <div className="md:col-span-2">
+              <Button type="button" variant="secondary" onClick={() => setFieldsOpen((open) => !open)}>
+                <SlidersHorizontal size={15} />
+                Add fields
+              </Button>
+              {fieldsOpen && (
+                <div className="mt-3 space-y-3 rounded-xl border border-slate-200 p-3">
+                  {(customFields.data || []).length > 0 && (
+                    <ul className="space-y-1">
+                      {(customFields.data || []).map((field) => (
+                        <li key={field.id} className="flex items-center justify-between text-sm">
+                          <span>{field.label} <span className="text-slate-400">({field.type === "select" ? `dropdown: ${field.options.join(", ")}` : field.type})</span></span>
+                          <span className="flex gap-1">
+                            <button type="button" className="icon-btn" title="Edit field" onClick={() => startEditField(field)}>
+                              <Edit3 size={14} />
+                            </button>
+                            <button type="button" className="icon-btn" title="Remove field" onClick={() => removeField(field)}>
+                              <X size={14} />
+                            </button>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <label>
+                      <span className="label">Field name</span>
+                      <input className="field" value={newField.label} maxLength={60} placeholder="e.g. Budget" onChange={(event) => setNewField({ ...newField, label: event.target.value })} />
+                    </label>
+                    <label>
+                      <span className="label">Type</span>
+                      <select className="field" value={newField.type} onChange={(event) => setNewField({ ...newField, type: event.target.value as CustomerField["type"] })}>
+                        <option value="text">Text</option>
+                        <option value="number">Number</option>
+                        <option value="date">Date</option>
+                        <option value="select">Dropdown</option>
+                      </select>
+                    </label>
+                    {newField.type === "select" && (
+                      <div className="md:col-span-2">
+                        <span className="label">Options ({newField.options.length} added)</span>
+                        <div className="flex gap-2">
+                          <input
+                            className="field"
+                            value={newField.draft}
+                            maxLength={80}
+                            placeholder="Type an option, press Enter"
+                            onChange={(event) => setNewField({ ...newField, draft: event.target.value })}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") {
+                                event.preventDefault();
+                                addOption();
+                              }
+                            }}
+                          />
+                          <Button type="button" variant="secondary" onClick={addOption}>Add option</Button>
+                        </div>
+                        {newField.options.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {newField.options.map((option) => (
+                              <span key={option} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-sm">
+                                {option}
+                                <button type="button" title="Remove option" onClick={() => setNewField((state) => ({ ...state, options: state.options.filter((item) => item !== option) }))}>
+                                  <X size={12} />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <Button type="button" disabled={addField.isPending || updateField.isPending} onClick={submitNewField}>
+                      {editingFieldId !== null ? "Save field" : "Add field"}
+                    </Button>
+                    {editingFieldId !== null && (
+                      <Button type="button" variant="secondary" onClick={cancelEditField}>Cancel</Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {formFields.map((field) => (
             <label key={field} className={field === "investigated_course" ? "md:col-span-2" : ""}>
               <span className="label">{field.replace(/_/g, " ")}</span>
               <input className="field" value={form[field] || ""} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
+            </label>
+          ))}
+          {!showCourseFields && (customFields.data || []).map((field) => (
+            <label key={field.key}>
+              <span className="label">{field.label}</span>
+              {field.type === "select" ? (
+                <select className="field" value={form.custom_fields?.[field.key] || ""} onChange={(event) => setForm({ ...form, custom_fields: { ...form.custom_fields, [field.key]: event.target.value } })}>
+                  <option value="">--</option>
+                  {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              ) : (
+                <input
+                  className="field"
+                  type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+                  value={form.custom_fields?.[field.key] || ""}
+                  onChange={(event) => setForm({ ...form, custom_fields: { ...form.custom_fields, [field.key]: event.target.value } })}
+                />
+              )}
             </label>
           ))}
           <div className="flex gap-3 md:col-span-2">

@@ -19,6 +19,8 @@ credentials from yet.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 from typing import Any, Optional
@@ -39,6 +41,62 @@ PREFIX_CITY_MAP = {
 
 class ProvisioningError(Exception):
     """A Plivo provisioning step failed in a way the caller should see."""
+
+
+class PurchasePolicyError(ProvisioningError):
+    """The purchase was refused by our own rules BEFORE anything was bought
+    (bad number, disallowed prefix, or a compliance application that is not this
+    workspace's, not approved, or already used) -- a client error, not a Plivo failure."""
+
+
+# A compliance application must be approved by Plivo before it can back a number.
+APPROVED_COMPLIANCE_STATUSES = {"accepted", "approved"}
+
+
+def canonical_indian_number(number: str) -> str:
+    """Digits with the 91 country code: 918031452648 / +91 80 3145 2648 / 08031452648."""
+    digits = "".join(ch for ch in str(number or "") if ch.isdigit())
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) == 10:
+        digits = "91" + digits
+    return digits
+
+
+def validate_number_policy(number: str) -> str:
+    """Only numbers in the supported STD series (PREFIX_CITY_MAP: 080 / 022) may be
+    bought. Returns the canonical digits, or raises PurchasePolicyError."""
+    digits = canonical_indian_number(number)
+    allowed = tuple("91" + prefix.lstrip("0") for prefix in PREFIX_CITY_MAP)
+    if len(digits) != 12 or not digits.startswith(allowed):
+        raise PurchasePolicyError(
+            f"Only Indian numbers in the {', '.join(sorted(PREFIX_CITY_MAP))} series can be provisioned; "
+            f"{number!r} is not one of them"
+        )
+    return digits
+
+
+def _check_compliance_application(db, tenant_id: int, application_id: str, number_digits: str) -> None:
+    """The application must belong to THIS workspace, be approved by Plivo and not
+    already back another number (it used to be any string the client sent)."""
+    cursor = db.cursor()
+    cursor.execute(
+        """SELECT status, provisioned_number FROM plivo_compliance_applications
+           WHERE tenant_id=%s AND plivo_compliance_id=%s""",
+        (tenant_id, str(application_id or "").strip()),
+    )
+    application = cursor.fetchone()
+    if not application:
+        raise PurchasePolicyError("Unknown compliance application for this workspace")
+    if str(application.get("status") or "").strip().lower() not in APPROVED_COMPLIANCE_STATUSES:
+        raise PurchasePolicyError(
+            f"Compliance application is not approved yet (status: {application.get('status') or 'unknown'})"
+        )
+    used_for = application.get("provisioned_number")
+    if used_for and canonical_indian_number(used_for) != number_digits:
+        raise PurchasePolicyError("This compliance application already backs another number")
 
 
 def _main_account_client() -> plivo.RestClient:
@@ -123,23 +181,66 @@ def submit_compliance_application(
     return payload
 
 
-def handle_compliance_webhook(db, payload: dict) -> Optional[dict]:
-    """Update our stored application's status from Plivo's compliance callback."""
+def _callback_secret() -> str:
+    for name in ("PLIVO_COMPLIANCE_WEBHOOK_SECRET", "PLIVO_STREAM_TOKEN_SECRET", "JWT_SECRET"):
+        value = (os.getenv(name) or "").strip()
+        if len(value) >= 16:
+            return value
+    return ""
+
+
+def compliance_callback_token(tenant_id: int) -> str:
+    """Per-tenant capability token embedded in the callback URL given to Plivo.
+
+    BUG-006: Plivo's Compliance API has no documented callback signature, so the
+    endpoint accepted any POST shaped like a callback and let an anonymous caller
+    mark any tenant's application approved/rejected. The URL we hand Plivo at
+    submission now carries HMAC(server secret, tenant), which only we and Plivo
+    (from our own request) ever see; the webhook rejects anything without it."""
+    secret = _callback_secret()
+    if not secret:
+        raise ProvisioningError(
+            "No webhook signing secret is configured (set PLIVO_COMPLIANCE_WEBHOOK_SECRET); "
+            "the compliance callback cannot be protected"
+        )
+    return hmac.new(
+        secret.encode("utf-8"), f"plivo-compliance-callback:{int(tenant_id)}".encode("utf-8"), hashlib.sha256,
+    ).hexdigest()
+
+
+def verify_compliance_callback(tenant_id, token) -> bool:
+    """Constant-time check; fails closed when the tenant or the secret is missing."""
+    try:
+        expected = compliance_callback_token(int(tenant_id))
+    except (ProvisioningError, TypeError, ValueError):
+        return False
+    return hmac.compare_digest(expected, str(token or ""))
+
+
+def handle_compliance_webhook(db, payload: dict, tenant_id: Optional[int] = None) -> Optional[dict]:
+    """Update our stored application's status from Plivo's compliance callback.
+
+    With `tenant_id` (the authenticated callback path) only that tenant's
+    application can be touched, so one tenant's token can never move another
+    tenant's application."""
     compliance_id = payload.get("compliance_id") or payload.get("id")
     status_value = (payload.get("status") or "").strip().lower()
     if not compliance_id or not status_value:
         return None
+    scope_sql, scope_params = ("", ())
+    if tenant_id is not None:
+        scope_sql, scope_params = (" AND tenant_id=%s", (int(tenant_id),))
     cursor = db.cursor()
     cursor.execute(
-        """UPDATE plivo_compliance_applications
+        f"""UPDATE plivo_compliance_applications
            SET status=%s, raw_response=%s
-           WHERE plivo_compliance_id=%s""",
-        (status_value, json.dumps(payload, default=str), compliance_id),
+           WHERE plivo_compliance_id=%s{scope_sql}""",
+        (status_value, json.dumps(payload, default=str), compliance_id, *scope_params),
     )
     db.commit()
     cursor.execute(
-        "SELECT * FROM plivo_compliance_applications WHERE plivo_compliance_id=%s",
-        (compliance_id,),
+        f"SELECT * FROM plivo_compliance_applications WHERE plivo_compliance_id=%s{scope_sql}",
+        (compliance_id, *scope_params),
     )
     return cursor.fetchone()
 
@@ -255,6 +356,9 @@ def provision_number(db, tenant_id: int, number: str, compliance_application_id:
     should only ever run from an explicit, confirmed user action, never from
     a test or a background job.
     """
+    # BUG-015: every rule is checked BEFORE the subaccount is created or anything is bought
+    number_digits = validate_number_policy(number)
+    _check_compliance_application(db, tenant_id, compliance_application_id, number_digits)
     subaccount = _ensure_subaccount(db, tenant_id)
     client = _main_account_client()
     try:

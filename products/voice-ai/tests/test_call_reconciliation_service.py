@@ -2,12 +2,16 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from app.services import call_reconciliation_service
 from app.services.call_reconciliation_service import (
     reconcile_unstarted_provider_calls,
 )
 
 
 class CallReconciliationServiceTests(unittest.TestCase):
+    def setUp(self):
+        call_reconciliation_service.reset_lookup_cooldown()
+
     def test_terminal_provider_error_recovers_stale_live_call(self):
         connection = MagicMock()
         connection.cursor.return_value.fetchall.return_value = [{

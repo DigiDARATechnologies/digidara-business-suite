@@ -38,8 +38,10 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         self.assertEqual("example-company", user["workspace_slug"])
         statements = cursor.execute.call_args_list
         self.assertIn("INSERT INTO tenants", statements[1].args[0])
+        # BUG-017: a new workspace starts a real, bounded trial
+        self.assertIn("current_period_end", statements[1].args[0])
         self.assertEqual(
-            ("Example Company", "example-company"), statements[1].args[1]
+            ("Example Company", "example-company", 14, 100), statements[1].args[1]
         )
         self.assertIn("INSERT INTO app_users", statements[2].args[0])
         self.assertEqual(41, statements[2].args[1][0])
@@ -49,12 +51,12 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         db.commit.assert_called_once()
         db.rollback.assert_not_called()
 
-    def test_empty_preprovisioned_workspace_can_be_claimed(self):
+    def test_empty_preprovisioned_workspace_can_be_claimed_only_when_the_operator_allows_it(self):
         db = MagicMock()
         cursor = db.cursor.return_value
         cursor.fetchone.side_effect = [{"id": 9}, {"total": 0}]
         cursor.lastrowid = 22
-        with patch.object(workspace_service, "hash_password", return_value="hash"):
+        with patch.object(workspace_service, "hash_password", return_value="hash"),              patch.dict(os.environ, {"WORKSPACE_CLAIMABLE_SLUGS": "Other, CLAIMED"}):
             user = workspace_service.create_workspace_with_admin(
                 db,
                 tenant_name="Claimed Workspace",
@@ -69,10 +71,28 @@ class WorkspaceProvisioningTests(unittest.TestCase):
         self.assertTrue(any("UPDATE tenants" in sql for sql in statements))
         self.assertFalse(any("INSERT INTO tenants" in sql for sql in statements))
 
+    def test_an_empty_existing_workspace_is_not_claimable_by_default(self):
+        # BUG-010: open signup could take over and rename any empty workspace
+        for allowed in ("", "someone-else", " , "):
+            with self.subTest(claimable=allowed):
+                db = MagicMock()
+                cursor = db.cursor.return_value
+                cursor.fetchone.side_effect = [{"id": 9}, {"total": 0}]
+                with patch.object(workspace_service, "hash_password", return_value="hash"),                      patch.dict(os.environ, {"WORKSPACE_CLAIMABLE_SLUGS": allowed}):
+                    with self.assertRaises(workspace_service.WorkspaceConflictError):
+                        workspace_service.create_workspace_with_admin(
+                            db, tenant_name="Hijacked", workspace_slug="claimed", admin_name="Mallory",
+                            admin_email="mallory@example.com", admin_password="password-value",
+                        )
+                statements = [call.args[0] for call in cursor.execute.call_args_list]
+                self.assertFalse(any("UPDATE tenants" in sql or "INSERT INTO app_users" in sql for sql in statements))
+                db.rollback.assert_called_once()
+                db.commit.assert_not_called()
+
     def test_populated_workspace_conflict_rolls_back(self):
         db = MagicMock()
         db.cursor.return_value.fetchone.side_effect = [{"id": 9}, {"total": 1}]
-        with self.assertRaises(workspace_service.WorkspaceConflictError):
+        with patch.dict(os.environ, {"WORKSPACE_CLAIMABLE_SLUGS": "existing"}),              self.assertRaises(workspace_service.WorkspaceConflictError):
             workspace_service.create_workspace_with_admin(
                 db,
                 tenant_name="Existing",

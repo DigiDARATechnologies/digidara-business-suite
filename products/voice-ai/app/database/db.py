@@ -302,6 +302,8 @@ def init_db():
         cursor.execute("ALTER TABLE customers ADD COLUMN internship_or_course VARCHAR(100) NULL")
     if "course_duration" not in cust_columns:
         cursor.execute("ALTER TABLE customers ADD COLUMN course_duration VARCHAR(100) NULL")
+    if "custom_fields" not in cust_columns:
+        cursor.execute("ALTER TABLE customers ADD COLUMN custom_fields JSON NULL")
     customers_source_just_added = "source" not in cust_columns
     if customers_source_just_added:
         # Which channel first brought this customer in -- 'inbound' (they
@@ -705,6 +707,22 @@ def init_db():
             INDEX idx_tenant_synonym (tenant_id)
         )
     """)
+    # Per-tenant custom customer fields ("Add fields" in the Add customer popup).
+    # Values live in customers.custom_fields (JSON) keyed by field_key.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS customer_field_definitions (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            field_key VARCHAR(40) NOT NULL,
+            label VARCHAR(60) NOT NULL,
+            field_type VARCHAR(10) NOT NULL DEFAULT 'text',
+            options JSON NULL,
+            position INT NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_customer_field (tenant_id, field_key),
+            INDEX idx_customer_field_tenant (tenant_id)
+        )
+    """)
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS crm_outbox_events (
             id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
@@ -865,6 +883,14 @@ def init_db():
             INDEX idx_campaign_qa_campaign (tenant_id, campaign_id)
         )
     """)
+
+    # BUG-007: give every tenant-scoped table a foreign key to tenants(id)
+    # (skips tables with orphan rows; never blocks startup).
+    try:
+        from app.database.tenant_foreign_keys import ensure_tenant_foreign_keys
+        ensure_tenant_foreign_keys(cursor)
+    except Exception as exc:
+        print(f"[DB] tenant foreign keys not applied: {type(exc).__name__}: {exc}")
 
     conn.commit()
     conn.close()

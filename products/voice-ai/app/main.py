@@ -26,6 +26,7 @@ from app.api.billing import router as billing_router
 from app.api.razorpay_test import router as razorpay_test_router
 from app.api.receptionists import router as receptionists_router
 from app.api.calendar import router as calendar_router
+from app.api.request_limits import MaxBodySizeMiddleware
 
 
 @asynccontextmanager
@@ -144,6 +145,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 cors_origins = [x.strip() for x in os.getenv(
     "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",") if x.strip()]
+app.add_middleware(MaxBodySizeMiddleware)  # BUG-008: bound every request body
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,

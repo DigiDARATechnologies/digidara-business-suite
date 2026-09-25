@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from app.api.auth import current_admin
 from app.database.db import get_db
 from app.services import plivo_provisioning_service as provisioning
+from app.api.request_limits import MAX_UPLOAD_BYTES, rate_limit
 
 router = APIRouter(prefix="/provisioning/plivo", tags=["Provisioning"])
 
@@ -33,7 +34,7 @@ def status(admin=Depends(current_admin), db=Depends(get_db)):
     return application
 
 
-@router.post("/compliance")
+@router.post("/compliance", dependencies=[Depends(rate_limit("provisioning", 5))])
 async def submit_compliance(
     business_name: str = Form(...),
     business_email: str = Form(...),
@@ -54,14 +55,21 @@ async def submit_compliance(
     base_url = (os.getenv("WEBHOOK_BASE_URL") or "").strip().rstrip("/")
     if not base_url:
         raise HTTPException(503, "WEBHOOK_BASE_URL is not configured; Plivo cannot call back with a decision")
-    callback_url = f"{base_url}/api/plivo/compliance-webhook"
+    try:
+        callback_token = provisioning.compliance_callback_token(admin["tenant_id"])
+    except provisioning.ProvisioningError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    callback_url = f"{base_url}/api/plivo/compliance-webhook?tenant={admin['tenant_id']}&token={callback_token}"
 
     saved_paths: list[str] = []
     try:
         for upload in documents:
             suffix = Path(upload.filename or "").suffix or ".pdf"
             with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
-                handle.write(await upload.read())
+                chunk = await upload.read(MAX_UPLOAD_BYTES + 1)  # BUG-008: bounded read
+                if len(chunk) > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"{upload.filename or 'A document'} is too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)")
+                handle.write(chunk)
                 saved_paths.append(handle.name)
 
         try:
@@ -91,7 +99,7 @@ def search_numbers(prefix: str, admin=Depends(current_admin)):
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.post("/numbers/buy")
+@router.post("/numbers/buy", dependencies=[Depends(rate_limit("provisioning", 5))])
 def buy_number(
     number: str = Form(...),
     compliance_application_id: str = Form(...),
@@ -102,5 +110,7 @@ def buy_number(
         return provisioning.provision_number(
             db, admin["tenant_id"], number, compliance_application_id,
         )
+    except provisioning.PurchasePolicyError as exc:
+        raise HTTPException(422, str(exc)) from exc  # refused by our rules; nothing was bought
     except provisioning.ProvisioningError as exc:
         raise HTTPException(502, str(exc)) from exc

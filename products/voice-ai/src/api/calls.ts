@@ -1,17 +1,29 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { fetchAllPages } from "./fetchAll";
 import type { CallLog, RunSheetRequest, RunSheetResult, SheetStatusResult, StartCallResponse } from "../types";
 
 export const callsKey = ["calls"] as const;
 
 export function useCallLogs(refetchInterval?: number | false) {
+  const polling = Boolean(refetchInterval);
   return useQuery({
-    queryKey: callsKey,
-    queryFn: async () => {
-      const { data } = await api.get<CallLog[]>("/calls/logs");
-      return data;
-    },
+    // A polling caller (Live Calls) only needs the newest rows every few seconds;
+    // everyone else gets the complete history (BUG-004: it used to stop at 100).
+    queryKey: polling ? [...callsKey, "live"] : callsKey,
+    queryFn: polling
+      ? async () => (await api.get<CallLog[]>("/calls/logs", { params: { skip: 0, limit: 100 } })).data
+      : () => fetchAllPages<CallLog>("/calls/logs"),
     refetchInterval
+  });
+}
+
+/** Every call of one customer, fetched by customer id rather than filtered client-side. */
+export function useCustomerCallLogs(customerId?: string | number) {
+  return useQuery({
+    queryKey: [...callsKey, "customer", customerId],
+    queryFn: () => fetchAllPages<CallLog>("/calls/logs", { customer_id: customerId }),
+    enabled: Boolean(customerId)
   });
 }
 

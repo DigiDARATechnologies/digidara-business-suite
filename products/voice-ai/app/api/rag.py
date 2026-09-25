@@ -158,6 +158,14 @@ def add_document(doc: DocumentIn):
     doc_id with new text.
     """
     _require_rag()
+    # BUG-018: this used to create a brand-new collection for ANY name, one that the
+    # list/browse endpoints (which only know ALL_KNOWN_COLLECTIONS) could never show,
+    # search, or delete -- invisible, unmanageable data.
+    if doc.collection not in ALL_KNOWN_COLLECTIONS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unknown collection '{doc.collection}'. Valid collections: {ALL_KNOWN_COLLECTIONS}",
+        )
     if not doc.text.strip():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

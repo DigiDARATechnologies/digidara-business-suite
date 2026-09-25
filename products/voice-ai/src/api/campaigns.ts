@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { fetchAllPages } from "./fetchAll";
 import type { Campaign, CampaignPayload } from "../types";
 
 export const campaignsKey = ["campaigns"] as const;
@@ -7,10 +8,17 @@ export const campaignsKey = ["campaigns"] as const;
 export function useCampaigns() {
   return useQuery({
     queryKey: campaignsKey,
-    queryFn: async () => {
-      const { data } = await api.get<Campaign[]>("/campaigns");
-      return data;
-    }
+    queryFn: () => fetchAllPages<Campaign>("/campaigns")
+  });
+}
+
+/** One campaign by id -- the edit form must never depend on the list containing it. */
+export function useCampaign(id?: string | number) {
+  return useQuery({
+    queryKey: [...campaignsKey, "one", id],
+    queryFn: async () => (await api.get<Campaign>(`/campaigns/${id}`)).data,
+    enabled: Boolean(id),
+    retry: false
   });
 }
 

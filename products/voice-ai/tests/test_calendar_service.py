@@ -1,6 +1,9 @@
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 from pathlib import Path
+
+from cryptography.fernet import Fernet
 
 from app.services import calendar_service
 
@@ -16,7 +19,11 @@ class CalendarServiceTests(unittest.TestCase):
         stored = {"refresh_token": "secret", "access_token": "token", "access_token_expires_at": "2999-01-01T00:00:00+00:00", "calendar_id": "calendar", "timezone": "UTC", "status": "connected"}
         response = MagicMock(status_code=200)
         response.json.return_value = {"calendars": {"calendar": {"errors": [{"reason": "notFound"}]}}}
-        with patch("app.services.calendar_service.credentials.resolve_google_calendar_credentials", return_value=stored), \
+        # BUG-009: this test used to pass only on machines that happened to have
+        # DATA_ENCRYPTION_KEY set (CI and fresh checkouts raised
+        # CredentialEncryptionError instead), so it supplies its own key.
+        with patch.dict(os.environ, {"DATA_ENCRYPTION_KEY": Fernet.generate_key().decode()}), \
+             patch("app.services.calendar_service.credentials.resolve_google_calendar_credentials", return_value=stored), \
              patch("app.services.calendar_service.requests.post", return_value=response):
             with self.assertRaises(calendar_service.CalendarError):
                 calendar_service.check_availability(db, 7, "2026-10-01T10:00:00+00:00", "2026-10-01T10:30:00+00:00")

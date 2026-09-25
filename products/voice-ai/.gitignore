@@ -25,6 +25,7 @@ logs/
 app.db
 credentials.json
 *.wav
+!static/language_prompt_v3.wav
 *.mp3
 *.log
 *.sqlite3

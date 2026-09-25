@@ -51,8 +51,10 @@ class CheckCallQuotaTests(unittest.TestCase):
         db = self._db({"subscription_status": "active", "monthly_call_limit": 0, "current_period_start": None})
         self.assertIsNone(check_call_quota(db, 42))
 
-    def test_uses_real_billing_period_start_when_a_subscription_exists(self):
-        period_start = datetime(2026, 8, 1)
+    def test_uses_the_billing_period_start_when_it_is_within_this_month(self):
+        now = datetime.utcnow()
+        period_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).replace(microsecond=0)
+        period_start = period_start.replace(hour=12)  # later than the first-of-month midnight
         db = self._db(
             {"subscription_status": "active", "monthly_call_limit": 500, "current_period_start": period_start},
             {"total": 1},

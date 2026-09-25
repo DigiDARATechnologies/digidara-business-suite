@@ -1,7 +1,7 @@
 import re
 
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional
+from typing import Dict, Optional
 
 
 def normalize_customer_phone(value: Optional[str]) -> Optional[str]:
@@ -45,10 +45,16 @@ class CustomerBase(BaseModel):
         description="Customer email address"
     )
     phone: Optional[str] = Field(None, description="Customer phone number")
-    language: Optional[str] = Field(None, description="Customer preferred language (e.g. 'english' or 'tamil')")
+    language: Optional[str] = Field("english", description="Customer preferred language (e.g. 'english' or 'tamil')")
     investigated_course: Optional[str] = Field(None, description="Course name investigated by customer")
     internship_or_course: Optional[str] = Field(None, description="Whether it is an internship or a course")
     course_duration: Optional[str] = Field(None, description="Duration of the course")
+    custom_fields: Optional[Dict[str, str]] = Field(None, description="Values for the tenant's custom customer fields, keyed by field key")
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def default_language(cls, value):
+        return (str(value).strip().lower() or "english") if value is not None else "english"
 
     @field_validator("phone")
     @classmethod
@@ -75,6 +81,7 @@ class CustomerUpdate(BaseModel):
     investigated_course: Optional[str] = Field(None, description="Course name investigated by customer")
     internship_or_course: Optional[str] = Field(None, description="Whether it is an internship or a course")
     course_duration: Optional[str] = Field(None, description="Duration of the course")
+    custom_fields: Optional[Dict[str, str]] = Field(None, description="Values for the tenant's custom customer fields, keyed by field key")
 
     @field_validator("email")
     @classmethod
@@ -91,6 +98,7 @@ class CustomerResponse(BaseModel):
     investigated_course: Optional[str] = None
     internship_or_course: Optional[str] = None
     course_duration: Optional[str] = None
+    custom_fields: Dict[str, str] = Field(default_factory=dict)
     source: str = Field("outbound", description="How this customer first reached the system: 'inbound' (called a receptionist DID) or 'outbound' (added manually, via a campaign sheet, or dialed as part of a campaign)")
     created_at: str
 

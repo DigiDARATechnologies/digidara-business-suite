@@ -11,6 +11,7 @@ from app.database.db import get_db
 from app.api.auth import current_admin
 from app.services import customer_service
 from app.services.chatbot_knowledge import build_chatbot_knowledge
+from app.api.request_limits import rate_limit
 
 router = APIRouter(tags=["AI"], dependencies=[Depends(current_admin)])
 
@@ -67,7 +68,7 @@ def _campaign_requires_tamil_only(prompt: str) -> bool:
     normalized = " ".join((prompt or "").lower().split())
     return "strictly in tamil" in normalized or "tamil only" in normalized
 
-@router.post("/assistant/chat")
+@router.post("/assistant/chat", dependencies=[Depends(rate_limit("ai-chat", 20))])
 def website_assistant(data: ChatRequest, admin=Depends(current_admin), db=Depends(get_db)):
     """Ground the floating dashboard assistant in live aggregate data + RAG.
 
@@ -112,7 +113,7 @@ def website_assistant(data: ChatRequest, admin=Depends(current_admin), db=Depend
     return {"reply":reply}
 
 
-@router.post("/ai/chat/{campaign_id}")
+@router.post("/ai/chat/{campaign_id}", dependencies=[Depends(rate_limit("ai-chat", 20))])
 def chat(
     campaign_id: int, data: ChatRequest, admin=Depends(current_admin),
     db=Depends(get_db),
@@ -136,7 +137,7 @@ def chat(
     }
 
 
-@router.post("/ai/chat/{campaign_id}/{customer_id}")
+@router.post("/ai/chat/{campaign_id}/{customer_id}", dependencies=[Depends(rate_limit("ai-chat", 20))])
 def chat_with_customer(
     campaign_id: int, customer_id: int, data: ChatRequest,
     admin=Depends(current_admin), db=Depends(get_db),

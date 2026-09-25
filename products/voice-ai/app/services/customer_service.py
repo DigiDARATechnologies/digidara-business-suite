@@ -1,14 +1,16 @@
 import datetime
 import re
 from typing import List, Optional, Dict, Any
+import json
 from app.schemas.customer import CustomerCreate, CustomerUpdate, normalize_customer_phone
+from app.services import customer_fields_service as fields_service
 
 # The standard column set for a customer record -- shared by every read
 # below so a schema change (e.g. a new column that should be part of the
 # standard select set) only needs updating in one place.
 _CUSTOMER_COLUMNS = (
     "id, tenant_id, name, email, phone, language, investigated_course, "
-    "internship_or_course, course_duration, source, created_at"
+    "internship_or_course, course_duration, custom_fields, source, created_at"
 )
 
 def row_to_dict(row: Any) -> Dict[str, Any]:
@@ -19,7 +21,26 @@ def row_to_dict(row: Any) -> Dict[str, Any]:
     for key, val in d.items():
         if isinstance(val, (datetime.datetime, datetime.date)):
             d[key] = val.strftime("%Y-%m-%d %H:%M:%S")
+    if "custom_fields" in d:
+        d["custom_fields"] = fields_service.parse_stored(d["custom_fields"])
     return d
+
+
+def _prepare_field_values(conn: Any, tenant_id: int, data: Dict[str, Any]) -> None:
+    """Apply the per-tenant field rules to a create/update payload in place.
+
+    The ed-tech course fields belong to DigiDARA's own workspace only -- other
+    tenants' values are dropped. custom_fields are validated against the tenant's
+    definitions and stored as JSON.
+    """
+    if tenant_id != fields_service.DIGIDARA_TENANT_ID:
+        for key in fields_service.COURSE_FIELDS:
+            data.pop(key, None)
+    if "custom_fields" in data:
+        values = fields_service.validate_values(
+            fields_service.list_definitions(conn, tenant_id), data["custom_fields"]
+        )
+        data["custom_fields"] = json.dumps(values) if values is not None else None
 
 def get_customer_by_id(
     conn: Any, customer_id: int, tenant_id: int,
@@ -91,6 +112,7 @@ def create_customer(
     cursor = conn.cursor()
     data = customer_in.model_dump()
     data["phone"] = normalize_customer_phone(data.get("phone"))
+    _prepare_field_values(conn, tenant_id, data)
     fields = ["tenant_id"]
     placeholders = ["%s"]
     values = [tenant_id]
@@ -118,6 +140,7 @@ def update_customer(
     update_data = customer_in.model_dump(exclude_unset=True)
     if "phone" in update_data:
         update_data["phone"] = normalize_customer_phone(update_data["phone"])
+    _prepare_field_values(conn, tenant_id, update_data)
     if not update_data:
         return existing
 

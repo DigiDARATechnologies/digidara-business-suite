@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 
 import pymysql
 
 from app.services.auth_service import WorkspaceRequiredError, hash_password
+from app.services import entitlement_service
 
 
 class WorkspaceConflictError(Exception):
@@ -44,6 +46,16 @@ def _unique_slug(cursor, base: str) -> str:
         candidate = f"{slug}-{suffix}"
 
 
+def _claimable_slugs() -> set:
+    """Pre-provisioned (empty) workspaces that open signup may claim.
+
+    BUG-010: any visitor could claim -- and rename -- ANY existing workspace that
+    happened to have no users yet, just by typing its slug. Claiming is now an
+    explicit operator decision: list the slug in WORKSPACE_CLAIMABLE_SLUGS
+    (comma-separated). Empty by default, so no workspace is claimable."""
+    return {value.strip().lower() for value in os.getenv("WORKSPACE_CLAIMABLE_SLUGS", "").split(",") if value.strip()}
+
+
 def create_workspace_with_admin(
     db,
     *,
@@ -64,6 +76,8 @@ def create_workspace_with_admin(
         )
         existing = cursor.fetchone()
         if existing:
+            if slug not in _claimable_slugs():
+                raise WorkspaceConflictError("That workspace ID is already registered")
             tenant_id = int(existing["id"])
             cursor.execute(
                 "SELECT COUNT(*) total FROM app_users WHERE tenant_id=%s",
@@ -71,14 +85,21 @@ def create_workspace_with_admin(
             )
             if int((cursor.fetchone() or {}).get("total") or 0) != 0:
                 raise WorkspaceConflictError("That workspace ID is already registered")
+            trial_days, trial_calls = entitlement_service.trial_terms()
             cursor.execute(
-                "UPDATE tenants SET name=%s,status='active' WHERE id=%s",
-                (tenant_name.strip(), tenant_id),
+                "UPDATE tenants SET name=%s,status='active',"
+                " current_period_start=COALESCE(current_period_start,NOW()),"
+                " current_period_end=COALESCE(current_period_end,DATE_ADD(NOW(),INTERVAL %s DAY)),"
+                " monthly_call_limit=IF(current_period_end IS NULL,%s,monthly_call_limit) WHERE id=%s",
+                (tenant_name.strip(), trial_days, trial_calls, tenant_id),
             )
         else:
+            trial_days, trial_calls = entitlement_service.trial_terms()
             cursor.execute(
-                "INSERT INTO tenants (name,slug,status) VALUES (%s,%s,'active')",
-                (tenant_name.strip(), slug),
+                "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
+                "current_period_end,monthly_call_limit) "
+                "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s)",
+                (tenant_name.strip(), slug, trial_days, trial_calls),
             )
             tenant_id = int(cursor.lastrowid)
 
@@ -168,9 +189,12 @@ def find_or_create_user_via_google(db, *, email: str, full_name: str) -> dict:
     tenant_name = _default_workspace_name(email, full_name)
     try:
         slug = _unique_slug(cursor, tenant_name)
+        trial_days, trial_calls = entitlement_service.trial_terms()
         cursor.execute(
-            "INSERT INTO tenants (name,slug,status) VALUES (%s,%s,'active')",
-            (tenant_name, slug),
+            "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
+            "current_period_end,monthly_call_limit) "
+            "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s)",
+            (tenant_name, slug, trial_days, trial_calls),
         )
         tenant_id = int(cursor.lastrowid)
         cursor.execute(

@@ -89,9 +89,9 @@ class SetAndGetCredentialTests(unittest.TestCase):
             with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("8.8.8.8", 443))]):
                 creds.set_credential(
                     conn, 1, "crm",
-                    {"endpoint": "https://crm.example.com/webhook", "signing_secret": "s"},
+                    {"endpoint": "https://crm.example.com/webhook", "api_key": "k", "signing_secret": "s"},
                 )
-        cursor.execute.assert_called_once()
+        self.assertEqual(1, sum("INSERT INTO api_credentials" in call.args[0] for call in cursor.execute.call_args_list))
 
 
 class ValidateSafeHttpsEndpointTests(unittest.TestCase):
