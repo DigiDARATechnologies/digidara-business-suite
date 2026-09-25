@@ -9,10 +9,11 @@ from flask import current_app
 from sqlalchemy import and_, or_
 
 from extensions import db
-from models import ActivityLog, Campaign, CampaignRecipient, Lead, MessageEvent, MessageLog, Notification, User
-from routes.utils import current_tenant_id
+from models import ActivityLog, Campaign, CampaignRecipient, Lead, MessageEvent, MessageLog, User
+from routes.utils import current_tenant_id, tenant_context
 from services.ai_followup_service import cancel_followups
 from services.integration_service import configured_agency_id
+from services.notification_service import notify_user_and_admins
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp_template, whatsapp_recipient
 
 
@@ -251,10 +252,11 @@ def send_recipient(recipient):
     db.session.commit()  # Claim before the network request to prevent double sends.
     values = recipient.rendered_variables or {}
     params = [values[key] for key in sorted(values, key=lambda value: int(value))]
-    result = send_whatsapp_template(
-        recipient.normalized_phone, campaign.template_name, campaign.template_language,
-        params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
-    )
+    with tenant_context(campaign.tenant_id):
+        result = send_whatsapp_template(
+            recipient.normalized_phone, campaign.template_name, campaign.template_language,
+            params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
+        )
     now = datetime.utcnow()
     recipient.provider_response = safe_provider_response(result)
     if result.get("ok") and provider_message_id(result):
@@ -436,17 +438,13 @@ def process_webhook_payload(payload):
                         meta=f"campaign:{recipient.campaign_id}",
                         tenant_id=lead.tenant_id,
                     ))
-                    notify_user_id = lead.assigned_to
-                    if not notify_user_id:
-                        admin = User.query.filter_by(tenant_id=lead.tenant_id, role="admin", is_active=1).order_by(User.id).first()
-                        notify_user_id = admin.id if admin else None
-                    if notify_user_id:
-                        db.session.add(Notification(
-                            user_id=notify_user_id, type="campaign_reply",
-                            title=f"WhatsApp reply from {lead.name}",
-                            body=("Opted out: " if opted_out else "") + text[:500],
-                            tenant_id=lead.tenant_id,
-                        ))
+                    notify_user_and_admins(
+                        lead.assigned_to,
+                        lead.tenant_id,
+                        "campaign_reply",
+                        f"WhatsApp reply from {lead.name}",
+                        ("Opted out: " if opted_out else "") + text[:500],
+                    )
                 refresh_campaign_counts(recipient.campaign)
                 processed += 1
     db.session.commit()

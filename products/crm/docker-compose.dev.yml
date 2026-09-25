@@ -6,6 +6,8 @@ services:
       - ./backend:/app
     environment:
       FLASK_DEBUG: "1"
+      FLASK_ENV: development
+      JWT_COOKIE_SECURE: "0"
 
   frontend:
     build:

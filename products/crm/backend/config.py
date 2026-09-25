@@ -1,53 +1,134 @@
 import os
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
-load_dotenv()
+# Local development historically used backend/.env, while Docker Compose and
+# the product root use products/crm/.env. Preserve backend/.env as the local
+# override and fill only missing values from the product-level file. Real
+# process/container environment variables remain authoritative.
+CONFIG_DIR = Path(__file__).resolve().parent
+load_dotenv(CONFIG_DIR / ".env")
+load_dotenv(CONFIG_DIR.parent / ".env")
 
 RETIRED_GROQ_MODELS = {
     "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
     "llama-3.1-8b-instant": "openai/gpt-oss-20b",
 }
 
+INSECURE_SECRET_VALUES = {
+    "",
+    "dev-secret",
+    "dev-jwt-secret",
+    "secret",
+    "change-me",
+    "changeme",
+    "replace-me",
+    "replace_with_a_random_secret",
+    "replace_with_a_different_random_secret",
+}
+
+
+def validate_security_secrets(settings):
+    """Fail startup when session-signing secrets are missing or predictable."""
+    secret_key = str(settings.get("SECRET_KEY") or "").strip()
+    jwt_secret_key = str(settings.get("JWT_SECRET_KEY") or "").strip()
+    invalid = []
+
+    if secret_key.lower() in INSECURE_SECRET_VALUES:
+        invalid.append("SECRET_KEY")
+    if jwt_secret_key.lower() in INSECURE_SECRET_VALUES:
+        invalid.append("JWT_SECRET_KEY")
+    if secret_key and jwt_secret_key and secret_key == jwt_secret_key:
+        invalid.append("SECRET_KEY and JWT_SECRET_KEY must be different")
+
+    if invalid:
+        raise RuntimeError(
+            "Secure application secrets are required: " + ", ".join(invalid) + ". "
+            "Set independent, randomly generated values before starting the CRM."
+        )
+
 
 def mysql_database_url():
     host = os.getenv("DB_HOST", "localhost")
     port = os.getenv("DB_PORT", "3306")
-    user = os.getenv("DB_USER", "root")
+    user = os.getenv("DB_USER", "").strip()
+    if not user:
+        raise RuntimeError("DB_USER is required for MySQL; configure a dedicated CRM database account")
     # Do not hardcode a default password; prefer explicit environment variable.
-    password = quote_plus(os.getenv("DB_PASSWORD", ""))
+    raw_password = os.getenv("DB_PASSWORD", "")
+    if not raw_password:
+        raise RuntimeError("DB_PASSWORD is required for MySQL")
+    password = quote_plus(raw_password)
     name = os.getenv("DB_NAME", "digidara_crm12")
     return f"mysql+pymysql://{user}:{password}@{host}:{port}/{name}"
 
 
 class Config:
-    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret")
-    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-jwt-secret")
+    MAX_CONTENT_LENGTH = max(1024, int(os.getenv("CRM_MAX_REQUEST_BYTES", str(10 * 1024 * 1024))))
+    CUSTOMER_DOCUMENT_MAX_BYTES = max(1, int(os.getenv("CUSTOMER_DOCUMENT_MAX_BYTES", str(5 * 1024 * 1024))))
+    CUSTOMER_DOCUMENT_DIR = os.getenv("CUSTOMER_DOCUMENT_DIR", "customer_documents")
+    # There are deliberately no development fallbacks: silently using a known
+    # value would let an attacker forge Flask sessions or JWTs.
+    SECRET_KEY = os.getenv("SECRET_KEY", "")
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "")
     # Access is short lived and may only be renewed inside the 30-minute
     # rolling session window.  A refresh token must never survive for days on
     # a shared CRM workstation.
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "15")))
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_REFRESH_TOKEN_MINUTES", "30")))
+    
+    # Session policy with validation
     JWT_SESSION_POLICY = os.getenv("JWT_SESSION_POLICY", "idle-30-v1")
+    # Validate session policy on startup
+    try:
+        from session_policy import validate_session_policy_config
+        is_valid, error = validate_session_policy_config(JWT_SESSION_POLICY)
+        if not is_valid:
+            raise ValueError(f"Invalid JWT_SESSION_POLICY: {error}")
+    except ImportError:
+        # Session policy module not available, use basic validation
+        valid_policies = ["idle-30-v1", "idle-60-v1", "idle-30-v2", "strict-15-v1"]
+        if JWT_SESSION_POLICY not in valid_policies:
+            raise ValueError(f"Invalid JWT_SESSION_POLICY: {JWT_SESSION_POLICY}. Valid policies: {valid_policies}")
+    
+    JWT_TOKEN_LOCATION = ["headers", "cookies"]
+    JWT_COOKIE_SECURE = os.getenv("JWT_COOKIE_SECURE", "1") == "1"
+    JWT_COOKIE_SAMESITE = "Lax"
+    JWT_COOKIE_CSRF_PROTECT = True
+    JWT_ACCESS_COOKIE_PATH = "/api"
+    JWT_REFRESH_COOKIE_PATH = "/api/auth"
     AUTH_LOGIN_RATE_LIMIT = os.getenv("AUTH_LOGIN_RATE_LIMIT", "5 per minute")
+    AUTH_LOGIN_ACCOUNT_RATE_LIMIT = os.getenv("AUTH_LOGIN_ACCOUNT_RATE_LIMIT", AUTH_LOGIN_RATE_LIMIT)
+    AUTH_LOGIN_IP_RATE_LIMIT = os.getenv("AUTH_LOGIN_IP_RATE_LIMIT", "30 per minute")
+    AUTH_GOOGLE_START_RATE_LIMIT = os.getenv("AUTH_GOOGLE_START_RATE_LIMIT", "10 per minute")
+    AUTH_LOGIN_RATE_WINDOW_SECONDS = max(10, int(os.getenv("AUTH_LOGIN_RATE_WINDOW_SECONDS", "60")))
+    AUTH_LOGIN_PROXY_HOPS = max(0, int(os.getenv("AUTH_LOGIN_PROXY_HOPS", "0")))
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or mysql_database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     BOT_DB_HOST = os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost"))
     BOT_DB_PORT = int(os.getenv("BOT_DB_PORT", os.getenv("DB_PORT", "3306")))
-    BOT_DB_USER = os.getenv("BOT_DB_USER", os.getenv("DB_USER", "root"))
-    BOT_DB_PASSWORD = os.getenv("BOT_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
+    BOT_DB_USER = os.getenv("BOT_DB_USER", "")
+    BOT_DB_PASSWORD = os.getenv("BOT_DB_PASSWORD", "")
     BOT_DB_NAME = os.getenv("BOT_DB_NAME", "digidara_bot")
     WEBSITE_DB_HOST = os.getenv("WEBSITE_DB_HOST", os.getenv("DB_HOST", "localhost"))
     WEBSITE_DB_PORT = int(os.getenv("WEBSITE_DB_PORT", os.getenv("DB_PORT", "3306")))
-    WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", os.getenv("DB_USER", "root"))
-    WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
+    WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", "")
+    WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", "")
     WEBSITE_DB_NAME = os.getenv("WEBSITE_DB_NAME", "")
     CRM_INTEGRATION_API_KEY = os.getenv("CRM_INTEGRATION_API_KEY", "")
     CRM_INTEGRATION_SIGNING_SECRET = os.getenv("CRM_INTEGRATION_SIGNING_SECRET", "")
     # Shared login: must match People's PEOPLE_CRM_SSO_SECRET exactly. Empty
     # disables the /api/auth/sso endpoint entirely (opt-in infrastructure).
     PEOPLE_CRM_SSO_SECRET = os.getenv("PEOPLE_CRM_SSO_SECRET", "")
+    GOOGLE_OIDC_ENABLED = os.getenv("GOOGLE_OIDC_ENABLED", "0") == "1"
+    GOOGLE_TENANT_SIGNUP_ENABLED = os.getenv("GOOGLE_TENANT_SIGNUP_ENABLED", "0") == "1"
+    GOOGLE_OIDC_CLIENT_ID = os.getenv("GOOGLE_OIDC_CLIENT_ID", "").strip()
+    GOOGLE_OIDC_CLIENT_SECRET = os.getenv("GOOGLE_OIDC_CLIENT_SECRET", "").strip()
+    GOOGLE_OIDC_REDIRECT_URI = os.getenv("GOOGLE_OIDC_REDIRECT_URI", "").strip()
+    GOOGLE_OIDC_STATE_TTL_SECONDS = max(60, min(600, int(os.getenv("GOOGLE_OIDC_STATE_TTL_SECONDS", "300"))))
+    CRM_FRONTEND_URL = os.getenv("CRM_FRONTEND_URL", "http://localhost:5173").rstrip("/")
     INTEGRATION_ALLOWED_SOURCES = [
         value.strip().lower()
         for value in os.getenv("INTEGRATION_ALLOWED_SOURCES", "whatsapp,chatbot,website,google_form,voice_ai").split(",")
@@ -115,6 +196,7 @@ class Config:
     WHATSAPP_LEAD_ASSIGNMENT_TEMPLATE_NAME = os.getenv("WHATSAPP_LEAD_ASSIGNMENT_TEMPLATE_NAME", "staff_lead_assignment")
     WHATSAPP_CUSTOMER_TEMPLATE_NAME = os.getenv("WHATSAPP_CUSTOMER_TEMPLATE_NAME", "customer_conversion_welcome")
     WHATSAPP_COMMUNICATION_TEMPLATE_NAME = os.getenv("WHATSAPP_COMMUNICATION_TEMPLATE_NAME", "customer_communication_message")
+    WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME = os.getenv("WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME") or WHATSAPP_COMMUNICATION_TEMPLATE_NAME
     WHATSAPP_AI_FOLLOWUP_TEMPLATE_NAME = os.getenv("WHATSAPP_AI_FOLLOWUP_TEMPLATE_NAME", "ai_lead_followup_message")
     WHATSAPP_LOGIN_OTP_TEMPLATE_NAME = os.getenv("WHATSAPP_LOGIN_OTP_TEMPLATE_NAME", "staff_login_otp")
     WHATSAPP_TEMPLATE_LANGUAGE = os.getenv("WHATSAPP_TEMPLATE_LANGUAGE", "en")
@@ -122,6 +204,8 @@ class Config:
     LOGIN_OTP_TTL_SECONDS = int(os.getenv("LOGIN_OTP_TTL_SECONDS", "300"))
     LOGIN_OTP_RESEND_SECONDS = int(os.getenv("LOGIN_OTP_RESEND_SECONDS", "60"))
     LOGIN_OTP_MAX_ATTEMPTS = int(os.getenv("LOGIN_OTP_MAX_ATTEMPTS", "5"))
+    LOGIN_OTP_MAX_SENDS = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS", "3")))
+    LOGIN_OTP_MAX_SENDS_PER_HOUR = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS_PER_HOUR", "6")))
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
     SMTP_USER = os.getenv("SMTP_USER") or os.getenv("GMAIL_ADDRESS", "")

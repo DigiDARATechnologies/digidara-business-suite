@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from contextlib import contextmanager
 from functools import wraps
 from flask import abort, g, has_app_context, jsonify
 from flask_jwt_extended import get_jwt_identity, jwt_required
@@ -16,6 +17,20 @@ def current_user():
 # "Digidara Legacy" tenant every pre-existing row was backfilled to
 # (see migrations/20260916_tenant_isolation.sql and schema.sql).
 LEGACY_TENANT_ID = 1
+
+
+@contextmanager
+def tenant_context(tenant_id):
+    """Temporarily scope a background operation to one trusted tenant ID."""
+    previous = getattr(g, "tenant_id", None)
+    g.tenant_id = tenant_id
+    try:
+        yield
+    finally:
+        if previous is None:
+            g.pop("tenant_id", None)
+        else:
+            g.tenant_id = previous
 
 
 def current_tenant_id():

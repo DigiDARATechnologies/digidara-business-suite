@@ -37,6 +37,7 @@ export default function Settings() {
       setForm(company.data);
       setIntegrations(integrationStatus.data);
       setIntegrationDraft({
+        whatsapp_business_account_id: integrationStatus.data.whatsapp?.business_account_id || "",
         whatsapp_phone_number_id: integrationStatus.data.whatsapp?.phone_number_id || "",
         whatsapp_api_token: "",
         gmail_address: integrationStatus.data.gmail?.address || "",
@@ -86,7 +87,7 @@ export default function Settings() {
 
   async function saveIntegration(provider) {
     const fields = {
-      whatsapp: ["whatsapp_phone_number_id", "whatsapp_api_token"],
+      whatsapp: ["whatsapp_business_account_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
       gmail: ["gmail_address", "gmail_app_password"],
       google_reviews: ["google_review_url", "google_review_place_id", "google_review_api_key"],
     }[provider];
@@ -226,6 +227,7 @@ export default function Settings() {
 
           <div className="integration-grid">
             <IntegrationCard title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
+              <Field label="WhatsApp Business Account ID"><input inputMode="numeric" value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.replace(/\D/g, ""))} placeholder="123456789012345" /></Field>
               <Field label="Meta phone number ID"><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} />
             </IntegrationCard>

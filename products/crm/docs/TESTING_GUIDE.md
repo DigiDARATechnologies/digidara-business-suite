@@ -96,22 +96,12 @@ Expected result:
 
 ## 4. Test Accounts
 
-Admin:
+The repository contains no working test credentials. Use accounts provisioned for the target environment.
 
-- Email: `admin@digidaratechnologies.com`
-- Password: `Admin@1234`
-- Expected access: all modules and actions.
-
-Employee:
-
-- Email: `arjun@digidaratechnologies.com`
-- Password: `Emp@1234`
-- Expected access: staff-scoped operational modules only.
-
-Other seeded employees may exist:
-
-- `sneha@digidaratechnologies.com` / `Emp@1234`
-- `karthik@digidaratechnologies.com` / `Emp@1234`
+- A fresh database requires an operator-supplied `INITIAL_ADMIN_EMAIL` and unique `INITIAL_ADMIN_PASSWORD` before `python seed.py`.
+- Optional demo employees require an operator-supplied `DEMO_USER_PASSWORD` before `python seed.py --demo`.
+- Never copy passwords between development, testing, and production environments.
+- Administrator accounts should have all modules and actions; staff accounts should remain limited to their configured permissions and assigned records.
 
 ## 5. Smoke Test Checklist
 

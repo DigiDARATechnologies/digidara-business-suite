@@ -29,8 +29,13 @@ def notification_href(notification, user):
     if notification.type == "campaign_reply":
         reply_match = re.search(r"reply from\s+(.+)$", notification.title or "", re.IGNORECASE)
         return f"/leads?search={quote_plus(reply_match.group(1).strip())}" if reply_match else "/leads"
+    if notification.type == "lead_assigned":
+        assigned_match = re.search(r"lead assigned:\s*(.+)$", notification.title or "", re.IGNORECASE)
+        return f"/leads?search={quote_plus(assigned_match.group(1).strip())}" if assigned_match else "/leads"
     if notification.type and notification.type.startswith("task"):
         return "/tasks"
+    if notification.type == "employee_created":
+        return "/employees"
     return None
 
 
@@ -72,4 +77,3 @@ def read_all():
     Notification.query.filter_by(tenant_id=current_tenant_id(), user_id=current_user().id, is_read=0).update({"is_read": 1})
     db.session.commit()
     return jsonify({"message": "All read"})
-

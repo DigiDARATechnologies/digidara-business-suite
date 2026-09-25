@@ -40,7 +40,11 @@ class CompanySettings(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     def to_dict(self):
+        # This serializer is used by non-admin screens. Never expose saved
+        # integration credentials through a general settings response.
+        secret_fields = {"google_review_api_key", "whatsapp_api_token", "gmail_app_password"}
         return {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
+            if c.name not in secret_fields
         }

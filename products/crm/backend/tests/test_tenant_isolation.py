@@ -176,6 +176,28 @@ class TenantIsolationTestCase(unittest.TestCase):
         self.assertIn("A view", names)
         self.assertNotIn("B view", names)
 
+    def test_global_search_covers_features_and_tenant_records(self):
+        feature_items = self.client.get("/api/search/?q=settings", headers=self.headers_a).get_json()["items"]
+        self.assertTrue(any(item["module"] == "Feature" and item["href"] == "/settings" for item in feature_items))
+
+        campaign_items = self.client.get("/api/search/?q=A%20Campaign", headers=self.headers_a).get_json()["items"]
+        self.assertTrue(any(item["module"] == "Campaigns" and item["title"] == "A Campaign" for item in campaign_items))
+
+        hidden_items = self.client.get("/api/search/?q=B%20Campaign", headers=self.headers_a).get_json()["items"]
+        self.assertFalse(any(item["module"] == "Campaigns" and item["title"] == "B Campaign" for item in hidden_items))
+
+        workflow_items = self.client.get("/api/search/?q=A%20Rule", headers=self.headers_a).get_json()["items"]
+        self.assertTrue(any(item["module"] == "Workflows" and item["title"] == "A Rule" for item in workflow_items))
+
+        employee_items = self.client.get("/api/search/?q=Admin", headers=self.headers_a).get_json()["items"]
+        employee_names = {item["title"] for item in employee_items if item["module"] == "Employees"}
+        self.assertIn("Admin A", employee_names)
+        self.assertNotIn("Admin B", employee_names)
+
+        lead_items = self.client.get("/api/search/?q=A%20Lead", headers=self.headers_a).get_json()["items"]
+        lead = next(item for item in lead_items if item["module"] == "Leads" and item["title"] == "A Lead")
+        self.assertEqual(lead["href"], "/leads?search=A+Lead")
+
     # NOTE: routes/education.py (Course/Batch/Student) is not covered here --
     # its blueprint is never registered in app.py, so every /api/education/*
     # route is currently unreachable (404) regardless of tenant. Pre-existing,

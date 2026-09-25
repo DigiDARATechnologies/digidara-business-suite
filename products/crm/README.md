@@ -17,21 +17,75 @@ Full-stack owner-focused CRM for Digidara Technologies Pvt Ltd's course enquirie
 
 ## Environment Setup
 
-The backend reads environment variables from `backend/.env`.
+The backend reads environment variables from `.env` (not `backend/.env`).
+
+### Required Security Configuration
+
+**IMPORTANT**: Recent security updates require `SECRET_KEY` and `JWT_SECRET_KEY` to be set. The CRM will fail to start without these keys.
+
+Generate secure random keys:
+```bash
+python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(32)); print('JWT_SECRET_KEY=' + secrets.token_urlsafe(32))"
+```
+
+Add the generated values to your `.env` file:
+```env
+SECRET_KEY=your_generated_secret_key
+JWT_SECRET_KEY=your_generated_jwt_secret_key
+```
+
+### Database Configuration
 
 For local development, use MySQL:
 
 ```env
 DB_HOST=localhost
 DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=YOUR_MYSQL_PASSWORD
+DB_USER=crm_app
+DB_PASSWORD=YOUR_UNIQUE_CRM_APP_PASSWORD
 DB_NAME=digidara_crm12
 ```
 
-Replace `YOUR_MYSQL_PASSWORD` with your real MySQL password in `backend/.env`. The database name is `digidara_crm12`.
+Create a dedicated `crm_app` account scoped to the CRM schema and replace
+`YOUR_UNIQUE_CRM_APP_PASSWORD` in `.env`. Do not use the shared MySQL
+root account. The database name is `digidara_crm12`. Normal web and worker
+startup does not run DDL. Apply reviewed migrations with a migration account;
+the runtime account needs only its normal application privileges.
 
-Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. It does not insert demo CRM records unless you explicitly pass `--demo`.
+### Initial Setup
+
+Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. The schema contains no user accounts or reusable passwords. Before the first run, set `INITIAL_ADMIN_EMAIL` and a unique `INITIAL_ADMIN_PASSWORD` of at least 12 characters. It does not insert demo CRM records unless you explicitly pass `--demo`.
+
+### Automated Setup
+
+For consistent deployments, use the provided setup automation:
+```bash
+chmod +x setup_automation.sh
+./setup_automation.sh
+```
+
+This script will:
+- Generate security keys if missing
+- Apply database migrations
+- Set up admin user
+- Build and start containers
+
+See `docs/SETUP_STABILIZATION.md` for detailed configuration guidance.
+
+For an existing installation, back up the database and apply the required
+versioned SQL migrations before deploying new code:
+
+```bash
+# Apply migrations
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_google_oidc_login.sql
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_tenant_roles_permissions.sql
+```
+
+Run `python prepare_database.py` once as a deliberate upgrade/setup step to apply legacy
+compatibility changes and seed missing defaults. Do not put this command in a
+web or worker start command; subsequent `python app.py` starts are read-only
+with respect to schema. For SQLite development, `prepare_database.py` also
+creates tables; `python app.py` does not.
 
 ## Run Step By Step
 
@@ -48,7 +102,20 @@ python app.py
 
 The backend runs at `http://localhost:5002`.
 
-`python seed.py` is safe to rerun: existing users, settings, and CRM data are left unchanged, so records you intentionally delete do not reappear. For a disposable demo database, run `python seed.py --demo` once to add sample employees, leads, customers, tasks, campaigns, and education records.
+Customer document uploads accept files up to 5 MB, and the backend rejects
+request bodies above 10 MB with HTTP 413. New document bytes are stored in the
+private `CUSTOMER_DOCUMENT_DIR` directory; the database stores the file metadata
+and an opaque storage key. Back up this directory together with MySQL. Docker
+Compose mounts a persistent `crm-customer-documents` volume for it.
+
+Before rolling out this storage change to an existing MySQL database, back up
+the `customer_documents` table and run `python migrate_customer_documents.py`
+from the backend directory. The migration adds the storage key column, moves
+legacy document bytes into the private directory, and clears their database
+copies. It is safe to rerun after an interrupted migration. Mount the same
+directory in the production backend container before running the migration.
+
+`python seed.py` is safe to rerun: existing users, passwords, settings, and CRM data are left unchanged. For a disposable demo database, set a unique `DEMO_USER_PASSWORD` and run `python seed.py --demo` once to add sample employees, leads, customers, tasks, campaigns, and education records.
 
 After updating an existing installation, rerun `backend/schema.sql` in MySQL Workbench. It adds the current permissions and CRM structures. The removed standalone Courses page is not registered by the backend or frontend; course and internship interest remains available as lead data.
 
@@ -89,10 +156,9 @@ Expected response:
 {"app":"Digidara CRM","ok":true}
 ```
 
-## Demo Logins
+## Login Provisioning
 
-- Admin: `admin@digidaratechnologies.com` / `Admin@1234`
-- Employee: `arjun@digidaratechnologies.com` / `Emp@1234`
+The project does not ship working login credentials. A new database receives its first administrator only from the explicit `INITIAL_ADMIN_*` environment values. Optional demo employees use the operator-supplied `DEMO_USER_PASSWORD`; never reuse that password in production.
 
 After password validation, login sends a WhatsApp OTP to the staff member's phone stored in the database; users do not enter a phone number on the login form. The approved template defaults to `staff_login_otp` with one body variable containing the six-digit OTP. Optional environment overrides are:
 
@@ -100,11 +166,18 @@ After password validation, login sends a WhatsApp OTP to the staff member's phon
 WHATSAPP_LOGIN_OTP_TEMPLATE_NAME=staff_login_otp
 WHATSAPP_LOGIN_OTP_URL_BUTTON_ENABLED=1
 WHATSAPP_COMMUNICATION_TEMPLATE_NAME=customer_communication_message
+WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME=customer_communication_message
 LOGIN_OTP_TTL_SECONDS=300
 LOGIN_OTP_RESEND_SECONDS=60
 LOGIN_OTP_MAX_ATTEMPTS=5
+LOGIN_OTP_MAX_SENDS=3
+LOGIN_OTP_MAX_SENDS_PER_HOUR=6
 CRM_AGENCY_ID=2
 ```
+
+The hourly OTP cap counts initial sends and resends together for each CRM
+account, across new challenges and source IPs. When reached, the API returns
+HTTP 429 with `Retry-After`; the current valid OTP can still be verified.
 
 Create a Utility Meta WhatsApp template named by
 `WHATSAPP_COMMUNICATION_TEMPLATE_NAME` with language `en` and this body. The CRM
@@ -121,6 +194,11 @@ Status update: {{3}}
 Reply if you need clarification about this request.
 ```
 
+Lead quick-send messages use `WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME` with
+the same three parameters: lead name, lead service/enquiry, and the message
+entered by the CRM user. It defaults to `WHATSAPP_COMMUNICATION_TEMPLATE_NAME`
+so an existing approved communication template can be used immediately.
+
 ## Environment
 
 Copy `.env.example` to `.env`, then add your real database and integration credentials. Never commit or share `.env`. AI Chat uses a read-only planner-query-synthesis flow: the configured model selects an authorized CRM query, the server retrieves current permission-scoped database data, and the model turns that observation into a grounded decision-support answer. If the model is unavailable, the deterministic CRM query engine remains available. Chat storage defaults to 30 conversations with 50 messages per conversation and can be adjusted with `AI_CHAT_MAX_CONVERSATIONS`, `AI_CHAT_MAX_MESSAGES_PER_CONVERSATION`, and `AI_CHAT_CONTEXT_MESSAGES`.
@@ -128,6 +206,61 @@ Copy `.env.example` to `.env`, then add your real database and integration crede
 ## API Documentation
 
 See [docs/API.md](docs/API.md).
+
+## Docker Deployment
+
+### Quick Start with Docker
+
+The CRM can be deployed using Docker Compose for a consistent, isolated environment.
+
+```bash
+# 1. Configure environment
+cp .env.example .env
+# Edit .env with your configuration, especially security keys
+
+# 2. Generate security keys (if not already set)
+python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(32)); print('JWT_SECRET_KEY=' + secrets.token_urlsafe(32))"
+
+# 3. Apply database migrations
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_google_oidc_login.sql
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_tenant_roles_permissions.sql
+
+# 4. Build and start services
+docker compose build
+docker compose up -d
+```
+
+### Access Points
+
+- **Frontend**: http://localhost:8081
+- **Backend API**: http://localhost:5002
+- **Bot**: http://localhost:3002
+- **Health Check**: http://localhost:5002/api/health
+
+### Docker Services
+
+- `backend` - Flask API server (Gunicorn in production)
+- `frontend` - React + Nginx (production build)
+- `bot` - WhatsApp bot service
+- `followup-worker` - AI follow-up automation
+- `campaign-worker` - Campaign processing
+
+### Configuration Notes
+
+- Port 8081 is used for frontend (8080 commonly conflicts with other services)
+- Security keys must be set in `.env` (not hardcoded in docker-compose.yml)
+- Shared MySQL and Redis instances are used via `digidara-shared-net` network
+- Customer documents persist in Docker volume `crm-customer-documents`
+
+### Automated Setup
+
+Use the provided automation script for consistent deployments:
+```bash
+chmod +x setup_automation.sh
+./setup_automation.sh
+```
+
+See `docs/SETUP_STABILIZATION.md` for detailed Docker deployment guidance.
 
 ## Product Requirements
 
@@ -148,6 +281,17 @@ See [docs/DATABASE.md](docs/DATABASE.md).
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Configuration & Troubleshooting
+
+For detailed setup guidance, configuration drift prevention, and troubleshooting:
+- **Setup Stabilization**: [docs/SETUP_STABILIZATION.md](docs/SETUP_STABILIZATION.md)
+- **Campaign Worker Shutdown**: [docs/CAMPAIGN_WORKER_SHUTDOWN.md](docs/CAMPAIGN_WORKER_SHUTDOWN.md)
+- **Rate Limiter Stabilization**: [docs/RATE_LIMITER_STABILIZATION.md](docs/RATE_LIMITER_STABILIZATION.md)
+- **Session Policy Stabilization**: [docs/SESSION_POLICY_STABILIZATION.md](docs/SESSION_POLICY_STABILIZATION.md)
+- **Error Handling Stabilization**: [docs/ERROR_HANDLING_STABILIZATION.md](docs/ERROR_HANDLING_STABILIZATION.md)
+- **Google Sign-In**: [docs/GOOGLE_SIGN_IN.md](docs/GOOGLE_SIGN_IN.md)
+- **People Shared Login**: [docs/PEOPLE_SHARED_LOGIN.md](docs/PEOPLE_SHARED_LOGIN.md)
 
 ## Included
 
@@ -188,6 +332,8 @@ See [CHANGELOG.md](CHANGELOG.md).
 - Owner Settings is organized around company/integration setup, controlled course/internship/project lead options, validated AI follow-up policies, and role-first access management. Administrator access is permanently protected; Staff/custom roles can be granted page and action permissions independently, non-view actions require page access, and every permission save records `updated_by`/`updated_at`. Integration secrets are write-only and are never returned by the settings API. Rerun `backend/schema.sql` on an existing MySQL database to add the permission audit columns/index.
 - The MySQL upgrade block safely detects the legacy `leads.assigned_to_id` column before migrating assignments, so the complete schema can be rerun on both old and current databases without MySQL error 1054.
 - Flask starts with the production-safe reloader/debug mode disabled by default. Set `FLASK_DEBUG=1` only for interactive development; `FLASK_HOST` and `FLASK_PORT` can override the default `127.0.0.1:5002` listener.
+- `docker compose up` uses the production targets with Flask debug mode forced off. For an interactive local development stack, opt in explicitly with `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`.
+- WhatsApp bot administration requires `BOT_ADMIN_API_KEY`. Send it as `Authorization: Bearer <key>` or `X-Bot-Admin-Key`; credentials in `?secret=` URLs are intentionally rejected so they cannot leak through browser history or access logs.
 - Persistent light/dark theme toggle
 - Business-specific responsive Login artwork representing course enquiries, internships, client projects, customer relationships, team execution and CRM analytics, with theme-safe overlays and mobile-aware cropping
 - Official Digidara Technologies company logo is used consistently on Login, sidebar navigation and the browser tab

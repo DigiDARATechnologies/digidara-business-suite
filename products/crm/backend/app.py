@@ -1,9 +1,13 @@
 import os
+import logging
+from datetime import datetime
 from threading import Event, Thread
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
+from werkzeug.exceptions import RequestEntityTooLarge
 from sqlalchemy import text
-from config import Config
+from config import Config, validate_security_secrets
 from extensions import cors, db, jwt
+from error_handlers import register_error_handlers
 from routes.auth import bp as auth_bp
 from routes.ai_copilot import bp as ai_copilot_bp
 from routes.ai_followups import bp as ai_followups_bp
@@ -16,7 +20,6 @@ from routes.external_sources import bp as external_sources_bp
 from routes.integrations import bp as integrations_bp
 from routes.leads import bp as leads_bp
 from routes.notifications import bp as notifications_bp
-from routes.razorpay_test import bp as razorpay_test_bp
 from routes.reports import bp as reports_bp
 from routes.saved_views import bp as saved_views_bp
 from routes.settings import bp as settings_bp
@@ -24,7 +27,7 @@ from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
 from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
-from models import Role, RolePermission
+from models import AuthSession, Role, RolePermission
 
 
 MYSQL_REQUIRED_TABLES = {
@@ -53,9 +56,17 @@ MYSQL_REQUIRED_TABLES = {
     "company_settings",
     "saved_views",
     "ai_interactions",
+    "ai_action_logs",
+    "students",
     "workflow_rules",
     "workflow_rule_runs",
     "login_otp_challenges",
+    "auth_rate_limits",
+    "auth_sessions",
+    "user_identities",
+    "oauth_login_transactions",
+    "google_signup_transactions",
+    "google_signup_owners",
     "integrations",
 }
 
@@ -64,10 +75,9 @@ def is_sqlite(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite")
 
 
-# Every table that carries a tenant_id column (all models except Role/
-# RolePermission, which stay tenant-agnostic -- see models/role.py,
-# models/role_permission.py and migrations/20260916_tenant_isolation.sql).
+# Every table that carries a tenant_id column.
 TENANT_OWNED_TABLES = [
+    "roles", "role_permissions",
     "users", "login_otp_challenges", "leads", "ai_followup_history",
     "ai_followup_templates", "ai_followup_prompt_logs", "customers",
     "customer_notes", "customer_documents", "tasks", "meeting_invites",
@@ -76,6 +86,7 @@ TENANT_OWNED_TABLES = [
     "campaign_recipients", "whatsapp_templates", "message_events",
     "message_logs", "communication_summaries", "activity_log",
     "notifications", "company_settings", "integrations",
+    "user_identities", "oauth_login_transactions",
 ]
 
 
@@ -122,11 +133,23 @@ def validate_mysql_schema(app):
         existing = set(db.session.execute(text("SHOW TABLES")).scalars().all())
         missing = sorted(MYSQL_REQUIRED_TABLES - existing)
         if missing:
+            if set(missing).issubset({"students", "ai_action_logs"}):
+                raise RuntimeError(
+                    "MySQL feature tables are missing: " + ", ".join(missing)
+                    + ". Run migrations/20260925_missing_feature_tables.sql before starting the CRM."
+                )
             raise RuntimeError(
                 "MySQL schema is incomplete. Run backend/schema.sql in MySQL Workbench "
                 f"against database '{app.config['SQLALCHEMY_DATABASE_URI'].rsplit('/', 1)[-1]}' "
                 f"before starting the backend. Missing tables: {', '.join(missing)}"
             )
+        scoped = set(db.session.execute(text(
+            "SELECT TABLE_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('roles', 'role_permissions') "
+            "AND COLUMN_NAME = 'tenant_id'"
+        )).scalars().all())
+        if scoped != {"roles", "role_permissions"}:
+            raise RuntimeError("Tenant role migration is required before starting the CRM: run migrations/20260925_tenant_roles_permissions.sql")
 
 
 def ensure_company_settings_columns(app):
@@ -500,18 +523,21 @@ def ensure_role_permissions(app):
             if name not in existing:
                 db.session.execute(text(f"ALTER TABLE role_permissions ADD COLUMN {name} {kind}"))
         db.session.commit()
-        for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
-            if not Role.query.filter_by(key=key).first():
-                db.session.add(Role(key=key, label=label, description=description, is_system=1, is_active=1))
+        from models import Tenant
+        tenant_ids = [tenant_id for (tenant_id,) in db.session.query(Tenant.id).all()]
+        for tenant_id in tenant_ids:
+            for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
+                if not Role.query.filter_by(tenant_id=tenant_id, key=key).first():
+                    db.session.add(Role(tenant_id=tenant_id, key=key, label=label, description=description, is_system=1, is_active=1))
         db.session.flush()
-        configured_roles = [{"key": role.key} for role in Role.query.filter(Role.is_active == 1).all()]
-        for role in configured_roles:
-            role_key = role["key"]
+        for role in Role.query.filter(Role.is_active == 1).all():
+            role_key = role.key
             for page in PERMISSION_PAGES:
                 for action in page["actions"]:
-                    exists = RolePermission.query.filter_by(role=role_key, page_key=page["key"], action=action).first()
+                    exists = RolePermission.query.filter_by(tenant_id=role.tenant_id, role=role_key, page_key=page["key"], action=action).first()
                     if not exists:
                         db.session.add(RolePermission(
+                            tenant_id=role.tenant_id,
                             role=role_key,
                             page_key=page["key"],
                             action=action,
@@ -523,22 +549,82 @@ def ensure_role_permissions(app):
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
+    # Read signing keys for each app instance rather than relying on Config's
+    # import-time snapshot. This also makes rotations effective on restart.
+    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "")
+    app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "")
+    validate_security_secrets(app.config)
     app.url_map.strict_slashes = False
+    
+    # Add middleware to convert HTML errors to JSON
+    @app.after_request
+    def ensure_json_response(response):
+        """Convert HTML error responses to JSON"""
+        if response.content_type and 'text/html' in response.content_type:
+            if response.status_code >= 400:
+                return jsonify({
+                    "error": True,
+                    "message": f"HTTP {response.status_code} error",
+                    "status_code": response.status_code
+                }), response.status_code
+        return response
+    
+    # Configure Flask to return JSON errors instead of HTML
+    @app.errorhandler(400)
+    def handle_bad_request(error):
+        """Handle 400 errors and return JSON instead of HTML"""
+        logging.warning(f"Bad request: {error}")
+        description = str(error.description) if hasattr(error, 'description') else "Bad request"
+        return jsonify({"error": True, "message": description, "status_code": 400}), 400
+    
+    # Register comprehensive error handlers for consistent JSON responses
+    register_error_handlers(app)
+    
+    # Keep existing file upload error handler
+    @app.errorhandler(RequestEntityTooLarge)
+    def request_too_large(_error):
+        limit_mb = app.config["MAX_CONTENT_LENGTH"] / (1024 * 1024)
+        return jsonify({"message": f"Request is too large. The maximum request size is {limit_mb:g} MB."}), 413
+
     db.init_app(app)
     jwt.init_app(app)
+
+    @jwt.token_in_blocklist_loader
+    def token_is_revoked(_jwt_header, jwt_payload):
+        session_id = str(jwt_payload.get("sid") or "")
+        # Most unit tests create short-lived header tokens directly. Browser
+        # sessions issued by auth routes always carry a server-side session.
+        if app.config.get("TESTING") and not session_id:
+            return False
+        if not session_id:
+            return True
+        auth_session = db.session.get(AuthSession, session_id)
+        return (
+            not auth_session
+            or auth_session.revoked_at is not None
+            or auth_session.expires_at <= datetime.utcnow()
+            or (
+                jwt_payload.get("type") == "refresh"
+                and auth_session.refresh_jti != jwt_payload.get("jti")
+            )
+        )
     cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
     cors_origins.extend(
         origin.strip().rstrip("/")
         for origin in os.getenv("CORS_ORIGINS", "").split(",")
         if origin.strip()
     )
-    cors.init_app(app, resources={r"/api/*": {"origins": cors_origins}})
+    cors.init_app(
+        app,
+        resources={r"/api/*": {"origins": cors_origins}},
+        supports_credentials=True,
+    )
 
     for bp in [
         auth_bp, leads_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
-        workflows_bp, integrations_bp, external_sources_bp, razorpay_test_bp,
+        workflows_bp, integrations_bp, external_sources_bp,
     ]:
         app.register_blueprint(bp)
 
@@ -550,29 +636,10 @@ def create_app():
     def index():
         return jsonify({"ok": True, "app": "Digidara CRM", "frontend": "http://localhost:5173"})
 
-    if is_sqlite(app):
-        with app.app_context():
-            db.create_all()
-        ensure_tenant_columns(app)
-        ensure_company_settings_columns(app)
-        ensure_lead_columns(app)
-        ensure_campaign_columns(app)
-        ensure_lead_integration_columns(app)
-        ensure_task_planning_columns(app)
-        ensure_user_access_columns(app)
-        ensure_customer_conversion_rules(app)
-    else:
+    # Web and worker starts must never run DDL or seed data. Operators run
+    # prepare_database.py during setup or a reviewed schema upgrade instead.
+    if not is_sqlite(app):
         validate_mysql_schema(app)
-        ensure_tenant_columns(app)
-        ensure_lead_integration_columns(app)
-        ensure_user_access_columns(app)
-    ensure_ai_chat_columns(app)
-    ensure_ai_followup_columns(app)
-    ensure_role_permissions(app)
-    with app.app_context():
-        from services.ai_followup_service import seed_sequence_templates
-        seed_sequence_templates()
-        db.session.commit()
 
     return app
 

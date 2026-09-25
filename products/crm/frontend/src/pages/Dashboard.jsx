@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { IconAlertCircle, IconArrowUpRight, IconBolt, IconBriefcase, IconChartBar, IconCircleCheck, IconClockHour4, IconDatabase, IconFilter, IconMessageCircle, IconRobot, IconSchool, IconSpeakerphone, IconSparkles, IconTrophy, IconUsers } from "@tabler/icons-react";
 import { Link } from "react-router-dom";
@@ -19,23 +19,16 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [trendMonths, setTrendMonths] = useState(6);
-  const sourceSyncStarted = useRef(false);
 
   const load = () => {
     setLoading(true);
     setError("");
-    const shouldSync = !isStaff && !sourceSyncStarted.current;
-    sourceSyncStarted.current = true;
-    Promise.all(shouldSync ? [
-      api.post("/communication/sync-whatsapp-leads").catch(() => null),
-      api.post("/external-sources/sync-website-leads").catch(() => null),
-    ] : [])
-      .then(() => Promise.all([
-        api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }),
-        api.get("/reports/activity").catch(() => ({ data: [] })),
-        api.get("/reports/employee-performance").catch(() => ({ data: [] })),
-        !isStaff ? api.get("/ai-chat/actions/summary").catch(() => ({ data: { items: [], counts: {} } })) : Promise.resolve({ data: { items: [], counts: {} } }),
-      ]))
+    Promise.all([
+      api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }),
+      api.get("/reports/activity").catch(() => ({ data: [] })),
+      api.get("/reports/employee-performance").catch(() => ({ data: [] })),
+      !isStaff ? api.get("/ai-chat/actions/summary").catch(() => ({ data: { items: [], counts: {} } })) : Promise.resolve({ data: { items: [], counts: {} } }),
+    ])
       .then(([overview, recentActivity, employeePerformance, actionActivity]) => {
         setOwner(overview.data || {});
         setActivity(recentActivity.data || []);

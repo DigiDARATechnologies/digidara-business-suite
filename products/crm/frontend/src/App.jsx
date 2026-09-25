@@ -3,6 +3,7 @@ import { Component, Suspense, lazy } from "react";
 import Shell from "./components/Layout/Shell.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
 import { can } from "./permissions.js";
+import { clearSession } from "./api/client.js";
 
 const AIChat = lazy(() => import("./pages/AIChat.jsx"));
 const AIFollowups = lazy(() => import("./pages/AIFollowups.jsx"));
@@ -14,7 +15,7 @@ const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Employees = lazy(() => import("./pages/Employees.jsx"));
 const Leads = lazy(() => import("./pages/Leads.jsx"));
 const Login = lazy(() => import("./pages/Login.jsx"));
-const RazorpayTest = lazy(() => import("./pages/RazorpayTest.jsx"));
+const Signup = lazy(() => import("./pages/Signup.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Tasks = lazy(() => import("./pages/Tasks.jsx"));
@@ -47,9 +48,7 @@ class AppErrorBoundary extends Component {
             <strong>Digidara CRM could not load this screen.</strong>
             <span>Clear the browser cache or sign in again. The app is still running.</span>
             <button onClick={() => {
-              localStorage.removeItem("access_token");
-              localStorage.removeItem("refresh_token");
-              localStorage.removeItem("user");
+              clearSession();
               location.href = "/login";
             }}>Return to login</button>
           </div>
@@ -66,6 +65,8 @@ export default function App() {
       <Suspense fallback={<div className="boot">Loading Digidara CRM...</div>}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/t/:tenantSlug/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<PrivateRoute page="dashboard"><Dashboard /></PrivateRoute>} />
           <Route path="/leads" element={<PrivateRoute page="leads"><Leads /></PrivateRoute>} />
@@ -82,7 +83,6 @@ export default function App() {
           <Route path="/communication/whatsapp" element={<PrivateRoute page="whatsapp_messages"><WhatsAppMessages /></PrivateRoute>} />
           <Route path="/reports" element={<PrivateRoute page="reports"><Reports /></PrivateRoute>} />
           <Route path="/employees" element={<PrivateRoute page="employees"><Employees /></PrivateRoute>} />
-          <Route path="/razorpay-test" element={<PrivateRoute page="settings"><RazorpayTest /></PrivateRoute>} />
           <Route path="/settings" element={<PrivateRoute page="settings"><Settings /></PrivateRoute>} />
         </Routes>
       </Suspense>

@@ -17,7 +17,6 @@ class SchemaContractTestCase(unittest.TestCase):
             "meta_message_id VARCHAR(190) NULL",
             "KEY idx_login_otp_delivery (delivery_status, created_at)",
             "otp_enabled     TINYINT(1) NOT NULL DEFAULT 1",
-            "SET phone = '+916369979579', otp_enabled = 1",
             "CREATE TABLE IF NOT EXISTS integrations",
             "UNIQUE KEY uq_integrations_agency_type (agency_id, type)",
             "'login_otp_template', 'staff_login_otp'",
@@ -33,6 +32,13 @@ class SchemaContractTestCase(unittest.TestCase):
         for fragment in expected_fragments:
             with self.subTest(fragment=fragment):
                 self.assertIn(fragment, schema)
+
+    def test_schema_never_ships_login_accounts_or_known_password_hashes(self):
+        schema = (Path(__file__).resolve().parents[1] / "schema.sql").read_text(encoding="utf-8")
+        self.assertNotIn("INSERT IGNORE INTO users", schema)
+        self.assertNotIn("Admin@1234", schema)
+        self.assertNotIn("Emp@1234", schema)
+        self.assertNotRegex(schema, r"pbkdf2:sha256:[^']+")
 
     def test_schema_rerun_does_not_replace_legacy_integration_secrets(self):
         schema = (Path(__file__).resolve().parents[1] / "schema.sql").read_text(encoding="utf-8")

@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import ActivityLog, AIFollowUpHistory, CompanySettings, Lead, MessageLog, RolePermission, Tenant, User
+from models import ActivityLog, AIFollowUpHistory, CompanySettings, Lead, MessageLog, Notification, RolePermission, Tenant, User
 from services.ai_service import generate_followup_message
 from services.lead_assignment_service import send_lead_assignment_notification
 from routes.ai_followups import skip_reason
@@ -91,6 +91,28 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(assignment_notification.call_args.args[1].id, self.staff.id)
 
     @patch("routes.leads.send_lead_acknowledgement")
+    @patch("routes.leads.send_lead_assignment_notification")
+    def test_changing_stage_does_not_promote_cold_lead(self, assignment_notification, acknowledgement):
+        created = self.client.post(
+            "/api/leads/",
+            json=self.lead_payload(assigned_to=self.staff.id, notes="Lead has no current requirement."),
+            headers=self.admin_headers,
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.get_json()["tag"], "cold")
+
+        changed = self.client.put(
+            f"/api/leads/{created.get_json()['id']}",
+            json={"status": "qualified"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.get_json()["status"], "qualified")
+        self.assertEqual(changed.get_json()["tag"], "cold")
+        self.assertEqual(changed.get_json()["ai_scored_at"], created.get_json()["ai_scored_at"])
+
+    @patch("routes.leads.send_lead_acknowledgement")
     def test_staff_created_lead_is_assigned_to_the_creator(self, acknowledgement):
         response = self.client.post(
             "/api/leads/",
@@ -130,6 +152,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
         log = MessageLog.query.filter_by(recipient_type="employee", recipient_id=self.staff.id).one()
         self.assertEqual(log.status, "sent")
         self.assertEqual(log.template_used, "staff_lead_assignment")
+        recipients = {row.user_id for row in Notification.query.filter_by(type="lead_assigned").all()}
+        self.assertEqual(recipients, {self.admin.id, self.staff.id})
 
     @patch("routes.leads.send_lead_assignment_notification")
     def test_reassignment_notifies_only_when_assignee_changes(self, assignment_notification):
@@ -238,6 +262,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     @patch("routes.ai_followups.generate_followup_message")
     def test_generate_button_reloads_updated_notes_and_changes_variation(self, generate_message):
+        # The test must not depend on a developer's untracked .env file.
+        self.app.config["AI_FOLLOWUP_TEST_MODE"] = True
         generate_message.side_effect = lambda lead, context, settings, variation_index=0: {
             "message": f"Variation {variation_index}: {lead.notes}",
             "prompt": context,
@@ -344,6 +370,25 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(self.client.post(f"/api/ai-followups/lead/{other.id}/manual", headers=self.staff_headers).status_code, 404)
         self.assertEqual(self.client.post(f"/api/ai-followups/history/{other_history.id}/send", headers=self.staff_headers).status_code, 404)
 
+    def test_ai_followup_workbench_does_not_disclose_integration_secrets(self):
+        settings = CompanySettings.query.filter_by(tenant_id=1).first()
+        if settings is None:
+            settings = CompanySettings(tenant_id=1)
+            db.session.add(settings)
+        settings.whatsapp_api_token = "private-whatsapp-token"
+        settings.gmail_app_password = "private-gmail-password"
+        settings.google_review_api_key = "private-google-key"
+        db.session.commit()
+
+        response = self.client.get("/api/ai-followups/workbench", headers=self.staff_headers)
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertIn("ai_followup_hot_interval_days", payload["settings"])
+        for secret in ("whatsapp_api_token", "gmail_app_password", "google_review_api_key"):
+            self.assertNotIn(secret, payload["settings"])
+        self.assertNotIn("private-whatsapp-token", response.get_data(as_text=True))
+
     def test_sent_ai_followup_cannot_be_sent_twice(self):
         lead = Lead(name="Sent Lead", phone="9000000013", service="Course", assigned_to=self.staff.id, tenant_id=1)
         db.session.add(lead)
@@ -361,7 +406,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(response.get_json()["message"], "This follow-up has already been sent.")
 
     def test_staff_scheduled_run_is_scoped_to_assigned_leads(self):
-        db.session.add(RolePermission(role="staff", page_key="ai_followups", action="run", allowed=1))
+        db.session.add(RolePermission(tenant_id=1, role="staff", page_key="ai_followups", action="run", allowed=1))
         settings = CompanySettings(id=1, ai_followups_enabled=True, ai_followup_max_count=6, tenant_id=1)
         own = Lead(
             name="My Due Lead", phone="9000000014", service="Course", assigned_to=self.staff.id,
@@ -383,8 +428,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
 
     def test_staff_menu_access_follows_configured_permission_rows(self):
         db.session.add_all([
-            RolePermission(role="staff", page_key="leads", action="assign", allowed=1),
-            RolePermission(role="staff", page_key="reports", action="view", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="leads", action="assign", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="reports", action="view", allowed=1),
         ])
         db.session.commit()
 

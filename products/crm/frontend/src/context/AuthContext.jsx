@@ -4,6 +4,7 @@ import api, {
   refreshSession,
   sessionIsIdle,
   SESSION_IDLE_TIMEOUT_MS,
+  SESSION_EVENT_KEY,
   SESSION_LAST_ACTIVITY_KEY,
   SESSION_LAST_RENEWAL_KEY,
   SESSION_RENEW_INTERVAL_MS,
@@ -12,30 +13,26 @@ import api, {
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
-function storedUser() {
-  try {
-    const token = localStorage.getItem("access_token");
-    if (!token || sessionIsIdle()) {
-      clearSession();
-      return null;
-    }
-    return JSON.parse(localStorage.getItem("user") || "null");
-  } catch {
-    clearSession();
-    return null;
-  }
-}
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(storedUser);
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem("access_token")));
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!localStorage.getItem("access_token")) return setLoading(false);
     api.get("/auth/me").then(({ data }) => {
       setUser(data);
-      localStorage.setItem("user", JSON.stringify(data));
-    }).catch(() => logout()).finally(() => setLoading(false));
+      const now = Date.now();
+      if (!Number(localStorage.getItem(SESSION_LAST_ACTIVITY_KEY))) {
+        localStorage.setItem(SESSION_LAST_ACTIVITY_KEY, String(now));
+      }
+      if (!Number(localStorage.getItem(SESSION_LAST_RENEWAL_KEY))) {
+        localStorage.setItem(SESSION_LAST_RENEWAL_KEY, String(now));
+      }
+    }).catch(() => {
+      // An anonymous visitor is expected on public login and signup pages.
+      // Do not call the protected logout endpoint for a session that does not exist.
+      clearSession({ broadcast: false });
+      setUser(null);
+    }).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -44,9 +41,10 @@ export function AuthProvider({ children }) {
     let activityWriteAt = 0;
     let stopped = false;
 
-    const expireSession = () => {
+    const expireSession = ({ notifyServer = true, broadcast = true } = {}) => {
       if (stopped) return;
-      clearSession();
+      if (notifyServer) api.post("/auth/logout").catch(() => {});
+      clearSession({ broadcast });
       setUser(null);
       setLoading(false);
     };
@@ -74,7 +72,9 @@ export function AuthProvider({ children }) {
     };
 
     const onStorage = (event) => {
-      if (event.key === "access_token" && !event.newValue) expireSession();
+      if (event.key === SESSION_EVENT_KEY && event.newValue?.startsWith("logout:")) {
+        expireSession({ notifyServer: false, broadcast: false });
+      }
     };
 
     const activityEvents = ["pointerdown", "pointermove", "keydown", "scroll", "touchstart"];
@@ -96,9 +96,6 @@ export function AuthProvider({ children }) {
 
   function completeLogin(data) {
     const now = Date.now();
-    localStorage.setItem("access_token", data.access_token);
-    localStorage.setItem("refresh_token", data.refresh_token);
-    localStorage.setItem("user", JSON.stringify(data.user));
     localStorage.setItem(SESSION_LAST_ACTIVITY_KEY, String(now));
     localStorage.setItem(SESSION_LAST_RENEWAL_KEY, String(now));
     setUser(data.user);
@@ -120,18 +117,17 @@ export function AuthProvider({ children }) {
     return data;
   }
 
-  function logout() {
-    // Notify the server with the token captured before local credentials are
-    // removed. Local logout still completes immediately if the network fails.
-    const accessToken = localStorage.getItem("access_token");
-    if (accessToken) {
-      api.post("/auth/logout", null, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      }).catch(() => {});
+  async function logout() {
+    try {
+      await api.post("/auth/logout");
+    } catch {
+      // Client state still closes immediately; an unreachable server cannot
+      // be asked to revoke until connectivity returns.
+    } finally {
+      clearSession();
+      setUser(null);
+      setLoading(false);
     }
-    clearSession();
-    setUser(null);
-    setLoading(false);
   }
 
   const value = useMemo(() => ({ user, loading, login, verifyOtp, resendOtp, logout, isAdmin: user?.role === "admin" }), [user, loading]);

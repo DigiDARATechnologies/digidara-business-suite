@@ -6,13 +6,19 @@ services:
     container_name: shared-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-Hemarahith1!}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD to the existing MySQL root password before starting the shared database}
+      # Only create root@localhost when initializing a NEW data volume.
+      # Existing MySQL users in a populated volume are unchanged.
+      MYSQL_ROOT_HOST: localhost
     ports:
-      - "3307:3306"
+      # Host-side administration remains possible, but not from the network.
+      - "127.0.0.1:3307:3306"
     volumes:
       - shared_mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_PASSWORD:-Hemarahith1!}"]
+      # mysqladmin ping checks server liveness without placing a password in
+      # the healthcheck command or process arguments.
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
       interval: 10s
       timeout: 5s
       retries: 10

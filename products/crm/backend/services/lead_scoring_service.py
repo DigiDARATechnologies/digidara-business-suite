@@ -17,7 +17,6 @@ def lead_scoring_signature(lead):
         lead.business_requirement,
         lead.service,
         lead.source,
-        lead.status,
         lead.deal_value,
         lead.notes,
     ))

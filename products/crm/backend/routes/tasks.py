@@ -4,7 +4,9 @@ from extensions import db
 from models import MeetingInvite, MessageLog, Notification, Task, User
 from permissions import has_permission
 from services.email_service import send_email
+from services.notification_service import notify_user_and_admins
 from services.whatsapp_service import send_whatsapp
+from validation_helpers import validate_title
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
@@ -68,13 +70,13 @@ def notify_assignment(task, actor):
         return
     due = task.due_date.isoformat() if task.due_date else "No due date"
     body = f"{actor.name} assigned you: {task.title}. Due: {due}. Priority: {task.priority}."
-    db.session.add(Notification(
-        user_id=assignee.id,
-        type="task_assigned",
-        title="Task assigned to you",
-        body=body,
-        tenant_id=task.tenant_id,
-    ))
+    notify_user_and_admins(
+        assignee.id,
+        task.tenant_id,
+        "task_assigned",
+        "Task assigned to you" if assignee.role != "admin" else "Task assigned",
+        body,
+    )
 
 
 def send_task_reminder(task):
@@ -244,6 +246,13 @@ def assignees():
 def create_task():
     data = request.get_json() or {}
     user = current_user()
+    
+    # Validate title
+    title = data.get("title", "")
+    is_valid, error = validate_title(title, "Task title")
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
     task = update_model(Task(created_by=user.id, tenant_id=user.tenant_id), data, ALLOWED)
     if not has_permission(user, "tasks", "assign"):
         task.assigned_to = user.id

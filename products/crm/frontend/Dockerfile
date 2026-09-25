@@ -9,8 +9,6 @@ EXPOSE 5173
 CMD ["npm", "run", "dev"]
 
 FROM base AS build
-ARG VITE_API_URL
-ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
 FROM nginx:alpine AS prod

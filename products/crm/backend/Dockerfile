@@ -8,5 +8,7 @@ FROM base AS dev
 CMD ["python", "app.py"]
 
 FROM base AS prod
+ENV FLASK_DEBUG=0 \
+    FLASK_ENV=production
 RUN pip install --no-cache-dir gunicorn
 CMD ["gunicorn", "-b", "0.0.0.0:5002", "--workers", "3", "--timeout", "60", "app:app"]

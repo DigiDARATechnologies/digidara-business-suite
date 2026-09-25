@@ -38,7 +38,7 @@ CAMPAIGN_MEDIA_MAX_BYTES=5242880
 CRM_AGENCY_ID=2
 ```
 
-`WHATSAPP_TOKEN` remains a backward-compatible alias for `WHATSAPP_ACCESS_TOKEN`. `PHONE_NUMBER_ID` remains a backward-compatible alias for `WHATSAPP_PHONE_NUMBER_ID`. The WABA ID can be omitted when the configured token is permitted to derive it from the Phone Number ID.
+`WHATSAPP_TOKEN` remains a backward-compatible alias for `WHATSAPP_ACCESS_TOKEN`. `PHONE_NUMBER_ID` remains a backward-compatible alias for `WHATSAPP_PHONE_NUMBER_ID`. The WABA ID is required for template synchronization and can be configured per tenant in Settings > Company & Integrations or through `WHATSAPP_BUSINESS_ACCOUNT_ID` as a deployment fallback.
 
 Existing WhatsApp bot:
 

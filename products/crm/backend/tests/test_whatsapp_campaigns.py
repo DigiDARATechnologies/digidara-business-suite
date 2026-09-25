@@ -28,6 +28,7 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
             CAMPAIGN_SEND_ENABLED=True, CAMPAIGN_DELAY_MS=0, CAMPAIGN_MAX_RETRIES=2,
             CRM_INTEGRATION_SIGNING_SECRET="campaign-forward-secret",
             WHATSAPP_ACCESS_TOKEN="test-token", WHATSAPP_PHONE_NUMBER_ID="phone-id",
+            WHATSAPP_BUSINESS_ACCOUNT_ID="",
         )
         self.context = self.app.app_context()
         self.context.push()
@@ -129,6 +130,35 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.assertEqual(response.get_json()["count"], 1)
         self.assertIsNotNone(WhatsAppTemplate.query.filter_by(meta_template_id="new-approved", status="APPROVED").first())
 
+    @patch("services.whatsapp_service.requests.get")
+    def test_template_refresh_requires_configured_waba_without_invalid_meta_lookup(self, get):
+        response = self.client.post("/api/campaigns/templates/refresh", headers=self.headers)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error_code"], "missing_waba_id")
+        self.assertIn("Settings > Company & Integrations", response.get_json()["message"])
+        get.assert_not_called()
+
+    @patch("services.whatsapp_service.requests.get")
+    def test_saved_waba_is_used_for_template_refresh(self, get):
+        saved = self.client.put("/api/settings/integrations", headers=self.headers, json={
+            "provider": "whatsapp",
+            "whatsapp_business_account_id": "123456789012345",
+            "whatsapp_phone_number_id": "phone-id",
+            "whatsapp_api_token": "test-token",
+        })
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.get_json()["whatsapp"]["business_account_id"], "123456789012345")
+        get.return_value.ok = True
+        get.return_value.status_code = 200
+        get.return_value.content = b"{}"
+        get.return_value.json.return_value = {"data": []}
+
+        response = self.client.post("/api/campaigns/templates/refresh", headers=self.headers)
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertIn("/123456789012345/message_templates", get.call_args.args[0])
+
     def test_launch_snapshots_recipients_and_prevents_double_launch(self):
         campaign = self.create_campaign()
         response = self.client.post(f"/api/campaigns/{campaign.id}/launch", json={"confirmed": True}, headers=self.headers)
@@ -136,6 +166,28 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(again.status_code, 409)
         self.assertEqual(CampaignRecipient.query.filter_by(campaign_id=campaign.id, status="queued").count(), 1)
+
+    @patch("routes.campaigns.send_whatsapp_template")
+    def test_test_send_records_a_column_safe_tracking_key(self, send):
+        send.return_value = {
+            "ok": True,
+            "data": {"messages": [{"id": "wamid.test-send"}]},
+            "recipient_phone": "919876543210",
+            "transport": "template",
+        }
+        campaign = self.create_campaign()
+
+        response = self.client.post(
+            f"/api/campaigns/{campaign.id}/test",
+            json={"phone": "9876543210", "body_params": ["Test Lead", "AI Course"]},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        recipient = CampaignRecipient.query.filter_by(campaign_id=campaign.id, skip_reason="test_recipient").one()
+        self.assertLessEqual(len(recipient.normalized_phone), 32)
+        self.assertEqual(recipient.provider_message_id, "wamid.test-send")
+        self.assertEqual(recipient.status, "accepted")
 
     def test_missing_variable_is_skipped(self):
         self.hot.email = None
