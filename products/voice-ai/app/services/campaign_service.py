@@ -43,10 +43,9 @@ def create_campaign(
     new_id = cursor.lastrowid
 
     created = get_campaign_by_id(conn, new_id, tenant_id)
-    # Best-effort: a campaign is fully usable (live generation only) even if
-    # this fails, so a slow/failed LLM call must never block campaign
-    # creation itself -- generate_qa_bank() never raises.
-    campaign_qa_service.generate_qa_bank(conn, tenant_id, new_id, created or {})
+    # BUG-020: generated in the background -- the save no longer waits on the
+    # LLM. A campaign is fully usable (live generation only) until it lands.
+    campaign_qa_service.schedule_qa_bank(tenant_id, new_id, created or {})
     return created
 
 def update_campaign(
@@ -79,15 +78,17 @@ def update_campaign(
     # The objective/prompt may have changed -- regenerate the bank so it
     # reflects the campaign as saved, not a stale earlier version.
     if "objective" in update_data or "ai_prompt" in update_data:
-        # generate_qa_bank() invalidates the cache itself on success; on
-        # failure the DB rows are untouched, so the existing cached index
-        # (if any) is still valid and doesn't need clearing.
-        campaign_qa_service.generate_qa_bank(conn, tenant_id, campaign_id, updated or {})
+        # BUG-020: regenerated in the background; the previous bank keeps
+        # serving calls until the new one is stored (generate_qa_bank then
+        # invalidates the cache itself). A newer save supersedes this one.
+        campaign_qa_service.schedule_qa_bank(tenant_id, campaign_id, updated or {})
     return updated
 
 def delete_campaign(conn: Any, campaign_id: int, tenant_id: int) -> bool:
     """Deletes a campaign by ID. Returns True if successfully deleted, False if campaign didn't exist."""
     existing = get_campaign_by_id(conn, campaign_id, tenant_id)
+    if existing:
+        campaign_qa_service.cancel_qa_generation(tenant_id, campaign_id)
     if not existing:
         return False
         

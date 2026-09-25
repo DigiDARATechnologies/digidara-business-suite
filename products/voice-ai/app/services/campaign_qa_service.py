@@ -18,7 +18,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Optional
+import threading
+from typing import Any, Callable, Optional
 
 import httpx
 
@@ -187,10 +188,15 @@ def _clean_pair(raw: dict) -> Optional[tuple[str, str, str, str]]:
 
 def generate_qa_bank(
     db: Any, tenant_id: int, campaign_id: int, campaign: dict,
+    is_current: Optional[Callable[[], bool]] = None,
 ) -> bool:
     """Best-effort: never raises. Returns whether generation succeeded, so
     campaign create/update can proceed either way -- a campaign is fully
-    usable (live generation only) with no Q&A bank at all."""
+    usable (live generation only) with no Q&A bank at all.
+
+    `is_current` (used by schedule_qa_bank) is checked after the slow LLM call:
+    when a newer save or a delete has happened meanwhile, the result is dropped
+    instead of overwriting the newer bank."""
     api_key = (resolve_openai_api_key(db, tenant_id) or "").strip()
     if not api_key:
         return False
@@ -210,18 +216,29 @@ def generate_qa_bank(
         print(f"[CampaignQA] generation failed for campaign {campaign_id}: {exc}")
         return False
 
-    cursor = db.cursor()
-    cursor.execute(
-        "DELETE FROM campaign_qa_pairs WHERE tenant_id=%s AND campaign_id=%s",
-        (tenant_id, campaign_id),
-    )
-    cursor.executemany(
-        "INSERT INTO campaign_qa_pairs "
-        "(tenant_id, campaign_id, question_ta, question_en, answer_ta, answer_en) "
-        "VALUES (%s, %s, %s, %s, %s, %s)",
-        [(tenant_id, campaign_id, *pair) for pair in pairs],
-    )
-    db.commit()
+    if is_current is not None and not is_current():
+        print(f"[CampaignQA] campaign {campaign_id} changed while generating; result discarded")
+        return False
+    try:
+        cursor = db.cursor()
+        cursor.execute(
+            "DELETE FROM campaign_qa_pairs WHERE tenant_id=%s AND campaign_id=%s",
+            (tenant_id, campaign_id),
+        )
+        cursor.executemany(
+            "INSERT INTO campaign_qa_pairs "
+            "(tenant_id, campaign_id, question_ta, question_en, answer_ta, answer_en) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            [(tenant_id, campaign_id, *pair) for pair in pairs],
+        )
+        db.commit()
+    except Exception as exc:  # e.g. the campaign was deleted meanwhile
+        print(f"[CampaignQA] could not store the bank for campaign {campaign_id}: {exc}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return False
     # Self-invalidate rather than relying on every caller to remember to --
     # a real call caught this exact gap: a direct generate_qa_bank() call
     # (bypassing campaign_service.py's create/update path, which is the
@@ -230,6 +247,70 @@ def generate_qa_bank(
     # earlier lookup, so a freshly generated bank was silently never used.
     invalidate_qa_index(tenant_id, campaign_id)
     return True
+
+
+# ---------------------------------------------------------------------------
+# BUG-020: campaign create/update used to call generate_qa_bank() inline, so
+# every save waited on a synchronous OpenAI request (up to 60 s) and could
+# time out at the proxy. Saves now return immediately; the bank is generated
+# in a background thread with its own DB connection. Only the newest save's
+# result is kept: each schedule bumps a per-campaign version, and a run whose
+# version is no longer current discards its result. Deleting a campaign
+# cancels any run in flight the same way.
+# ---------------------------------------------------------------------------
+_GEN_LOCK = threading.Lock()
+_GEN_VERSION: dict[tuple[int, int], int] = {}
+
+
+def _bump_version(tenant_id: int, campaign_id: int) -> int:
+    key = (tenant_id, campaign_id)
+    with _GEN_LOCK:
+        version = _GEN_VERSION.get(key, 0) + 1
+        _GEN_VERSION[key] = version
+        return version
+
+
+def _version_is_current(tenant_id: int, campaign_id: int, version: int) -> bool:
+    with _GEN_LOCK:
+        return _GEN_VERSION.get((tenant_id, campaign_id)) == version
+
+
+def cancel_qa_generation(tenant_id: int, campaign_id: int) -> None:
+    """Make any in-flight generation for this campaign discard its result."""
+    _bump_version(tenant_id, campaign_id)
+
+
+def _run_scheduled(tenant_id: int, campaign_id: int, campaign: dict, version: int) -> None:
+    from app.database.db import get_db_connection  # local: avoids an import cycle at startup
+
+    try:
+        db = get_db_connection()
+    except Exception as exc:
+        print(f"[CampaignQA] no DB connection for campaign {campaign_id}: {exc}")
+        return
+    try:
+        generate_qa_bank(
+            db, tenant_id, campaign_id, campaign,
+            is_current=lambda: _version_is_current(tenant_id, campaign_id, version),
+        )
+    finally:
+        try:
+            db.close()
+        except Exception:
+            pass
+
+
+def schedule_qa_bank(tenant_id: int, campaign_id: int, campaign: dict) -> threading.Thread:
+    """Generate the campaign's Q&A bank in the background; returns immediately."""
+    version = _bump_version(tenant_id, campaign_id)
+    thread = threading.Thread(
+        target=_run_scheduled,
+        args=(tenant_id, campaign_id, dict(campaign or {}), version),
+        name=f"campaign-qa-{tenant_id}-{campaign_id}",
+        daemon=True,
+    )
+    thread.start()
+    return thread
 
 
 _INDEX_CACHE: dict[tuple[int, int], _BM25Index] = {}
