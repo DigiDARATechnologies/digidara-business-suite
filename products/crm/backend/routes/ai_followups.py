@@ -448,12 +448,14 @@ def _process_due_followups_unlocked(limit, actor_id):
         if reason:
             cancel_followups(lead, reason, actor_id, create_event=True)
             result["skipped"] += 1
+            db.session.commit()
             continue
         reason = skip_reason(lead)
         if reason:
             create_history(lead, settings, "skipped", "skipped", skip=reason, scheduled_for=now, automation_mode="automatic")
             schedule_next(lead, settings, now)
             result["skipped"] += 1
+            db.session.commit()
             continue
         step = next_sequence_step(lead)
         template = template_for(lead, step)
@@ -461,6 +463,7 @@ def _process_due_followups_unlocked(limit, actor_id):
             create_history(lead, settings, "skipped", "skipped", skip=f"Sequence message {step} is inactive", scheduled_for=now, sequence_step=step, template=template, automation_mode="automatic")
             schedule_next(lead, settings, now)
             result["skipped"] += 1
+            db.session.commit()
             continue
         key = f"lead:{lead.id}:{(lead.tag or 'warm').lower()}:step:{step}" if step else f"lead:{lead.id}:cold:{now.strftime('%Y%m%d%H%M')}"
         history = AIFollowUpHistory.query.filter_by(idempotency_key=key).first()

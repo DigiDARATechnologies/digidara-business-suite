@@ -46,9 +46,14 @@ def validate_security_secrets(settings):
 def mysql_database_url():
     host = os.getenv("DB_HOST", "localhost")
     port = os.getenv("DB_PORT", "3306")
-    user = os.getenv("DB_USER", "root")
+    user = os.getenv("DB_USER", "").strip()
+    if not user:
+        raise RuntimeError("DB_USER is required for MySQL; configure a dedicated CRM database account")
     # Do not hardcode a default password; prefer explicit environment variable.
-    password = quote_plus(os.getenv("DB_PASSWORD", ""))
+    raw_password = os.getenv("DB_PASSWORD", "")
+    if not raw_password:
+        raise RuntimeError("DB_PASSWORD is required for MySQL")
+    password = quote_plus(raw_password)
     name = os.getenv("DB_NAME", "digidara_crm12")
     return f"mysql+pymysql://{user}:{password}@{host}:{port}/{name}"
 
@@ -82,13 +87,13 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     BOT_DB_HOST = os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost"))
     BOT_DB_PORT = int(os.getenv("BOT_DB_PORT", os.getenv("DB_PORT", "3306")))
-    BOT_DB_USER = os.getenv("BOT_DB_USER", os.getenv("DB_USER", "root"))
-    BOT_DB_PASSWORD = os.getenv("BOT_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
+    BOT_DB_USER = os.getenv("BOT_DB_USER", "")
+    BOT_DB_PASSWORD = os.getenv("BOT_DB_PASSWORD", "")
     BOT_DB_NAME = os.getenv("BOT_DB_NAME", "digidara_bot")
     WEBSITE_DB_HOST = os.getenv("WEBSITE_DB_HOST", os.getenv("DB_HOST", "localhost"))
     WEBSITE_DB_PORT = int(os.getenv("WEBSITE_DB_PORT", os.getenv("DB_PORT", "3306")))
-    WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", os.getenv("DB_USER", "root"))
-    WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
+    WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", "")
+    WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", "")
     WEBSITE_DB_NAME = os.getenv("WEBSITE_DB_NAME", "")
     CRM_INTEGRATION_API_KEY = os.getenv("CRM_INTEGRATION_API_KEY", "")
     CRM_INTEGRATION_SIGNING_SECRET = os.getenv("CRM_INTEGRATION_SIGNING_SECRET", "")

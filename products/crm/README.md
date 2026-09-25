@@ -24,12 +24,16 @@ For local development, use MySQL:
 ```env
 DB_HOST=localhost
 DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=YOUR_MYSQL_PASSWORD
+DB_USER=crm_app
+DB_PASSWORD=YOUR_UNIQUE_CRM_APP_PASSWORD
 DB_NAME=digidara_crm12
 ```
 
-Replace `YOUR_MYSQL_PASSWORD` with your real MySQL password in `backend/.env`. The database name is `digidara_crm12`.
+Create a dedicated `crm_app` account scoped to the CRM schema and replace
+`YOUR_UNIQUE_CRM_APP_PASSWORD` in `backend/.env`. Do not use the shared MySQL
+root account. The database name is `digidara_crm12`. Startup currently calls
+`db.create_all()`, so this account needs schema-scoped DDL as well as DML until
+schema migrations are separated from runtime; it does not need global grants.
 
 Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. The schema contains no user accounts or reusable passwords. Before the first run, set `INITIAL_ADMIN_EMAIL` and a unique `INITIAL_ADMIN_PASSWORD` of at least 12 characters. It does not insert demo CRM records unless you explicitly pass `--demo`.
 

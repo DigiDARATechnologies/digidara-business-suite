@@ -90,11 +90,17 @@ def parse_bot_conversation(conversation, chat_date):
 
 
 def bot_db_connection():
+    user = os.getenv("BOT_DB_USER", "").strip()
+    if not user:
+        raise RuntimeError("BOT_DB_USER is required for bot database access")
+    password = os.getenv("BOT_DB_PASSWORD", "")
+    if not password:
+        raise RuntimeError("BOT_DB_PASSWORD is required for bot database access")
     return pymysql.connect(
         host=os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost")),
         port=int(os.getenv("BOT_DB_PORT", os.getenv("DB_PORT", "3306"))),
-        user=os.getenv("BOT_DB_USER", os.getenv("DB_USER", "root")),
-        password=os.getenv("BOT_DB_PASSWORD", os.getenv("DB_PASSWORD", "")),
+        user=user,
+        password=password,
         database=os.getenv("BOT_DB_NAME", "digidara_bot"),
         cursorclass=pymysql.cursors.DictCursor,
     )

@@ -51,7 +51,7 @@ def run_schema_sql():
     connection = pymysql.connect(
         host=os.getenv("DB_HOST", "localhost"),
         port=int(os.getenv("DB_PORT", "3306")),
-        user=os.getenv("DB_USER", "root"),
+        user=os.environ["DB_USER"],
         password=os.getenv("DB_PASSWORD", ""),
         charset="utf8mb4",
         autocommit=True,

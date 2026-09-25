@@ -121,6 +121,39 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         self.assertEqual(second["sent"], 0)
         self.assertEqual(sender.call_count, 1)
 
+    def test_skipped_due_lead_persists_reason_and_next_schedule(self):
+        lead = self.lead(ai_next_followup_at=datetime.utcnow() - timedelta(minutes=1))
+        lead_id = lead.id
+        with patch("routes.ai_followups.skip_reason", return_value="Open task exists: Call lead"), patch(
+            "routes.ai_followups.send_whatsapp_template"
+        ) as sender:
+            first = process_due_followups()
+            db.session.remove()
+            saved_lead = db.session.get(Lead, lead_id)
+            saved_history = AIFollowUpHistory.query.filter_by(lead_id=lead_id, status="skipped").one()
+            self.assertEqual(saved_history.skip_reason, "Open task exists: Call lead")
+            self.assertGreater(saved_lead.ai_next_followup_at, datetime.utcnow())
+            second = process_due_followups()
+        self.assertEqual(first["skipped"], 1)
+        self.assertEqual(second["skipped"], 0)
+        sender.assert_not_called()
+
+    def test_stopped_due_lead_persists_automation_stop(self):
+        lead = self.lead(ai_next_followup_at=datetime.utcnow() - timedelta(minutes=1))
+        lead_id = lead.id
+        lead.notes = "Do not contact"
+        db.session.commit()
+        result = process_due_followups()
+        db.session.remove()
+        saved_lead = db.session.get(Lead, lead_id)
+        self.assertEqual(result["skipped"], 1)
+        self.assertFalse(saved_lead.ai_followup_enabled)
+        self.assertIsNone(saved_lead.ai_next_followup_at)
+        self.assertEqual(saved_lead.ai_followup_stop_reason, "Lead requested no further communication")
+        self.assertEqual(
+            AIFollowUpHistory.query.filter_by(lead_id=lead_id, status="stopped").count(), 1
+        )
+
     def test_busy_scheduler_does_not_claim_or_send(self):
         self.lead(ai_next_followup_at=datetime.utcnow() - timedelta(minutes=1))
         with patch("routes.ai_followups.followup_run_lock") as lock, patch(

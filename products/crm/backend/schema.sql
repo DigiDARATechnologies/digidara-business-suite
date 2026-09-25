@@ -9,7 +9,7 @@
 -- Backend .env format:
 -- DB_HOST=localhost
 -- DB_PORT=3306
--- DB_USER=root
+-- DB_USER=crm_app (create a dedicated account with only CRM schema privileges)
 -- DB_PASSWORD=YOUR_MYSQL_PASSWORD
 -- DB_NAME=digidara_crm13
 -- ============================================================

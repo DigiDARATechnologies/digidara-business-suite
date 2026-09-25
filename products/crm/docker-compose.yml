@@ -37,8 +37,6 @@ services:
     build:
       context: ./frontend
       target: prod
-      args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:5002/api}
     restart: unless-stopped
     depends_on:
       - backend
