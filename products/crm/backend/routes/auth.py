@@ -217,6 +217,32 @@ def consume_google_start_rate_limit(tenant_slug):
     return max(1, int(expires_epoch - now_epoch)) if limited else 0
 
 
+def consume_otp_send_quota(user):
+    """Reserve one account-wide OTP send before calling the paid provider.
+
+    The atomic rate-bucket upsert applies across requests, IPs, and OTP
+    challenges. The caller commits the reservation with its challenge state.
+    """
+    window_seconds = 3600
+    now_epoch = time.time()
+    window_id = int(now_epoch // window_seconds)
+    expires_epoch = (window_id + 1) * window_seconds
+    now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
+    expires_at = datetime.fromtimestamp(expires_epoch, timezone.utc).replace(tzinfo=None)
+    row = increment_rate_bucket(
+        "otp_user", f"{user.tenant_id}:{user.id}", window_id, expires_at, now,
+    )
+    limit = current_app.config["LOGIN_OTP_MAX_SENDS_PER_HOUR"]
+    return max(1, int(expires_epoch - now_epoch)) if row.attempts > limit else 0
+
+
+def otp_quota_response(retry_after):
+    response = jsonify({"message": "Too many OTP requests. Please try again later."})
+    response.status_code = 429
+    response.headers["Retry-After"] = str(retry_after)
+    return response
+
+
 def auth_user(user):
     data = user.to_dict()
     data["permission_role"] = permission_role(user.role, user.tenant_id)
@@ -539,6 +565,10 @@ def login():
             # reset the guess budget, or silently send another paid message.
             return jsonify(otp_response(latest)), 202
         latest.consumed_at = now
+    retry_after = consume_otp_send_quota(user)
+    if retry_after:
+        db.session.commit()
+        return otp_quota_response(retry_after)
     challenge = LoginOtpChallenge(
         id=str(uuid.uuid4()),
         user_id=user.id,
@@ -689,6 +719,10 @@ def resend_otp():
     if wait_seconds > 0:
         return jsonify({"message": f"Please wait {wait_seconds} seconds before requesting another OTP.", **otp_response(challenge)}), 429
 
+    retry_after = consume_otp_send_quota(challenge.user)
+    if retry_after:
+        db.session.commit()
+        return otp_quota_response(retry_after)
     otp = new_otp()
     challenge.otp_hash = otp_digest(challenge.id, otp)
     challenge.expires_at = now + timedelta(seconds=current_app.config["LOGIN_OTP_TTL_SECONDS"])

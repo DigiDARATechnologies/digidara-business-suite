@@ -190,6 +190,7 @@ class Config:
     LOGIN_OTP_RESEND_SECONDS = int(os.getenv("LOGIN_OTP_RESEND_SECONDS", "60"))
     LOGIN_OTP_MAX_ATTEMPTS = int(os.getenv("LOGIN_OTP_MAX_ATTEMPTS", "5"))
     LOGIN_OTP_MAX_SENDS = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS", "3")))
+    LOGIN_OTP_MAX_SENDS_PER_HOUR = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS_PER_HOUR", "6")))
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
     SMTP_USER = os.getenv("SMTP_USER") or os.getenv("GMAIL_ADDRESS", "")

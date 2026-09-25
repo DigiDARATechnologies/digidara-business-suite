@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -261,6 +262,43 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertEqual(blocked.status_code, 429)
         self.assertIn("resend limit", blocked.get_json()["message"])
         self.assertEqual(send_template.call_count, 2)
+
+    @patch("routes.auth.send_whatsapp_template", return_value={"ok": True})
+    def test_account_quota_blocks_new_challenge_after_resends(self, send_template):
+        self.app.config.update(LOGIN_OTP_RESEND_SECONDS=0, LOGIN_OTP_MAX_SENDS_PER_HOUR=2)
+        credentials = {"email": "admin", "password": "Admin@1234", "login_type": "admin"}
+
+        started = self.client.post("/api/auth/login", json=credentials)
+        self.assertEqual(started.status_code, 202)
+        challenge_id = started.get_json()["challenge_id"]
+        resent = self.client.post("/api/auth/resend-otp", json={"challenge_id": challenge_id})
+        self.assertEqual(resent.status_code, 200)
+
+        challenge = db.session.get(LoginOtpChallenge, challenge_id)
+        challenge.expires_at = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        blocked = self.client.post("/api/auth/login", json=credentials)
+
+        self.assertEqual(blocked.status_code, 429)
+        self.assertGreater(int(blocked.headers["Retry-After"]), 0)
+        self.assertEqual(send_template.call_count, 2)
+        self.assertEqual(LoginOtpChallenge.query.count(), 1)
+
+    @patch("routes.auth.send_whatsapp_template", return_value={"ok": True})
+    def test_account_quota_applies_to_resend_across_ip_addresses(self, send_template):
+        self.app.config.update(LOGIN_OTP_RESEND_SECONDS=0, LOGIN_OTP_MAX_SENDS_PER_HOUR=1)
+        started = self.client.post("/api/auth/login", json={
+            "email": "admin", "password": "Admin@1234", "login_type": "admin",
+        })
+        blocked = self.client.post(
+            "/api/auth/resend-otp",
+            json={"challenge_id": started.get_json()["challenge_id"]},
+            environ_base={"REMOTE_ADDR": "198.51.100.7"},
+        )
+
+        self.assertEqual(blocked.status_code, 429)
+        self.assertGreater(int(blocked.headers["Retry-After"]), 0)
+        self.assertEqual(send_template.call_count, 1)
 
     @patch("routes.auth.send_whatsapp_template")
     def test_repeated_password_login_reuses_the_active_otp_challenge(self, send_template):

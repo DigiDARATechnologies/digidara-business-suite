@@ -129,8 +129,13 @@ LOGIN_OTP_TTL_SECONDS=300
 LOGIN_OTP_RESEND_SECONDS=60
 LOGIN_OTP_MAX_ATTEMPTS=5
 LOGIN_OTP_MAX_SENDS=3
+LOGIN_OTP_MAX_SENDS_PER_HOUR=6
 CRM_AGENCY_ID=2
 ```
+
+The hourly OTP cap counts initial sends and resends together for each CRM
+account, across new challenges and source IPs. When reached, the API returns
+HTTP 429 with `Retry-After`; the current valid OTP can still be verified.
 
 Create a Utility Meta WhatsApp template named by
 `WHATSAPP_COMMUNICATION_TEMPLATE_NAME` with language `en` and this body. The CRM
