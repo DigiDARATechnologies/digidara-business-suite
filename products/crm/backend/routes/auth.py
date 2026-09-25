@@ -21,7 +21,7 @@ from flask_jwt_extended import (
     set_refresh_cookies,
     unset_jwt_cookies,
 )
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -29,15 +29,21 @@ from extensions import db
 from models import (
     AuthRateLimit,
     AuthSession,
+    CompanySettings,
+    GoogleSignupOwner,
+    GoogleSignupTransaction,
     LoginOtpChallenge,
     OAuthLoginTransaction,
     Role,
+    RolePermission,
     Tenant,
     TenantSyncSource,
     User,
     UserIdentity,
 )
-from permissions import permission_role, serialize_permissions
+from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
+from services.ai_followup_service import DEFAULT_TEMPLATE_BODIES
+from models import AIFollowUpTemplate
 from services.whatsapp_service import send_whatsapp_template
 from services.integration_service import integration_config
 from services.google_oidc import (
@@ -83,6 +89,11 @@ def frontend_auth_url(tenant_slug=None, error=None, return_path=None):
     if return_path and safe_return_path(return_path) != "/dashboard":
         query["return_to"] = safe_return_path(return_path)
     return f"{base}{path}" + (f"?{urlencode(query)}" if query else "")
+
+
+def frontend_signup_url(error=None):
+    base = current_app.config["CRM_FRONTEND_URL"].rstrip("/")
+    return f"{base}/signup" + (f"?{urlencode({'auth_error': error})}" if error else "")
 
 
 def state_digest(state):
@@ -417,6 +428,47 @@ def google_status():
     })
 
 
+@bp.get("/google/signup/status")
+def google_signup_status():
+    return jsonify({"enabled": bool(
+        google_oidc_configured() and current_app.config["GOOGLE_TENANT_SIGNUP_ENABLED"]
+    )})
+
+
+@bp.post("/google/signup/start")
+def google_signup_start():
+    if not google_oidc_configured() or not current_app.config["GOOGLE_TENANT_SIGNUP_ENABLED"]:
+        return jsonify({"message": "Google workspace signup is not available."}), 503
+    data = request.get_json(silent=True) or {}
+    company_name = str(data.get("company_name") or "").strip()
+    if not 2 <= len(company_name) <= 120 or not any(char.isalnum() for char in company_name):
+        return jsonify({"message": "Enter a company name between 2 and 120 characters."}), 400
+    retry_after = consume_google_start_rate_limit("signup")
+    if retry_after:
+        response = jsonify({"message": "Too many signup attempts. Please try again later."})
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    now = datetime.utcnow()
+    GoogleSignupTransaction.query.filter(
+        GoogleSignupTransaction.expires_at <= now
+    ).delete(synchronize_session=False)
+    state = secrets.token_urlsafe(32)
+    transaction = GoogleSignupTransaction(
+        id=str(uuid.uuid4()),
+        state_hash=state_digest(state),
+        nonce=secrets.token_urlsafe(32),
+        company_name=company_name,
+        expires_at=now + timedelta(seconds=current_app.config["GOOGLE_OIDC_STATE_TTL_SECONDS"]),
+    )
+    db.session.add(transaction)
+    db.session.commit()
+    response = jsonify({"authorization_url": google_authorization_url(current_app.config, state, transaction.nonce)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.get("/google/start")
 def google_start():
     slug = str(request.args.get("tenant_slug") or "").strip().lower()
@@ -459,6 +511,12 @@ def google_callback():
         .first()
         if raw_state else None
     )
+    if not transaction and raw_state:
+        signup = GoogleSignupTransaction.query.filter_by(
+            state_hash=state_digest(raw_state)
+        ).with_for_update().first()
+        if signup:
+            return finish_google_signup(signup)
     now = datetime.utcnow()
     if not transaction or transaction.consumed_at or transaction.expires_at <= now:
         current_app.logger.warning("Google login rejected: invalid, expired, or reused state")
@@ -483,18 +541,7 @@ def google_callback():
         current_app.logger.warning("Google login rejected: provider token validation failed")
         return google_error_redirect(transaction, "google_auth_failed")
 
-    expected_audience = current_app.config["GOOGLE_OIDC_CLIENT_ID"]
-    expires_at = claims.get("exp")
-    issuer_claim = str(claims.get("iss") or "")
-    if (
-        claims.get("aud") != expected_audience
-        or issuer_claim not in {"https://accounts.google.com", "accounts.google.com"}
-        or not isinstance(expires_at, (int, float))
-        or expires_at <= datetime.now(timezone.utc).timestamp()
-        or not hmac.compare_digest(str(claims.get("nonce") or ""), transaction.nonce)
-        or claims.get("email_verified") is not True
-        or not str(claims.get("sub") or "").strip()
-    ):
+    if not valid_google_claims(claims, transaction.nonce):
         current_app.logger.warning("Google login rejected: required identity claim validation failed")
         return google_error_redirect(transaction, "google_auth_failed")
 
@@ -563,6 +610,112 @@ def google_callback():
     response = redirect(f"{current_app.config['CRM_FRONTEND_URL'].rstrip('/')}{transaction.return_path}")
     set_access_cookies(response, payload["access_token"])
     set_refresh_cookies(response, payload["refresh_token"])
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def valid_google_claims(claims, expected_nonce):
+    expires_at = claims.get("exp")
+    return (
+        claims.get("aud") == current_app.config["GOOGLE_OIDC_CLIENT_ID"]
+        and str(claims.get("iss") or "") in {"https://accounts.google.com", "accounts.google.com"}
+        and isinstance(expires_at, (int, float))
+        and expires_at > datetime.now(timezone.utc).timestamp()
+        and hmac.compare_digest(str(claims.get("nonce") or ""), expected_nonce)
+        and claims.get("email_verified") is True
+        and bool(str(claims.get("sub") or "").strip())
+        and bool(str(claims.get("email") or "").strip())
+    )
+
+
+def finish_google_signup(transaction):
+    now = datetime.utcnow()
+    if transaction.consumed_at or transaction.expires_at <= now:
+        return no_store_redirect(frontend_signup_url("google_auth_failed"))
+    # Burn the state before contacting Google; callbacks cannot be replayed.
+    transaction.consumed_at = now
+    db.session.commit()
+
+    if request.args.get("error"):
+        error = "google_cancelled" if request.args.get("error") == "access_denied" else "google_auth_failed"
+        return no_store_redirect(frontend_signup_url(error))
+    code = str(request.args.get("code") or "")
+    if not code or not google_oidc_configured() or not current_app.config["GOOGLE_TENANT_SIGNUP_ENABLED"]:
+        return no_store_redirect(frontend_signup_url("google_unavailable" if not google_oidc_configured() else "google_auth_failed"))
+    try:
+        encoded_id_token = google_exchange_code(current_app.config, code)
+        claims = google_verify_id_token(current_app.config, encoded_id_token)
+    except GoogleOidcError:
+        current_app.logger.warning("Google workspace signup rejected: token validation failed")
+        return no_store_redirect(frontend_signup_url("google_auth_failed"))
+    if not valid_google_claims(claims, transaction.nonce):
+        return no_store_redirect(frontend_signup_url("google_auth_failed"))
+
+    subject = str(claims["sub"])
+    email = str(claims["email"]).strip().lower()
+    # Existing invited users must enter their tenant, not silently create a
+    # second workspace. Google's stable subject also cannot own twice.
+    if (
+        GoogleSignupOwner.query.filter_by(provider_subject=subject).first()
+        or UserIdentity.query.filter_by(provider="google", issuer="https://accounts.google.com", provider_subject=subject).first()
+        or User.query.filter(func.lower(User.email) == email).first()
+    ):
+        return no_store_redirect(frontend_signup_url("google_account_exists"))
+
+    base_slug = re.sub(r"[^a-z0-9]+", "-", transaction.company_name.lower()).strip("-")[:45].strip("-") or "workspace"
+    tenant = Tenant(name=transaction.company_name, slug=f"{base_slug}-{secrets.token_hex(4)}", status="active")
+    db.session.add(tenant)
+    try:
+        db.session.flush()
+        owner = User(
+            tenant_id=tenant.id,
+            name=str(claims.get("name") or email).strip()[:120] or email,
+            email=email,
+            role="admin",
+            is_active=1,
+            otp_enabled=0,
+        )
+        owner.set_password(secrets.token_urlsafe(32))  # Google only; no reusable signup password.
+        db.session.add(owner)
+        db.session.flush()
+        db.session.add_all([
+            GoogleSignupOwner(provider_subject=subject, tenant_id=tenant.id),
+            UserIdentity(
+                tenant_id=tenant.id, user_id=owner.id, provider="google",
+                issuer="https://accounts.google.com", provider_subject=subject,
+                provider_email=email, email_verified=1, last_login_at=now,
+            ),
+            CompanySettings(
+                tenant_id=tenant.id, company_name=transaction.company_name,
+                email=email, website="", city="", google_review_url="",
+                course_name_options="", internship_name_options="", business_service_options="",
+            ),
+            Role(tenant_id=tenant.id, key="admin", label="Administrator", description="Full CRM access", is_system=1, is_active=1),
+            Role(tenant_id=tenant.id, key="staff", label="Staff", description="Standard employee access", is_system=1, is_active=1),
+        ])
+        for role_key in ("admin", "staff"):
+            for page in PERMISSION_PAGES:
+                for action in page["actions"]:
+                    db.session.add(RolePermission(
+                        tenant_id=tenant.id, role=role_key, page_key=page["key"], action=action,
+                        allowed=int(default_allowed(role_key, page["key"], action)),
+                    ))
+        for temperature, bodies in DEFAULT_TEMPLATE_BODIES.items():
+            for step, body in enumerate(bodies, 1):
+                db.session.add(AIFollowUpTemplate(
+                    tenant_id=tenant.id, temperature=temperature, sequence_step=step,
+                    template_body=body, description=f"{temperature.title()} sequence message {step}", is_active=True,
+                ))
+        tokens = issue_tokens(owner)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        current_app.logger.warning("Google workspace signup rejected: duplicate owner or slug")
+        return no_store_redirect(frontend_signup_url("google_account_exists"))
+
+    response = redirect(f"{current_app.config['CRM_FRONTEND_URL'].rstrip('/')}/dashboard")
+    set_access_cookies(response, tokens["access_token"])
+    set_refresh_cookies(response, tokens["refresh_token"])
     response.headers["Cache-Control"] = "no-store"
     return response
 

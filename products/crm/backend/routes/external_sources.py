@@ -165,6 +165,10 @@ def upsert_website_lead(table_name, row, actor_id):
 @bp.post("/sync-website-leads")
 @permission_required("leads", "create")
 def sync_website_leads():
+    # WEBSITE_DB_* is a deployment-wide legacy connector, not a tenant-owned
+    # integration. Never copy its contacts into a newly provisioned company.
+    if current_tenant_id() != 1:
+        return jsonify({"message": "No website lead source is connected for this company."}), 403
     actor = current_user()
     summary = {
         "created": 0,

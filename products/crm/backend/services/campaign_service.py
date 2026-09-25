@@ -10,7 +10,7 @@ from sqlalchemy import and_, or_
 
 from extensions import db
 from models import ActivityLog, Campaign, CampaignRecipient, Lead, MessageEvent, MessageLog, User
-from routes.utils import current_tenant_id
+from routes.utils import current_tenant_id, tenant_context
 from services.ai_followup_service import cancel_followups
 from services.integration_service import configured_agency_id
 from services.notification_service import notify_user_and_admins
@@ -252,10 +252,11 @@ def send_recipient(recipient):
     db.session.commit()  # Claim before the network request to prevent double sends.
     values = recipient.rendered_variables or {}
     params = [values[key] for key in sorted(values, key=lambda value: int(value))]
-    result = send_whatsapp_template(
-        recipient.normalized_phone, campaign.template_name, campaign.template_language,
-        params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
-    )
+    with tenant_context(campaign.tenant_id):
+        result = send_whatsapp_template(
+            recipient.normalized_phone, campaign.template_name, campaign.template_language,
+            params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
+        )
     now = datetime.utcnow()
     recipient.provider_response = safe_provider_response(result)
     if result.get("ok") and provider_message_id(result):

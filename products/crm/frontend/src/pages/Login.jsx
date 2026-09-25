@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { IconEye, IconEyeOff, IconMoon, IconSun } from "@tabler/icons-react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Button from "../components/UI/Button.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -135,6 +135,7 @@ export default function Login() {
         <label>Email or login ID<input autoComplete="off" readOnly={!credentialsEditable} value={form.email} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
         <label>Password<div className="password-input"><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>
         <Button disabled={loading}>{loading ? "Sending OTP..." : "Continue securely"}</Button>
+        <p className="auth-switch">New company? <Link to="/signup">Create a CRM workspace</Link></p>
       </>}
     </form><Toast toast={toast} />
   </div>;

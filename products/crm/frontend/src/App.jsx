@@ -15,6 +15,7 @@ const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Employees = lazy(() => import("./pages/Employees.jsx"));
 const Leads = lazy(() => import("./pages/Leads.jsx"));
 const Login = lazy(() => import("./pages/Login.jsx"));
+const Signup = lazy(() => import("./pages/Signup.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Tasks = lazy(() => import("./pages/Tasks.jsx"));
@@ -65,6 +66,7 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/t/:tenantSlug/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<PrivateRoute page="dashboard"><Dashboard /></PrivateRoute>} />
           <Route path="/leads" element={<PrivateRoute page="leads"><Leads /></PrivateRoute>} />

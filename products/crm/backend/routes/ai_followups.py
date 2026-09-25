@@ -436,7 +436,10 @@ def process_due_followups(limit=25, actor_id=None):
 def _process_due_followups_unlocked(limit, actor_id):
     settings = settings_row()
     now = datetime.utcnow()
-    query = Lead.query.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)
+    query = Lead.query.filter(
+        Lead.tenant_id == current_tenant_id(), Lead.ai_followup_enabled == 1,
+        Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now,
+    )
     actor = db.session.get(User, actor_id) if actor_id else None
     if actor and actor.role != "admin":
         query = query.filter(Lead.assigned_to == actor.id)

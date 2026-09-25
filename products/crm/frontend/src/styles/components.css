@@ -3206,6 +3206,8 @@ button.notify-item { font: inherit; cursor: pointer; }
 .google-signin:hover { border-color: var(--primary); transform: translateY(-1px); }
 .google-signin:focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 18%, transparent); outline-offset: 2px; }
 .google-signin:disabled { cursor: wait; opacity: .7; transform: none; }
+.auth-switch { margin: 0; font-size: 14px; color: var(--text2); }
+.auth-switch a { color: var(--primary); font-weight: 800; }
 .login-separator { display: flex; align-items: center; gap: 10px; color: var(--text3); font-size: 11px; text-align: center; }
 .login-separator::before, .login-separator::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .login-separator span { white-space: nowrap; }

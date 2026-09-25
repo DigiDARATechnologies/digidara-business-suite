@@ -56,6 +56,8 @@ MYSQL_REQUIRED_TABLES = {
     "company_settings",
     "saved_views",
     "ai_interactions",
+    "ai_action_logs",
+    "students",
     "workflow_rules",
     "workflow_rule_runs",
     "login_otp_challenges",
@@ -63,6 +65,8 @@ MYSQL_REQUIRED_TABLES = {
     "auth_sessions",
     "user_identities",
     "oauth_login_transactions",
+    "google_signup_transactions",
+    "google_signup_owners",
     "integrations",
 }
 
@@ -129,6 +133,11 @@ def validate_mysql_schema(app):
         existing = set(db.session.execute(text("SHOW TABLES")).scalars().all())
         missing = sorted(MYSQL_REQUIRED_TABLES - existing)
         if missing:
+            if set(missing).issubset({"students", "ai_action_logs"}):
+                raise RuntimeError(
+                    "MySQL feature tables are missing: " + ", ".join(missing)
+                    + ". Run migrations/20260925_missing_feature_tables.sql before starting the CRM."
+                )
             raise RuntimeError(
                 "MySQL schema is incomplete. Run backend/schema.sql in MySQL Workbench "
                 f"against database '{app.config['SQLALCHEMY_DATABASE_URI'].rsplit('/', 1)[-1]}' "

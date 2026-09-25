@@ -74,7 +74,7 @@ export function refreshSession() {
 
 function redirectToLogin() {
   clearSession();
-  if (!location.pathname.includes("/login")) location.href = "/login";
+  if (!location.pathname.includes("/login") && location.pathname !== "/signup") location.href = "/login";
 }
 
 api.interceptors.request.use(async (config) => {
@@ -90,6 +90,11 @@ api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const request = err.config;
+    // /auth/me is also the anonymous bootstrap probe on public pages. With no
+    // refresh cookie there is no session to renew or redirect away from signup.
+    if (err.response?.status === 401 && request?.url?.includes("/auth/me") && !cookieValue("csrf_refresh_token")) {
+      return Promise.reject(err);
+    }
     if (err.response?.status === 401 && request && !request._sessionRetry && !isPublicAuthRequest(request.url)) {
       request._sessionRetry = true;
       try {

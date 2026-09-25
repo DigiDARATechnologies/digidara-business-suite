@@ -27,7 +27,12 @@ export function AuthProvider({ children }) {
       if (!Number(localStorage.getItem(SESSION_LAST_RENEWAL_KEY))) {
         localStorage.setItem(SESSION_LAST_RENEWAL_KEY, String(now));
       }
-    }).catch(() => logout()).finally(() => setLoading(false));
+    }).catch(() => {
+      // An anonymous visitor is expected on public login and signup pages.
+      // Do not call the protected logout endpoint for a session that does not exist.
+      clearSession({ broadcast: false });
+      setUser(null);
+    }).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {

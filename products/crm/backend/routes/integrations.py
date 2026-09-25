@@ -473,12 +473,12 @@ def outbound_sync_tenant(source_system, fallback):
     """The source product's own tenant id to sync THIS CRM tenant's leads
     from. Reads the same tenant_sync_sources mapping resolve_crm_tenant()
     uses for the inbound direction, just in reverse -- this CRM tenant's
-    own mapping row, if one has been provisioned, else the single global
-    env-var fallback every deployment has used until now."""
+    own mapping row, if one has been provisioned. The single global env-var
+    fallback belongs only to the legacy CRM tenant."""
     mapping = TenantSyncSource.query.filter_by(
         crm_tenant_id=current_tenant_id(), source_system=source_system,
     ).first()
-    return mapping.source_tenant_id if mapping else fallback
+    return mapping.source_tenant_id if mapping else (fallback if current_tenant_id() == LEGACY_TENANT_ID else None)
 
 
 @bp.post("/sync/voice-ai")
@@ -499,6 +499,10 @@ def call_lead_via_voice_ai(lead_id):
     suppression, subscription/quota checks, and call-duration limits are all
     enforced on Voice AI's side, same as any other call there)."""
     lead = tenant_get_or_404(Lead, lead_id)
+    # The configured campaign is a deployment-wide legacy campaign, not a
+    # tenant-scoped setting. Never place a new tenant's call through it.
+    if current_tenant_id() != LEGACY_TENANT_ID:
+        return jsonify({"message": "Voice AI calling is not configured for this company."}), 503
     phone = (lead.phone or "").strip()
     if not phone:
         return jsonify({"message": "This lead has no phone number."}), 400

@@ -650,7 +650,7 @@ export default function Leads() {
       </section>
 
       <div className="lead-utility-actions">
-        {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
+        {user?.tenant_id === 1 && can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("voice-ai", "Voice AI")} disabled={syncingProduct === "voice-ai"}>{syncingProduct === "voice-ai" ? "Syncing..." : "Sync Voice AI"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("chatbot", "Web Chatbot")} disabled={syncingProduct === "chatbot"}>{syncingProduct === "chatbot" ? "Syncing..." : "Sync Chatbot"}</button>}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>

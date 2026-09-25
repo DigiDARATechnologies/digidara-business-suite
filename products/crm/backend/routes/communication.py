@@ -323,6 +323,10 @@ def bulk_whatsapp():
 @bp.post("/sync-whatsapp-leads")
 @permission_required("leads", "create")
 def sync_whatsapp_leads():
+    # BOT_DB_* points at the legacy shared bot database. Other tenants need
+    # an explicitly mapped connector before their contacts can be imported.
+    if current_tenant_id() != 1:
+        return jsonify({"message": "No WhatsApp bot source is connected for this company."}), 403
     try:
         rows = bot_rows()
     except Exception:
@@ -448,6 +452,8 @@ def create_summary():
 @bp.get("/whatsapp-sessions")
 @permission_required("communication", "view")
 def whatsapp_sessions():
+    if current_tenant_id() != 1:
+        return jsonify(empty_whatsapp_sessions("No WhatsApp bot source is connected for this company."))
     try:
         rows = bot_rows()
     except Exception:
@@ -477,6 +483,8 @@ def whatsapp_sessions():
 @bp.get("/whatsapp-history/<path:phone>")
 @permission_required("communication", "view")
 def whatsapp_history(phone):
+    if current_tenant_id() != 1:
+        return jsonify({"message": "No WhatsApp bot source is connected for this company."}), 403
     normalized, without_country, with_country = normalize_phone(phone)
     response = {
         "phone": normalized,

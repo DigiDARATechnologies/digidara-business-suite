@@ -30,6 +30,7 @@ from .auth_session import AuthSession
 from .integration import Integration
 from .user_identity import UserIdentity
 from .oauth_login_transaction import OAuthLoginTransaction
+from .google_signup import GoogleSignupTransaction, GoogleSignupOwner
 
 __all__ = [
     "Tenant",
@@ -69,4 +70,6 @@ __all__ = [
     "Integration",
     "UserIdentity",
     "OAuthLoginTransaction",
+    "GoogleSignupTransaction",
+    "GoogleSignupOwner",
 ]

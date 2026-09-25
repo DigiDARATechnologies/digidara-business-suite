@@ -1,8 +1,40 @@
 # Tenant Google sign-in
 
-Google sign-in is an optional, invite-only authentication method. Google proves
-the person's identity; CRM remains authoritative for tenant membership, account
-status, role, and permissions.
+Google proves the person's identity; CRM remains authoritative for tenant
+membership, account status, role, and permissions. There are two distinct
+flows: opt-in new-company signup and invite-only sign-in for existing members.
+
+## New company signup
+
+`/signup` is a separate, opt-in Google flow for a new company owner. It creates
+one active tenant inside the **existing CRM database** (not a physical MySQL
+database), a first CRM admin, that admin's Google identity link, tenant-scoped
+roles/permissions, clean company settings, and default AI follow-up templates
+in one transaction. Existing leads, customers, campaigns, and employees are
+not copied. A Google email or subject already linked to an existing CRM user
+cannot sign up again; invited staff must use `/t/<tenant-slug>/login`.
+
+Before enabling signup on an existing MySQL installation, back up the database
+and apply `backend/migrations/20260925_google_tenant_signup.sql`. Set
+`GOOGLE_TENANT_SIGNUP_ENABLED=1` alongside the existing Google OIDC settings
+and restart the backend. Signup stays disabled by default. A newly signed-up
+tenant must configure its own WhatsApp and email credentials before those
+channels can send; legacy deployment-wide credentials belong only to tenant 1.
+The deployment-wide `WEBSITE_DB_*` and `BOT_DB_*` connectors are likewise
+legacy-tenant-only. New tenants cannot sync or view those contacts until a
+tenant-specific connector is explicitly implemented and configured. Loading
+the dashboard does not import legacy contacts into a new workspace.
+The global Voice AI and chatbot sync tenant IDs also apply only to the legacy
+tenant. New tenants require an explicit `tenant_sync_sources` mapping before
+manual product sync; Voice AI calling remains unavailable until its campaign
+configuration is tenant-specific.
+
+For local testing of the `product/crm_latest` worktree, run **both** the
+backend and Vite frontend from `.worktrees/crm_latest/products/crm`. Running
+either one from the root `products/crm` directory starts older code without
+the `/signup` route. The worktree does not automatically inherit the root
+product's untracked `.env`; point the worktree backend at your existing local
+configuration without committing or copying secrets into Git.
 
 ## Flow
 
@@ -51,6 +83,7 @@ secret through a `VITE_` variable.
 
 ```dotenv
 GOOGLE_OIDC_ENABLED=1
+GOOGLE_TENANT_SIGNUP_ENABLED=1
 GOOGLE_OIDC_CLIENT_ID=000000000000-example.apps.googleusercontent.com
 GOOGLE_OIDC_CLIENT_SECRET=replace-with-secret-manager-value
 GOOGLE_OIDC_REDIRECT_URI=http://localhost:5002/api/auth/google/callback
@@ -62,23 +95,30 @@ Production redirect URIs must use HTTPS. Plain HTTP is accepted only for
 `localhost` and `127.0.0.1`. `CRM_FRONTEND_URL` must be the public frontend
 origin, without a trailing path.
 
-Apply `backend/migrations/20260925_google_oidc_login.sql` to an existing MySQL
+Apply both `backend/migrations/20260925_google_oidc_login.sql` and
+`backend/migrations/20260925_google_tenant_signup.sql` to an existing MySQL
 database before deploying the application. Fresh installations receive the
 same tables from `backend/schema.sql`.
 
 ## Provisioning and tenant behaviour
 
-An administrator must create or invite the CRM user before their first Google
-login. The normalized, Google-verified email must equal the user's email in the
-selected tenant. Google login never creates tenants, users, roles, or admins.
+For an existing company's `/t/<slug>/login`, an administrator must create or
+invite the CRM user before their first Google login. The normalized,
+Google-verified email must equal the user's email in the selected tenant.
+That sign-in flow never creates tenants, users, roles, or admins. In contrast,
+`/signup` creates exactly one new company and its first admin after Google
+verification.
 
-The same email may exist in multiple tenants. The tenant slug in the initial
-login URL selects the membership; the callback cannot override it. Existing
-roles and permissions are unchanged.
+The same email may exist in multiple tenants when invited by admins. The tenant
+slug in the initial sign-in URL selects the membership; the callback cannot
+override it. Existing roles and permissions are unchanged.
 
 ## Verification checklist
 
 - Open `/t/<tenant-slug>/login` and confirm the tenant name and Google button.
+- Open `/signup`, create a company with an uninvited Google account, and confirm
+  the dashboard opens with that tenant's admin and no business records.
+- Try an existing invited email on `/signup`; it must not create a new tenant.
 - Sign in with an invited active account and confirm `/dashboard` opens.
 - Confirm `/api/auth/me` returns the expected tenant-scoped user.
 - Try an uninvited account and confirm access is denied.
