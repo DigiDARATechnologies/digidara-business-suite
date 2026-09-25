@@ -1,5 +1,14 @@
+x-app-security: &app-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  pids_limit: 256
+  init: true
+
 services:
   backend:
+    <<: *app-security
     build:
       context: ./backend
       target: prod
@@ -34,6 +43,7 @@ services:
       - digidara-shared-net
 
   frontend:
+    <<: *app-security
     build:
       context: ./frontend
       target: prod
@@ -41,12 +51,13 @@ services:
     depends_on:
       - backend
     ports:
-      - "8081:80"
+      - "8081:8080"
     networks:
       - crm-net
       - digidara-shared-net
 
   bot:
+    <<: *app-security
     build:
       context: .
       dockerfile: Dockerfile.bot
@@ -73,6 +84,7 @@ services:
   # Safe by default: sends only proceed when the CRM settings toggle
   # (company_settings.ai_followups_enabled) is on, or AI_FOLLOWUP_TEST_MODE=1.
   followup-worker:
+    <<: *app-security
     build:
       context: ./backend
       target: prod
@@ -91,6 +103,7 @@ services:
   # CRM-BUG-004: long-running campaign send worker (takes a MySQL GET_LOCK so
   # only one instance runs). Safe by default: idles until CAMPAIGN_SEND_ENABLED=1.
   campaign-worker:
+    <<: *app-security
     build:
       context: ./backend
       target: prod

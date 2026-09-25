@@ -2,6 +2,12 @@ FROM python:3.11-slim
 WORKDIR /app
 COPY whatsapp_bot_requirements.txt .
 RUN pip install --no-cache-dir -r whatsapp_bot_requirements.txt
-COPY bot_updated.py .
+RUN pip install --no-cache-dir gunicorn
+RUN groupadd --gid 10001 crm \
+    && useradd --uid 10001 --gid crm --create-home --shell /usr/sbin/nologin crm \
+    && touch /app/knowledge.txt \
+    && chown -R crm:crm /app /home/crm
+COPY --chown=crm:crm bot_updated.py .
+USER 10001:10001
 EXPOSE 3002
-CMD ["python", "bot_updated.py"]
+CMD ["gunicorn", "-b", "0.0.0.0:3002", "--workers", "1", "--threads", "4", "--timeout", "120", "bot_updated:app"]
