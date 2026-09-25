@@ -129,7 +129,7 @@ def login():
             # recognize this same person there, without asking them to log in
             # again. None when PEOPLE_CRM_SSO_SECRET isn't configured -- the
             # frontend simply doesn't show an "Open CRM" link in that case.
-            crm_sso_token = issue_crm_sso_token(user['email'], full_name, role)
+            crm_sso_token = issue_crm_sso_token(user['email'], full_name, role, membership['tenant_id'])
             return jsonify({
                 "token":          tokens["token"],
                 "refresh_token":  tokens["refresh_token"],

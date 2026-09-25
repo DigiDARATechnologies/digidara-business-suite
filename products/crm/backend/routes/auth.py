@@ -33,6 +33,7 @@ from models import (
     OAuthLoginTransaction,
     Role,
     Tenant,
+    TenantSyncSource,
     User,
     UserIdentity,
 )
@@ -592,35 +593,39 @@ def sso_login():
             current_app.config["PEOPLE_CRM_SSO_SECRET"],
             algorithms=["HS256"],
             audience="crm",
+            issuer="people",
+            options={"require": ["iss", "aud", "iat", "exp", "email", "people_tenant_id"]},
         )
     except jwt.PyJWTError:
         return jsonify({"message": "Invalid or expired shared-login token."}), 401
-    if claims.get("iss") != "people":
-        return jsonify({"message": "Invalid or expired shared-login token."}), 401
-
     email = str(claims.get("email") or "").strip().lower()
     if not email:
         return jsonify({"message": "Invalid or expired shared-login token."}), 401
 
-    tenant_id = current_tenant_id()
+    people_tenant_id = claims.get("people_tenant_id")
+    if isinstance(people_tenant_id, bool) or not isinstance(people_tenant_id, int) or people_tenant_id <= 0:
+        return jsonify({"message": "Invalid or expired shared-login token."}), 401
+    mapping = TenantSyncSource.query.filter_by(
+        source_system="people", source_tenant_id=str(people_tenant_id),
+    ).first()
+    tenant = db.session.get(Tenant, mapping.crm_tenant_id) if mapping else None
+    if not tenant or tenant.status != "active":
+        current_app.logger.warning("People SSO denied: unmapped or inactive tenant %s", people_tenant_id)
+        return jsonify({"message": "This People workspace is not linked to an active CRM workspace."}), 403
+
+    tenant_id = tenant.id
     user = User.query.filter(User.tenant_id == tenant_id, User.email == email).with_for_update().first()
     if user is None:
         # First time this person has ever reached CRM via shared login --
-        # provision an account rather than reject them. Admin-shaped People
-        # roles map to CRM's own "admin"; everything else to "employee",
-        # matching the User model's own default for a plain signup.
-        # People's raw tenant_memberships.role values (see products/people/
-        # backend/migrations/versions/001_phase1_saas_foundation.py) --
-        # not its display-string "Administrator"/"Employee".
-        people_role = str(claims.get("role") or "").strip().upper()
-        crm_role = "admin" if people_role in {"PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN"} else "employee"
+        # People roles do not grant CRM administration. CRM administrators
+        # must be explicitly assigned inside the mapped CRM tenant.
         user = User(
             name=claims.get("name") or email,
             email=email,
-            role=crm_role,
+            role="employee",
             is_active=1,
             otp_enabled=0,  # no phone on file for an SSO-only account
-            tenant_id=current_tenant_id(),
+            tenant_id=tenant_id,
         )
         user.set_password(secrets.token_urlsafe(32))  # never used -- SSO only
         db.session.add(user)

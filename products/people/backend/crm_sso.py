@@ -17,7 +17,7 @@ Security notes:
   principle be reused within that window. Acceptable for a first,
   real version; revisit with a used-jti cache if this needs to be
   hardened further.
-- Carries only email/name/role -- never a password or People's own
+- Carries the verified People tenant membership plus email/name/role -- never a password or People's own
   session token.
 """
 from __future__ import annotations
@@ -31,13 +31,15 @@ from config import Config
 CRM_SSO_TOKEN_TTL_SECONDS = 120
 
 
-def issue_crm_sso_token(email: str, name: str, role: str) -> str | None:
+def issue_crm_sso_token(email: str, name: str, role: str, tenant_id: int) -> str | None:
     """Returns None (not an error) when PEOPLE_CRM_SSO_SECRET isn't
     configured -- shared login is opt-in infrastructure, not something
     every deployment is required to have set up."""
     secret = Config.PEOPLE_CRM_SSO_SECRET
     if not secret:
         return None
+    if isinstance(tenant_id, bool) or not isinstance(tenant_id, int) or tenant_id <= 0:
+        raise ValueError("An active People tenant membership is required for CRM SSO")
     now = datetime.datetime.now(datetime.timezone.utc)
     payload = {
         "iss": "people",
@@ -45,6 +47,7 @@ def issue_crm_sso_token(email: str, name: str, role: str) -> str | None:
         "email": email,
         "name": name,
         "role": role,
+        "people_tenant_id": tenant_id,
         "iat": now,
         "exp": now + datetime.timedelta(seconds=CRM_SSO_TOKEN_TTL_SECONDS),
     }
