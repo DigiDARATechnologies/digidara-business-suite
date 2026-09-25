@@ -114,9 +114,9 @@ export function Playground() {
             ))}
             {!messages.length && <p className="text-sm text-slate-500">Start a test conversation.</p>}
           </div>
-          <form className="flex gap-3 border-t border-slate-100 p-4" onSubmit={submit}>
+          <form className="playground-message-form" onSubmit={submit}>
             <input className="field" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Type a customer message" />
-            <Button disabled={loading}>
+            <Button className="playground-send-button" disabled={loading}>
               <Send size={16} />
               Send
             </Button>

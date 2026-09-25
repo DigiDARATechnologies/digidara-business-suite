@@ -1,5 +1,6 @@
 .calls-filters {
   @apply mb-4 grid gap-3 sm:grid-cols-2 md:grid-cols-[1fr_180px_160px_160px];
+  align-items: center;
 }
 
 /* Same tab style as the Customers page's Inbound/Outbound filter, so the
@@ -7,14 +8,22 @@
    calls (Voice AI bug tracker). */
 .source-filter-tabs {
   @apply mb-4 flex w-fit gap-1 rounded-lg bg-slate-100 p-1;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
 }
 
 .source-filter-tab {
   @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-semibold text-slate-500 transition-colors;
+  min-height: 36px;
+  white-space: nowrap;
 }
 
 .source-filter-tab.active {
   @apply bg-white text-slate-900 shadow-sm;
+  color: var(--accent);
 }
 
 .source-filter-count {
@@ -36,6 +45,11 @@
 .live-dot {
   @apply h-2.5 w-2.5 flex-shrink-0 animate-pulse rounded-full bg-emerald-500;
 }
+
+.calls-filters .field { min-height: 44px; }
+.calls-table { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 55%, transparent); }
+.calls-table tbody tr { transition: background-color .16s ease; }
+.calls-table tbody tr:hover { background: color-mix(in srgb, var(--accent-soft) 38%, transparent); }
 
 @media (max-width: 767px) {
   .calls-table {

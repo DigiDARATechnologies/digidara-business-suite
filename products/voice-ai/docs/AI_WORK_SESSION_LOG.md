@@ -3413,3 +3413,128 @@ User approved three further fixes directly from the Call 123 investigation, agai
 
 - Customer Usage now counts only completed calls with a non-zero duration and derives qualification/minutes from those same valid calls. Failed zero-duration attempts remain operational history but are not reported as completed usage.
 - Python compilation passed. The deployed authenticated analytics response verified Dhanush and Sanjay M at zero valid calls and zero minutes; the user confirmed the change.
+## 2026-09-22 -- Prevent duplicate customer records from equivalent phone formats
+
+### Investigation
+
+- Reviewed the test server's customer API, service, schema, and MySQL table before changing local code. The API only rejected duplicate emails; the database has no canonical phone column or phone uniqueness constraint.
+- Direct read-only database verification found the reported duplicate in tenant 21: customer IDs 45 (`9384283226`) and 47 (`09384283226`). The same tenant also has the malformed value `932abc`. Existing duplicate data was not modified or deleted.
+
+### Fix
+
+- Added schema-level normalization for Indian mobile numbers: the accepted representations `9384283226`, `09384283226`, `+91 93842 83226`, and `91-93842-83226` now become the single stored value `9384283226`. Alphabetic and invalid-length input is rejected.
+- Added a tenant-scoped lookup which normalizes legacy stored formatting inside a parameterized MySQL query. Create and update routes return HTTP 400 when another customer already has the equivalent number; sheet-driven customer upserts use the same lookup and canonical stored number.
+- No server deployment in this step. The old duplicate records remain so the user can decide how they should be merged or retained.
+
+### Verification
+
+- Read-only test-server MySQL query using the same legacy-format normalization expression returned both reported records (IDs 45 and 47) as `9384283226`.
+- Focused customer and campaign tests: 19/19 passed.
+- `python -m compileall -q app tests`: passed.
+- Full suite: 589 tests ran; the only failures were the two existing import errors in `test_auth_coverage` and `test_billing_api` because this local Python environment lacks `pkg_resources`, required by the installed `razorpay` package. One test skipped. No phone-validation test failed.
+
+### Commit/push status
+
+- Local changes only; not committed, pushed, or deployed. Awaiting user review and confirmation.
+
+### Test-server deployment (2026-09-22)
+
+- User authorized deployment for manual testing before any Git push. Backed up the previous server runtime files under `/opt/voice-ai-test/.codex-backups/customer-phone-20260922-182226/`, then copied only `app/schemas/customer.py`, `app/services/customer_service.py`, and `app/api/customer.py` to `/opt/voice-ai-test`.
+- Rebuilt and restarted only `voice-ai-test-backend`. Container health is `healthy` and `http://127.0.0.1:18000/openapi.json` returned HTTP 200. `/health` is not an application route and returns the expected HTTP 404.
+- No commit or push was made; await user testing confirmation before publishing the scoped local change.
+
+### Deployment regression corrected (2026-09-22)
+
+- User reported the customer list showed zero records immediately after the test-server deployment. Database verification confirmed no data loss: tenant 1 retained 23 customers. Backend logs identified the actual cause: three older Excel-import records store a whole-number phone as `##########.0`, which the new response-model validator rejected, causing `GET /customers` to return HTTP 500.
+- Updated the customer phone normalizer to recognize precisely that legacy ten-digit Excel representation and convert it to its canonical ten-digit value. This does not weaken alphabetic-input rejection.
+- Backed up the deployed schema file, deployed that one corrected file, rebuilt/restarted the backend, and confirmed container health plus OpenAPI HTTP 200. Directly validated every tenant-1 record through `CustomerResponse`: `validated_customers=23`.
+- No customer data was changed, deleted, committed, or pushed.
+
+## 2026-09-22 -- Outbound call GeoPermissionError root cause
+
+- Server call logs 207–209 recorded `Plivo call creation failed (GeoPermissionError)` for customer 47, whose legacy stored phone was `09384283226`. The dialer passed this through as `+09384283226`, which is not the correct Indian E.164 destination.
+- A single user-authorized live server test sent the canonical number `9384283226` as `+919384283226`; Plivo accepted the request and initiated call `98682aa1-9592-478b-aed2-d440f5f80a47`. This proves the active Plivo account can place the intended India call and the fault is legacy number normalization, not a Geo Permissions block.
+- Local-only fix: `telephony_service.normalize_phone()` now removes the eleven-digit domestic leading zero before applying `+91`. Added a regression test. Focused telephony/customer/campaign tests: 25/25 passed; `python -m compileall -q app tests` passed. Not yet committed, pushed, or deployed.
+
+## 2026-09-22 -- Do not classify non-interactions as Cold Leads
+
+- Server data confirmed the report: tenant 21 customer 47 had three failed zero-duration attempts and one busy zero-duration attempt, each carrying the default `unqualified` qualification. `src/utils/leads.ts` treated any latest `unqualified` log as `cold`, even when no customer conversation occurred.
+- Lead scoring now selects only the latest completed call with a positive duration. Failed, busy, no-answer, and zero-duration attempts remain in the call count but leave a customer without a completed interaction as `Not Yet Scored`.
+- Frontend build (`npm run build`) passed. This is local only; not committed, pushed, or deployed.
+
+## 2026-09-22 -- Show failure reasons for zero-duration failed calls
+
+- Server records confirmed that failed/busy/no-answer zero-duration calls were given the generic “No meaningful customer response captured” summary even though no customer interaction occurred. Failed calls should communicate that they never connected; when available, their provider failure reason must be shown.
+- `call_summary` now produces `Call outcome: The call did not connect` plus the stored failure reason for an empty failed call; it explicitly says when the provider supplied no reason. `finalize_call_log` passes the stored reason to that summary builder.
+- Targeted call-summary/call-log tests: 14/14 passed. `python -m compileall -q app tests` passed. The targeted suite logs the pre-existing retired Groq analysis-model error from mocked finalization paths, but no test failed. Local only; not committed, pushed, or deployed.
+
+## 2026-09-22 -- Prevent the customer page crashing on invalid phone validation
+
+- The API correctly rejected alphabetic customer phone input with FastAPI HTTP 422, but its Pydantic `detail` response is an array. The shared frontend error helper returned that array directly to `react-hot-toast`, causing React to attempt to render error objects and leave the customer page blank.
+- `src/api/client.ts` now turns array-form validation details into a readable text message. `src/pages/Customers.tsx` also blocks alphabetic phone input before sending the request, showing a clear validation message instead.
+- Frontend production build passed locally. User-authorized test-server deployment backed up the two affected runtime files in `/opt/voice-ai-test/.codex-backups/customer-phone-ui-20260922-230704/`, then rebuilt/recreated only the frontend service. The public `/customers` route returned HTTP 200 and serves the new hashed JavaScript bundle. No commit or push has been performed yet.
+
+## 2026-09-22 -- Reject the reported `.cm` customer-email typo without rewriting input
+
+- Server and local source inspection found no code which changes `.cm` to `.com`. The existing generic email regex accepted `.cm`, so the invalid address could be saved rather than returning an error.
+- Added an explicit customer-email policy that rejects the reported `.cm` suffix while preserving all accepted input exactly as entered; it applies to both customer create and edit schemas. The customer UI applies the same immediate validation before it submits.
+- Added regression coverage for rejecting `.cm` and for preserving an accepted email's original casing. Targeted customer tests passed (9/9), Python compilation passed, and the frontend production build passed.
+- User-authorized test-server deployment backed up the affected schema and customer-form source under `/opt/voice-ai-test/.codex-backups/customer-email-cm-20260922-231914/`, then rebuilt/recreated the backend and frontend. Backend health is `healthy`; its OpenAPI endpoint and the public customer page both returned HTTP 200. Commit and push are pending user confirmation after live testing.
+
+### Follow-up validation gap
+
+- A read-only database check found a later manually created customer whose email ended in `.c0d`. The existing generic suffix pattern allowed digits after the final dot; no code had converted either `.cm` or `.c0d` to `.com`.
+- The same non-rewriting validation policy now requires a 2â€“63-letter final domain suffix, while retaining the explicit `.cm` rejection. The customer UI mirrors that constraint before submitting. Focused customer tests passed (10/10), Python compilation passed, and the frontend production build passed.
+- User-authorized test-server deployment backed up the affected files in `/opt/voice-ai-test/.codex-backups/customer-email-suffix-20260922-235217/`, then rebuilt/recreated the backend and frontend. The backend is healthy; its OpenAPI endpoint and the public customer page both returned HTTP 200. Commit and push await live-test confirmation.
+
+### Response-validation regression corrected
+
+- The customer list appeared empty after deployment, but a direct database count confirmed that tenant 1 still had 24 customer rows. Backend logs identified a `ResponseValidationError`: `CustomerResponse` inherited the create/edit validators, so the legacy `ra@gmai.c0d` row prevented the entire `/customers` response from serializing.
+- `CustomerResponse` is now a separate read model. Create and update requests retain strict email validation, while existing records remain readable and can be corrected through normal user action. A regression test covers returning a legacy invalid email; focused customer tests passed (11/11) and Python compilation passed.
+- Restored the test server immediately: backed up the previous schema under `/opt/voice-ai-test/.codex-backups/customer-response-model-20260922-235851/`, deployed only the schema, and rebuilt/recreated only the backend. The backend is healthy, and all 41 stored customer rows instantiate successfully as `CustomerResponse`; public `/customers` returns HTTP 200. No records were changed or deleted. Commit and push remain pending user confirmation.
+
+## 2026-09-23 -- Keep the Playground Send button on one line
+
+- The Playground message form allowed its button to shrink inside the flex row, causing the text label to wrap at narrow available widths.
+- The message input now owns the flexible/shrinking space. The Send button has a fixed minimum width and `white-space: nowrap`, preserving its icon-and-label layout without changing its action.
+- Frontend production build passed. User-authorized test-server deployment backed up the two affected files under `/opt/voice-ai-test/.codex-backups/playground-send-nowrap-20260923-000924/`, rebuilt/recreated only the frontend service, and confirmed public `/playground` returned HTTP 200. Commit and push await live-test confirmation.
+
+### Active-route correction and conversation scrolling
+
+- The deployed `/playground` route uses `PlaygroundLab` in `ProductPages.tsx`, not the standalone `Playground.tsx` that was first updated. That route mismatch explains why the first Send-button deployment did not change the screen the user tested.
+- The active component now uses a fixed-height conversation panel with an independently scrollable history area that follows newly added messages. The composer remains visible at the bottom, and its Send button has a non-shrinking 96px width with a single-line label.
+- Frontend production build passed. User-authorized test-server deployment backed up the active route component and global stylesheet under `/opt/voice-ai-test/.codex-backups/playground-active-layout-20260923-001700/`, rebuilt/recreated only the frontend service, and confirmed public `/playground` returned HTTP 200. Commit and push await live-test confirmation.
+
+### Layout regression correction
+
+- The initial fixed conversation-panel height caused the grid's left settings card to stretch and placed the composer underneath the fixed `Ask DigiDara` widget, obscuring Send. The Send button was still rendered; it was covered by that widget.
+- The settings card now stays content-height, and the conversation panel is shorter on desktop and mobile so its composer remains above the fixed widget while the conversation history retains its own scrollbar. Frontend production build passed; the corrective stylesheet was deployed after a backup at `/opt/voice-ai-test/.codex-backups/playground-layout-regression-20260923-001921/`, the frontend was rebuilt/recreated, and public `/playground` returned HTTP 200.
+
+## 2026-09-23 -- Answer Hot Lead counts from live tenant data
+
+- The dashboard assistant previously supplied only a broad qualified-leads aggregate to the LLM, so a request for the Hot Lead count could receive an unrelated qualified-lead answer.
+- Hot Lead count questions now use a deterministic tenant-scoped query matching the Lead Pipeline: each customer's newest completed, non-zero-duration call is considered; explicit `hot` qualification is counted, with a score of 70+ used only when qualification is absent.
+- Python compilation and recognition checks passed. Live database verification found 6 Hot Leads in tenant 1, 6 in tenant 13, and 1 in tenant 21. Deployment and push await user approval.
+
+## 2026-09-23 -- Clear protected dashboard state on logout
+
+- Server inspection confirmed the deployed logout handler only removed browser storage and navigated within the existing React application. This left in-memory dashboard query data available during client-side navigation.
+- Logout now cancels and clears React Query's in-memory cache before removing the session token and user record, then replaces the browser location with `/login`. A subsequent dashboard URL or refresh is evaluated from a fresh unauthenticated application state.
+- Frontend production build passed. Deployment and push await user approval.
+
+## 2026-09-23 -- Improve responsive table and assistant-safe layout
+
+- Data tables now scroll horizontally on constrained screens instead of clipping; long values can wrap, and headings use a readable size.
+- Extra page-bottom spacing keeps final rows and actions reachable above the fixed assistant widget, with mobile-specific table dimensions.
+- Frontend production build passed. User-authorized test-server deployment and Git push await completion.
+
+## 2026-09-23 -- Remove unused administration screens
+
+- Removed Integrations, Team & Roles, Security, and Audit Logs from the Voice AI administration navigation.
+- Direct visits to those legacy URLs now return users to the dashboard; the Calling Number page remains available at its dedicated route.
+
+## 2026-09-23 -- Improve the daily Voice AI workspace UX
+
+- Refined the Dashboard visual hierarchy, metric cards, and hero treatment without changing any displayed data.
+- Improved Customers and Calls filtering, readable table rows, responsive tab controls, and input consistency.
+- Refined Campaign cards and Playground composition for clearer actions, denser useful information, and mobile-friendly controls.
