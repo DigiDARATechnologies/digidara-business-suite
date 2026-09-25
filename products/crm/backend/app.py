@@ -600,29 +600,10 @@ def create_app():
     def index():
         return jsonify({"ok": True, "app": "Digidara CRM", "frontend": "http://localhost:5173"})
 
-    if is_sqlite(app):
-        with app.app_context():
-            db.create_all()
-        ensure_tenant_columns(app)
-        ensure_company_settings_columns(app)
-        ensure_lead_columns(app)
-        ensure_campaign_columns(app)
-        ensure_lead_integration_columns(app)
-        ensure_task_planning_columns(app)
-        ensure_user_access_columns(app)
-        ensure_customer_conversion_rules(app)
-    else:
+    # Web and worker starts must never run DDL or seed data. Operators run
+    # prepare_database.py during setup or a reviewed schema upgrade instead.
+    if not is_sqlite(app):
         validate_mysql_schema(app)
-        ensure_tenant_columns(app)
-        ensure_lead_integration_columns(app)
-        ensure_user_access_columns(app)
-    ensure_ai_chat_columns(app)
-    ensure_ai_followup_columns(app)
-    ensure_role_permissions(app)
-    with app.app_context():
-        from services.ai_followup_service import seed_sequence_templates
-        seed_sequence_templates()
-        db.session.commit()
 
     return app
 

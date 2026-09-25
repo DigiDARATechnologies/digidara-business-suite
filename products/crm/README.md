@@ -31,11 +31,19 @@ DB_NAME=digidara_crm12
 
 Create a dedicated `crm_app` account scoped to the CRM schema and replace
 `YOUR_UNIQUE_CRM_APP_PASSWORD` in `backend/.env`. Do not use the shared MySQL
-root account. The database name is `digidara_crm12`. Startup currently calls
-`db.create_all()`, so this account needs schema-scoped DDL as well as DML until
-schema migrations are separated from runtime; it does not need global grants.
+root account. The database name is `digidara_crm12`. Normal web and worker
+startup does not run DDL. Apply reviewed migrations with a migration account;
+the runtime account needs only its normal application privileges.
 
 Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. The schema contains no user accounts or reusable passwords. Before the first run, set `INITIAL_ADMIN_EMAIL` and a unique `INITIAL_ADMIN_PASSWORD` of at least 12 characters. It does not insert demo CRM records unless you explicitly pass `--demo`.
+
+For an existing installation, back up the database and apply the required
+versioned SQL migrations before deploying new code. Run `python
+prepare_database.py` once as a deliberate upgrade/setup step to apply legacy
+compatibility changes and seed missing defaults. Do not put this command in a
+web or worker start command; subsequent `python app.py` starts are read-only
+with respect to schema. For SQLite development, `prepare_database.py` also
+creates tables; `python app.py` does not.
 
 ## Run Step By Step
 

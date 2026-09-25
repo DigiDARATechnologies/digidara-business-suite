@@ -6,6 +6,7 @@ from pathlib import Path
 os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 import pymysql
 from app import create_app
+from prepare_database import prepare_database
 from extensions import db
 from models import ActivityLog, Batch, Campaign, CompanySettings, Course, Customer, Lead, Notification, Student, Task, User
 from routes.utils import current_tenant_id
@@ -279,6 +280,8 @@ if __name__ == "__main__":
             raise SystemExit(1)
         run_schema_sql()
         app = create_app()
+
+    prepare_database(app)
 
     with app.app_context():
         admin = ensure_initial_admin()
