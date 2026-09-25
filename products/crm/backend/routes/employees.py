@@ -10,6 +10,7 @@ from models import (
 )
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
 from services.notification_service import notify_user_and_admins
+from validation_helpers import validate_email, validate_password, validate_phone, validate_required_string
 from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model
 
 bp = Blueprint("employees", __name__, url_prefix="/api/employees")
@@ -167,22 +168,54 @@ def update_role(key):
 @permission_required("employees", "create")
 def create_employee():
     data = request.get_json() or {}
+    
+    # Validate required fields
+    required_fields = ["name", "phone", "email", "branch", "department", "role"]
+    for field in required_fields:
+        value = data.get(field)
+        if not value or (isinstance(value, str) and not value.strip()):
+            return jsonify({"message": f"{field.replace('_', ' ').title()} is required"}), 400
+    
+    # Validate email format
+    email = data.get("email", "").strip().lower()
+    is_valid, error = validate_email(email)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Validate phone format
+    phone = data.get("phone", "").strip()
+    is_valid, error = validate_phone(phone)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Validate password
     password = data.get("password", "")
-    required_fields = ("name", "phone", "email", "branch", "department", "role")
-    if any(not str(data.get(field, "")).strip() for field in required_fields) or not password:
-        return jsonify({"message": "Please complete all employee fields."}), 400
-    if password != data.get("confirm_password", ""):
-        return jsonify({"message": "Passwords do not match."}), 400
-    if len(password) < 8:
-        return jsonify({"message": "Password must contain at least 8 characters."}), 400
+    confirm_password = data.get("confirm_password", "")
+    is_valid, error = validate_password(password, confirm_password)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Validate string fields
+    for field in ["name", "branch", "department"]:
+        value = data.get(field, "").strip()
+        is_valid, error = validate_required_string(value, field.replace('_', ' ').title(), min_length=2)
+        if not is_valid:
+            return jsonify({"message": error}), 400
+    
+    # Validate role
     role, error = valid_role_or_error(data.get("role"))
     if error:
         return error
+    
+    # Check permissions for role assignment
     if current_user().role != "admin" and role.key != "staff":
         return jsonify({"message": "Only an administrator can assign elevated or custom roles."}), 403
-    email = data.get("email", "").strip().lower()
+    
+    # Check for duplicate email
     if User.query.filter_by(tenant_id=current_tenant_id(), email=email).first():
         return jsonify({"message": "Email already exists."}), 409
+    
+    # Create user
     user = update_model(User(tenant_id=current_tenant_id()), data, ["name", "phone", "branch", "department", "avatar_color"])
     user.role = role.key
     user.email = email

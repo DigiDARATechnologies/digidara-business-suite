@@ -6,6 +6,7 @@ from permissions import has_permission
 from services.email_service import send_email
 from services.notification_service import notify_user_and_admins
 from services.whatsapp_service import send_whatsapp
+from validation_helpers import validate_title
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
@@ -245,6 +246,13 @@ def assignees():
 def create_task():
     data = request.get_json() or {}
     user = current_user()
+    
+    # Validate title
+    title = data.get("title", "")
+    is_valid, error = validate_title(title, "Task title")
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
     task = update_model(Task(created_by=user.id, tenant_id=user.tenant_id), data, ALLOWED)
     if not has_permission(user, "tasks", "assign"):
         task.assigned_to = user.id
