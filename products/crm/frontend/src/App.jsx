@@ -64,6 +64,7 @@ export default function App() {
       <Suspense fallback={<div className="boot">Loading Digidara CRM...</div>}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/t/:tenantSlug/login" element={<Login />} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<PrivateRoute page="dashboard"><Dashboard /></PrivateRoute>} />
           <Route path="/leads" element={<PrivateRoute page="leads"><Leads /></PrivateRoute>} />

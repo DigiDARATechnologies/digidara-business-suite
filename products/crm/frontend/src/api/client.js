@@ -7,6 +7,7 @@ const isLocalFrontend = frontendHost === "localhost" || frontendHost === "127.0.
 const baseURL = isLocalFrontend
   ? `http://${frontendHost}:5002/api`
   : import.meta.env.VITE_API_URL || "/api";
+export const API_BASE_URL = baseURL;
 // Keep network failures from leaving forms in a permanent loading state. The
 // backend's slowest external request (WhatsApp) is capped at 15 seconds, so a
 // 20-second browser timeout gives it time to return a useful error first.
@@ -42,7 +43,7 @@ export function sessionIsIdle(now = Date.now()) {
 }
 
 function isPublicAuthRequest(url = "") {
-  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso"]
+  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso", "/auth/google/"]
     .some((path) => url.includes(path));
 }
 
