@@ -46,13 +46,13 @@ export default function App() {
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/knowledge-base" element={<KnowledgeBase />} />
               <Route path="/my-knowledge-base" element={<TenantKnowledgeBase />} />
-              <Route path="/integrations" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/integrations" element={<AdminPage type="integrations" />} />
               <Route path="/integrations/plivo-number" element={<PlivoProvisioning />} />
-              <Route path="/team" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/team" element={<AdminPage type="team" />} />
               <Route path="/billing" element={<AdminPage type="billing" />} />
               <Route path="/razorpay-test" element={<RazorpayTest />} />
-              <Route path="/audit-logs" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/security" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/audit-logs" element={<AdminPage type="audit" />} />
+              <Route path="/security" element={<AdminPage type="security" />} />
               <Route path="/settings" element={<SettingsCenter />} />
             </Route>
           </Route>
