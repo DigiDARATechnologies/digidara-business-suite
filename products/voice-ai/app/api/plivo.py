@@ -82,8 +82,8 @@ def _ensure_language_prompt_audio(allow_synthesis: bool = True) -> Path:
         if _prompt_failed_at is not None and time.monotonic() - _prompt_failed_at < _PROMPT_FAILURE_COOLDOWN_SECONDS:
             raise RuntimeError("language prompt synthesis recently failed; cooling down")
         try:
-            from app.services.elevenlabs_service import text_to_speech_elevenlabs
-            audio = text_to_speech_elevenlabs(_LANGUAGE_PROMPT_TEXT, language="tamil")
+            from app.services.elevenlabs_service import text_to_speech_elevenlabs_wav
+            audio = text_to_speech_elevenlabs_wav(_LANGUAGE_PROMPT_TEXT, language="tamil")
             path.parent.mkdir(parents=True, exist_ok=True)
             temporary = path.with_suffix(".tmp")
             temporary.write_bytes(normalize_language_prompt_wav(audio))

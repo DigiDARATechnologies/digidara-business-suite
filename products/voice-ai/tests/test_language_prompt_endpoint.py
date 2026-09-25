@@ -39,7 +39,7 @@ class PromptEndpointTests(unittest.TestCase):
         self.client = TestClient(app, raise_server_exceptions=False)
         self.clip = Path(self.tmp.name) / "language_prompt_v3.wav"
         self.url = "/api/plivo/language-prompt-v2.wav"
-        self.render = patch("app.services.elevenlabs_service.text_to_speech_elevenlabs", return_value=b"raw-audio")
+        self.render = patch("app.services.elevenlabs_service.text_to_speech_elevenlabs_wav", return_value=b"raw-audio")
         self.normalize = patch.object(plivo, "normalize_language_prompt_wav", side_effect=lambda audio: b"RIFF-clip:" + audio)
 
     def test_an_anonymous_request_never_triggers_a_paid_render(self):
@@ -75,7 +75,7 @@ class PromptEndpointTests(unittest.TestCase):
 
     def test_a_failing_provider_is_tried_once_then_left_alone_for_the_cooldown(self):
         token = {"t": plivo.language_prompt_token()}
-        failing = patch("app.services.elevenlabs_service.text_to_speech_elevenlabs", side_effect=RuntimeError("elevenlabs 429"))
+        failing = patch("app.services.elevenlabs_service.text_to_speech_elevenlabs_wav", side_effect=RuntimeError("elevenlabs 429"))
         with failing as tts, self.normalize:
             codes = [self.client.get(self.url, params=token).status_code for _ in range(6)]
         self.assertEqual([503] * 6, codes)
@@ -84,7 +84,7 @@ class PromptEndpointTests(unittest.TestCase):
 
     def test_synthesis_is_retried_after_the_cooldown(self):
         token = {"t": plivo.language_prompt_token()}
-        with patch("app.services.elevenlabs_service.text_to_speech_elevenlabs", side_effect=RuntimeError("down")), self.normalize:
+        with patch("app.services.elevenlabs_service.text_to_speech_elevenlabs_wav", side_effect=RuntimeError("down")), self.normalize:
             self.assertEqual(503, self.client.get(self.url, params=token).status_code)
         plivo._prompt_failed_at = time.monotonic() - plivo._PROMPT_FAILURE_COOLDOWN_SECONDS - 1
         with self.render as tts, self.normalize:
@@ -100,7 +100,7 @@ class PromptEndpointTests(unittest.TestCase):
             return b"raw-audio"
 
         results = []
-        with patch("app.services.elevenlabs_service.text_to_speech_elevenlabs", side_effect=slow_render), self.normalize:
+        with patch("app.services.elevenlabs_service.text_to_speech_elevenlabs_wav", side_effect=slow_render), self.normalize:
             threads = [threading.Thread(target=lambda: results.append(plivo._ensure_language_prompt_audio(True))) for _ in range(6)]
             for thread in threads:
                 thread.start()
