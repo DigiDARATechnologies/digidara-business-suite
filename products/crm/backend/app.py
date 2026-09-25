@@ -59,6 +59,8 @@ MYSQL_REQUIRED_TABLES = {
     "login_otp_challenges",
     "auth_rate_limits",
     "auth_sessions",
+    "user_identities",
+    "oauth_login_transactions",
     "integrations",
 }
 
@@ -79,6 +81,7 @@ TENANT_OWNED_TABLES = [
     "campaign_recipients", "whatsapp_templates", "message_events",
     "message_logs", "communication_summaries", "activity_log",
     "notifications", "company_settings", "integrations",
+    "user_identities", "oauth_login_transactions",
 ]
 
 

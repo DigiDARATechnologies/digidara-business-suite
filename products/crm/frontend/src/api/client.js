@@ -3,6 +3,7 @@ import axios from "axios";
 // Use the same origin for API calls and auth cookies in every environment.
 // Vite (development) and nginx (container) forward /api to the backend.
 const baseURL = "/api";
+export const API_BASE_URL = baseURL;
 // Keep network failures from leaving forms in a permanent loading state. The
 // backend's slowest external request (WhatsApp) is capped at 15 seconds, so a
 // 20-second browser timeout gives it time to return a useful error first.
@@ -38,7 +39,7 @@ export function sessionIsIdle(now = Date.now()) {
 }
 
 function isPublicAuthRequest(url = "") {
-  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso"]
+  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso", "/auth/google/"]
     .some((path) => url.includes(path));
 }
 

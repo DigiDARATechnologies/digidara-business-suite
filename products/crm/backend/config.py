@@ -1,9 +1,16 @@
 import os
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
-load_dotenv()
+# Local development historically used backend/.env, while Docker Compose and
+# the product root use products/crm/.env. Preserve backend/.env as the local
+# override and fill only missing values from the product-level file. Real
+# process/container environment variables remain authoritative.
+CONFIG_DIR = Path(__file__).resolve().parent
+load_dotenv(CONFIG_DIR / ".env")
+load_dotenv(CONFIG_DIR.parent / ".env")
 
 RETIRED_GROQ_MODELS = {
     "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
@@ -81,6 +88,7 @@ class Config:
     AUTH_LOGIN_RATE_LIMIT = os.getenv("AUTH_LOGIN_RATE_LIMIT", "5 per minute")
     AUTH_LOGIN_ACCOUNT_RATE_LIMIT = os.getenv("AUTH_LOGIN_ACCOUNT_RATE_LIMIT", AUTH_LOGIN_RATE_LIMIT)
     AUTH_LOGIN_IP_RATE_LIMIT = os.getenv("AUTH_LOGIN_IP_RATE_LIMIT", "30 per minute")
+    AUTH_GOOGLE_START_RATE_LIMIT = os.getenv("AUTH_GOOGLE_START_RATE_LIMIT", "10 per minute")
     AUTH_LOGIN_RATE_WINDOW_SECONDS = max(10, int(os.getenv("AUTH_LOGIN_RATE_WINDOW_SECONDS", "60")))
     AUTH_LOGIN_PROXY_HOPS = max(0, int(os.getenv("AUTH_LOGIN_PROXY_HOPS", "0")))
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or mysql_database_url()
@@ -100,6 +108,12 @@ class Config:
     # Shared login: must match People's PEOPLE_CRM_SSO_SECRET exactly. Empty
     # disables the /api/auth/sso endpoint entirely (opt-in infrastructure).
     PEOPLE_CRM_SSO_SECRET = os.getenv("PEOPLE_CRM_SSO_SECRET", "")
+    GOOGLE_OIDC_ENABLED = os.getenv("GOOGLE_OIDC_ENABLED", "0") == "1"
+    GOOGLE_OIDC_CLIENT_ID = os.getenv("GOOGLE_OIDC_CLIENT_ID", "").strip()
+    GOOGLE_OIDC_CLIENT_SECRET = os.getenv("GOOGLE_OIDC_CLIENT_SECRET", "").strip()
+    GOOGLE_OIDC_REDIRECT_URI = os.getenv("GOOGLE_OIDC_REDIRECT_URI", "").strip()
+    GOOGLE_OIDC_STATE_TTL_SECONDS = max(60, min(600, int(os.getenv("GOOGLE_OIDC_STATE_TTL_SECONDS", "300"))))
+    CRM_FRONTEND_URL = os.getenv("CRM_FRONTEND_URL", "http://localhost:5173").rstrip("/")
     INTEGRATION_ALLOWED_SOURCES = [
         value.strip().lower()
         for value in os.getenv("INTEGRATION_ALLOWED_SOURCES", "whatsapp,chatbot,website,google_form,voice_ai").split(",")
