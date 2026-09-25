@@ -4,21 +4,21 @@
 -- Run this full file in MySQL Workbench to create the database
 -- used by the Flask + React CRM application.
 --
--- Database/schema name: digidara_crm13
+-- Database/schema name: digidara_crm12
 --
 -- Backend .env format:
 -- DB_HOST=localhost
 -- DB_PORT=3306
 -- DB_USER=crm_app (create a dedicated account with only CRM schema privileges)
 -- DB_PASSWORD=YOUR_MYSQL_PASSWORD
--- DB_NAME=digidara_crm13
+-- DB_NAME=digidara_crm12
 -- ============================================================
 
-CREATE DATABASE IF NOT EXISTS digidara_crm13
+CREATE DATABASE IF NOT EXISTS digidara_crm12
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 
-USE digidara_crm13;
+USE digidara_crm12;
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
@@ -1868,7 +1868,7 @@ WHERE agency_id = 2 AND type = 'whatsapp';
 
 -- Quick check after running:
 -- SHOW DATABASES;
--- USE digidara_crm13;
+-- USE digidara_crm12;
 -- SHOW TABLES;
 -- SELECT id, name, email, role FROM users;
  

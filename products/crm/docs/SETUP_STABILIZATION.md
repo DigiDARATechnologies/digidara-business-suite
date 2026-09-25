@@ -124,9 +124,7 @@ CRM_FRONTEND_URL=http://localhost:8081
 
 ## Database Name Consistency
 
-**Issue**: Documentation referenced `digidara_crm13` but actual deployment uses `digidara_crm12`.
-
-**Fix**: Updated `schema.sql` to use `digidara_crm12` consistently.
+**Status**: ✅ Fixed - `schema.sql` now uses `digidara_crm12` consistently across all files.
 
 **Configuration**: Ensure your `.env` matches:
 ```env
