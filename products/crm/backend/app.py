@@ -69,10 +69,9 @@ def is_sqlite(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite")
 
 
-# Every table that carries a tenant_id column (all models except Role/
-# RolePermission, which stay tenant-agnostic -- see models/role.py,
-# models/role_permission.py and migrations/20260916_tenant_isolation.sql).
+# Every table that carries a tenant_id column.
 TENANT_OWNED_TABLES = [
+    "roles", "role_permissions",
     "users", "login_otp_challenges", "leads", "ai_followup_history",
     "ai_followup_templates", "ai_followup_prompt_logs", "customers",
     "customer_notes", "customer_documents", "tasks", "meeting_invites",
@@ -133,6 +132,13 @@ def validate_mysql_schema(app):
                 f"against database '{app.config['SQLALCHEMY_DATABASE_URI'].rsplit('/', 1)[-1]}' "
                 f"before starting the backend. Missing tables: {', '.join(missing)}"
             )
+        scoped = set(db.session.execute(text(
+            "SELECT TABLE_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('roles', 'role_permissions') "
+            "AND COLUMN_NAME = 'tenant_id'"
+        )).scalars().all())
+        if scoped != {"roles", "role_permissions"}:
+            raise RuntimeError("Tenant role migration is required before starting the CRM: run migrations/20260925_tenant_roles_permissions.sql")
 
 
 def ensure_company_settings_columns(app):
@@ -506,18 +512,21 @@ def ensure_role_permissions(app):
             if name not in existing:
                 db.session.execute(text(f"ALTER TABLE role_permissions ADD COLUMN {name} {kind}"))
         db.session.commit()
-        for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
-            if not Role.query.filter_by(key=key).first():
-                db.session.add(Role(key=key, label=label, description=description, is_system=1, is_active=1))
+        from models import Tenant
+        tenant_ids = [tenant_id for (tenant_id,) in db.session.query(Tenant.id).all()]
+        for tenant_id in tenant_ids:
+            for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
+                if not Role.query.filter_by(tenant_id=tenant_id, key=key).first():
+                    db.session.add(Role(tenant_id=tenant_id, key=key, label=label, description=description, is_system=1, is_active=1))
         db.session.flush()
-        configured_roles = [{"key": role.key} for role in Role.query.filter(Role.is_active == 1).all()]
-        for role in configured_roles:
-            role_key = role["key"]
+        for role in Role.query.filter(Role.is_active == 1).all():
+            role_key = role.key
             for page in PERMISSION_PAGES:
                 for action in page["actions"]:
-                    exists = RolePermission.query.filter_by(role=role_key, page_key=page["key"], action=action).first()
+                    exists = RolePermission.query.filter_by(tenant_id=role.tenant_id, role=role_key, page_key=page["key"], action=action).first()
                     if not exists:
                         db.session.add(RolePermission(
+                            tenant_id=role.tenant_id,
                             role=role_key,
                             page_key=page["key"],
                             action=action,

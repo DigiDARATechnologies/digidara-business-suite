@@ -278,8 +278,8 @@ class AIChatConversationTestCase(unittest.TestCase):
         db.session.add_all([staff, other])
         db.session.flush()
         db.session.add_all([
-            RolePermission(role="staff", page_key="campaigns", action="view", allowed=1),
-            RolePermission(role="staff", page_key="workflows", action="view", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="campaigns", action="view", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="workflows", action="view", allowed=1),
             Campaign(name="My Campaign", channel="email", audience="leads", message_body="Hello", created_by=staff.id, tenant_id=1),
             Campaign(name="Other Campaign", channel="email", audience="leads", message_body="Hello", created_by=other.id, tenant_id=1),
             WorkflowRule(name="My Workflow", actions="[]", created_by=staff.id, tenant_id=1),

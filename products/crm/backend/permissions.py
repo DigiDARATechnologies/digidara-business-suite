@@ -41,15 +41,20 @@ STAFF_DEFAULTS = {
 }
 
 
-def permission_role(role):
+def permission_role(role, tenant_id=None):
     value = ROLE_ALIASES.get(role or "staff", role or "staff")
     if value in {item["key"] for item in PERMISSION_ROLES}:
         return value
-    return value if Role.query.filter_by(key=value, is_active=1).first() else "staff"
+    return value if Role.query.filter_by(tenant_id=tenant_id or _tenant_id(), key=value, is_active=1).first() else "staff"
+
+
+def _tenant_id():
+    from flask import g, has_request_context
+    return (getattr(g, "tenant_id", None) or 1) if has_request_context() else 1
 
 
 def role_definitions(include_inactive=False):
-    query = Role.query
+    query = Role.query.filter_by(tenant_id=_tenant_id())
     if not include_inactive:
         query = query.filter(Role.is_active == 1)
     return [role.to_dict() for role in query.order_by(Role.is_system.desc(), Role.label).all()]
@@ -64,14 +69,14 @@ def default_allowed(role, page_key, action):
     return False
 
 
-def serialize_permissions(role):
-    role = permission_role(role)
+def serialize_permissions(role, tenant_id=None):
+    role = permission_role(role, tenant_id)
     if role == "admin":
         return {
             page["key"]: {action: True for action in page["actions"]}
             for page in PERMISSION_PAGES
         }
-    rows = RolePermission.query.filter_by(role=role).all()
+    rows = RolePermission.query.filter_by(tenant_id=tenant_id or _tenant_id(), role=role).all()
     configured = {(row.page_key, row.action): bool(row.allowed) for row in rows}
     result = {}
     for page in PERMISSION_PAGES:
@@ -87,4 +92,4 @@ def has_permission(user, page_key, action="view"):
         return False
     if page_key not in PAGE_LOOKUP or action not in PAGE_LOOKUP[page_key]["actions"]:
         return False
-    return bool(serialize_permissions(user.role).get(page_key, {}).get(action))
+    return bool(serialize_permissions(user.role, user.tenant_id).get(page_key, {}).get(action))
