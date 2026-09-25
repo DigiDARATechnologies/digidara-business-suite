@@ -212,7 +212,7 @@ body { background: var(--page); -webkit-font-smoothing: antialiased; }
 @media (max-width: 640px) {
   .calls-filters { grid-template-columns: 1fr; }
 }
-.calls-table td { font-variant-numeric: tabular-nums; }
+.calls-table td:nth-child(6) { font-variant-numeric: tabular-nums; }
 
 /* ================================================================ Campaigns */
 .campaign-grid .card {
@@ -259,3 +259,161 @@ body { background: var(--page); -webkit-font-smoothing: antialiased; }
 .badge-gray::before { display: none; }                 /* neutral / empty values: no status dot */
 .badge-gray { padding-inline: 10px; }
 .customers-table td:nth-child(4) { text-transform: capitalize; }
+
+/* ============================================================================
+   Round 2: Leads, Analytics, Playground, Knowledge Base, My Knowledge Base,
+   Settings, Usage & Billing. Still visual only.
+   ========================================================================== */
+
+/* the older ProductPages header uses a thin title -- make it match */
+.page-heading h1 { font-weight: 800 !important; }
+
+/* ================================================================ Leads (kanban) */
+.kanban { gap: 16px !important; }
+.kanban > section {
+  padding: 14px !important;
+  border-radius: var(--radius-lg) !important;
+  border: 1px solid var(--line) !important;
+  background: color-mix(in srgb, var(--col-soft, var(--surface-2)) 55%, var(--surface)) !important;
+  position: relative;
+  overflow: hidden;
+}
+.kanban > section::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: var(--col, var(--accent));
+}
+.kanban > section:nth-child(1) { --col: var(--c-rose);  --col-soft: var(--c-rose-soft); }   /* hot */
+.kanban > section:nth-child(2) { --col: var(--c-amber); --col-soft: var(--c-amber-soft); }  /* warm */
+.kanban > section:nth-child(3) { --col: var(--c-sky);   --col-soft: var(--c-sky-soft); }    /* cold */
+.kanban > section:nth-child(4) { --col: #94a3b8;        --col-soft: var(--surface-2); }     /* unscored */
+.kanban h2 {
+  margin: 6px 4px 14px !important;
+  font-size: 13px !important;
+  font-weight: 800;
+  text-transform: capitalize;
+  color: var(--ink);
+  align-items: center;
+}
+.kanban h2 span {
+  border-radius: 999px !important;
+  padding: 2px 9px !important;
+  background: var(--surface) !important;
+  color: var(--col) !important;
+  border: 1px solid color-mix(in srgb, var(--col) 30%, transparent);
+}
+.kanban article {
+  border-radius: 14px !important;
+  padding: 14px 14px 12px !important;
+  border-color: var(--line) !important;
+}
+.kanban article:hover { box-shadow: var(--shadow-hover) !important; }
+.lead-title { display: flex; align-items: center; gap: 10px; }
+.lead-title span {
+  display: grid; place-items: center;
+  width: 34px; height: 34px;
+  border-radius: 999px;
+  background: var(--col-soft, var(--accent-soft)) !important;
+  color: var(--col, var(--accent)) !important;
+  font-size: 11px; font-weight: 800;
+}
+.lead-title b { font-size: 14px; }
+.kanban article small { text-transform: capitalize; font-size: 12px !important; }
+.kanban article a { font-size: 12px !important; }
+.score-row {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px; color: var(--muted);
+}
+.score-row b {
+  min-width: 34px; text-align: center;
+  padding: 2px 8px; border-radius: 999px;
+  background: var(--col-soft, var(--accent-soft));
+  color: var(--col, var(--accent));
+  font-size: 12px;
+}
+
+/* ================================================================ Analytics + Billing
+   (share the metric cards styled in round 1; tables get tabular numbers) */
+.modern-table td:not(:first-child), .table td:not(:first-child) { font-variant-numeric: tabular-nums; }
+.panel > h2 + .table-scroll, .panel > h2 + .table-wrap { margin-top: 6px; }
+.panel p.text-sm.text-slate-500 { margin-top: 12px; line-height: 1.55; }
+
+/* plan cards */
+.plan-card {
+  position: relative;
+  border-radius: var(--radius-lg) !important;
+  background: var(--surface) !important;
+  box-shadow: var(--shadow);
+  padding: 22px !important;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.plan-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-hover); }
+.plan-card h3 { font-size: 17px !important; }
+.plan-card:nth-child(1) { border-top: 4px solid var(--c-teal) !important; }
+.plan-card:nth-child(2) {
+  border: 2px solid var(--accent) !important;
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 55%) !important;
+}
+
+.plan-card:nth-child(3) { border-top: 4px solid var(--c-violet) !important; }
+
+/* ================================================================ Playground */
+.playground-lab > article, .playground-conversation { border-radius: var(--radius-lg) !important; }
+.playground-conversation-history {
+  background:
+    radial-gradient(circle at 20% 10%, var(--c-blue-soft), transparent 40%),
+    radial-gradient(circle at 85% 80%, var(--c-violet-soft), transparent 40%);
+  border-radius: 14px;
+}
+.playground-lab-composer { border-radius: 999px !important; padding: 6px 6px 6px 14px !important; background: var(--surface) !important; }
+.playground-lab-send { border-radius: 999px !important; padding-inline: 20px !important; }
+.playground-lab select.field { font-weight: 600; }
+
+/* ================================================================ Knowledge Base (shared) */
+.kb-nav { display: flex; flex-direction: column; gap: 2px; }
+.kb-nav-item {
+  border-radius: 10px !important;
+  text-transform: capitalize;
+  font-weight: 600;
+  color: #3c4a63;
+  transition: background-color .15s ease, color .15s ease;
+}
+.kb-nav-item:hover { background: var(--surface-2) !important; color: var(--accent); }
+.kb-nav-item-active {
+  background: var(--accent-soft) !important;
+  color: var(--accent-strong) !important;
+  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 700;
+}
+:root[data-theme="dark"] .kb-nav-item { color: var(--muted); }
+:root[data-theme="dark"] .kb-nav-item-active { color: var(--c-blue) !important; }
+.kb-doc-row, .org-kb-doc-row {
+  border-radius: 14px !important;
+  border: 1px solid var(--line) !important;
+  background: var(--surface) !important;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.kb-doc-row:hover, .org-kb-doc-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line)) !important;
+  box-shadow: var(--shadow);
+}
+.kb-doc-row .icon-btn:hover, .org-kb-doc-row .icon-btn:hover {
+  background: var(--c-rose-soft); color: var(--c-rose); border-color: color-mix(in srgb, var(--c-rose) 30%, var(--line));
+}
+.kb-chunk { border-radius: 12px !important; }
+
+/* ================================================================ Settings */
+.settings-layout { gap: 16px !important; align-items: start; }
+.settings-layout .panel h2 { display: flex; align-items: center; gap: 10px; }
+.settings-layout .panel h2::before {
+  content: "";
+  width: 10px; height: 10px; border-radius: 3px;
+  background: var(--accent);
+}
+.settings-layout .panel:nth-child(2) h2::before { background: var(--c-violet); }
+.settings-layout .panel:nth-child(3) h2::before { background: var(--c-teal); }
+.empty-state { color: var(--muted); }
