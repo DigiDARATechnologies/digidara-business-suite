@@ -1,11 +1,13 @@
 import os
+import logging
 from datetime import datetime
 from threading import Event, Thread
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 from sqlalchemy import text
 from config import Config, validate_security_secrets
 from extensions import cors, db, jwt
+from error_handlers import register_error_handlers
 from routes.auth import bp as auth_bp
 from routes.ai_copilot import bp as ai_copilot_bp
 from routes.ai_followups import bp as ai_followups_bp
@@ -537,6 +539,7 @@ def ensure_role_permissions(app):
 
 def create_app():
     app = Flask(__name__)
+    app.request_class = CustomRequest  # Use custom request class for JSON parsing
     app.config.from_object(Config)
     # Read signing keys for each app instance rather than relying on Config's
     # import-time snapshot. This also makes rotations effective on restart.
@@ -544,7 +547,32 @@ def create_app():
     app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "")
     validate_security_secrets(app.config)
     app.url_map.strict_slashes = False
-
+    
+    # Add middleware to convert HTML errors to JSON
+    @app.after_request
+    def ensure_json_response(response):
+        """Convert HTML error responses to JSON"""
+        if response.content_type and 'text/html' in response.content_type:
+            if response.status_code >= 400:
+                return jsonify({
+                    "error": True,
+                    "message": f"HTTP {response.status_code} error",
+                    "status_code": response.status_code
+                }), response.status_code
+        return response
+    
+    # Configure Flask to return JSON errors instead of HTML
+    @app.errorhandler(400)
+    def handle_bad_request(error):
+        """Handle 400 errors and return JSON instead of HTML"""
+        logging.warning(f"Bad request: {error}")
+        description = str(error.description) if hasattr(error, 'description') else "Bad request"
+        return jsonify({"error": True, "message": description, "status_code": 400}), 400
+    
+    # Register comprehensive error handlers for consistent JSON responses
+    register_error_handlers(app)
+    
+    # Keep existing file upload error handler
     @app.errorhandler(RequestEntityTooLarge)
     def request_too_large(_error):
         limit_mb = app.config["MAX_CONTENT_LENGTH"] / (1024 * 1024)

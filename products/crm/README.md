@@ -289,6 +289,7 @@ For detailed setup guidance, configuration drift prevention, and troubleshooting
 - **Campaign Worker Shutdown**: [docs/CAMPAIGN_WORKER_SHUTDOWN.md](docs/CAMPAIGN_WORKER_SHUTDOWN.md)
 - **Rate Limiter Stabilization**: [docs/RATE_LIMITER_STABILIZATION.md](docs/RATE_LIMITER_STABILIZATION.md)
 - **Session Policy Stabilization**: [docs/SESSION_POLICY_STABILIZATION.md](docs/SESSION_POLICY_STABILIZATION.md)
+- **Error Handling Stabilization**: [docs/ERROR_HANDLING_STABILIZATION.md](docs/ERROR_HANDLING_STABILIZATION.md)
 - **Google Sign-In**: [docs/GOOGLE_SIGN_IN.md](docs/GOOGLE_SIGN_IN.md)
 - **People Shared Login**: [docs/PEOPLE_SHARED_LOGIN.md](docs/PEOPLE_SHARED_LOGIN.md)
 
