@@ -539,7 +539,6 @@ def ensure_role_permissions(app):
 
 def create_app():
     app = Flask(__name__)
-    app.request_class = CustomRequest  # Use custom request class for JSON parsing
     app.config.from_object(Config)
     # Read signing keys for each app instance rather than relying on Config's
     # import-time snapshot. This also makes rotations effective on restart.
