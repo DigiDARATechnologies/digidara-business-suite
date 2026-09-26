@@ -3,15 +3,15 @@ from flask import Blueprint, g, jsonify, request
 from authorization import require_permission
 from db import get_db_connection
 from services.audit_service import close_safely, write_audit
+from services.workforce_validation import ValidationError, validate_department_name
 
 departments_bp = Blueprint("departments", __name__)
 
 
 def _name(data):
-    value = str((data or {}).get("name", "")).strip()
-    if not value or len(value) > 100:
-        return None
-    return value
+    if not isinstance(data, dict):
+        raise ValidationError("Expected an object.")
+    return validate_department_name((data or {}).get("name"))
 
 
 @departments_bp.route("", methods=["GET"])
@@ -34,9 +34,10 @@ def list_departments():
 @departments_bp.route("/", methods=["POST"])
 @require_permission("department.manage")
 def create_department():
-    name = _name(request.get_json(silent=True))
-    if not name:
-        return jsonify(success=False, message="Department name must contain 1 to 100 characters."), 400
+    try:
+        name = _name(request.get_json(silent=True))
+    except ValidationError as error:
+        return jsonify(success=False, message=str(error)), 400
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     try:
         cursor.execute("SELECT id,is_active FROM departments WHERE tenant_id=%s AND LOWER(name)=LOWER(%s) FOR UPDATE", (g.tenant_id, name))
@@ -60,9 +61,10 @@ def create_department():
 @departments_bp.route("/<int:department_id>", methods=["PUT"])
 @require_permission("department.manage")
 def update_department(department_id):
-    name = _name(request.get_json(silent=True))
-    if not name:
-        return jsonify(success=False, message="Department name must contain 1 to 100 characters."), 400
+    try:
+        name = _name(request.get_json(silent=True))
+    except ValidationError as error:
+        return jsonify(success=False, message=str(error)), 400
     conn = get_db_connection(); cursor = conn.cursor(dictionary=True)
     try:
         cursor.execute("SELECT id,name FROM departments WHERE id=%s AND tenant_id=%s FOR UPDATE", (department_id, g.tenant_id))

@@ -12,6 +12,11 @@ from authorization import can_access_employee, has_permission, require_permissio
 from services.audit_service import write_audit, close_safely
 from session_security import revoke_user_sessions
 from services.chatbot_live_data import today_local
+from services.workforce_validation import (
+    ValidationError,
+    generated_username,
+    validate_employee_payload,
+)
 
 employees_bp = Blueprint('employees', __name__)
 
@@ -291,26 +296,24 @@ def get_employee_by_email(email):
 @employees_bp.route('/', methods=['POST'])
 @require_permission("employee.create")
 def create_employee():
-    data = request.json
+    data = request.get_json(silent=True) or {}
+    try:
+        validated = validate_employee_payload(data, require_identity=True)
+    except ValidationError as error:
+        return jsonify(success=False, message=str(error)), 400
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     
     try:
         # Validate required fields - accept camelCase or snake_case
-        first_name = str(data.get('firstName', data.get('first_name', ''))).strip()
-        last_name = str(data.get('lastName', data.get('last_name', ''))).strip()
-        email = str(data.get('email', '')).strip()
-        
-        if not first_name or not last_name or not email:
-            return jsonify({
-                'success': False, 
-                'message': 'Missing required fields: firstName/first_name, lastName/last_name, and email are required'
-            }), 400
+        first_name = validated['first_name']
+        last_name = validated['last_name']
+        email = validated['email']
         
         # Clean and validate data with proper types
-        phone = str(data.get('phone', '')).strip() if data.get('phone') else ''
+        phone = validated.get('phone', '')
         department_id = data.get('department_id', data.get('departmentId'))
-        department = str(data.get('department', '')).strip()
+        department = validated.get('department', '')
         if department_id is not None:
             if type(department_id) is not int:
                 return jsonify(success=False, message='Invalid department.'), 400
@@ -327,28 +330,13 @@ def create_employee():
             department, department_id = selected_department['name'], selected_department['id']
         else:
             department, department_id = 'General', None
-        designation = str(data.get('designation', data.get('role', 'Employee'))).strip() if data.get('designation') or data.get('role') else 'Employee'
+        designation = validated.get('designation', 'Employee')
         
         # Convert numeric fields properly
-        try:
-            basic_salary = float(data.get('basicSalary', data.get('basic_salary', 0))) if data.get('basicSalary') or data.get('basic_salary') else 0.0
-        except (ValueError, TypeError):
-            basic_salary = 0.0
-            
-        try:
-            hra = float(data.get('hra', 0)) if data.get('hra') else 0.0
-        except (ValueError, TypeError):
-            hra = 0.0
-            
-        try:
-            allowances = float(data.get('allowances', 0)) if data.get('allowances') else 0.0
-        except (ValueError, TypeError):
-            allowances = 0.0
-            
-        try:
-            deductions = float(data.get('deductions', 0)) if data.get('deductions') else 0.0
-        except (ValueError, TypeError):
-            deductions = 0.0
+        basic_salary = validated.get('basic_salary', 0.0)
+        hra = validated.get('hra', 0.0)
+        allowances = validated.get('allowances', 0.0)
+        deductions = validated.get('deductions', 0.0)
         
         status = str(data.get('status', 'Active')).strip() if data.get('status') else 'Active'
         joining_date_raw = data.get('joiningDate', data.get('joining_date')) if data.get('joiningDate') or data.get('joining_date') else None
@@ -363,7 +351,7 @@ def create_employee():
             except Exception:
                 joining_date = joining_date_raw
 
-        employment_type = str(data.get('employmentType', data.get('employment_type', 'Full-time'))).strip() if data.get('employmentType') or data.get('employment_type') else 'Full-time'
+        employment_type = validated.get('employment_type', 'Full-time')
         
         query = """
             INSERT INTO employees (
@@ -379,7 +367,7 @@ def create_employee():
         
         cursor.execute(query, values)
         new_id = cursor.lastrowid
-        base_user = f"{first_name.lower()}{new_id}"
+        base_user = generated_username(first_name, new_id)
         activation_token = secrets.token_urlsafe(32)
         hashed_pw = hash_password(secrets.token_urlsafe(32))
         cursor.execute("""
@@ -411,7 +399,12 @@ def create_employee():
     except Exception as error:
         conn.rollback()
         duplicate = isinstance(error, mysql.connector.Error) and error.errno == 1062
-        return jsonify(success=False, message='Account or employee already exists.' if duplicate else 'Employee provisioning failed.'), 409 if duplicate else 500
+        invalid_data = isinstance(error, mysql.connector.DataError)
+        if duplicate:
+            return jsonify(success=False, message='Account or employee already exists.'), 409
+        if invalid_data:
+            return jsonify(success=False, message='One or more values exceed the supported format or length.'), 400
+        return jsonify(success=False, message='Employee provisioning failed.'), 500
     finally:
         from services.audit_service import close_safely
         close_safely(cursor, conn)
@@ -443,6 +436,10 @@ def update_employee(id):
         if not isinstance(raw, dict):
             return jsonify({'success': False, 'message': 'Expected an object'}), 400
         data = normalize_update_fields(raw)
+        try:
+            data.update(validate_employee_payload(data))
+        except ValidationError as error:
+            return jsonify({'success': False, 'message': str(error)}), 400
         allowed = (ADMIN_UPDATE_FIELDS | {'department_id'}) if has_permission('employee.update') else SELF_UPDATE_FIELDS
         department_id = data.pop('department_id', data.pop('departmentId', raw.get('departmentId')))
         # Authorize the requested field before resolving a department.  This
