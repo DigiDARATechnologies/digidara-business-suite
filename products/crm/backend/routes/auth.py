@@ -986,11 +986,12 @@ def refresh():
     token_policy = get_jwt().get("session_policy")
     
     if token_policy != current_policy:
+        if not token_policy:
+            return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
         try:
             from session_policy import check_policy_migration
-            should_invalidate, message = check_policy_migration(token_policy, current_policy)
-            if should_invalidate:
-                return jsonify({"message": message}), 401
+            _, message = check_policy_migration(token_policy, current_policy)
+            return jsonify({"message": message}), 401
         except ImportError:
             # Fallback to basic comparison
             return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
