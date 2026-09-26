@@ -35,6 +35,7 @@ OPERATIONAL_DOMAIN_PATTERNS = (
         r"|\bcompany\s+(?:information|details|info)\b"
         r"|\bbranches\b|\blocations?\b|\bworking\s+hours\b"
         r"|\bshift\s+(?:configuration|timings?|hours)\b", re.I)),
+    ("holidays", re.compile(r"\bholidays?\b", re.I)),
     ("attendance", re.compile(
         r"\battendance\b|\babsent(?:ee(?:ism)?)?\b|\babsence\b|\bcheck(?:ed|s)?[- ]?ins?\b"
         r"|\bcheck(?:ed|s)?[- ]?outs?\b|\bwfh\b|\bwork(?:ing)? from home\b|\btimesheets?\b"
@@ -85,7 +86,7 @@ _STRONG_OPERATIONAL = re.compile(
     r"|overtimes?|long\s+leaves?|extended\s+leaves?|attrition"
     r"|executive\s+summary|critical\s+(?:issues|actions)|operational\s+health"
     r"|\bbranches\b|\blocations\b|\bexits\b|\bexited\b"
-    r"|shift\s+(?:configuration|timings?)|working\s+hours)\b", re.I)
+    r"|shift\s+(?:configuration|timings?)|working\s+hours|next\s+(?:company\s+)?holiday)\b", re.I)
 
 # Action words that pair a domain noun with an operational request.
 _ACTION_WORDS = re.compile(

@@ -7,9 +7,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from company_holidays import get_company_holiday
+from company_holidays import get_company_holiday, get_company_holidays
 from db import get_db_connection
 from services.query_classifier import normalize_compounds
+
+try:
+    from flask import g, has_request_context
+except ImportError:  # pragma: no cover
+    g = None
+    has_request_context = lambda: False
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +151,74 @@ class Intent:
 
 def _allowed(intent, can):
     return any(can(p) for p in intent.permissions)
+
+
+def _current_employee_id():
+    """Return the authenticated employee without trusting chatbot text."""
+    if not has_request_context():
+        return None
+    return getattr(g, "employee_id", None)
+
+
+def own_attendance(text, tenant_id):
+    employee_id = _current_employee_id()
+    if employee_id is None:
+        return "Your employee profile is not linked to this account."
+    period = parse_period(text)
+    rows = _query(
+        "SELECT date,status,check_in_time,check_out_time,total_hours FROM attendance "
+        "WHERE tenant_id=%s AND employee_id=%s AND date BETWEEN %s AND %s ORDER BY date",
+        (tenant_id, employee_id, period["start"], period["end"]),
+    ) or []
+    if not rows:
+        return f"You have no attendance records for {period['label']}."
+    counts = {}
+    total_hours = 0.0
+    for row in rows:
+        status = str(row.get("status") or "Unspecified").strip().title()
+        counts[status] = counts.get(status, 0) + 1
+        total_hours += float(row.get("total_hours") or 0)
+    breakdown = ", ".join(f"{status}: {count}" for status, count in sorted(counts.items()))
+    return (f"Your attendance for {period['label']}: {len(rows)} recorded day"
+            f"{'s' if len(rows) != 1 else ''} ({breakdown}). Total recorded hours: {total_hours:.2f}.")
+
+
+def own_leave_balance(text, tenant_id):
+    employee_id = _current_employee_id()
+    if employee_id is None:
+        return "Your employee profile is not linked to this account."
+    leave_type = next((candidate for candidate in ("casual", "sick", "earned", "emergency")
+                       if re.search(rf"\b{candidate}\b", text, re.I)), None)
+    year = today_local().year
+    params = [tenant_id, employee_id, date(year, 12, 31), date(year, 1, 1)]
+    type_clause = ""
+    if leave_type:
+        type_clause = " AND LOWER(l.leave_type) LIKE %s"
+        params.append(f"%{leave_type}%")
+    row = _query(
+        "SELECT COALESCE(SUM(l.total_days),0) approved_days,COUNT(*) approved_requests "
+        "FROM leave_requests l WHERE l.tenant_id=%s AND l.employee_id=%s "
+        "AND LOWER(TRIM(l.status))='approved' AND l.start_date<=%s AND l.end_date>=%s"
+        + type_clause, tuple(params), True) or {}
+    label = f"{leave_type.title()} leave" if leave_type else "Leave"
+    used = float(row.get("approved_days") or 0)
+    requests = int(row.get("approved_requests") or 0)
+    return (f"Your approved {label.lower()} usage in {year} is {used:g} day"
+            f"{'s' if used != 1 else ''} across {requests} request{'s' if requests != 1 else ''}. "
+            "A remaining balance cannot be calculated because this system does not yet store leave entitlements; "
+            "please check your published leave policy or contact HR for the entitlement.")
+
+
+def next_holiday(text, tenant_id):
+    holidays = get_company_holidays(today_local())
+    if not holidays:
+        return "No upcoming company holiday is currently published."
+    holiday = holidays[0]
+    holiday_date = holiday["date"]
+    if isinstance(holiday_date, str):
+        holiday_date = date.fromisoformat(holiday_date)
+    return (f"The next company holiday is {holiday['name']} on "
+            f"{holiday_date.strftime('%A, %d %B %Y')}.")
 
 
 _NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -1101,6 +1175,9 @@ def hr_alerts_report(tenant_id, can):
 
 LIVE_DATA_INTENTS = [
  Intent("company_policy","policies",("policies.read",),_company_policy_question,policy),
+ Intent("next_holiday","holidays",("employee.self.read","reports.read"),lambda s:bool(re.search(r"\bnext\s+(?:company\s+)?holiday\b|\bwhen\s+is\s+.*\bholiday\b",s,re.I)),next_holiday),
+ Intent("own_leave_balance","leave",("employee.self.read",),lambda s:bool(re.search(r"\b(?:my|i|i've|i have)\b.*\b(?:leave|leaves|pto)\b.*\b(?:balance|left|remaining|available)\b|\bhow many\b.*\b(?:leave|leaves|pto)\b.*\b(?:do i have|left|remaining)\b",s,re.I)),own_leave_balance),
+ Intent("own_attendance","attendance",("employee.self.read",),lambda s:bool(re.search(r"\bmy\s+attendance\b|\battendance\b.*\b(?:for me|of mine)\b",s,re.I)),own_attendance),
  Intent("workforce_summary","dashboard",("reports.read",),lambda s:re.search(r"workforce summary|today.?s hr summary|what.?s happening today",s,re.I),None),
  Intent("hr_dashboard","dashboard",("reports.read",),lambda s:re.search(r"\b(?:hr|workforce|management|organization|organisation)\s+dashboard\b|\b(?:organization|organisation)\s+summary\b|\bdaily\s+hr\s+report\b|\bexecutive\s+summary\b|\boperational\s+health\b",s,re.I),None),
  Intent("hr_alerts","dashboard",("reports.read",),lambda s:re.search(r"\bneeds?\s+(?:my\s+)?attention\b|\b(?:hr|workforce)\s+alerts?\b|\bcritical\s+(?:issues|actions)\b|\bworkforce\s+risks?\b",s,re.I),None),
