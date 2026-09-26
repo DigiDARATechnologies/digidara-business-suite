@@ -152,4 +152,4 @@ def test_tenant_id_is_required_on_users_and_credentials(state):
 def test_every_migration_is_idempotent(state):
     from migrations.runner import run_migrations, latest_version
     run_migrations()
-    assert latest_version() == "015_multi_tenant_identity"
+    assert latest_version() == "016_google_sign_in"

@@ -16,7 +16,7 @@ interface AuthContextType {
     user: User | null;
     isLoading: boolean;
     isLoggingIn: boolean;
-    login: (credentials: any) => Promise<User | void>;
+    login: (credentials: any, endpoint?: string) => Promise<User | void>;
     logout: () => Promise<void>;
     updateUser: (updatedUser: User) => void;
 }
@@ -69,11 +69,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
     }, []);
 
-    const login = async (credentials: any) => {
+    // endpoint: /api/login (password) or /api/auth/google/exchange (one-time Google code).
+    const login = async (credentials: any, endpoint: string = "/api/login") => {
         setIsLoggingIn(true);
         try {
 
-            const res = await fetch("/api/login", {
+            const res = await fetch(endpoint, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(credentials)

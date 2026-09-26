@@ -29,6 +29,7 @@ import Benefits from "./pages/benefits";
 import Settings from "./pages/settings";
 import Login, { AdminLogin, EmployeeLogin } from "./pages/login";
 import Signup from "./pages/signup";
+import GoogleComplete from "./pages/google-complete";
 import ForgotPassword from "./pages/forgot-password";
 import ActivateAccount from "./pages/activate-account";
 import EmployeeDashboard from "./pages/employee/dashboard";
@@ -70,6 +71,7 @@ function App() {
         <Route path="/admin/login" component={AdminLogin} />
         <Route path="/employee/login" component={EmployeeLogin} />
         <Route path="/signup" component={Signup} />
+        <Route path="/auth/google/complete" component={GoogleComplete} />
         <Route path="/forgot-password" component={ForgotPassword} />
         <Route path="/activate-account" component={ActivateAccount} />
         <Route path="/privacy" component={PrivacyPolicy} />

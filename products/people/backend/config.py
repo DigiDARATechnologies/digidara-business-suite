@@ -26,6 +26,16 @@ class Config:
         'local-only-people-crm-sso-secret' if ENVIRONMENT == 'development' else None
     )
 
+    # Google sign-in for invited users (off unless GOOGLE_OIDC_ENABLED=1 and all
+    # three client values are set). Reuses CRM's Google OAuth client; People's
+    # callback URL must be added to that client's authorized redirect URIs.
+    GOOGLE_OIDC_ENABLED = os.environ.get('GOOGLE_OIDC_ENABLED', '0').strip() == '1'
+    GOOGLE_OIDC_CLIENT_ID = os.environ.get('GOOGLE_OIDC_CLIENT_ID', '').strip()
+    GOOGLE_OIDC_CLIENT_SECRET = os.environ.get('GOOGLE_OIDC_CLIENT_SECRET', '').strip()
+    GOOGLE_OIDC_REDIRECT_URI = os.environ.get('GOOGLE_OIDC_REDIRECT_URI', '').strip()
+    GOOGLE_OIDC_FRONTEND_URL = os.environ.get('GOOGLE_OIDC_FRONTEND_URL', '').strip()
+    GOOGLE_OIDC_STATE_TTL_SECONDS = max(60, min(600, int(os.environ.get('GOOGLE_OIDC_STATE_TTL_SECONDS', '300') or 300)))
+
     # Default Admin Credentials (Internal seeding only)
     ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL')
     ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')

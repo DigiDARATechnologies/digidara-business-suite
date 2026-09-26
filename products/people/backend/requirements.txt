@@ -4,6 +4,7 @@ mysql-connector-python==8.2.0
 python-dotenv==1.0.0
 bcrypt==4.1.2
 PyJWT==2.8.0
+cryptography==42.0.8
 flask-limiter==3.5.0
 redis==5.2.1
 psycopg2-binary==2.9.11

@@ -21,6 +21,7 @@ from routes.payments import payments_bp
 from routes.notifications import notifications_bp
 from routes.admin_payroll import admin_payroll_bp
 from routes.auth import auth_bp
+from routes.google_auth import google_auth_bp
 from routes.leave import leave_bp
 from routes.checkin import checkin_bp
 from routes.activity import activity_bp
@@ -152,6 +153,7 @@ def readiness_check():
 
 # ─── Register Blueprints ───────────────────────────────────────────────────────
 app.register_blueprint(auth_bp, url_prefix='/api')
+app.register_blueprint(google_auth_bp, url_prefix='/api')
 app.register_blueprint(employees_bp, url_prefix='/api/employees')
 app.register_blueprint(attendance_bp, url_prefix='/api/attendance')
 app.register_blueprint(approvals_bp, url_prefix='/api/approvals')
