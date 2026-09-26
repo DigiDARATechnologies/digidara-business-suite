@@ -92,7 +92,7 @@ def chat():
             result = _gateway.handle_query(
                 message, tenant_id, has_permission,
                 live_data_fn=route_live_data,
-                workflow_fn=route_workflow_guidance,
+                workflow_fn=lambda value: route_workflow_guidance(value, audience="admin"),
                 unified_fn=lambda: _ai_service,
             )
             mapped = _map_gateway_result(result)

@@ -104,3 +104,27 @@ def test_employee_workflow_questions_use_real_page_names():
         result = live.route_workflow_guidance(question)
         assert result is not None, question
         assert page_name in result["response"], question
+
+
+def test_admin_workflow_questions_do_not_return_employee_instructions():
+    cases = {
+        "How do I apply for leave?": "Approvals",
+        "How do I check my salary?": "Salary Paid History",
+        "How do I apply for resignation?": "As an administrator",
+        "How do I update my profile?": "profile menu",
+    }
+    for question, expected in cases.items():
+        result = live.route_workflow_guidance(question, audience="admin")
+        assert result is not None, question
+        assert expected in result["response"], question
+
+
+def test_admin_personal_task_question_routes_to_admin_activities(context_app):
+    context = _employee_context(context_app)
+    try:
+        g.user_role = "Admin"
+        result = live.route_live_data("What are my pending tasks?", 41, lambda permission: True)
+        assert result["intent"] == "own_tasks"
+        assert "Open Activities" in result["response"]
+    finally:
+        context.pop()

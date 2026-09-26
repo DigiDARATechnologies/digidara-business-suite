@@ -222,6 +222,10 @@ def next_holiday(text, tenant_id):
 
 
 def own_tasks(text, tenant_id):
+    role = str(getattr(g, "user_role", "") if has_request_context() else "").lower()
+    if role in ("admin", "administrator", "company_admin", "hr_admin"):
+        return ("Admin accounts do not use the employee personal task inbox. "
+                "Open Activities to assign tasks and monitor employee deadlines and completion status.")
     employee_id = _current_employee_id()
     if employee_id is None:
         return "Your employee profile is not linked to this account."
@@ -1333,7 +1337,23 @@ WORKFLOW_GUIDANCE = (
 )
 
 
-def route_workflow_guidance(message):
+ADMIN_WORKFLOW_GUIDANCE = (
+    (re.compile(r"\bhow\b.*\b(apply|request|book|cancel|withdraw)\b.*\bleave\b", re.I),
+     "Employees submit personal leave from their employee portal. As an administrator, open Approvals → Monitor to review pending requests, inspect dates and reasons, then approve or reject them."),
+    (re.compile(r"\bhow\b.*\b(check|view|see)\b.*\bmy\s+(?:salary|payroll|payslip)\b", re.I),
+     "Admin AI does not expose a personal salary view. Use Payroll Run → Salary Paid History for authorized payroll records, or sign in through the employee portal to view your own Salary Details."),
+    (re.compile(r"\bhow\b.*\b(apply|submit|request)\b.*\bresignation\b", re.I),
+     "Employees submit resignations from their employee portal. As an administrator, open Resignations to review requests, notice details, and approval status."),
+    (re.compile(r"\bhow\b.*\b(update|edit|change)\b.*\bmy\s+profile\b", re.I),
+     "Open your profile menu and choose Profile to update your permitted administrator account details. Use Employees → Employee Management only when updating an employee record."),
+)
+
+
+def route_workflow_guidance(message, audience=None):
+    if str(audience or "").lower() == "admin":
+        for matcher, response in ADMIN_WORKFLOW_GUIDANCE:
+            if matcher.search(message):
+                return {"response": response, "intent": "WORKFLOW_GUIDANCE"}
     for matcher, response in WORKFLOW_GUIDANCE:
         if matcher.search(message): return {"response":response,"intent":"WORKFLOW_GUIDANCE"}
     return None
