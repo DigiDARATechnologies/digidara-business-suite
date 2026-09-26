@@ -356,3 +356,30 @@ def test_exchange_refuses_an_account_suspended_after_the_callback(client, db, mo
     db.users[1]["account_status"] = "Suspended"
     assert client.post("/api/auth/google/exchange", json={"code": code}).status_code == 403
     assert db.sessions == []
+
+
+# ------------------------------------------------------------------ wired into the real app
+
+def test_google_routes_are_public_and_everything_else_still_needs_a_token():
+    """Regression: the global JWT middleware answered 401 NO_TOKEN on the Google
+    routes on the test server, because they were missing from PUBLIC_ROUTES."""
+    from middleware.auth import is_public
+
+    def public(method, path):
+        with Flask(__name__).test_request_context(path, method=method):
+            return is_public(method, path)
+
+    for method, path in (("GET", "/api/auth/google/status"), ("GET", "/api/auth/google/start"),
+                         ("GET", "/api/auth/google/callback"), ("POST", "/api/auth/google/exchange")):
+        assert public(method, path), path
+    assert not public("POST", "/api/auth/google/status")
+    assert not public("GET", "/api/auth/google/exchange")
+    assert not public("GET", "/api/employees")
+
+
+def test_the_real_app_serves_the_status_route_without_a_token(monkeypatch):
+    import app as people_app
+    monkeypatch.setattr(Config, "GOOGLE_OIDC_ENABLED", False)
+    response = people_app.app.test_client().get("/api/auth/google/status")
+    assert response.status_code == 200
+    assert response.get_json() == {"enabled": False}

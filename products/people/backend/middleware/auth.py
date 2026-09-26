@@ -38,6 +38,11 @@ PUBLIC_ROUTES = {
     ("POST", "/api/whatsapp/webhook"),
     ("GET",  "/api/health"),
     ("GET",  "/api/ready"),
+    # Google sign-in: the user has no People session yet at these steps.
+    ("GET",  "/api/auth/google/status"),
+    ("GET",  "/api/auth/google/start"),
+    ("GET",  "/api/auth/google/callback"),
+    ("POST", "/api/auth/google/exchange"),
 }
 
 PUBLIC_PREFIXES = []
