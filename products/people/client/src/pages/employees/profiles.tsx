@@ -35,7 +35,7 @@ export default function EmployeeProfiles() {
 
     const emptyForm = {
         firstName: "", lastName: "", employeeId: "", email: "",
-        phone: "", department: "", role: "",
+        phone: "", department: "", designation: "",
         joiningDate: new Date().toISOString().split('T')[0], status: "Active",
         upiId: "",
         bankName: "", bankAccount: "", bankIfsc: "",
@@ -141,7 +141,7 @@ export default function EmployeeProfiles() {
             email: emp.email || "",
             phone: emp.phone || "",
             department: emp.department || "",
-            role: emp.role || emp.designation || "",
+            designation: emp.designation || emp.role || "",
             joiningDate: emp.joiningDate ? new Date(emp.joiningDate).toISOString().split('T')[0] : 
                         (emp.joining_date ? new Date(emp.joining_date).toISOString().split('T')[0] : ""),
             status: emp.status || "Active",
@@ -172,8 +172,8 @@ export default function EmployeeProfiles() {
         // Department is mandatory for everyone except Administrator/Admin accounts
         // (new employees are always the Employee role, so the Add form always
         // requires it).
-        const isAdminRole = ["administrator", "admin"].includes((formData.role || "").trim().toLowerCase());
-        if (!formData.firstName || !formData.lastName || !formData.email || !formData.role || (!isAdminRole && !formData.department)) {
+        const isAdminRole = ["administrator", "admin"].includes((formData.designation || "").trim().toLowerCase());
+        if (!formData.firstName || !formData.lastName || !formData.email || !formData.designation || (!isAdminRole && !formData.department)) {
             toast.error(isAdminRole || formData.department
                 ? "Please fill in all required fields marked with *"
                 : "Please select a department for the employee.");
@@ -186,8 +186,10 @@ export default function EmployeeProfiles() {
             email: formData.email.trim().toLowerCase(),
             phone: formData.phone.trim(),
             department: formData.department.trim(),
-            designation: formData.role.trim(),
-            role: formData.role.trim(),
+            // This dialog edits the employee's job title, not their account
+            // permission role. Sending `role` here makes arbitrary job titles
+            // fail the backend's security-role validation.
+            designation: formData.designation.trim(),
             joiningDate: formData.joiningDate,
             status: formData.status,
             upi_id: formData.upiId.trim(),
@@ -234,7 +236,7 @@ export default function EmployeeProfiles() {
 
     // Department is optional only for Administrator/Admin accounts; employees
     // must always have one. Drives the required-asterisk in the modal form.
-    const isAdminRoleLabel = ["administrator", "admin"].includes((formData.role || "").trim().toLowerCase());
+    const isAdminRoleLabel = ["administrator", "admin"].includes((formData.designation || "").trim().toLowerCase());
 
     if (loading) return (
         <Layout>
@@ -583,7 +585,7 @@ export default function EmployeeProfiles() {
                                 </div>
                                 <div className="space-y-1.5">
                                     <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Job Role / Designation <span className="text-red-500">*</span></Label>
-                                    <Input name="role" placeholder="e.g. Software Engineer" value={formData.role} onChange={handleChange}
+                                    <Input name="designation" placeholder="e.g. Software Engineer" value={formData.designation} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5 col-span-2 grid grid-cols-2 gap-5 pt-4 border-t border-[#F3F4F6]">
