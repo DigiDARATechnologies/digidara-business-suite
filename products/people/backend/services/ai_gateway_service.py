@@ -50,7 +50,7 @@ class AIGatewayService:
                     "response": guidance["response"], "intent": guidance.get("intent"),
                     "source_type": "workflow_guidance"}
 
-        return self._knowledge(message, tenant_id,
+        return self._knowledge(message, tenant_id, permissions_check,
                                unified_fn or get_unified_service)
 
     # ── Operational route ────────────────────────────────────────────────
@@ -76,7 +76,7 @@ class AIGatewayService:
                 "authorized": True, "source_type": "live_data"}
 
     # ── Knowledge route ──────────────────────────────────────────────────
-    def _knowledge(self, message, tenant_id, unified_fn):
+    def _knowledge(self, message, tenant_id, permissions_check, unified_fn):
         logger.info("[UNIFIED_RAG] message=%r", message[:200])
         try:
             result = unified_fn().handle_query(message, tenant_id)
@@ -90,8 +90,26 @@ class AIGatewayService:
             logger.warning("[UNIFIED_RAG] non_dict_result type=%s", type(result).__name__)
             return {"route": "fallback", "response_mode": "knowledge_miss",
                     "source_type": None}
+        sources = result.get("sources") or []
+        exposes_employee_profiles = any(
+            str(source.get("type") or "").lower() == "employee_profile"
+            for source in sources if isinstance(source, dict)
+        )
+        can_read_directory = (
+            permissions_check("employee.read")
+            or permissions_check("reports.read")
+        )
+        if exposes_employee_profiles and not can_read_directory:
+            logger.warning("[UNIFIED_RAG] denied restricted employee profile source")
+            return {
+                "route": "live_data",
+                "response_mode": "deterministic_live_data",
+                "response": "You don't have permission to view employees information.",
+                "intent": "employee_search",
+                "authorized": False,
+                "source_type": "live_data",
+            }
         if result.get("success") and result.get("confidence", 0) > 0 and result.get("sources"):
-            sources = result["sources"]
             logger.info("[UNIFIED_RAG] answered source=%s confidence=%s",
                         sources[0].get("type"), result.get("confidence"))
             return {"route": "knowledge", "response_mode": "unified_rag",
