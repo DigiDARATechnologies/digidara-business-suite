@@ -510,7 +510,16 @@ def ensure_role_permissions(app):
             if not Role.query.filter_by(key=key).first():
                 db.session.add(Role(key=key, label=label, description=description, is_system=1, is_active=1))
         db.session.flush()
+        if not is_sqlite(app):
+            # Every web/worker process initializes the app independently. Lock a
+            # stable seed row for this transaction so only one process computes
+            # and inserts missing permissions at a time.
+            db.session.execute(text("SELECT id FROM roles ORDER BY id LIMIT 1 FOR UPDATE")).first()
         configured_roles = [{"key": role.key} for role in Role.query.filter(Role.is_active == 1).all()]
+        existing_permissions = {
+            tuple(row)
+            for row in db.session.execute(text("SELECT role, page_key, action FROM role_permissions")).all()
+        }
         insert_permission_sql = (
             "INSERT OR IGNORE INTO role_permissions "
             "(role, page_key, action, allowed, updated_by, updated_at) "
@@ -525,14 +534,19 @@ def ensure_role_permissions(app):
             role_key = role["key"]
             for page in PERMISSION_PAGES:
                 for action in page["actions"]:
+                    permission_key = (role_key, page["key"], action)
+                    if permission_key in existing_permissions:
+                        continue
                     # App creation happens independently in every Gunicorn worker.
-                    # Let the database resolve concurrent seed attempts atomically.
+                    # The MySQL transaction lock above serializes missing inserts;
+                    # SQLite's conflict clause keeps repeated local setup idempotent.
                     db.session.execute(text(insert_permission_sql), {
                         "role": role_key,
                         "page_key": page["key"],
                         "action": action,
                         "allowed": 1 if default_allowed(role_key, page["key"], action) else 0,
                     })
+                    existing_permissions.add(permission_key)
         db.session.commit()
 
 
