@@ -332,6 +332,7 @@ def get_summary():
         }), 200
 
 # ATTENDANCE: DETAILED LOG
+@attendance_bp.route('', methods=['GET', 'POST'])
 @attendance_bp.route('/', methods=['GET', 'POST'])
 @require_permission("reports.read")
 def get_detailed_attendance():

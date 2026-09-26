@@ -48,8 +48,8 @@ export default function EmployeeAnalytics() {
     useEffect(() => {
         // Use fetchWithAuth for standardized API communication
         Promise.all([
-            fetchWithAuth("/api/employees").then(r => r.json()),
-            fetchWithAuth("/api/attendance").then(r => r.json())
+            fetchWithAuth("/api/employees/").then(r => r.json()),
+            fetchWithAuth("/api/attendance/").then(r => r.json())
         ]).then(([empData, attData]) => {
             setEmployees(empData.data || (Array.isArray(empData) ? empData : []));
             setAttendance(attData.data || (Array.isArray(attData) ? attData : []));

@@ -6,6 +6,7 @@ from datetime import datetime
 
 payments_bp = Blueprint('payments', __name__)
 # --- EMPLOYEE PAYMENTS ---
+@payments_bp.route('', methods=['GET'])
 @payments_bp.route('/', methods=['GET'])
 @require_permission("payroll.read")
 def get_payments():
@@ -25,6 +26,7 @@ def get_payments():
     conn.close()
     return jsonify({'success': True, 'data': payments})
 
+@payments_bp.route('', methods=['POST'])
 @payments_bp.route('/', methods=['POST'])
 @require_permission("payroll.manage")
 def create_payment():
