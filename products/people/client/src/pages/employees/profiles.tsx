@@ -337,7 +337,8 @@ export default function EmployeeProfiles() {
                                 >
                                     <option value="all">All Status</option>
                                     <option value="Active">Active</option>
-                                    <option value="On Leave">On Approved Leave Today</option>
+                                    <option value="On Leave">On Leave</option>
+                                    <option value="Approved Leave Today">On Approved Leave Today</option>
                                     <option value="Inactive">Inactive</option>
                                 </select>
                                 {/* Department Filter (server-side via department_id) */}

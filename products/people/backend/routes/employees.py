@@ -95,9 +95,14 @@ def get_employees():
 
     status_value = request.args.get('status', '')
     if status_value:
-        if status_value in ('On Leave', 'Approved Leave Today'):
+        if status_value == 'Approved Leave Today':
             conditions.append(APPROVED_LEAVE_TODAY_SQL)
             params.append(today_local())
+        elif status_value == 'On Leave':
+            # A manually assigned employment status is intentionally distinct
+            # from an approved leave request whose dates cover today.
+            conditions.append("LOWER(TRIM(e.status)) = %s")
+            params.append('on leave')
         elif status_value == 'Active':
             conditions.append("LOWER(TRIM(e.status)) = %s")
             params.append('active')
@@ -107,7 +112,7 @@ def get_employees():
             conditions.append("LOWER(TRIM(e.status)) = %s")
             params.append('inactive')
         else:
-            return jsonify({'success': False, 'message': "Status must be 'Active', 'Inactive' or 'On Leave'."}), 400
+            return jsonify({'success': False, 'message': "Status must be 'Active', 'Inactive', 'On Leave' or 'Approved Leave Today'."}), 400
     else:
         # Active employees stay visible, and so do stored "On Leave" rows -- the
         # directory renders an On Leave badge/filter for them.

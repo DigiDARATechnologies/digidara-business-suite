@@ -177,14 +177,16 @@ def test_approved_leave_today_is_a_live_leave_filter():
     assert date(2026, 9, 26) in count_params
 
 
-def test_on_leave_alias_uses_live_approved_leave_filter_and_effective_status():
+def test_on_leave_filter_uses_manually_assigned_employee_status():
     row = dict(ROW, status="Active", effective_status="On Leave")
     client = _make_app()
     cursor, db_patch = _db_env(rows=[row], total=1)
     with db_patch, patch("routes.employees.today_local", return_value=date(2026, 9, 26)):
         resp = client.get("/api/employees?status=On%20Leave")
     assert resp.status_code == 200
-    assert "FROM leave_requests filter_leave" in cursor.executed[0][0]
+    count_sql, count_params = cursor.executed[0]
+    assert "FROM leave_requests filter_leave" not in count_sql
+    assert count_params == (1, "on leave")
     assert resp.json["data"][0]["status"] == "On Leave"
 
 
