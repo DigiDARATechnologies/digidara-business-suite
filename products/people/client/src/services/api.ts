@@ -22,6 +22,8 @@ export interface EmployeeStats {
   total: number;
   active: number;
   inactive: number;
+  on_leave: number;
+  new_this_month: number;
   wfh: number;
 }
 

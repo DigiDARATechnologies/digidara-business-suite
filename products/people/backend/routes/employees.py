@@ -10,8 +10,8 @@ import logging
 import secrets
 from authorization import can_access_employee, has_permission, require_permission
 from services.audit_service import write_audit, close_safely
-from company_holidays import get_company_holiday
 from session_security import revoke_user_sessions
+from services.chatbot_live_data import today_local
 
 employees_bp = Blueprint('employees', __name__)
 
@@ -638,68 +638,71 @@ def delete_employee(id):
 @employees_bp.route('/stats', methods=['GET'])
 @require_permission("reports.read")
 def get_stats():
-    """Get summarized statistics for dashboard cards"""
+    """Get employment-status statistics for employee management cards.
+
+    ``active`` means an employee whose employment status is Active and who is
+    not covered by an approved leave request today. It deliberately does not
+    mean that the employee has checked in today; attendance is reported by the
+    attendance summary endpoints.
+    """
+    conn = None
+    cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
-        
-        # 1. Total Employees (Excluding only terminated employees)
+        today = today_local()
+        month_start = today.replace(day=1)
+        next_month = (month_start.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+
         cursor.execute("""
-            SELECT COUNT(*) as total 
-            FROM employees 
-            WHERE status != 'Terminated' AND tenant_id=%s
-        """, (g.tenant_id,))
-        total = cursor.fetchone()['total']
-        
-        # 2. Today's Status (from attendance table for consistency with seeding)
-        today = datetime.datetime.now().strftime('%Y-%m-%d')
-        today_holiday = get_company_holiday(today)
-        cursor.execute("""
-            SELECT 
-                COUNT(CASE WHEN LOWER(status) IN ('present', 'late') THEN 1 END) as present,
-                COUNT(CASE WHEN LOWER(status) = 'absent' THEN 1 END) as absent
-            FROM attendance 
-            WHERE date = %s AND tenant_id=%s
-        """, (today, g.tenant_id))
-        counts = cursor.fetchone()
-        present = counts['present'] or 0
-        absent = counts['absent'] or 0
-        
-        # 3. Active Employees (base pool for attendance — everyone not terminated)
-        active_pool = total
-        
-        # 4. If attendance hasn't been marked for everyone, survivors are 'inactive'
-        if today_holiday:
-            inactive = 0
-        elif present == 0 and absent == 0:
-            # Fallback for empty day
-            inactive = active_pool
-        else:
-            # Those not present/late are technically inactive for today's snapshot
-            inactive = max(0, active_pool - present)
-        
-        # 5. Work From Home (WFH) count
-        cursor.execute("SELECT COUNT(*) as wfh FROM attendance WHERE date=%s AND tenant_id=%s AND LOWER(status)='wfh'", (today, g.tenant_id))
-        wfh = cursor.fetchone()['wfh']
-        
-        # 6. Pending Salaries (from payments table)
-        # Using IFNULL to handle empty table cases
+            SELECT
+                COUNT(*) AS total,
+                COALESCE(SUM(CASE
+                    WHEN LOWER(TRIM(e.status)) = 'active'
+                     AND NOT EXISTS (
+                        SELECT 1 FROM leave_requests l
+                        WHERE l.tenant_id = e.tenant_id
+                          AND l.employee_id = e.id
+                          AND LOWER(TRIM(l.status)) = 'approved'
+                          AND %s BETWEEN l.start_date AND l.end_date
+                     ) THEN 1 ELSE 0 END), 0) AS active,
+                COALESCE(SUM(CASE
+                    WHEN LOWER(TRIM(e.status)) = 'inactive' THEN 1 ELSE 0 END), 0) AS inactive,
+                COALESCE(SUM(CASE
+                    WHEN LOWER(TRIM(e.status)) = 'on leave'
+                      OR EXISTS (
+                        SELECT 1 FROM leave_requests l
+                        WHERE l.tenant_id = e.tenant_id
+                          AND l.employee_id = e.id
+                          AND LOWER(TRIM(l.status)) = 'approved'
+                          AND %s BETWEEN l.start_date AND l.end_date
+                      ) THEN 1 ELSE 0 END), 0) AS on_leave,
+                COALESCE(SUM(CASE
+                    WHEN e.joining_date >= %s AND e.joining_date < %s
+                    THEN 1 ELSE 0 END), 0) AS new_this_month
+            FROM employees e
+            WHERE e.tenant_id = %s
+              AND LOWER(TRIM(e.status)) != 'terminated'
+        """, (today, today, month_start, next_month, g.tenant_id))
+        counts = cursor.fetchone() or {}
+
+        cursor.execute("SELECT COUNT(DISTINCT employee_id) as wfh FROM attendance WHERE date=%s AND tenant_id=%s AND LOWER(TRIM(status))='wfh'", (today, g.tenant_id))
+        wfh = (cursor.fetchone() or {}).get('wfh') or 0
+
         cursor.execute("SELECT SUM(net_salary) as pending FROM payments WHERE tenant_id=%s AND status='Pending'", (g.tenant_id,))
         pending_result = cursor.fetchone()
         pending_salary = float(pending_result['pending']) if pending_result and pending_result['pending'] else 0.0
-        
-        close_safely(cursor, conn)
-        
+
         return jsonify({
             'success': True,
             'data': {
-                'total': total,
-                'active': present,      # Map 'present' to 'active' for Dashboard.tsx
-                'inactive': inactive,   # Use calculated inactive count (pool - present)
-                'wfh': wfh,
+                'total': int(counts.get('total') or 0),
+                'active': int(counts.get('active') or 0),
+                'inactive': int(counts.get('inactive') or 0),
+                'on_leave': int(counts.get('on_leave') or 0),
+                'new_this_month': int(counts.get('new_this_month') or 0),
+                'wfh': int(wfh),
                 'pending_salary': pending_salary,
-                'is_company_holiday': bool(today_holiday),
-                'company_holiday': today_holiday,
             }
         })
     except Exception:
@@ -710,9 +713,14 @@ def get_stats():
                 'total': 0,
                 'active': 0,
                 'inactive': 0,
+                'on_leave': 0,
+                'new_this_month': 0,
+                'wfh': 0,
                 'pending_salary': 0.0
             }
         })
+    finally:
+        close_safely(cursor, conn)
 @employees_bp.route('/update-password', methods=['POST'])
 def update_password():
     data = request.json

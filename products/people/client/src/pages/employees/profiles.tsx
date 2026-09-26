@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Users, Plus, Pencil, Trash2, Loader2, X, Search, UserCheck, UserX, UserPlus, AlertTriangle, FileText } from "lucide-react";
-import { getEmployeesPage, createEmployee, updateEmployee, deleteEmployee } from "@/services/api";
+import { getEmployeesPage, getStats, createEmployee, updateEmployee, deleteEmployee, type EmployeeStats } from "@/services/api";
 import { toast } from "sonner";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 
@@ -24,6 +24,7 @@ export default function EmployeeProfiles() {
     const [serverPage, setServerPage] = useState(1);
     const [paginationMeta, setPaginationMeta] = useState({ total: 0, total_pages: 1, page: 1, page_size: 100 });
     const [departments, setDepartments] = useState<any[]>([]);
+    const [employeeStats, setEmployeeStats] = useState<EmployeeStats | null>(null);
 
     const [modalOpen, setModalOpen] = useState(false);
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -62,7 +63,7 @@ export default function EmployeeProfiles() {
             // pagination totals match exactly what the directory displays.
             const serverStatus = statusFilter === "all" ? undefined : statusFilter;
             const [sortField, sortDirection] = sortBy ? sortBy.split("-") : [];
-            const result = await getEmployeesPage({
+            const [result, stats] = await Promise.all([getEmployeesPage({
                 search: debouncedQuery || undefined,
                 department_id: departmentFilter !== "all" ? Number(departmentFilter) : undefined,
                 status: serverStatus,
@@ -70,9 +71,10 @@ export default function EmployeeProfiles() {
                 order: sortDirection || undefined,
                 page: serverPage,
                 page_size: 100
-            });
+            }), getStats().catch(() => null)]);
             setEmployees(result.data || []);
             if (result.pagination) setPaginationMeta(result.pagination);
+            if (stats) setEmployeeStats(stats);
         } catch (err: any) {
             toast.error(err.message || "Failed to load employees");
         } finally {
@@ -91,13 +93,15 @@ export default function EmployeeProfiles() {
     });
 
     const activeEmployees = employees.filter(e => e.status !== "Terminated");
-    const activeCount = activeEmployees.filter(e => e.status === "Active").length;
-    const onLeaveCount = activeEmployees.filter(e => e.status === "On Leave").length;
-    const newHiresCount = activeEmployees.filter(e => {
+    const fallbackActiveCount = activeEmployees.filter(e => e.status === "Active").length;
+    const fallbackNewHiresCount = activeEmployees.filter(e => {
         const d = new Date(e.joiningDate || e.joining_date || "");
         const now = new Date();
         return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     }).length;
+    const totalCount = employeeStats?.total ?? activeEmployees.length;
+    const activeCount = employeeStats?.active ?? fallbackActiveCount;
+    const newHiresCount = employeeStats?.new_this_month ?? fallbackNewHiresCount;
 
     // ─── Delete handlers ────────────────────────────────────────────────────────
     const openDeleteDialog = (emp: any) => {
@@ -268,7 +272,7 @@ export default function EmployeeProfiles() {
                         </div>
                         <div className="min-w-0">
                             <p className="text-xs font-semibold text-blue-500 uppercase tracking-wider">Total Employees</p>
-                            <p className="text-3xl font-black text-blue-900">{activeEmployees.length}</p>
+                            <p className="text-3xl font-black text-blue-900">{totalCount}</p>
                             <p className="text-xs text-blue-400 mt-0.5">Currently on the team</p>
                         </div>
                     </div>
@@ -279,7 +283,7 @@ export default function EmployeeProfiles() {
                         <div className="min-w-0">
                             <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">Currently Active</p>
                             <p className="text-3xl font-black text-emerald-900">{activeCount}</p>
-                            <p className="text-xs text-emerald-400 mt-0.5">Available & working</p>
+                            <p className="text-xs text-emerald-400 mt-0.5">Active, not on approved leave today</p>
                         </div>
                     </div>
                     <div className="employee-management-summary-card h-full min-w-0 bg-violet-50 border border-violet-200 rounded-2xl p-5 flex items-center gap-4">
