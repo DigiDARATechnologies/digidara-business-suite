@@ -4,9 +4,19 @@ from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from authorization import require_permission
 from services.audit_service import write_audit, close_safely
+import json
 
 settings_bp = Blueprint('settings', __name__)
 company_bp = Blueprint('company', __name__)
+
+COMPANY_PROFILE_DETAIL_FIELDS = frozenset({
+    'brandName', 'companyType', 'industry', 'incorporationDate', 'companyStatus',
+    'website', 'isoCertified', 'address1', 'address2', 'city', 'state', 'pincode',
+    'country', 'whatsapp', 'facebook', 'instagram', 'linkedin', 'twitter', 'youtube',
+    'mission', 'vision', 'founderName', 'founderTitle', 'founderSummary', 'founderBio',
+    'founderExpertise', 'professionalsTrained', 'strategicPartners', 'globalHubs',
+    'trustScore', 'placementRate', 'careerHighlights'
+})
 
 
 # SETTINGS
@@ -131,6 +141,17 @@ def get_company():
                     profile[key] = f"{hours:02d}:{minutes:02d}"
                 else:
                     profile[key] = str(val)[:5]
+        raw_details = profile.get('profile_details')
+        if isinstance(raw_details, str):
+            try:
+                raw_details = json.loads(raw_details)
+            except (TypeError, ValueError):
+                raw_details = {}
+        details = raw_details if isinstance(raw_details, dict) else {}
+        profile['profile_details'] = {
+            key: value for key, value in details.items()
+            if key in COMPANY_PROFILE_DETAIL_FIELDS
+        }
 
     return jsonify({'success': True, 'data': profile or {}})
 
@@ -138,10 +159,15 @@ def get_company():
 @require_permission("tenant.settings.update")
 def save_company():
     data = request.get_json(silent=True) or {}
-    conn = get_db_connection()
-    has_support_email = True  # Guaranteed by ordered migrations.
-    cursor = conn.cursor()
-    
+    raw_details = data.get('profile_details', data.get('profileDetails', {}))
+    if not isinstance(raw_details, dict):
+        return jsonify({'success': False, 'message': 'Profile details must be an object.'}), 400
+    details = {
+        key: str(value).strip()[:10000]
+        for key, value in raw_details.items()
+        if key in COMPANY_PROFILE_DETAIL_FIELDS and value is not None
+    }
+
     # Helper to get with camelCase fallback
     def get_val(key, default=None):
         camel = ''.join(x.capitalize() for x in key.split('_'))
@@ -150,12 +176,15 @@ def save_company():
 
     fields = [
         'company_name', 'address', 'contact', 'tax_id',
-        'shift_start', 'shift_end', 'auto_checkout', 'gps_fence'
+        'shift_start', 'shift_end', 'auto_checkout', 'gps_fence', 'profile_details'
     ]
+    conn = get_db_connection()
+    has_support_email = True  # Guaranteed by ordered migrations.
+    cursor = conn.cursor()
     values = [
         get_val('company_name'), get_val('address'), get_val('contact'), get_val('tax_id'),
         get_val('shift_start', '09:00:00'), get_val('shift_end', '18:00:00'),
-        get_val('auto_checkout', True), get_val('gps_fence', True)
+        get_val('auto_checkout', True), get_val('gps_fence', True), json.dumps(details)
     ]
     if has_support_email:
         fields.insert(4, 'support_email')

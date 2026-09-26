@@ -92,6 +92,6 @@ def test_release_checklist_has_all_operational_stages():
         assert heading in checklist
 
 
-def test_no_new_migration_for_documentation_phase():
+def test_latest_application_migration_is_company_profile_details():
     versions=sorted(path.name for path in (PRODUCT/'backend/migrations/versions').glob('[0-9][0-9][0-9]_*.py'))
-    assert versions[-1]=='017_google_company_signup.py'
+    assert versions[-1]=='018_company_profile_details.py'

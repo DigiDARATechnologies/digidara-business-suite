@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Layout } from "@/components/layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,17 +9,51 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
     Building2, MapPin, Phone, Target, Users, Trophy, Wallet,
     Settings2, Palette, Facebook, Instagram, Linkedin, Twitter, Youtube,
-    Upload, Eye, CheckCircle2, Star, GraduationCap, Briefcase, Edit3
+    Eye, CheckCircle2, Star, GraduationCap, Briefcase, Edit3, Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { fetchWithAuth } from "@/lib/fetch-with-auth";
+import { toast } from "sonner";
 
-const IMPACT_METRICS = [
-    { icon: GraduationCap, value: "1k+", label: "Professionals Trained", color: "text-blue-700", bg: "bg-blue-50", border: "border-blue-100" },
-    { icon: Building2, value: "50+", label: "Strategic Partners", color: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-100" },
-    { icon: Target, value: "5+", label: "Global Hubs", color: "text-rose-700", bg: "bg-rose-50", border: "border-rose-100" },
-    { icon: Star, value: "4.8", label: "Trust Score", color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-100" },
-    { icon: CheckCircle2, value: "95%", label: "Placement Rate", color: "text-cyan-700", bg: "bg-cyan-50", border: "border-cyan-100" },
-] as const;
+type CompanyProfileData = Record<string, string>;
+
+const EMPTY_PROFILE: CompanyProfileData = {
+    companyName: "", brandName: "", companyType: "", industry: "", cinNumber: "",
+    incorporationDate: "", companyStatus: "", website: "", isoCertified: "",
+    address1: "", address2: "", city: "", state: "", pincode: "", country: "",
+    phone: "", whatsapp: "", email: "", facebook: "", instagram: "", linkedin: "",
+    twitter: "", youtube: "", mission: "", vision: "", founderName: "", founderTitle: "",
+    founderSummary: "", founderBio: "", founderExpertise: "", professionalsTrained: "",
+    strategicPartners: "", globalHubs: "", trustScore: "", placementRate: "", careerHighlights: "",
+};
+
+type FieldProps = {
+    label: string; value: string; name: string;
+    badge?: boolean; badgeColor?: string; type?: string;
+};
+
+const CompanyProfileFieldContext = createContext<{
+    isEditing: boolean;
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+}>({ isEditing: false, onChange: () => undefined });
+
+function Field({ label, value, name, badge = false, badgeColor = "blue", type = "text" }: FieldProps) {
+    const { isEditing, onChange } = useContext(CompanyProfileFieldContext);
+    return (
+        <div className="min-w-0 max-w-full space-y-2.5 group transition-all">
+            <p className="max-w-full text-xs font-bold uppercase tracking-[0.12em] text-[#64748B] ml-1 group-hover:text-[#2563EB] transition-colors [overflow-wrap:anywhere]">{label}</p>
+            {isEditing ? (
+                <Input name={name} value={value} onChange={onChange} className="w-full min-w-0 max-w-full bg-white text-[#0F172A] border-[#E2E8F0] focus:border-[#2563EB] h-12 rounded-xl font-semibold shadow-sm text-sm px-4" type={type} />
+            ) : badge && value ? (
+                <Badge className={`max-w-full whitespace-normal rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider border transition-all [overflow-wrap:anywhere] ${badgeColor === 'green' ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100' : 'bg-blue-50 text-blue-700 border-blue-100 hover:bg-blue-100'}`}>
+                    {value}
+                </Badge>
+            ) : (
+                <p className={cn("min-w-0 max-w-full text-base font-bold tracking-tight ml-1 leading-snug [overflow-wrap:anywhere]", value ? "text-[#0F172A]" : "text-slate-400 italic")}>{value || "Not provided"}</p>
+            )}
+        </div>
+    );
+}
 
 // Every social card must show the account it actually links to, so the address
 // on screen can be checked against the real profile instead of a generic
@@ -28,83 +62,82 @@ const socialAddress = (href: string) => href.replace(/^https?:\/\/(www\.)?/i, ""
 
 export default function CompanyProfile() {
     const [isEditing, setIsEditing] = useState(false);
-    const [data, setData] = useState({
-        companyName: "DigiDARA Technologies Private Limited",
-        brandName: "DigiDARA Technologies",
-        companyType: "Private Limited Company",
-        industry: "Information Technology / AI Education & Consulting",
-        cinNumber: "U85499TN2024PTC175103",
-        incorporationDate: "29th November 2024",
-        companyStatus: "Active",
-        website: "www.digidaratechnologies.com",
-        isoCertified: "Yes",
+    const [data, setData] = useState<CompanyProfileData>(EMPTY_PROFILE);
+    const [savedData, setSavedData] = useState<CompanyProfileData>(EMPTY_PROFILE);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
 
-        address1: "No. 8, Periyasamy Tower, 2nd Floor",
-        address2: "Chathram Bus Stand, 31 Kaliyamman Kovil Street",
-        city: "Trichy",
-        state: "Tamil Nadu",
-        pincode: "620002",
-        country: "India",
-
-        phone: "+91 9500406945",
-        whatsapp: "+91 9500406945",
-        email: "senthilsprd@gmail.com",
-
-        facebook: "https://www.facebook.com/DigidaraTechnologies/",
-        instagram: "https://www.instagram.com/digidara.ai/",
-        linkedin: "https://www.linkedin.com/company/104865843/",
-        twitter: "https://x.com/digiDARA_Tech",
-        youtube: "https://www.youtube.com/@DigiDARATechnologies",
-
-        mission: "To bridge the global AI knowledge gap by delivering\nhands-on Artificial Intelligence training, AI development,\nand consulting services. We empower students, educators,\nprofessionals, and businesses to thrive in an AI-powered\nworld through real-world projects, career-aligned learning,\nand AI-driven business solutions.",
-        vision: "To become a global leader in AI education, AI development,\nand consulting — driving the future of work and innovation.\nWe aim to make Trichy a hub for AI excellence, shaping\ndigital leaders who create real-world impact.",
-
-        authorizedCapital: "₹ 15,00,000",
-        paidUpCapital: "₹ 1,00,000",
-        nicCode: "85 (Education)",
-        financialYear: "April – March",
-
-        orgId: "DDTP001",
-        payrollCurrency: "INR (₹)",
-        payrollCycle: "Monthly",
-        payrollProcDate: "25th of every month",
-        salaryDisbursementDay: "Last working day of month",
-        workWeek: "Monday – Saturday",
-        workingHours: "8 Hours",
-        probationPeriod: "3 Months",
-        noticePeriod: "30 Days",
-        leaveYearStart: "January",
-
-        primaryColor: "#00BCD4",
-        secondaryColor: "#0F1F38",
-        fontStyle: "Poppins / Inter",
-    });
+    useEffect(() => {
+        const loadProfile = async () => {
+            try {
+                const response = await fetchWithAuth('/api/company/');
+                const body = await response.json();
+                if (!response.ok || !body.success) throw new Error(body.message || 'Failed to load company profile.');
+                const profile = body.data || {};
+                const details = profile.profile_details || {};
+                const next = {
+                    ...EMPTY_PROFILE,
+                    ...details,
+                    companyName: profile.company_name || "",
+                    cinNumber: profile.tax_id || "",
+                    phone: profile.contact || "",
+                    email: profile.support_email || "",
+                    address1: details.address1 || profile.address || "",
+                };
+                setData(next);
+                setSavedData(next);
+            } catch (error: any) {
+                toast.error(error.message || 'Failed to load company profile.');
+            } finally {
+                setLoading(false);
+            }
+        };
+        loadProfile();
+    }, []);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-        setData({ ...data, [e.target.name]: e.target.value });
+        setData(prev => ({ ...prev, [e.target.name]: e.target.value }));
     };
 
-    const handleSave = () => {
-        setIsEditing(false);
-        // In a real app, API call goes here
+    const handleSave = async () => {
+        if (!data.companyName.trim()) {
+            toast.error('Legal company name is required.');
+            return;
+        }
+        setSaving(true);
+        try {
+            const { companyName, cinNumber, phone, email, ...profileDetails } = data;
+            const response = await fetchWithAuth('/api/company/', {
+                method: 'POST',
+                body: JSON.stringify({
+                    company_name: companyName.trim(), tax_id: cinNumber, contact: phone,
+                    support_email: email, address: data.address1, profile_details: profileDetails,
+                }),
+            });
+            const body = await response.json();
+            if (!response.ok || !body.success) throw new Error(body.message || 'Failed to save company profile.');
+            setSavedData(data);
+            setIsEditing(false);
+            toast.success('Company profile saved.');
+        } catch (error: any) {
+            toast.error(error.message || 'Failed to save company profile.');
+        } finally {
+            setSaving(false);
+        }
     };
 
-    const Field = ({ label, value, name, badge = false, badgeColor = "blue", type = "text" }: any) => (
-        <div className="min-w-0 max-w-full space-y-2.5 group transition-all">
-            <p className="max-w-full text-xs font-bold uppercase tracking-[0.12em] text-[#64748B] ml-1 group-hover:text-[#2563EB] transition-colors [overflow-wrap:anywhere]">{label}</p>
-            {isEditing ? (
-                <Input name={name} value={value} onChange={handleChange} className="w-full min-w-0 max-w-full bg-white text-[#0F172A] border-[#E2E8F0] focus:border-[#2563EB] h-12 rounded-xl font-semibold shadow-sm text-sm px-4" type={type} />
-            ) : badge ? (
-                <Badge className={`max-w-full whitespace-normal rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider border transition-all [overflow-wrap:anywhere] ${badgeColor === 'green' ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100' : 'bg-blue-50 text-blue-700 border-blue-100 hover:bg-blue-100'}`}>
-                    {value}
-                </Badge>
-            ) : (
-                <p className="min-w-0 max-w-full text-base font-bold text-[#0F172A] tracking-tight ml-1 leading-snug [overflow-wrap:anywhere]">{value}</p>
-            )}
-        </div>
-    );
+    const impactMetrics = [
+        { icon: GraduationCap, value: data.professionalsTrained, name: 'professionalsTrained', label: "Professionals Trained", color: "text-blue-700", bg: "bg-blue-50", border: "border-blue-100" },
+        { icon: Building2, value: data.strategicPartners, name: 'strategicPartners', label: "Strategic Partners", color: "text-emerald-700", bg: "bg-emerald-50", border: "border-emerald-100" },
+        { icon: Target, value: data.globalHubs, name: 'globalHubs', label: "Global Hubs", color: "text-rose-700", bg: "bg-rose-50", border: "border-rose-100" },
+        { icon: Star, value: data.trustScore, name: 'trustScore', label: "Trust Score", color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-100" },
+        { icon: CheckCircle2, value: data.placementRate, name: 'placementRate', label: "Placement Rate", color: "text-cyan-700", bg: "bg-cyan-50", border: "border-cyan-100" },
+    ];
+
+    if (loading) return <Layout><div className="flex h-[60vh] items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-blue-600" /><span className="ml-3 font-semibold text-slate-600">Loading company profile...</span></div></Layout>;
 
     return (
+        <CompanyProfileFieldContext.Provider value={{ isEditing, onChange: handleChange }}>
         <Layout>
             <div className="company-profile-page max-w-7xl mx-auto space-y-8 pb-20">
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 bg-white p-6 sm:p-8 rounded-3xl border border-[#E2E8F0] shadow-xl shadow-blue-900/5 relative overflow-hidden mt-6">
@@ -125,8 +158,8 @@ export default function CompanyProfile() {
                     </div>
                     {isEditing ? (
                         <div className="flex gap-4 relative z-10 w-full md:w-auto">
-                            <Button variant="ghost" onClick={() => setIsEditing(false)} className="company-profile-action rounded-xl text-[#64748B] hover:text-[#0F172A] hover:bg-slate-50 h-12 px-6 font-bold text-xs uppercase tracking-widest border border-slate-200">Cancel</Button>
-                            <Button onClick={handleSave} className="company-profile-action rounded-xl bg-blue-600 text-white hover:bg-blue-700 h-12 px-6 font-bold text-xs uppercase tracking-widest shadow-xl shadow-blue-600/30 transition-all active:scale-95">Save Changes</Button>
+                            <Button variant="ghost" disabled={saving} onClick={() => { setData(savedData); setIsEditing(false); }} className="company-profile-action rounded-xl text-[#64748B] hover:text-[#0F172A] hover:bg-slate-50 h-12 px-6 font-bold text-xs uppercase tracking-widest border border-slate-200">Cancel</Button>
+                            <Button disabled={saving} onClick={handleSave} className="company-profile-action rounded-xl bg-blue-600 text-white hover:bg-blue-700 h-12 px-6 font-bold text-xs uppercase tracking-widest shadow-xl shadow-blue-600/30 transition-all active:scale-95">{saving ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : 'Save Changes'}</Button>
                         </div>
                     ) : (
                         <div className="relative z-10 w-full md:w-auto">
@@ -260,7 +293,7 @@ export default function CompanyProfile() {
                             {isEditing ? (
                                 <Textarea name="mission" value={data.mission} onChange={handleChange} className="min-h-[160px] bg-white text-[#0F172A] border-[#E2E8F0] rounded-xl p-4 font-semibold text-sm leading-relaxed focus:border-blue-600" />
                             ) : (
-                                <p className="text-[#475569] leading-relaxed text-center font-semibold text-sm sm:text-base italic tracking-tight">"{data.mission}"</p>
+                                <p className={cn("leading-relaxed text-center font-semibold text-sm sm:text-base italic tracking-tight", data.mission ? "text-[#475569]" : "text-slate-400")}>{data.mission ? `"${data.mission}"` : 'Mission not provided.'}</p>
                             )}
                         </CardContent>
                     </Card>
@@ -277,7 +310,7 @@ export default function CompanyProfile() {
                             {isEditing ? (
                                 <Textarea name="vision" value={data.vision} onChange={handleChange} className="min-h-[160px] bg-white text-[#0F172A] border-[#E2E8F0] rounded-xl p-4 font-semibold text-sm leading-relaxed focus:border-emerald-600" />
                             ) : (
-                                <p className="text-[#475569] leading-relaxed text-center font-semibold text-sm sm:text-base italic tracking-tight">"{data.vision}"</p>
+                                <p className={cn("leading-relaxed text-center font-semibold text-sm sm:text-base italic tracking-tight", data.vision ? "text-[#475569]" : "text-slate-400")}>{data.vision ? `"${data.vision}"` : 'Vision not provided.'}</p>
                             )}
                         </CardContent>
                     </Card>
@@ -296,12 +329,14 @@ export default function CompanyProfile() {
                             <div className="border border-slate-100 rounded-3xl p-6 md:p-8 flex flex-col lg:flex-row items-center gap-6 md:gap-8 bg-white shadow-sm hover:shadow-2xl hover:shadow-blue-900/10 transition-all duration-500 group relative overflow-auto">
                                 <div className="absolute top-0 right-0 w-32 h-32 bg-blue-50 rounded-full -mr-16 -mt-16 group-hover:scale-150 transition-transform duration-700 pointer-events-none" />
                                 <Avatar className="h-24 w-24 md:h-28 md:w-28 border-4 border-white shadow-2xl group-hover:scale-105 transition-transform duration-500 shrink-0 relative z-10">
-                                    <AvatarFallback className="bg-gradient-to-br from-blue-600 to-blue-900 text-white font-black text-2xl md:text-3xl uppercase">RS</AvatarFallback>
+                                    <AvatarFallback className="bg-gradient-to-br from-blue-600 to-blue-900 text-white font-black text-2xl md:text-3xl uppercase">{data.founderName ? data.founderName.split(/\s+/).map(part => part[0]).slice(0, 2).join('') : '?'}</AvatarFallback>
                                 </Avatar>
                                 <div className="relative z-10 text-center lg:text-left min-w-0 flex-1">
-                                    <h3 className="font-black text-xl sm:text-2xl text-[#0F172A] uppercase tracking-tighter mb-2 break-words leading-tight">Senthil Rajamarthandan</h3>
-                                    <p className="font-black text-blue-600 flex items-center justify-center lg:justify-start gap-2 mt-3 text-xs sm:text-sm uppercase tracking-[0.15em] bg-blue-50 w-fit mx-auto lg:mx-0 px-4 py-2 rounded-full"><Briefcase className="h-4 w-4" /> MD & Founder</p>
-                                    <p className="text-sm text-slate-500 mt-4 font-bold uppercase tracking-widest opacity-80 leading-relaxed max-w-xl">27+ Years of pioneering expertise in International IT Delivery & AI Education.</p>
+                                    {isEditing ? <div className="grid gap-4"><Field label="Leader Name" name="founderName" value={data.founderName} /><Field label="Role / Title" name="founderTitle" value={data.founderTitle} /><Field label="Leadership Summary" name="founderSummary" value={data.founderSummary} /></div> : <>
+                                        <h3 className="font-black text-xl sm:text-2xl text-[#0F172A] uppercase tracking-tighter mb-2 break-words leading-tight">{data.founderName || 'Leadership details not provided'}</h3>
+                                        {data.founderTitle && <p className="font-black text-blue-600 flex items-center justify-center lg:justify-start gap-2 mt-3 text-xs sm:text-sm uppercase tracking-[0.15em] bg-blue-50 w-fit mx-auto lg:mx-0 px-4 py-2 rounded-full"><Briefcase className="h-4 w-4" /> {data.founderTitle}</p>}
+                                        {data.founderSummary && <p className="text-sm text-slate-500 mt-4 font-bold uppercase tracking-widest opacity-80 leading-relaxed max-w-xl">{data.founderSummary}</p>}
+                                    </>}
                                 </div>
                             </div>
 
@@ -311,15 +346,7 @@ export default function CompanyProfile() {
                                     <span className="w-1.5 h-1.5 bg-blue-600 rounded-full"></span>
                                     Professional Biography
                                 </h4>
-                                <p className="text-sm text-slate-600 leading-relaxed">
-                                    Senthil Rajamarthandan is a visionary AI Transformation Leader with over 27 years of comprehensive experience in the global IT industry. As the Managing Director and Founder of DigiDARA Technologies, he leads the company's mission to bridge the AI knowledge gap through innovative training programs, AI development services, and strategic consulting engagements.
-                                </p>
-                                <p className="text-sm text-slate-600 leading-relaxed mt-3">
-                                    With a proven track record spanning multiple countries and industries, He has successfully spearheaded numerous digital transformation initiatives, helping organizations harness the power of emerging technologies including Artificial Intelligence, Machine Learning, and Cloud Computing to drive business growth and operational excellence.
-                                </p>
-                                <p className="text-sm text-slate-600 leading-relaxed mt-3">
-                                    His expertise extends across IT service delivery, education technology, AI consulting, and talent development. He is passionate about creating accessible, practical AI education that empowers professionals and businesses to thrive in an increasingly AI-driven world.
-                                </p>
+                                {isEditing ? <Textarea name="founderBio" value={data.founderBio} onChange={handleChange} placeholder="Add the leader's professional biography" className="min-h-[140px]" /> : <p className={cn("text-sm leading-relaxed whitespace-pre-line", data.founderBio ? "text-slate-600" : "text-slate-400 italic")}>{data.founderBio || 'Professional biography not provided.'}</p>}
                             </div>
 
                             {/* Expertise Areas */}
@@ -328,16 +355,7 @@ export default function CompanyProfile() {
                                     <span className="w-1.5 h-1.5 bg-blue-600 rounded-full"></span>
                                     Area of Expertise
                                 </h4>
-                                <div className="flex flex-wrap gap-2">
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">AI & ML Strategy</Badge>
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Digital Transformation</Badge>
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">IT Service Delivery</Badge>
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Cloud Architecture</Badge>
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">EdTech Innovation</Badge>
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Team Leadership</Badge>
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Business Consulting</Badge>
-                                    <Badge className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">Technology Training</Badge>
-                                </div>
+                                {isEditing ? <Field label="Expertise (comma separated)" name="founderExpertise" value={data.founderExpertise} /> : <div className="flex flex-wrap gap-2">{data.founderExpertise ? data.founderExpertise.split(',').map(item => item.trim()).filter(Boolean).map(item => <Badge key={item} className="bg-blue-50 text-blue-700 border-blue-200 px-3 py-1.5 text-xs font-bold uppercase tracking-wide">{item}</Badge>) : <p className="text-sm text-slate-400 italic">Expertise areas not provided.</p>}</div>}
                             </div>
                         </div>
                     </CardContent>
@@ -353,7 +371,7 @@ export default function CompanyProfile() {
                     </CardHeader>
                     <CardContent className="p-4 sm:p-6 lg:p-8">
                         <div className="flex flex-wrap items-stretch justify-center gap-4 sm:gap-6 xl:gap-8">
-                            {IMPACT_METRICS.map((item) => (
+                            {impactMetrics.map((item) => (
                                 <div key={item.label} className={cn(
                                     "flex min-h-[220px] w-full min-w-0 flex-col items-center justify-center overflow-hidden rounded-2xl border bg-white p-5 text-center transition-all duration-500 hover:-translate-y-2 hover:shadow-2xl sm:w-[calc(50%-0.75rem)] sm:p-6 md:w-[calc(33.333%-1rem)] xl:w-[calc(20%-1.6rem)] group",
                                     item.border
@@ -361,7 +379,7 @@ export default function CompanyProfile() {
                                     <div className={cn("shrink-0 p-3.5 rounded-xl shadow-sm flex items-center justify-center mb-5 group-hover:rotate-[15deg] transition-all duration-500", item.bg)}>
                                         <item.icon className={cn("h-6 w-6", item.color)} />
                                     </div>
-                                    <p className="max-w-full text-2xl sm:text-3xl font-black text-[#0F172A] tracking-tighter mb-3 break-words">{item.value}</p>
+                                    {isEditing ? <Input name={item.name} value={item.value} onChange={handleChange} placeholder="Add value" className="mb-3 text-center text-lg font-bold" /> : <p className={cn("max-w-full text-2xl sm:text-3xl font-black tracking-tighter mb-3 break-words", item.value ? "text-[#0F172A]" : "text-slate-300")}>{item.value || '—'}</p>}
                                     <div className="shrink-0 h-1 w-8 bg-slate-100 mb-4 group-hover:w-16 transition-all duration-500 rounded-full" />
                                     <p className="flex min-h-[2.75rem] w-full max-w-full items-center justify-center text-[11px] font-black uppercase leading-relaxed tracking-[0.2em] text-slate-500 [overflow-wrap:anywhere]">{item.label}</p>
                                 </div>
@@ -374,28 +392,7 @@ export default function CompanyProfile() {
                                 <span className="w-1.5 h-1.5 bg-emerald-600 rounded-full"></span>
                                 Career Highlights
                             </h4>
-                            <div className="space-y-3">
-                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
-                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                                    <p className="text-sm text-slate-600">Founded DigiDARA Technologies with a vision to democratize AI education globally</p>
-                                </div>
-                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
-                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                                    <p className="text-sm text-slate-600">Led international IT delivery operations across 15+ countries</p>
-                                </div>
-                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
-                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                                    <p className="text-sm text-slate-600">Successfully delivered 500+ technology projects for diverse clients</p>
-                                </div>
-                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
-                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                                    <p className="text-sm text-slate-600">Trained and mentored 10,000+ professionals in AI and emerging technologies</p>
-                                </div>
-                                <div className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg">
-                                    <Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                                    <p className="text-sm text-slate-600">Established global hubs for AI education and consulting services</p>
-                                </div>
-                                                        </div>
+                            {isEditing ? <Textarea name="careerHighlights" value={data.careerHighlights} onChange={handleChange} placeholder="Add one career highlight per line" className="min-h-[140px]" /> : <div className="space-y-3">{data.careerHighlights ? data.careerHighlights.split('\n').map(item => item.trim()).filter(Boolean).map(item => <div key={item} className="flex items-start gap-3 p-3 bg-slate-50 rounded-lg"><Trophy className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" /><p className="text-sm text-slate-600">{item}</p></div>) : <p className="text-sm text-slate-400 italic">Career highlights not provided.</p>}</div>}
                         </div>
                     </CardContent>
                                 </Card>
@@ -408,5 +405,6 @@ export default function CompanyProfile() {
                 
             </div>
         </Layout>
+        </CompanyProfileFieldContext.Provider>
     );
 }
