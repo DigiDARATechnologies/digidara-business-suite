@@ -1324,7 +1324,7 @@ function ChatbotSession({
                 <textarea
                   ref={inputRef}
                   className="chatbot-input"
-                  placeholder={isEmployee ? "Ask about your attendance, leave, or holidays..." : "Message Admin AI..."}
+                  placeholder={isEmployee ? "Ask your People Assistant..." : "Message Admin AI..."}
                   value={inputValue}
                   onChange={handleComposerChange}
                   onKeyDown={handleComposerKeyDown}

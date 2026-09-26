@@ -19,4 +19,5 @@ test('employee widget keeps the employee endpoint and employee-facing labels', (
   assert.ok(widget.includes('Open DigiDARA People Assistant'));
   assert.ok(widget.includes('{isEmployee ? "People Assistant" : "Admin AI"}'));
   assert.ok(widget.includes('DigiDARA People Assistant**'));
+  assert.ok(widget.includes('Ask your People Assistant...'));
 });
