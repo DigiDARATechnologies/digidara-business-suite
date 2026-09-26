@@ -283,7 +283,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </header>
 
           <main className="future-main flex-1 overflow-auto custom-scrollbar px-4 py-5 sm:px-6 sm:py-7 lg:px-8 relative z-10 bg-transparent">
-            <div className="future-page-enter w-full">
+            <div className="future-page-enter w-full pb-28">
               {children}
             </div>
           </main>
@@ -294,6 +294,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         userRole={isAdmin ? "Admin" : "Employee"}
         userKey={user?.id || user?.username || (isAdmin ? "admin" : "employee")}
         onOpenChange={setIsChatOpen}
+        compact
       />
     </>
   );

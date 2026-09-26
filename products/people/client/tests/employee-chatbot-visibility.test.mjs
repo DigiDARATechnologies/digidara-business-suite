@@ -10,6 +10,14 @@ test('authenticated layout renders the chatbot for employees and admins', () => 
   assert.ok(layout.includes('<ChatbotWidget'));
   assert.ok(layout.includes('userRole={isAdmin ? "Admin" : "Employee"}'));
   assert.ok(layout.includes('onOpenChange={setIsChatOpen}'));
+  assert.ok(layout.includes('className="future-page-enter w-full pb-28"'));
+  assert.ok(layout.includes('compact'));
+});
+
+test('authenticated chatbot stays compact and cannot cover bottom-page actions', () => {
+  assert.ok(widget.includes('.chatbot-root.chatbot-compact .chatbot-fab'));
+  assert.ok(widget.includes('.chatbot-root.chatbot-compact .chatbot-tooltip'));
+  assert.ok(widget.includes('display: none'));
 });
 
 test('employee widget keeps the employee endpoint and employee-facing labels', () => {
