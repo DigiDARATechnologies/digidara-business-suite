@@ -46,6 +46,11 @@ const emptyForm = {
   email: "", username: "", password: "", role: "Employee", status: "Active"
 };
 
+const getCredentialDisplayStatus = (credential: any) =>
+  credential.membership_status === "ACTIVATION_REQUIRED"
+    ? "Pending Activation"
+    : credential.display_status || credential.status || "Inactive";
+
 export default function EmployeeCredentials() {
   const [credentials, setCredentials] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -76,9 +81,10 @@ export default function EmployeeCredentials() {
 
   // ─── Stats ──────────────────────────────────────────────────────────────────
   const totalAccounts = credentials.length;
-  const activeAccounts = credentials.filter(c => c.status === "Active").length;
+  const activeAccounts = credentials.filter(c => getCredentialDisplayStatus(c) === "Active").length;
   const checkedInToday = credentials.filter(c => c.check_in_time).length;
-  const suspendedAccounts = credentials.filter(c => c.status === "Suspended").length;
+  const pendingActivationAccounts = credentials.filter(c => getCredentialDisplayStatus(c) === "Pending Activation").length;
+  const suspendedAccounts = credentials.filter(c => getCredentialDisplayStatus(c) === "Suspended").length;
 
   // ─── Filters ─────────────────────────────────────────────────────────────────
   const filteredCredentials = credentials.filter(c => {
@@ -89,8 +95,8 @@ export default function EmployeeCredentials() {
       (c.username || "").toLowerCase().includes(q) ||
       (c.department || "").toLowerCase().includes(q);
     const matchRole = roleFilter === "all" || (c.role || "").toLowerCase() === roleFilter.toLowerCase();
-    const matchStatus = statusFilter === "all" ||
-      (statusFilter === "active" ? c.status === "Active" : c.status !== "Active");
+    const displayStatus = getCredentialDisplayStatus(c).toLowerCase();
+    const matchStatus = statusFilter === "all" || displayStatus === statusFilter;
     return matchSearch && matchRole && matchStatus;
   });
 
@@ -186,9 +192,12 @@ export default function EmployeeCredentials() {
     return <Badge className="bg-slate-100 text-slate-600 border-slate-200 text-xs font-semibold">Employee</Badge>;
   };
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (credential: any) => {
+    const status = getCredentialDisplayStatus(credential);
     if (status === "Active")
       return <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 text-xs font-semibold">Active</Badge>;
+    if (status === "Pending Activation")
+      return <Badge className="bg-amber-100 text-amber-700 border-amber-200 text-xs font-semibold">Pending activation</Badge>;
     if (status === "Suspended")
       return <Badge className="bg-red-100 text-red-700 border-red-200 text-xs font-semibold">Suspended</Badge>;
     return <Badge className="bg-gray-100 text-gray-500 border-gray-200 text-xs font-semibold">{status || "Inactive"}</Badge>;
@@ -225,7 +234,7 @@ export default function EmployeeCredentials() {
         </div>
 
         {/* ── KPI Summary Cards ──────────────────────────────────────────── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="bg-blue-50 border border-blue-200 rounded-2xl p-5 flex items-center gap-4">
             <div className="p-3 rounded-xl bg-blue-600 text-white shadow-md flex-shrink-0">
               <Users className="w-5 h-5" />
@@ -266,6 +275,16 @@ export default function EmployeeCredentials() {
               <p className="text-xs text-red-400 mt-0.5">Access blocked</p>
             </div>
           </div>
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-center gap-4">
+            <div className="p-3 rounded-xl bg-amber-500 text-white shadow-md flex-shrink-0">
+              <Key className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-amber-600 uppercase tracking-wider">Pending Activation</p>
+              <p className="text-3xl font-black text-amber-900">{pendingActivationAccounts}</p>
+              <p className="text-xs text-amber-500 mt-0.5">Invite not accepted</p>
+            </div>
+          </div>
         </div>
 
         {/* ── Search & Filter Bar ────────────────────────────────────────── */}
@@ -299,7 +318,9 @@ export default function EmployeeCredentials() {
                   className="text-sm border border-[#E5E7EB] rounded-xl bg-[#F9FAFB] text-[#1F2937] px-3 py-2 focus:outline-none focus:border-blue-400">
                   <option value="all">All Status</option>
                   <option value="active">Active</option>
-                  <option value="inactive">Inactive / Suspended</option>
+                  <option value="pending activation">Pending Activation</option>
+                  <option value="suspended">Suspended</option>
+                  <option value="inactive">Inactive</option>
                 </select>
                 {(searchTerm || roleFilter !== "all" || statusFilter !== "all") && (
                   <button onClick={() => { setSearchTerm(""); setRoleFilter("all"); setStatusFilter("all"); }}
@@ -375,7 +396,7 @@ export default function EmployeeCredentials() {
                           </span>
                         </TableCell>
                         {/* Status */}
-                        <TableCell className="py-4 px-6">{getStatusBadge(c.status)}</TableCell>
+                        <TableCell className="py-4 px-6">{getStatusBadge(c)}</TableCell>
                         {/* Check-In Today */}
                         <TableCell className="py-4 px-6">
                           {c.check_in_time ? (
@@ -410,7 +431,7 @@ export default function EmployeeCredentials() {
                         </TableCell>
                         {/* Actions */}
                         <TableCell className="py-4 px-6 text-right">
-                          {(c.status !== "Active" || c.membership_status !== "ACTIVE") && (
+                          {c.membership_status === "ACTIVATION_REQUIRED" && (
                             <Button
                               size="sm"
                               variant="ghost"
@@ -642,24 +663,30 @@ export default function EmployeeCredentials() {
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Account Status</Label>
-                        <Select value={selectedDetail.status}
-                          onValueChange={v => setSelectedDetail({ ...selectedDetail, status: v })}
-                          disabled={!isEditing}>
-                          <SelectTrigger className={`h-11 rounded-xl ${isEditing ? 'border-blue-300 bg-white' : 'border-[#E5E7EB] bg-[#F9FAFB]'}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent className="bg-white border-[#E5E7EB]">
-                            <SelectItem value="Active">Active — Can log in</SelectItem>
-                            <SelectItem value="Inactive">Inactive — No login</SelectItem>
-                            <SelectItem value="Suspended">Suspended — Blocked</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        {selectedDetail.membership_status === "ACTIVATION_REQUIRED" ? (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+                            <p className="text-sm font-semibold text-amber-700">Pending activation</p>
+                            <p className="text-xs text-amber-600">The employee must accept the activation invite before login access becomes active.</p>
+                          </div>
+                        ) : (
+                          <Select value={selectedDetail.status}
+                            onValueChange={v => setSelectedDetail({ ...selectedDetail, status: v })}
+                            disabled={!isEditing}>
+                            <SelectTrigger className={`h-11 rounded-xl ${isEditing ? 'border-blue-300 bg-white' : 'border-[#E5E7EB] bg-[#F9FAFB]'}`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent className="bg-white border-[#E5E7EB]">
+                              <SelectItem value="Active">Active — Can log in</SelectItem>
+                              <SelectItem value="Suspended">Suspended — Blocked</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        )}
                       </div>
                     </div>
                   </div>
 
                   {/* Action Buttons */}
-                  {(selectedDetail.status !== "Active" || selectedDetail.membership_status !== "ACTIVE") && (
+                  {selectedDetail.membership_status === "ACTIVATION_REQUIRED" && (
                     <Button variant="outline" className="w-full rounded-xl font-semibold border-emerald-200 text-emerald-700 hover:bg-emerald-50"
                       onClick={() => handleResendActivation()} disabled={resending}>
                       {resending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Sending...</> : <><Key className="w-4 h-4 mr-2" />Resend Activation Email</>}

@@ -416,6 +416,10 @@ def get_credentials():
                 CASE WHEN tm.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END AS role,
                 u.account_status as status,
                 tm.status as membership_status,
+                CASE
+                    WHEN tm.status='ACTIVATION_REQUIRED' THEN 'Pending Activation'
+                    ELSE u.account_status
+                END as display_status,
                 u.last_login as lastLogin,
                 CONCAT(e.first_name, ' ', e.last_name) as name,
                 e.department,
