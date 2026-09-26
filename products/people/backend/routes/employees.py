@@ -50,6 +50,15 @@ SORTABLE_COLUMNS = {
 }
 
 
+APPROVED_LEAVE_TODAY_SQL = """EXISTS (
+    SELECT 1 FROM leave_requests filter_leave
+    WHERE filter_leave.tenant_id = e.tenant_id
+      AND filter_leave.employee_id = e.id
+      AND LOWER(TRIM(filter_leave.status)) = 'approved'
+      AND %s BETWEEN filter_leave.start_date AND filter_leave.end_date
+)"""
+
+
 # --- EMPLOYEE PROFILE ---
 @employees_bp.route('', methods=['GET'])
 @employees_bp.route('/', methods=['GET'])
@@ -78,7 +87,7 @@ def get_employees():
 
     # Optional server-side search/filter support:
     # ?search=<term>&department_id=<int>&role=<designation>
-    # &status=<Active|Inactive|Approved Leave Today>
+    # &status=<Active|Inactive|On Leave|Approved Leave Today>
     # Every condition is a developer-controlled SQL fragment appended to the
     # WHERE clause; user input is bound exclusively through query parameters.
     conditions = ["e.tenant_id = %s"]
@@ -86,20 +95,19 @@ def get_employees():
 
     status_value = request.args.get('status', '')
     if status_value:
-        if status_value == 'Approved Leave Today':
-            conditions.append("""EXISTS (
-                SELECT 1 FROM leave_requests filter_leave
-                WHERE filter_leave.tenant_id = e.tenant_id
-                  AND filter_leave.employee_id = e.id
-                  AND LOWER(TRIM(filter_leave.status)) = 'approved'
-                  AND %s BETWEEN filter_leave.start_date AND filter_leave.end_date
-            )""")
+        if status_value in ('On Leave', 'Approved Leave Today'):
+            conditions.append(APPROVED_LEAVE_TODAY_SQL)
             params.append(today_local())
-        elif status_value in ('Active', 'Inactive'):
+        elif status_value == 'Active':
             conditions.append("LOWER(TRIM(e.status)) = %s")
-            params.append(status_value.lower())
+            params.append('active')
+            conditions.append("NOT " + APPROVED_LEAVE_TODAY_SQL)
+            params.append(today_local())
+        elif status_value == 'Inactive':
+            conditions.append("LOWER(TRIM(e.status)) = %s")
+            params.append('inactive')
         else:
-            return jsonify({'success': False, 'message': "Status must be 'Active', 'Inactive' or 'Approved Leave Today'."}), 400
+            return jsonify({'success': False, 'message': "Status must be 'Active', 'Inactive' or 'On Leave'."}), 400
     else:
         # Active employees stay visible, and so do stored "On Leave" rows -- the
         # directory renders an On Leave badge/filter for them.
@@ -156,8 +164,10 @@ def get_employees():
     total = cursor.fetchone()['total']
 
     cursor.execute("""
-        SELECT e.id, e.first_name, e.last_name, e.email, e.phone, 
-               e.department, e.designation, e.basic_salary, e.status, 
+        SELECT e.id, e.first_name, e.last_name, e.email, e.phone,
+               e.department, e.designation, e.basic_salary, e.status,
+               CASE WHEN """ + APPROVED_LEAVE_TODAY_SQL + """
+                    THEN 'On Leave' ELSE e.status END AS effective_status,
                e.joining_date, e.hra, e.allowances, e.deductions, 
                e.employment_type, e.profile_picture, COALESCE(NULLIF(e.designation, ''), CASE WHEN c.role='EMPLOYEE' THEN 'Employee' WHEN c.role IS NOT NULL THEN 'Admin' END) AS role
         FROM employees e
@@ -165,7 +175,7 @@ def get_employees():
         WHERE """ + where_clause + """
         """ + order_clause + """
         LIMIT %s OFFSET %s
-    """, tuple(params) + (page_size, offset))
+    """, (today_local(),) + tuple(params) + (page_size, offset))
     emps = cursor.fetchall()
     close_safely(cursor, conn)
     
@@ -181,7 +191,7 @@ def get_employees():
         'role': emp['role'] or emp['designation'] or 'Employee',
         'designation': emp['designation'],
         'joiningDate': emp['joining_date'].isoformat() if isinstance(emp['joining_date'], (datetime.date, datetime.datetime)) else emp['joining_date'],
-        'status': emp['status'] or 'Active',
+        'status': emp.get('effective_status') or emp['status'] or 'Active',
         'profile_picture': emp['profile_picture']
     } for emp in emps]
     

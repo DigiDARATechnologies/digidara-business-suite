@@ -177,6 +177,28 @@ def test_approved_leave_today_is_a_live_leave_filter():
     assert date(2026, 9, 26) in count_params
 
 
+def test_on_leave_alias_uses_live_approved_leave_filter_and_effective_status():
+    row = dict(ROW, status="Active", effective_status="On Leave")
+    client = _make_app()
+    cursor, db_patch = _db_env(rows=[row], total=1)
+    with db_patch, patch("routes.employees.today_local", return_value=date(2026, 9, 26)):
+        resp = client.get("/api/employees?status=On%20Leave")
+    assert resp.status_code == 200
+    assert "FROM leave_requests filter_leave" in cursor.executed[0][0]
+    assert resp.json["data"][0]["status"] == "On Leave"
+
+
+def test_active_filter_excludes_employees_on_approved_leave_today():
+    client = _make_app()
+    cursor, db_patch = _db_env(rows=[], total=0)
+    with db_patch, patch("routes.employees.today_local", return_value=date(2026, 9, 26)):
+        resp = client.get("/api/employees?status=Active")
+    assert resp.status_code == 200
+    count_sql, count_params = cursor.executed[0]
+    assert "NOT EXISTS" in count_sql
+    assert count_params == (1, "active", date(2026, 9, 26))
+
+
 def test_default_visibility_keeps_on_leave_employees_visible():
     client = _make_app()
     cursor, db_patch = _db_env(rows=[ROW], total=1)
