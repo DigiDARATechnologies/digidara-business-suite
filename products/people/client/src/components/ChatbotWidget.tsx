@@ -1372,7 +1372,7 @@ function ChatbotSession({
         )}
 
         {/* Tooltip */}
-        {showTooltip && !isOpen && (
+        {!compact && showTooltip && !isOpen && (
           <div className="chatbot-tooltip">{isEmployee ? "Ask your People assistant" : "Ask your admin AI assistant"}</div>
         )}
 
@@ -1382,6 +1382,14 @@ function ChatbotSession({
           onClick={() => setIsOpen((prev) => !prev)}
           aria-label={isEmployee ? "Open DigiDARA People Assistant" : "Open DigiDARA Admin AI"}
           id="digidara-chatbot-fab"
+          style={compact ? {
+            width: 52,
+            height: 52,
+            padding: 0,
+            borderRadius: "50%",
+            justifyContent: "center",
+            gap: 0,
+          } : undefined}
         >
           <div className="chatbot-fab-icon">
             <img
@@ -1395,7 +1403,7 @@ function ChatbotSession({
               }}
             />
           </div>
-          {isEmployee ? "People Assistant" : "Admin AI"}
+          {!compact && (isEmployee ? "People Assistant" : "Admin AI")}
         </button>
       </div>
     </>

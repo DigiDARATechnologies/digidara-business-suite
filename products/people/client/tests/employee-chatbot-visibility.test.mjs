@@ -18,6 +18,9 @@ test('authenticated chatbot stays compact and cannot cover bottom-page actions',
   assert.ok(widget.includes('.chatbot-root.chatbot-compact .chatbot-fab'));
   assert.ok(widget.includes('.chatbot-root.chatbot-compact .chatbot-tooltip'));
   assert.ok(widget.includes('display: none'));
+  assert.ok(widget.includes('!compact && showTooltip && !isOpen'));
+  assert.ok(widget.includes('!compact && (isEmployee ? "People Assistant" : "Admin AI")'));
+  assert.ok(widget.includes('style={compact ? {'));
 });
 
 test('employee widget keeps the employee endpoint and employee-facing labels', () => {
@@ -25,7 +28,7 @@ test('employee widget keeps the employee endpoint and employee-facing labels', (
   assert.ok(widget.includes('DigiDARA People Assistant'));
   assert.ok(widget.includes('Employee workspace'));
   assert.ok(widget.includes('Open DigiDARA People Assistant'));
-  assert.ok(widget.includes('{isEmployee ? "People Assistant" : "Admin AI"}'));
+  assert.ok(widget.includes('!compact && (isEmployee ? "People Assistant" : "Admin AI")'));
   assert.ok(widget.includes('DigiDARA People Assistant**'));
   assert.ok(widget.includes('Ask your People Assistant...'));
 });
