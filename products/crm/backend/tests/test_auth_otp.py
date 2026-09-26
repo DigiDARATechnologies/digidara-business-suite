@@ -86,6 +86,47 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertIn("at least 8", rejected.get_json()["message"])
         self.assertTrue(staff.check_password("Staff@1234"))
 
+    def test_login_uses_workspace_to_disambiguate_same_identifier_across_tenants(self):
+        db.session.add(Tenant(id=2, name="Other Company", slug="other-company", status="active"))
+        other_staff = User(
+            name="Other Staff",
+            login_id="staff",
+            email="staff@digidaratechnologies.com",
+            phone="+919000000002",
+            role="staff",
+            is_active=1,
+            otp_enabled=0,
+            tenant_id=2,
+        )
+        other_staff.set_password("Other@1234")
+        db.session.add(other_staff)
+        db.session.commit()
+
+        ambiguous = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+        })
+        self.assertEqual(ambiguous.status_code, 400)
+        self.assertIn("workspace", ambiguous.get_json()["message"].lower())
+
+        selected = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+            "tenant_slug": "test-tenant",
+        })
+        self.assertEqual(selected.status_code, 200)
+        self.assertEqual(selected.get_json()["user"]["tenant"]["slug"], "test-tenant")
+
+        wrong_company = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+            "tenant_slug": "other-company",
+        })
+        self.assertEqual(wrong_company.status_code, 401)
+
     def test_missing_refresh_token_uses_the_standard_message_shape(self):
         response = self.client.post("/api/auth/refresh")
         self.assertEqual(response.status_code, 401)

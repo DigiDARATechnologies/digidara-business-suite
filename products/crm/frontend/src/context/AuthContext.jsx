@@ -12,6 +12,11 @@ import api, {
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
+export const CRM_TENANT_SLUG_KEY = "crm_tenant_slug";
+
+function rememberTenant(user) {
+  if (user?.tenant?.slug) localStorage.setItem(CRM_TENANT_SLUG_KEY, user.tenant.slug);
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -20,6 +25,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     api.get("/auth/me").then(({ data }) => {
       setUser(data);
+      rememberTenant(data);
       const now = Date.now();
       if (!Number(localStorage.getItem(SESSION_LAST_ACTIVITY_KEY))) {
         localStorage.setItem(SESSION_LAST_ACTIVITY_KEY, String(now));
@@ -94,11 +100,12 @@ export function AuthProvider({ children }) {
     localStorage.setItem(SESSION_LAST_ACTIVITY_KEY, String(now));
     localStorage.setItem(SESSION_LAST_RENEWAL_KEY, String(now));
     setUser(data.user);
+    rememberTenant(data.user);
     return data;
   }
 
-  async function login(email, password, loginType) {
-    const { data } = await api.post("/auth/login", { email, password, login_type: loginType });
+  async function login(email, password, loginType, tenantSlug) {
+    const { data } = await api.post("/auth/login", { email, password, login_type: loginType, tenant_slug: tenantSlug });
     return data.otp_required ? data : completeLogin(data);
   }
 

@@ -25,13 +25,13 @@ export default function Sidebar({ open = false, onClose }) {
   let section = "";
   return (
     <aside id="crm-navigation" className={`sidebar ${open ? "open" : ""}`} aria-label="CRM navigation">
-      <div className="brand"><div className="logo company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /></div><div><strong>Digidara CRM</strong><span>Digidara Technologies Pvt Ltd</span></div><button className="icon-btn sidebar-close" type="button" onClick={onClose} aria-label="Close CRM navigation"><IconX size={19} /></button></div>
+      <div className="brand"><div className="logo company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /></div><div><strong>Digidara CRM</strong><span>{user.tenant?.name || "Secure workspace"}</span></div><button className="icon-btn sidebar-close" type="button" onClick={onClose} aria-label="Close CRM navigation"><IconX size={19} /></button></div>
       <div className="sidebar-pulse"><strong>CRM command center</strong><span>Leads, customers, campaigns, tasks and client growth</span></div>
       <nav>{items.filter((x) => can(user, x[4])).map(([group, label, href, Icon]) => {
         const head = group !== section; section = group;
         return <div key={href}>{head && <p className="nav-head">{group}</p>}<NavLink to={href}><Icon size={18} />{label}</NavLink></div>;
       })}</nav>
-      <footer><div className="avatar" style={{ background: user.avatar_color }}>{user.avatar_initials}</div><div><strong>{user.name}</strong><span>{user.role_label || roleLabel(user.permission_role || user.role)}</span></div><button className="icon-btn" onClick={logout} title="Logout"><IconLogout size={18} /></button></footer>
+      <footer><div className="avatar" style={{ background: user.avatar_color }}>{user.avatar_initials}</div><div><strong>{user.name}</strong><span>{user.role_label || roleLabel(user.permission_role || user.role)} · {user.tenant?.name || "Workspace"}</span></div><button className="icon-btn" onClick={logout} title="Logout"><IconLogout size={18} /></button></footer>
     </aside>
   );
 }
