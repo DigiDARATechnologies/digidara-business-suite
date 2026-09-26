@@ -221,6 +221,26 @@ def next_holiday(text, tenant_id):
             f"{holiday_date.strftime('%A, %d %B %Y')}.")
 
 
+def own_tasks(text, tenant_id):
+    employee_id = _current_employee_id()
+    if employee_id is None:
+        return "Your employee profile is not linked to this account."
+    pending_only = bool(re.search(r"\b(?:pending|open|incomplete|to[- ]?do)\b", text, re.I))
+    status_clause = " AND LOWER(TRIM(status))='pending'" if pending_only else ""
+    rows = _query(
+        "SELECT task_title,deadline,status FROM activity "
+        "WHERE tenant_id=%s AND employee_id=%s" + status_clause + " ORDER BY deadline LIMIT 50",
+        (tenant_id, employee_id),
+    ) or []
+    label = "pending tasks" if pending_only else "assigned tasks"
+    if not rows:
+        return f"You have no {label}."
+    listing = "\n".join(
+        f"• {row.get('task_title') or 'Untitled task'} — due {row.get('deadline') or 'not set'}"
+        f" — {row.get('status') or 'pending'}" for row in rows)
+    return f"You have {len(rows)} {label}:\n{listing}"
+
+
 _NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
                  "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fourteen": 14,
                  "fifteen": 15, "twenty": 20, "thirty": 30}
@@ -1178,6 +1198,7 @@ LIVE_DATA_INTENTS = [
  Intent("next_holiday","holidays",("employee.self.read","reports.read"),lambda s:bool(re.search(r"\bnext\s+(?:company\s+)?holiday\b|\bwhen\s+is\s+.*\bholiday\b",s,re.I)),next_holiday),
  Intent("own_leave_balance","leave",("employee.self.read",),lambda s:bool(re.search(r"\b(?:my|i|i've|i have)\b.*\b(?:leave|leaves|pto)\b.*\b(?:balance|left|remaining|available)\b|\bhow many\b.*\b(?:leave|leaves|pto)\b.*\b(?:do i have|left|remaining)\b",s,re.I)),own_leave_balance),
  Intent("own_attendance","attendance",("employee.self.read",),lambda s:bool(re.search(r"\bmy\s+attendance\b|\battendance\b.*\b(?:for me|of mine)\b",s,re.I)),own_attendance),
+ Intent("own_tasks","tasks",("employee.self.read",),lambda s:bool(re.search(r"\bmy\b.*\b(?:tasks?|todos?|deliverables?)\b|\b(?:tasks?|todos?|deliverables?)\b.*\b(?:assigned to me|for me)\b",s,re.I)),own_tasks),
  Intent("workforce_summary","dashboard",("reports.read",),lambda s:re.search(r"workforce summary|today.?s hr summary|what.?s happening today",s,re.I),None),
  Intent("hr_dashboard","dashboard",("reports.read",),lambda s:re.search(r"\b(?:hr|workforce|management|organization|organisation)\s+dashboard\b|\b(?:organization|organisation)\s+summary\b|\bdaily\s+hr\s+report\b|\bexecutive\s+summary\b|\boperational\s+health\b",s,re.I),None),
  Intent("hr_alerts","dashboard",("reports.read",),lambda s:re.search(r"\bneeds?\s+(?:my\s+)?attention\b|\b(?:hr|workforce)\s+alerts?\b|\bcritical\s+(?:issues|actions)\b|\bworkforce\s+risks?\b",s,re.I),None),
@@ -1290,6 +1311,8 @@ WORKFLOW_GUIDANCE = (
     (re.compile(r"\bhow\b.*\b(add|create)\b.*\bemployee\b", re.I), "Open Employees, choose Add Employee, complete the required employment and contact fields, then save and provision access through the approved credentials workflow."),
     (re.compile(r"\bhow\b.*\b(mark|record)\b.*\battendance\b", re.I), "Open Attendance and use the authorized attendance workflow to review or record the employee's daily status."),
     (re.compile(r"\bhow\b.*\b(process|approve|reject)\b.*\bresignation\b", re.I), "Open Resignation Management, review the request and notice details, then use the authorized approve or reject action."),
+    (re.compile(r"\bhow\b.*\b(apply|submit|request)\b.*\bresignation\b", re.I), "In the employee portal, open Resignation from the sidebar, select Submit Resignation, enter your proposed last working day and reason, then submit it and track the approval status on the same page."),
+    (re.compile(r"\bhow\b.*\b(update|edit|change)\b.*\bmy\s+profile\b", re.I), "In the employee portal, open My Profile from the sidebar, choose Edit Profile, update the permitted personal fields, and select Save Changes. Contact your administrator for locked employment fields."),
     (re.compile(r"\bhow\b.*\b(edit|update)\b.*\bemployee\b", re.I), "Go to Employees → Employee Profiles, select the employee, choose Edit, update the permitted fields, and save the profile."),
     (re.compile(r"\bhow\b.*\b(deactivate|archive|remove|delete)\b.*\bemployee\b", re.I), "Go to Employees → Employee Profiles, select the employee, and use the available deactivate or remove action. Historical HR records are retained according to the application lifecycle rules."),
     (re.compile(r"\bhow\b.*\b(view|check)\b.*\b(employee )?documents?\b", re.I), "Open Employees → Employee Profiles, select the employee, and use the Documents section to view or download documents you are authorized to access."),
@@ -1301,10 +1324,11 @@ WORKFLOW_GUIDANCE = (
     (re.compile(r"\bhow\b.*\b(change|modify)\b.*\bemployee\b", re.I), "Go to Employees → Employee Profiles, select the employee, choose Edit, update the permitted fields, and save the profile."),
     (re.compile(r"\bhow\b.*\b(create|add|write|draft|publish)\b.*\bpolic(?:y|ies)\b", re.I), "Open Policies, draft the policy content, review it carefully, then publish it using the authorized policy workflow."),
     (re.compile(r"\bhow\b.*\b(create|add|publish|post|share)\b.*\bannouncements?\b", re.I), "Open Announcements, compose the message, then publish it using the authorized announcement workflow."),
-    (re.compile(r"\bhow\b.*\b(apply|request|book|cancel|withdraw|reject)\b.*\bleave\b", re.I), "Open Leave, submit a new request or cancel an existing one using the authorized leave workflow, then track its approval status."),
+    (re.compile(r"\bhow\b.*\b(apply|request|book|cancel|withdraw|reject)\b.*\bleave\b", re.I), "In the employee portal, open Leave & Approvals, select Apply Leave, choose the leave type and dates, enter the reason, then submit. Track or cancel the request from Leave & Approvals."),
     (re.compile(r"\bhow\b.*\b(password|passcode)\b", re.I), "Use the authorized credential recovery flow to verify your identity and reset your password, or ask an administrator to reset it for you."),
     (re.compile(r"\bhow\b.*\b(add|invite|send)\b.*\b(users?|accounts?)\b", re.I), "Go to Employees → Credentials to add an account, send an activation invite, and provision the employee’s access."),
     (re.compile(r"\bhow\b.*\b(payslips?|salary\s+slips?|salary\s+breakup)\b", re.I), "Open My Profile → Salary Details to view your payslip, salary break-up, and payroll history for the selected month."),
+    (re.compile(r"\bhow\b.*\b(check|view|see)\b.*\bmy\s+(?:salary|payroll|payslip)\b", re.I), "In the employee portal, open My Profile and select Salary Details to view your salary configuration, payslip, and available payroll history."),
     (re.compile(r"\bhow\b.*\b(timesheets?|time\s+sheets?)\b", re.I), "Open Timesheets, record your entries for the period, and submit them using the authorized timesheet workflow."),
 )
 

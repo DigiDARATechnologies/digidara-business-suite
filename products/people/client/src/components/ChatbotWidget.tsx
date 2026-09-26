@@ -23,7 +23,7 @@ const EMPLOYEE_WELCOME_MSG: Message = {
   id: "welcome-employee",
   role: "assistant",
   content:
-    "👋 Hi! I'm your **DigiDARA HR Assistant**.\n\nI can help you with:\n• 📅 Your attendance & leave information\n• 💼 Your assigned tasks\n• 💰 Your salary details\n• 📋 How to use any feature on this platform\n\nWhat do you need help with today? 😊",
+    "👋 Hi! I'm your **DigiDARA People Assistant**.\n\nI can help you with:\n• 📅 Your attendance & leave information\n• 💼 Your assigned tasks\n• 💰 Your salary details\n• 📋 How to use any feature on this platform\n\nWhat do you need help with today? 😊",
   timestamp: new Date(),
 };
 
@@ -1395,7 +1395,7 @@ function ChatbotSession({
               }}
             />
           </div>
-          Admin AI
+          {isEmployee ? "People Assistant" : "Admin AI"}
         </button>
       </div>
     </>

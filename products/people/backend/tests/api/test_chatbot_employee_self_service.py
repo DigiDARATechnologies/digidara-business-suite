@@ -72,3 +72,35 @@ def test_other_people_attendance_still_requires_admin_permission():
     result = live.route_live_data("Show today's attendance summary", 41, SELF_ONLY)
     assert result["intent"] == "attendance_summary"
     assert result["authorized"] is False
+
+
+def test_employee_pending_tasks_are_live_and_identity_scoped(context_app, monkeypatch):
+    context = _employee_context(context_app)
+    captured = {}
+    try:
+        def fake_query(sql, params, one=False):
+            captured["sql"], captured["params"] = sql, params
+            return [{"task_title": "Submit report", "deadline": date(2026, 9, 30), "status": "pending"}]
+
+        monkeypatch.setattr(live, "_query", fake_query)
+        result = live.route_live_data("What are my pending tasks?", 41, SELF_ONLY)
+        assert result["intent"] == "own_tasks"
+        assert result["authorized"] is True
+        assert captured["params"] == (41, 101)
+        assert "LOWER(TRIM(status))='pending'" in captured["sql"]
+        assert "Submit report" in result["response"]
+    finally:
+        context.pop()
+
+
+def test_employee_workflow_questions_use_real_page_names():
+    cases = {
+        "How do I apply for leave?": "Leave & Approvals",
+        "How do I check my salary?": "Salary Details",
+        "How do I apply for resignation?": "Submit Resignation",
+        "How do I update my profile?": "My Profile",
+    }
+    for question, page_name in cases.items():
+        result = live.route_workflow_guidance(question)
+        assert result is not None, question
+        assert page_name in result["response"], question
