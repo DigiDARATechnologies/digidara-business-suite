@@ -41,6 +41,7 @@ PUBLIC_ROUTES = {
     # Google sign-in: the user has no People session yet at these steps.
     ("GET",  "/api/auth/google/status"),
     ("GET",  "/api/auth/google/start"),
+    ("GET",  "/api/auth/google/signup/start"),
     ("GET",  "/api/auth/google/callback"),
     ("POST", "/api/auth/google/exchange"),
 }

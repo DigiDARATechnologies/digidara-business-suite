@@ -29,6 +29,9 @@ class FakeDB:
         self.tenants = {1: {"id": 1, "slug": "acme", "status": "ACTIVE"}, 2: {"id": 2, "slug": "globex", "status": "ACTIVE"}}
         self.sessions = []
         self.commits = 0
+        self.next_id = 1000
+        self.created = []        # (table, params) for company-creation inserts
+        self.profiles, self.departments = [], []
 
     def add_user(self, uid, email, tenant_id=1, role="COMPANY_ADMIN", status="Active"):
         self.users[uid] = {"id": uid, "tenant_id": tenant_id, "email": email, "username": email.split("@")[0],
@@ -56,7 +59,7 @@ class FakeDB:
 
 class Cursor:
     def __init__(self, db):
-        self.db, self.result = db, []
+        self.db, self.result, self.lastrowid = db, [], None
 
     def execute(self, sql, params=()):
         db, p = self.db, list(params or ())
@@ -64,9 +67,38 @@ class Cursor:
         self.result = []
         if s.startswith("DELETE FROM oauth_login"):
             return
-        if s.startswith("INSERT INTO oauth_login_transactions"):
+        if s.startswith("INSERT INTO oauth_login_transactions") and "company_name" in s:
+            _id, state_hash, nonce, company, ttl = p
+            db.transactions[state_hash] = {"id": _id, "nonce": nonce, "portal": "signup", "tenant_slug": None,
+                                           "company_name": company, "live": 1, "consumed_at": None}
+        elif s.startswith("INSERT INTO oauth_login_transactions"):
             _id, state_hash, nonce, portal, slug, ttl = p
-            db.transactions[state_hash] = {"id": _id, "nonce": nonce, "portal": portal, "tenant_slug": slug, "live": 1, "consumed_at": None}
+            db.transactions[state_hash] = {"id": _id, "nonce": nonce, "portal": portal, "tenant_slug": slug,
+                                           "company_name": None, "live": 1, "consumed_at": None}
+        elif s.startswith("SELECT 1 FROM user_identities WHERE provider"):
+            self.result = [{"1": 1}] if any(i["provider_subject"] == p[0] for i in db.identities) else []
+        elif s.startswith("SELECT 1 FROM users WHERE LOWER(email)"):
+            self.result = [{"1": 1}] if any(u["email"].lower() == p[0] for u in db.users.values()) else []
+        elif s.startswith("SELECT 1 FROM tenants WHERE slug"):
+            self.result = [{"1": 1}] if any(t["slug"] == p[0] for t in db.tenants.values()) else []
+        elif s.startswith("INSERT INTO tenants"):
+            db.next_id += 1; self.lastrowid = db.next_id
+            db.tenants[self.lastrowid] = {"id": self.lastrowid, "name": p[0], "slug": p[1], "status": "ACTIVE"}
+        elif s.startswith("INSERT INTO departments"):
+            db.next_id += 1; self.lastrowid = db.next_id; db.departments.append((p[0], self.lastrowid))
+        elif s.startswith("INSERT INTO employees"):
+            db.next_id += 1; self.lastrowid = db.next_id; db.created.append(("employees", p))
+        elif s.startswith("INSERT INTO users "):
+            db.next_id += 1; self.lastrowid = db.next_id
+            tid, eid, username, email, pw_hash = p
+            db.users[self.lastrowid] = {"id": self.lastrowid, "tenant_id": tid, "email": email, "username": username,
+                                        "employee_id": eid, "account_status": "Active", "password_hash": pw_hash}
+        elif s.startswith("INSERT INTO tenant_memberships"):
+            db.next_id += 1; self.lastrowid = db.next_id
+            tid, uid, eid = p
+            db.memberships[uid] = [{"id": self.lastrowid, "role": "COMPANY_ADMIN", "tenant_id": tid, "employee_id": eid}]
+        elif s.startswith("INSERT INTO company_profile"):
+            db.profiles.append(tuple(p))
         elif s.startswith("SELECT id, nonce, portal, tenant_slug"):
             row = db.transactions.get(p[0])
             self.result = [dict(row)] if row else []
@@ -110,6 +142,8 @@ class Cursor:
             self.result = [dict(u)] if u and u["tenant_id"] == p[1] else []
         elif s.startswith("UPDATE users SET last_login"):
             pass
+        elif s.startswith("SELECT first_name, last_name, profile_picture, department FROM employees"):
+            self.result = [{"first_name": "Owner", "last_name": "", "profile_picture": None, "department": "Management"}]
         else:
             raise AssertionError("unexpected SQL: " + s[:120])
 
@@ -208,9 +242,11 @@ def test_authorization_url_carries_state_nonce_and_openid_scope():
 # ------------------------------------------------------------------ status / start
 
 def test_status_reflects_configuration(client, monkeypatch):
-    assert client.get("/api/auth/google/status").get_json() == {"enabled": True}
+    assert client.get("/api/auth/google/status").get_json() == {"enabled": True, "signup_enabled": False}
+    monkeypatch.setattr(Config, "GOOGLE_TENANT_SIGNUP_ENABLED", True)
+    assert client.get("/api/auth/google/status").get_json() == {"enabled": True, "signup_enabled": True}
     monkeypatch.setattr(Config, "GOOGLE_OIDC_ENABLED", False)
-    assert client.get("/api/auth/google/status").get_json() == {"enabled": False}
+    assert client.get("/api/auth/google/status").get_json() == {"enabled": False, "signup_enabled": False}
 
 
 def test_plain_http_redirect_uri_is_refused_except_localhost(client, monkeypatch):
@@ -382,4 +418,96 @@ def test_the_real_app_serves_the_status_route_without_a_token(monkeypatch):
     monkeypatch.setattr(Config, "GOOGLE_OIDC_ENABLED", False)
     response = people_app.app.test_client().get("/api/auth/google/status")
     assert response.status_code == 200
-    assert response.get_json() == {"enabled": False}
+    assert response.get_json() == {"enabled": False, "signup_enabled": False}
+
+
+
+# ------------------------------------------------------------------ new-company signup
+
+@pytest.fixture
+def signup_on(monkeypatch):
+    monkeypatch.setattr(Config, "GOOGLE_TENANT_SIGNUP_ENABLED", True)
+    monkeypatch.setattr("services.password_policy.hash_password", lambda raw: "hashed")
+
+
+def _signup_start(client, company="Acme Robotics Pvt Ltd"):
+    response = client.get("/api/auth/google/signup/start", query_string={"company": company})
+    assert response.status_code == 302
+    query = parse_qs(urlparse(response.headers["Location"]).query)
+    return query["state"][0], query["nonce"][0]
+
+
+def test_signup_is_off_by_default(client, db):
+    response = client.get("/api/auth/google/signup/start?company=Acme")
+    assert response.headers["Location"].startswith("https://people.example.com/signup?")
+    assert _error_of(response) == "signup_unavailable"
+
+
+@pytest.mark.parametrize("name", ["", "A", "   ", "x" * 121, "<script>", "!!!"])
+def test_bad_company_names_are_refused(client, db, signup_on, name):
+    response = client.get("/api/auth/google/signup/start", query_string={"company": name})
+    assert _error_of(response) == "company_name_invalid"
+    assert db.transactions == {}
+
+
+def test_a_new_company_owner_gets_a_fresh_workspace_and_is_signed_in(client, db, signup_on, monkeypatch):
+    db.add_user(1, "admin@digidara.com")          # an existing tenant's data must stay untouched
+    state, nonce = _signup_start(client)
+    response = _callback(client, monkeypatch, state, nonce, email="Founder@AcmeRobotics.com", sub="g-founder")
+    assert "new=1" in response.headers["Location"]
+    code = _code_from(response)
+
+    new_tenant = [t for t in db.tenants.values() if t["slug"] == "acme-robotics-pvt-ltd"]
+    assert new_tenant and new_tenant[0]["name"] == "Acme Robotics Pvt Ltd"
+    tid = new_tenant[0]["id"]
+    owner = [u for u in db.users.values() if u["email"] == "founder@acmerobotics.com"][0]
+    assert owner["tenant_id"] == tid and owner["password_hash"] == "hashed"
+    assert db.memberships[owner["id"]][0]["role"] == "COMPANY_ADMIN"
+    assert db.identities[-1]["provider_subject"] == "g-founder" and db.identities[-1]["tenant_id"] == tid
+    assert db.departments == [(tid, db.departments[0][1])]
+    assert db.profiles == [(tid, "Acme Robotics Pvt Ltd")]
+
+    body = client.post("/api/auth/google/exchange", json={"code": code}).get_json()
+    assert (body["role"], body["redirect"], body["user"]["id"]) == ("Administrator", "/dashboard", owner["id"])
+
+
+def test_existing_people_user_cannot_sign_up_again(client, db, signup_on, monkeypatch):
+    db.add_user(1, "owner@acme.com")
+    state, nonce = _signup_start(client)
+    response = _callback(client, monkeypatch, state, nonce, email="owner@acme.com")
+    assert _error_of(response) == "account_exists"
+    assert [t["slug"] for t in db.tenants.values()] == ["acme", "globex"]
+
+
+def test_an_already_linked_google_account_cannot_sign_up_again(client, db, signup_on, monkeypatch):
+    state, nonce = _signup_start(client, "First Co")
+    _code_from(_callback(client, monkeypatch, state, nonce, email="a@first.co", sub="g-same"))
+    state, nonce = _signup_start(client, "Second Co")
+    assert _error_of(_callback(client, monkeypatch, state, nonce, email="other@second.co", sub="g-same")) == "account_exists"
+
+
+def test_workspace_ids_are_unique_and_never_reserved(client, db, signup_on, monkeypatch):
+    state, nonce = _signup_start(client, "Acme")        # "acme" already exists in the fake DB
+    _code_from(_callback(client, monkeypatch, state, nonce, email="x@one.com", sub="g-x"))
+    state, nonce = _signup_start(client, "DigiDARA")     # reserved
+    _code_from(_callback(client, monkeypatch, state, nonce, email="y@two.com", sub="g-y"))
+    slugs = [t["slug"] for t in db.tenants.values()]
+    assert "acme-2" in slugs and "digidara-2" in slugs and "digidara" not in slugs
+
+
+def test_signup_state_cannot_be_used_to_sign_in_elsewhere(client, db, signup_on, monkeypatch):
+    state, nonce = _signup_start(client)
+    _code_from(_callback(client, monkeypatch, state, nonce, email="f@new.co", sub="g-f"))
+    assert _error_of(_callback(client, monkeypatch, state, nonce, email="f@new.co", sub="g-f")) == "google_auth_failed"
+
+
+def test_signup_turned_off_between_start_and_callback(client, db, signup_on, monkeypatch):
+    state, nonce = _signup_start(client)
+    monkeypatch.setattr(Config, "GOOGLE_TENANT_SIGNUP_ENABLED", False)
+    assert _error_of(_callback(client, monkeypatch, state, nonce, email="f@new.co")) == "signup_unavailable"
+
+
+def test_signup_start_is_a_public_route():
+    from middleware.auth import is_public
+    with Flask(__name__).test_request_context("/api/auth/google/signup/start"):
+        assert is_public("GET", "/api/auth/google/signup/start")

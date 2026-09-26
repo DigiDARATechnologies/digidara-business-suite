@@ -118,6 +118,13 @@ function PortalSelection() {
             tone="emerald"
           />
         </div>
+
+        <p className="mt-8 text-center text-sm font-semibold text-slate-500">
+          New to DigiDARA People?{" "}
+          <Link href="/signup" className="font-black text-blue-600 hover:text-blue-700">
+            Create your company account
+          </Link>
+        </p>
       </section>
     </main>
   );

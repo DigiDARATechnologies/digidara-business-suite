@@ -94,4 +94,4 @@ def test_release_checklist_has_all_operational_stages():
 
 def test_no_new_migration_for_documentation_phase():
     versions=sorted(path.name for path in (PRODUCT/'backend/migrations/versions').glob('[0-9][0-9][0-9]_*.py'))
-    assert versions[-1]=='016_google_sign_in.py'
+    assert versions[-1]=='017_google_company_signup.py'

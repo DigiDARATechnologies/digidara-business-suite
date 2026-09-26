@@ -34,6 +34,8 @@ class Config:
     GOOGLE_OIDC_CLIENT_SECRET = os.environ.get('GOOGLE_OIDC_CLIENT_SECRET', '').strip()
     GOOGLE_OIDC_REDIRECT_URI = os.environ.get('GOOGLE_OIDC_REDIRECT_URI', '').strip()
     GOOGLE_OIDC_FRONTEND_URL = os.environ.get('GOOGLE_OIDC_FRONTEND_URL', '').strip()
+    # Self-service signup: a new company owner creates their own workspace with Google.
+    GOOGLE_TENANT_SIGNUP_ENABLED = os.environ.get('GOOGLE_TENANT_SIGNUP_ENABLED', '0').strip() == '1'
     GOOGLE_OIDC_STATE_TTL_SECONDS = max(60, min(600, int(os.environ.get('GOOGLE_OIDC_STATE_TTL_SECONDS', '300') or 300)))
 
     # Default Admin Credentials (Internal seeding only)
