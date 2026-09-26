@@ -77,7 +77,8 @@ def get_employees():
         order_clause = "ORDER BY e.id ASC"
 
     # Optional server-side search/filter support:
-    # ?search=<term>&department_id=<int>&role=<designation>&status=<Active|Inactive|On Leave>
+    # ?search=<term>&department_id=<int>&role=<designation>
+    # &status=<Active|Inactive|Approved Leave Today>
     # Every condition is a developer-controlled SQL fragment appended to the
     # WHERE clause; user input is bound exclusively through query parameters.
     conditions = ["e.tenant_id = %s"]
@@ -85,10 +86,20 @@ def get_employees():
 
     status_value = request.args.get('status', '')
     if status_value:
-        if status_value not in ('Active', 'Inactive', 'On Leave'):
-            return jsonify({'success': False, 'message': "Status must be 'Active', 'Inactive' or 'On Leave'."}), 400
-        conditions.append("LOWER(e.status) = %s")
-        params.append(status_value.lower())
+        if status_value == 'Approved Leave Today':
+            conditions.append("""EXISTS (
+                SELECT 1 FROM leave_requests filter_leave
+                WHERE filter_leave.tenant_id = e.tenant_id
+                  AND filter_leave.employee_id = e.id
+                  AND LOWER(TRIM(filter_leave.status)) = 'approved'
+                  AND %s BETWEEN filter_leave.start_date AND filter_leave.end_date
+            )""")
+            params.append(today_local())
+        elif status_value in ('Active', 'Inactive'):
+            conditions.append("LOWER(TRIM(e.status)) = %s")
+            params.append(status_value.lower())
+        else:
+            return jsonify({'success': False, 'message': "Status must be 'Active', 'Inactive' or 'Approved Leave Today'."}), 400
     else:
         # Active employees stay visible, and so do stored "On Leave" rows -- the
         # directory renders an On Leave badge/filter for them.

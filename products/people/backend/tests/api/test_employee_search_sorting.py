@@ -6,6 +6,7 @@ Validates the allow-listed sort/order parameters added to GET /api/employees:
 - the default contract (ORDER BY e.id ASC) is preserved when unspecified
 - permission and tenant scoping remain intact
 """
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -137,7 +138,7 @@ def test_sort_composes_with_search_filter_and_pagination():
     assert resp.status_code == 200
     count_sql, count_params = cursor.executed[0]
     list_sql, list_params = cursor.executed[1]
-    assert "LOWER(e.status) = %s" in count_sql
+    assert "LOWER(TRIM(e.status)) = %s" in count_sql
     assert "ORDER BY e.email DESC, e.id ASC" in list_sql
     assert list_params[-2:] == (25, 25)  # LIMIT/OFFSET after sort params
 
@@ -162,17 +163,18 @@ def test_employee_role_cannot_use_sorting_endpoint():
     assert cursor.executed == []
 
 
-# ── Stored "On Leave" status visibility ─────────────────────────────────────
+# ── Approved-leave-today filtering ───────────────────────────────────────────
 
-def test_on_leave_is_an_accepted_status_filter():
+def test_approved_leave_today_is_a_live_leave_filter():
     client = _make_app()
     cursor, db_patch = _db_env(rows=[ROW], total=1)
-    with db_patch:
-        resp = client.get("/api/employees?status=On%20Leave")
+    with db_patch, patch("routes.employees.today_local", return_value=date(2026, 9, 26)):
+        resp = client.get("/api/employees?status=Approved%20Leave%20Today")
     assert resp.status_code == 200
     count_sql, count_params = cursor.executed[0]
-    assert "LOWER(e.status) = %s" in count_sql
-    assert "on leave" in count_params
+    assert "FROM leave_requests filter_leave" in count_sql
+    assert "LOWER(TRIM(filter_leave.status)) = 'approved'" in count_sql
+    assert date(2026, 9, 26) in count_params
 
 
 def test_default_visibility_keeps_on_leave_employees_visible():

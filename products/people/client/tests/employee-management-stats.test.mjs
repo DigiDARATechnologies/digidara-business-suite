@@ -14,3 +14,7 @@ test('employee management summary cards use the unfiltered server statistics', (
 test('currently active definition is visible to administrators', () => {
   assert.ok(page.includes('Active, not on approved leave today'));
 });
+
+test('leave filter is backed by approved leave requests for today', () => {
+  assert.ok(page.includes('<option value="Approved Leave Today">On Approved Leave Today</option>'));
+});

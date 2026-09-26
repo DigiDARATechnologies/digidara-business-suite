@@ -59,7 +59,7 @@ export default function EmployeeProfiles() {
             setLoading(true);
             // Server-side search/filter: name/email/designation/ID via search,
             // department via department_id, and the stored employment status
-            // (Active / Inactive / On Leave) via status -- all server-side so the
+            // employment status or approved leave today via status -- all server-side so the
             // pagination totals match exactly what the directory displays.
             const serverStatus = statusFilter === "all" ? undefined : statusFilter;
             const [sortField, sortDirection] = sortBy ? sortBy.split("-") : [];
@@ -86,7 +86,7 @@ export default function EmployeeProfiles() {
     useEffect(() => { fetchEmployees(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, [debouncedQuery, statusFilter, departmentFilter, serverPage, sortBy]);
 
     // The server already applied search/department/status (including the stored
-    // "On Leave" value), so only the Terminated exclusion stays local.
+    // selected filter, so only the Terminated exclusion stays local.
     const filteredEmployees = employees.filter((emp: any) => {
         if (emp.status === "Terminated") return false;
         return true;
@@ -335,7 +335,7 @@ export default function EmployeeProfiles() {
                                 >
                                     <option value="all">All Status</option>
                                     <option value="Active">Active</option>
-                                    <option value="On Leave">On Leave</option>
+                                    <option value="Approved Leave Today">On Approved Leave Today</option>
                                     <option value="Inactive">Inactive</option>
                                 </select>
                                 {/* Department Filter (server-side via department_id) */}
