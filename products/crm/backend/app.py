@@ -25,7 +25,7 @@ from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
 from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
-from models import AuthSession, Role, RolePermission
+from models import AuthSession, Role
 
 
 MYSQL_REQUIRED_TABLES = {
@@ -511,18 +511,28 @@ def ensure_role_permissions(app):
                 db.session.add(Role(key=key, label=label, description=description, is_system=1, is_active=1))
         db.session.flush()
         configured_roles = [{"key": role.key} for role in Role.query.filter(Role.is_active == 1).all()]
+        insert_permission_sql = (
+            "INSERT OR IGNORE INTO role_permissions "
+            "(role, page_key, action, allowed, updated_by, updated_at) "
+            "VALUES (:role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
+            if is_sqlite(app)
+            else
+            "INSERT IGNORE INTO role_permissions "
+            "(role, page_key, action, allowed, updated_by, updated_at) "
+            "VALUES (:role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
+        )
         for role in configured_roles:
             role_key = role["key"]
             for page in PERMISSION_PAGES:
                 for action in page["actions"]:
-                    exists = RolePermission.query.filter_by(role=role_key, page_key=page["key"], action=action).first()
-                    if not exists:
-                        db.session.add(RolePermission(
-                            role=role_key,
-                            page_key=page["key"],
-                            action=action,
-                            allowed=1 if default_allowed(role_key, page["key"], action) else 0,
-                        ))
+                    # App creation happens independently in every Gunicorn worker.
+                    # Let the database resolve concurrent seed attempts atomically.
+                    db.session.execute(text(insert_permission_sql), {
+                        "role": role_key,
+                        "page_key": page["key"],
+                        "action": action,
+                        "allowed": 1 if default_allowed(role_key, page["key"], action) else 0,
+                    })
         db.session.commit()
 
 
