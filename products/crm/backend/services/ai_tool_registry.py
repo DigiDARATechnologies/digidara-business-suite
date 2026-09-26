@@ -19,6 +19,16 @@ class ToolError(ValueError):
     pass
 
 
+def _normalize_employee_active_flag(changes):
+    if "is_active" not in changes:
+        return False
+    value = changes["is_active"]
+    if type(value) not in (bool, int) or value not in (0, 1):
+        raise ToolError("is_active must be true or false.")
+    changes["is_active"] = 1 if value else 0
+    return changes["is_active"] == 0
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     page: str
@@ -235,9 +245,10 @@ def execute_action(action, user, tenant_id):
         return employee
     if tool.startswith("employee_"):
         employee = _record(User, tenant_id, record_id)
-        if employee.id == user.id and (tool == "employee_deactivate" or changes.get("is_active") is False or ("role" in changes and changes["role"] != employee.role)):
+        deactivates_employee = tool == "employee_deactivate" or _normalize_employee_active_flag(changes)
+        if employee.id == user.id and (deactivates_employee or ("role" in changes and changes["role"] != employee.role)):
             raise ToolError("You cannot deactivate or change your own role.")
-        removes_admin = employee.role == "admin" and (tool == "employee_deactivate" or changes.get("is_active") is False or changes.get("role", "admin") != "admin")
+        removes_admin = employee.role == "admin" and (deactivates_employee or changes.get("role", "admin") != "admin")
         if removes_admin and User.query.filter_by(tenant_id=tenant_id, role="admin", is_active=1).count() <= 1:
             raise ToolError("At least one active administrator is required.")
         if tool == "employee_deactivate": employee.is_active = 0

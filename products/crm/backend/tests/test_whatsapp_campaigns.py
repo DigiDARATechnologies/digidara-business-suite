@@ -119,6 +119,13 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         response = self.client.get("/api/campaigns/audience?classification=all", headers=self.staff_headers)
         self.assertEqual(response.status_code, 403)
 
+    def test_csv_export_neutralizes_spreadsheet_formulas(self):
+        self.add_lead('=HYPERLINK("https://evil.example","click")', "9000000099", "hot", self.admin, marketing_opt_in=True)
+        db.session.commit()
+        response = self.client.get("/api/leads/export?classification=hot", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("'=HYPERLINK", response.get_data(as_text=True))
+
     @patch("routes.campaigns.fetch_approved_templates")
     def test_template_refresh_only_persists_approved_templates(self, fetch):
         fetch.return_value = {"ok": True, "templates": [{

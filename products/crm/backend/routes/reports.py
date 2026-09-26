@@ -6,7 +6,7 @@ from sqlalchemy import case, func, or_
 from extensions import db
 from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
-from .utils import current_tenant_id, current_user, permission_required
+from .utils import csv_safe, current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
 OPEN_STATUSES = ("new", "contacted", "qualified")
@@ -569,16 +569,16 @@ def export_reports():
     writer.writerow(["BUSINESS LINE PERFORMANCE"])
     writer.writerow(["Business Line", "Leads", "Open", "Won", "Lost", "Conversion Rate"])
     for row in report["categories"]:
-        writer.writerow([row["name"], row["leads"], row["open"], row["won"], row["lost"], f'{row["conversion_rate"]}%'])
+        writer.writerow([csv_safe(row["name"]), row["leads"], row["open"], row["won"], row["lost"], f'{row["conversion_rate"]}%'])
     writer.writerow([])
     writer.writerow(["SOURCE QUALITY"])
     writer.writerow(["Source", "Leads", "Won", "Lost", "Conversion Rate"])
     for row in report["sources"]:
-        writer.writerow([row["name"], row["leads"], row["won"], row["lost"], f'{row["conversion_rate"]}%'])
+        writer.writerow([csv_safe(row["name"]), row["leads"], row["won"], row["lost"], f'{row["conversion_rate"]}%'])
     writer.writerow([])
     writer.writerow(["TEAM ACCOUNTABILITY"])
     writer.writerow(["Employee", "Department", "Assigned Leads", "Contacted", "Qualified", "Open Leads", "Won", "Lost", "Conversion Rate", "Average Days to Win", "Stale Leads", "Never Contacted", "Open Tasks", "Overdue Tasks", "Tasks Completed"])
     for row in report["employees"]:
-        writer.writerow([row["name"], row["department"], row["leads_assigned"], row["contacted_leads"], row["qualified_leads"], row["open_leads"], row["leads_won"], row["leads_lost"], f'{row["win_rate"]}%', row["average_days_to_win"] if row["average_days_to_win"] is not None else "No wins", row["stale_leads"], row["never_contacted"], row["open_tasks"], row["overdue_tasks"], row["tasks_completed"]])
+        writer.writerow([csv_safe(row["name"]), csv_safe(row["department"]), row["leads_assigned"], row["contacted_leads"], row["qualified_leads"], row["open_leads"], row["leads_won"], row["leads_lost"], f'{row["win_rate"]}%', row["average_days_to_win"] if row["average_days_to_win"] is not None else "No wins", row["stale_leads"], row["never_contacted"], row["open_tasks"], row["overdue_tasks"], row["tasks_completed"]])
     filename = f'digidara-business-report-{report["period"]["key"]}.csv'
     return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})

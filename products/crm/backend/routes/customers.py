@@ -13,7 +13,7 @@ from services.email_service import send_email
 from services.google_reviews_service import find_customer_review
 from services.whatsapp_service import send_whatsapp
 from services.customer_document_storage import read_document, remove_document, store_document
-from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
+from .utils import csv_safe, current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
 
 bp = Blueprint("customers", __name__, url_prefix="/api/customers")
 ALLOWED = ["lead_id", "name", "phone", "email", "company", "service", "value", "status", "assigned_to", "notes", "rating"]
@@ -173,7 +173,7 @@ def customer_overview():
 
 
 @bp.get("/export")
-@permission_required("customers", "view")
+@permission_required("customers", "export")
 def export_customers():
     rows = scoped().order_by(Customer.created_at.desc()).all()
     output = io.StringIO()
@@ -182,7 +182,9 @@ def export_customers():
     writer.writeheader()
     for customer in rows:
         data = customer.to_dict()
-        writer.writerow({field: data.get(field) for field in fields})
+        writer.writerow({field: csv_safe(data.get(field)) for field in fields})
+    log_activity(current_user().id, "customers_exported", "customer")
+    db.session.commit()
     return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=customers.csv"})
 
 

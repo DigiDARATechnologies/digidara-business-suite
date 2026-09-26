@@ -880,16 +880,16 @@ function LeadForm({ form, set, save, saving, editing, onCancel, courseOptions, i
       <div className="form-section wide">
         <h3>Contact information</h3>
         <div className="lead-form-grid">
-          <label className="field"><span>Name</span><input value={form.name || ""} onChange={(e) => set("name", e.target.value)} required /></label>
-          <label className="field"><span>Phone Number</span><input value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} required /></label>
-          <label className="field wide"><span>Gmail</span><input type="email" value={form.email || ""} onChange={(e) => set("email", e.target.value)} /></label>
+          <label className="field"><span>Name *</span><input value={form.name || ""} onChange={(e) => set("name", e.target.value)} required /></label>
+          <label className="field"><span>Phone Number *</span><input value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} required /></label>
+          <label className="field wide"><span>Email</span><input type="email" value={form.email || ""} onChange={(e) => set("email", e.target.value)} /></label>
         </div>
       </div>
 
       <div className="form-section wide">
         <h3>{isBusiness ? "Client Project Details" : "Course / Internship Details"}</h3>
         <div className="lead-form-grid">
-          {!isBusiness && <label className="field"><span>Qualification</span><input value={form.qualification || ""} onChange={(e) => set("qualification", e.target.value)} required /></label>}
+          {!isBusiness && <label className="field"><span>Qualification *</span><input value={form.qualification || ""} onChange={(e) => set("qualification", e.target.value)} required /></label>}
           {form.lead_category === "internship" && <label className="field"><span>Internship Duration</span><select value={form.program_duration || "2 weeks"} onChange={(e) => set("program_duration", e.target.value)}>{durations.map((x) => <option key={x}>{x}</option>)}</select></label>}
           {form.lead_category === "course" && <label className="field wide"><span>Course Name</span><select value={form.course_name || ""} onChange={(e) => set("course_name", e.target.value)} required><option value="">Select course</option>{courseOptions.map((course) => <option value={course} key={course}>{course}</option>)}</select></label>}
           {form.lead_category === "internship" && <label className="field wide"><span>Internship Name</span><select value={form.internship_name || ""} onChange={(e) => set("internship_name", e.target.value)} required><option value="">Select internship</option>{internshipOptions.map((internship) => <option value={internship} key={internship}>{internship}</option>)}</select></label>}
@@ -919,7 +919,7 @@ function LeadForm({ form, set, save, saving, editing, onCancel, courseOptions, i
 
       <div className="composer-actions wide">
         <button type="button" className="ghost-action" onClick={onCancel} disabled={saving}>Cancel</button>
-        <Button disabled={saving}>{saving ? (editing ? "Updating Lead..." : "Adding Lead...") : (editing ? "Update Lead" : "Add Lead and Send Message")}</Button>
+        <Button disabled={saving}>{saving ? (editing ? "Updating Lead..." : "Adding Lead...") : (editing ? "Update Lead" : form.whatsapp_opt_in ? "Add Lead and Send Message" : "Add Lead")}</Button>
       </div>
     </form>
   );

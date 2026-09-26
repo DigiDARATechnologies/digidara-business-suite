@@ -218,6 +218,21 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(db.session.get(AIActionLog, action.id).status, "failed")
         self.assertNotEqual(db.session.get(Lead, self.lead.id).status, "won")
 
+    def test_confirm_refuses_self_deactivation_with_numeric_zero(self):
+        action = self.make_pending_action(
+            "employee_update", "employee", self.admin.id,
+            {"is_active": 0}, self.admin.id,
+        )
+
+        response = self.client.post(
+            f"/api/ai-chat/actions/{action.id}/confirm",
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(db.session.get(User, self.admin.id).is_active, 1)
+        self.assertEqual(db.session.get(AIActionLog, action.id).status, "failed")
+
     def test_welcome_and_capabilities_are_personalized_and_permission_filtered(self):
         welcome = self.client.get("/api/ai-chat/welcome", headers=self.staff_headers)
         capabilities = self.client.get("/api/ai-chat/capabilities", headers=self.staff_headers)

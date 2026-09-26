@@ -7,7 +7,7 @@ os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 os.environ["SECRET_KEY"] = "test-login-otp-secret"
 os.environ["JWT_SECRET_KEY"] = "test-jwt-secret"
 
-from flask_jwt_extended import create_refresh_token, decode_token
+from flask_jwt_extended import create_access_token, create_refresh_token, decode_token
 from app import create_app
 from extensions import db
 from models import AuthSession, LoginOtpChallenge, Tenant, User
@@ -75,6 +75,22 @@ class LoginOtpTestCase(unittest.TestCase):
         db.session.remove()
         db.drop_all()
         self.context.pop()
+
+    def test_change_password_enforces_the_employee_password_minimum(self):
+        staff = User.query.filter_by(login_id="staff").one()
+        headers = {"Authorization": f"Bearer {create_access_token(identity=str(staff.id))}"}
+        rejected = self.client.post("/api/auth/change-password", json={
+            "current_password": "Staff@1234", "new_password": "a",
+        }, headers=headers)
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("at least 8", rejected.get_json()["message"])
+        self.assertTrue(staff.check_password("Staff@1234"))
+
+    def test_missing_refresh_token_uses_the_standard_message_shape(self):
+        response = self.client.post("/api/auth/refresh")
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("message", response.get_json())
+        self.assertNotIn("msg", response.get_json())
 
     @patch("routes.auth.send_whatsapp_template")
     def test_login_uses_database_phone_and_requires_valid_otp_before_issuing_jwt(self, send_template):

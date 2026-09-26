@@ -21,7 +21,7 @@ from services.whatsapp_service import (
     fetch_approved_templates, provider_message_id, safe_provider_response,
     send_whatsapp_template, upload_whatsapp_media, validate_whatsapp_credentials,
 )
-from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required
+from .utils import csv_safe, current_tenant_id, current_user, log_activity, parse_datetime, permission_required
 
 bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
 ALLOWED = {
@@ -119,7 +119,7 @@ def audience_preview():
 
 def csv_line(values):
     stream = io.StringIO()
-    csv.writer(stream).writerow(values)
+    csv.writer(stream).writerow([csv_safe(value) for value in values])
     return stream.getvalue()
 
 

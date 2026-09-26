@@ -9,7 +9,7 @@ PERMISSION_ROLES = [
 PERMISSION_PAGES = [
     {"key": "dashboard", "label": "Dashboard", "actions": ["view"]},
     {"key": "leads", "label": "Leads", "actions": ["view", "create", "update", "delete", "assign", "convert", "classify"]},
-    {"key": "customers", "label": "Customers", "actions": ["view", "create", "update", "delete", "send_review", "sync_review"]},
+    {"key": "customers", "label": "Customers", "actions": ["view", "create", "update", "delete", "export", "send_review", "sync_review"]},
     {"key": "tasks", "label": "Tasks", "actions": ["view", "create", "update", "delete", "assign", "complete"]},
     {"key": "notifications", "label": "Bell Notifications", "actions": ["view", "update"]},
     {"key": "calendar", "label": "Calendar", "actions": ["view", "schedule"]},

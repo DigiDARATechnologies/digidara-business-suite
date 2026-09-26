@@ -955,6 +955,10 @@ button.list-row:hover, button.list-row.active-row {
   cursor: pointer;
 }
 .lead-consent-option span { min-width: 0; }
+.access-denied { min-height: 260px; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 28px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); text-align: center; }
+.access-denied strong { color: var(--ink); font-size: 22px; }
+.access-denied span { color: var(--text2); }
+.access-denied a { margin-top: 6px; padding: 11px 16px; border-radius: 8px; background: var(--primary); color: white; font-weight: 900; }
 .message-hero.whatsapp {
   border-color: rgba(15, 141, 127, .24);
   background: linear-gradient(135deg, #ffffff, var(--teal-light));
@@ -3485,6 +3489,15 @@ button.notify-item { font: inherit; cursor: pointer; }
 
 /* The sidebar reduces usable laptop space by its own width. Keep the complete
    seven-day view inside that content column instead of sizing from the viewport. */
+@media (min-width: 1101px) and (max-height: 900px) {
+  .sidebar { gap: 10px; padding-block: 12px; }
+  .sidebar-pulse { padding: 10px 12px; }
+  .sidebar-pulse span { display: none; }
+  .nav-head { margin-block: 10px 5px; }
+  .sidebar nav a { min-height: 37px; }
+  .sidebar nav { scrollbar-color: rgba(226,186,93,.7) transparent; }
+}
+
 @media (min-width: 1101px) {
   .calendar-grid.week {
     grid-template-columns: repeat(7, minmax(0, 1fr));

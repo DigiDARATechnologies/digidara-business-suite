@@ -732,7 +732,10 @@ def change_password():
     user = current_user()
     if not user.check_password(data.get("current_password", "")):
         return jsonify({"message": "Current password is incorrect"}), 400
-    user.set_password(data.get("new_password", ""))
+    new_password = str(data.get("new_password") or "")
+    if len(new_password) < 8:
+        return jsonify({"message": "Password must contain at least 8 characters"}), 400
+    user.set_password(new_password)
     db.session.commit()
     return jsonify({"message": "Password changed"})
 

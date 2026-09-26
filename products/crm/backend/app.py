@@ -544,6 +544,22 @@ def create_app():
     db.init_app(app)
     jwt.init_app(app)
 
+    @jwt.unauthorized_loader
+    def missing_token(reason):
+        return jsonify({"message": reason}), 401
+
+    @jwt.invalid_token_loader
+    def invalid_token(reason):
+        return jsonify({"message": reason}), 422
+
+    @jwt.expired_token_loader
+    def expired_token(_jwt_header, _jwt_payload):
+        return jsonify({"message": "The session has expired. Please sign in again."}), 401
+
+    @jwt.revoked_token_loader
+    def revoked_token(_jwt_header, _jwt_payload):
+        return jsonify({"message": "This session is no longer active. Please sign in again."}), 401
+
     @jwt.token_in_blocklist_loader
     def token_is_revoked(_jwt_header, jwt_payload):
         session_id = str(jwt_payload.get("sid") or "")

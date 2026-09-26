@@ -7,6 +7,16 @@ from models import ActivityLog, Tenant, User
 from permissions import has_permission
 
 
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe(value):
+    """Return a spreadsheet-safe CSV cell without changing non-text values."""
+    if not isinstance(value, str):
+        return value
+    return f"'{value}" if value.startswith(CSV_FORMULA_PREFIXES) else value
+
+
 def current_user():
     identity = get_jwt_identity()
     return User.query.get(int(identity)) if identity else None

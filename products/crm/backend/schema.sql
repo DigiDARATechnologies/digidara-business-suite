@@ -1721,7 +1721,7 @@ INSERT IGNORE INTO role_permissions (role, page_key, action, allowed)
 VALUES
     ('admin', 'dashboard', 'view', 1),
     ('admin', 'leads', 'view', 1), ('admin', 'leads', 'create', 1), ('admin', 'leads', 'update', 1), ('admin', 'leads', 'delete', 1), ('admin', 'leads', 'assign', 1), ('admin', 'leads', 'convert', 1), ('admin', 'leads', 'classify', 1),
-    ('admin', 'customers', 'view', 1), ('admin', 'customers', 'create', 1), ('admin', 'customers', 'update', 1), ('admin', 'customers', 'delete', 1), ('admin', 'customers', 'send_review', 1), ('admin', 'customers', 'sync_review', 1),
+    ('admin', 'customers', 'view', 1), ('admin', 'customers', 'create', 1), ('admin', 'customers', 'update', 1), ('admin', 'customers', 'delete', 1), ('admin', 'customers', 'export', 1), ('admin', 'customers', 'send_review', 1), ('admin', 'customers', 'sync_review', 1),
     ('admin', 'tasks', 'view', 1), ('admin', 'tasks', 'create', 1), ('admin', 'tasks', 'update', 1), ('admin', 'tasks', 'delete', 1), ('admin', 'tasks', 'assign', 1), ('admin', 'tasks', 'complete', 1),
     ('admin', 'notifications', 'view', 1), ('admin', 'notifications', 'update', 1),
     ('admin', 'calendar', 'view', 1), ('admin', 'calendar', 'schedule', 1),
@@ -1736,7 +1736,7 @@ VALUES
     ('admin', 'settings', 'view', 1), ('admin', 'settings', 'update', 1), ('admin', 'settings', 'manage', 1),
     ('staff', 'dashboard', 'view', 1),
     ('staff', 'leads', 'view', 1), ('staff', 'leads', 'create', 1), ('staff', 'leads', 'update', 1), ('staff', 'leads', 'delete', 0), ('staff', 'leads', 'assign', 0), ('staff', 'leads', 'convert', 1), ('staff', 'leads', 'classify', 1),
-    ('staff', 'customers', 'view', 1), ('staff', 'customers', 'create', 0), ('staff', 'customers', 'update', 1), ('staff', 'customers', 'delete', 0), ('staff', 'customers', 'send_review', 1), ('staff', 'customers', 'sync_review', 1),
+    ('staff', 'customers', 'view', 1), ('staff', 'customers', 'create', 0), ('staff', 'customers', 'update', 1), ('staff', 'customers', 'delete', 0), ('staff', 'customers', 'export', 0), ('staff', 'customers', 'send_review', 1), ('staff', 'customers', 'sync_review', 1),
     ('staff', 'tasks', 'view', 1), ('staff', 'tasks', 'create', 1), ('staff', 'tasks', 'update', 1), ('staff', 'tasks', 'delete', 0), ('staff', 'tasks', 'assign', 0), ('staff', 'tasks', 'complete', 1),
     ('staff', 'notifications', 'view', 1), ('staff', 'notifications', 'update', 1),
     ('staff', 'calendar', 'view', 1), ('staff', 'calendar', 'schedule', 1),

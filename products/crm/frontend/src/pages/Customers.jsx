@@ -139,7 +139,7 @@ export default function Customers() {
       <form className="customer-search" onSubmit={(event) => { event.preventDefault(); setFilter({ page: 1 }); load(); }}>
         <IconSearch size={17} /><input aria-label="Search customers" placeholder="Search name, phone or email" value={filters.search} onChange={(event) => setFilters((old) => ({ ...old, search: event.target.value }))} />
         <Button>Search</Button>
-        <Button variant="secondary" type="button" onClick={() => downloadCsv("/customers/export", "customers.csv")}><IconDownload size={16} />Export</Button>
+        {can(user, "customers", "export") && <Button variant="secondary" type="button" onClick={() => downloadCsv("/customers/export", "customers.csv")}><IconDownload size={16} />Export</Button>}
       </form>
     </Card>
 
