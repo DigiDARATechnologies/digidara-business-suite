@@ -104,6 +104,7 @@ class Config:
     # disables the /api/auth/sso endpoint entirely (opt-in infrastructure).
     PEOPLE_CRM_SSO_SECRET = os.getenv("PEOPLE_CRM_SSO_SECRET", "")
     GOOGLE_OIDC_ENABLED = os.getenv("GOOGLE_OIDC_ENABLED", "0") == "1"
+    GOOGLE_TENANT_SIGNUP_ENABLED = os.getenv("GOOGLE_TENANT_SIGNUP_ENABLED", "0") == "1"
     GOOGLE_OIDC_CLIENT_ID = os.getenv("GOOGLE_OIDC_CLIENT_ID", "").strip()
     GOOGLE_OIDC_CLIENT_SECRET = os.getenv("GOOGLE_OIDC_CLIENT_SECRET", "").strip()
     GOOGLE_OIDC_REDIRECT_URI = os.getenv("GOOGLE_OIDC_REDIRECT_URI", "").strip()

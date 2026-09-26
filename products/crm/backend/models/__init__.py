@@ -30,6 +30,7 @@ from .auth_session import AuthSession
 from .integration import Integration
 from .user_identity import UserIdentity
 from .oauth_login_transaction import OAuthLoginTransaction
+from .oauth_signup_transaction import OAuthSignupTransaction
 
 __all__ = [
     "Tenant",
@@ -69,4 +70,5 @@ __all__ = [
     "Integration",
     "UserIdentity",
     "OAuthLoginTransaction",
+    "OAuthSignupTransaction",
 ]

@@ -3214,6 +3214,8 @@ button.notify-item { font: inherit; cursor: pointer; }
 .login-separator::before, .login-separator::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .login-separator span { white-space: nowrap; }
 .workspace-help { margin-top: -6px; color: var(--text3); font-size: 12px; line-height: 1.45; }
+.signup-prompt { color: var(--text3); font-size: 13px; text-align: center; }
+.signup-prompt a { color: var(--primary); font-weight: 900; }
 .communication-summary .card { display: grid; gap: 6px; min-height: 112px; border-top: 3px solid var(--teal); }
 .communication-summary .card.attention { border-top-color: var(--red); }
 .communication-summary span { color: var(--text2); font-size: 10px; font-weight: 900; text-transform: none; }

@@ -61,6 +61,7 @@ MYSQL_REQUIRED_TABLES = {
     "auth_sessions",
     "user_identities",
     "oauth_login_transactions",
+    "oauth_signup_transactions",
     "integrations",
 }
 
