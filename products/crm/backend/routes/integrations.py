@@ -10,7 +10,7 @@ from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import ActivityLog, Lead, Notification, Tenant, TenantSyncSource, User
+from models import ActivityLog, Lead, TenantSyncSource, User
 from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
@@ -347,88 +347,22 @@ def apply_lead_fields(lead, fields):
     return lead
 
 
-class TenantLinkBlocked(Exception):
-    """An inbound lead cannot be routed to a CRM tenant (yet). `code` is a
-    stable machine-readable reason; the sender keeps the event and retries."""
-
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-
-
-def _clean_email(value):
-    return str(value or "").strip().lower()
-
-
-def _notify_link_request(tenant_id, source_system, source_tenant_id, owner_email):
-    label = source_system.replace("_", " ").title()
-    admins = User.query.filter_by(tenant_id=tenant_id, role="admin", is_active=1).all()
-    for admin in admins:
-        db.session.add(Notification(
-            tenant_id=tenant_id, user_id=admin.id, type="integration_link",
-            title=f"Connect {label} to this CRM?",
-            body=f"{label} account {owner_email} (workspace {source_system}:{source_tenant_id}) wants to send leads here. Approve it in Settings > Connected products.",
-        ))
-
-
-def resolve_crm_tenant(source_system, incoming_tenant_id, owner_email=None):
+def resolve_crm_tenant(source_system, incoming_tenant_id):
     """Which CRM tenant an inbound synced lead belongs to.
 
     voice-ai and web-chatbot are themselves multi-tenant, so the tenant_id
     they send identifies one of THEIR tenants, not a CRM tenant directly --
-    tenant_sync_sources is the mapping between the two, and an "active" row
-    is the only thing that routes leads.
-
-    No active mapping:
-      * A CRM with a single active tenant (today's deployments) keeps
-        routing everything to it, exactly as before.
-      * Otherwise the source's owner email is matched against CRM admins. One
-        matching tenant -> a "pending" link is recorded and that tenant's
-        admins are asked to approve it. Nothing is ever routed to another
-        customer's tenant as a fallback.
-
-    Raises TenantLinkBlocked when the lead cannot be routed yet."""
-    source_key = "" if incoming_tenant_id in (None, "") else str(incoming_tenant_id).strip()
-    if source_key:
-        mapping = TenantSyncSource.query.filter_by(source_system=source_system, source_tenant_id=source_key).first()
-        if mapping and mapping.status == "active":
-            return mapping.crm_tenant_id
-        if mapping and mapping.status == "pending":
-            raise TenantLinkBlocked("tenant_link_pending", "This account is linked to a CRM workspace but the link has not been approved yet.")
+    tenant_sync_sources is the mapping between the two. Unmapped or missing
+    falls back to the legacy CRM tenant, so every currently-configured
+    integration (none of which have a mapping row yet) keeps working
+    exactly as before this existed."""
+    if incoming_tenant_id:
+        mapping = TenantSyncSource.query.filter_by(
+            source_system=source_system, source_tenant_id=str(incoming_tenant_id),
+        ).first()
         if mapping:
-            raise TenantLinkBlocked("tenant_link_rejected", "The CRM workspace declined this connection.")
-
-    active = Tenant.query.filter_by(status="active").all()
-    if len(active) == 1:
-        return active[0].id
-    if not source_key:
-        raise TenantLinkBlocked("tenant_unresolved", "The lead does not say which workspace it belongs to.")
-
-    email = _clean_email(owner_email)
-    if not email:
-        raise TenantLinkBlocked("tenant_link_unmatched", "No account email was sent, so the CRM workspace cannot be matched.")
-    matched = {
-        row.tenant_id for row in User.query.join(Tenant, Tenant.id == User.tenant_id).filter(
-            db.func.lower(User.email) == email, User.role == "admin", User.is_active == 1, Tenant.status == "active",
-        ).all()
-    }
-    if not matched:
-        raise TenantLinkBlocked("tenant_link_unmatched", "No CRM administrator has this email, so the workspace cannot be matched.")
-    if len(matched) > 1:
-        raise TenantLinkBlocked("tenant_link_ambiguous", "This email is an administrator in more than one CRM workspace; connect it from CRM Settings instead.")
-
-    tenant_id = next(iter(matched))
-    db.session.add(TenantSyncSource(
-        crm_tenant_id=tenant_id, source_system=source_system, source_tenant_id=source_key,
-        status="pending", owner_email=email,
-    ))
-    try:
-        _notify_link_request(tenant_id, source_system, source_key, email)
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()  # a concurrent request created the same link
-    raise TenantLinkBlocked("tenant_link_pending", "A connection request was sent to the CRM administrators. Leads are held until it is approved.")
+            return mapping.crm_tenant_id
+    return LEGACY_TENANT_ID
 
 
 @bp.post("/leads")
@@ -446,7 +380,6 @@ def receive_lead():
     updated = 0
     skipped = []
     items = []
-    blocked = None
 
     for index, row in enumerate(rows):
         try:
@@ -455,16 +388,9 @@ def receive_lead():
             skipped.append({"index": index, "reason": str(exc)})
             continue
 
-        try:
-            resolved_tenant_id = resolve_crm_tenant(
-                fields["source_system"],
-                row.get("tenant_id") if isinstance(row, dict) else None,
-                (row.get("tenant_owner_email") or row.get("owner_email")) if isinstance(row, dict) else None,
-            )
-        except TenantLinkBlocked as exc:
-            blocked = exc
-            skipped.append({"index": index, "reason": exc.message, "code": exc.code})
-            continue
+        resolved_tenant_id = resolve_crm_tenant(
+            fields["source_system"], row.get("tenant_id") if isinstance(row, dict) else None,
+        )
 
         if fields["source_system"] == "google_form":
             admin = User.query.filter(
@@ -515,14 +441,6 @@ def receive_lead():
         db.session.rollback()
         return jsonify({"message": "Duplicate external lead id received"}), 409
 
-    if blocked:
-        # Not 2xx on purpose: the sender (Voice AI outbox) treats 2xx as
-        # delivered and would drop the lead; any other status is retried
-        # until the CRM administrator approves the link.
-        return jsonify({
-            "code": blocked.code, "message": blocked.message,
-            "created": created, "updated": updated, "skipped": skipped, "items": items,
-        }), 409
     return jsonify({"created": created, "updated": updated, "skipped": skipped, "items": items}), 201 if created else 200
 
 
@@ -555,12 +473,12 @@ def outbound_sync_tenant(source_system, fallback):
     """The source product's own tenant id to sync THIS CRM tenant's leads
     from. Reads the same tenant_sync_sources mapping resolve_crm_tenant()
     uses for the inbound direction, just in reverse -- this CRM tenant's
-    own mapping row, if one has been provisioned, else the single global
-    env-var fallback every deployment has used until now."""
+    own mapping row, if one has been provisioned. The single global env-var
+    fallback belongs only to the legacy CRM tenant."""
     mapping = TenantSyncSource.query.filter_by(
-        crm_tenant_id=current_tenant_id(), source_system=source_system, status="active",
+        crm_tenant_id=current_tenant_id(), source_system=source_system,
     ).first()
-    return mapping.source_tenant_id if mapping else fallback
+    return mapping.source_tenant_id if mapping else (fallback if current_tenant_id() == LEGACY_TENANT_ID else None)
 
 
 @bp.post("/sync/voice-ai")
@@ -581,6 +499,10 @@ def call_lead_via_voice_ai(lead_id):
     suppression, subscription/quota checks, and call-duration limits are all
     enforced on Voice AI's side, same as any other call there)."""
     lead = tenant_get_or_404(Lead, lead_id)
+    # The configured campaign is a deployment-wide legacy campaign, not a
+    # tenant-scoped setting. Never place a new tenant's call through it.
+    if current_tenant_id() != LEGACY_TENANT_ID:
+        return jsonify({"message": "Voice AI calling is not configured for this company."}), 503
     phone = (lead.phone or "").strip()
     if not phone:
         return jsonify({"message": "This lead has no phone number."}), 400

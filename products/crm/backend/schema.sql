@@ -4,21 +4,21 @@
 -- Run this full file in MySQL Workbench to create the database
 -- used by the Flask + React CRM application.
 --
--- Database/schema name: digidara_crm13
+-- Database/schema name: digidara_crm12
 --
 -- Backend .env format:
 -- DB_HOST=localhost
 -- DB_PORT=3306
--- DB_USER=root
+-- DB_USER=crm_app (create a dedicated account with only CRM schema privileges)
 -- DB_PASSWORD=YOUR_MYSQL_PASSWORD
--- DB_NAME=digidara_crm13
+-- DB_NAME=digidara_crm12
 -- ============================================================
 
-CREATE DATABASE IF NOT EXISTS digidara_crm13
+CREATE DATABASE IF NOT EXISTS digidara_crm12
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 
-USE digidara_crm13;
+USE digidara_crm12;
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
@@ -29,6 +29,18 @@ DROP TABLE IF EXISTS program_progress_updates;
 DROP TABLE IF EXISTS program_enrollments;
 
 -- Create order is parent tables first.
+
+CREATE TABLE IF NOT EXISTS tenants (
+    id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name       VARCHAR(190) NOT NULL,
+    slug       VARCHAR(190) NOT NULL,
+    status     VARCHAR(20) NOT NULL DEFAULT 'active',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_tenants_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS roles (
     id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -42,21 +54,10 @@ CREATE TABLE IF NOT EXISTS roles (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_roles_tenant_key (tenant_id, `key`),
+    CONSTRAINT fk_roles_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
     KEY idx_roles_active_label (is_active, label),
     CONSTRAINT chk_roles_system CHECK (is_system IN (0, 1)),
     CONSTRAINT chk_roles_active CHECK (is_active IN (0, 1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS tenants (
-    id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    name       VARCHAR(190) NOT NULL,
-    slug       VARCHAR(190) NOT NULL,
-    status     VARCHAR(20) NOT NULL DEFAULT 'active',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_tenants_slug (slug)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Seed row so id=1 is a known, stable legacy tenant for any environment that runs this fresh-install script
@@ -150,6 +151,71 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
         ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS user_identities (
+    id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id        INT UNSIGNED NOT NULL,
+    user_id          INT UNSIGNED NOT NULL,
+    provider         VARCHAR(30) NOT NULL,
+    issuer           VARCHAR(255) NOT NULL,
+    provider_subject VARCHAR(255) NOT NULL,
+    provider_email   VARCHAR(190) NOT NULL,
+    email_verified   TINYINT(1) NOT NULL DEFAULT 0,
+    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    last_login_at    DATETIME NULL,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_user_identities_provider_subject_tenant (provider, issuer, provider_subject, tenant_id),
+    UNIQUE KEY uq_user_identities_tenant_user_provider (tenant_id, user_id, provider),
+    KEY idx_user_identities_tenant_email (tenant_id, provider_email),
+    CONSTRAINT fk_user_identities_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_user_identities_user FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT chk_user_identities_email_verified CHECK (email_verified IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS oauth_login_transactions (
+    id          VARCHAR(36) NOT NULL,
+    tenant_id   INT UNSIGNED NOT NULL,
+    provider    VARCHAR(30) NOT NULL,
+    state_hash  CHAR(64) NOT NULL,
+    nonce       VARCHAR(128) NOT NULL,
+    return_path VARCHAR(255) NOT NULL DEFAULT '/dashboard',
+    expires_at  DATETIME(6) NOT NULL,
+    consumed_at DATETIME(6) NULL,
+    created_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_oauth_login_transactions_state (state_hash),
+    KEY idx_oauth_login_transactions_tenant (tenant_id),
+    KEY idx_oauth_login_transactions_expires (expires_at),
+    CONSTRAINT fk_oauth_login_transactions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS google_signup_transactions (
+    id           VARCHAR(36) NOT NULL,
+    state_hash   CHAR(64) NOT NULL,
+    nonce        VARCHAR(128) NOT NULL,
+    company_name VARCHAR(120) NOT NULL,
+    expires_at   DATETIME(6) NOT NULL,
+    consumed_at  DATETIME(6) NULL,
+    created_at   DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_google_signup_transactions_state (state_hash),
+    KEY idx_google_signup_transactions_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS google_signup_owners (
+    id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    provider_subject VARCHAR(255) NOT NULL,
+    tenant_id        INT UNSIGNED NOT NULL,
+    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_google_signup_owners_subject (provider_subject),
+    UNIQUE KEY uq_google_signup_owners_tenant (tenant_id),
+    CONSTRAINT fk_google_signup_owners_tenant FOREIGN KEY (tenant_id)
+        REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS role_permissions (
     id        INT UNSIGNED NOT NULL AUTO_INCREMENT,
     tenant_id INT UNSIGNED NOT NULL DEFAULT 1,
@@ -162,10 +228,12 @@ CREATE TABLE IF NOT EXISTS role_permissions (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_role_permissions_scope (tenant_id, role, page_key, action),
+    KEY idx_role_permissions_tenant (tenant_id),
     KEY idx_role_permissions_role (role),
     KEY idx_role_permissions_page (page_key),
     KEY idx_role_permissions_updated (role, updated_at),
-    CONSTRAINT chk_role_permissions_allowed CHECK (allowed IN (0, 1))
+    CONSTRAINT chk_role_permissions_allowed CHECK (allowed IN (0, 1)),
+    CONSTRAINT fk_role_permissions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leads (
@@ -1147,10 +1215,6 @@ CREATE TABLE IF NOT EXISTS tenant_sync_sources (
     source_system    VARCHAR(40) NOT NULL,
     source_tenant_id VARCHAR(190) NOT NULL,
     created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    status           VARCHAR(20) NOT NULL DEFAULT 'active',
-    owner_email      VARCHAR(190) NULL,
-    confirmed_by     INT UNSIGNED NULL,
-    confirmed_at     DATETIME NULL,
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_tenant_sync_source (source_system, source_tenant_id),
@@ -1459,8 +1523,8 @@ CALL add_column_if_missing('ai_interactions', 'conversation_title', 'VARCHAR(160
 
 -- Consolidate the retired AI Copilot permission key into the current AI Chat
 -- key without overwriting an already configured AI Chat permission.
-INSERT IGNORE INTO role_permissions (role, page_key, action, allowed, updated_by, updated_at)
-SELECT role, 'ai_chat', action, allowed, updated_by, updated_at
+INSERT IGNORE INTO role_permissions (tenant_id, role, page_key, action, allowed, updated_by, updated_at)
+SELECT tenant_id, role, 'ai_chat', action, allowed, updated_by, updated_at
 FROM role_permissions
 WHERE page_key = 'ai_copilot';
 
@@ -1829,7 +1893,7 @@ WHERE agency_id = 2 AND type = 'whatsapp';
 
 -- Quick check after running:
 -- SHOW DATABASES;
--- USE digidara_crm13;
+-- USE digidara_crm12;
 -- SHOW TABLES;
 -- SELECT id, name, email, role FROM users;
  

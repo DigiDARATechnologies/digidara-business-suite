@@ -7,7 +7,7 @@ class RolePermission(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
-    role = db.Column(db.Text, nullable=False)
+    role = db.Column(db.String(30), nullable=False)
     page_key = db.Column(db.Text, nullable=False)
     action = db.Column(db.Text, nullable=False)
     allowed = db.Column(db.Integer, nullable=False, default=0)
@@ -21,6 +21,7 @@ class RolePermission(db.Model):
     def to_dict(self):
         return {
             "id": self.id,
+            "tenant_id": self.tenant_id,
             "role": self.role,
             "page_key": self.page_key,
             "action": self.action,

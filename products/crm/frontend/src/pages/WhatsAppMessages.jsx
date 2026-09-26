@@ -3,8 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 
 export default function WhatsAppMessages() {
+  const { user } = useAuth();
   const [sessions, setSessions] = useState([]);
   const [rowCount, setRowCount] = useState(0);
   const [selected, setSelected] = useState(null);
@@ -81,7 +83,7 @@ export default function WhatsAppMessages() {
 
   return <div className={`whatsapp-live-page refined-whatsapp ${selected ? "has-selection" : ""}`}>
     <aside className="wa-live-sidebar">
-      <div className="wa-live-title"><div className="wa-live-icon"><IconBrandWhatsapp size={22} /></div><div><h2>Conversations</h2><span>{sessions.length} contacts · {rowCount} database rows</span></div><button className="wa-refresh-icon" type="button" onClick={syncLeads} disabled={syncing} title="Sync contacts to leads"><IconUserPlus className={syncing ? "spinning" : ""} size={17} /></button><button className="wa-refresh-icon" type="button" onClick={loadSessions} disabled={loading} title="Refresh conversations"><IconRefresh className={loading ? "spinning" : ""} size={17} /></button></div>
+      <div className="wa-live-title"><div className="wa-live-icon"><IconBrandWhatsapp size={22} /></div><div><h2>Conversations</h2><span>{sessions.length} contacts · {rowCount} database rows</span></div>{user?.tenant_id === 1 && <button className="wa-refresh-icon" type="button" onClick={syncLeads} disabled={syncing} title="Sync contacts to leads"><IconUserPlus className={syncing ? "spinning" : ""} size={17} /></button>}<button className="wa-refresh-icon" type="button" onClick={loadSessions} disabled={loading} title="Refresh conversations"><IconRefresh className={loading ? "spinning" : ""} size={17} /></button></div>
 
       <label className="wa-live-search"><IconSearch size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, phone or message" />{query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><IconX size={15} /></button>}</label>
 

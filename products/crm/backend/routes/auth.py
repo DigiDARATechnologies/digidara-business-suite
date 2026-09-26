@@ -6,9 +6,10 @@ import re
 import secrets
 import uuid
 import time
+from urllib.parse import urlencode, urlparse
 
 import jwt
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, redirect, request
 from flask_jwt_extended import (
     create_access_token,
     create_refresh_token,
@@ -20,17 +21,94 @@ from flask_jwt_extended import (
     set_refresh_cookies,
     unset_jwt_cookies,
 )
-from sqlalchemy import or_
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from extensions import db
-from models import AuthRateLimit, AuthSession, LoginOtpChallenge, Role, Tenant, User
-from permissions import permission_role, serialize_permissions
+from models import (
+    AuthRateLimit,
+    AuthSession,
+    CompanySettings,
+    GoogleSignupOwner,
+    GoogleSignupTransaction,
+    LoginOtpChallenge,
+    OAuthLoginTransaction,
+    Role,
+    RolePermission,
+    Tenant,
+    TenantSyncSource,
+    User,
+    UserIdentity,
+)
+from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
+from services.ai_followup_service import DEFAULT_TEMPLATE_BODIES
+from models import AIFollowUpTemplate
 from services.whatsapp_service import send_whatsapp_template
 from services.integration_service import integration_config
+from services.google_oidc import (
+    GoogleOidcError,
+    authorization_url as google_authorization_url,
+    exchange_code as google_exchange_code,
+    verify_id_token as google_verify_id_token,
+)
 from .utils import current_tenant_id, current_user, login_required
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+
+
+def google_oidc_configured():
+    required = (
+        current_app.config.get("GOOGLE_OIDC_CLIENT_ID"),
+        current_app.config.get("GOOGLE_OIDC_CLIENT_SECRET"),
+        current_app.config.get("GOOGLE_OIDC_REDIRECT_URI"),
+    )
+    if not current_app.config.get("GOOGLE_OIDC_ENABLED") or not all(required):
+        return False
+    redirect_uri = urlparse(current_app.config["GOOGLE_OIDC_REDIRECT_URI"])
+    return redirect_uri.scheme == "https" or (
+        redirect_uri.scheme == "http" and redirect_uri.hostname in {"localhost", "127.0.0.1"}
+    )
+
+
+def safe_return_path(value):
+    value = str(value or "/dashboard").strip()
+    parsed = urlparse(value)
+    if not value.startswith("/") or value.startswith("//") or "\\" in value or parsed.scheme or parsed.netloc:
+        return "/dashboard"
+    return value if value.startswith("/dashboard") else "/dashboard"
+
+
+def frontend_auth_url(tenant_slug=None, error=None, return_path=None):
+    base = current_app.config["CRM_FRONTEND_URL"].rstrip("/")
+    safe_slug = tenant_slug if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,189}", str(tenant_slug or "")) else None
+    path = f"/t/{safe_slug}/login" if safe_slug else "/login"
+    query = {}
+    if error:
+        query["auth_error"] = error
+    if return_path and safe_return_path(return_path) != "/dashboard":
+        query["return_to"] = safe_return_path(return_path)
+    return f"{base}{path}" + (f"?{urlencode(query)}" if query else "")
+
+
+def frontend_signup_url(error=None):
+    base = current_app.config["CRM_FRONTEND_URL"].rstrip("/")
+    return f"{base}/signup" + (f"?{urlencode({'auth_error': error})}" if error else "")
+
+
+def state_digest(state):
+    return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+
+def no_store_redirect(location):
+    response = redirect(location)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def google_error_redirect(transaction, error):
+    tenant = db.session.get(Tenant, transaction.tenant_id) if transaction else None
+    return no_store_redirect(frontend_auth_url(tenant.slug if tenant else None, error))
 
 
 def client_ip():
@@ -100,6 +178,7 @@ def increment_rate_bucket(scope, value, window_id, expires_at, now):
 
 
 def consume_login_rate_limit(login):
+    # Enhanced rate limiting with error handling and fallback
     if current_app.config.get("TESTING"):
         return 0
 
@@ -109,7 +188,14 @@ def consume_login_rate_limit(login):
     expires_epoch = (window_id + 1) * window_seconds
     now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
     expires_at = datetime.fromtimestamp(expires_epoch, timezone.utc).replace(tzinfo=None)
-    address = client_ip()
+    
+    # Get client IP with error handling
+    try:
+        address = client_ip()
+    except Exception as e:
+        logger.error(f"Failed to get client IP for rate limiting: {e}")
+        address = "unknown"
+    
     normalized_login = (login or "").strip().lower()
     buckets = [
         ("pair", f"{address}:{normalized_login}", rate_limit_value("AUTH_LOGIN_RATE_LIMIT", 5)),
@@ -119,12 +205,90 @@ def consume_login_rate_limit(login):
 
     limited = False
     for scope, value, limit in buckets:
-        row = increment_rate_bucket(scope, value, window_id, expires_at, now)
-        limited = limited or row.attempts > limit
+        try:
+            row = increment_rate_bucket(scope, value, window_id, expires_at, now)
+            limited = limited or row.attempts > limit
+        except Exception as e:
+            logger.error(f"Error in rate limit bucket {scope}: {e}")
+            continue
 
-    AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
-    db.session.commit()
+    try:
+        AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception as e:
+        logger.error(f"Error cleaning up expired rate limits: {e}")
+        db.session.rollback()
+
     return max(1, int(expires_epoch - now_epoch)) if limited else 0
+
+
+def consume_google_start_rate_limit(tenant_slug):
+    if current_app.config.get("TESTING"):
+        return 0
+
+    window_seconds = max(10, int(current_app.config.get("AUTH_LOGIN_RATE_WINDOW_SECONDS") or 60))
+    now_epoch = time.time()
+    window_id = int(now_epoch // window_seconds)
+    expires_epoch = (window_id + 1) * window_seconds
+    now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
+    expires_at = datetime.fromtimestamp(expires_epoch, timezone.utc).replace(tzinfo=None)
+    
+    # Get client IP with error handling
+    try:
+        address = client_ip()
+    except Exception as e:
+        logger.error(f"Failed to get client IP for rate limiting: {e}")
+        address = "unknown"
+    
+    slug = str(tenant_slug or "").strip().lower()
+    buckets = (
+        ("google_pair", f"{address}:{slug}", rate_limit_value("AUTH_GOOGLE_START_RATE_LIMIT", 10)),
+        ("google_ip", address, rate_limit_value("AUTH_LOGIN_IP_RATE_LIMIT", 30)),
+    )
+    
+    limited = False
+    for scope, value, limit in buckets:
+        try:
+            row = increment_rate_bucket(scope, value, window_id, expires_at, now)
+            limited = limited or row.attempts > limit
+        except Exception as e:
+            logger.error(f"Error in rate limit bucket {scope}: {e}")
+            continue
+    
+    try:
+        AuthRateLimit.query.filter(AuthRateLimit.expires_at <= now).delete(synchronize_session=False)
+        db.session.commit()
+    except Exception as e:
+        logger.error(f"Error cleaning up expired rate limits: {e}")
+        db.session.rollback()
+    
+    return max(1, int(expires_epoch - now_epoch)) if limited else 0
+
+
+def consume_otp_send_quota(user):
+    """Reserve one account-wide OTP send before calling the paid provider.
+
+    The atomic rate-bucket upsert applies across requests, IPs, and OTP
+    challenges. The caller commits the reservation with its challenge state.
+    """
+    window_seconds = 3600
+    now_epoch = time.time()
+    window_id = int(now_epoch // window_seconds)
+    expires_epoch = (window_id + 1) * window_seconds
+    now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
+    expires_at = datetime.fromtimestamp(expires_epoch, timezone.utc).replace(tzinfo=None)
+    row = increment_rate_bucket(
+        "otp_user", f"{user.tenant_id}:{user.id}", window_id, expires_at, now,
+    )
+    limit = current_app.config["LOGIN_OTP_MAX_SENDS_PER_HOUR"]
+    return max(1, int(expires_epoch - now_epoch)) if row.attempts > limit else 0
+
+
+def otp_quota_response(retry_after):
+    response = jsonify({"message": "Too many OTP requests. Please try again later."})
+    response.status_code = 429
+    response.headers["Retry-After"] = str(retry_after)
+    return response
 
 
 def auth_user(user):
@@ -221,6 +385,14 @@ def issue_tokens(user, auth_session=None):
         "session_policy": current_app.config["JWT_SESSION_POLICY"],
         "sid": auth_session.id,
     }
+    
+    # Set session policy in manager for tracking
+    try:
+        from session_policy import session_policy_manager
+        session_policy_manager.set_current_policy(current_app.config["JWT_SESSION_POLICY"])
+    except ImportError:
+        pass  # Session policy manager not available
+    
     access_token = create_access_token(identity=str(user.id), additional_claims=claims)
     refresh_token = create_refresh_token(identity=str(user.id), additional_claims=claims)
     refresh_claims = decode_token(refresh_token)
@@ -246,35 +418,306 @@ def authenticated_response(tokens, include_user=True):
     return response
 
 
-def resolve_login_user(login, password, tenant_slug=None, login_type=None):
-    """Find the one user this sign-in means.
+@bp.get("/google/status")
+def google_status():
+    slug = str(request.args.get("tenant_slug") or "").strip().lower()
+    tenant = Tenant.query.filter_by(slug=slug, status="active").first() if slug else None
+    return jsonify({
+        "enabled": bool(tenant and google_oidc_configured()),
+        "tenant": {"slug": tenant.slug, "name": tenant.name} if tenant else None,
+    })
 
-    Emails and login ids are unique per tenant, not globally, so the same
-    address can exist in several workspaces. Only accounts whose password
-    matches are considered: if exactly one does, that is the user; if several
-    do, the caller must say which workspace (`tenant` = slug) and gets the
-    list to choose from. Returns (user, None), (None, None) for bad
-    credentials, or (None, [workspace, ...]) when a choice is needed.
-    """
-    query = (
-        User.query.join(Tenant, Tenant.id == User.tenant_id)
-        .filter(or_(User.email == login, User.login_id == login), Tenant.status == "active")
+
+@bp.get("/google/signup/status")
+def google_signup_status():
+    return jsonify({"enabled": bool(
+        google_oidc_configured() and current_app.config["GOOGLE_TENANT_SIGNUP_ENABLED"]
+    )})
+
+
+@bp.post("/google/signup/start")
+def google_signup_start():
+    if not google_oidc_configured() or not current_app.config["GOOGLE_TENANT_SIGNUP_ENABLED"]:
+        return jsonify({"message": "Google workspace signup is not available."}), 503
+    data = request.get_json(silent=True) or {}
+    company_name = str(data.get("company_name") or "").strip()
+    if not 2 <= len(company_name) <= 120 or not any(char.isalnum() for char in company_name):
+        return jsonify({"message": "Enter a company name between 2 and 120 characters."}), 400
+    retry_after = consume_google_start_rate_limit("signup")
+    if retry_after:
+        response = jsonify({"message": "Too many signup attempts. Please try again later."})
+        response.status_code = 429
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+
+    now = datetime.utcnow()
+    GoogleSignupTransaction.query.filter(
+        GoogleSignupTransaction.expires_at <= now
+    ).delete(synchronize_session=False)
+    state = secrets.token_urlsafe(32)
+    transaction = GoogleSignupTransaction(
+        id=str(uuid.uuid4()),
+        state_hash=state_digest(state),
+        nonce=secrets.token_urlsafe(32),
+        company_name=company_name,
+        expires_at=now + timedelta(seconds=current_app.config["GOOGLE_OIDC_STATE_TTL_SECONDS"]),
     )
-    slug = str(tenant_slug or "").strip().lower()
-    if slug:
-        query = query.filter(Tenant.slug == slug)
-    matches = [user for user in query.order_by(User.id).all() if user.is_active and user.check_password(password)]
-    if not matches:
-        return None, None
-    # Admin Login / Staff Login narrows the choice: the same person may be an
-    # admin in one workspace and staff in another. When nothing fits the chosen
-    # portal keep the matches so the caller can say "use the other login".
-    matches = [user for user in matches if (user.role == "admin") == (login_type == "admin")] or matches
-    if len(matches) > 1:
-        tenants = {tenant.id: tenant for tenant in Tenant.query.filter(Tenant.id.in_({user.tenant_id for user in matches})).all()}
-        return None, [{"slug": tenants[user.tenant_id].slug, "name": tenants[user.tenant_id].name} for user in matches]
-    # Re-select with a row lock: the OTP challenge below must not race.
-    return User.query.filter_by(id=matches[0].id).with_for_update().first(), None
+    db.session.add(transaction)
+    db.session.commit()
+    response = jsonify({"authorization_url": google_authorization_url(current_app.config, state, transaction.nonce)})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.get("/google/start")
+def google_start():
+    slug = str(request.args.get("tenant_slug") or "").strip().lower()
+    tenant = Tenant.query.filter_by(slug=slug).first() if slug else None
+    if not google_oidc_configured():
+        return no_store_redirect(frontend_auth_url(slug or None, "google_unavailable"))
+    if not tenant or tenant.status != "active":
+        return no_store_redirect(frontend_auth_url(slug or None, "tenant_unavailable"))
+
+    retry_after = consume_google_start_rate_limit(slug)
+    if retry_after:
+        return no_store_redirect(frontend_auth_url(slug, "too_many_attempts"))
+
+    now = datetime.utcnow()
+    OAuthLoginTransaction.query.filter(
+        OAuthLoginTransaction.expires_at <= now
+    ).delete(synchronize_session=False)
+    state = secrets.token_urlsafe(32)
+    transaction = OAuthLoginTransaction(
+        id=str(uuid.uuid4()),
+        tenant_id=tenant.id,
+        provider="google",
+        state_hash=state_digest(state),
+        nonce=secrets.token_urlsafe(32),
+        return_path=safe_return_path(request.args.get("return_to")),
+        expires_at=now + timedelta(seconds=current_app.config["GOOGLE_OIDC_STATE_TTL_SECONDS"]),
+    )
+    db.session.add(transaction)
+    db.session.commit()
+    return no_store_redirect(google_authorization_url(current_app.config, state, transaction.nonce))
+
+
+@bp.get("/google/callback")
+def google_callback():
+    raw_state = str(request.args.get("state") or "")
+    transaction = (
+        OAuthLoginTransaction.query
+        .filter_by(state_hash=state_digest(raw_state), provider="google")
+        .with_for_update()
+        .first()
+        if raw_state else None
+    )
+    if not transaction and raw_state:
+        signup = GoogleSignupTransaction.query.filter_by(
+            state_hash=state_digest(raw_state)
+        ).with_for_update().first()
+        if signup:
+            return finish_google_signup(signup)
+    now = datetime.utcnow()
+    if not transaction or transaction.consumed_at or transaction.expires_at <= now:
+        current_app.logger.warning("Google login rejected: invalid, expired, or reused state")
+        return no_store_redirect(frontend_auth_url(error="google_auth_failed"))
+
+    # Consume before contacting Google. A callback can never be replayed, even
+    # if the provider exchange fails or two requests arrive concurrently.
+    transaction.consumed_at = now
+    db.session.commit()
+
+    if request.args.get("error"):
+        error = "google_cancelled" if request.args.get("error") == "access_denied" else "google_auth_failed"
+        return google_error_redirect(transaction, error)
+    code = str(request.args.get("code") or "")
+    if not code or not google_oidc_configured():
+        return google_error_redirect(transaction, "google_unavailable" if not google_oidc_configured() else "google_auth_failed")
+
+    try:
+        encoded_id_token = google_exchange_code(current_app.config, code)
+        claims = google_verify_id_token(current_app.config, encoded_id_token)
+    except GoogleOidcError:
+        current_app.logger.warning("Google login rejected: provider token validation failed")
+        return google_error_redirect(transaction, "google_auth_failed")
+
+    if not valid_google_claims(claims, transaction.nonce):
+        current_app.logger.warning("Google login rejected: required identity claim validation failed")
+        return google_error_redirect(transaction, "google_auth_failed")
+
+    tenant = db.session.get(Tenant, transaction.tenant_id)
+    if not tenant or tenant.status != "active":
+        current_app.logger.warning("Google login denied: inactive tenant id=%s", transaction.tenant_id)
+        return google_error_redirect(transaction, "tenant_unavailable")
+
+    issuer = "https://accounts.google.com"
+    subject = str(claims["sub"])
+    email = str(claims.get("email") or "").strip().lower()
+    if not email:
+        return google_error_redirect(transaction, "google_auth_failed")
+
+    identity = UserIdentity.query.filter_by(
+        tenant_id=tenant.id,
+        provider="google",
+        issuer=issuer,
+        provider_subject=subject,
+    ).with_for_update().first()
+    email_user = User.query.filter_by(tenant_id=tenant.id, email=email).with_for_update().first()
+
+    if identity:
+        user = db.session.get(User, identity.user_id)
+        if not user or user.tenant_id != tenant.id or (email_user and email_user.id != user.id):
+            current_app.logger.warning("Google login denied: identity conflict tenant_id=%s", tenant.id)
+            return google_error_redirect(transaction, "google_identity_conflict")
+    else:
+        user = email_user
+        if not user:
+            current_app.logger.info("Google login denied: account not invited tenant_id=%s", tenant.id)
+            return google_error_redirect(transaction, "google_account_not_invited")
+        existing_provider = UserIdentity.query.filter_by(
+            tenant_id=tenant.id, user_id=user.id, provider="google"
+        ).first()
+        if existing_provider:
+            current_app.logger.warning("Google login denied: provider conflict tenant_id=%s user_id=%s", tenant.id, user.id)
+            return google_error_redirect(transaction, "google_identity_conflict")
+        identity = UserIdentity(
+            tenant_id=tenant.id,
+            user_id=user.id,
+            provider="google",
+            issuer=issuer,
+            provider_subject=subject,
+            provider_email=email,
+            email_verified=1,
+        )
+        db.session.add(identity)
+
+    if not user.is_active:
+        current_app.logger.info("Google login denied: inactive user tenant_id=%s user_id=%s", tenant.id, user.id)
+        return google_error_redirect(transaction, "account_inactive")
+
+    identity.provider_email = email
+    identity.email_verified = 1
+    identity.last_login_at = now
+    try:
+        payload = issue_tokens(user)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        current_app.logger.warning("Google login denied: concurrent identity conflict tenant_id=%s", tenant.id)
+        return google_error_redirect(transaction, "google_identity_conflict")
+
+    current_app.logger.info("Google login succeeded tenant_id=%s user_id=%s", tenant.id, user.id)
+    response = redirect(f"{current_app.config['CRM_FRONTEND_URL'].rstrip('/')}{transaction.return_path}")
+    set_access_cookies(response, payload["access_token"])
+    set_refresh_cookies(response, payload["refresh_token"])
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def valid_google_claims(claims, expected_nonce):
+    expires_at = claims.get("exp")
+    return (
+        claims.get("aud") == current_app.config["GOOGLE_OIDC_CLIENT_ID"]
+        and str(claims.get("iss") or "") in {"https://accounts.google.com", "accounts.google.com"}
+        and isinstance(expires_at, (int, float))
+        and expires_at > datetime.now(timezone.utc).timestamp()
+        and hmac.compare_digest(str(claims.get("nonce") or ""), expected_nonce)
+        and claims.get("email_verified") is True
+        and bool(str(claims.get("sub") or "").strip())
+        and bool(str(claims.get("email") or "").strip())
+    )
+
+
+def finish_google_signup(transaction):
+    now = datetime.utcnow()
+    if transaction.consumed_at or transaction.expires_at <= now:
+        return no_store_redirect(frontend_signup_url("google_auth_failed"))
+    # Burn the state before contacting Google; callbacks cannot be replayed.
+    transaction.consumed_at = now
+    db.session.commit()
+
+    if request.args.get("error"):
+        error = "google_cancelled" if request.args.get("error") == "access_denied" else "google_auth_failed"
+        return no_store_redirect(frontend_signup_url(error))
+    code = str(request.args.get("code") or "")
+    if not code or not google_oidc_configured() or not current_app.config["GOOGLE_TENANT_SIGNUP_ENABLED"]:
+        return no_store_redirect(frontend_signup_url("google_unavailable" if not google_oidc_configured() else "google_auth_failed"))
+    try:
+        encoded_id_token = google_exchange_code(current_app.config, code)
+        claims = google_verify_id_token(current_app.config, encoded_id_token)
+    except GoogleOidcError:
+        current_app.logger.warning("Google workspace signup rejected: token validation failed")
+        return no_store_redirect(frontend_signup_url("google_auth_failed"))
+    if not valid_google_claims(claims, transaction.nonce):
+        return no_store_redirect(frontend_signup_url("google_auth_failed"))
+
+    subject = str(claims["sub"])
+    email = str(claims["email"]).strip().lower()
+    # Existing invited users must enter their tenant, not silently create a
+    # second workspace. Google's stable subject also cannot own twice.
+    if (
+        GoogleSignupOwner.query.filter_by(provider_subject=subject).first()
+        or UserIdentity.query.filter_by(provider="google", issuer="https://accounts.google.com", provider_subject=subject).first()
+        or User.query.filter(func.lower(User.email) == email).first()
+    ):
+        return no_store_redirect(frontend_signup_url("google_account_exists"))
+
+    base_slug = re.sub(r"[^a-z0-9]+", "-", transaction.company_name.lower()).strip("-")[:45].strip("-") or "workspace"
+    tenant = Tenant(name=transaction.company_name, slug=f"{base_slug}-{secrets.token_hex(4)}", status="active")
+    db.session.add(tenant)
+    try:
+        db.session.flush()
+        owner = User(
+            tenant_id=tenant.id,
+            name=str(claims.get("name") or email).strip()[:120] or email,
+            email=email,
+            role="admin",
+            is_active=1,
+            otp_enabled=0,
+        )
+        owner.set_password(secrets.token_urlsafe(32))  # Google only; no reusable signup password.
+        db.session.add(owner)
+        db.session.flush()
+        db.session.add_all([
+            GoogleSignupOwner(provider_subject=subject, tenant_id=tenant.id),
+            UserIdentity(
+                tenant_id=tenant.id, user_id=owner.id, provider="google",
+                issuer="https://accounts.google.com", provider_subject=subject,
+                provider_email=email, email_verified=1, last_login_at=now,
+            ),
+            CompanySettings(
+                tenant_id=tenant.id, company_name=transaction.company_name,
+                email=email, website="", city="", google_review_url="",
+                course_name_options="", internship_name_options="", business_service_options="",
+            ),
+            Role(tenant_id=tenant.id, key="admin", label="Administrator", description="Full CRM access", is_system=1, is_active=1),
+            Role(tenant_id=tenant.id, key="staff", label="Staff", description="Standard employee access", is_system=1, is_active=1),
+        ])
+        for role_key in ("admin", "staff"):
+            for page in PERMISSION_PAGES:
+                for action in page["actions"]:
+                    db.session.add(RolePermission(
+                        tenant_id=tenant.id, role=role_key, page_key=page["key"], action=action,
+                        allowed=int(default_allowed(role_key, page["key"], action)),
+                    ))
+        for temperature, bodies in DEFAULT_TEMPLATE_BODIES.items():
+            for step, body in enumerate(bodies, 1):
+                db.session.add(AIFollowUpTemplate(
+                    tenant_id=tenant.id, temperature=temperature, sequence_step=step,
+                    template_body=body, description=f"{temperature.title()} sequence message {step}", is_active=True,
+                ))
+        tokens = issue_tokens(owner)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        current_app.logger.warning("Google workspace signup rejected: duplicate owner or slug")
+        return no_store_redirect(frontend_signup_url("google_account_exists"))
+
+    response = redirect(f"{current_app.config['CRM_FRONTEND_URL'].rstrip('/')}/dashboard")
+    set_access_cookies(response, tokens["access_token"])
+    set_refresh_cookies(response, tokens["refresh_token"])
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.post("/login")
@@ -290,17 +733,12 @@ def login():
         response.status_code = 429
         response.headers["Retry-After"] = str(retry_after)
         return response
-    user, workspaces = resolve_login_user(login, data.get("password", ""), data.get("tenant"), login_type)
-    if workspaces:
-        # Same email and password exist in more than one workspace. Only
-        # revealed after the password matched, so this leaks nothing to
-        # someone who does not already hold valid credentials.
-        return jsonify({
-            "code": "workspace_required",
-            "message": "This account belongs to more than one workspace. Choose one to continue.",
-            "workspaces": workspaces,
-        }), 409
-    if user is None:
+    user = User.query.filter(or_(User.email == login, User.login_id == login)).with_for_update().first()
+    if (
+        not user
+        or not user.check_password(data.get("password", ""))
+        or not user.is_active
+    ):
         return jsonify({"message": "Invalid credentials"}), 401
 
     is_admin = user.role == "admin"
@@ -325,6 +763,10 @@ def login():
             # reset the guess budget, or silently send another paid message.
             return jsonify(otp_response(latest)), 202
         latest.consumed_at = now
+    retry_after = consume_otp_send_quota(user)
+    if retry_after:
+        db.session.commit()
+        return otp_quota_response(retry_after)
     challenge = LoginOtpChallenge(
         id=str(uuid.uuid4()),
         user_id=user.id,
@@ -379,34 +821,39 @@ def sso_login():
             current_app.config["PEOPLE_CRM_SSO_SECRET"],
             algorithms=["HS256"],
             audience="crm",
+            issuer="people",
+            options={"require": ["iss", "aud", "iat", "exp", "email", "people_tenant_id"]},
         )
     except jwt.PyJWTError:
         return jsonify({"message": "Invalid or expired shared-login token."}), 401
-    if claims.get("iss") != "people":
-        return jsonify({"message": "Invalid or expired shared-login token."}), 401
-
     email = str(claims.get("email") or "").strip().lower()
     if not email:
         return jsonify({"message": "Invalid or expired shared-login token."}), 401
 
-    user = User.query.filter(User.email == email).with_for_update().first()
+    people_tenant_id = claims.get("people_tenant_id")
+    if isinstance(people_tenant_id, bool) or not isinstance(people_tenant_id, int) or people_tenant_id <= 0:
+        return jsonify({"message": "Invalid or expired shared-login token."}), 401
+    mapping = TenantSyncSource.query.filter_by(
+        source_system="people", source_tenant_id=str(people_tenant_id),
+    ).first()
+    tenant = db.session.get(Tenant, mapping.crm_tenant_id) if mapping else None
+    if not tenant or tenant.status != "active":
+        current_app.logger.warning("People SSO denied: unmapped or inactive tenant %s", people_tenant_id)
+        return jsonify({"message": "This People workspace is not linked to an active CRM workspace."}), 403
+
+    tenant_id = tenant.id
+    user = User.query.filter(User.tenant_id == tenant_id, User.email == email).with_for_update().first()
     if user is None:
         # First time this person has ever reached CRM via shared login --
-        # provision an account rather than reject them. Admin-shaped People
-        # roles map to CRM's own "admin"; everything else to "employee",
-        # matching the User model's own default for a plain signup.
-        # People's raw tenant_memberships.role values (see products/people/
-        # backend/migrations/versions/001_phase1_saas_foundation.py) --
-        # not its display-string "Administrator"/"Employee".
-        people_role = str(claims.get("role") or "").strip().upper()
-        crm_role = "admin" if people_role in {"PLATFORM_SUPER_ADMIN", "COMPANY_ADMIN", "HR_ADMIN"} else "employee"
+        # People roles do not grant CRM administration. CRM administrators
+        # must be explicitly assigned inside the mapped CRM tenant.
         user = User(
             name=claims.get("name") or email,
             email=email,
-            role=crm_role,
+            role="employee",
             is_active=1,
             otp_enabled=0,  # no phone on file for an SSO-only account
-            tenant_id=current_tenant_id(),
+            tenant_id=tenant_id,
         )
         user.set_password(secrets.token_urlsafe(32))  # never used -- SSO only
         db.session.add(user)
@@ -470,6 +917,10 @@ def resend_otp():
     if wait_seconds > 0:
         return jsonify({"message": f"Please wait {wait_seconds} seconds before requesting another OTP.", **otp_response(challenge)}), 429
 
+    retry_after = consume_otp_send_quota(challenge.user)
+    if retry_after:
+        db.session.commit()
+        return otp_quota_response(retry_after)
     otp = new_otp()
     challenge.otp_hash = otp_digest(challenge.id, otp)
     challenge.expires_at = now + timedelta(seconds=current_app.config["LOGIN_OTP_TTL_SECONDS"])
@@ -529,8 +980,21 @@ def refresh():
     user = db.session.get(User, int(get_jwt_identity()))
     if not user or not user.is_active:
         return jsonify({"message": "This session is no longer active. Please sign in again."}), 401
-    if get_jwt().get("session_policy") != current_app.config["JWT_SESSION_POLICY"]:
-        return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
+    
+    # Enhanced session policy validation with migration support
+    current_policy = current_app.config["JWT_SESSION_POLICY"]
+    token_policy = get_jwt().get("session_policy")
+    
+    if token_policy != current_policy:
+        try:
+            from session_policy import check_policy_migration
+            should_invalidate, message = check_policy_migration(token_policy, current_policy)
+            if should_invalidate:
+                return jsonify({"message": message}), 401
+        except ImportError:
+            # Fallback to basic comparison
+            return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
+    
     session_id = str(get_jwt().get("sid") or "")
     auth_session = AuthSession.query.filter_by(id=session_id).with_for_update().first() if session_id else None
     if (

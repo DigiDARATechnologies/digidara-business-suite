@@ -436,7 +436,10 @@ def process_due_followups(limit=25, actor_id=None):
 def _process_due_followups_unlocked(limit, actor_id):
     settings = settings_row()
     now = datetime.utcnow()
-    query = Lead.query.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)
+    query = Lead.query.filter(
+        Lead.tenant_id == current_tenant_id(), Lead.ai_followup_enabled == 1,
+        Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now,
+    )
     actor = db.session.get(User, actor_id) if actor_id else None
     if actor and actor.role != "admin":
         query = query.filter(Lead.assigned_to == actor.id)
@@ -448,12 +451,14 @@ def _process_due_followups_unlocked(limit, actor_id):
         if reason:
             cancel_followups(lead, reason, actor_id, create_event=True)
             result["skipped"] += 1
+            db.session.commit()
             continue
         reason = skip_reason(lead)
         if reason:
             create_history(lead, settings, "skipped", "skipped", skip=reason, scheduled_for=now, automation_mode="automatic")
             schedule_next(lead, settings, now)
             result["skipped"] += 1
+            db.session.commit()
             continue
         step = next_sequence_step(lead)
         template = template_for(lead, step)
@@ -461,6 +466,7 @@ def _process_due_followups_unlocked(limit, actor_id):
             create_history(lead, settings, "skipped", "skipped", skip=f"Sequence message {step} is inactive", scheduled_for=now, sequence_step=step, template=template, automation_mode="automatic")
             schedule_next(lead, settings, now)
             result["skipped"] += 1
+            db.session.commit()
             continue
         key = f"lead:{lead.id}:{(lead.tag or 'warm').lower()}:step:{step}" if step else f"lead:{lead.id}:cold:{now.strftime('%Y%m%d%H%M')}"
         history = AIFollowUpHistory.query.filter_by(idempotency_key=key).first()

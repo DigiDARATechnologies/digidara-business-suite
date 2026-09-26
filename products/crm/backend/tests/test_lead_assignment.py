@@ -370,6 +370,25 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(self.client.post(f"/api/ai-followups/lead/{other.id}/manual", headers=self.staff_headers).status_code, 404)
         self.assertEqual(self.client.post(f"/api/ai-followups/history/{other_history.id}/send", headers=self.staff_headers).status_code, 404)
 
+    def test_ai_followup_workbench_does_not_disclose_integration_secrets(self):
+        settings = CompanySettings.query.filter_by(tenant_id=1).first()
+        if settings is None:
+            settings = CompanySettings(tenant_id=1)
+            db.session.add(settings)
+        settings.whatsapp_api_token = "private-whatsapp-token"
+        settings.gmail_app_password = "private-gmail-password"
+        settings.google_review_api_key = "private-google-key"
+        db.session.commit()
+
+        response = self.client.get("/api/ai-followups/workbench", headers=self.staff_headers)
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertIn("ai_followup_hot_interval_days", payload["settings"])
+        for secret in ("whatsapp_api_token", "gmail_app_password", "google_review_api_key"):
+            self.assertNotIn(secret, payload["settings"])
+        self.assertNotIn("private-whatsapp-token", response.get_data(as_text=True))
+
     def test_sent_ai_followup_cannot_be_sent_twice(self):
         lead = Lead(name="Sent Lead", phone="9000000013", service="Course", assigned_to=self.staff.id, tenant_id=1)
         db.session.add(lead)

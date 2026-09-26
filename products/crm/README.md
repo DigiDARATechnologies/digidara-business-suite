@@ -17,21 +17,75 @@ Full-stack owner-focused CRM for Digidara Technologies Pvt Ltd's course enquirie
 
 ## Environment Setup
 
-The backend reads environment variables from `backend/.env`.
+The backend reads environment variables from `.env` (not `backend/.env`).
+
+### Required Security Configuration
+
+**IMPORTANT**: Recent security updates require `SECRET_KEY` and `JWT_SECRET_KEY` to be set. The CRM will fail to start without these keys.
+
+Generate secure random keys:
+```bash
+python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(32)); print('JWT_SECRET_KEY=' + secrets.token_urlsafe(32))"
+```
+
+Add the generated values to your `.env` file:
+```env
+SECRET_KEY=your_generated_secret_key
+JWT_SECRET_KEY=your_generated_jwt_secret_key
+```
+
+### Database Configuration
 
 For local development, use MySQL:
 
 ```env
 DB_HOST=localhost
 DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=YOUR_MYSQL_PASSWORD
+DB_USER=crm_app
+DB_PASSWORD=YOUR_UNIQUE_CRM_APP_PASSWORD
 DB_NAME=digidara_crm12
 ```
 
-Replace `YOUR_MYSQL_PASSWORD` with your real MySQL password in `backend/.env`. The database name is `digidara_crm12`.
+Create a dedicated `crm_app` account scoped to the CRM schema and replace
+`YOUR_UNIQUE_CRM_APP_PASSWORD` in `.env`. Do not use the shared MySQL
+root account. The database name is `digidara_crm12`. Normal web and worker
+startup does not run DDL. Apply reviewed migrations with a migration account;
+the runtime account needs only its normal application privileges.
+
+### Initial Setup
 
 Run `python seed.py` once after configuring MySQL. It applies `backend/schema.sql` automatically when tables are missing and creates the initial admin/settings records only when they do not already exist. The schema contains no user accounts or reusable passwords. Before the first run, set `INITIAL_ADMIN_EMAIL` and a unique `INITIAL_ADMIN_PASSWORD` of at least 12 characters. It does not insert demo CRM records unless you explicitly pass `--demo`.
+
+### Automated Setup
+
+For consistent deployments, use the provided setup automation:
+```bash
+chmod +x setup_automation.sh
+./setup_automation.sh
+```
+
+This script will:
+- Generate security keys if missing
+- Apply database migrations
+- Set up admin user
+- Build and start containers
+
+See `docs/SETUP_STABILIZATION.md` for detailed configuration guidance.
+
+For an existing installation, back up the database and apply the required
+versioned SQL migrations before deploying new code:
+
+```bash
+# Apply migrations
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_google_oidc_login.sql
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_tenant_roles_permissions.sql
+```
+
+Run `python prepare_database.py` once as a deliberate upgrade/setup step to apply legacy
+compatibility changes and seed missing defaults. Do not put this command in a
+web or worker start command; subsequent `python app.py` starts are read-only
+with respect to schema. For SQLite development, `prepare_database.py` also
+creates tables; `python app.py` does not.
 
 ## Run Step By Step
 
@@ -117,8 +171,13 @@ LOGIN_OTP_TTL_SECONDS=300
 LOGIN_OTP_RESEND_SECONDS=60
 LOGIN_OTP_MAX_ATTEMPTS=5
 LOGIN_OTP_MAX_SENDS=3
+LOGIN_OTP_MAX_SENDS_PER_HOUR=6
 CRM_AGENCY_ID=2
 ```
+
+The hourly OTP cap counts initial sends and resends together for each CRM
+account, across new challenges and source IPs. When reached, the API returns
+HTTP 429 with `Retry-After`; the current valid OTP can still be verified.
 
 Create a Utility Meta WhatsApp template named by
 `WHATSAPP_COMMUNICATION_TEMPLATE_NAME` with language `en` and this body. The CRM
@@ -148,6 +207,61 @@ Copy `.env.example` to `.env`, then add your real database and integration crede
 
 See [docs/API.md](docs/API.md).
 
+## Docker Deployment
+
+### Quick Start with Docker
+
+The CRM can be deployed using Docker Compose for a consistent, isolated environment.
+
+```bash
+# 1. Configure environment
+cp .env.example .env
+# Edit .env with your configuration, especially security keys
+
+# 2. Generate security keys (if not already set)
+python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(32)); print('JWT_SECRET_KEY=' + secrets.token_urlsafe(32))"
+
+# 3. Apply database migrations
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_google_oidc_login.sql
+docker exec -i shared-mysql mysql -u root -p${DB_PASSWORD} digidara_crm12 < backend/migrations/20260925_tenant_roles_permissions.sql
+
+# 4. Build and start services
+docker compose build
+docker compose up -d
+```
+
+### Access Points
+
+- **Frontend**: http://localhost:8081
+- **Backend API**: http://localhost:5002
+- **Bot**: http://localhost:3002
+- **Health Check**: http://localhost:5002/api/health
+
+### Docker Services
+
+- `backend` - Flask API server (Gunicorn in production)
+- `frontend` - React + Nginx (production build)
+- `bot` - WhatsApp bot service
+- `followup-worker` - AI follow-up automation
+- `campaign-worker` - Campaign processing
+
+### Configuration Notes
+
+- Port 8081 is used for frontend (8080 commonly conflicts with other services)
+- Security keys must be set in `.env` (not hardcoded in docker-compose.yml)
+- Shared MySQL and Redis instances are used via `digidara-shared-net` network
+- Customer documents persist in Docker volume `crm-customer-documents`
+
+### Automated Setup
+
+Use the provided automation script for consistent deployments:
+```bash
+chmod +x setup_automation.sh
+./setup_automation.sh
+```
+
+See `docs/SETUP_STABILIZATION.md` for detailed Docker deployment guidance.
+
 ## Product Requirements
 
 See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
@@ -167,6 +281,17 @@ See [docs/DATABASE.md](docs/DATABASE.md).
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Configuration & Troubleshooting
+
+For detailed setup guidance, configuration drift prevention, and troubleshooting:
+- **Setup Stabilization**: [docs/SETUP_STABILIZATION.md](docs/SETUP_STABILIZATION.md)
+- **Campaign Worker Shutdown**: [docs/CAMPAIGN_WORKER_SHUTDOWN.md](docs/CAMPAIGN_WORKER_SHUTDOWN.md)
+- **Rate Limiter Stabilization**: [docs/RATE_LIMITER_STABILIZATION.md](docs/RATE_LIMITER_STABILIZATION.md)
+- **Session Policy Stabilization**: [docs/SESSION_POLICY_STABILIZATION.md](docs/SESSION_POLICY_STABILIZATION.md)
+- **Error Handling Stabilization**: [docs/ERROR_HANDLING_STABILIZATION.md](docs/ERROR_HANDLING_STABILIZATION.md)
+- **Google Sign-In**: [docs/GOOGLE_SIGN_IN.md](docs/GOOGLE_SIGN_IN.md)
+- **People Shared Login**: [docs/PEOPLE_SHARED_LOGIN.md](docs/PEOPLE_SHARED_LOGIN.md)
 
 ## Included
 

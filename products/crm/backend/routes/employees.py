@@ -8,8 +8,9 @@ from models import (
     Customer, CustomerDocument, CustomerNote, Lead, LoginOtpChallenge, MeetingInvite,
     MessageLog, Notification, Role, RolePermission, SavedView, Task, User, WorkflowRule,
 )
-from permissions import PERMISSION_PAGES, default_allowed, ensure_tenant_roles, permission_role, serialize_permissions
+from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
 from services.notification_service import notify_user_and_admins
+from validation_helpers import validate_email, validate_password, validate_phone, validate_required_string
 from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model
 
 bp = Blueprint("employees", __name__, url_prefix="/api/employees")
@@ -22,6 +23,17 @@ def make_login_id(name, email):
     while User.query.filter_by(tenant_id=current_tenant_id(), login_id=candidate).first():
         candidate, suffix = f"{base}{suffix}", suffix + 1
     return candidate
+
+
+def normalize_active_flag(data):
+    """Normalize the JSON active flag before applying security checks."""
+    if "is_active" not in data:
+        return None
+    value = data["is_active"]
+    if type(value) not in (bool, int) or value not in (0, 1):
+        return jsonify({"message": "is_active must be true or false."}), 400
+    data["is_active"] = 1 if value else 0
+    return None
 
 
 def role_key(label):
@@ -50,7 +62,7 @@ def role_dict(role):
     aliases = [role.key] + (["employee"] if role.key == "staff" else [])
     data["user_count"] = User.query.filter(User.tenant_id == current_tenant_id(), User.role.in_(aliases)).count()
     data["active_user_count"] = User.query.filter(User.tenant_id == current_tenant_id(), User.role.in_(aliases), User.is_active == 1).count()
-    data["permissions"] = serialize_permissions(role.key)
+    data["permissions"] = serialize_permissions(role.key, current_tenant_id())
     return data
 
 
@@ -119,7 +131,6 @@ def list_employees():
 @bp.get("/roles")
 @permission_required("employees", "view")
 def list_roles():
-    ensure_tenant_roles(current_tenant_id())
     roles = Role.query.filter_by(tenant_id=current_tenant_id()).order_by(Role.is_system.desc(), Role.is_active.desc(), Role.label).all()
     return jsonify({"roles": [role_dict(role) for role in roles], "pages": PERMISSION_PAGES})
 
@@ -168,22 +179,54 @@ def update_role(key):
 @permission_required("employees", "create")
 def create_employee():
     data = request.get_json() or {}
+    
+    # Validate required fields
+    required_fields = ["name", "phone", "email", "branch", "department", "role"]
+    for field in required_fields:
+        value = data.get(field)
+        if not value or (isinstance(value, str) and not value.strip()):
+            return jsonify({"message": f"{field.replace('_', ' ').title()} is required"}), 400
+    
+    # Validate email format
+    email = data.get("email", "").strip().lower()
+    is_valid, error = validate_email(email)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Validate phone format
+    phone = data.get("phone", "").strip()
+    is_valid, error = validate_phone(phone)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Validate password
     password = data.get("password", "")
-    required_fields = ("name", "phone", "email", "branch", "department", "role")
-    if any(not str(data.get(field, "")).strip() for field in required_fields) or not password:
-        return jsonify({"message": "Please complete all employee fields."}), 400
-    if password != data.get("confirm_password", ""):
-        return jsonify({"message": "Passwords do not match."}), 400
-    if len(password) < 8:
-        return jsonify({"message": "Password must contain at least 8 characters."}), 400
+    confirm_password = data.get("confirm_password", "")
+    is_valid, error = validate_password(password, confirm_password)
+    if not is_valid:
+        return jsonify({"message": error}), 400
+    
+    # Validate string fields
+    for field in ["name", "branch", "department"]:
+        value = data.get(field, "").strip()
+        is_valid, error = validate_required_string(value, field.replace('_', ' ').title(), min_length=2)
+        if not is_valid:
+            return jsonify({"message": error}), 400
+    
+    # Validate role
     role, error = valid_role_or_error(data.get("role"))
     if error:
         return error
+    
+    # Check permissions for role assignment
     if current_user().role != "admin" and role.key != "staff":
         return jsonify({"message": "Only an administrator can assign elevated or custom roles."}), 403
-    email = data.get("email", "").strip().lower()
+    
+    # Check for duplicate email
     if User.query.filter_by(tenant_id=current_tenant_id(), email=email).first():
         return jsonify({"message": "Email already exists."}), 409
+    
+    # Create user
     user = update_model(User(tenant_id=current_tenant_id()), data, ["name", "phone", "branch", "department", "avatar_color"])
     user.role = role.key
     user.email = email
@@ -209,7 +252,11 @@ def update(id):
     user = tenant_get_or_404(User, id)
     data = request.get_json() or {}
     actor = current_user()
-    if user.id == actor.id and (data.get("is_active") is False or ("role" in data and permission_role(data["role"]) != permission_role(user.role))):
+    active_flag_error = normalize_active_flag(data)
+    if active_flag_error:
+        return active_flag_error
+    deactivates_user = data.get("is_active") == 0
+    if user.id == actor.id and (deactivates_user or ("role" in data and permission_role(data["role"]) != permission_role(user.role))):
         return jsonify({"message": "You cannot deactivate or change your own role."}), 400
     if "role" in data:
         role, error = valid_role_or_error(data["role"])
@@ -218,7 +265,7 @@ def update(id):
         if actor.role != "admin" and permission_role(role.key) != permission_role(user.role):
             return jsonify({"message": "Only an administrator can change CRM roles."}), 403
         data["role"] = role.key
-    if user.role == "admin" and (data.get("is_active") is False or data.get("role", "admin") != "admin"):
+    if user.role == "admin" and (deactivates_user or data.get("role", "admin") != "admin"):
         if User.query.filter_by(tenant_id=current_tenant_id(), role="admin", is_active=1).count() <= 1:
             return jsonify({"message": "At least one active administrator is required."}), 400
     update_model(user, data, ["name", "phone", "role", "branch", "department", "avatar_color", "is_active"])

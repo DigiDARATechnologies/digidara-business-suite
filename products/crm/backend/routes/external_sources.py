@@ -29,11 +29,17 @@ def website_db_connection():
     database = os.getenv("WEBSITE_DB_NAME", "")
     if not database:
         raise RuntimeError("WEBSITE_DB_NAME is required")
+    user = os.getenv("WEBSITE_DB_USER", "").strip()
+    if not user:
+        raise RuntimeError("WEBSITE_DB_USER is required for website database access")
+    password = os.getenv("WEBSITE_DB_PASSWORD", "")
+    if not password:
+        raise RuntimeError("WEBSITE_DB_PASSWORD is required for website database access")
     return pymysql.connect(
         host=os.getenv("WEBSITE_DB_HOST", os.getenv("DB_HOST", "localhost")),
         port=int(os.getenv("WEBSITE_DB_PORT", os.getenv("DB_PORT", "3306"))),
-        user=os.getenv("WEBSITE_DB_USER", os.getenv("DB_USER", "root")),
-        password=os.getenv("WEBSITE_DB_PASSWORD", os.getenv("DB_PASSWORD", "")),
+        user=user,
+        password=password,
         database=database,
         cursorclass=pymysql.cursors.DictCursor,
     )
@@ -159,6 +165,10 @@ def upsert_website_lead(table_name, row, actor_id):
 @bp.post("/sync-website-leads")
 @permission_required("leads", "create")
 def sync_website_leads():
+    # WEBSITE_DB_* is a deployment-wide legacy connector, not a tenant-owned
+    # integration. Never copy its contacts into a newly provisioned company.
+    if current_tenant_id() != 1:
+        return jsonify({"message": "No website lead source is connected for this company."}), 403
     actor = current_user()
     summary = {
         "created": 0,

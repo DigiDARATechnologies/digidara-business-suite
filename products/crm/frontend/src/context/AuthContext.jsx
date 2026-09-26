@@ -27,7 +27,12 @@ export function AuthProvider({ children }) {
       if (!Number(localStorage.getItem(SESSION_LAST_RENEWAL_KEY))) {
         localStorage.setItem(SESSION_LAST_RENEWAL_KEY, String(now));
       }
-    }).catch(() => logout()).finally(() => setLoading(false));
+    }).catch(() => {
+      // An anonymous visitor is expected on public login and signup pages.
+      // Do not call the protected logout endpoint for a session that does not exist.
+      clearSession({ broadcast: false });
+      setUser(null);
+    }).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -97,10 +102,8 @@ export function AuthProvider({ children }) {
     return data;
   }
 
-  async function login(email, password, loginType, tenant) {
-    const payload = { email, password, login_type: loginType };
-    if (tenant) payload.tenant = tenant;
-    const { data } = await api.post("/auth/login", payload);
+  async function login(email, password, loginType) {
+    const { data } = await api.post("/auth/login", { email, password, login_type: loginType });
     return data.otp_required ? data : completeLogin(data);
   }
 

@@ -1,12 +1,9 @@
 import axios from "axios";
 
-const frontendHost = globalThis.location?.hostname;
-const isLocalFrontend = frontendHost === "localhost" || frontendHost === "127.0.0.1";
-// A stale VITE_API_URL (for example, an expired Dev Tunnel) must not hijack a
-// CRM that is itself opened locally. Keep remote deployments configurable.
-const baseURL = isLocalFrontend
-  ? `http://${frontendHost}:5002/api`
-  : import.meta.env.VITE_API_URL || "/api";
+// Use the same origin for API calls and auth cookies in every environment.
+// Vite (development) and nginx (container) forward /api to the backend.
+const baseURL = "/api";
+export const API_BASE_URL = baseURL;
 // Keep network failures from leaving forms in a permanent loading state. The
 // backend's slowest external request (WhatsApp) is capped at 15 seconds, so a
 // 20-second browser timeout gives it time to return a useful error first.
@@ -42,7 +39,7 @@ export function sessionIsIdle(now = Date.now()) {
 }
 
 function isPublicAuthRequest(url = "") {
-  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso"]
+  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso", "/auth/google/"]
     .some((path) => url.includes(path));
 }
 
@@ -77,7 +74,7 @@ export function refreshSession() {
 
 function redirectToLogin() {
   clearSession();
-  if (!location.pathname.includes("/login")) location.href = "/login";
+  if (!location.pathname.includes("/login") && location.pathname !== "/signup") location.href = "/login";
 }
 
 api.interceptors.request.use(async (config) => {
@@ -93,6 +90,11 @@ api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const request = err.config;
+    // /auth/me is also the anonymous bootstrap probe on public pages. With no
+    // refresh cookie there is no session to renew or redirect away from signup.
+    if (err.response?.status === 401 && request?.url?.includes("/auth/me") && !cookieValue("csrf_refresh_token")) {
+      return Promise.reject(err);
+    }
     if (err.response?.status === 401 && request && !request._sessionRetry && !isPublicAuthRequest(request.url)) {
       request._sessionRetry = true;
       try {

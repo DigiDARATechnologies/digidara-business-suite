@@ -28,6 +28,9 @@ from .login_otp_challenge import LoginOtpChallenge
 from .auth_rate_limit import AuthRateLimit
 from .auth_session import AuthSession
 from .integration import Integration
+from .user_identity import UserIdentity
+from .oauth_login_transaction import OAuthLoginTransaction
+from .google_signup import GoogleSignupTransaction, GoogleSignupOwner
 
 __all__ = [
     "Tenant",
@@ -65,4 +68,8 @@ __all__ = [
     "AuthRateLimit",
     "AuthSession",
     "Integration",
+    "UserIdentity",
+    "OAuthLoginTransaction",
+    "GoogleSignupTransaction",
+    "GoogleSignupOwner",
 ]
