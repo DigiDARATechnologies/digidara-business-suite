@@ -3,7 +3,7 @@ import { IconEye, IconEyeOff, IconMoon, IconSun } from "@tabler/icons-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Button from "../components/UI/Button.jsx";
 import Toast from "../components/UI/Toast.jsx";
-import { useAuth } from "../context/AuthContext.jsx";
+import { CRM_TENANT_SLUG_KEY, useAuth } from "../context/AuthContext.jsx";
 import api, { API_BASE_URL } from "../api/client.js";
 
 const GOOGLE_ERRORS = {
@@ -39,9 +39,11 @@ export default function Login() {
   const navigate = useNavigate();
   const { tenantSlug: routeTenantSlug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tenantSlug = routeTenantSlug || searchParams.get("tenant") || "";
+  const requestedTenantSlug = routeTenantSlug || searchParams.get("tenant") || "";
+  const [tenantSlug, setTenantSlug] = useState(() => requestedTenantSlug || localStorage.getItem(CRM_TENANT_SLUG_KEY) || "");
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("crm_theme", theme); }, [theme]);
+  useEffect(() => { if (requestedTenantSlug) setTenantSlug(requestedTenantSlug); }, [requestedTenantSlug]);
   useEffect(() => { if (!authLoading && user) navigate("/dashboard", { replace: true }); }, [authLoading, user, navigate]);
   useEffect(() => {
     const errorCode = searchParams.get("auth_error");
@@ -53,11 +55,19 @@ export default function Login() {
   }, [searchParams, setSearchParams]);
   useEffect(() => {
     let active = true;
-    if (!tenantSlug) { setGoogleStatus({ enabled: false, tenant: null }); return undefined; }
-    api.get("/auth/google/status", { params: { tenant_slug: tenantSlug } })
-      .then(({ data }) => { if (active) setGoogleStatus(data); })
-      .catch(() => { if (active) setGoogleStatus({ enabled: false, tenant: null }); });
-    return () => { active = false; };
+    const normalizedSlug = tenantSlug.trim().toLowerCase();
+    if (!normalizedSlug) { setGoogleStatus({ enabled: false, tenant: null }); return undefined; }
+    setGoogleStatus({ enabled: false, tenant: null });
+    const timer = window.setTimeout(() => {
+      api.get("/auth/google/status", { params: { tenant_slug: normalizedSlug } })
+        .then(({ data }) => {
+          if (!active) return;
+          setGoogleStatus(data);
+          if (data.tenant?.slug) localStorage.setItem(CRM_TENANT_SLUG_KEY, data.tenant.slug);
+        })
+        .catch(() => { if (active) setGoogleStatus({ enabled: false, tenant: null }); });
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [tenantSlug]);
   useEffect(() => {
     if (resendIn <= 0) return undefined;
@@ -66,9 +76,9 @@ export default function Login() {
   }, [resendIn]);
 
   function startGoogleLogin() {
-    if (!tenantSlug || googleLoading) return;
+    if (!googleStatus.enabled || !googleStatus.tenant?.slug || googleLoading) return;
     setGoogleLoading(true);
-    const params = new URLSearchParams({ tenant_slug: tenantSlug, return_to: "/dashboard" });
+    const params = new URLSearchParams({ tenant_slug: googleStatus.tenant.slug, return_to: "/dashboard" });
     window.location.assign(`${API_BASE_URL}/auth/google/start?${params}`);
   }
 
@@ -82,7 +92,8 @@ export default function Login() {
         await verifyOtp(challenge.challenge_id, otp);
         navigate("/dashboard");
       } else {
-        const result = await login(form.email, form.password, loginType);
+        if (!googleStatus.tenant) throw new Error("Select a valid company workspace.");
+        const result = await login(form.email, form.password, loginType, googleStatus.tenant.slug);
         if (result.otp_required) {
           setChallenge(result);
           setResendIn(result.resend_in || 0);
@@ -92,7 +103,7 @@ export default function Login() {
     } catch (error) {
       const data = error.response?.data;
       if (data?.challenge_id) { setChallenge(data); setResendIn(data.resend_in || 0); }
-      const message = error.code === "ECONNABORTED" ? "The backend did not respond in time. Confirm it is running on port 5002, then try again." : data?.message || "Unable to sign in. Please try again.";
+      const message = error.code === "ECONNABORTED" ? "The backend did not respond in time. Confirm it is running on port 5002, then try again." : data?.message || error.message || "Unable to sign in. Please try again.";
       setToast({ type: "error", message });
     } finally { requestInFlight.current = false; setLoading(false); }
   }
@@ -130,7 +141,9 @@ export default function Login() {
       <small>SECURE WORKSPACE</small><h2>{challenge ? "Verify your login" : "Welcome back"}</h2>
       <p>{challenge ? `Enter the 6-digit OTP sent to WhatsApp number ${challenge.phone_hint}.` : googleStatus.tenant ? `Sign in to ${googleStatus.tenant.name}.` : `Sign in to the ${loginType === "admin" ? "administrator" : "staff"} workspace.`}</p>
       {challenge ? <><label>One-time password<input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required autoFocus /></label><Button disabled={loading || otp.length !== 6}>{loading ? "Verifying..." : "Verify and sign in"}</Button><div className="otp-actions"><button type="button" onClick={backToLogin}>Back to login</button><button type="button" onClick={resend} disabled={loading || resendIn > 0}>{resendIn > 0 ? `Resend in ${resendIn}s` : "Resend OTP"}</button></div></> : <>
-        {googleStatus.enabled && <><button className="google-signin" type="button" onClick={startGoogleLogin} disabled={googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : "Continue with Google"}</button><div className="login-separator"><span>or use your CRM credentials</span></div></>}
+        <label>Company workspace<input autoComplete="organization" value={tenantSlug} onChange={(event) => setTenantSlug(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} placeholder="your-company-code" required /></label>
+        {tenantSlug && !googleStatus.tenant && <span className="workspace-help">Enter the workspace code shown in your CRM sidebar.</span>}
+        <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : googleStatus.enabled ? "Continue with Google" : "Enter workspace to use Google"}</button><div className="login-separator"><span>or use your CRM credentials</span></div>
         <div className="seg" aria-label="Login type"><button type="button" aria-pressed={loginType === "admin"} onClick={() => chooseLoginType("admin")}>Admin Login</button><button type="button" aria-pressed={loginType === "staff"} onClick={() => chooseLoginType("staff")}>Staff Login</button></div>
         <label>Email or login ID<input autoComplete="off" readOnly={!credentialsEditable} value={form.email} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
         <label>Password<div className="password-input"><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>

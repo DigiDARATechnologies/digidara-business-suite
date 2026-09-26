@@ -364,6 +364,38 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertNotIn("refresh_token", response.get_json())
         self.assertEqual(AuthSession.query.count(), 1)
 
+    def test_password_login_uses_the_selected_workspace(self):
+        second_tenant = Tenant(name="Second Tenant", slug="second-tenant", status="active")
+        db.session.add(second_tenant)
+        db.session.flush()
+        second_staff = User(
+            tenant_id=second_tenant.id,
+            name="Second Staff",
+            login_id="staff",
+            email="second@example.com",
+            role="staff",
+            is_active=1,
+            otp_enabled=0,
+        )
+        second_staff.set_password("Second@1234")
+        db.session.add(second_staff)
+        db.session.commit()
+
+        ambiguous = self.client.post("/api/auth/login", json={
+            "email": "staff", "password": "Staff@1234", "login_type": "staff",
+        })
+        self.assertEqual(ambiguous.status_code, 400)
+        self.assertIn("workspace", ambiguous.get_json()["message"].lower())
+
+        selected = self.client.post("/api/auth/login", json={
+            "tenant_slug": "second-tenant",
+            "email": "staff",
+            "password": "Second@1234",
+            "login_type": "staff",
+        })
+        self.assertEqual(selected.status_code, 200)
+        self.assertEqual(selected.get_json()["user"]["tenant"]["slug"], "second-tenant")
+
     def test_refresh_rotates_tokens_and_keeps_an_active_user_signed_in(self):
         self.login_staff()
         old_refresh = self.refresh_cookie().value
