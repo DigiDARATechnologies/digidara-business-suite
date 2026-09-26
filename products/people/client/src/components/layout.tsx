@@ -47,7 +47,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { user, logout } = useAuth();
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [isAdminChatOpen, setIsAdminChatOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 60000);
@@ -238,7 +238,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </Sidebar>
 
         <div className={`flex flex-col flex-1 min-w-0 bg-[var(--bg-main)] relative overflow-hidden transition-[margin] duration-300 ease-out ${
-          isAdmin && isAdminChatOpen ? "xl:mr-[430px]" : ""
+          isChatOpen ? "xl:mr-[430px]" : ""
         }`}>
           {/* Main App Header */}
           <header className="future-app-header h-[72px] flex items-center justify-between px-4 sm:px-6 lg:px-8 bg-white/80 backdrop-blur-xl border-b border-[var(--border)] sticky top-0 z-40 shadow-sm">
@@ -290,13 +290,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     </SidebarProvider>
-      {isAdmin && (
-        <ChatbotWidget
-          userRole="Admin"
-          userKey={user?.username || "admin"}
-          onOpenChange={setIsAdminChatOpen}
-        />
-      )}
+      <ChatbotWidget
+        userRole={isAdmin ? "Admin" : "Employee"}
+        userKey={user?.id || user?.username || (isAdmin ? "admin" : "employee")}
+        onOpenChange={setIsChatOpen}
+      />
     </>
   );
 }

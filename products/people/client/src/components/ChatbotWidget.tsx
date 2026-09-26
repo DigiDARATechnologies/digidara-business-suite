@@ -1177,10 +1177,10 @@ function ChatbotSession({
                 />
               </div>
               <div className="chatbot-header-info">
-                <div className="chatbot-header-name">DigiDARA Admin AI</div>
+                <div className="chatbot-header-name">{isEmployee ? "DigiDARA People Assistant" : "DigiDARA Admin AI"}</div>
                 <div className="chatbot-header-status">
                   <div className="chatbot-status-dot" />
-                  <span className="chatbot-status-text">Online · Admin workspace</span>
+                  <span className="chatbot-status-text">Online · {isEmployee ? "Employee workspace" : "Admin workspace"}</span>
                 </div>
               </div>
               <div className="chatbot-header-actions">
@@ -1324,7 +1324,7 @@ function ChatbotSession({
                 <textarea
                   ref={inputRef}
                   className="chatbot-input"
-                  placeholder="Message Admin AI..."
+                  placeholder={isEmployee ? "Ask about your attendance, leave, or holidays..." : "Message Admin AI..."}
                   value={inputValue}
                   onChange={handleComposerChange}
                   onKeyDown={handleComposerKeyDown}
@@ -1366,21 +1366,21 @@ function ChatbotSession({
 
             {/* Footer */}
             <div className="chatbot-footer">
-              DigiDARA Admin AI · Live workforce context
+              {isEmployee ? "DigiDARA People Assistant · Your HR context" : "DigiDARA Admin AI · Live workforce context"}
             </div>
           </div>
         )}
 
         {/* Tooltip */}
         {showTooltip && !isOpen && (
-          <div className="chatbot-tooltip">Ask your admin AI assistant</div>
+          <div className="chatbot-tooltip">{isEmployee ? "Ask your People assistant" : "Ask your admin AI assistant"}</div>
         )}
 
         {/* FAB Button */}
         <button
           className="chatbot-fab"
           onClick={() => setIsOpen((prev) => !prev)}
-          aria-label="Open DigiDARA Admin AI"
+          aria-label={isEmployee ? "Open DigiDARA People Assistant" : "Open DigiDARA Admin AI"}
           id="digidara-chatbot-fab"
         >
           <div className="chatbot-fab-icon">
