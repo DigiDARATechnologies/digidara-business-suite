@@ -22,7 +22,13 @@ def test_profile_employee_status_uses_approved_leave_today():
 
 def test_payroll_generation_skips_employees_without_salary_structure():
     payroll = source("backend/services/payroll_integrity.py")
+    route = source("backend/routes/admin_payroll.py")
+    payments = source("client/src/pages/employees/payments.tsx")
     assert "(COALESCE(e.basic_salary,0) + COALESCE(e.hra,0) + COALESCE(e.allowances,0)) > 0" in payroll
+    assert '"salary_missing_count": salary_missing_count' in route
+    assert "Set salary details for eligible employees first" in route
+    assert "toast.warning(message)" in payments
+    assert "generationNotice" in payments
 
 
 def test_profile_experience_and_department_validation_are_explicit():

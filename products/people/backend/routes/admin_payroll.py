@@ -140,22 +140,39 @@ def generate_payroll():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            # Fetch active employees, excluding admin accounts using role check
-            # Use COALESCE to handle manual employees with NULL roles
+            # Explain a zero-generation result instead of reporting it as a
+            # successful no-op. Salary-less employees are intentionally skipped.
             cursor.execute("""
-                SELECT e.id, e.basic_salary, e.hra, e.allowances, e.pf_deduction, e.tds 
+                SELECT
+                    COUNT(*) AS active_count,
+                    COALESCE(SUM(CASE WHEN
+                        (COALESCE(e.basic_salary,0) + COALESCE(e.hra,0) + COALESCE(e.allowances,0)) <= 0
+                        THEN 1 ELSE 0 END), 0) AS salary_missing_count
                 FROM employees e
                 LEFT JOIN users u ON e.id = u.employee_id
                 WHERE e.status='Active' AND e.tenant_id=%s
                 AND (u.role IS NULL OR u.role NOT IN ('Admin', 'Administrator'))
             """, (g.tenant_id,))
+            candidates = cursor.fetchone() or {}
             generated_count = integrity.generate(conn,g.tenant_id,month)
 
             conn.commit()
+            active_count = int(candidates.get('active_count') or 0)
+            salary_missing_count = int(candidates.get('salary_missing_count') or 0)
+            if generated_count:
+                message = f"{generated_count} payroll records generated successfully for {month}."
+            elif active_count == 0:
+                message = "No payroll records generated because there are no eligible active employees."
+            elif salary_missing_count == active_count:
+                message = "No payroll records generated. Set salary details for eligible employees first."
+            else:
+                message = f"No new payroll records generated for {month}; records already exist for employees with salary details."
             return jsonify({
                 "success": True,
-                "message": f"{generated_count} payroll records generated successfully for {month}.",
-                "count": generated_count
+                "message": message,
+                "count": generated_count,
+                "eligible_count": active_count - salary_missing_count,
+                "salary_missing_count": salary_missing_count,
             }), 200
     except integrity.PayrollError as error:
         conn.rollback()

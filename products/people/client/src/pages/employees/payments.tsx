@@ -69,6 +69,7 @@ export default function EmployeePayments() {
     });
 
     const [loading, setLoading] = useState(true);
+    const [generationNotice, setGenerationNotice] = useState("");
     const [searchTerm, setSearchTerm] = useState("");
     const [statusFilter, setStatusFilter] = useState("All");
 
@@ -129,7 +130,14 @@ export default function EmployeePayments() {
             });
             const data = await res.json();
             if (data.success) {
-                toast.success(data.message || "Payroll generated!");
+                if (Number(data.count || 0) > 0) {
+                    setGenerationNotice("");
+                    toast.success(data.message || "Payroll generated!");
+                } else {
+                    const message = data.message || "No new payroll records were generated.";
+                    setGenerationNotice(message);
+                    toast.warning(message);
+                }
                 fetchData();
             } else {
                 toast.error(data.message || "Failed to generate payroll");
@@ -479,7 +487,9 @@ export default function EmployeePayments() {
                                             <div className="flex flex-col items-center gap-3">
                                                 <IndianRupee className="w-10 h-10 opacity-30" />
                                                 <p className="font-bold uppercase tracking-widest text-sm opacity-60">No payroll records for this month</p>
-                                                <p className="text-xs opacity-50">Click <strong>Generate Records</strong> above to create them.</p>
+                                                <p className="text-xs opacity-60">
+                                                    {generationNotice || <>Set each employee's salary details, then click <strong>Generate Records</strong>.</>}
+                                                </p>
                                             </div>
                                         </TableCell>
                                     </TableRow>
