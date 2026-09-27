@@ -10,7 +10,7 @@ import { Camera, Trash2, CheckCircle2, Shield, AlertTriangle, FileText, Upload, 
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { differenceInMonths, format } from "date-fns";
 import { fetchWithAuth } from "@/lib/fetch-with-auth";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -24,6 +24,18 @@ const TABS = [
     { id: "bank", label: "🏦 Bank Details" },
     { id: "documents", label: "📂 Documents" }
 ];
+
+function formatExperience(joiningDate?: string) {
+    if (!joiningDate) return "Not available";
+    const joined = new Date(joiningDate);
+    if (Number.isNaN(joined.getTime())) return "Not available";
+    const months = Math.max(0, differenceInMonths(new Date(), joined));
+    const years = Math.floor(months / 12);
+    const remainingMonths = months % 12;
+    if (years === 0) return `${remainingMonths} ${remainingMonths === 1 ? "month" : "months"}`;
+    if (remainingMonths === 0) return `${years} ${years === 1 ? "year" : "years"}`;
+    return `${years} ${years === 1 ? "year" : "years"}, ${remainingMonths} ${remainingMonths === 1 ? "month" : "months"}`;
+}
 
 const Lock = ({ className }: any) => <Shield className={className} />;
 
@@ -559,7 +571,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 </div>
                                 <div className="h-full min-h-24 min-w-0 space-y-1 text-center lg:text-left bg-white/40 p-3 rounded-xl border border-[#E5E7EB] flex flex-col justify-center">
                                     <p className="text-[11px] uppercase tracking-wider text-[#6B7280] font-semibold">Experience</p>
-                                    <p className="min-w-0 text-sm text-[#1F2937] font-medium flex items-center justify-center lg:justify-start gap-1.5 [overflow-wrap:anywhere]"><Briefcase className="h-3.5 w-3.5 shrink-0 opacity-70" /> {profileData.department}</p>
+                                    <p className="min-w-0 text-sm text-[#1F2937] font-medium flex items-center justify-center lg:justify-start gap-1.5 [overflow-wrap:anywhere]"><Briefcase className="h-3.5 w-3.5 shrink-0 opacity-70" /> {formatExperience(profileData.joining_date)}</p>
                                 </div>
                             </div>
                         </div>

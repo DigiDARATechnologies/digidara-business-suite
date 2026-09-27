@@ -118,7 +118,7 @@ def test_sort_by_joining_date_ascending():
     with db_patch:
         resp = client.get("/api/employees?sort=joining_date&order=asc")
     assert resp.status_code == 200
-    assert "ORDER BY e.joining_date ASC, e.id ASC" in cursor.executed[1][0]
+    assert "ORDER BY (e.joining_date IS NULL) ASC, e.joining_date ASC, e.id ASC" in cursor.executed[1][0]
 
 
 def test_sort_by_status_uses_allowlisted_fragment():

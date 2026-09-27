@@ -94,6 +94,7 @@ def generate(conn,tenant_id,period):
         cursor.execute("""SELECT e.id,e.basic_salary,e.hra,e.allowances,e.pf_deduction,e.tds
                           FROM employees e LEFT JOIN users u ON u.employee_id=e.id
                           WHERE e.tenant_id=%s AND e.status='Active'
+                          AND (COALESCE(e.basic_salary,0) + COALESCE(e.hra,0) + COALESCE(e.allowances,0)) > 0
                           AND (u.role IS NULL OR u.role NOT IN ('Admin','Administrator'))""",(tenant_id,))
         for employee in cursor.fetchall():
             values=totals(employee['basic_salary'] or 0,employee['hra'] or 0,employee['allowances'] or 0,

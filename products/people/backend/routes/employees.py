@@ -85,7 +85,11 @@ def get_employees():
         return jsonify({'success': False, 'message': 'Invalid sort field.'}), 400
     if order_key not in ('asc', 'desc'):
         return jsonify({'success': False, 'message': "Order must be 'asc' or 'desc'."}), 400
-    if sort_key:
+    if sort_key == 'joining_date':
+        # MySQL sorts NULL before real dates in ascending order. Keep employees
+        # whose joining date is unknown at the end for both directory choices.
+        order_clause = f"ORDER BY (e.joining_date IS NULL) ASC, e.joining_date {order_key.upper()}, e.id ASC"
+    elif sort_key:
         order_clause = f"ORDER BY {SORTABLE_COLUMNS[sort_key]} {order_key.upper()}, e.id ASC"
     else:
         order_clause = "ORDER BY e.id ASC"
@@ -223,11 +227,14 @@ def get_employee(id):
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     cursor.execute("""
-        SELECT e.*, COALESCE(NULLIF(e.designation, ''), CASE WHEN c.role='EMPLOYEE' THEN 'Employee' WHEN c.role IS NOT NULL THEN 'Admin' END) AS role
+        SELECT e.*,
+               CASE WHEN """ + APPROVED_LEAVE_TODAY_SQL + """
+                    THEN 'On Leave' ELSE e.status END AS effective_status,
+               COALESCE(NULLIF(e.designation, ''), CASE WHEN c.role='EMPLOYEE' THEN 'Employee' WHEN c.role IS NOT NULL THEN 'Admin' END) AS role
         FROM employees e
         LEFT JOIN tenant_memberships c ON e.id = c.employee_id AND e.tenant_id=c.tenant_id
         WHERE e.id = %s AND e.tenant_id = %s
-    """, (id, g.tenant_id))
+    """, (today_local(), id, g.tenant_id))
     emp = cursor.fetchone()
     close_safely(cursor, conn)
     
@@ -239,6 +246,7 @@ def get_employee(id):
             return float(v) if isinstance(v, Decimal) else v
             
         transformed_emp = {k: float(v) if isinstance(v, Decimal) else v for k, v in emp.items()}
+        transformed_emp['status'] = emp.get('effective_status') or emp.get('status') or 'Active'
         transformed_emp['role'] = emp.get('role') or emp.get('designation') or 'Employee'
         transformed_emp['salary'] = safe_float(emp.get('basic_salary'))
         transformed_emp['basic_salary'] = safe_float(emp.get('basic_salary'))

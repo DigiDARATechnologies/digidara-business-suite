@@ -176,7 +176,7 @@ export default function EmployeeProfiles() {
         if (!formData.firstName || !formData.lastName || !formData.email || !formData.designation || (!isAdminRole && !formData.department)) {
             toast.error(isAdminRole || formData.department
                 ? "Please fill in all required fields marked with *"
-                : "Please select a department for the employee.");
+                : "Please select a department");
             return;
         }
         setSubmitting(true);
