@@ -16,7 +16,10 @@ class Cursor:
         if "count(*) as total" in normalized:
             self._one = {"total": sum(e["tenant_id"] == params[0] for e in EMPLOYEES.values())}
         elif "from employees e" in normalized and "where e.tenant_id" in normalized:
-            self._all = [e.copy() for e in EMPLOYEES.values() if e["tenant_id"] == params[0]]
+            # The list projection binds today's date for effective leave status
+            # before the tenant-scoped WHERE parameters.
+            tenant_id = params[1] if "as effective_status" in normalized else params[0]
+            self._all = [e.copy() for e in EMPLOYEES.values() if e["tenant_id"] == tenant_id]
         elif "where e.id = %s and e.tenant_id = %s" in normalized:
             employee = EMPLOYEES.get(params[0]); self._one = employee.copy() if employee and employee["tenant_id"] == params[1] else None
         elif "where e.email = %s and e.tenant_id = %s" in normalized:

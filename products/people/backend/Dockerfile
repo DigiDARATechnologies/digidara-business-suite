@@ -9,7 +9,8 @@ WORKDIR /app/backend
 RUN addgroup --system app && adduser --system --ingroup app --home /app app
 
 COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --requirement requirements.txt
+RUN pip install --no-cache-dir --upgrade pip==26.2.1 \
+    && pip install --no-cache-dir --requirement requirements.txt
 
 COPY --chown=app:app backend/ /app/backend/
 COPY --chown=app:app ["client/public/DD logo.jpg", "/app/backend/assets/DD logo.jpg"]
