@@ -3,6 +3,7 @@ from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 from config import get_office_coordinates, get_allowed_radius
 import datetime
+import logging
 from decimal import Decimal
 import math
 from company_holidays import get_company_holiday
@@ -10,6 +11,7 @@ from authorization import can_access_employee, has_permission
 from services.attendance_integrity import AttendanceError, approved_full_day_leave, geofence, lock_employee, validate_checkout
 
 checkin_bp = Blueprint('checkin', __name__)
+logger = logging.getLogger(__name__)
 
 MAX_SESSIONS_PER_DAY = 3
 APP_TIMEZONE = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -247,13 +249,14 @@ def create_checkin():
 
     except AttendanceError as e:
         return jsonify({"success": False, "message": str(e)}), 409
-    except Exception as e:
+    except Exception:
         try: conn.rollback()
         except Exception: pass
-        print(f"Error in create_checkin: {e}")
+        logger.exception("Failed to create check-in")
         return jsonify({
             "success": False,
-            "message": f"Could not start the WFH session: {str(e)}"
+            "message": "Could not start the WFH session",
+            "code": "CHECKIN_UNAVAILABLE",
         }), 500
 
 
@@ -387,11 +390,15 @@ def create_checkout():
         try: conn.rollback()
         except Exception: pass
         return jsonify({"success": False, "message": str(e)}), 409
-    except Exception as e:
+    except Exception:
         try: conn.rollback()
         except Exception: pass
-        print(f"Error in create_checkout: {e}")
-        return jsonify({"success": False, "message": "Failed to record checkout", "error": str(e)}), 500
+        logger.exception("Failed to record checkout")
+        return jsonify({
+            "success": False,
+            "message": "Failed to record checkout",
+            "code": "CHECKOUT_UNAVAILABLE",
+        }), 500
 
 
 # ============================================================
@@ -433,9 +440,13 @@ def get_today_checkin(employee_id):
             "data": rows[-1] if rows else None
         }), 200
 
-    except Exception as e:
-        print(f"Error in get_today_checkin: {e}")
-        return jsonify({"success": False, "message": "Failed to fetch today's check-in status", "error": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to fetch today's check-in status")
+        return jsonify({
+            "success": False,
+            "message": "Failed to fetch today's check-in status",
+            "code": "CHECKIN_STATUS_UNAVAILABLE",
+        }), 500
 
 
 # ============================================================
@@ -474,9 +485,13 @@ def get_recent_checkins():
 
         return jsonify({"success": True, "count": len(results), "data": results}), 200
 
-    except Exception as e:
-        print(f"Error in get_recent_checkins: {e}")
-        return jsonify({"success": False, "message": "Failed to fetch recent check-ins", "error": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to fetch recent check-ins")
+        return jsonify({
+            "success": False,
+            "message": "Failed to fetch recent check-ins",
+            "code": "CHECKIN_REPORT_UNAVAILABLE",
+        }), 500
 
 
 # ============================================================
@@ -543,9 +558,13 @@ def get_all_checkins():
             "grouped": result_groups  # new grouped view
         }), 200
 
-    except Exception as e:
-        print(f"Error in get_all_checkins: {e}")
-        return jsonify({"success": False, "message": "Failed to fetch check-in records", "error": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to fetch check-in records")
+        return jsonify({
+            "success": False,
+            "message": "Failed to fetch check-in records",
+            "code": "CHECKIN_REPORT_UNAVAILABLE",
+        }), 500
 
 
 # ============================================================
@@ -581,6 +600,10 @@ def approve_checkin(checkin_id):
 
         return jsonify({"success": True, "message": f"Check-in {status.lower()} successfully"}), 200
 
-    except Exception as e:
-        print(f"Error in approve_checkin: {e}")
-        return jsonify({"success": False, "message": "Failed to update check-in status", "error": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to update check-in status")
+        return jsonify({
+            "success": False,
+            "message": "Failed to update check-in status",
+            "code": "CHECKIN_UPDATE_UNAVAILABLE",
+        }), 500

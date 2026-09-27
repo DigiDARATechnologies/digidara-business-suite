@@ -101,6 +101,10 @@ def chat():
 
         result = AdminAIChatService.handle_query(message)
         return jsonify(result)
-    except Exception as e:
-        logger.error("Admin AI chat error: %s", str(e))
-        return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.exception("Admin AI chat failed")
+        return jsonify({
+            "success": False,
+            "error": "AI service unavailable",
+            "code": "AI_SERVICE_UNAVAILABLE",
+        }), 500

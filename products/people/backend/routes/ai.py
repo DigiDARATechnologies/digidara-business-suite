@@ -102,6 +102,10 @@ def chat():
             return jsonify(payload), 400
         
         return jsonify(payload)
-    except Exception as e:
-        logger.error("AI chat error: %s", str(e))
-        return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.exception("AI chat failed")
+        return jsonify({
+            "success": False,
+            "error": "AI service unavailable",
+            "code": "AI_SERVICE_UNAVAILABLE",
+        }), 500

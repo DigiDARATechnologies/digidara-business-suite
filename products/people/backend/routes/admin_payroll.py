@@ -1,5 +1,6 @@
 from authorization import require_permission
 from flask import Blueprint, jsonify, request, g
+import logging
 import pymysql
 from datetime import datetime, timedelta, timezone, date
 from config import Config
@@ -8,6 +9,15 @@ from services.audit_service import write_audit
 from services import payroll_integrity as integrity
 
 admin_payroll_bp = Blueprint('admin_payroll', __name__)
+logger = logging.getLogger(__name__)
+
+
+def payroll_unavailable():
+    return jsonify({
+        "success": False,
+        "message": "Payroll unavailable",
+        "code": "PAYROLL_UNAVAILABLE",
+    }), 500
 
 
 def get_payment_date():
@@ -52,8 +62,9 @@ def get_payroll():
                     if r.get(key) is not None:
                         r[key] = float(r[key])
             return jsonify({"success": True, "data": results}), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to fetch payroll")
+        return payroll_unavailable()
     finally:
         conn.close()
 
@@ -82,8 +93,9 @@ def get_payroll_history():
                     if r.get(key) is not None:
                         r[key] = float(r[key])
             return jsonify({"success": True, "data": results}), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to fetch payroll history")
+        return payroll_unavailable()
     finally:
         conn.close()
 
@@ -112,8 +124,9 @@ def get_employee_payroll(employee_id):
                     if r.get(key) is not None:
                         r[key] = float(r[key])
             return jsonify({"success": True, "data": results}), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to fetch employee payroll")
+        return payroll_unavailable()
     finally:
         conn.close()
 
@@ -331,7 +344,8 @@ def get_payroll_summary():
                     "net_payroll":      float(summary['total_payroll']    or 0)
                 }
             }), 200
-    except Exception as e:
-        return jsonify({"success": False, "message": str(e)}), 500
+    except Exception:
+        logger.exception("Failed to fetch payroll summary")
+        return payroll_unavailable()
     finally:
         conn.close()
