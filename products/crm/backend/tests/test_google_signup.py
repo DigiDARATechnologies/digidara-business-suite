@@ -94,6 +94,8 @@ class GoogleSignupTestCase(unittest.TestCase):
         me = self.client.get("/api/auth/me")
         self.assertEqual(me.status_code, 200)
         self.assertEqual(me.get_json()["tenant_id"], tenant.id)
+        self.assertEqual(me.get_json()["tenant"]["slug"], tenant.slug)
+        self.assertEqual(me.get_json()["tenant"]["name"], "Fresh Company")
         self.assertTrue(me.get_json()["permissions"]["employees"]["create"])
 
         self.app.config.update(WHATSAPP_ACCESS_TOKEN="legacy-whatsapp", WHATSAPP_PHONE_NUMBER_ID="legacy-phone", SMTP_USER="legacy@example.com", SMTP_PASS="legacy-password")

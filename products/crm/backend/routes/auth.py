@@ -293,6 +293,12 @@ def otp_quota_response(retry_after):
 
 def auth_user(user):
     data = user.to_dict()
+    tenant = db.session.get(Tenant, user.tenant_id)
+    data["tenant"] = {
+        "id": tenant.id,
+        "slug": tenant.slug,
+        "name": tenant.name,
+    } if tenant else None
     data["permission_role"] = permission_role(user.role, user.tenant_id)
     role = Role.query.filter_by(tenant_id=user.tenant_id, key=data["permission_role"]).first()
     data["role_label"] = role.label if role else ("Administrator" if data["permission_role"] == "admin" else "Staff")
@@ -727,13 +733,36 @@ def login():
     if login_type not in {"admin", "staff"}:
         return jsonify({"message": "Select Admin Login or Staff Login."}), 400
     login = data.get("email", "").strip().lower()
-    retry_after = consume_login_rate_limit(login)
+    tenant_slug = str(data.get("tenant_slug") or "").strip().lower()
+    retry_after = consume_login_rate_limit(f"{tenant_slug}:{login}" if tenant_slug else login)
     if retry_after:
         response = jsonify({"message": "Too many login attempts. Please wait and try again."})
         response.status_code = 429
         response.headers["Retry-After"] = str(retry_after)
         return response
-    user = User.query.filter(or_(User.email == login, User.login_id == login)).with_for_update().first()
+    if tenant_slug:
+        tenant = Tenant.query.filter_by(slug=tenant_slug, status="active").first()
+        if not tenant:
+            return jsonify({"message": "Select a valid company workspace."}), 400
+        user = (
+            User.query
+            .filter(User.tenant_id == tenant.id, or_(User.email == login, User.login_id == login))
+            .with_for_update()
+            .first()
+        )
+    else:
+        # Legacy API clients may omit the workspace only when the identifier is
+        # unambiguous. The browser login always supplies a tenant slug.
+        matches = (
+            User.query
+            .join(Tenant, Tenant.id == User.tenant_id)
+            .filter(Tenant.status == "active", or_(User.email == login, User.login_id == login))
+            .limit(2)
+            .all()
+        )
+        if len(matches) > 1:
+            return jsonify({"message": "Enter your company workspace to continue."}), 400
+        user = matches[0] if matches else None
     if (
         not user
         or not user.check_password(data.get("password", ""))
@@ -986,11 +1015,12 @@ def refresh():
     token_policy = get_jwt().get("session_policy")
     
     if token_policy != current_policy:
+        if not token_policy:
+            return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
         try:
             from session_policy import check_policy_migration
-            should_invalidate, message = check_policy_migration(token_policy, current_policy)
-            if should_invalidate:
-                return jsonify({"message": message}), 401
+            _, message = check_policy_migration(token_policy, current_policy)
+            return jsonify({"message": message}), 401
         except ImportError:
             # Fallback to basic comparison
             return jsonify({"message": "This session has expired under the updated security policy. Please sign in again."}), 401
