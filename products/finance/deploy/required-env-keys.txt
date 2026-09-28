@@ -1,5 +1,6 @@
 # Required for the Finance compose stack to start safely. Names only; no values.
 # Updated with the CI/CD hardening deployment preflight.
+# Validated before the deployment changes the live checkout.
 DB_NAME
 DB_PASSWORD
 JWT_SECRET
