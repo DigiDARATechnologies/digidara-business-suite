@@ -19,16 +19,15 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [trendMonths, setTrendMonths] = useState(6);
-
   const load = () => {
     setLoading(true);
     setError("");
     Promise.all([
-      api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }),
-      api.get("/reports/activity").catch(() => ({ data: [] })),
-      api.get("/reports/employee-performance").catch(() => ({ data: [] })),
-      !isStaff ? api.get("/ai-chat/actions/summary").catch(() => ({ data: { items: [], counts: {} } })) : Promise.resolve({ data: { items: [], counts: {} } }),
-    ])
+        api.get("/reports/owner-overview", { params: { trend_months: trendMonths } }),
+        api.get("/reports/activity").catch(() => ({ data: [] })),
+        api.get("/reports/employee-performance").catch(() => ({ data: [] })),
+        !isStaff ? api.get("/ai-chat/actions/summary").catch(() => ({ data: { items: [], counts: {} } })) : Promise.resolve({ data: { items: [], counts: {} } }),
+      ])
       .then(([overview, recentActivity, employeePerformance, actionActivity]) => {
         setOwner(overview.data || {});
         setActivity(recentActivity.data || []);
@@ -54,7 +53,8 @@ export default function Dashboard() {
   const completed = owner.completed_today || 0;
   const taskTotal = completed + (owner.tasks_today || 0) + (owner.overdue_tasks || 0);
   const taskRate = Math.round((completed / Math.max(taskTotal, 1)) * 100);
-  const healthScore = Math.min(99, Math.max(58, Math.round(68 + (owner.conversion_rate || 0) * .45 + taskRate * .12)));
+  const hasPerformanceData = total > 0 || taskTotal > 0;
+  const healthScore = calculateHealthScore({ total, won, taskTotal, taskRate });
   const recommendation = recommendationFor(owner);
   const firstName = String(user?.name || (isStaff ? "Team member" : "Admin")).trim().split(/\s+/)[0];
 
@@ -66,7 +66,7 @@ export default function Dashboard() {
 
     <section className="control-health-panel">
       <div className="health-score" style={{ "--health": `${healthScore * 3.6}deg` }}><div><strong>{healthScore}</strong><span>/ 100</span></div></div>
-      <div className="health-copy"><span>Business Health</span><h2>{healthScore >= 75 ? "Performance is improving" : "Performance needs attention"}</h2><p>{isStaff ? "Your assigned pipeline, tasks and follow-ups at a glance." : "Live pipeline, conversion and execution signals across the business."}</p></div>
+      <div className="health-copy"><span>Business Health</span><h2>{!hasPerformanceData ? "No performance data yet" : healthScore >= 75 ? "Performance is improving" : "Performance needs attention"}</h2><p>{isStaff ? "Your assigned pipeline, tasks and follow-ups at a glance." : "Live pipeline, conversion and execution signals across the business."}</p></div>
       <div className="health-metrics">
         <HealthMetric icon={IconChartBar} label="Active leads" value={owner.open_leads || 0} note="still being worked" tone="blue" />
         <HealthMetric icon={IconBolt} label="Conversion" value={`${owner.conversion_rate || 0}%`} note={`${won} leads won`} tone="green" />
@@ -112,6 +112,14 @@ export default function Dashboard() {
       </aside>
     </section>
   </div>;
+}
+
+function calculateHealthScore({ total, won, taskTotal, taskRate }) {
+  if (!total && !taskTotal) return 0;
+  const conversionRate = total ? (won / total) * 100 : 0;
+  const availableSignals = Number(total > 0) + Number(taskTotal > 0);
+  const signalTotal = (total > 0 ? conversionRate : 0) + (taskTotal > 0 ? taskRate : 0);
+  return Math.round(signalTotal / Math.max(availableSignals, 1));
 }
 
 function Panel({ title, subtitle, icon: Icon, action, badge, className = "", children }) {
@@ -233,6 +241,7 @@ function StatusRow({ label, status }) {
 }
 
 function recommendationFor(owner) {
+  if (!(owner.total_leads || 0) && !(owner.tasks_today || 0) && !(owner.overdue_tasks || 0) && !(owner.completed_today || 0)) return { title: "Add your first lead or task to begin measuring performance.", to: "/leads" };
   if (owner.overdue_tasks) return { title: `Resolve ${owner.overdue_tasks} overdue task${owner.overdue_tasks === 1 ? "" : "s"} today.`, to: "/tasks?filter=overdue" };
   if (owner.unassigned_leads) return { title: `Assign ${owner.unassigned_leads} waiting lead${owner.unassigned_leads === 1 ? "" : "s"} to the team.`, to: "/leads?stage=open" };
   if (owner.stale_leads) return { title: `Reconnect with ${owner.stale_leads} stale lead${owner.stale_leads === 1 ? "" : "s"}.`, to: "/leads?stage=open" };

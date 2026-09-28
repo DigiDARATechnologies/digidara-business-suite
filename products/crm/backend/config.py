@@ -117,6 +117,7 @@ class Config:
     WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", "")
     WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", "")
     WEBSITE_DB_NAME = os.getenv("WEBSITE_DB_NAME", "")
+    WEBSITE_CRM_TENANT_ID = max(1, int(os.getenv("WEBSITE_CRM_TENANT_ID", "1")))
     CRM_INTEGRATION_API_KEY = os.getenv("CRM_INTEGRATION_API_KEY", "")
     CRM_INTEGRATION_SIGNING_SECRET = os.getenv("CRM_INTEGRATION_SIGNING_SECRET", "")
     # Shared login: must match People's PEOPLE_CRM_SSO_SECRET exactly. Empty

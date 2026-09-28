@@ -1,3 +1,6 @@
+import base64
+import binascii
+import re
 from datetime import date, datetime
 from contextlib import contextmanager
 from functools import wraps
@@ -6,6 +9,43 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from extensions import db
 from models import ActivityLog, Tenant, User
 from permissions import has_permission
+
+
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+IMAGE_DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$")
+MAX_PROFILE_IMAGE_BYTES = 1024 * 1024
+
+
+def csv_safe(value):
+    """Return a spreadsheet-safe CSV cell without changing non-text values."""
+    if not isinstance(value, str):
+        return value
+    return f"'{value}" if value.startswith(CSV_FORMULA_PREFIXES) else value
+
+
+def validate_profile_image(value):
+    """Validate and return a small browser-safe profile image data URL."""
+    value = str(value or "").strip()
+    if not value:
+        return None
+    match = IMAGE_DATA_URL_RE.fullmatch(value)
+    if not match:
+        raise ValueError("Profile photo must be a PNG, JPG or WebP image.")
+    try:
+        payload = base64.b64decode(match.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("Profile photo contains invalid image data.") from None
+    if not payload or len(payload) > MAX_PROFILE_IMAGE_BYTES:
+        raise ValueError("Profile photo must be smaller than 1 MB.")
+    image_type = match.group(1)
+    valid_signature = (
+        image_type == "png" and payload.startswith(b"\x89PNG\r\n\x1a\n")
+        or image_type == "jpeg" and payload.startswith(b"\xff\xd8\xff")
+        or image_type == "webp" and payload.startswith(b"RIFF") and payload[8:12] == b"WEBP"
+    )
+    if not valid_signature:
+        raise ValueError("Profile photo file content is not a valid image.")
+    return value
 
 
 def current_user():

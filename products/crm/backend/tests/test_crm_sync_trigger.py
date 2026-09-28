@@ -63,6 +63,21 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         response.raise_for_status.return_value = None
         return response
 
+    @patch("routes.external_sources.website_db_connection")
+    def test_shared_website_database_cannot_sync_into_an_unconfigured_tenant(self, website_connection):
+        second_tenant = Tenant(id=2, name="Second Tenant", slug="second-tenant", status="active")
+        second_admin = User(name="Second Admin", email="second@example.com", role="admin", is_active=1, tenant_id=2)
+        second_admin.set_password("Password@123")
+        db.session.add_all([second_tenant, second_admin])
+        db.session.commit()
+        headers = {"Authorization": f"Bearer {create_access_token(identity=str(second_admin.id))}"}
+
+        response = self.client.post("/api/external-sources/sync-website-leads", headers=headers)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("not configured for this workspace", response.get_json()["message"])
+        website_connection.assert_not_called()
+
     @patch("routes.integrations.requests.post")
     def test_sync_voice_ai_calls_the_configured_url_with_the_service_key_and_tenant(self, mocked_post):
         mocked_post.return_value = self._mock_response({"delivered": 3})

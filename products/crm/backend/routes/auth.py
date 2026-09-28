@@ -52,7 +52,7 @@ from services.google_oidc import (
     exchange_code as google_exchange_code,
     verify_id_token as google_verify_id_token,
 )
-from .utils import current_tenant_id, current_user, login_required
+from .utils import current_tenant_id, current_user, login_required, validate_profile_image
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -992,6 +992,20 @@ def logout():
 @login_required
 def me():
     return jsonify(auth_user(current_user()))
+
+
+@bp.put("/profile-photo")
+@login_required
+def update_profile_photo():
+    data = request.get_json() or {}
+    try:
+        avatar_url = validate_profile_image(data.get("avatar_url"))
+    except ValueError as error:
+        return jsonify({"message": str(error)}), 400
+    user = current_user()
+    user.avatar_url = avatar_url
+    db.session.commit()
+    return jsonify(auth_user(user))
 
 
 @bp.post("/change-password")

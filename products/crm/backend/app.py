@@ -378,6 +378,7 @@ def ensure_user_access_columns(app):
     columns = {
         "login_id": "TEXT",
         "branch": "TEXT",
+        "avatar_url": "TEXT",
     }
     with app.app_context():
         if is_sqlite(app):
@@ -401,6 +402,7 @@ def ensure_user_access_columns(app):
             mysql_columns = {
                 "login_id": "VARCHAR(80) NULL",
                 "branch": "VARCHAR(100) NULL",
+                "avatar_url": "MEDIUMTEXT NULL",
             }
             for name, kind in mysql_columns.items():
                 if name not in existing:

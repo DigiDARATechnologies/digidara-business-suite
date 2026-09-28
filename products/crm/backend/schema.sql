@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS users (
     department      VARCHAR(80) NULL,
     avatar_initials VARCHAR(10) NULL,
     avatar_color    VARCHAR(20) NOT NULL DEFAULT '#534AB7',
+    avatar_url      MEDIUMTEXT NULL,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_login      DATETIME NULL,
@@ -1398,6 +1399,7 @@ CALL add_column_if_missing('users', 'branch', 'VARCHAR(100) NULL');
 CALL add_column_if_missing('users', 'phone', 'VARCHAR(40) NULL');
 CALL add_column_if_missing('users', 'otp_secret', 'VARCHAR(255) NULL');
 CALL add_column_if_missing('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
+CALL add_column_if_missing('users', 'avatar_url', 'MEDIUMTEXT NULL');
 CALL modify_column_if_exists('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('login_otp_challenges', 'send_attempts', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0');
 CALL add_column_if_missing('login_otp_challenges', 'delivery_status', 'VARCHAR(20) NOT NULL DEFAULT ''pending''');
@@ -1755,7 +1757,7 @@ INSERT IGNORE INTO role_permissions (role, page_key, action, allowed)
 VALUES
     ('admin', 'dashboard', 'view', 1),
     ('admin', 'leads', 'view', 1), ('admin', 'leads', 'create', 1), ('admin', 'leads', 'update', 1), ('admin', 'leads', 'delete', 1), ('admin', 'leads', 'assign', 1), ('admin', 'leads', 'convert', 1), ('admin', 'leads', 'classify', 1),
-    ('admin', 'customers', 'view', 1), ('admin', 'customers', 'create', 1), ('admin', 'customers', 'update', 1), ('admin', 'customers', 'delete', 1), ('admin', 'customers', 'send_review', 1), ('admin', 'customers', 'sync_review', 1),
+    ('admin', 'customers', 'view', 1), ('admin', 'customers', 'create', 1), ('admin', 'customers', 'update', 1), ('admin', 'customers', 'delete', 1), ('admin', 'customers', 'export', 1), ('admin', 'customers', 'send_review', 1), ('admin', 'customers', 'sync_review', 1),
     ('admin', 'tasks', 'view', 1), ('admin', 'tasks', 'create', 1), ('admin', 'tasks', 'update', 1), ('admin', 'tasks', 'delete', 1), ('admin', 'tasks', 'assign', 1), ('admin', 'tasks', 'complete', 1),
     ('admin', 'notifications', 'view', 1), ('admin', 'notifications', 'update', 1),
     ('admin', 'calendar', 'view', 1), ('admin', 'calendar', 'schedule', 1),
@@ -1770,7 +1772,7 @@ VALUES
     ('admin', 'settings', 'view', 1), ('admin', 'settings', 'update', 1), ('admin', 'settings', 'manage', 1),
     ('staff', 'dashboard', 'view', 1),
     ('staff', 'leads', 'view', 1), ('staff', 'leads', 'create', 1), ('staff', 'leads', 'update', 1), ('staff', 'leads', 'delete', 0), ('staff', 'leads', 'assign', 0), ('staff', 'leads', 'convert', 1), ('staff', 'leads', 'classify', 1),
-    ('staff', 'customers', 'view', 1), ('staff', 'customers', 'create', 0), ('staff', 'customers', 'update', 1), ('staff', 'customers', 'delete', 0), ('staff', 'customers', 'send_review', 1), ('staff', 'customers', 'sync_review', 1),
+    ('staff', 'customers', 'view', 1), ('staff', 'customers', 'create', 0), ('staff', 'customers', 'update', 1), ('staff', 'customers', 'delete', 0), ('staff', 'customers', 'export', 0), ('staff', 'customers', 'send_review', 1), ('staff', 'customers', 'sync_review', 1),
     ('staff', 'tasks', 'view', 1), ('staff', 'tasks', 'create', 1), ('staff', 'tasks', 'update', 1), ('staff', 'tasks', 'delete', 0), ('staff', 'tasks', 'assign', 0), ('staff', 'tasks', 'complete', 1),
     ('staff', 'notifications', 'view', 1), ('staff', 'notifications', 'update', 1),
     ('staff', 'calendar', 'view', 1), ('staff', 'calendar', 'schedule', 1),

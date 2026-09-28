@@ -13,7 +13,7 @@ from services.email_service import send_email
 from services.google_reviews_service import find_customer_review
 from services.whatsapp_service import send_whatsapp
 from services.customer_document_storage import read_document, remove_document, store_document
-from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
+from .utils import csv_safe, current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
 
 bp = Blueprint("customers", __name__, url_prefix="/api/customers")
 ALLOWED = ["lead_id", "name", "phone", "email", "company", "service", "value", "status", "assigned_to", "notes", "rating"]
@@ -60,6 +60,18 @@ def apply_segment(q, segment):
     if segment == "project":
         return q.filter(Lead.lead_category == "client_project")
     return q.filter(Lead.lead_category == segment)
+
+
+def apply_customer_filters(q):
+    q = apply_segment(q, request.args.get("segment"))
+    if request.args.get("status"):
+        q = q.filter(Customer.status == request.args["status"])
+    if request.args.get("attention") == "contact_overdue":
+        q = q.filter(needs_contact_filter())
+    if request.args.get("search"):
+        like = f"%{request.args['search']}%"
+        q = q.filter((Customer.name.ilike(like)) | (Customer.phone.ilike(like)) | (Customer.email.ilike(like)))
+    return q
 
 
 def customer_rows(rows):
@@ -140,14 +152,7 @@ def timeline_item(kind, title, body, timestamp, meta=None):
 @bp.get("/")
 @permission_required("customers", "view")
 def list_customers():
-    q = apply_segment(scoped(), request.args.get("segment"))
-    if request.args.get("status"):
-        q = q.filter(Customer.status == request.args["status"])
-    if request.args.get("attention") == "contact_overdue":
-        q = q.filter(needs_contact_filter())
-    if request.args.get("search"):
-        like = f"%{request.args['search']}%"
-        q = q.filter((Customer.name.ilike(like)) | (Customer.phone.ilike(like)) | (Customer.email.ilike(like)))
+    q = apply_customer_filters(scoped())
     page = int(request.args.get("page", 1))
     items = q.order_by(Customer.created_at.desc()).paginate(page=page, per_page=25, error_out=False)
     return jsonify({"items": customer_rows(items.items), "total": items.total, "page": page, "pages": items.pages})
@@ -173,17 +178,23 @@ def customer_overview():
 
 
 @bp.get("/export")
-@permission_required("customers", "view")
+@permission_required("customers", "export")
 def export_customers():
-    rows = scoped().order_by(Customer.created_at.desc()).all()
+    rows = apply_customer_filters(scoped()).order_by(Customer.created_at.desc()).all()
     output = io.StringIO()
     fields = ["id", "name", "phone", "email", "company", "service", "status", "rating", "last_contact", "assigned_to", "created_at"]
     writer = csv.DictWriter(output, fieldnames=fields)
     writer.writeheader()
     for customer in rows:
         data = customer.to_dict()
-        writer.writerow({field: data.get(field) for field in fields})
-    return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=customers.csv"})
+        writer.writerow({field: csv_safe(data.get(field)) for field in fields})
+    log_activity(current_user().id, "customers_exported", "customer")
+    db.session.commit()
+    return Response(
+        "\ufeff" + output.getvalue(),
+        content_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=customers.csv"},
+    )
 
 
 @bp.post("/")

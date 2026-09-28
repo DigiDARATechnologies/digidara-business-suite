@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 
 import pymysql
-from flask import Blueprint, jsonify
+from flask import Blueprint, current_app, jsonify
 
 from extensions import db
 from models import ActivityLog, Lead
@@ -165,10 +165,11 @@ def upsert_website_lead(table_name, row, actor_id):
 @bp.post("/sync-website-leads")
 @permission_required("leads", "create")
 def sync_website_leads():
-    # WEBSITE_DB_* is a deployment-wide legacy connector, not a tenant-owned
-    # integration. Never copy its contacts into a newly provisioned company.
-    if current_tenant_id() != 1:
-        return jsonify({"message": "No website lead source is connected for this company."}), 403
+    configured_tenant_id = int(current_app.config.get("WEBSITE_CRM_TENANT_ID", 1))
+    if current_tenant_id() != configured_tenant_id:
+        return jsonify({
+            "message": "Website lead sync is not configured for this workspace.",
+        }), 403
     actor = current_user()
     summary = {
         "created": 0,
