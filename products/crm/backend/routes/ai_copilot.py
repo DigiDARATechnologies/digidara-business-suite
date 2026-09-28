@@ -987,12 +987,14 @@ def prune_chat_history(user_id, active_conversation_id):
     conversations = db.session.query(
         AIInteraction.conversation_id,
         func.max(AIInteraction.created_at).label("updated_at"),
+        func.max(AIInteraction.is_pinned).label("is_pinned"),
     ).filter(
         AIInteraction.tenant_id == current_tenant_id(),
         AIInteraction.user_id == user_id,
         AIInteraction.conversation_id.isnot(None),
     ).group_by(AIInteraction.conversation_id).order_by(func.max(AIInteraction.created_at).desc()).all()
-    stale_ids = [conversation_id for conversation_id, _ in conversations[max_conversations:]]
+    unpinned = [conversation_id for conversation_id, _, is_pinned in conversations if not is_pinned]
+    stale_ids = unpinned[max_conversations:]
     if stale_ids:
         AIInteraction.query.filter(
             AIInteraction.tenant_id == current_tenant_id(),
@@ -1217,7 +1219,7 @@ def conversations():
     conversation_limit = max(1, min(int(current_app.config.get("AI_CHAT_MAX_CONVERSATIONS", 30)), 100))
     scan_limit = conversation_limit * max(1, min(int(current_app.config.get("AI_CHAT_MAX_MESSAGES_PER_CONVERSATION", 50)), 200))
     rows = AIInteraction.query.filter_by(tenant_id=current_tenant_id(), user_id=current_user().id).order_by(
-        AIInteraction.created_at.desc(), AIInteraction.id.desc()
+        AIInteraction.is_pinned.desc(), AIInteraction.created_at.desc(), AIInteraction.id.desc()
     ).limit(scan_limit).all()
     grouped = {}
     for row in rows:
@@ -1226,12 +1228,85 @@ def conversations():
             grouped[conversation_id] = {
                 "id": conversation_id,
                 "title": row.conversation_title or row.prompt[:80] or "CRM conversation",
+                "is_pinned": bool(row.is_pinned),
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.created_at.isoformat() if row.created_at else None,
                 "message_count": 0,
             }
         grouped[conversation_id]["message_count"] += 1
     return jsonify(list(grouped.values())[:conversation_limit])
+
+
+def _owned_conversation_query(conversation_id):
+    """Return only chat rows owned by the current user in the current tenant."""
+    query = AIInteraction.query.filter_by(
+        tenant_id=current_tenant_id(), user_id=current_user().id,
+    )
+    if conversation_id.startswith("legacy-"):
+        try:
+            legacy_id = int(conversation_id.removeprefix("legacy-"))
+        except ValueError:
+            return query.filter(AIInteraction.id == -1)
+        return query.filter(or_(
+            AIInteraction.conversation_id == conversation_id,
+            and_(AIInteraction.conversation_id.is_(None), AIInteraction.id == legacy_id),
+        ))
+    return query.filter(AIInteraction.conversation_id == conversation_id)
+
+
+@bp.patch("/conversations/<conversation_id>")
+@permission_required("ai_chat", "view")
+def rename_conversation(conversation_id):
+    title = " ".join(str((request.get_json(silent=True) or {}).get("title") or "").split())
+    if not title:
+        return jsonify({"message": "Enter a conversation name."}), 400
+    if len(title) > 80:
+        return jsonify({"message": "Conversation name must be 80 characters or fewer."}), 400
+
+    rows = _owned_conversation_query(conversation_id).all()
+    if not rows:
+        return jsonify({"message": "Conversation not found."}), 404
+    for row in rows:
+        row.conversation_title = title
+    db.session.commit()
+    return jsonify({"id": conversation_id, "title": title})
+
+
+@bp.patch("/conversations/<conversation_id>/pin")
+@permission_required("ai_chat", "view")
+def pin_conversation(conversation_id):
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload.get("is_pinned"), bool):
+        return jsonify({"message": "Pin state must be true or false."}), 400
+
+    rows = _owned_conversation_query(conversation_id).all()
+    if not rows:
+        return jsonify({"message": "Conversation not found."}), 404
+    for row in rows:
+        row.is_pinned = payload["is_pinned"]
+    db.session.commit()
+    return jsonify({"id": conversation_id, "is_pinned": payload["is_pinned"]})
+
+
+@bp.delete("/conversations/<conversation_id>")
+@permission_required("ai_chat", "view")
+def delete_conversation(conversation_id):
+    rows = _owned_conversation_query(conversation_id).all()
+    if not rows:
+        return jsonify({"message": "Conversation not found."}), 404
+
+    # Keep the dedicated AI action audit trail, but detach it from chat rows
+    # before removing the user's visible conversation history.
+    row_ids = [row.id for row in rows]
+    AIActionLog.query.filter(
+        AIActionLog.tenant_id == current_tenant_id(),
+        AIActionLog.requested_by == current_user().id,
+        AIActionLog.interaction_id.in_(row_ids),
+    ).update({AIActionLog.interaction_id: None}, synchronize_session=False)
+    for row in rows:
+        db.session.delete(row)
+    db.session.commit()
+    return jsonify({"id": conversation_id, "message": "Conversation deleted."})
 
 
 @bp.post("/ask")
@@ -1283,6 +1358,7 @@ def ask():
     row = AIInteraction(
         user_id=current_user().id, prompt=prompt, response=answer["answer"], intent=answer["intent"],
         conversation_id=conversation_id, conversation_title=conversation_title,
+        is_pinned=bool(existing.is_pinned) if existing else False,
         model=model, status=status, sources=answer["sources"], response_format=answer["format"],
         response_data=json.dumps(answer["structured"], default=str), row_count=answer["row_count"],
         tenant_id=current_tenant_id(),

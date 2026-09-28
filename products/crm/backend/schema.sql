@@ -761,6 +761,7 @@ CREATE TABLE IF NOT EXISTS ai_interactions (
     user_id    INT UNSIGNED NULL,
     conversation_id VARCHAR(64) NULL,
     conversation_title VARCHAR(160) NULL,
+    is_pinned TINYINT(1) NOT NULL DEFAULT 0,
     prompt     TEXT NOT NULL,
     response   TEXT NOT NULL,
     intent     VARCHAR(80) NOT NULL DEFAULT 'copilot',
@@ -1153,7 +1154,7 @@ CREATE TABLE IF NOT EXISTS company_settings (
     phone                      VARCHAR(40) NULL,
     city                       VARCHAR(190) NOT NULL DEFAULT 'Coimbatore, Tamil Nadu, India',
     gst_number                 VARCHAR(40) NULL,
-    logo_url                   VARCHAR(500) NULL,
+    logo_url                   MEDIUMTEXT NULL,
     primary_color              VARCHAR(20) NOT NULL DEFAULT '#534AB7',
     google_review_url          VARCHAR(500) NOT NULL DEFAULT 'https://g.page/r/CXarerFSXX1qEBM/review',
     google_review_place_id     VARCHAR(255) NULL,
@@ -1369,6 +1370,8 @@ END//
 DELIMITER ;
 
 CALL add_column_if_missing('company_settings', 'about_crm', 'TEXT NULL');
+CALL add_column_if_missing('company_settings', 'logo_url', 'MEDIUMTEXT NULL');
+ALTER TABLE company_settings MODIFY COLUMN logo_url MEDIUMTEXT NULL;
 CALL add_column_if_missing('company_settings', 'google_review_url', 'VARCHAR(500) NOT NULL DEFAULT ''https://g.page/r/CXarerFSXX1qEBM/review''');
 CALL add_column_if_missing('company_settings', 'google_review_place_id', 'VARCHAR(255) NULL');
 CALL add_column_if_missing('company_settings', 'google_review_api_key', 'VARCHAR(255) NULL');
@@ -1520,6 +1523,7 @@ CALL add_column_if_missing('ai_interactions', 'response_data', 'JSON NULL');
 CALL add_column_if_missing('ai_interactions', 'row_count', 'INT UNSIGNED NOT NULL DEFAULT 0');
 CALL add_column_if_missing('ai_interactions', 'conversation_id', 'VARCHAR(64) NULL');
 CALL add_column_if_missing('ai_interactions', 'conversation_title', 'VARCHAR(160) NULL');
+CALL add_column_if_missing('ai_interactions', 'is_pinned', 'TINYINT(1) NOT NULL DEFAULT 0');
 
 -- Consolidate the retired AI Copilot permission key into the current AI Chat
 -- key without overwriting an already configured AI Chat permission.

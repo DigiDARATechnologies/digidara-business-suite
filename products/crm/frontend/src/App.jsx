@@ -67,7 +67,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/t/:tenantSlug/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<Navigate to="/signup" replace />} />
           <Route path="/dashboard" element={<PrivateRoute page="dashboard"><Dashboard /></PrivateRoute>} />
           <Route path="/leads" element={<PrivateRoute page="leads"><Leads /></PrivateRoute>} />
           <Route path="/customers" element={<PrivateRoute page="customers"><Customers /></PrivateRoute>} />

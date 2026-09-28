@@ -2027,6 +2027,21 @@ body { background: radial-gradient(circle at 85% 0%, rgba(201,162,74,.1), transp
 .field span { font-size: 13px; color: var(--text2); }
 .field.wide { grid-column: 1 / -1; }
 .profile-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.workspace-code-field { display: flex; align-items: stretch; gap: 8px; max-width: 560px; }
+.workspace-code-field input { min-width: 0; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; background: var(--surface2); cursor: default; }
+.workspace-code-field .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 0 0 auto; }
+.field > small { color: var(--text3); font-size: 11px; font-weight: 600; line-height: 1.45; }
+.company-logo-editor { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.company-logo-preview { width: 68px; height: 68px; padding: 4px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface2); overflow: hidden; }
+.company-logo-preview img { width: 100%; height: 100%; display: block; object-fit: contain; border-radius: 10px; }
+.company-logo-editor > div:nth-child(2) { display: grid; gap: 4px; margin-right: auto; }
+.company-logo-editor > div:nth-child(2) strong { color: var(--ink); font-size: 13px; }
+.company-logo-editor > div:nth-child(2) small { color: var(--text3); font-size: 11px; }
+.logo-upload-button, .logo-remove-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; }
+.logo-upload-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.website-field { display: grid; grid-template-columns: minmax(0, 1fr) 42px; gap: 7px; }
+.website-field a { display: grid; place-items: center; border: 1px solid var(--border); border-radius: 8px; color: var(--primary); background: var(--surface2); }
+.required-note { margin: 14px 0 0; color: var(--text3); font-size: 11px; }
 
 .integration-grid {
   display: grid;
@@ -3839,13 +3854,25 @@ button.notify-item { font: inherit; cursor: pointer; }
 .ai-new-chat { min-height:44px; margin:14px 12px 10px; display:flex; align-items:center; justify-content:center; gap:8px; border:1px solid var(--border-strong); border-radius:10px; background:var(--surface); color:var(--ink); font-weight:900; }
 .ai-new-chat:hover { border-color:var(--primary); color:var(--primary); }
 .ai-conversation-list { min-height:0; flex:1; overflow-y:auto; padding:4px 8px 14px; scrollbar-width:thin; }
-.ai-conversation-list>button { width:100%; min-height:52px; margin:2px 0; padding:8px 10px; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:9px; border:0; border-radius:9px; background:transparent; color:var(--text2); text-align:left; }
-.ai-conversation-list>button:hover { background:var(--surface); color:var(--ink); }
-.ai-conversation-list>button.active { background:var(--primary-soft); color:var(--primary-dark); }
-.ai-conversation-list>button>span { min-width:0; display:grid; gap:3px; }
+.ai-conversation-row { position:relative; min-height:52px; margin:2px 0; display:grid; grid-template-columns:minmax(0,1fr) 34px; align-items:center; border-radius:9px; color:var(--text2); }
+.ai-conversation-row:hover { background:var(--surface); color:var(--ink); }
+.ai-conversation-row.active { background:var(--primary-soft); color:var(--primary-dark); }
+.ai-conversation-open { min-width:0; min-height:52px; padding:8px 4px 8px 10px; display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:9px; border:0; background:transparent; color:inherit; text-align:left; }
+.ai-conversation-open>span { min-width:0; display:grid; gap:3px; }
+.ai-conversation-more { width:30px; height:30px; display:grid; place-items:center; border:0; border-radius:7px; background:transparent; color:inherit; opacity:0; }
+.ai-conversation-row:hover .ai-conversation-more,.ai-conversation-more[aria-expanded="true"],.ai-conversation-more:focus-visible { opacity:1; }
+.ai-conversation-more:hover { background:color-mix(in srgb,var(--ink) 8%,transparent); }
+.ai-pinned-icon { color:var(--primary); }
+.ai-conversation-menu { position:absolute; z-index:20; top:42px; right:3px; width:142px; padding:5px; display:grid; gap:2px; border:1px solid var(--border); border-radius:10px; background:var(--surface); box-shadow:0 14px 34px rgba(20,14,52,.18); }
+.ai-conversation-menu button { min-height:36px; padding:7px 9px; display:flex; align-items:center; gap:8px; border:0; border-radius:7px; background:transparent; color:var(--text); font-weight:800; text-align:left; }
+.ai-conversation-menu button:hover { background:var(--surface2); }
+.ai-conversation-menu button.danger { color:var(--red); }
 .ai-conversation-list strong { overflow:hidden; color:inherit; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
 .ai-conversation-list small { color:var(--text2); font-size:10px; }
 .ai-no-conversations { padding:28px 18px; display:grid; justify-items:center; gap:8px; color:var(--text2); font-size:12px; text-align:center; }
+.ai-conversation-dialog { min-width:min(420px,75vw); display:grid; gap:18px; }
+.ai-conversation-dialog>p { margin:0; color:var(--text2); line-height:1.6; }
+.ai-conversation-dialog>div { display:flex; justify-content:flex-end; gap:9px; }
 .ai-sidebar-scope { min-height:52px; padding:0 16px; display:flex; align-items:center; gap:8px; border-top:1px solid var(--border); color:var(--text2); font-size:11px; }
 .ai-chat-main { min-width:0; min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr) auto; background:var(--surface); }
 .ai-chat-header { justify-content:space-between; gap:12px; padding:0 20px; }

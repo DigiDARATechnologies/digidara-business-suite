@@ -294,10 +294,13 @@ def otp_quota_response(retry_after):
 def auth_user(user):
     data = user.to_dict()
     tenant = db.session.get(Tenant, user.tenant_id)
+    company = CompanySettings.query.filter_by(tenant_id=user.tenant_id).first()
     data["tenant"] = {
         "id": tenant.id,
         "slug": tenant.slug,
-        "name": tenant.name,
+        "name": company.company_name if company and company.company_name else tenant.name,
+        "logo_url": company.logo_url if company else None,
+        "website": company.website if company else None,
     } if tenant else None
     data["permission_role"] = permission_role(user.role, user.tenant_id)
     role = Role.query.filter_by(tenant_id=user.tenant_id, key=data["permission_role"]).first()

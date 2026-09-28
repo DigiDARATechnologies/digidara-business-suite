@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  IconAlertTriangle, IconArrowUp, IconCheck, IconDatabase, IconHistory, IconMenu2, IconMessage,
-  IconPlus, IconRobot, IconShieldCheck, IconSparkles, IconTable, IconX,
+  IconAlertTriangle, IconArrowUp, IconCheck, IconDatabase, IconDots, IconEdit, IconHistory,
+  IconMenu2, IconMessage, IconPinned, IconPinnedOff, IconPlus, IconRobot, IconShieldCheck,
+  IconSparkles, IconTable, IconTrash, IconX,
 } from "@tabler/icons-react";
 import api from "../api/client";
 import Button from "../components/UI/Button.jsx";
+import Modal from "../components/UI/Modal.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
@@ -87,6 +89,10 @@ export default function AIChat() {
   const [welcome, setWelcome] = useState(null);
   const [actionBusy, setActionBusy] = useState(null);
   const [thinkingStep, setThinkingStep] = useState(0);
+  const [conversationMenu, setConversationMenu] = useState(null);
+  const [renaming, setRenaming] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [conversationBusy, setConversationBusy] = useState(false);
   const endRef = useRef(null);
   const visibleSources = useMemo(() => capabilities.sources.map((source) => sourceNames[source] || source), [capabilities.sources]);
   const activeConversation = conversations.find((item) => item.id === activeId);
@@ -126,6 +132,20 @@ export default function AIChat() {
     return () => clearInterval(timer);
   }, [asking]);
 
+  useEffect(() => {
+    if (!conversationMenu) return undefined;
+    const closeMenu = (event) => {
+      if (event.type === "keydown" && event.key !== "Escape") return;
+      setConversationMenu(null);
+    };
+    document.addEventListener("click", closeMenu);
+    document.addEventListener("keydown", closeMenu);
+    return () => {
+      document.removeEventListener("click", closeMenu);
+      document.removeEventListener("keydown", closeMenu);
+    };
+  }, [conversationMenu]);
+
   const newChat = () => {
     setActiveId(null);
     setMessages([]);
@@ -134,8 +154,47 @@ export default function AIChat() {
   };
 
   const openConversation = (id) => {
+    setConversationMenu(null);
     setActiveId(id);
     setHistoryOpen(false);
+  };
+
+  const renameConversation = (event) => {
+    event.preventDefault();
+    const title = renaming?.title?.trim();
+    if (!title || conversationBusy) return;
+    setConversationBusy(true);
+    api.patch(`/ai-chat/conversations/${encodeURIComponent(renaming.id)}`, { title }).then(({ data }) => {
+      setConversations((items) => items.map((item) => item.id === data.id ? { ...item, title: data.title } : item));
+      setRenaming(null);
+      setToast({ type: "success", message: "Conversation renamed." });
+    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Conversation could not be renamed." }))
+      .finally(() => setConversationBusy(false));
+  };
+
+  const deleteConversation = () => {
+    if (!deleting || conversationBusy) return;
+    setConversationBusy(true);
+    api.delete(`/ai-chat/conversations/${encodeURIComponent(deleting.id)}`).then(({ data }) => {
+      setConversations((items) => items.filter((item) => item.id !== deleting.id));
+      if (activeId === deleting.id) {
+        setActiveId(null);
+        setMessages([]);
+        setPrompt("");
+      }
+      setDeleting(null);
+      setToast({ type: "success", message: data.message || "Conversation deleted." });
+    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Conversation could not be deleted." }))
+      .finally(() => setConversationBusy(false));
+  };
+
+  const pinConversation = (item) => {
+    const isPinned = !item.is_pinned;
+    setConversationMenu(null);
+    api.patch(`/ai-chat/conversations/${encodeURIComponent(item.id)}/pin`, { is_pinned: isPinned }).then(({ data }) => {
+      setConversations((items) => items.map((conversation) => conversation.id === data.id ? { ...conversation, is_pinned: data.is_pinned } : conversation).sort((left, right) => Number(right.is_pinned) - Number(left.is_pinned) || new Date(right.updated_at) - new Date(left.updated_at)));
+      setToast({ type: "success", message: isPinned ? "Conversation pinned." : "Conversation unpinned." });
+    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Pin could not be updated." }));
   };
 
   const ask = (event, text = prompt) => {
@@ -194,9 +253,17 @@ export default function AIChat() {
       </div>
       <button className="ai-new-chat" type="button" onClick={newChat}><IconPlus size={18} /><span>New chat</span></button>
       <nav className="ai-conversation-list" aria-label="AI chat history">
-        {conversations.map((item) => <button type="button" className={activeId === item.id ? "active" : ""} onClick={() => openConversation(item.id)} key={item.id}>
-          <IconMessage size={16} /><span><strong>{item.title}</strong><small>{formatConversationDate(item.updated_at)}</small></span>
-        </button>)}
+        {conversations.map((item) => <div className={`ai-conversation-row ${activeId === item.id ? "active" : ""}`} key={item.id}>
+          <button type="button" className="ai-conversation-open" onClick={() => openConversation(item.id)}>
+            {item.is_pinned ? <IconPinned className="ai-pinned-icon" size={16} /> : <IconMessage size={16} />}<span><strong>{item.title}</strong><small>{item.is_pinned ? `Pinned · ${formatConversationDate(item.updated_at)}` : formatConversationDate(item.updated_at)}</small></span>
+          </button>
+          <button type="button" className="ai-conversation-more" aria-label={`More options for ${item.title}`} aria-expanded={conversationMenu === item.id} onClick={(event) => { event.stopPropagation(); setConversationMenu((current) => current === item.id ? null : item.id); }}><IconDots size={18} /></button>
+          {conversationMenu === item.id && <div className="ai-conversation-menu" role="menu" onClick={(event) => event.stopPropagation()}>
+            <button type="button" role="menuitem" onClick={() => pinConversation(item)}>{item.is_pinned ? <IconPinnedOff size={16} /> : <IconPinned size={16} />}{item.is_pinned ? "Unpin" : "Pin"}</button>
+            <button type="button" role="menuitem" onClick={() => { setRenaming({ id: item.id, title: item.title }); setConversationMenu(null); }}><IconEdit size={16} />Rename</button>
+            <button type="button" className="danger" role="menuitem" onClick={() => { setDeleting(item); setConversationMenu(null); }}><IconTrash size={16} />Delete</button>
+          </div>}
+        </div>)}
         {!conversations.length && <div className="ai-no-conversations"><IconMessage size={22} /><span>Your conversations will appear here.</span></div>}
       </nav>
       <div className="ai-sidebar-scope"><IconDatabase size={16} /><span>{visibleSources.length} connected CRM areas</span></div>
@@ -233,6 +300,15 @@ export default function AIChat() {
         <small><IconShieldCheck size={13} />AI actions follow your CRM permissions and may require confirmation. · Enter to send, Shift+Enter for a new line</small>
       </div>}
     </main>
+    <Modal open={Boolean(renaming)} title="Rename conversation" onClose={() => !conversationBusy && setRenaming(null)}>
+      {renaming && <form className="ai-conversation-dialog" onSubmit={renameConversation}>
+        <label className="field"><span>Conversation name</span><input autoFocus maxLength="80" value={renaming.title} onChange={(event) => setRenaming({ ...renaming, title: event.target.value })} required /></label>
+        <div><Button variant="ghost" type="button" disabled={conversationBusy} onClick={() => setRenaming(null)}>Cancel</Button><Button disabled={conversationBusy || !renaming.title.trim()}>{conversationBusy ? "Saving..." : "Save name"}</Button></div>
+      </form>}
+    </Modal>
+    <Modal open={Boolean(deleting)} title="Delete conversation?" onClose={() => !conversationBusy && setDeleting(null)}>
+      {deleting && <div className="ai-conversation-dialog"><p>“{deleting.title}” will be removed from your chat history. CRM records and completed actions will not be changed.</p><div><Button variant="ghost" type="button" disabled={conversationBusy} onClick={() => setDeleting(null)}>Cancel</Button><button className="danger-btn" type="button" disabled={conversationBusy} onClick={deleteConversation}>{conversationBusy ? "Deleting..." : "Delete conversation"}</button></div></div>}
+    </Modal>
     <Toast toast={toast} />
   </div>;
 }

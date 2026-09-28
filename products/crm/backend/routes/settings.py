@@ -1,8 +1,11 @@
+import base64
+import binascii
 import re
+from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, request
 from extensions import db
-from models import CompanySettings, RolePermission, User
+from models import CompanySettings, RolePermission, Tenant, User
 from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
@@ -12,7 +15,7 @@ from .utils import admin_required, current_tenant_id, current_user, login_requir
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
 
 COMPANY_FIELDS = [
-    "company_name", "tagline", "website", "email", "phone", "city", "gst_number",
+    "company_name", "tagline", "website", "email", "phone", "city", "gst_number", "logo_url",
 ]
 OPTION_FIELDS = ["course_name_options", "internship_name_options", "business_service_options"]
 AI_FIELDS = [
@@ -64,7 +67,7 @@ def integration_payload(settings):
             "secret_configured": bool(gmail_password),
         },
         "google_reviews": {
-            "configured": bool(settings.google_review_url and settings.google_review_place_id and settings.google_review_api_key),
+            "configured": bool(settings.google_review_url),
             "url": settings.google_review_url or "",
             "place_id": settings.google_review_place_id or "",
             "secret_configured": bool(settings.google_review_api_key),
@@ -99,10 +102,47 @@ def validate_company_update(data):
     for field in COMPANY_FIELDS:
         if field in data:
             clean[field] = str(data[field] or "").strip()
-    if "company_name" in clean and not clean["company_name"]:
-        raise ValueError("Company name is required")
-    if clean.get("email") and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean["email"]):
+    required_labels = {
+        "company_name": "Company name",
+        "email": "Company email",
+        "phone": "Phone",
+        "website": "Website",
+        "city": "City",
+    }
+    for field, label in required_labels.items():
+        if field in clean and not clean[field]:
+            raise ValueError(f"{label} is required")
+    if "company_name" in clean and len(clean["company_name"]) > 150:
+        raise ValueError("Company name must be 150 characters or fewer")
+    if "email" in clean and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean["email"]):
         raise ValueError("Enter a valid company email")
+    if "phone" in clean and not re.match(r"^\+?[0-9][0-9 ()-]{6,24}$", clean["phone"]):
+        raise ValueError("Enter a valid company phone number")
+    if "website" in clean:
+        website = urlparse(clean["website"])
+        if website.scheme not in {"http", "https"} or not website.netloc:
+            raise ValueError("Website must be a complete http:// or https:// address")
+    if clean.get("logo_url", "").startswith("data:"):
+        match = re.fullmatch(r"data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)", clean["logo_url"])
+        if not match:
+            raise ValueError("Logo must be a PNG, JPEG or WebP image")
+        try:
+            image = base64.b64decode(match.group(2), validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("Logo image data is invalid")
+        if len(image) > 1024 * 1024:
+            raise ValueError("Logo image must be 1 MB or smaller")
+        signatures = {
+            "image/png": image.startswith(b"\x89PNG\r\n\x1a\n"),
+            "image/jpeg": image.startswith(b"\xff\xd8\xff"),
+            "image/webp": image.startswith(b"RIFF") and image[8:12] == b"WEBP",
+        }
+        if not signatures.get(match.group(1)):
+            raise ValueError("Logo file content does not match its image type")
+    elif clean.get("logo_url"):
+        logo = urlparse(clean["logo_url"])
+        if logo.scheme not in {"http", "https"} or not logo.netloc:
+            raise ValueError("Logo must be an uploaded image or a complete image URL")
     option_labels = {
         "course_name_options": "Course",
         "internship_name_options": "Internship",
@@ -173,6 +213,10 @@ def update_company():
     settings = row()
     for key, value in clean.items():
         setattr(settings, key, value)
+    if "company_name" in clean:
+        tenant = db.session.get(Tenant, current_tenant_id())
+        if tenant:
+            tenant.name = clean["company_name"]
     user = current_user()
     log_activity(user.id, "updated CRM settings", "settings", settings.id, settings.company_name)
     db.session.commit()
