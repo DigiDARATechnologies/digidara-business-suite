@@ -85,6 +85,8 @@ jobs:
         run: docker rm -f finance-ci-mysql-migrate-${{ github.run_id }} 2>/dev/null || true
 
   tests:
+    needs: [deploy]
+    if: always()
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 20
     concurrency:
