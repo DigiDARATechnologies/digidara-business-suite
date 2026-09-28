@@ -122,8 +122,29 @@ jobs:
         if: always()
         run: docker rm -f finance-ci-mysql-tests-${{ github.run_id }} 2>/dev/null || true
 
-  deploy:
+  migrate-check-real-data:
+    name: Restored real-data migration check
     needs: [build, migrate-check]
+    runs-on: [self-hosted, digidara-test]
+    timeout-minutes: 20
+    concurrency:
+      group: finance-ci-realdata-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with: {clean: true}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: products/finance/backend/package-lock.json}
+      - run: npm ci
+        working-directory: products/finance/backend
+      - name: Restore backup into disposable MySQL and migrate
+        run: sudo /usr/local/bin/finance-real-data-migrate-check.sh "${GITHUB_RUN_ID}" "${GITHUB_WORKSPACE}/products/finance"
+      - name: Clean job resources
+        if: always()
+        run: docker rm -f finance-ci-realdata-${{ github.run_id }} 2>/dev/null || true
+
+  deploy:
+    needs: [build, migrate-check, migrate-check-real-data]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 15
