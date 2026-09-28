@@ -36,15 +36,11 @@ export const up = async (queryInterface, Sequelize) => {
     if (columns.startDate) {
       await queryInterface.sequelize.query(`UPDATE \`${table}\` SET startDate = CURRENT_DATE WHERE startDate = '0000-00-00' OR startDate = '0000-00-00 00:00:00';`);
     }
-    // Backfill any NULL tenantId values with the default tenant (id = 1)
-    await queryInterface.sequelize.query(`UPDATE \`${table}\` SET tenantId = COALESCE(tenantId,1) WHERE tenantId IS NULL;`);
-    await queryInterface.changeColumn(table, 'tenantId', {
-      type: Sequelize.INTEGER,
-      allowNull: false,
-      references: { model: 'Tenants', key: 'id' },
-      onUpdate: 'CASCADE',
-      onDelete: 'RESTRICT',
-    });
+    // Delete any orphan rows without a tenantId (they shouldn't be assigned to a real tenant)
+    await queryInterface.sequelize.query(`DELETE FROM \`${table}\` WHERE tenantId IS NULL;`);
+    
+    // Enforce NOT NULL using raw SQL to ensure it takes effect and avoids Sequelize changeColumn bugs with existing foreign keys
+    await queryInterface.sequelize.query(`ALTER TABLE \`${table}\` MODIFY COLUMN \`tenantId\` INTEGER NOT NULL;`);
   }
 };
 
@@ -74,12 +70,6 @@ export const down = async (queryInterface, Sequelize) => {
     if (!exists) continue;
     const columns = await queryInterface.describeTable(table);
     if (!columns.tenantId) continue;
-    await queryInterface.changeColumn(table, 'tenantId', {
-      type: Sequelize.INTEGER,
-      allowNull: true,
-      references: { model: 'Tenants', key: 'id' },
-      onUpdate: 'CASCADE',
-      onDelete: 'SET NULL',
-    });
+    await queryInterface.sequelize.query(`ALTER TABLE \`${table}\` MODIFY COLUMN \`tenantId\` INTEGER NULL;`);
   }
 };

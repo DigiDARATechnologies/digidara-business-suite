@@ -7,13 +7,13 @@ import { getNextInvoiceNumber } from '../services/invoiceService';
 import { getClients } from '../../clients/services/clientService';
 import { getStudents } from '../../students/services/studentService';
 
-const invoiceCategories = [
-  { value: 'BB', label: 'Business to Business (BB)', sample: 'DD/BB/26-27/0001' },
-  { value: 'BC', label: 'Business to Consumer (BC)', sample: 'DD/BC/26-27/0001' },
-  { value: 'BE', label: 'Business to Export (BE)', sample: 'DD/BE/26-27/0001' },
+const getInvoiceCategories = (prefix = 'DD') => [
+  { value: 'BB', label: 'Business to Business (BB)', sample: `${prefix}/BB/26-27/0001` },
+  { value: 'BC', label: 'Business to Consumer (BC)', sample: `${prefix}/BC/26-27/0001` },
+  { value: 'BE', label: 'Business to Export (BE)', sample: `${prefix}/BE/26-27/0001` },
 ];
 
-const allowedInvoiceCategories = invoiceCategories.map((category) => category.value);
+const allowedInvoiceCategories = ['BB', 'BC', 'BE'];
 
 // ─── Section Tab ─────────────────────────────────────────────────────────────
 const SectionHeader = ({ icon: Icon, title, description }) => (
@@ -152,7 +152,8 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
   const [errors, setErrors] = useState({});
   const [clients, setClients] = useState([]);
   const [students, setStudents] = useState([]);
-
+  const [tenantPrefix, setTenantPrefix] = useState('DD');
+  
   const [formData, setFormData] = useState({
     invoiceCategory: 'BC',
     clientId: '',
@@ -237,6 +238,18 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
   useEffect(() => {
     getClients().then(setClients).catch(() => setClients([]));
     getStudents().then((records) => setStudents(records.filter((student) => String(student.status || '').toLowerCase() === 'active'))).catch(() => setStudents([]));
+    import('../../settings/services/settingsService').then(({ getInvoiceSettings }) => {
+      getInvoiceSettings().then((settings) => {
+        if (settings?.prefix) setTenantPrefix(settings.prefix);
+        if (!initialData && settings) {
+          setFormData(prev => ({
+            ...prev,
+            currency: settings.currency || prev.currency,
+            terms: settings.footerNotes || prev.terms,
+          }));
+        }
+      }).catch(() => {});
+    });
   }, []);
 
   useEffect(() => {
@@ -421,7 +434,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
               value={formData.invoiceCategory}
               onChange={e => setField('invoiceCategory', e.target.value)}
             >
-              {invoiceCategories.map((category) => (
+              {getInvoiceCategories(tenantPrefix).map((category) => (
                 <option key={category.value} value={category.value}>{category.label} - {category.sample}</option>
               ))}
             </Select>
@@ -430,7 +443,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
           <Field label="Invoice Number" required error={errors.invoiceNumber}>
             <Input
               name="invoiceNumber" value={formData.invoiceNumber} required
-              placeholder={invoiceCategories.find((category) => category.value === formData.invoiceCategory)?.sample || 'DD/BC/26-27/0001'}
+              placeholder={getInvoiceCategories(tenantPrefix).find((category) => category.value === formData.invoiceCategory)?.sample || `${tenantPrefix}/BC/26-27/0001`}
               onChange={e => setField('invoiceNumber', e.target.value.toUpperCase())}
               className="bg-[var(--purple-50)] font-extrabold tracking-wide"
             />

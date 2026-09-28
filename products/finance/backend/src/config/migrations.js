@@ -42,6 +42,8 @@ import * as scopeInvoiceContractNumbers from '../../migrations/20260924000100-sc
 import * as addPhoneAndAddressToClients from '../migrations/20260924000000-add-phone-and-address-to-clients.js';
 import * as enforceTenantId from '../../migrations/20261001000000-enforce-tenantid-not-null.js';
 import * as fixInvoiceAmountPrecision from '../migrations/20260925000000-fix-invoice-amount-precision.js';
+import * as fixTenantEmailUniqueIndexes from '../../migrations/20261002000000-fix-tenant-email-unique-indexes.js';
+import * as alignMoneyPrecision from '../../migrations/20261003000000-align-money-precision.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -87,6 +89,8 @@ export const migrations = Object.freeze([
 ['20260924000000-add-phone-and-address-to-clients.js', addPhoneAndAddressToClients],
 ['20261001000000-enforce-tenantid-not-null.js', enforceTenantId],
 ['20260925000000-fix-invoice-amount-precision.js', fixInvoiceAmountPrecision],
+['20261002000000-fix-tenant-email-unique-indexes.js', fixTenantEmailUniqueIndexes],
+['20261003000000-align-money-precision.js', alignMoneyPrecision],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

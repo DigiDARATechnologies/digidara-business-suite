@@ -20,7 +20,12 @@ export const isValidDateOnly = (value) => {
 export const normalizeDateOnly = (value, fieldName) => {
   if (value === undefined || value === null || value === '') return null;
 
-  const normalized = typeof value === 'string' ? value.trim() : value;
+  let normalized = typeof value === 'string' ? value.trim() : value;
+  
+  if (typeof normalized === 'string' && normalized.includes('T')) {
+    normalized = normalized.split('T')[0];
+  }
+
   if (!isValidDateOnly(normalized)) {
     throw new Error(`${fieldName} must be a valid date in YYYY-MM-DD format.`);
   }

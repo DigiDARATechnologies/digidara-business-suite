@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import TenantSubscription from '../../models/TenantSubscription.js';
 import SaaSPlan from '../../models/SaaSPlan.js';
 import FeatureEntitlement from '../../models/FeatureEntitlement.js';
@@ -19,7 +20,10 @@ class EntitlementService {
    */
   static async getCurrentTenantPlan(tenantId, transaction = null) {
     const subscription = await TenantSubscription.findOne({
-      where: { tenantId, status: 'active' },
+      where: {
+        tenantId,
+        status: { [Op.in]: ['ACTIVE', 'active'] }
+      },
       include: [{ model: SaaSPlan, as: 'plan' }],
       transaction
     });

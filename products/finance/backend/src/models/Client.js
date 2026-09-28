@@ -25,7 +25,6 @@ const Client = sequelize.define('Client', {
   email: {
     type: DataTypes.STRING,
     allowNull: false,
-    unique: true,
   },
   phone: {
     type: DataTypes.STRING,
@@ -34,7 +33,7 @@ const Client = sequelize.define('Client', {
     type: DataTypes.TEXT,
   },
   amount: {
-    type: DataTypes.DECIMAL(10, 2),
+    type: DataTypes.DECIMAL(12, 2),
   },
   status: {
     type: DataTypes.STRING,
@@ -42,6 +41,12 @@ const Client = sequelize.define('Client', {
   },
 }, {
   timestamps: true,
+  indexes: [
+    {
+      unique: true,
+      fields: ['tenantId', 'email'],
+    },
+  ],
 });
 
 export default Client;

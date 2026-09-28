@@ -6,13 +6,15 @@ import assert from 'node:assert';
 
 
 describe('Audit logging on login', () => {
+  let testEmail;
   before(async () => {
     await sequelize.authenticate();
+    testEmail = `testuser${Date.now()}@example.com`;
     // Register a test user for login
     await request(app)
       .post('/api/auth/register')
       .send({
-        email: `testuser${Date.now()}@example.com`,
+        email: testEmail,
         password: 'Password123!',
         username: `Test User ${Date.now()}`,
         organizationName: 'Test Org'
@@ -27,7 +29,7 @@ describe('Audit logging on login', () => {
   it('records AUTH_LOGIN_SUCCESS with tenantId', async () => {
     const loginRes = await request(app)
       .post('/api/auth/login')
-      .send({ email: 'testuser@example.com', password: 'Password123!' })
+      .send({ email: testEmail, password: 'Password123!' })
       .expect(200);
 
     const token = loginRes.body.token;

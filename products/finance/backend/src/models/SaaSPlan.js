@@ -21,7 +21,7 @@ const SaaSPlan = sequelize.define('SaaSPlan', {
     allowNull: true,
   },
   price: {
-    type: DataTypes.DECIMAL(10, 2),
+    type: DataTypes.DECIMAL(12, 2),
     allowNull: false,
     defaultValue: 0,
   },

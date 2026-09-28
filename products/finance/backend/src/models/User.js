@@ -22,7 +22,6 @@ const User = sequelize.define('User', {
   email: {
     type: DataTypes.STRING,
     allowNull: false,
-    unique: true,
   },
   tenantId: {
     type: DataTypes.INTEGER,
@@ -57,6 +56,12 @@ const User = sequelize.define('User', {
   },
 }, {
   timestamps: true,
+  indexes: [
+    {
+      unique: true,
+      fields: ['tenantId', 'email'],
+    },
+  ],
 });
 
 export default User;

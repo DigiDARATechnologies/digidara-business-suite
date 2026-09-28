@@ -55,7 +55,8 @@ export const buildBrandedReminderEmail = ({
     .map((row) => `<tr><td style="padding:10px 12px;color:#64748b;font-size:13px;border-bottom:1px solid #e2e8f0">${escapeHtml(row.label)}</td><td style="padding:10px 12px;color:#0f172a;font-size:13px;font-weight:700;text-align:right;border-bottom:1px solid #e2e8f0">${escapeHtml(row.value)}</td></tr>`)
     .join('');
   
-  const logo = logoAvailable
+  const isDigiDARA = companyName.toLowerCase().includes('digidara');
+  const logo = logoAvailable && isDigiDARA
     ? `<img src="cid:${LOGO_CID}" alt="Company logo" width="54" height="54" style="display:block;width:54px;height:54px;border-radius:12px;object-fit:cover;border:1px solid rgba(255,255,255,0.35)" />`
     : `<div style="width:54px;height:54px;border-radius:12px;background:#ffffff;color:#271442;display:table-cell;vertical-align:middle;text-align:center;font-size:18px;font-weight:900">${companyName.slice(0, 2).toUpperCase()}</div>`;
   

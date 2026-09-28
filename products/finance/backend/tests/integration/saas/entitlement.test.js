@@ -34,7 +34,7 @@ test('Feature Entitlements and Usage Counters constraints and services', async (
   });
 
   await t.test('EntitlementService gets current plan', async () => {
-    await TenantSubscription.create({ tenantId: tenantA.id, planId: basicPlan.id, status: 'active', startDate: new Date() });
+    await TenantSubscription.create({ tenantId: tenantA.id, planId: basicPlan.id, status: 'ACTIVE', startDate: new Date() });
     const plan = await EntitlementService.getCurrentTenantPlan(tenantA.id);
     assert.equal(plan.id, basicPlan.id);
   });

@@ -25,7 +25,7 @@ const Expense = sequelize.define('Expense', {
     defaultValue: 'Indirect',
   },
   amount: {
-    type: DataTypes.DECIMAL(10, 2),
+    type: DataTypes.DECIMAL(12, 2),
     allowNull: false,
   },
   expenseDate: {

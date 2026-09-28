@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { FiSave } from "react-icons/fi";
+import { getInvoiceSettings, updateInvoiceSettings } from "../services/settingsService";
 
 function InvoiceSettings() {
   const [form, setForm] = useState({
@@ -9,22 +10,29 @@ function InvoiceSettings() {
     footerNotes: "Thank you for your business. Please pay within the due date.",
   });
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("digidara_invoice_settings");
-    if (!saved) return;
-    try {
-      setForm((current) => ({ ...current, ...JSON.parse(saved) }));
-    } catch {
-      window.localStorage.removeItem("digidara_invoice_settings");
-    }
+    let active = true;
+    getInvoiceSettings().then((saved) => {
+      if (active && saved) setForm((current) => ({ ...current, ...saved }));
+    }).catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const handleChange = (event) => { setMessage(""); setForm({ ...form, [event.target.name]: event.target.value }); };
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    window.localStorage.setItem("digidara_invoice_settings", JSON.stringify(form));
-    setMessage("Invoice settings saved for this browser.");
+    setSaving(true);
+    try {
+      const saved = await updateInvoiceSettings(form);
+      setForm((current) => ({ ...current, ...saved }));
+      setMessage("Invoice settings saved successfully.");
+    } catch (err) {
+      setMessage("Error saving settings.");
+    } finally {
+      setSaving(false);
+    }
   };
   const inputCls = "px-4 py-2.5 border border-[var(--border)] rounded-xl text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[var(--purple-500)] focus:border-[var(--purple-600)] transition-all font-semibold";
 
@@ -71,8 +79,8 @@ function InvoiceSettings() {
         {message && <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700">{message}</p>}
 
         <div className="flex justify-end pt-2">
-          <button type="submit" className="flex items-center gap-2 rounded-xl bg-[#674BD8] px-6 py-2.5 font-bold text-white shadow-sm transition-colors hover:bg-[#5A3FC8]">
-            <FiSave size={16} /> Save Settings
+          <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-xl bg-[#674BD8] px-6 py-2.5 font-bold text-white shadow-sm transition-colors hover:bg-[#5A3FC8] disabled:opacity-70 disabled:cursor-not-allowed">
+            <FiSave size={16} /> {saving ? "Saving..." : "Save Settings"}
           </button>
         </div>
       </form>

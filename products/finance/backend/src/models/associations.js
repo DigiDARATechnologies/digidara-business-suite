@@ -1,4 +1,5 @@
 import Tenant from './Tenant.js';
+import InvoiceSetting from './InvoiceSetting.js';
 import FeatureEntitlement from './FeatureEntitlement.js';
 import SaaSPlan from './SaaSPlan.js';
 import TenantSubscription from './TenantSubscription.js';
@@ -25,6 +26,7 @@ import ContractSendHistory from './ContractSendHistory.js';
 import InvoiceDeliveryHistory from './InvoiceDeliveryHistory.js';
 import TenantInvitation from './TenantInvitation.js';
 import WebhookEvent from './WebhookEvent.js';
+import CompanyProfile from './CompanyProfile.js';
 
 User.hasMany(TenantInvitation, { foreignKey: 'invitedBy', as: 'sentInvitations' });
 TenantInvitation.belongsTo(User, { foreignKey: 'invitedBy', as: 'inviter' });
@@ -113,11 +115,8 @@ SubscriptionPayment.belongsTo(Expense, { foreignKey: 'expenseId', as: 'expense' 
 const tenantModels = [
   User, Client, Student, Project, Contract, Invoice, Payment, Expense,
   Subscription, AuditLog, ReminderConfiguration, ContractTemplate, TenantInvitation,
-  TenantSubscription, UsageCounter
+  TenantSubscription, UsageCounter, InvoiceSetting, CompanyProfile
 ];
-
-// Note: CompanyProfile should be added here too, I'll assume we'll just import it if needed.
-// Wait, CompanyProfile is not exported/imported here. Let's explicitly define associations for the imported models.
 
 tenantModels.forEach(model => {
   Tenant.hasMany(model, { foreignKey: 'tenantId', as: model.name.toLowerCase() + 's' });
@@ -128,4 +127,4 @@ tenantModels.forEach(model => {
 TenantSubscription.belongsTo(SaaSPlan, { foreignKey: 'planId', as: 'plan' });
 SaaSPlan.hasMany(FeatureEntitlement, { foreignKey: 'planId', as: 'entitlements' });
 
-export { Tenant, Client, Invoice, InvoiceItem, InvoiceDeliveryHistory, Student, User, Payment, Project, PaymentMatch, PaymentReminder, Notification, ReminderOccurrence, ReminderConfiguration, ExpenseDocument, ExpenseExtraction, ExpenseExtractionItem, Subscription, SubscriptionPayment, SubscriptionReminderConfiguration, Contract, ContractDocument, ContractMilestone, ContractVersion, ContractTemplate, ContractSection, ContractSendHistory, TenantInvitation, SaaSPlan, TenantSubscription, FeatureEntitlement, UsageCounter, WebhookEvent };
+export { Tenant, Client, Invoice, InvoiceItem, InvoiceDeliveryHistory, Student, User, Payment, Project, PaymentMatch, PaymentReminder, Notification, ReminderOccurrence, ReminderConfiguration, ExpenseDocument, ExpenseExtraction, ExpenseExtractionItem, Subscription, SubscriptionPayment, SubscriptionReminderConfiguration, Contract, ContractDocument, ContractMilestone, ContractVersion, ContractTemplate, ContractSection, ContractSendHistory, TenantInvitation, SaaSPlan, TenantSubscription, FeatureEntitlement, UsageCounter, WebhookEvent, InvoiceSetting, CompanyProfile };

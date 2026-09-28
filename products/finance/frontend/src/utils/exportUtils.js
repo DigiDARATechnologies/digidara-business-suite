@@ -162,7 +162,7 @@ export const getInvoiceFinancials = (invoice = {}) => {
     }, 0);
   }
 
-  if (!subtotal || (!cgst && !sgst)) {
+  if (!subtotal) {
     subtotal = grandTotal / 1.18;
     cgst = subtotal * 0.09;
     sgst = subtotal * 0.09;
@@ -379,8 +379,8 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
 
   const totalRows = [
     ['Sub Total', financials.subtotal],
-    ['CGST9 (9%)', financials.cgst],
-    ['SGST9 (9%)', financials.sgst],
+    ['CGST', financials.cgst],
+    ['SGST', financials.sgst],
     ['Adjustment', financials.adjustment],
     ['Total', financials.grandTotal],
     ['Payment Made', financials.paymentMade],

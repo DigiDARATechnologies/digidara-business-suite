@@ -68,10 +68,10 @@ export const generateReport = async (req, res, next) => {
     }
 
     // Default fallback
-    res.json({
-      success: true,
-      message: 'Report generated successfully',
-      data: []
+    return res.status(400).json({
+      success: false,
+      message: `Unknown report type: ${type}`,
+      data: null
     });
   } catch (error) {
     next(error);

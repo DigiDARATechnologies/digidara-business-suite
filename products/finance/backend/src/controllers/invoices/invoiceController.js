@@ -20,7 +20,7 @@ import { auditContextFromRequest, recordAuditEvent } from '../../services/audit/
 import { calculateInvoiceItems } from '../../services/invoices/invoiceCalculationService.js';
 import { createInvoiceRecord, replaceInvoiceItems } from '../../services/invoices/invoicePersistenceService.js';
 import { sendPaidInvoiceToRecipient } from '../../services/invoices/paidInvoiceDeliveryService.js';
-
+import InvoiceSetting from '../../models/InvoiceSetting.js';
 const SUPPORTED_CURRENCIES = ['INR', 'USD'];
 const INVOICE_STATUSES = ['Draft', 'Sent', 'Cancelled'];
 
@@ -90,7 +90,7 @@ const validateClient = async (clientId, tenantId, transaction) => {
 };
 const validateRecipient = async ({ clientId, studentId }, tenantId, transaction) => {
   if (clientId && studentId) throw Object.assign(new Error('Select either a client or a student, not both.'), { statusCode: 400 });
-  if (studentId) { const student = await Student.findByPk(studentId, { transaction }); if (!student) throw Object.assign(new Error('Selected student was not found.'), { statusCode: 400 }); return { clientId: null, studentId: student.id, clientName: student.name, clientEmail: student.email, clientPhone: student.phone || null, clientCompany: student.course || null, recipientType: 'student' }; }
+  if (studentId) { const student = await tenantFind(Student, studentId, tenantId, { transaction }); if (!student) throw Object.assign(new Error('Selected student was not found.'), { statusCode: 400 }); return { clientId: null, studentId: student.id, clientName: student.name, clientEmail: student.email, clientPhone: student.phone || null, clientCompany: student.course || null, recipientType: 'student' }; }
   if (!clientId) throw Object.assign(new Error('Select a customer or student before creating an invoice.'), { statusCode: 400 });
   return { clientId: await validateClient(clientId, tenantId, transaction), studentId: null, recipientType: clientId ? 'client' : 'unlinked' };
 };
@@ -111,7 +111,7 @@ const validateContractLink = async ({ contractId, milestoneId, clientId, student
 };
 
 const invoiceCategories = ['BB', 'BC', 'BE'];
-const invoiceNumberPattern = /^DD\/(BB|BC|BE)\/\d{2}-\d{2}\/\d{4}$/;
+const invoiceNumberPattern = /^([^/]+)\/(BB|BC|BE)\/\d{2}-\d{2}\/\d{4}$/;
 
 const normalizeInvoiceCategory = (category = 'BC') => String(category || 'BC').trim().toUpperCase();
 const normalizeInvoiceNumber = (invoiceNumber = '') => String(invoiceNumber || '').trim().toUpperCase();
@@ -120,9 +120,9 @@ const validateInvoiceNumber = (invoiceNumber, invoiceCategory) => {
   const normalizedNumber = normalizeInvoiceNumber(invoiceNumber);
   const match = normalizedNumber.match(invoiceNumberPattern);
   if (!match) {
-    throw Object.assign(new Error('Invoice number must use DD/BB/26-27/0001, DD/BC/26-27/0001, or DD/BE/26-27/0001 format.'), { statusCode: 400 });
+    throw Object.assign(new Error('Invoice number must match the tenant prefix and category format.'), { statusCode: 400 });
   }
-  if (match[1] !== invoiceCategory) {
+  if (match[2] !== invoiceCategory) {
     throw Object.assign(new Error('Invoice number category must match the selected invoice category.'), { statusCode: 400 });
   }
   return normalizedNumber;
@@ -141,7 +141,9 @@ const getFinancialYear = (dateValue = new Date()) => {
 const getNextInvoiceNumber = async (tenantId, category, issueDate, transaction) => {
   const invoiceCategory = invoiceCategories.includes(normalizeInvoiceCategory(category)) ? normalizeInvoiceCategory(category) : 'BC';
   const financialYear = getFinancialYear(issueDate);
-  const prefix = `DD/${invoiceCategory}/${financialYear}/`;
+  const setting = await InvoiceSetting.findOne({ where: { tenantId }, transaction });
+  const tenantPrefix = setting?.prefix || 'DD';
+  const prefix = `${tenantPrefix}/${invoiceCategory}/${financialYear}/`;
 
   const invoices = await Invoice.findAll({
     attributes: ['invoiceNumber'],

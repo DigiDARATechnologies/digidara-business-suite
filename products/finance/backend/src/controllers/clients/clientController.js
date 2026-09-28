@@ -32,6 +32,10 @@ export const createClient = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Client name cannot exceed 255 characters.');
   }
+  if (/<[^>]*>/.test(clientName)) {
+    res.status(400);
+    throw new Error('HTML markup is not allowed in client names.');
+  }
   if (email.length > 255) {
     res.status(400);
     throw new Error('Email cannot exceed 255 characters.');
@@ -113,6 +117,10 @@ export const updateClient = asyncHandler(async (req, res) => {
   if (req.body.clientName && req.body.clientName.length > 255) {
     res.status(400);
     throw new Error('Client name cannot exceed 255 characters.');
+  }
+  if (req.body.clientName && /<[^>]*>/.test(req.body.clientName)) {
+    res.status(400);
+    throw new Error('HTML markup is not allowed in client names.');
   }
   if (email && email.length > 255) {
     res.status(400);

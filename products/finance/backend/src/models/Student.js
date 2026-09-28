@@ -32,7 +32,7 @@ const Student = sequelize.define('Student', {
     type: DataTypes.STRING,
   },
   fees: {
-    type: DataTypes.DECIMAL(10, 2),
+    type: DataTypes.DECIMAL(12, 2),
   },
   status: {
     type: DataTypes.STRING,
@@ -42,6 +42,12 @@ const Student = sequelize.define('Student', {
   feeRemindersEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
 }, {
   timestamps: true,
+  indexes: [
+    {
+      unique: true,
+      fields: ['tenantId', 'email'],
+    },
+  ],
 });
 
 export default Student;

@@ -265,7 +265,9 @@ export const runPaymentMatchingAgent = async (payment, auditContext, transaction
 // Review Queue — Read
 // --------------------------------------------------------------------------
 
-export const getNeedsReviewQueue = async () => {
+export const getNeedsReviewQueue = async (tenantId) => {
+  if (!tenantId) throw serviceError('tenantId is required.', 400);
+
   const { default: Client } = await import('../../models/Client.js');
   const { default: Student } = await import('../../models/Student.js');
   const { default: Payment } = await import('../../models/Payment.js');
@@ -277,6 +279,7 @@ export const getNeedsReviewQueue = async () => {
       {
         model: Payment,
         as: 'payment',
+        where: { tenantId },
         include: [
           { model: Client, as: 'client', attributes: ['id', 'clientName', 'company'] },
           { model: Student, as: 'student', attributes: ['id', 'name', 'email'] },
@@ -292,7 +295,7 @@ export const getNeedsReviewQueue = async () => {
   )];
   const invoiceMap = {};
   if (allCandidateIds.length) {
-    const invoices = await Invoice.findAll({ where: { id: allCandidateIds } });
+    const invoices = await Invoice.findAll({ where: { id: allCandidateIds, tenantId } });
     invoices.forEach((inv) => { invoiceMap[inv.id] = inv.toJSON(); });
   }
 
@@ -306,14 +309,16 @@ export const getNeedsReviewQueue = async () => {
   });
 };
 
-export const getMatchForPayment = async (paymentId) => {
+export const getMatchForPayment = async (paymentId, tenantId) => {
+  if (!tenantId) throw serviceError('tenantId is required.', 400);
+
   const { default: Payment } = await import('../../models/Payment.js');
   const { default: Invoice } = await import('../../models/Invoice.js');
 
   return PaymentMatch.findOne({
     where: { paymentId },
     include: [
-      { model: Payment, as: 'payment' },
+      { model: Payment, as: 'payment', where: { tenantId } },
       { model: Invoice, as: 'invoice' },
     ],
   });
@@ -323,7 +328,9 @@ export const getMatchForPayment = async (paymentId) => {
 // Review Actions — Write
 // --------------------------------------------------------------------------
 
-export const confirmPaymentMatch = async (matchId, confirmedInvoiceId, staffUserId, auditContext) => {
+export const confirmPaymentMatch = async (matchId, confirmedInvoiceId, staffUserId, tenantId, auditContext) => {
+  if (!tenantId) throw serviceError('tenantId is required.', 400);
+
   return sequelize.transaction(async (transaction) => {
     const match = await PaymentMatch.findByPk(matchId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!match) throw serviceError('Match record not found.', 404);
@@ -336,8 +343,19 @@ export const confirmPaymentMatch = async (matchId, confirmedInvoiceId, staffUser
 
     const payment = await Payment.findByPk(match.paymentId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!payment) throw serviceError('Associated payment not found.', 404);
+
+    // SECURITY: Verify the payment belongs to the caller's tenant
+    if (payment.tenantId !== tenantId) {
+      throw serviceError('Match record not found.', 404);
+    }
+
     const invoice = await Invoice.findByPk(confirmedInvoiceId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!invoice) throw serviceError('Invoice not found.', 404);
+
+    // SECURITY: Verify the invoice belongs to the caller's tenant
+    if (invoice.tenantId !== tenantId) {
+      throw serviceError('Invoice not found.', 404);
+    }
 
     // Link the payment → invoice
     await payment.update({ invoiceId: confirmedInvoiceId, clientId: invoice.clientId || payment.clientId }, { transaction });
@@ -373,12 +391,21 @@ export const confirmPaymentMatch = async (matchId, confirmedInvoiceId, staffUser
   });
 };
 
-export const dismissPaymentMatch = async (matchId, staffUserId, auditContext) => {
+export const dismissPaymentMatch = async (matchId, staffUserId, tenantId, auditContext) => {
+  if (!tenantId) throw serviceError('tenantId is required.', 400);
+
   return sequelize.transaction(async (transaction) => {
     const match = await PaymentMatch.findByPk(matchId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!match) throw serviceError('Match record not found.', 404);
     if (match.status !== 'needs_review') {
       throw serviceError(`Cannot dismiss a match that is already "${match.status}".`, 409);
+    }
+
+    // SECURITY: Verify the payment belongs to the caller's tenant
+    const { default: Payment } = await import('../../models/Payment.js');
+    const payment = await Payment.findByPk(match.paymentId, { transaction });
+    if (!payment || payment.tenantId !== tenantId) {
+      throw serviceError('Match record not found.', 404);
     }
 
     const before = match.toJSON();

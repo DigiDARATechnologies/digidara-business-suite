@@ -118,7 +118,8 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/team/invitations/verify') ||
     req.path.startsWith('/team/invitations/accept') ||
     req.path.startsWith('/saas/plans') ||
-    req.path.startsWith('/billing/webhook')
+    req.path.startsWith('/billing/webhook') ||
+    req.path === '/health'
   ) return next();
   return protect(req, res, next);
 });

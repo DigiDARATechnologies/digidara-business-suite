@@ -12,7 +12,7 @@ import {
  * Returns all payment match records with status = 'needs_review'.
  */
 export const listNeedsReview = asyncHandler(async (req, res) => {
-  const queue = await getNeedsReviewQueue();
+  const queue = await getNeedsReviewQueue(req.user.tenantId);
   return res.status(200).json({ queue, count: queue.length });
 });
 
@@ -21,7 +21,7 @@ export const listNeedsReview = asyncHandler(async (req, res) => {
  * Returns the matching result (if any) for a specific payment.
  */
 export const getPaymentMatchResult = asyncHandler(async (req, res) => {
-  const match = await getMatchForPayment(req.params.paymentId);
+  const match = await getMatchForPayment(req.params.paymentId, req.user.tenantId);
   if (!match) return res.status(404).json({ message: 'No match record found for this payment.' });
   return res.status(200).json({ match });
 });
@@ -42,6 +42,7 @@ export const confirmMatch = asyncHandler(async (req, res) => {
     req.params.matchId,
     invoiceId,
     req.user?.id,
+    req.user.tenantId,
     auditContextFromRequest(req),
   );
   return res.status(200).json(result);
@@ -55,6 +56,7 @@ export const dismissMatch = asyncHandler(async (req, res) => {
   const result = await dismissPaymentMatch(
     req.params.matchId,
     req.user?.id,
+    req.user.tenantId,
     auditContextFromRequest(req),
   );
   return res.status(200).json({ match: result });

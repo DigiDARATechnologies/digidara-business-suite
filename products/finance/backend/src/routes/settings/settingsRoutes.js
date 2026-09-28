@@ -1,5 +1,5 @@
 import express from 'express';
-import { getCompanyProfile, updateCompanyProfile } from '../../controllers/settings/settingsController.js';
+import { getCompanyProfile, updateCompanyProfile, getInvoiceSettings, updateInvoiceSettings } from '../../controllers/settings/settingsController.js';
 import { authorizeRoles, protect } from '../../middleware/authMiddleware.js';
 import { USER_ROLES } from '../../models/User.js';
 import { getReminderSettings, updateReminderSettings } from '../../controllers/settings/reminderSettingsController.js';
@@ -12,5 +12,7 @@ router.get('/company-profile', getCompanyProfile);
 router.put('/company-profile', authorizeRoles(USER_ROLES.ADMIN), updateCompanyProfile);
 router.get('/reminder-configuration', getReminderSettings);
 router.put('/reminder-configuration', authorizeRoles(USER_ROLES.ADMIN), updateReminderSettings);
+router.get('/invoice-settings', getInvoiceSettings);
+router.put('/invoice-settings', authorizeRoles(USER_ROLES.ADMIN), updateInvoiceSettings);
 
 export default router;

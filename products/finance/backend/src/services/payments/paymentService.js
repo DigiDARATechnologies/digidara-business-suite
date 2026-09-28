@@ -40,7 +40,16 @@ const findIdempotentPayment = async (idempotencyKey, requestFingerprint, transac
 
 const validatePaymentInput = ({ amount, paymentDate, paymentMethod }) => {
   if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) throw serviceError('Payment amount must be greater than zero.');
-  if (!paymentDate || Number.isNaN(new Date(paymentDate).getTime())) throw serviceError('A valid payment date is required.');
+  if (!paymentDate) throw serviceError('A valid payment date is required.');
+  // FIX [F-52]: Compare date-only strings (YYYY-MM-DD) instead of full timestamps.
+  // The previous check `new Date(paymentDate) > new Date()` was timezone-unsafe:
+  // "2026-09-29" is parsed as midnight UTC, which is already past midnight in UTC+5:30
+  // so a genuinely future date could slip through on timezone boundaries.
+  // Normalising both sides to the UTC date key makes the comparison unambiguous.
+  const dateKey = toDateKey(paymentDate);
+  if (!dateKey) throw serviceError('A valid payment date is required.');
+  const todayKey = toDateKey(new Date());
+  if (dateKey > todayKey) throw serviceError('Payment date cannot be in the future.');
   if (!PAYMENT_METHODS.includes(paymentMethod)) throw serviceError(`Payment method must be one of: ${PAYMENT_METHODS.join(', ')}.`);
 };
 

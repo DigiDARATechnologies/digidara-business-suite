@@ -6,7 +6,10 @@ const positiveLimit = (value, fallback) => {
 
 export const createRateLimit = ({ windowMs, max, keyPrefix, message }) => (req, res, next) => {
   const now = Date.now();
-  const identity = req.user?.id || req.ip || req.socket?.remoteAddress || 'unknown';
+  const forwardedFor = req.headers['x-forwarded-for'];
+  const realIp = forwardedFor ? forwardedFor.split(',')[0].trim() : (req.ip || req.socket?.remoteAddress);
+  const email = (req.body && req.body.email) ? `:${String(req.body.email).toLowerCase()}` : '';
+  const identity = req.user?.id || (realIp ? `${realIp}${email}` : 'unknown');
   const key = `${keyPrefix}:${identity}`;
   const current = rateLimitStore.increment(key, windowMs, now);
 

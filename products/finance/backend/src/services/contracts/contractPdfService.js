@@ -15,7 +15,8 @@ const escapePdfText = (value) => safe(value).replace(/[\u2010-\u2015]/g, '-');
 const website = (value) => safe(value, '').replace(/^https?:\/\//i, '').replace(/\/$/, '');
 
 const drawLetterhead = (doc, company) => {
-  if (fs.existsSync(logoPath)) {
+  const isDigiDARA = company.companyName?.toLowerCase().includes('digidara');
+  if (isDigiDARA && fs.existsSync(logoPath)) {
     try { doc.image(logoPath, 54, 42, { fit: [82, 58], align: 'left', valign: 'center' }); } catch {}
   }
   const x = 174; const width = 367;
