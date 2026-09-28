@@ -47,6 +47,10 @@ function isPublicAuthRequest(url = "") {
     .some((path) => url.includes(path));
 }
 
+function isPublicAuthPage(pathname = "") {
+  return pathname === "/" || pathname === "/signup" || pathname === "/login" || /^\/t\/[^/]+\/login\/?$/.test(pathname);
+}
+
 function cookieValue(name) {
   const prefix = `${name}=`;
   const value = document.cookie.split(";").map((item) => item.trim()).find((item) => item.startsWith(prefix));
@@ -78,7 +82,7 @@ export function refreshSession() {
 
 function redirectToLogin() {
   clearSession();
-  if (!location.pathname.includes("/login")) location.href = "/login";
+  if (!isPublicAuthPage(location.pathname)) location.href = "/login";
 }
 
 api.interceptors.request.use(async (config) => {

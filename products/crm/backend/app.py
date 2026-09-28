@@ -420,6 +420,7 @@ def ensure_customer_conversion_rules(app):
 def ensure_ai_chat_columns(app):
     columns = {
         "conversation_id": "VARCHAR(64)", "conversation_title": "VARCHAR(160)",
+        "is_pinned": "INTEGER NOT NULL DEFAULT 0",
         "model": "VARCHAR(100)", "status": "VARCHAR(30) DEFAULT 'success'", "sources": "VARCHAR(255)",
         "response_format": "VARCHAR(30) DEFAULT 'summary'", "response_data": "TEXT", "row_count": "INTEGER DEFAULT 0",
     }

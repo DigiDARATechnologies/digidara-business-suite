@@ -11,6 +11,7 @@ class AIInteraction(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     conversation_id = db.Column(db.String(64), index=True)
     conversation_title = db.Column(db.String(160))
+    is_pinned = db.Column(db.Boolean, nullable=False, default=False)
     prompt = db.Column(db.Text, nullable=False)
     response = db.Column(db.Text, nullable=False)
     intent = db.Column(db.Text, default="copilot")

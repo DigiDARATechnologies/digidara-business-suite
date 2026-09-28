@@ -6,7 +6,7 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { sentenceCase } from "../../utils/text.js";
 
 const titles = {
-  dashboard: ["Business Control Centre", "Digidara Technologies · Admin workspace"],
+  dashboard: ["Business Control Centre", "Admin workspace"],
   leads: ["Leads", "Capture, qualify and convert opportunities"],
   customers: ["Customers", "Manage active accounts and relationship value"],
   tasks: ["Tasks", "Track follow-ups, internal work and overdue actions"],
@@ -24,7 +24,10 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   const { user } = useAuth();
   const pathname = useLocation().pathname;
   const key = pathname === "/communication/whatsapp" ? "whatsapp" : pathname.split("/")[1] || "dashboard";
-  const [title, subtitle] = titles[key] || titles.dashboard;
+  const [title, configuredSubtitle] = titles[key] || titles.dashboard;
+  const subtitle = key === "dashboard"
+    ? `${user.tenant?.name || "CRM"} · ${user.role_label || "Workspace"}`
+    : configuredSubtitle;
   const [notifications, setNotifications] = useState([]);
   const [open, setOpen] = useState(false);
   const [notificationFilter, setNotificationFilter] = useState("all");

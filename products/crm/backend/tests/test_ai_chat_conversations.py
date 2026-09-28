@@ -101,6 +101,78 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.assertEqual(AIInteraction.query.filter_by(user_id=self.user_id).count(), 2)
 
     @patch("routes.ai_copilot.planned_database_answer")
+    def test_user_can_rename_and_delete_only_their_conversation(self, planned_answer):
+        planned_answer.return_value = ({
+            "answer": "Grounded answer.", "intent": "database_query", "sources": "leads",
+            "format": "summary", "structured": {"title": "Leads", "points": []}, "row_count": 1,
+        }, "test-model")
+        first = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Show my leads"}, headers=self.headers,
+        ).get_json()
+        conversation_id = first["conversation_id"]
+        self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Show them again", "conversation_id": conversation_id},
+            headers=self.headers,
+        )
+
+        renamed = self.client.patch(
+            f"/api/ai-chat/conversations/{conversation_id}",
+            json={"title": "  Important   leads  "}, headers=self.headers,
+        )
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.get_json()["title"], "Important leads")
+        self.assertEqual(
+            {row.conversation_title for row in AIInteraction.query.filter_by(conversation_id=conversation_id).all()},
+            {"Important leads"},
+        )
+
+        pinned = self.client.patch(
+            f"/api/ai-chat/conversations/{conversation_id}/pin",
+            json={"is_pinned": True}, headers=self.headers,
+        )
+        self.assertEqual(pinned.status_code, 200)
+        self.assertTrue(pinned.get_json()["is_pinned"])
+        self.assertEqual(
+            {row.is_pinned for row in AIInteraction.query.filter_by(conversation_id=conversation_id).all()},
+            {True},
+        )
+        self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "One more follow-up", "conversation_id": conversation_id},
+            headers=self.headers,
+        )
+        self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "A newer unpinned chat"}, headers=self.headers,
+        )
+        listed = self.client.get("/api/ai-chat/conversations", headers=self.headers).get_json()
+        self.assertEqual(listed[0]["id"], conversation_id)
+        self.assertTrue(listed[0]["is_pinned"])
+        self.assertEqual(
+            {row.is_pinned for row in AIInteraction.query.filter_by(conversation_id=conversation_id).all()},
+            {True},
+        )
+
+        other = User(name="Other", email="other@example.com", role="admin", is_active=1, tenant_id=1)
+        other.set_password("Admin@1234")
+        db.session.add(other)
+        db.session.commit()
+        other_headers = {"Authorization": f"Bearer {create_access_token(identity=str(other.id))}"}
+        self.assertEqual(self.client.patch(
+            f"/api/ai-chat/conversations/{conversation_id}/pin",
+            json={"is_pinned": False}, headers=other_headers,
+        ).status_code, 404)
+        self.assertEqual(self.client.delete(
+            f"/api/ai-chat/conversations/{conversation_id}", headers=other_headers,
+        ).status_code, 404)
+
+        deleted = self.client.delete(
+            f"/api/ai-chat/conversations/{conversation_id}", headers=self.headers,
+        )
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(AIInteraction.query.filter_by(conversation_id=conversation_id).count(), 0)
+
+    @patch("routes.ai_copilot.planned_database_answer")
     def test_history_storage_is_pruned_to_configured_limits(self, planned_answer):
         planned_answer.return_value = ({
             "answer": "Grounded answer.",

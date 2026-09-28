@@ -1,3 +1,4 @@
+import { IconCheck, IconCopy, IconExternalLink, IconPhoto, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
@@ -16,7 +17,7 @@ const TABS = [
 ];
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, updateTenantBranding } = useAuth();
   const [tab, setTab] = useState("integrations");
   const [form, setForm] = useState({});
   const [integrations, setIntegrations] = useState({});
@@ -28,6 +29,7 @@ export default function Settings() {
   const [toast, setToast] = useState(null);
   const mayUpdate = can(user, "settings", "update");
   const mayManage = can(user, "settings", "manage");
+  const [workspaceCodeCopied, setWorkspaceCodeCopied] = useState(false);
 
   const load = async () => {
     try {
@@ -35,6 +37,11 @@ export default function Settings() {
       if (mayManage) requests.push(api.get("/settings/permissions"));
       const [company, integrationStatus, permissions] = await Promise.all(requests);
       setForm(company.data);
+      updateTenantBranding({
+        name: company.data.company_name,
+        logo_url: company.data.logo_url,
+        website: company.data.website,
+      });
       setIntegrations(integrationStatus.data);
       setIntegrationDraft({
         whatsapp_business_account_id: integrationStatus.data.whatsapp?.business_account_id || "",
@@ -58,11 +65,21 @@ export default function Settings() {
     }
   };
 
-  useEffect(() => { load(); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (key, value) => setForm((old) => ({ ...old, [key]: value }));
   const setIntegration = (key, value) => setIntegrationDraft((old) => ({ ...old, [key]: value }));
-  const saveCompany = () => saveCompanyFields("company", ["company_name", "tagline", "website", "email", "phone", "city", "gst_number"], "Company profile saved");
+  const saveCompany = () => {
+    const missing = [
+      ["company_name", "company name"], ["email", "company email"], ["phone", "phone"],
+      ["website", "website"], ["city", "city"],
+    ].find(([field]) => !String(form[field] || "").trim());
+    if (missing) {
+      setToast({ type: "error", message: `Enter the required ${missing[1]}` });
+      return;
+    }
+    saveCompanyFields("company", ["company_name", "tagline", "website", "email", "phone", "city", "gst_number", "logo_url"], "Company profile saved");
+  };
   const saveOptions = () => saveCompanyFields("options", ["course_name_options", "internship_name_options", "business_service_options"], "Lead options saved");
   const saveAI = () => saveCompanyFields("ai", [
     "ai_followups_enabled", "ai_followup_hot_interval_days", "ai_followup_warm_interval_days",
@@ -77,6 +94,9 @@ export default function Settings() {
       const payload = Object.fromEntries(fields.map((field) => [field, form[field]]));
       const { data } = await api.put("/settings/company", payload);
       setForm((old) => ({ ...old, ...data }));
+      if (key === "company") {
+        updateTenantBranding({ name: data.company_name, logo_url: data.logo_url, website: data.website });
+      }
       setToast({ type: "success", message });
     } catch (error) {
       notifyError(error, "Settings save failed", setToast);
@@ -85,11 +105,55 @@ export default function Settings() {
     }
   }
 
+  async function copyWorkspaceCode() {
+    const code = user?.tenant?.slug;
+    if (!code) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const input = document.createElement("textarea");
+        input.value = code;
+        input.setAttribute("readonly", "");
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.appendChild(input);
+        input.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(input);
+        if (!copied) throw new Error("Copy failed");
+      }
+      setWorkspaceCodeCopied(true);
+      setToast({ type: "success", message: "Workspace code copied" });
+      window.setTimeout(() => setWorkspaceCodeCopied(false), 2000);
+    } catch {
+      setToast({ type: "error", message: "Could not copy the workspace code" });
+    }
+  }
+
+  function selectCompanyLogo(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      setToast({ type: "error", message: "Choose a PNG, JPEG or WebP logo" });
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setToast({ type: "error", message: "Logo image must be 1 MB or smaller" });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => set("logo_url", String(reader.result || ""));
+    reader.onerror = () => setToast({ type: "error", message: "Could not read that logo file" });
+    reader.readAsDataURL(file);
+  }
+
   async function saveIntegration(provider) {
     const fields = {
       whatsapp: ["whatsapp_business_account_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
       gmail: ["gmail_address", "gmail_app_password"],
-      google_reviews: ["google_review_url", "google_review_place_id", "google_review_api_key"],
+      google_reviews: ["google_review_url"],
     }[provider];
     setSaving(provider);
     try {
@@ -215,30 +279,56 @@ export default function Settings() {
           <Card>
             <SettingsHead title="Company Profile" description="Core identity used in CRM communication and reports." action={mayUpdate && <Button disabled={saving === "company"} onClick={saveCompany}>{saving === "company" ? "Saving..." : "Save Profile"}</Button>} />
             <div className="settings-form profile-form">
-              <Field label="Company name"><input value={form.company_name || ""} onChange={(e) => set("company_name", e.target.value)} /></Field>
-              <Field label="Company email"><input type="email" value={form.email || ""} onChange={(e) => set("email", e.target.value)} /></Field>
-              <Field label="Phone"><input value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} /></Field>
-              <Field label="Website"><input value={form.website || ""} onChange={(e) => set("website", e.target.value)} /></Field>
-              <Field label="City"><input value={form.city || ""} onChange={(e) => set("city", e.target.value)} /></Field>
+              <div className="field wide">
+                <span>Workspace code</span>
+                <div className="workspace-code-field">
+                  <input value={user?.tenant?.slug || ""} readOnly aria-readonly="true" aria-label="Workspace code" />
+                  <Button type="button" variant="ghost" onClick={copyWorkspaceCode} disabled={!user?.tenant?.slug} aria-label="Copy workspace code">
+                    {workspaceCodeCopied ? <IconCheck size={17} /> : <IconCopy size={17} />}
+                    {workspaceCodeCopied ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+                <small>Share this code with staff who need to sign in. It is managed by the server and cannot be edited here.</small>
+              </div>
+              <div className="company-logo-setting field wide">
+                <span>Company logo</span>
+                <div className="company-logo-editor">
+                  <div className="company-logo-preview">
+                    <img src={form.logo_url || `${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Company logo preview" />
+                  </div>
+                  <div><strong>Logo image</strong><small>PNG, JPEG or WebP. Maximum 1 MB.</small></div>
+                  {mayUpdate && <label className="btn ghost logo-upload-button"><IconPhoto size={17} />Upload logo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={selectCompanyLogo} /></label>}
+                  {mayUpdate && form.logo_url && <button className="btn ghost logo-remove-button" type="button" onClick={() => set("logo_url", "")}><IconTrash size={17} />Remove</button>}
+                </div>
+              </div>
+              <Field label="Company name *"><input required maxLength={150} value={form.company_name || ""} onChange={(e) => set("company_name", e.target.value)} /></Field>
+              <Field label="Company email *"><input required type="email" value={form.email || ""} onChange={(e) => set("email", e.target.value)} /></Field>
+              <Field label="Phone *"><input required type="tel" value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} /></Field>
+              <Field label="Website *">
+                <div className="website-field">
+                  <input required type="url" value={form.website || ""} onChange={(e) => set("website", e.target.value)} placeholder="https://example.com" />
+                  {isHttpUrl(form.website) && <a href={form.website} target="_blank" rel="noreferrer" aria-label="Open company website"><IconExternalLink size={17} /></a>}
+                </div>
+              </Field>
+              <Field label="City *"><input required value={form.city || ""} onChange={(e) => set("city", e.target.value)} /></Field>
               <Field label="GST number"><input value={form.gst_number || ""} onChange={(e) => set("gst_number", e.target.value)} /></Field>
               <Field label="Short tagline" wide><input value={form.tagline || ""} onChange={(e) => set("tagline", e.target.value)} placeholder="How your team describes the business" /></Field>
             </div>
+            <p className="required-note">* Required company information. Logo, GST number and tagline are optional.</p>
           </Card>
 
           <div className="integration-grid">
             <IntegrationCard title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
-              <Field label="WhatsApp Business Account ID"><input inputMode="numeric" value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.replace(/\D/g, ""))} placeholder="123456789012345" /></Field>
               <Field label="Meta phone number ID"><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} />
+              <Field label="WhatsApp Business Account ID (optional)"><input inputMode="numeric" value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.replace(/\D/g, ""))} placeholder="123456789012345" /><small>Needed only for approved WhatsApp template sync.</small></Field>
             </IntegrationCard>
             <IntegrationCard title="Gmail" description="Email follow-ups from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
               <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
               <SecretField label="Google app password" configured={integrations.gmail?.secret_configured} value={integrationDraft.gmail_app_password} onChange={(value) => setIntegration("gmail_app_password", value)} />
             </IntegrationCard>
-            <IntegrationCard title="Google Reviews" description="Review requests and customer feedback sync." state={integrations.google_reviews} saving={saving === "google_reviews"} onSave={() => saveIntegration("google_reviews")} canSave={mayUpdate}>
-              <Field label="Review URL"><input value={integrationDraft.google_review_url || ""} onChange={(e) => setIntegration("google_review_url", e.target.value.trim())} placeholder="https://g.page/.../review" /></Field>
-              <Field label="Google place ID"><input value={integrationDraft.google_review_place_id || ""} onChange={(e) => setIntegration("google_review_place_id", e.target.value.trim())} placeholder="ChIJ..." /></Field>
-              <SecretField label="Places API key" configured={integrations.google_reviews?.secret_configured} value={integrationDraft.google_review_api_key} onChange={(value) => setIntegration("google_review_api_key", value)} />
+            <IntegrationCard title="Google Reviews" description="Send customers directly to your Google review page." state={integrations.google_reviews} saving={saving === "google_reviews"} onSave={() => saveIntegration("google_reviews")} canSave={mayUpdate}>
+              <Field label="Review URL"><input value={integrationDraft.google_review_url || ""} onChange={(e) => setIntegration("google_review_url", e.target.value.trim())} placeholder="https://g.page/.../review" /><small>Customer-facing link used when sending a review request.</small></Field>
             </IntegrationCard>
           </div>
         </div>
@@ -385,7 +475,7 @@ function IntegrationCard({ title, description, state, saving, onSave, canSave, c
       <div className="integration-head"><div><h2>{title}</h2><p>{description}</p></div><Badge tone={state?.configured ? "teal" : "amber"}>{state?.configured ? "Configured" : "Setup needed"}</Badge></div>
       <div className="settings-form compact">{children}</div>
       {canSave && <Button disabled={saving} onClick={onSave}>{saving ? "Saving..." : "Save Configuration"}</Button>}
-      <small className="credential-note">Credentials are stored securely and are never shown again after saving.</small>
+      <small className="credential-note">Secret credentials are stored securely and are never shown again after saving.</small>
     </Card>
   );
 }
@@ -396,6 +486,14 @@ function StatusPill({ good, label }) {
 
 function parseOptions(value) {
   return String(value || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+}
+
+function isHttpUrl(value) {
+  try {
+    return ["http:", "https:"].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
 }
 
 function toggleDay(current, day, checked) {
