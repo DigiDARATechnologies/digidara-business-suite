@@ -104,16 +104,20 @@ jobs:
       - run: npm ci
       - name: Start disposable MySQL 8.4
         run: |
-          docker run -d --name finance-ci-mysql-migrate-${{ github.run_id }} --tmpfs /var/lib/mysql --memory 768m -e MYSQL_ROOT_PASSWORD="$CI_DB_PASSWORD" -e MYSQL_DATABASE="$CI_DB_NAME" -p 127.0.0.1::3306 mysql:8.4
+          docker network create finance-ci-migrate-net-${{ github.run_id }}
+          docker run -d --name finance-ci-mysql-migrate-${{ github.run_id }} --network finance-ci-migrate-net-${{ github.run_id }} --tmpfs /var/lib/mysql --memory 768m -e MYSQL_ROOT_PASSWORD="$CI_DB_PASSWORD" -e MYSQL_DATABASE="$CI_DB_NAME" mysql:8.4
           for i in {1..60}; do docker exec finance-ci-mysql-migrate-${{ github.run_id }} mysqladmin ping -h127.0.0.1 -uroot -p"$CI_DB_PASSWORD" --silent && exit 0; sleep 2; done; exit 1
       - name: Run migrations
         run: |
-          export DB_HOST=127.0.0.1 DB_USER=root DB_PASSWORD="$CI_DB_PASSWORD" DB_NAME="$CI_DB_NAME"
-          export DB_PORT=$(docker port finance-ci-mysql-migrate-${{ github.run_id }} 3306/tcp | awk -F: '{print $2}')
-          npm run migrate:up
+          docker run --rm --network finance-ci-migrate-net-${{ github.run_id }} --user node --read-only --tmpfs /tmp --tmpfs /workspace/backend/node_modules \
+            --mount type=bind,src="$GITHUB_WORKSPACE/products/finance",dst=/workspace,readonly \
+            -e npm_config_cache=/tmp/npm-cache -e DB_HOST=finance-ci-mysql-migrate-${{ github.run_id }} -e DB_PORT=3306 -e DB_USER=root -e DB_PASSWORD="$CI_DB_PASSWORD" -e DB_NAME="$CI_DB_NAME" \
+            -w /workspace/backend node:22-bookworm sh -c 'npm ci && npm run migrate:up'
       - name: Clean job resources
         if: always()
-        run: docker rm -f finance-ci-mysql-migrate-${{ github.run_id }} 2>/dev/null || true
+        run: |
+          docker rm -f finance-ci-mysql-migrate-${{ github.run_id }} 2>/dev/null || true
+          docker network rm finance-ci-migrate-net-${{ github.run_id }} 2>/dev/null || true
 
   tests:
     needs: [deploy]
