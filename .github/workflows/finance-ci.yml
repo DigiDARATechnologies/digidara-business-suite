@@ -109,7 +109,7 @@ jobs:
           for i in {1..60}; do docker exec finance-ci-mysql-migrate-${{ github.run_id }} mysqladmin ping -h127.0.0.1 -uroot -p"$CI_DB_PASSWORD" --silent && exit 0; sleep 2; done; exit 1
       - name: Run migrations
         run: |
-          docker run --rm --network finance-ci-migrate-net-${{ github.run_id }} --user node --read-only --tmpfs /tmp --tmpfs /workspace/backend/node_modules \
+          docker run --rm --network finance-ci-migrate-net-${{ github.run_id }} --user node --read-only --tmpfs /tmp --tmpfs /workspace/backend/node_modules:uid=1000,gid=1000,mode=0755 \
             --mount type=bind,src="$GITHUB_WORKSPACE/products/finance",dst=/workspace,readonly \
             -e npm_config_cache=/tmp/npm-cache -e DB_HOST=finance-ci-mysql-migrate-${{ github.run_id }} -e DB_PORT=3306 -e DB_USER=root -e DB_PASSWORD="$CI_DB_PASSWORD" -e DB_NAME="$CI_DB_NAME" \
             -w /workspace/backend node:22-bookworm sh -c 'npm ci && npm run migrate:up'
