@@ -156,18 +156,20 @@ jobs:
         with: {clean: true}
       - name: Snapshot before deploy
         run: |
-          /usr/local/bin/ci-resource-snapshot.sh
+          /usr/local/bin/ci-resource-snapshot.sh || true
           free -m | awk '/^Mem:/ {print "available_ram_mb=" $7}' >> "$GITHUB_STEP_SUMMARY"
           df -h / | awk 'NR==2 {print "disk_before=" $3 " used, " $4 " free"}' >> "$GITHUB_STEP_SUMMARY"
+          docker system df --format '{{.Type}} {{.Size}}' | awk '$1=="Build" && $2=="Cache" {print "build_cache=" $3}' >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy and smoke test
         run: sudo /usr/local/bin/deploy-finance.sh "${GITHUB_SHA}" "${GITHUB_WORKSPACE}/products/finance"
       - name: Snapshot after deploy
         if: always()
         run: |
-          /usr/local/bin/ci-resource-snapshot.sh
+          /usr/local/bin/ci-resource-snapshot.sh || true
           echo "## Finance deploy" >> "$GITHUB_STEP_SUMMARY"; echo "- SHA: ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
           curl -fsS http://127.0.0.1:18090/api/health >/dev/null && echo "- Smoke test: passed" >> "$GITHUB_STEP_SUMMARY" || echo "- Smoke test: failed" >> "$GITHUB_STEP_SUMMARY"
           free -m | awk '/^Mem:/ {print "- Available RAM after: " $7 " MB"}' >> "$GITHUB_STEP_SUMMARY"; df -h / | awk 'NR==2 {print "- Disk after: " $3 " used, " $4 " free"}' >> "$GITHUB_STEP_SUMMARY"
+          docker system df --format '{{.Type}} {{.Size}}' | awk '$1=="Build" && $2=="Cache" {print "- Build cache: " $3}' >> "$GITHUB_STEP_SUMMARY"
       - name: Clean job resources
         if: always()
         run: docker rm -f finance-ci-mysql-${{ github.run_id }} 2>/dev/null || true
