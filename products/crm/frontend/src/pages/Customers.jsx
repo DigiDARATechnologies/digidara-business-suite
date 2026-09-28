@@ -38,6 +38,7 @@ export default function Customers() {
   const [noteForm, setNoteForm] = useState({ note: "", note_type: "general" });
   const [docForm, setDocForm] = useState({ file: null, description: "" });
   const [toast, setToast] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   const load = () => {
     setLoading(true);
@@ -75,6 +76,16 @@ export default function Customers() {
   const healthTone = useMemo(() => customer360?.health?.label === "healthy" ? "teal" : customer360?.health?.label === "risk" ? "red" : "amber", [customer360]);
   const setFilter = (changes) => setFilters((old) => ({ ...old, ...changes, page: changes.page || 1 }));
   const reload360 = () => selected?.id && api.get(`/customers/${selected.id}/360`).then(({ data }) => { setCustomer360(data); setSelected(data.customer); });
+
+  const exportCustomers = () => {
+    if (exporting) return;
+    setExporting(true);
+    const params = Object.fromEntries(Object.entries(filters).filter(([key, value]) => key !== "page" && value !== "" && value !== "all"));
+    downloadCsv("/customers/export", "customers.csv", params)
+      .then(() => setToast({ type: "success", message: "Customer export downloaded." }))
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Customer export failed." }))
+      .finally(() => setExporting(false));
+  };
 
   const updateCustomer = (changes) => {
     api.put(`/customers/${current.id}`, changes)
@@ -139,7 +150,7 @@ export default function Customers() {
       <form className="customer-search" onSubmit={(event) => { event.preventDefault(); setFilter({ page: 1 }); load(); }}>
         <IconSearch size={17} /><input aria-label="Search customers" placeholder="Search name, phone or email" value={filters.search} onChange={(event) => setFilters((old) => ({ ...old, search: event.target.value }))} />
         <Button>Search</Button>
-        {can(user, "customers", "export") && <Button variant="secondary" type="button" onClick={() => downloadCsv("/customers/export", "customers.csv")}><IconDownload size={16} />Export</Button>}
+        {can(user, "customers", "export") && <Button variant="secondary" type="button" disabled={exporting} onClick={exportCustomers}><IconDownload size={16} />{exporting ? "Exporting..." : "Export"}</Button>}
       </form>
     </Card>
 
@@ -203,6 +214,15 @@ function fileToBase64(file) {
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1]); reader.onerror = reject; reader.readAsDataURL(file); });
 }
 
-function downloadCsv(path, filename) {
-  api.get(path, { responseType: "blob" }).then((response) => { const url = URL.createObjectURL(response.data); const link = document.createElement("a"); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url); });
+function downloadCsv(path, filename, params = {}) {
+  return api.get(path, { params, responseType: "blob" }).then((response) => {
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  });
 }

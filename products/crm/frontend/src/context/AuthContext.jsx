@@ -126,6 +126,10 @@ export function AuthProvider({ children }) {
     } : current);
   }
 
+  function updateCurrentUser(changes) {
+    setUser((current) => current ? { ...current, ...changes } : current);
+  }
+
   async function logout() {
     try {
       await api.post("/auth/logout");
@@ -139,6 +143,6 @@ export function AuthProvider({ children }) {
     }
   }
 
-  const value = useMemo(() => ({ user, loading, login, verifyOtp, resendOtp, updateTenantBranding, logout, isAdmin: user?.role === "admin" }), [user, loading]);
+  const value = useMemo(() => ({ user, loading, login, verifyOtp, resendOtp, updateTenantBranding, updateCurrentUser, logout, isAdmin: user?.role === "admin" }), [user, loading]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

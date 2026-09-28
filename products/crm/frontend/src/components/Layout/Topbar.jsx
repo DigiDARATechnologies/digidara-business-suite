@@ -1,9 +1,12 @@
-import { IconBell, IconCalendarStats, IconCheck, IconChecks, IconMenu2, IconMoon, IconSearch, IconSun, IconX } from "@tabler/icons-react";
+import { IconBell, IconCalendarStats, IconCamera, IconCheck, IconChecks, IconMenu2, IconMoon, IconSearch, IconSun, IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import api from "../../api/client.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { sentenceCase } from "../../utils/text.js";
+import ProfileAvatar from "./ProfileAvatar.jsx";
+import Toast from "../UI/Toast.jsx";
+import { readProfileImage } from "../../utils/profileImage.js";
 
 const titles = {
   dashboard: ["Business Control Centre", "Admin workspace"],
@@ -21,7 +24,7 @@ const titles = {
 };
 
 export default function Topbar({ onMenuClick, navigationOpen = false }) {
-  const { user } = useAuth();
+  const { user, updateCurrentUser } = useAuth();
   const pathname = useLocation().pathname;
   const key = pathname === "/communication/whatsapp" ? "whatsapp" : pathname.split("/")[1] || "dashboard";
   const [title, configuredSubtitle] = titles[key] || titles.dashboard;
@@ -32,6 +35,9 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   const [open, setOpen] = useState(false);
   const [notificationFilter, setNotificationFilter] = useState("all");
   const notifyRef = useRef(null);
+  const profileInputRef = useRef(null);
+  const [profileUploading, setProfileUploading] = useState(false);
+  const [profileToast, setProfileToast] = useState(null);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -107,6 +113,23 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
 
   const visibleNotifications = notificationFilter === "unread" ? unread : notifications;
 
+  const uploadProfilePhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setProfileUploading(true);
+    try {
+      const avatarUrl = await readProfileImage(file);
+      const { data } = await api.put("/auth/profile-photo", { avatar_url: avatarUrl });
+      updateCurrentUser(data);
+      setProfileToast({ type: "success", message: "Profile photo updated." });
+    } catch (error) {
+      setProfileToast({ type: "error", message: error.response?.data?.message || error.message || "Profile photo could not be updated." });
+    } finally {
+      setProfileUploading(false);
+    }
+  };
+
   return (
     <header className="topbar">
       <button className="icon-btn mobile-menu-button" type="button" onClick={onMenuClick} aria-label="Open CRM navigation" aria-expanded={navigationOpen} aria-controls="crm-navigation"><IconMenu2 size={20} /></button>
@@ -169,7 +192,9 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
           </div>
         </div>}
       </div>
-      <div className="avatar" style={{ background: user.avatar_color }}>{user.avatar_initials}</div>
+      <button className="topbar-profile-photo" type="button" onClick={() => profileInputRef.current?.click()} disabled={profileUploading} title={profileUploading ? "Uploading profile photo..." : "Upload profile photo"} aria-label="Upload profile photo"><ProfileAvatar user={user} /><IconCamera className="topbar-profile-camera" size={13} aria-hidden="true" /></button>
+      <input ref={profileInputRef} className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadProfilePhoto} />
+      <Toast toast={profileToast} />
     </header>
   );
 }

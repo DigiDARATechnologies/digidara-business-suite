@@ -10,7 +10,7 @@ from models import (
 )
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
 from services.notification_service import notify_user_and_admins
-from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model
+from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model, validate_profile_image
 
 bp = Blueprint("employees", __name__, url_prefix="/api/employees")
 
@@ -235,7 +235,12 @@ def update(id):
     if user.role == "admin" and (deactivates_user or data.get("role", "admin") != "admin"):
         if User.query.filter_by(tenant_id=current_tenant_id(), role="admin", is_active=1).count() <= 1:
             return jsonify({"message": "At least one active administrator is required."}), 400
-    update_model(user, data, ["name", "phone", "role", "branch", "department", "avatar_color", "is_active"])
+    if "avatar_url" in data:
+        try:
+            data["avatar_url"] = validate_profile_image(data["avatar_url"])
+        except ValueError as error:
+            return jsonify({"message": str(error)}), 400
+    update_model(user, data, ["name", "phone", "role", "branch", "department", "avatar_color", "avatar_url", "is_active"])
     user.avatar_initials = "".join(part[0] for part in user.name.split()[:2]).upper()
     db.session.commit()
     return jsonify(employee_dict(user))

@@ -2,6 +2,7 @@ import { IconBrandWhatsapp, IconBriefcase, IconCalendar, IconChartBar, IconCheck
 import { NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { can, roleLabel } from "../../permissions.js";
+import ProfileAvatar from "./ProfileAvatar.jsx";
 
 const items = [
   ["Main", "Dashboard", "/dashboard", IconLayoutDashboard, "dashboard"],
@@ -33,7 +34,7 @@ export default function Sidebar({ open = false, onClose }) {
         const head = group !== section; section = group;
         return <div key={href}>{head && <p className="nav-head">{group}</p>}<NavLink to={href}><Icon size={18} />{label}</NavLink></div>;
       })}</nav>
-      <footer><div className="avatar" style={{ background: user.avatar_color }}>{user.avatar_initials}</div><div><strong>{user.name}</strong><span>{user.role_label || roleLabel(user.permission_role || user.role)} · {user.tenant?.name || "Workspace"}</span></div><button className="icon-btn" onClick={logout} title="Logout"><IconLogout size={18} /></button></footer>
+      <footer><ProfileAvatar user={user} className="sidebar-profile-avatar" /><div><strong>{user.name}</strong><span>{user.role_label || roleLabel(user.permission_role || user.role)} · {user.tenant?.name || "Workspace"}</span></div><button className="icon-btn" onClick={logout} title="Logout"><IconLogout size={18} /></button></footer>
     </aside>
   );
 }

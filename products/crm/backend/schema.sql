@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS users (
     department      VARCHAR(80) NULL,
     avatar_initials VARCHAR(10) NULL,
     avatar_color    VARCHAR(20) NOT NULL DEFAULT '#534AB7',
+    avatar_url      MEDIUMTEXT NULL,
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_login      DATETIME NULL,
@@ -1383,6 +1384,7 @@ CALL add_column_if_missing('users', 'branch', 'VARCHAR(100) NULL');
 CALL add_column_if_missing('users', 'phone', 'VARCHAR(40) NULL');
 CALL add_column_if_missing('users', 'otp_secret', 'VARCHAR(255) NULL');
 CALL add_column_if_missing('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
+CALL add_column_if_missing('users', 'avatar_url', 'MEDIUMTEXT NULL');
 CALL modify_column_if_exists('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('login_otp_challenges', 'send_attempts', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0');
 CALL add_column_if_missing('login_otp_challenges', 'delivery_status', 'VARCHAR(20) NOT NULL DEFAULT ''pending''');

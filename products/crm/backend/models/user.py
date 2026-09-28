@@ -1,5 +1,6 @@
 from datetime import datetime
 from werkzeug.security import check_password_hash, generate_password_hash
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from extensions import db
 
 
@@ -28,6 +29,7 @@ class User(db.Model):
     department = db.Column(db.Text)
     avatar_initials = db.Column(db.Text)
     avatar_color = db.Column(db.Text, default="#534AB7")
+    avatar_url = db.Column(db.Text().with_variant(MEDIUMTEXT(), "mysql"))
     is_active = db.Column(db.Integer, default=1)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_login = db.Column(db.DateTime)
@@ -53,6 +55,7 @@ class User(db.Model):
             "department": self.department,
             "avatar_initials": self.avatar_initials,
             "avatar_color": self.avatar_color,
+            "avatar_url": self.avatar_url,
             "is_active": bool(self.is_active),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "last_login": self.last_login.isoformat() if self.last_login else None,
