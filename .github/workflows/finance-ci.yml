@@ -56,7 +56,38 @@ jobs:
         if: always()
         run: |
           docker rm -f finance-ci-mysql-${{ github.run_id }} 2>/dev/null || true
-          docker image rm -f digidara-finance-backend:ci-${{ github.run_id }} digidara-finance-frontend:ci-${{ github.run_id }} 2>/dev/null || true
+
+  security:
+    name: Security report (non-blocking)
+    needs: [build]
+    if: always()
+    continue-on-error: true # TEMPORARY report-only; make blocking once baseline is clean
+    runs-on: [self-hosted, digidara-test]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {clean: true, fetch-depth: 2}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: products/finance/backend/package-lock.json}
+      - name: Audit production dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/finance-security"
+          (cd products/finance/backend && npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/finance-security/backend-audit.json") || true
+          (cd products/finance/frontend && npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/finance-security/frontend-audit.json") || true
+          echo "## Finance security (report-only)" >> "$GITHUB_STEP_SUMMARY"
+          for f in "$RUNNER_TEMP"/finance-security/*audit.json; do echo "- $(basename "$f"): $(grep -o '"high"[[:space:]]*:[[:space:]]*[0-9]*' "$f" | head -1 || true), $(grep -o '"critical"[[:space:]]*:[[:space:]]*[0-9]*' "$f" | head -1 || true)" >> "$GITHUB_STEP_SUMMARY"; done
+      - name: Scan Finance images with Trivy
+        run: |
+          cache="$RUNNER_WORKSPACE/.trivy-finance-cache"; mkdir -p "$cache"
+          for image in digidara-finance-backend:ci-${{ github.run_id }} digidara-finance-frontend:ci-${{ github.run_id }}; do docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$cache:/root/.cache/trivy" aquasec/trivy:0.57.1 image --severity HIGH,CRITICAL --ignore-unfixed "$image" || true; done
+          echo "- Trivy cache: $(du -sh "$cache" | awk '{print $1}')" >> "$GITHUB_STEP_SUMMARY"
+      - name: Scan changed Finance files for secrets
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" zricethezav/gitleaks:v8.21.2 detect --source=/repo --log-opts="HEAD^..HEAD" --no-banner || true
+          echo "- Gitleaks: completed on changed files; findings are report-only." >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean job containers
+        if: always()
+        run: docker rm -f finance-ci-mysql-${{ github.run_id }} 2>/dev/null || true
 
   migrate-check:
     runs-on: [self-hosted, digidara-test]
@@ -175,3 +206,21 @@ jobs:
       - name: Clean job resources
         if: always()
         run: docker rm -f finance-ci-mysql-${{ github.run_id }} 2>/dev/null || true
+
+  notify:
+    needs: [build, migrate-check, migrate-check-real-data, deploy, tests, security]
+    if: always()
+    runs-on: [self-hosted, digidara-test]
+    timeout-minutes: 5
+    steps:
+      - name: Notify on gating failure
+        env:
+          WEBHOOK: ${{ secrets.FINANCE_ALERT_WEBHOOK }}
+          RESULTS: ${{ toJson(needs) }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then echo 'alert webhook not configured'; exit 0; fi
+          if echo "$RESULTS" | grep -q '"result":"failure"'; then
+            curl -fsS -X POST -H 'Content-Type: application/json' --data "{\"text\":\"Finance CI/CD failed: $GITHUB_REPOSITORY $GITHUB_REF $GITHUB_SHA $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}" "$WEBHOOK"
+          else
+            echo 'all gating jobs passed; no alert sent'
+          fi

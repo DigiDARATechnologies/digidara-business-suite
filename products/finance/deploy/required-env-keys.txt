@@ -1,0 +1,4 @@
+# Required for the Finance compose stack to start safely. Names only; no values.
+DB_NAME
+DB_PASSWORD
+JWT_SECRET
