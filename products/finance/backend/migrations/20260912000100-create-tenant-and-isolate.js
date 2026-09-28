@@ -73,6 +73,11 @@ export const up = async (queryInterface, Sequelize) => {
       });
     }
   }
+
+  const paymentIndexes = await queryInterface.showIndex('Payments');
+  if (!paymentIndexes.some((index) => index.name === 'payments_tenant_idempotency_key_uq')) {
+    await queryInterface.addIndex('Payments', ['tenantId', 'idempotencyKey'], { name: 'payments_tenant_idempotency_key_uq', unique: true });
+  }
 };
 
 export const down = async (queryInterface, Sequelize) => {
