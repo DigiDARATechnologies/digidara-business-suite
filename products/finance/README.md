@@ -179,3 +179,5 @@ npm test --prefix backend
 # Build frontend production bundle
 npm run build --prefix frontend
 ```
+
+<!-- CI/CD pilot deployment marker. -->
