@@ -170,11 +170,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {clean: true}
-      - uses: actions/setup-node@v4
-        with: {node-version: 22, cache: npm, cache-dependency-path: products/finance/backend/package-lock.json}
-      - run: npm ci
-        working-directory: products/finance/backend
       - name: Restore backup into disposable MySQL and migrate
+        # The helper runs npm and migration code only in a non-root, read-only Node container.
         run: sudo /usr/local/bin/finance-real-data-migrate-check.sh "${GITHUB_RUN_ID}" "${GITHUB_WORKSPACE}/products/finance"
       - name: Clean job resources
         if: always()
