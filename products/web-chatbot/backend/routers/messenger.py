@@ -12,7 +12,7 @@ from ai_client import generate_reply
 from auth import AuthenticatedUser, current_user
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
-from handoff import HANDOFF_REPLY, requests_handoff
+from handoff import HANDOFF_REPLY, notify_handoff, requests_handoff
 from messenger_client import (
     MessengerAPIError, exchange_code_for_page_token, fetch_page_name, send_messenger_text, subscribe_page,
 )
@@ -188,6 +188,7 @@ def _handle_inbound_message(db: Session, page_id: str, visitor_id: str, text: st
         db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="agent", text=HANDOFF_REPLY))
         db.commit()
         _send_reply(connection, visitor_id, HANDOFF_REPLY, agent.id)
+        notify_handoff(db, tenant_id=tenant_id, agent_name=agent.name, channel="messenger", visitor_message=text)
         return
     # Contacted is the durable handoff flag: do not let AI resume on later messages.
     if lead.stage == "Contacted":

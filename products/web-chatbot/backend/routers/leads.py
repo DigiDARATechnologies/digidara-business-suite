@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 from auth import AuthenticatedUser, current_user
 from crm_outbox_service import deliver_pending, enqueue_lead
 from database import get_db
-from lead_validation import is_valid_email, normalize_phone
+from lead_validation import is_valid_email, is_valid_name, looks_like_question, normalize_phone
 from models import Agent, Conversation, Lead, Tenant
 from rate_limit import enforce_leads_limits
-from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse, LeadOut
+from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse, LeadOut, LeadUpdate
 from widget_domains import enforce_widget_origin
 
 logger = logging.getLogger("digidara.leads")
@@ -36,6 +36,42 @@ def list_leads(
         .limit(limit)
     )
     return list(db.scalars(statement))
+
+
+@router.patch("/{lead_id}", response_model=LeadOut)
+def update_lead(
+    lead_id: str,
+    body: LeadUpdate,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> Lead:
+    """Let the business owner correct a captured lead's details directly --
+    e.g. a mistyped phone number the visitor never got a chance to fix in
+    conversation -- or move it through the CRM pipeline stages.
+    """
+    lead = db.scalar(select(Lead).where(Lead.id == lead_id, Lead.tenant_id == user.tenant_id))
+    if lead is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+
+    updates = body.model_dump(exclude_unset=True)
+    if "email" in updates and updates["email"] is not None and not is_valid_email(updates["email"]):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Email must be a valid email address.")
+    if "phone" in updates and updates["phone"] is not None:
+        normalized = normalize_phone(updates["phone"])
+        if normalized is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Phone must be a valid phone number.")
+        updates["phone"] = normalized
+    if "name" in updates and updates["name"] is not None:
+        name_value = updates["name"].strip()
+        if name_value and not is_valid_name(name_value):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Name doesn't look like a valid name.")
+        updates["name"] = name_value or None
+
+    for field, value in updates.items():
+        setattr(lead, field, value)
+    db.commit()
+    db.refresh(lead)
+    return lead
 
 
 class SyncTriggerRequest(BaseModel):
@@ -126,6 +162,17 @@ def _validate_and_extract(
                 errors.append(f"{label} must be a valid phone number.")
                 continue
             value = normalized_phone
+        if field_type == "text":
+            # A question ("what are your hours?") answered while the bot is
+            # waiting for a text field (e.g. address) is a deflection, not an
+            # answer -- storing it as the field's value silently loses both
+            # the visitor's real question and the field. Re-prompt instead.
+            if looks_like_question(value):
+                errors.append(f"That looked like a question rather than your {label.lower()} -- please answer with your {label.lower()}.")
+                continue
+            if "name" in label.lower() and not is_valid_name(value):
+                errors.append(f"{label} doesn't look like a valid name.")
+                continue
 
         cleaned[key] = value
         if field_type == "email" and email is None:

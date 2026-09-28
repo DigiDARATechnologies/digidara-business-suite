@@ -1,4 +1,13 @@
+import logging
 import re
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from email_client import EmailNotConfigured, send_email
+from models import User
+
+logger = logging.getLogger("digidara.handoff")
 
 # Short generic words only trigger a handoff when they're the ENTIRE (trimmed)
 # message -- matching them as a substring of a longer message would
@@ -20,7 +29,10 @@ REQUEST_PHRASES = [
 
 _REQUEST_PATTERN = re.compile(r"\b(?:" + "|".join(re.escape(p) for p in REQUEST_PHRASES) + r")\b")
 
-HANDOFF_REPLY = "Thanks — I've handed this conversation to a person. A team member will reply as soon as possible."
+HANDOFF_REPLY = (
+    "Thanks — I've flagged this conversation for our team to follow up personally. "
+    "They'll reach out as soon as they can."
+)
 
 
 def requests_handoff(text: str) -> bool:
@@ -39,3 +51,30 @@ def requests_handoff(text: str) -> bool:
     if trimmed in EXACT_PHRASES:
         return True
     return bool(_REQUEST_PATTERN.search(normalized))
+
+
+def notify_handoff(db: Session, *, tenant_id: str, agent_name: str, channel: str, visitor_message: str) -> None:
+    """Emails the tenant's owner that a visitor asked for a human. Best
+    effort: a notification failure (unconfigured SMTP, network error, etc.)
+    must never break message delivery to the visitor, so this only logs.
+    """
+    # Team seats are out of scope for now (see PROJECT_SPEC.md) -- every
+    # tenant has exactly one user, so no ordering is needed to pick "the"
+    # owner.
+    owner = db.scalar(select(User).where(User.tenant_id == tenant_id))
+    if owner is None:
+        return
+    try:
+        send_email(
+            to=owner.email,
+            subject=f"{agent_name}: a visitor asked to speak with a person",
+            body=(
+                f"A visitor on {channel} asked to speak with a person while chatting with "
+                f"{agent_name}.\n\nTheir message:\n\"{visitor_message}\"\n\n"
+                "Open your Digidara dashboard's Leads tab to reply."
+            ),
+        )
+    except EmailNotConfigured:
+        logger.info("Handoff notification skipped for tenant %s: email not configured.", tenant_id)
+    except Exception:
+        logger.exception("Failed to send handoff notification email for tenant %s", tenant_id)

@@ -24,3 +24,18 @@ export async function listLeads(token: string, limit: number = 20): Promise<Lead
   if (!res.ok) throw new Error("Could not load leads.");
   return res.json();
 }
+
+export type LeadUpdateInput = Partial<Pick<Lead, "name" | "email" | "phone" | "stage">>;
+
+export async function updateLead(token: string, leadId: string, input: LeadUpdateInput): Promise<Lead> {
+  const res = await fetch(apiUrl(`/api/leads/${leadId}`), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error((detail && typeof detail.detail === "string" && detail.detail) || "Could not update lead.");
+  }
+  return res.json();
+}

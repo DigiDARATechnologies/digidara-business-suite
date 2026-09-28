@@ -10,6 +10,7 @@ from ai_client import extract_lead_intelligence, generate_reply
 from auth import AuthenticatedUser, optional_current_user
 from database import get_db
 from embeddings import cosine_similarity, embed_texts
+from lead_validation import is_valid_email, is_valid_name, looks_like_question, normalize_phone
 from models import Agent, Conversation, KnowledgeChunk, Lead, Message, Tenant, TokenUsage
 from rate_limit import enforce_chat_history_limits, enforce_chat_limits
 from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, ChatHistoryMessage, ChatHistoryResponse, ChatRequest, ChatResponse
@@ -176,8 +177,23 @@ def _build_system_prompt(
     agent: Agent, knowledge_chunks: list[KnowledgeChunk], missing_lead_fields: list[dict] | None = None
 ) -> str:
     parts = [
-        f"You are {agent.name}, an AI assistant for a business. Tone: {agent.tone}."
+        f"You are {agent.name}, an AI assistant for a business. Tone: {agent.tone}.",
+        "You reply once per visitor message and have no ability to check something and message "
+        "back later -- there is no background process that will follow up. Never say things like "
+        "\"hold on\", \"give me a moment\", \"let me check and get back to you\", or anything else "
+        "implying a delayed or asynchronous follow-up. If you don't have an answer right now, say "
+        "so plainly in this same reply instead of promising to look into it.",
     ]
+
+    if agent.channel in ("website", "whatsapp"):
+        parts.append(
+            "You cannot transfer, connect, or hand this conversation off to a human team member -- "
+            "that capability does not exist on this channel. Never say things like \"I'll connect "
+            "you with a person\" or \"I've handed this off to our team\". If the visitor insists on "
+            "speaking to a human, tell them plainly that you're an AI assistant here and point them "
+            "to any contact details in the knowledge base (e.g. an email or phone number), if any "
+            "are available."
+        )
 
     if missing_lead_fields:
         labels = ", ".join(f.get("label", f.get("key", "")) for f in missing_lead_fields)
@@ -282,9 +298,11 @@ def _update_lead_intelligence(db: Session, agent: Agent, lead: Lead, conversatio
         return
 
     if intel.fields:
-        merged = dict(lead.custom_fields or {})
-        merged.update(intel.fields)
-        lead.custom_fields = merged
+        # The extraction prompt is instructed to only pull real, well-formed
+        # answers, but an LLM can still slip -- re-validate with the same
+        # checks the website widget's structured form uses before trusting
+        # anything into the lead record, instead of storing it blind.
+        accepted: dict[str, str] = {}
         for field in fields_schema:
             key = field.get("key")
             value = intel.fields.get(key) if key else None
@@ -292,12 +310,28 @@ def _update_lead_intelligence(db: Session, agent: Agent, lead: Lead, conversatio
                 continue
             field_type = field.get("type", "text")
             label = field.get("label", key)
-            if field_type == "email" and not lead.email:
+            if field_type == "email":
+                if not is_valid_email(value):
+                    continue
                 lead.email = value
-            elif field_type == "phone" and not lead.phone:
+            elif field_type == "phone":
+                normalized = normalize_phone(value)
+                if normalized is None:
+                    continue
+                value = normalized
                 lead.phone = value
-            elif field_type == "text" and not lead.name and "name" in label.lower():
-                lead.name = value
+            elif field_type == "text":
+                if looks_like_question(value):
+                    continue
+                if "name" in label.lower():
+                    if not is_valid_name(value):
+                        continue
+                    lead.name = value
+            accepted[key] = value
+        if accepted:
+            merged = dict(lead.custom_fields or {})
+            merged.update(accepted)
+            lead.custom_fields = merged
 
     if intel.score:
         lead.lead_score = intel.score
@@ -339,6 +373,10 @@ def chat(
             db.flush()
         if lead.stage != "Contacted":
             _update_lead_intelligence(db, agent, lead, conversation.id)
+        # No human handoff on the website widget by design -- unlike
+        # Messenger/Instagram (real social accounts a business actively
+        # monitors), the widget's visitors are anonymous website traffic;
+        # the AI just keeps answering instead of claiming to escalate.
 
     # _load_history includes the visitor message just added above (it's the
     # last entry once reversed into chronological order), so the prior

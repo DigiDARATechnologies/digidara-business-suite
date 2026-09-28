@@ -297,6 +297,28 @@ class LeadOut(BaseModel):
     created_at: datetime
 
 
+LEAD_STAGES = ("New", "Contacted", "Qualified", "Won", "Lost")
+
+
+class LeadUpdate(BaseModel):
+    """Body for PATCH /api/leads/{id} -- lets the business owner fix a
+    mistyped or corrected detail directly, without waiting for the visitor
+    to mention it again in conversation."""
+
+    name: str | None = Field(default=None, max_length=255)
+    email: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=50)
+    stage: str | None = None
+    custom_fields: dict[str, str] | None = None
+
+    @field_validator("stage")
+    @classmethod
+    def validate_stage(cls, v: str | None) -> str | None:
+        if v is not None and v not in LEAD_STAGES:
+            raise ValueError(f"stage must be one of: {', '.join(LEAD_STAGES)}")
+        return v
+
+
 class CrmCredentialUpdate(BaseModel):
     """Body for PUT /api/crm-credentials.
 

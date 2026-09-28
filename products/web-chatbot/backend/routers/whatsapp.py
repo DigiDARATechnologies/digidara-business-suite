@@ -340,6 +340,9 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
 
     _update_lead_intelligence(db, agent, lead, conversation.id)
 
+    # No human handoff on WhatsApp by design (product decision) -- the AI
+    # keeps answering rather than claiming to escalate to a person.
+
     # Same retrieval + system-prompt + generation path the website widget
     # uses — one AI "brain" behind every channel.
     missing_lead_fields = _missing_required_lead_fields(agent, lead)

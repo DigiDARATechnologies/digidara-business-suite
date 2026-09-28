@@ -168,7 +168,7 @@
       ".dg-qq-btn svg{width:12px;height:12px;flex-shrink:0;color:#94a3b8}",
       /* Chat input bar */
       "#dg-form{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #e2e8f0;background:#fff;flex-shrink:0}",
-      "#dg-input{flex:1;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px;font-size:13.5px;outline:none;resize:none;color:#1e293b;transition:border-color .15s;line-height:1.4}",
+      "#dg-input{flex:1;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px;font-size:13.5px;outline:none;resize:none;color:#1e293b;transition:border-color .15s;line-height:1.4;font-family:inherit;max-height:96px;overflow-y:auto}",
       "#dg-input:focus{border-color:" + themeColor + ";box-shadow:0 0 0 3px rgba(" + colorRgb + ",.12)}",
       "#dg-input::placeholder{color:#94a3b8}",
       "#dg-send{width:38px;height:38px;border-radius:10px;background:" + themeColor + ";border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s,transform .1s;align-self:flex-end}",
@@ -262,7 +262,7 @@
         '<div id="dg-qq-list"></div>' +
       '</div>' +
       '<form id="dg-form" autocomplete="off" novalidate>' +
-        '<input id="dg-input" type="text" placeholder="Type a message..." maxlength="2000" autocomplete="off"/>' +
+        '<textarea id="dg-input" rows="1" placeholder="Type a message..." maxlength="2000"></textarea>' +
         '<button type="submit" id="dg-send" aria-label="Send"><svg viewBox="0 0 20 20"><path d="M3.105 2.289a.75.75 0 00-.826.95l1.414 4.925A1.5 1.5 0 005.135 9.25h6.115a.75.75 0 010 1.5H5.135a1.5 1.5 0 00-1.442 1.086l-1.414 4.926a.75.75 0 00.826.95 28.897 28.897 0 0015.293-7.155.75.75 0 000-1.114A28.897 28.897 0 003.105 2.289z" /></svg></button>' +
       '</form>' +
       '<div id="dg-brand">Powered by <a href="https://digidara.com" target="_blank" rel="noopener">Digidara</a></div>' +
@@ -305,11 +305,10 @@
     return leadCaptureFields.filter(function (f) { return f.mode !== "hidden"; });
   }
 
-  function fieldInputType(field) {
-    // Deliberately never "number": that input type blocks non-numeric
-    // characters at the browser level, which would silently swallow the
-    // "skip" keyword on optional fields. "email"/"tel" are safe — they
-    // don't restrict what can be typed, just hint the mobile keyboard.
+  function fieldInputMode(field) {
+    // "inputmode" only hints the mobile keyboard layout -- unlike an
+    // <input type="number">, it never blocks any character, so it can't
+    // swallow the "skip" keyword on optional fields.
     if (field.type === "email") return "email";
     if (field.type === "phone") return "tel";
     return "text";
@@ -344,7 +343,7 @@
     setTimeout(function () {
       appendMessage(promptText, "bot");
       input.placeholder = "Enter your " + field.label.toLowerCase() + "...";
-      input.type = fieldInputType(field);
+      input.setAttribute("inputmode", fieldInputMode(field));
       input.focus();
     }, 260);
   }
@@ -353,13 +352,35 @@
   // since this runs in the browser and that runs server-side. The server
   // re-validates independently; this is the fast, friendly first line so a
   // visitor gets an immediate re-prompt instead of a silently dropped lead.
+  //
+  // The lookahead requires the domain label right after "@" (up to the
+  // first dot) to contain a letter, not just the TLD -- otherwise
+  // "987654321@23.com" passes as "valid" despite an all-digit domain no
+  // real business would have.
   function isValidEmail(value) {
-    return /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(value);
+    return /^[^@\s]+@(?=[^.\s@]*[A-Za-z])[^@\s]+\.[A-Za-z]{2,}$/.test(value);
   }
 
   function normalizePhone(value) {
     var cleaned = value.replace(/[\s\-().]/g, "");
     return /^\+?\d{7,15}$/.test(cleaned) ? cleaned : null;
+  }
+
+  // A person's name should contain at least one letter -- catches a phone
+  // number or other digits mistakenly typed into a "name" field.
+  function isValidName(value) {
+    return /[A-Za-z]/.test(value);
+  }
+
+  var QUESTION_WORDS = ["what", "why", "how", "when", "where", "who", "which", "can", "could", "do", "does", "is", "are", "will", "would"];
+  // Whether an answer looks like the visitor asking something instead of
+  // answering -- e.g. a question sent while the bot is waiting for an
+  // address should be re-prompted, not silently stored as the address.
+  function looksLikeQuestion(value) {
+    var trimmed = value.trim();
+    if (/\?$/.test(trimmed)) return true;
+    var firstWord = (trimmed.split(" ")[0] || "").toLowerCase().replace(/[?.,!]+$/, "");
+    return QUESTION_WORDS.indexOf(firstWord) !== -1;
   }
 
   function handleLeadAnswer(rawText) {
@@ -369,25 +390,36 @@
     var skipped = field.mode === "optional" && (lower === "skip" || lower === "no" || lower === "none" || lower === "n/a");
     appendMessage(rawText, "user");
 
+    function reprompt(message) {
+      setTimeout(function () {
+        appendMessage(message, "bot");
+        input.focus();
+      }, 260);
+    }
+
     if (!skipped) {
       if (field.type === "email" && !isValidEmail(trimmed)) {
-        setTimeout(function () {
-          appendMessage("That doesn't look like a valid email address. Could you try again?", "bot");
-          input.focus();
-        }, 260);
+        reprompt("That doesn't look like a valid email address. Could you try again?");
         return;
       }
       if (field.type === "phone") {
         var normalizedPhone = normalizePhone(trimmed);
         if (normalizedPhone === null) {
-          setTimeout(function () {
-            appendMessage("That doesn't look like a valid phone number. Could you try again?", "bot");
-            input.focus();
-          }, 260);
+          reprompt("That doesn't look like a valid phone number. Could you try again?");
           return;
         }
         collectedLead[field.key] = normalizedPhone;
       } else {
+        if (looksLikeQuestion(trimmed)) {
+          reprompt("Happy to help with that in just a moment! First, could you share your " + field.label.toLowerCase() + "?");
+          return;
+        }
+        if (field.key === "name" || field.label.toLowerCase().indexOf("name") !== -1) {
+          if (!isValidName(trimmed)) {
+            reprompt("That doesn't look like a valid " + field.label.toLowerCase() + ". Could you try again?");
+            return;
+          }
+        }
         collectedLead[field.key] = trimmed;
       }
     }
@@ -420,7 +452,7 @@
   function finishLeadCapture() {
     leadPhase = false;
     input.placeholder = "Type a message...";
-    input.type = "text";
+    input.setAttribute("inputmode", "text");
 
     if (pendingOriginalMessage) {
       var msg = pendingOriginalMessage;
@@ -661,6 +693,7 @@
     var text = input.value.trim();
     if (!text || sendBtn.disabled) return;
     input.value = "";
+    input.style.height = "auto";
 
     if (leadPhase) {
       handleLeadAnswer(text);
@@ -688,5 +721,12 @@
       e.preventDefault();
       form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
     }
+  });
+
+  // Auto-grow the textarea as the visitor types a multi-line message
+  // (Shift+Enter), capped by #dg-input's CSS max-height (scrolls beyond that).
+  input.addEventListener("input", function () {
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
   });
 })();

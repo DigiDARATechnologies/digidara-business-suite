@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { Agent, AgentChannel, TONES, createAgent, listAgents } from "../../lib/agents";
 import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
-import { Lead, listLeads } from "../../lib/leads";
+import { Lead, listLeads, updateLead } from "../../lib/leads";
 import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
 import { Button, Card, ChannelBadge, ChannelIcon, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 import AgentWorkspace from "./AgentWorkspace";
@@ -282,7 +282,7 @@ export default function DashboardPage() {
         {/* Scrollable content */}
         <main className="relative z-10 flex flex-1 flex-col gap-5 p-6">
           {view === "leads" ? (
-            <LeadsPage leads={leads} loading={loadingLeads} onRefresh={() => token && refreshLeads(token)} />
+            <LeadsPage token={token} leads={leads} loading={loadingLeads} onRefresh={() => token && refreshLeads(token)} />
           ) : (
           <>
           {/* Welcome panel */}
@@ -439,6 +439,7 @@ export default function DashboardPage() {
           {/* Agent workspace */}
           {selectedAgent && token && (
             <AgentWorkspace
+              key={selectedAgent.id}
               token={token}
               agent={selectedAgent}
               widgetKey={tenant?.widget_key ?? null}
@@ -484,9 +485,12 @@ function LeadScoreBadge({ score, reason }: { score: string; reason: string | nul
 const LEAD_SCORE_FILTERS = ["All", "Hot", "Warm", "Cold"] as const;
 const LEAD_CHANNEL_FILTERS = ["All", "website", "whatsapp", "messenger", "instagram"] as const;
 
-function LeadsPage({ leads, loading, onRefresh }: { leads: Lead[]; loading: boolean; onRefresh: () => void }) {
+const LEAD_STAGES = ["New", "Contacted", "Qualified", "Won", "Lost"] as const;
+
+function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null; leads: Lead[]; loading: boolean; onRefresh: () => void }) {
   const [scoreFilter, setScoreFilter] = useState<(typeof LEAD_SCORE_FILTERS)[number]>("All");
   const [channelFilter, setChannelFilter] = useState<(typeof LEAD_CHANNEL_FILTERS)[number]>("All");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const filtered = leads.filter(
     (lead) =>
@@ -557,33 +561,112 @@ function LeadsPage({ leads, loading, onRefresh }: { leads: Lead[]; loading: bool
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {filtered.map((lead) => (
-              <div key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-sm font-semibold text-white">
-                    {(lead.name || lead.phone || "?").charAt(0).toUpperCase()}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-900">{lead.name || lead.phone || "Anonymous visitor"}</p>
-                    <p className="mt-0.5 truncate text-xs text-slate-400">
-                      {[lead.email, lead.phone].filter(Boolean).join(" · ") || "No contact details"}
-                    </p>
+            {filtered.map((lead) =>
+              editingId === lead.id ? (
+                <LeadEditRow
+                  key={lead.id}
+                  token={token}
+                  lead={lead}
+                  onCancel={() => setEditingId(null)}
+                  onSaved={() => { setEditingId(null); onRefresh(); }}
+                />
+              ) : (
+                <div key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-sm font-semibold text-white">
+                      {(lead.name || lead.phone || "?").charAt(0).toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-900">{lead.name || lead.phone || "Anonymous visitor"}</p>
+                      <p className="mt-0.5 truncate text-xs text-slate-400">
+                        {[lead.email, lead.phone].filter(Boolean).join(" · ") || "No contact details"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ChannelBadge channel={lead.channel} label={lead.channel.charAt(0).toUpperCase() + lead.channel.slice(1)} />
+                    {lead.lead_score && <LeadScoreBadge score={lead.lead_score} reason={lead.lead_score_reason} />}
+                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-600">
+                      {lead.stage}
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      {new Date(lead.created_at).toLocaleString()}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(lead.id)}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800"
+                    >
+                      Edit
+                    </button>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <ChannelBadge channel={lead.channel} label={lead.channel.charAt(0).toUpperCase() + lead.channel.slice(1)} />
-                  {lead.lead_score && <LeadScoreBadge score={lead.lead_score} reason={lead.lead_score_reason} />}
-                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-600">
-                    {lead.stage}
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    {new Date(lead.created_at).toLocaleString()}
-                  </span>
-                </div>
-              </div>
-            ))}
+              )
+            )}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function LeadEditRow({ token, lead, onCancel, onSaved }: {
+  token: string | null; lead: Lead; onCancel: () => void; onSaved: () => void;
+}) {
+  const [name, setName] = useState(lead.name || "");
+  const [email, setEmail] = useState(lead.email || "");
+  const [phone, setPhone] = useState(lead.phone || "");
+  const [stage, setStage] = useState(lead.stage);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSave() {
+    if (!token) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await updateLead(token, lead.id, {
+        name: name.trim() || undefined,
+        email: email.trim() || undefined,
+        phone: phone.trim() || undefined,
+        stage,
+      });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save lead");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 bg-indigo-50/40 px-5 py-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+        <div>
+          <Label>Name</Label>
+          <Input type="text" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div>
+          <Label>Email</Label>
+          <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        <div>
+          <Label>Phone</Label>
+          <Input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        </div>
+        <div>
+          <Label>Stage</Label>
+          <Select value={stage} onChange={(e) => setStage(e.target.value)}>
+            {LEAD_STAGES.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </Select>
+        </div>
+      </div>
+      <FieldError>{error}</FieldError>
+      <div className="flex items-center gap-2">
+        <Button type="button" loading={saving} onClick={handleSave}>{saving ? "Saving..." : "Save"}</Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
   );
