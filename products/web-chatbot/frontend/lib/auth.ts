@@ -46,6 +46,51 @@ export async function login(email: string, password: string): Promise<AuthRespon
   return res.json();
 }
 
+export type GoogleStatus = { enabled: boolean; signup_enabled: boolean };
+
+export async function fetchGoogleStatus(): Promise<GoogleStatus> {
+  try {
+    const res = await fetch(apiUrl("/api/auth/google/status"));
+    if (res.ok) return res.json();
+  } catch {
+    // treat an unreachable API as "Google sign-in not available"
+  }
+  return { enabled: false, signup_enabled: false };
+}
+
+// Full-page navigations: the backend redirects to Google and back.
+export function googleLoginUrl(): string {
+  return apiUrl("/api/auth/google/start");
+}
+
+export function googleSignupUrl(businessName: string): string {
+  return apiUrl(`/api/auth/google/signup/start?business_name=${encodeURIComponent(businessName)}`);
+}
+
+export async function exchangeGoogleCode(code: string): Promise<AuthResponse> {
+  const res = await fetch(apiUrl("/api/auth/google/exchange"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  if (!res.ok) throw new Error(await parseErrorDetail(res));
+  return res.json();
+}
+
+const GOOGLE_ERRORS: Record<string, string> = {
+  no_account: "No account uses that Google email yet. Create an account first.",
+  cancelled: "Google sign-in was cancelled.",
+  expired: "That sign-in attempt expired. Please try again.",
+  verification_failed: "We couldn't verify your Google account. Please try again.",
+  disabled: "Google sign-in is not available right now.",
+  invalid_request: "Google sign-in failed. Please try again.",
+};
+
+export function googleErrorMessage(code: string | null): string | null {
+  if (!code) return null;
+  return GOOGLE_ERRORS[code] || "Google sign-in failed. Please try again.";
+}
+
 export async function forgotPassword(email: string): Promise<void> {
   const res = await fetch(apiUrl("/api/auth/forgot-password"), {
     method: "POST",

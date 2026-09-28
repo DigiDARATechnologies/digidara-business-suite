@@ -13,6 +13,7 @@ from starlette.responses import Response
 
 from routers.agents import router as agents_router
 from routers.auth import router as auth_router
+from routers.google_auth import router as google_auth_router
 from routers.chat import router as chat_router
 from routers.crm_credentials import router as crm_credentials_router
 from routers.instagram import router as instagram_router
@@ -110,6 +111,7 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SmartCORSMiddleware)
 
 app.include_router(auth_router)
+app.include_router(google_auth_router)
 app.include_router(agents_router)
 app.include_router(knowledge_router)
 app.include_router(chat_router)

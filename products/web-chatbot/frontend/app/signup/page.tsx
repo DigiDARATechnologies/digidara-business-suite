@@ -2,18 +2,35 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
-import { signup, storeSession } from "../../lib/auth";
+import { FormEvent, useEffect, useState } from "react";
+import { fetchGoogleStatus, googleErrorMessage, googleSignupUrl, signup, storeSession } from "../../lib/auth";
 import { AuthLayout } from "../../components/AuthLayout";
+import { GoogleButton, OrDivider } from "../../components/GoogleButton";
 import { Button, FieldError, Input, Label } from "../../components/ui";
 
 export default function SignupPage() {
   const router = useRouter();
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    fetchGoogleStatus().then((s) => setGoogleEnabled(s.signup_enabled));
+    setError(googleErrorMessage(new URLSearchParams(window.location.search).get("google_error")));
+  }, []);
+
+  function handleGoogleSignup() {
+    const name = businessName.trim();
+    if (!name) {
+      setError("Enter your business name first, then continue with Google.");
+      document.getElementById("business-name")?.focus();
+      return;
+    }
+    window.location.assign(googleSignupUrl(name));
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -44,6 +61,12 @@ export default function SignupPage() {
             onChange={(e) => setBusinessName(e.target.value)}
           />
         </div>
+        {googleEnabled && (
+          <>
+            <GoogleButton label="Sign up with Google" onClick={handleGoogleSignup} />
+            <OrDivider />
+          </>
+        )}
         <div>
           <Label htmlFor="email">Email</Label>
           <Input
