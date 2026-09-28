@@ -13,6 +13,7 @@ from embeddings import cosine_similarity, embed_texts
 from models import Agent, Conversation, KnowledgeChunk, Lead, Message, Tenant, TokenUsage
 from rate_limit import enforce_chat_history_limits, enforce_chat_limits
 from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, ChatHistoryMessage, ChatHistoryResponse, ChatRequest, ChatResponse
+from widget_domains import enforce_widget_origin
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 logger = logging.getLogger("digidara.chat")
@@ -310,6 +311,7 @@ def _check_chat_rate_limit(request: Request, body: ChatRequest) -> None:
 @router.post("", response_model=ChatResponse)
 def chat(
     body: ChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     auth_user: AuthenticatedUser | None = Depends(optional_current_user),
     _rate_limit: None = Depends(_check_chat_rate_limit),
@@ -319,6 +321,8 @@ def chat(
     agent = db.scalar(select(Agent).where(Agent.id == body.agent_id, Agent.tenant_id == tenant_id))
     if agent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+    if not is_test:
+        enforce_widget_origin(request, agent)
 
     channel = "test" if is_test else agent.channel
     conversation = _get_or_create_conversation(db, tenant_id, agent, body.visitor_id, channel)
@@ -383,6 +387,7 @@ def _check_chat_history_rate_limit(request: Request) -> None:
 
 @router.get("/history", response_model=ChatHistoryResponse)
 def chat_history(
+    request: Request,
     agent_id: str = Query(...),
     widget_key: str = Query(...),
     visitor_id: str = Query(min_length=1, max_length=255),
@@ -402,6 +407,7 @@ def chat_history(
     agent = db.scalar(select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id))
     if agent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+    enforce_widget_origin(request, agent)
     if agent.channel != "website":
         return ChatHistoryResponse(messages=[])
 

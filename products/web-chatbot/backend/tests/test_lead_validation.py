@@ -72,6 +72,7 @@ class LeadCaptureValidationTests(unittest.TestCase):
                 "visitor_id": visitor_id or f"visitor-{uuid.uuid4().hex}",
                 "answers": answers,
             },
+            headers={"Origin": "http://localhost"},
         )
 
     def _lead_count(self) -> int:

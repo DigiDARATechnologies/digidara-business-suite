@@ -81,6 +81,10 @@ class Agent(Base):
     # an internal-only note, never shown to visitors or sent to the AI.
     # NULL/empty falls back to a generic default list in widget.js.
     quick_questions: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    # Bare domains ("myshop.com") the website widget may be embedded on; each
+    # also covers its subdomains. NULL/empty = localhost only. See
+    # widget_domains.py.
+    allowed_domains: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
 
 class KnowledgeChunk(Base):

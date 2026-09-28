@@ -15,6 +15,7 @@ from lead_validation import is_valid_email, normalize_phone
 from models import Agent, Conversation, Lead, Tenant
 from rate_limit import enforce_leads_limits
 from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse, LeadOut
+from widget_domains import enforce_widget_origin
 
 logger = logging.getLogger("digidara.leads")
 
@@ -144,11 +145,23 @@ def _check_leads_rate_limit(request: Request, body: LeadCaptureRequest) -> None:
     enforce_leads_limits(request, body.agent_id)
 
 
+def _check_leads_origin(request: Request, body: LeadCaptureRequest, db: Session = Depends(get_db)) -> None:
+    # Unknown key/agent is left for capture_lead to reject with its own 404s.
+    agent = db.scalar(
+        select(Agent).join(Tenant, Tenant.id == Agent.tenant_id).where(
+            Agent.id == body.agent_id, Tenant.widget_key == body.widget_key
+        )
+    )
+    if agent is not None:
+        enforce_widget_origin(request, agent)
+
+
 @router.post("/capture", response_model=LeadCaptureResponse, status_code=status.HTTP_201_CREATED)
 def capture_lead(
     body: LeadCaptureRequest,
     db: Session = Depends(get_db),
     _rate_limit: None = Depends(_check_leads_rate_limit),
+    _origin: None = Depends(_check_leads_origin),
 ) -> LeadCaptureResponse:
     """Public endpoint called by the widget's conversational lead capture.
 

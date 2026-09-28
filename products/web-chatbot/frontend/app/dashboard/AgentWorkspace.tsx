@@ -147,7 +147,7 @@ export default function AgentWorkspace({
         {currentId === "branding" && <BrandingPanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
         {currentId === "leads" && <LeadCapturePanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
         {currentId === "chat" && <TestChatPanel token={token} agent={agent} onMessageSent={onMessageSent} />}
-        {currentId === "embed" && <EmbedPanel agent={agent} widgetKey={widgetKey} />}
+        {currentId === "embed" && <EmbedPanel token={token} agent={agent} widgetKey={widgetKey} onUpdated={onAgentUpdated} />}
         {currentId === "whatsapp" && <WhatsAppPanel token={token} agent={agent} />}
         {currentId === "messenger" && <MessengerPanel token={token} agent={agent} />}
         {currentId === "instagram" && <InstagramPanel token={token} agent={agent} />}
@@ -903,7 +903,17 @@ function TestChatPanel({
   );
 }
 
-function EmbedPanel({ agent, widgetKey }: { agent: Agent; widgetKey: string | null }) {
+function EmbedPanel({
+  token,
+  agent,
+  widgetKey,
+  onUpdated,
+}: {
+  token: string;
+  agent: Agent;
+  widgetKey: string | null;
+  onUpdated?: (updated: Agent) => void;
+}) {
   const [copied, setCopied] = useState(false);
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -947,6 +957,8 @@ function EmbedPanel({ agent, widgetKey }: { agent: Agent; widgetKey: string | nu
       />
 
       <div className="flex flex-col gap-4 p-5">
+        <AllowedDomainsEditor token={token} agent={agent} onUpdated={onUpdated} />
+
         <div className="relative">
           <pre className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-700 select-all">
             {snippet}
@@ -985,6 +997,109 @@ function EmbedPanel({ agent, widgetKey }: { agent: Agent; widgetKey: string | nu
         </div>
       </div>
     </Card>
+  );
+}
+
+// Mirrors the backend's WIDGET_MAX_ALLOWED_DOMAINS default; the backend is
+// the source of truth and returns a clear error if this ever drifts.
+const MAX_ALLOWED_DOMAINS = 3;
+
+function AllowedDomainsEditor({
+  token,
+  agent,
+  onUpdated,
+}: {
+  token: string;
+  agent: Agent;
+  onUpdated?: (updated: Agent) => void;
+}) {
+  const [domains, setDomains] = useState<string[]>(agent.allowed_domains || []);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDomains(agent.allowed_domains || []);
+    setError(null);
+  }, [agent.id, agent.allowed_domains]);
+
+  async function save(next: string[]) {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateAgent(token, agent.id, { allowed_domains: next });
+      setDomains(updated.allowed_domains || []);
+      onUpdated?.(updated);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save websites");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAdd(e: FormEvent) {
+    e.preventDefault();
+    const value = draft.trim();
+    if (!value) return;
+    if (await save([...domains, value])) setDraft("");
+  }
+
+  const atLimit = domains.length >= MAX_ALLOWED_DOMAINS;
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4">
+      <div>
+        <p className="text-sm font-semibold text-slate-800">Allowed websites</p>
+        <p className="mt-0.5 text-xs text-slate-500">
+          The chatbot only appears on these websites (subdomains included). Up to {MAX_ALLOWED_DOMAINS}. It also
+          always works on localhost for testing.
+        </p>
+      </div>
+
+      {domains.length === 0 ? (
+        <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          No website added yet — the chatbot won&apos;t show on your live site until you add its domain.
+        </p>
+      ) : (
+        <ul className="flex flex-wrap gap-2" aria-label="Allowed websites">
+          {domains.map((domain) => (
+            <li
+              key={domain}
+              className="flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 py-1 pl-3 pr-1.5 text-xs font-medium text-indigo-700"
+            >
+              {domain}
+              <button
+                type="button"
+                onClick={() => save(domains.filter((d) => d !== domain))}
+                disabled={saving}
+                aria-label={`Remove ${domain}`}
+                className="flex h-5 w-5 items-center justify-center rounded-full text-indigo-400 transition hover:bg-indigo-100 hover:text-indigo-700 disabled:opacity-50"
+              >
+                <svg className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z" />
+                </svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form onSubmit={handleAdd} className="flex gap-2">
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder={atLimit ? "Website limit reached" : "e.g. myshop.com"}
+          aria-label="Website domain"
+          disabled={saving || atLimit}
+        />
+        <Button type="submit" loading={saving} disabled={atLimit || !draft.trim()}>
+          Add
+        </Button>
+      </form>
+      {error && <FieldError>{error}</FieldError>}
+    </div>
   );
 }
 

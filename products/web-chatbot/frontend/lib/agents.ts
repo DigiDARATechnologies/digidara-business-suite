@@ -61,6 +61,7 @@ export type Agent = {
   avatar_url: string | null;
   lead_capture_fields: LeadCaptureField[] | null;
   quick_questions: QuickQuestion[] | null;
+  allowed_domains: string[] | null;
 };
 
 export type AgentInput = {
@@ -83,6 +84,10 @@ async function parseErrorDetail(res: Response): Promise<string> {
   try {
     const body = await res.json();
     if (typeof body.detail === "string") return body.detail;
+    // FastAPI validation errors (422): [{ msg: "Value error, <reason>", ... }]
+    if (Array.isArray(body.detail) && typeof body.detail[0]?.msg === "string") {
+      return body.detail[0].msg.replace(/^Value error, /, "");
+    }
   } catch {
     // fall through to generic message
   }

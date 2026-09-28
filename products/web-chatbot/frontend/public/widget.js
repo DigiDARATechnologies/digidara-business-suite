@@ -354,7 +354,7 @@
   // re-validates independently; this is the fast, friendly first line so a
   // visitor gets an immediate re-prompt instead of a silently dropped lead.
   function isValidEmail(value) {
-    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+    return /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(value);
   }
 
   function normalizePhone(value) {
@@ -555,7 +555,18 @@
 
   /* Fetch live configuration from backend */
   fetch(apiBase + "/api/widget/" + encodeURIComponent(agentId) + "/config?key=" + encodeURIComponent(widgetKey))
-    .then(function (res) { return res.ok ? res.json() : null; })
+    .then(function (res) {
+      // 403 = this website isn't in the chatbot's allowed websites (see the
+      // dashboard's Go live step) -- every other call would be refused too,
+      // so don't show a chat bubble that can never work.
+      if (res.status === 403) {
+        root.remove();
+        styleEl.remove();
+        console.warn("[Digidara Widget] This website is not allowed to use this chatbot. Add it under Allowed websites in the dashboard.");
+        return null;
+      }
+      return res.ok ? res.json() : null;
+    })
     .then(function (cfg) { applyBranding(cfg); })
     .catch(function () { /* fallback to data-* values */ });
 

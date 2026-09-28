@@ -108,6 +108,7 @@ class ChatHistoryTests(unittest.TestCase):
                 "widget_key": widget_key or self.widget_key,
                 "visitor_id": visitor_id or self.visitor_id,
             },
+            headers={"Origin": "http://localhost"},
         )
 
     def test_returns_conversation_in_chronological_order(self):
@@ -159,7 +160,11 @@ class ChatHistoryTests(unittest.TestCase):
     def test_callable_cross_origin_from_customer_websites(self):
         # The widget runs on the customer's own site, so this must carry the
         # same open CORS policy as POST /api/chat.
-        origin = "https://customer-site.example"
+        origin = "https://customer-site.com"
+        patched = self.client.patch(
+            f"/api/agents/{self.agent_id}", json={"allowed_domains": ["customer-site.com"]}, headers=self.headers
+        )
+        self.assertEqual(patched.status_code, 200)
         resp = self.client.get(
             "/api/chat/history",
             params={"agent_id": self.agent_id, "widget_key": self.widget_key, "visitor_id": self.visitor_id},

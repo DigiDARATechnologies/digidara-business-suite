@@ -3,7 +3,7 @@ import re
 # Same pattern routers/auth.py uses for account signup emails -- kept in
 # sync rather than imported from there since that one lives in a router
 # module for a different, authenticated flow.
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 # Strips common formatting (spaces, dashes, parens, dots) before checking an
 # optional leading + and 7-15 digits -- generous enough for real-world

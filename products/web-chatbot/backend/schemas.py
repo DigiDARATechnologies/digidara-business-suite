@@ -66,6 +66,23 @@ def _clean_quick_questions(v: list[QuickQuestion] | None) -> list[QuickQuestion]
     return cleaned[:MAX_QUICK_QUESTIONS] or None
 
 
+def _clean_allowed_domains(v: list[str] | None) -> list[str] | None:
+    if v is None:
+        return None
+    from widget_domains import MAX_ALLOWED_DOMAINS, normalize_domain
+
+    cleaned: list[str] = []
+    for entry in v:
+        domain = normalize_domain(entry)
+        if domain is None:
+            raise ValueError(f"'{entry}' is not a valid website domain (example: myshop.com)")
+        if domain not in cleaned:
+            cleaned.append(domain)
+    if len(cleaned) > MAX_ALLOWED_DOMAINS:
+        raise ValueError(f"You can add up to {MAX_ALLOWED_DOMAINS} websites per chatbot")
+    return cleaned
+
+
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     channel: AgentChannel = "website"
@@ -77,6 +94,12 @@ class AgentCreate(BaseModel):
     avatar_preset: str | None = None
     lead_capture_fields: list[LeadCaptureField] | None = None
     quick_questions: list[QuickQuestion] | None = None
+    allowed_domains: list[str] | None = None
+
+    @field_validator("allowed_domains")
+    @classmethod
+    def validate_allowed_domains(cls, v: list[str] | None) -> list[str] | None:
+        return _clean_allowed_domains(v)
 
     @field_validator("brand_color")
     @classmethod
@@ -117,6 +140,12 @@ class AgentUpdate(BaseModel):
     avatar_url: str | None = None
     lead_capture_fields: list[LeadCaptureField] | None = None
     quick_questions: list[QuickQuestion] | None = None
+    allowed_domains: list[str] | None = None
+
+    @field_validator("allowed_domains")
+    @classmethod
+    def validate_allowed_domains(cls, v: list[str] | None) -> list[str] | None:
+        return _clean_allowed_domains(v)
 
     @field_validator("brand_color")
     @classmethod
@@ -166,6 +195,7 @@ class AgentOut(BaseModel):
     avatar_url: str | None
     lead_capture_fields: list[LeadCaptureField] | None
     quick_questions: list[QuickQuestion] | None
+    allowed_domains: list[str] | None
 
 
 class ChatRequest(BaseModel):
