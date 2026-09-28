@@ -44,7 +44,7 @@ import * as enforceTenantId from '../../migrations/20261001000000-enforce-tenant
 import * as fixInvoiceAmountPrecision from '../migrations/20260925000000-fix-invoice-amount-precision.js';
 import * as fixTenantEmailUniqueIndexes from '../../migrations/20261002000000-fix-tenant-email-unique-indexes.js';
 import * as alignMoneyPrecision from '../../migrations/20261003000000-align-money-precision.js';
-import * as createInvoiceSettings from '../../migrations/20261004000100-create-invoice-settings.js';
+import createInvoiceSettings from '../../migrations/20261004000100-create-invoice-settings.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
