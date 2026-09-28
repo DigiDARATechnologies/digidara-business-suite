@@ -170,7 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {clean: true}
-      - name: Restore backup into disposable MySQL and migrate
+      - name: Restore fresh read-only dump into isolated MySQL and migrate
         # The helper runs npm and migration code only in a non-root, read-only Node container.
         run: sudo /usr/local/bin/finance-real-data-migrate-check.sh "${GITHUB_RUN_ID}" "${GITHUB_WORKSPACE}/products/finance"
       - name: Clean job resources
