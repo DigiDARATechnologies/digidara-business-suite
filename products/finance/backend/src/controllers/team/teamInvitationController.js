@@ -45,6 +45,14 @@ export const verifyInvite = asyncHandler(async (req, res) => {
 export const acceptInvite = asyncHandler(async (req, res) => {
   const { token, username, password } = req.body;
   const result = await acceptInvitation({ token, username, password, req });
+  if (result.token) {
+    res.cookie('token', result.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+  }
   res.status(200).json({
     message: 'Invitation accepted successfully.',
     ...result,

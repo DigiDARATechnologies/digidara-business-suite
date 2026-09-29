@@ -214,9 +214,9 @@ export const acceptInvitation = async ({ token, username, password, req }) => {
   const cleanPassword = String(password || '');
 
   if (!cleanUsername || cleanUsername.length < 2) throw httpError('Full name must be at least 2 characters.', 400);
-  if (!cleanPassword || cleanPassword.length < 10 || !/[a-z]/.test(cleanPassword) || !/[A-Z]/.test(cleanPassword) || !/\d/.test(cleanPassword) || !/[^A-Za-z0-9]/.test(cleanPassword)) {
-    throw httpError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
-  }
+  
+  const { validatePasswordPolicy } = await import('../auth/authController.js');
+  validatePasswordPolicy(cleanPassword);
 
   const tokenHash = hashInvitationToken(token);
 

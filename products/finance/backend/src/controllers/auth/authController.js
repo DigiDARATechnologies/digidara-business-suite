@@ -38,7 +38,18 @@ const COMMON_PASSWORDS = [
 ];
 const isCommonPassword = (pwd) => {
   const lower = pwd.trim().toLowerCase();
-  return COMMON_PASSWORDS.includes(lower);
+  if (COMMON_PASSWORDS.includes(lower)) return true;
+  if (/^password\W*\d*$/.test(lower) || /^\d*\W*password$/.test(lower)) return true;
+  if (/^qwerty\W*\d*$/.test(lower)) return true;
+  if (/^admin\W*\d*$/.test(lower)) return true;
+  return false;
+};
+
+export const validatePasswordPolicy = (password) => {
+  const pwd = String(password || '');
+  if (pwd.length > 72) throw httpError('Password must be at most 72 characters.', 400);
+  if (isCommonPassword(pwd)) throw httpError('Password is too common. Choose a more secure password.', 400);
+  if (!hasStrongPassword(pwd)) throw httpError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
 };
 const issueSession = async (user, req) => {
   const context = auditContextFromRequest(req);
@@ -53,12 +64,8 @@ const validateRegistration = ({ username, email, password, organizationName }) =
   if (String(username).trim().length < 2 || String(username).trim().length > 80) throw httpError('Full name must be between 2 and 80 characters.', 400);
   if (!String(email || '').trim()) throw httpError('Email is required.', 400);
   if (!emailPattern.test(String(email))) throw httpError('Enter a valid email address.', 400);
-  // Enforce bcrypt max length (72 characters) before other checks
-  if (String(password || '').length > 72) throw httpError('Password must be at most 72 characters.', 400);
-  // Reject common passwords
-  if (isCommonPassword(String(password || ''))) throw httpError('Password is too common. Choose a more secure password.', 400);
-  // Enforce strong password requirements
-  if (!hasStrongPassword(String(password || ''))) throw httpError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
+  // Enforce password policy
+  validatePasswordPolicy(password);
   if (organizationName !== undefined && organizationName !== null && String(organizationName).trim().length > 0) {
     if (String(organizationName).trim().length < 2 || String(organizationName).trim().length > 100) {
       throw httpError('Organization name must be between 2 and 100 characters.', 400);
@@ -129,6 +136,13 @@ export const registerUser = asyncHandler(async (req, res) => {
     description: `Registered new tenant "${tenant.name}" and admin user "${user.username}".`,
     afterData: { tenantId: tenant.id, tenantName: tenant.name, userId: user.id },
     context: { ...context, actorUserId: user.id, actorUsername: user.username, actorRole: user.role }
+  });
+
+  res.cookie('token', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
   });
 
   return res.status(201).json({
@@ -239,7 +253,7 @@ export const revokeOtherSessions = asyncHandler(async (req, res) => {
 export const changePassword = asyncHandler(async (req, res) => {
   const currentPassword = String(req.body?.currentPassword || '');
   const newPassword = String(req.body?.newPassword || '');
-  if (!hasStrongPassword(newPassword)) throw httpError('New password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
+  validatePasswordPolicy(newPassword);
   if (newPassword === currentPassword) throw httpError('New password must be different from the current password.', 400);
   const user = await User.findByPk(req.user.id);
   if (!user || !(await bcrypt.compare(currentPassword, user.password))) throw httpError('Current password is incorrect.', 400);

@@ -10,19 +10,13 @@ if (!apiBaseUrl) {
 const api = axios.create({
   baseURL: apiBaseUrl,
   timeout: 8000,
+  withCredentials: true,
 });
 let redirectingToLogin = false;
 
 // --- Request Interceptor ---
-// Reads the JWT token from localStorage and attaches it to the Authorization header.
 api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
+  (config) => config,
   (error) => {
     return Promise.reject(error);
   }
@@ -36,7 +30,6 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       // Token is missing or expired — clear storage and force re-login
-      localStorage.removeItem('token');
       localStorage.removeItem('user');
       // Only redirect if not already on the login page
       if (window.location.pathname !== '/login' && !redirectingToLogin) {

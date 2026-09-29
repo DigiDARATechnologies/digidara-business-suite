@@ -21,7 +21,6 @@ export const AuthProvider = ({ children }) => {
   const [error, setError] = useState(null);
 
   const clearSession = () => {
-    localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
   };
@@ -29,11 +28,6 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     let active = true;
     const validateSession = async () => {
-      if (!localStorage.getItem('token')) {
-        clearSession();
-        if (active) setInitializing(false);
-        return;
-      }
       try {
         const response = await api.get('/auth/profile');
         if (!active) return;
@@ -56,8 +50,6 @@ export const AuthProvider = ({ children }) => {
       const response = await api.post('/auth/login', { email, password });
       const { token, ...userData } = response.data;
       if (!token) throw new Error('The server did not return a valid session.');
-      // Token is set as httpOnly cookie by the server.
-      localStorage.setItem('token', token);
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       setInitializing(false);
@@ -79,8 +71,6 @@ export const AuthProvider = ({ children }) => {
       const response = await api.post('/auth/register', { username, email, password, organizationName });
       const { token, ...userData } = response.data;
       if (!token) throw new Error('The server did not return a valid session.');
-      // Token is set via httpOnly cookie; also store in localStorage for session checks.
-      localStorage.setItem('token', token);
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       setInitializing(false);
