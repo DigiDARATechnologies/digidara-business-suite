@@ -72,7 +72,7 @@ export function LeadManagement() {
         campaignId: Number(campaignId),
       });
       if (result.status === "number_setup_required") {
-        toast.error(result.message, { duration: 6000 });
+        toast.error(result.message, { duration: 8000 });
         setCallLead(null);
         navigate(result.setup_path || "/integrations/plivo-number");
       } else {

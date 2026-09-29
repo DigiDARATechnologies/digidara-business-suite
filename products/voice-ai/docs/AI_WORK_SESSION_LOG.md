@@ -3583,3 +3583,7 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Outbound calling now requires a tenant's encrypted Plivo subaccount credentials, caller number, and a matching approved compliance/provisioning record. The shared environment Plivo fallback is never used for an outbound call.
 - Direct dashboard calls return a redirectable `number_setup_required` result before clearing conversation state; Customers and Lead Management route the user to `/integrations/plivo-number`. Bulk calling has the same preflight check, and the service-level gate also covers CRM-triggered callers.
 - Regression coverage proves a missing setup does not construct a provider, and that a caller number must match both the approved provisioned number and tenant subaccount. Focused backend tests: 26 passed; frontend production build passed. No provider settings, database data, or live calls were changed during verification.
+
+## 2026-09-29 -- Center and extend Voice AI notifications
+
+- The shared `react-hot-toast` host now displays notifications at the top center. Its default display duration is 6 seconds (two seconds longer than the library default); the existing longer call-status notices are now 8 seconds, preserving that same two-second increase.

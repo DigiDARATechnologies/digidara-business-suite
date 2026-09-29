@@ -237,13 +237,13 @@ export function Customers() {
         campaignId: Number(campaignId)
       });
       if (result.status === "number_setup_required") {
-        toast.error(result.message, { duration: 6000 });
+        toast.error(result.message, { duration: 8000 });
         setCallCustomer(null);
         navigate(result.setup_path || "/integrations/plivo-number");
       } else if (result.status === "simulated") {
-        toast.error(`Simulation mode: ${result.message}`, { duration: 6000 });
+        toast.error(`Simulation mode: ${result.message}`, { duration: 8000 });
       } else if (result.status === "failed") {
-        toast.error(`Call failed: ${result.message}`, { duration: 6000 });
+        toast.error(`Call failed: ${result.message}`, { duration: 8000 });
       } else {
         toast.success(result.message || "Call initiated!");
       }
