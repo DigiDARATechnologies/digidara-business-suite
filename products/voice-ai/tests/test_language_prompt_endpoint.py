@@ -141,9 +141,10 @@ class AnswerXmlCarriesTheSignedUrlTests(unittest.IsolatedAsyncioTestCase):
              patch.object(plivo, "_signed_form", return_value={"CallUUID": "c1"}), \
              patch.object(plivo, "_bind", return_value={"provider_call_id": "c1"}), \
              patch.object(plivo.call_log_service, "update_call_log_status"):
+            expected_url = "https://voice.test/api/plivo/language-prompt-v2.wav?t=" + plivo.language_prompt_token()
             response = await plivo.answer(request, customer_id=1, campaign_id=2, correlation_id="corr-1", db=MagicMock())
         xml = response.body.decode("utf-8")
-        self.assertIn("https://voice.test/api/plivo/language-prompt-v2.wav?t=" + plivo.language_prompt_token(), xml)
+        self.assertIn(expected_url, xml)
 
     def test_the_token_is_stable_and_secret_dependent(self):
         with patch.dict(os.environ, ENV):

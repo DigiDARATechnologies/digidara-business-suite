@@ -56,8 +56,8 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"   # for JWT_SECRET 
 mysql -u root -p < schema.sql
 # apply anything under migrations/ as well
 
-# 6. Seed an admin account
-python seed.py
+# 6. Seed an admin account deliberately (no fallback credentials exist)
+ADMIN_NAME="DigiDara Admin" ADMIN_EMAIL="admin@example.com" ADMIN_PASSWORD="a-unique-strong-password" python seed.py --non-interactive
 ```
 
 ### Running locally

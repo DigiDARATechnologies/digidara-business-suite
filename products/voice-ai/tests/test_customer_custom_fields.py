@@ -175,10 +175,16 @@ class TenantRulesInServiceTests(unittest.TestCase):
 class SchemaTests(unittest.TestCase):
     def test_language_defaults_to_english_on_create(self):
         """Found on the test server: omitting language inserted NULL into a NOT NULL column (HTTP 400)."""
-        base = {"name": "A", "email": "a@example.com"}
+        base = {"name": "A", "email": "a@example.com", "phone": "9384283226"}
         self.assertEqual("english", CustomerCreate(**base).language)
         self.assertEqual("english", CustomerCreate(**base, language=None).language)
         self.assertEqual("tamil", CustomerCreate(**base, language=" Tamil ").language)
+
+    def test_create_requires_phone_before_reaching_the_database(self):
+        from pydantic import ValidationError
+
+        with self.assertRaises(ValidationError):
+            CustomerCreate(name="A", email="a@example.com")
 
     def test_update_leaves_language_alone_when_not_sent(self):
         self.assertNotIn("language", CustomerUpdate(name="x").model_dump(exclude_unset=True))

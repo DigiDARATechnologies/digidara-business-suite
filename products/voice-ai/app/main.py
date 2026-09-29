@@ -3,13 +3,13 @@ import os
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.database.db import init_db
+from app.database.db import get_db, init_db
 from app.services.rate_limiter import limiter
 from app.api import customer, campaign, lead_score
 from app.api.call import router as call_router
@@ -218,6 +218,19 @@ app.include_router(billing_router)
 app.include_router(razorpay_test_router)
 app.include_router(receptionists_router)
 app.include_router(calendar_router)
+
+
+@app.get("/health", include_in_schema=False)
+def health():
+    """Unauthenticated liveness probe with no dependency on MySQL."""
+    return {"status": "ok"}
+
+
+@app.get("/readyz", include_in_schema=False)
+def readyz(db=Depends(get_db)):
+    """Readiness probe: only report ready after a lightweight DB round trip."""
+    db.cursor().execute("SELECT 1")
+    return {"status": "ready"}
 
 
 @app.get("/")

@@ -1,20 +1,14 @@
-"""Create or repair the first DigiDara administrator account.
+"""Create the first DigiDara administrator account deliberately.
 
-Default local-development usage:
-    python seed.py
-
-This creates/repairs:
-    email: digidaratech@gmail.com
-    password: DIgiDARA@123
-
-Non-interactive usage (PowerShell):
+Required non-interactive usage (PowerShell):
     $env:ADMIN_NAME="DigiDara Admin"
     $env:ADMIN_EMAIL="admin@digidara.com"
     $env:ADMIN_PASSWORD="use-a-strong-password"
     python seed.py --non-interactive
 
-The script is idempotent. If the email already exists, it updates that account's
-name, password, role and active status instead of inserting a duplicate.
+All three administrator values must be provided explicitly. The script refuses
+to alter an existing account unless --reset-existing is supplied, so it cannot
+silently reset an administrator to a known credential.
 """
 
 import argparse
@@ -28,16 +22,21 @@ from app.services.auth_service import hash_password, verify_password
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 
-def seed_admin(non_interactive: bool = False) -> int:
-    # Requested zero-input local seed. Environment values can override these
-    # defaults for another machine without modifying this file.
-    name = (os.getenv("ADMIN_NAME") or "DigiDara Admin").strip()
-    email = (os.getenv("ADMIN_EMAIL") or "digidaratech@gmail.com").strip().lower()
-    password = os.getenv("ADMIN_PASSWORD") or "DigiDARA@123"
+def seed_admin(non_interactive: bool = False, reset_existing: bool = False) -> int:
+    # Never provide fallback credentials. A seed command is an administrative
+    # operation, and an accidental invocation must not create or reset an
+    # account to a password known from source control.
+    name = (os.getenv("ADMIN_NAME") or "").strip()
+    email = (os.getenv("ADMIN_EMAIL") or "").strip().lower()
+    password = os.getenv("ADMIN_PASSWORD") or ""
     print("\nDigiDara administrator seed")
     print("----------------------------")
-    print(f"Administrator: {name} <{email}>")
-
+    if not name or not email or not password:
+        print(
+            "ADMIN_NAME, ADMIN_EMAIL, and ADMIN_PASSWORD must all be set explicitly.",
+            file=sys.stderr,
+        )
+        return 2
     if len(name) < 2:
         print("Administrator name must contain at least 2 characters.", file=sys.stderr)
         return 2
@@ -47,6 +46,8 @@ def seed_admin(non_interactive: bool = False) -> int:
     if len(password) < 10:
         print("Password must contain at least 10 characters.", file=sys.stderr)
         return 2
+
+    print(f"Administrator: {name} <{email}>")
 
     try:
         from app.database.db import get_db_connection, init_db
@@ -70,6 +71,12 @@ def seed_admin(non_interactive: bool = False) -> int:
         existing = cursor.fetchone()
         encoded = hash_password(password)
         if existing:
+            if not reset_existing:
+                print(
+                    "Administrator already exists; re-run with --reset-existing to deliberately reset it.",
+                    file=sys.stderr,
+                )
+                return 4
             user_id = existing["id"]
             cursor.execute(
                 """UPDATE app_users SET full_name=%s,password_hash=%s,
@@ -109,7 +116,7 @@ def seed_admin(non_interactive: bool = False) -> int:
 
         print(f"\nAdministrator {action} successfully.")
         print(f"Login email: {email}")
-        print("Local login password: DigiDARA@123" if not os.getenv("ADMIN_PASSWORD") else "Login with the ADMIN_PASSWORD environment value.")
+        print("Login with the ADMIN_PASSWORD environment value.")
         print("Open http://localhost:5173/login and sign in with these credentials.")
         print("ADMIN_BOOTSTRAP_KEY is not required for seeded login.")
         return 0
@@ -122,6 +129,7 @@ def seed_admin(non_interactive: bool = False) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Seed the first DigiDara administrator")
-    parser.add_argument("--non-interactive", action="store_true", help="Compatibility option; seed.py is already non-interactive")
+    parser.add_argument("--non-interactive", action="store_true", help="Compatibility option; administrator values are always read from environment variables")
+    parser.add_argument("--reset-existing", action="store_true", help="Deliberately reset an existing administrator account")
     args = parser.parse_args()
-    raise SystemExit(seed_admin(non_interactive=args.non_interactive))
+    raise SystemExit(seed_admin(non_interactive=args.non_interactive, reset_existing=args.reset_existing))

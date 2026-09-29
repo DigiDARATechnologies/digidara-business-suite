@@ -17,6 +17,8 @@ ADMIN_ONLY_PATH_PREFIXES = (
 
 PUBLIC_HTTP_PATHS = {
     "/",
+    "/health",
+    "/readyz",
     "/auth/status",
     "/auth/bootstrap-admin",
     "/auth/workspaces",

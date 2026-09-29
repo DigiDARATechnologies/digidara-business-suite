@@ -86,6 +86,7 @@ class TenantScopedServiceTests(unittest.TestCase):
                 42,
                 CustomerCreate(
                     name="Tenant Customer", email="same@example.com",
+                    phone="9384283226",
                     language="english",
                 ),
             )

@@ -44,7 +44,10 @@ class CustomerBase(BaseModel):
         pattern=r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$",
         description="Customer email address"
     )
-    phone: Optional[str] = Field(None, description="Customer phone number")
+    # The live schema stores a customer phone in a NOT NULL column.  Keep the
+    # API contract aligned with that invariant so an omitted value is rejected
+    # by Pydantic as a clear 422 rather than failing later as a database 400.
+    phone: str = Field(..., description="Customer phone number")
     language: Optional[str] = Field("english", description="Customer preferred language (e.g. 'english' or 'tamil')")
     investigated_course: Optional[str] = Field(None, description="Course name investigated by customer")
     internship_or_course: Optional[str] = Field(None, description="Whether it is an internship or a course")

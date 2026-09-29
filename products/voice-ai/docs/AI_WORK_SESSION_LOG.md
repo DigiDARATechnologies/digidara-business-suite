@@ -30,6 +30,39 @@ Do not place secrets, credentials, customer personal data, raw call content, or 
 
 ---
 
+## 2026-09-29 — Align customer phone API contract with the database
+
+- Independent authenticated QA on `/opt/voice-ai-test` reproduced that `POST /customers` returned HTTP 400 when `phone` was omitted, although the request schema described the field as optional. The `customers.phone` database column is `NOT NULL`; the service normalized an omitted value to `None` and let the database reject it.
+- Chose the smallest consistent contract: customer creation now requires a phone number at request validation time. `CustomerBase.phone` is required, and the Customer form marks it required and blocks empty submission with a clear message. This preserves the existing database invariant and prevents a late integrity-error response.
+- Added a schema regression test proving a missing phone raises Pydantic validation before database access. Updated the existing language-default schema test fixture with a valid phone.
+- Verification: focused backend test overlay against the test-server backend image (`tests.test_customer_custom_fields`) passed **26 tests**; frontend `npm run build` passed. The overlay used read-only mounts, no network, and was removed. No deployment, commit, or push has occurred.
+
+## 2026-09-29 — Add operational health and readiness probes
+
+- Added a public `GET /health` liveness endpoint that returns only `{ "status": "ok" }` and never opens a database connection.
+- Added `GET /readyz`, which performs a minimal `SELECT 1` through the normal database dependency before returning `{ "status": "ready" }`. A database failure therefore produces a non-success response rather than a false-ready signal.
+- Added regression tests for liveness, successful readiness, and readiness failure, and registered both intentionally-public paths with the authentication-coverage allowlist. Verification is pending in the disposable test container; no deployment, commit, or push has occurred.
+
+### Verification
+
+- Disposable read-only, no-network backend-container verification passed: `python3 -m unittest tests.test_health_endpoints tests.test_auth_coverage -q` ran **13 tests** successfully. The temporary overlay and container were removed.
+
+## 2026-09-29 — Remove default administrator credentials from the seed tool
+
+- `seed.py` previously created or reset a fixed administrator account using a password embedded in source when no environment values were supplied. It now requires explicit `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` values and contains no fallback credentials.
+- An existing administrator is no longer changed by an ordinary seed invocation; resetting one requires the deliberate `--reset-existing` flag. The script no longer prints a password value.
+- Added regression coverage for missing administrator values and for refusing an existing-account reset without that flag. Updated the handbook seed-command example and added an explicit safety override to the deployment guide.
+- Disposable read-only, no-network backend-container verification passed: `python3 -m unittest tests.test_seed -q` ran **3 tests** successfully. The temporary overlay and container were removed. No deployment, commit, or push has occurred.
+
+## 2026-09-29 — Repair the BUG-019 language-prompt regression assertion
+
+- The language-prompt assertion generated its expected HMAC token after leaving the temporary environment patch used by the endpoint. It therefore compared the rendered XML against a token from a different secret and failed despite correct endpoint behavior.
+- The test now computes the expected signed URL inside the same patched environment as the `answer()` call. A tenant-isolation fixture was also updated with the now-required customer phone field so the API-contract test change remains compatible with the full suite.
+- Full disposable read-only, no-network backend suite verification passed: `python3 -m unittest discover -s tests -q` ran **809 tests**, with **1 intentional skip**, exit code 0. The container and all temporary overlay files were removed. No deployment, commit, or push has occurred.
+- Working branch: `codex/voice-ai-qa-fixes`, based on `97579dc`. Next: complete the remaining QA-finding fixes, run the full backend suite, then request review before committing/pushing/deploying.
+
+---
+
 ## 2026-08-05 — Bulk-calling improvements and landing-page brief
 
 ### User context and request

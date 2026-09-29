@@ -138,7 +138,11 @@ export function Customers() {
       return;
     }
     const phone = form.phone?.trim() || "";
-    if (phone && !/^\+?[\d\s().-]+$/.test(phone)) {
+    if (!phone) {
+      toast.error("Phone number is required.");
+      return;
+    }
+    if (!/^\+?[\d\s().-]+$/.test(phone)) {
       toast.error("Phone number may contain only digits and phone formatting characters.");
       return;
     }
@@ -477,8 +481,8 @@ export function Customers() {
           )}
           {formFields.map((field) => (
             <label key={field} className={field === "investigated_course" ? "md:col-span-2" : ""}>
-              <span className="label">{field.replace(/_/g, " ")}</span>
-              <input className="field" value={form[field] || ""} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
+              <span className="label">{field === "phone" ? "phone *" : field.replace(/_/g, " ")}</span>
+              <input className="field" required={field === "phone"} value={form[field] || ""} onChange={(event) => setForm({ ...form, [field]: event.target.value })} />
             </label>
           ))}
           {!showCourseFields && (customFields.data || []).map((field) => (

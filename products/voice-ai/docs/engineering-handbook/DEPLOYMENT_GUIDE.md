@@ -17,6 +17,13 @@ DigiDARA today runs as a single developer-operated local environment: a local My
 9. If testing bulk-calling / Google Sheets write-back, provision a Google service account (see "Google Sheets Credential Provisioning" below) and either paste its key JSON into `GOOGLE_SHEETS_CREDENTIALS_JSON` in `.env` (recommended) or place a `credentials.json` file in the repository root (never commit it — it is `.gitignore`d).
 10. Open workspace registration works with no further setup — disposable-email blocking is always on, and CAPTCHA verification is a deliberate no-op until you provision a site key/secret (see "Signup CAPTCHA Provisioning" below); do this before any public, unauthenticated signup exposure.
 
+### Administrator seeding safety
+
+Do not run the old zero-input seed flow. Set `ADMIN_NAME`, `ADMIN_EMAIL`, and
+a unique `ADMIN_PASSWORD`, then run `python seed.py --non-interactive`. The
+seed script has no fallback credentials and refuses to reset an existing
+administrator unless `--reset-existing` is explicitly supplied.
+
 ## Google Sheets Credential Provisioning
 
 Bulk-campaign write-back (call-outcome columns written back to the source sheet) needs a real Google service account -- read access alone degrades gracefully to a public CSV export without one, but writing requires authenticated access. This was previously only possible on whichever one developer's machine happened to already have a `credentials.json` file sitting in the repo root, with no documented way to provision a fresh environment (2026-09-11, closing the gap tracked in [TECHNICAL_DEBT.md](#)). To provision a new environment:
