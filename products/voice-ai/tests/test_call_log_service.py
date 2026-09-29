@@ -56,21 +56,28 @@ def _update_params(cursor):
 
 class CallbackRequestTrackingTests(unittest.TestCase):
     def test_post_call_shared_ai_usage_is_attributed_to_the_call_tenant(self):
-        db, cursor = _mock_db(_base_row())
         analysis = json.dumps({"summary": "Done", "quick_summary": "Done"})
+        observed = []
         with patch.object(groq_service, "client", MagicMock()), \
              patch.object(groq_service, "analyze_conversation", return_value=analysis):
-            call_log_service.finalize_call_log(
-                db, "sid-usage", "completed", 30,
-                transcript="user: hello\nassistant: hi",
-            )
-        usage_call = next(
-            call for call in cursor.execute.call_args_list
-            if "INSERT INTO shared_service_usage" in call.args[0]
-        )
-        self.assertEqual(usage_call.args[1][0], 27)
-        self.assertEqual(usage_call.args[1][1], "groq")
-        self.assertEqual(usage_call.args[1][-2], "53")
+            for tenant_id, call_id in ((11, 101), (22, 202)):
+                row = _base_row(id=call_id, tenant_id=tenant_id)
+                db, cursor = _mock_db(row)
+                call_log_service.finalize_call_log(
+                    db, f"sid-usage-{tenant_id}", "completed", 30,
+                    transcript="user: hello\nassistant: hi",
+                )
+                usage_call = next(
+                    call for call in cursor.execute.call_args_list
+                    if "INSERT INTO shared_service_usage" in call.args[0]
+                )
+                observed.append(usage_call.args[1])
+
+        # Same shared Groq integration, but each operation and call reference
+        # belongs only to the tenant whose call generated the analysis.
+        self.assertEqual([11, 22], [row[0] for row in observed])
+        self.assertEqual(["groq", "groq"], [row[1] for row in observed])
+        self.assertEqual(["101", "202"], [row[-2] for row in observed])
 
     def test_callback_requested_sets_followup_required_and_date(self):
         db, cursor = _mock_db(_base_row())

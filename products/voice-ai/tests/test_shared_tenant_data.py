@@ -32,6 +32,94 @@ class _TenantEchoCursor:
 
 
 class SharedUsageTenantIsolationTests(unittest.TestCase):
+    def test_shared_sheets_reads_use_each_tenants_sheet_and_data(self):
+        """A shared Google identity must not reuse another tenant's sheet."""
+        from app.services import google_sheets_service as sheets
+
+        records_by_sheet = {
+            "tenant-11-private": [["Name", "Phone"], ["Tenant Eleven", "111"]],
+            "tenant-22-private": [["Name", "Phone"], ["Tenant Twenty Two", "222"]],
+        }
+        opened = []
+
+        class FakeSheet:
+            def __init__(self, sheet_id):
+                self.sheet_id = sheet_id
+
+            def get_all_values(self):
+                return records_by_sheet[self.sheet_id]
+
+        class FakeSpreadsheet:
+            def __init__(self, sheet_id):
+                self.sheet_id = sheet_id
+
+            def get_worksheet(self, _index):
+                return FakeSheet(self.sheet_id)
+
+        class FakeClient:
+            def open_by_key(self, sheet_id):
+                opened.append(sheet_id)
+                return FakeSpreadsheet(sheet_id)
+
+        metered = []
+        urls = {
+            11: "https://docs.google.com/spreadsheets/d/tenant-11-private/edit",
+            22: "https://docs.google.com/spreadsheets/d/tenant-22-private/edit",
+        }
+        with patch.object(sheets, "_ensure_time_sync"), \
+             patch.object(sheets, "load_service_account_credentials", return_value=object()), \
+             patch.object(sheets.gspread, "authorize", return_value=FakeClient()), \
+             patch.object(sheets, "_record_tenant_sheet_usage",
+                          side_effect=lambda tenant_id, url, operation: metered.append(
+                              (tenant_id, url, operation))):
+            results = {
+                tenant_id: sheets.read_sheet_data(url, tenant_id)
+                for tenant_id, url in urls.items()
+            }
+
+        self.assertEqual(["tenant-11-private", "tenant-22-private"], opened)
+        self.assertEqual("Tenant Eleven", results[11][0]["name"])
+        self.assertEqual("111", results[11][0]["phone"])
+        self.assertEqual("Tenant Twenty Two", results[22][0]["name"])
+        self.assertEqual("222", results[22][0]["phone"])
+        self.assertNotIn("Tenant Twenty Two", repr(results[11]))
+        self.assertNotIn("Tenant Eleven", repr(results[22]))
+        self.assertEqual([(11, urls[11], "read"), (22, urls[22], "read")], metered)
+
+    def test_shared_sheets_metering_persists_distinct_rows_for_two_tenants(self):
+        """The service account is shared, but metering must remain tenant-local.
+
+        Exercise the real usage-ledger insert (not a mocked recorder) for two
+        workspaces reading different sheets. The ledger may retain an opaque
+        sheet digest, never the URL or its document ID.
+        """
+        from app.services import google_sheets_service as sheets
+
+        db = MagicMock()
+        urls = {
+            11: "https://docs.google.com/spreadsheets/d/tenant-11-private/edit",
+            22: "https://docs.google.com/spreadsheets/d/tenant-22-private/edit",
+        }
+        with patch("app.database.db.get_db_connection", return_value=db):
+            for tenant_id, url in urls.items():
+                sheets._record_tenant_sheet_usage(tenant_id, url, "read")
+
+        inserts = [
+            call for call in db.cursor.return_value.execute.call_args_list
+            if "INSERT INTO shared_service_usage" in call.args[0]
+        ]
+        self.assertEqual(2, len(inserts))
+        rows = [call.args[1] for call in inserts]
+        self.assertEqual([11, 22], [row[0] for row in rows])
+        self.assertEqual(["google", "google"], [row[1] for row in rows])
+        self.assertEqual(["sheets", "sheets"], [row[2] for row in rows])
+        self.assertEqual(["read", "read"], [row[3] for row in rows])
+        self.assertEqual(["success", "success"], [row[-1] for row in rows])
+        self.assertNotEqual(rows[0][-2], rows[1][-2])
+        serialized_rows = repr(rows)
+        self.assertNotIn("tenant-11-private", serialized_rows)
+        self.assertNotIn("tenant-22-private", serialized_rows)
+
     def test_usage_rows_are_explicitly_tagged_with_each_consuming_tenant(self):
         calls = []
         for tenant_id in (11, 22):
