@@ -108,10 +108,11 @@ def get_employees():
             conditions.append(APPROVED_LEAVE_TODAY_SQL)
             params.append(today_local())
         elif status_value == 'On Leave':
-            # A manually assigned employment status is intentionally distinct
-            # from an approved leave request whose dates cover today.
-            conditions.append("LOWER(TRIM(e.status)) = %s")
-            params.append('on leave')
+            # Match the effective status rendered by the directory: employees
+            # are On Leave when the status is stored explicitly or an approved
+            # leave request covers today.
+            conditions.append("(LOWER(TRIM(e.status)) = %s OR " + APPROVED_LEAVE_TODAY_SQL + ")")
+            params.extend(('on leave', today_local()))
         elif status_value == 'Active':
             conditions.append("LOWER(TRIM(e.status)) = %s")
             params.append('active')

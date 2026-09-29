@@ -17,7 +17,7 @@ test('currently active definition is visible to administrators', () => {
 
 test('leave filter is backed by approved leave requests for today', () => {
   assert.ok(page.includes('<option value="On Leave">On Leave</option>'));
-  assert.ok(page.includes('<option value="Approved Leave Today">On Approved Leave Today</option>'));
+  assert.ok(!page.includes('<option value="Approved Leave Today">On Approved Leave Today</option>'));
 });
 
 test('quick edit sends a designation without overwriting the permission role', () => {

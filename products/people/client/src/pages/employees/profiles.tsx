@@ -58,8 +58,8 @@ export default function EmployeeProfiles() {
         try {
             setLoading(true);
             // Server-side search/filter: name/email/designation/ID via search,
-            // department via department_id, and the stored employment status
-            // employment status or approved leave today via status -- all server-side so the
+            // department via department_id, and the effective employment status
+            // (including approved leave today) via status -- all server-side so the
             // pagination totals match exactly what the directory displays.
             const serverStatus = statusFilter === "all" ? undefined : statusFilter;
             const [sortField, sortDirection] = sortBy ? sortBy.split("-") : [];
@@ -338,7 +338,6 @@ export default function EmployeeProfiles() {
                                     <option value="all">All Status</option>
                                     <option value="Active">Active</option>
                                     <option value="On Leave">On Leave</option>
-                                    <option value="Approved Leave Today">On Approved Leave Today</option>
                                     <option value="Inactive">Inactive</option>
                                 </select>
                                 {/* Department Filter (server-side via department_id) */}
