@@ -117,8 +117,8 @@ export default function InvoicePreview() {
         />
       </div>
 
-      <section className="mx-auto w-full max-w-[794px] bg-white p-6 text-black shadow-[0_18px_46px_-38px_rgba(15,23,42,0.45)] print:p-0 print:shadow-none">
-        <div id="invoice-print-preview" className="min-h-[1120px] border border-neutral-700 text-[11px] leading-snug">
+      <section className="mx-auto w-full max-w-[794px] overflow-x-auto bg-white p-4 sm:p-6 text-black shadow-[0_18px_46px_-38px_rgba(15,23,42,0.45)] print:overflow-visible print:p-0 print:shadow-none">
+        <div id="invoice-print-preview" className="min-h-[1120px] min-w-[740px] border border-neutral-700 text-[11px] leading-snug">
           <div className="grid min-h-[158px] grid-cols-[142px_1fr_186px] border-b border-neutral-700">
             <div className="flex items-center justify-center p-2">
               <img src={logoImg} alt="DigiDARA logo" className="h-[136px] w-[136px] object-contain" />

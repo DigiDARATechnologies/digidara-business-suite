@@ -5,8 +5,11 @@ import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import api from '../../../services/api';
 
+import { Navigate } from 'react-router-dom';
+
 export default function TeamManagement() {
   const { user } = useAuth();
+  if (user?.role !== 'Admin') return <Navigate to="/settings" replace />;
   const { addToast } = useToast();
   const [users, setUsers] = useState([]);
   const [invitations, setInvitations] = useState([]);

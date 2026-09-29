@@ -103,6 +103,7 @@ export default function CommandPalette() {
           <FiSearch className="text-[var(--purple-700)]" size={20} />
           <input
             autoFocus
+            aria-label="Search pages, invoices, clients, or students"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search pages, invoices, clients, or students"
