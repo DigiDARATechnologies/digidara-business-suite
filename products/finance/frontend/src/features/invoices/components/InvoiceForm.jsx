@@ -250,6 +250,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
         }
       }).catch(() => {});
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

@@ -9,7 +9,6 @@ import { Navigate } from 'react-router-dom';
 
 export default function TeamManagement() {
   const { user } = useAuth();
-  if (user?.role !== 'Admin') return <Navigate to="/settings" replace />;
   const { addToast } = useToast();
   const [users, setUsers] = useState([]);
   const [invitations, setInvitations] = useState([]);
@@ -37,8 +36,11 @@ export default function TeamManagement() {
   };
 
   useEffect(() => {
-    fetchData();
+    if (user?.role === 'Admin') fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (user?.role !== 'Admin') return <Navigate to="/settings" replace />;
 
   const handleSendInvite = async (e) => {
     e.preventDefault();
