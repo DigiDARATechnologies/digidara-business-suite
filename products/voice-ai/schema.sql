@@ -402,7 +402,7 @@ CREATE TABLE IF NOT EXISTS provider_callback_events (
 CREATE TABLE IF NOT EXISTS realtime_usage (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     call_log_id INT NOT NULL,
-    tenant_id INT NOT NULL,
+    tenant_id INT NULL,
     model_name VARCHAR(100) NOT NULL,
     voice_name VARCHAR(100) NULL,
     input_audio_tokens INT NOT NULL DEFAULT 0,

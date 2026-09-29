@@ -585,7 +585,7 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS realtime_usage (
             id BIGINT AUTO_INCREMENT PRIMARY KEY, call_log_id INT NOT NULL,
-            tenant_id INT NOT NULL,
+            tenant_id INT NULL,
             model_name VARCHAR(100) NOT NULL, voice_name VARCHAR(100) NULL,
             input_audio_tokens INT NOT NULL DEFAULT 0, output_audio_tokens INT NOT NULL DEFAULT 0,
             input_text_tokens INT NOT NULL DEFAULT 0, output_text_tokens INT NOT NULL DEFAULT 0,
@@ -631,10 +631,10 @@ def init_db():
     cursor.execute("SELECT COUNT(*) AS missing FROM realtime_usage WHERE tenant_id IS NULL")
     if int((cursor.fetchone() or {}).get("missing") or 0):
         raise RuntimeError("Cannot enforce realtime_usage.tenant_id: legacy usage rows have no call tenant")
-    cursor.execute("SHOW COLUMNS FROM realtime_usage LIKE 'tenant_id'")
-    usage_tenant_column = cursor.fetchone() or {}
-    if str(usage_tenant_column.get("Null") or usage_tenant_column.get("null") or "").upper() == "YES":
-        cursor.execute("ALTER TABLE realtime_usage MODIFY COLUMN tenant_id INT NOT NULL")
+    # Keep this additive column nullable during the rollback window: the
+    # previous application version inserts realtime_usage rows without it.
+    # This version always supplies tenant_id, and the backfill above attributes
+    # historical rows; a later contract migration can enforce NOT NULL.
     cursor.execute("SHOW INDEX FROM realtime_usage WHERE Key_name='idx_usage_tenant_created'")
     if not cursor.fetchone():
         cursor.execute("CREATE INDEX idx_usage_tenant_created ON realtime_usage(tenant_id,created_at)")
