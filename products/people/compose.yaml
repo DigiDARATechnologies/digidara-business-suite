@@ -70,7 +70,10 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      # Keep the trusted proxy boundary private to the host. Set
+      # FRONTEND_BIND_ADDRESS explicitly only when direct remote access is
+      # intentionally required (for example, an isolated development host).
+      - "${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-8080}:80"
     depends_on:
       backend:
         condition: service_healthy

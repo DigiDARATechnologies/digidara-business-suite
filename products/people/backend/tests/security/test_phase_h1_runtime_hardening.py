@@ -42,6 +42,16 @@ def test_trusted_proxy_exact_hop_applies_ip_and_scheme():
     assert result['REMOTE_ADDR']=='198.51.100.9' and result['wsgi.url_scheme']=='https'
 
 
+def test_frontend_proxy_restores_only_the_private_host_hop():
+    nginx=(PRODUCT_ROOT/'deploy'/'nginx.conf').read_text(encoding='utf-8')
+    compose=(PRODUCT_ROOT/'compose.yaml').read_text(encoding='utf-8')
+    assert 'set_real_ip_from 172.16.0.0/12;' in nginx
+    assert 'real_ip_header X-Real-IP;' in nginx
+    assert 'real_ip_recursive off;' in nginx
+    assert 'proxy_set_header X-Real-IP $remote_addr;' in nginx
+    assert '${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-8080}:80' in compose
+
+
 @pytest.mark.parametrize('ip',['bad','1.2.3.4, 5.6.7.8','',None])
 def test_malformed_real_ip_does_not_replace_peer(ip):
     headers={} if ip is None else {'HTTP_X_REAL_IP':ip}
