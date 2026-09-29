@@ -92,3 +92,48 @@ def test_department_api_rejects_markup_before_database_write():
     assert response.status_code == 400
     assert response.json["success"] is False
     database.assert_not_called()
+
+
+@pytest.mark.parametrize("phone", ["abc123", "123456789", "12345678901", "12-34-56", "+91-9876543210"])
+def test_invalid_phone_numbers_are_rejected(phone):
+    with pytest.raises(ValidationError):
+        validate_employee_payload({
+            "first_name": "Valid", "last_name": "Person", "email": "valid@example.com", "phone": phone
+        }, require_identity=True)
+
+
+def test_valid_phone_number_is_accepted():
+    result = validate_employee_payload({
+        "first_name": "Valid", "last_name": "Person", "email": "valid@example.com", "phone": "9876543210"
+    }, require_identity=True)
+    assert result["phone"] == "9876543210"
+
+
+@pytest.mark.parametrize("dob", ["2090-01-01", "2100-12-31", "2027-01-01"])
+def test_future_dob_is_rejected(dob):
+    with pytest.raises(ValidationError):
+        validate_employee_payload({
+            "first_name": "Valid", "last_name": "Person", "email": "valid@example.com", "dob": dob
+        }, require_identity=True)
+
+
+@pytest.mark.parametrize("dob", ["1900-01-01", "1899-12-31"])
+def test_unreasonably_old_dob_is_rejected(dob):
+    with pytest.raises(ValidationError):
+        validate_employee_payload({
+            "first_name": "Valid", "last_name": "Person", "email": "valid@example.com", "dob": dob
+        }, require_identity=True)
+
+
+def test_valid_dob_is_accepted():
+    result = validate_employee_payload({
+        "first_name": "Valid", "last_name": "Person", "email": "valid@example.com", "dob": "1990-01-01"
+    }, require_identity=True)
+    assert result["dob"] == "1990-01-01"
+
+
+def test_dob_accepts_date_of_birth_alias():
+    result = validate_employee_payload({
+        "first_name": "Valid", "last_name": "Person", "email": "valid@example.com", "dateOfBirth": "1990-01-01"
+    }, require_identity=True)
+    assert result["dob"] == "1990-01-01"

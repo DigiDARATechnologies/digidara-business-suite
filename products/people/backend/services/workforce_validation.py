@@ -1,5 +1,6 @@
 """Shared validation for workforce records accepted by public API routes."""
 from decimal import Decimal, InvalidOperation
+from datetime import datetime, date
 import re
 
 
@@ -26,6 +27,7 @@ ALIASES = {
     "department": ("department",),
     "designation": ("designation", "role"),
     "phone": ("phone",),
+    "dob": ("dob", "dateOfBirth", "date_of_birth"),
     "employment_type": ("employment_type", "employmentType"),
     "basic_salary": ("basic_salary", "basicSalary", "salary"),
     "hra": ("hra",),
@@ -67,6 +69,10 @@ def validate_employee_payload(data, require_identity=False):
             raise ValidationError(f"{label} must not exceed {limit} characters.")
         if MARKUP_RE.search(value):
             raise ValidationError(f"{label} must not contain '<' or '>'.")
+        # Phone validation: must be exactly 10 digits if provided
+        if field == "phone" and value:
+            if not value.isdigit() or len(value) != 10:
+                raise ValidationError("Phone must be a 10-digit number.")
         normalized[field] = value
 
     for field, label in (("email", "Email"), ("personal_email", "Personal email")):
@@ -77,6 +83,24 @@ def validate_employee_payload(data, require_identity=False):
         if value and (len(value) > 255 or not EMAIL_RE.fullmatch(value)):
             raise ValidationError(f"{label} must be a valid email address.")
         normalized[field] = value
+
+    # DOB validation: must be a valid date in the past with reasonable age
+    present, dob_value = _provided(data, "dob")
+    if present and dob_value:
+        try:
+            from dateutil import parser
+            dob = parser.parse(str(dob_value))
+            if dob.date() > date.today():
+                raise ValidationError("Date of birth must be in the past.")
+            # Calculate age and ensure it's reasonable (between 0 and 120 years)
+            age = (date.today() - dob.date()).days // 365
+            if age < 0 or age > 120:
+                raise ValidationError("Date of birth must represent a reasonable age (0-120 years).")
+            normalized["dob"] = dob.strftime('%Y-%m-%d')
+        except (ValueError, AttributeError) as e:
+            if isinstance(e, ValidationError):
+                raise
+            raise ValidationError("Date of birth must be a valid date.")
 
     present, username = _provided(data, "username")
     if present:

@@ -41,10 +41,26 @@ def document_type_error(document_name, extension, detected):
     The extension alone is not trusted: a renamed image keeps its image magic
     bytes, so the detected content type must match the slot as well.
     """
-    rule = DOCUMENT_TYPE_RULES.get(document_name)
+    # Normalize document name for case-insensitive and spelling-variant matching
+    normalized_name = document_name.lower().strip()
+    
+    # Map variants to canonical names
+    name_mapping = {
+        "aadhar card": "Aadhar Card",
+        "aadhaar card": "Aadhar Card",
+        "aadhar": "Aadhar Card",
+        "aadhaar": "Aadhar Card",
+        "pan card": "PAN Card",
+        "pan": "PAN Card",
+        "passport photo": "Passport Photo",
+        "passport": "Passport Photo",
+    }
+    
+    canonical_name = name_mapping.get(normalized_name, document_name)
+    rule = DOCUMENT_TYPE_RULES.get(canonical_name)
     if rule is None or (extension, detected) in rule["formats"]:
         return None
-    return f"{document_name} must be uploaded as a {rule['description']}."
+    return f"{canonical_name} must be uploaded as a {rule['description']}."
 
 
 def _detected_mime(header, extension):

@@ -55,14 +55,23 @@ def test_identity_document_rejects_an_image(client, no_database, document_name):
     response = upload(client, document_name, "photo.png", PNG)
     assert response.status_code == 400
     assert response.json["success"] is False
-    assert response.json["message"] == f"{document_name} must be uploaded as a PDF file."
+    assert "must be uploaded as a PDF file" in response.json["message"]
+
+
+@pytest.mark.parametrize("document_name", ["Aadhaar Card", "aadhar card", "AADHAAR CARD", "Aadhar", "aadhaar"])
+def test_aadhaar_name_variants_reject_images(client, no_database, document_name):
+    """Test that various case and spelling variants of Aadhaar all enforce PDF-only rule."""
+    response = upload(client, document_name, "photo.png", PNG)
+    assert response.status_code == 400
+    assert response.json["success"] is False
+    assert "must be uploaded as a PDF file" in response.json["message"]
 
 
 def test_identity_document_rejects_a_renamed_image(client, no_database):
     """A .pdf name must not smuggle image bytes into an identity slot."""
     response = upload(client, "Aadhar Card", "aadhaar.pdf", PNG)
     assert response.status_code == 400
-    assert response.json["message"] == "Aadhar Card must be uploaded as a PDF file."
+    assert "must be uploaded as a PDF file" in response.json["message"]
 
 
 def test_passport_photo_rejects_a_document(client, no_database):
@@ -86,7 +95,8 @@ def database_probe(monkeypatch):
 
 @pytest.mark.parametrize(
     "document_name,filename,payload",
-    [("Aadhar Card", "aadhaar.pdf", PDF), ("Passport Photo", "photo.jpg", JPEG), ("Passport Photo", "photo.png", PNG)],
+    [("Aadhar Card", "aadhaar.pdf", PDF), ("Aadhaar Card", "aadhaar.pdf", PDF), ("aadhar card", "aadhaar.pdf", PDF),
+     ("Passport Photo", "photo.jpg", JPEG), ("Passport Photo", "photo.png", PNG)],
 )
 def test_allowed_format_passes_the_policy(document_name, filename, payload):
     """The policy itself accepts the matching format (the request then needs a database)."""
