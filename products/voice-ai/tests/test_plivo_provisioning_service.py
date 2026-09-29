@@ -152,6 +152,44 @@ class EnsureSubaccountTests(unittest.TestCase):
 APPROVED_ROW = {"status": "accepted", "provisioned_number": None}
 
 
+class VerifiedTenantCallingCredentialsTests(unittest.TestCase):
+    def test_requires_matching_approved_number_and_subaccount(self):
+        conn, cursor = _conn_with()
+        cursor.fetchall.return_value = [{
+            "status": "accepted",
+            "provisioned_number": "+91 80 3145 2648",
+            "subaccount_auth_id": "tenant-subaccount",
+        }]
+        stored = {
+            "auth_id": "tenant-subaccount",
+            "auth_token": "tenant-token",
+            "from_number": "+918031452648",
+        }
+        with patch.object(provisioning.tenant_credentials_service, "get_credential", return_value=stored):
+            result = provisioning.get_verified_tenant_calling_credentials(conn, 7)
+
+        self.assertEqual(result, stored)
+        self.assertIn("plivo_compliance_applications", cursor.execute.call_args.args[0])
+
+    def test_rejects_missing_or_unmatched_tenant_setup(self):
+        conn, cursor = _conn_with()
+        stored = {
+            "auth_id": "tenant-subaccount",
+            "auth_token": "tenant-token",
+            "from_number": "+918031452648",
+        }
+        cursor.fetchall.return_value = [{
+            "status": "accepted",
+            "provisioned_number": "+912231452648",
+            "subaccount_auth_id": "tenant-subaccount",
+        }]
+        with patch.object(provisioning.tenant_credentials_service, "get_credential", return_value=stored):
+            self.assertIsNone(provisioning.get_verified_tenant_calling_credentials(conn, 7))
+
+        with patch.object(provisioning.tenant_credentials_service, "get_credential", return_value=None):
+            self.assertIsNone(provisioning.get_verified_tenant_calling_credentials(conn, 7))
+
+
 class ProvisionNumberTests(unittest.TestCase):
     def test_buys_and_assigns_the_exact_chosen_number(self):
         conn, cursor = _conn_with(APPROVED_ROW)

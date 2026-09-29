@@ -366,6 +366,11 @@ def start_outbound_call(
             detail="Customer has no phone number registered."
         )
 
+    # Give the dashboard a redirectable result before changing conversation
+    # state.  The telephony service repeats this check for bulk/CRM callers.
+    if not telephony_service.has_verified_tenant_calling_number(db, tenant_id):
+        return telephony_service.calling_number_setup_required_result()
+
     # Clear conversation history and preserve language preference if already set
     cursor = db.cursor()
     cursor.execute("DELETE FROM conversations WHERE customer_id = %s", (customer_id,))
@@ -397,6 +402,10 @@ def _trigger_campaign_rows(
     """
     import re
     import threading
+
+    if not telephony_service.has_verified_tenant_calling_number(db, tenant_id):
+        result = telephony_service.calling_number_setup_required_result()
+        return {**result, "calls_triggered": [], "sheet_url": sheet_url}
 
     if not rows:
         return {"message": f"No data rows found in {source_label}.", "calls_triggered": [], "sheet_url": sheet_url}

@@ -53,6 +53,36 @@ class PurchasePolicyError(ProvisioningError):
 APPROVED_COMPLIANCE_STATUSES = {"accepted", "approved"}
 
 
+def get_verified_tenant_calling_credentials(db, tenant_id: int) -> Optional[dict[str, str]]:
+    """Return credentials only for a completed, tenant-owned number setup.
+
+    The generic credential resolver deliberately retains a shared-environment
+    fallback for legacy/inbound integrations.  Outbound calls must never use
+    that fallback: the caller ID and subaccount must both be tied to an
+    approved compliance application belonging to this tenant.
+    """
+    credentials = tenant_credentials_service.get_credential(db, tenant_id, "plivo") or {}
+    required = ("auth_id", "auth_token", "from_number")
+    if not all(str(credentials.get(field) or "").strip() for field in required):
+        return None
+
+    credential_number = canonical_indian_number(credentials["from_number"])
+    cursor = db.cursor()
+    cursor.execute(
+        """SELECT status, provisioned_number, subaccount_auth_id
+           FROM plivo_compliance_applications WHERE tenant_id=%s""",
+        (tenant_id,),
+    )
+    for application in cursor.fetchall() or []:
+        if str(application.get("status") or "").strip().lower() not in APPROVED_COMPLIANCE_STATUSES:
+            continue
+        if str(application.get("subaccount_auth_id") or "").strip() != credentials["auth_id"].strip():
+            continue
+        if canonical_indian_number(application.get("provisioned_number") or "") == credential_number:
+            return {field: credentials[field].strip() for field in required}
+    return None
+
+
 def canonical_indian_number(number: str) -> str:
     """Digits with the 91 country code: 918031452648 / +91 80 3145 2648 / 08031452648."""
     digits = "".join(ch for ch in str(number or "") if ch.isdigit())

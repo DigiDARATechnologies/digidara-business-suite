@@ -236,14 +236,18 @@ export function Customers() {
         customerId: callCustomer.id,
         campaignId: Number(campaignId)
       });
-      if (result.status === "simulated") {
+      if (result.status === "number_setup_required") {
+        toast.error(result.message, { duration: 6000 });
+        setCallCustomer(null);
+        navigate(result.setup_path || "/integrations/plivo-number");
+      } else if (result.status === "simulated") {
         toast.error(`Simulation mode: ${result.message}`, { duration: 6000 });
       } else if (result.status === "failed") {
         toast.error(`Call failed: ${result.message}`, { duration: 6000 });
       } else {
         toast.success(result.message || "Call initiated!");
       }
-      setCallCustomer(null);
+      if (result.status !== "number_setup_required") setCallCustomer(null);
     } catch (error) {
       toast.error(getErrorMessage(error));
     }

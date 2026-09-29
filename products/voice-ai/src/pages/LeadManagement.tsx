@@ -1,6 +1,7 @@
 import { format, parseISO } from "date-fns";
 import { Filter, Flame, PhoneCall, Search, Snowflake, Sun } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
 import { useCallLogs, useStartCall } from "../api/calls";
@@ -24,6 +25,7 @@ function parsed(value?: string | null): Date | null {
 }
 
 export function LeadManagement() {
+  const navigate = useNavigate();
   const customers = useCustomers();
   const campaigns = useCampaigns();
   const calls = useCallLogs(false);
@@ -69,8 +71,14 @@ export function LeadManagement() {
         customerId: callLead.customer.id,
         campaignId: Number(campaignId),
       });
-      toast.success(result.message || "Call started.");
-      setCallLead(null);
+      if (result.status === "number_setup_required") {
+        toast.error(result.message, { duration: 6000 });
+        setCallLead(null);
+        navigate(result.setup_path || "/integrations/plivo-number");
+      } else {
+        toast.success(result.message || "Call started.");
+        setCallLead(null);
+      }
     } catch (error) {
       toast.error(getErrorMessage(error));
     }

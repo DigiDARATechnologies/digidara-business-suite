@@ -3577,3 +3577,9 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Refined the Dashboard visual hierarchy, metric cards, and hero treatment without changing any displayed data.
 - Improved Customers and Calls filtering, readable table rows, responsive tab controls, and input consistency.
 - Refined Campaign cards and Playground composition for clearer actions, denser useful information, and mobile-friendly controls.
+
+## 2026-09-29 -- Enforce tenant-owned calling numbers for outbound calls
+
+- Outbound calling now requires a tenant's encrypted Plivo subaccount credentials, caller number, and a matching approved compliance/provisioning record. The shared environment Plivo fallback is never used for an outbound call.
+- Direct dashboard calls return a redirectable `number_setup_required` result before clearing conversation state; Customers and Lead Management route the user to `/integrations/plivo-number`. Bulk calling has the same preflight check, and the service-level gate also covers CRM-triggered callers.
+- Regression coverage proves a missing setup does not construct a provider, and that a caller number must match both the approved provisioned number and tenant subaccount. Focused backend tests: 26 passed; frontend production build passed. No provider settings, database data, or live calls were changed during verification.

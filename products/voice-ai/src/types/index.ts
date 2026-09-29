@@ -137,6 +137,7 @@ export interface StartCallResponse {
   provider?: string;
   provider_call_id?: string | null;
   request_id?: string | null;
+  setup_path?: string;
 }
 
 export interface RunSheetRequest {

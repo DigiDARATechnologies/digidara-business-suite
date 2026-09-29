@@ -86,6 +86,20 @@ class CallGuardrailServiceTests(unittest.TestCase):
     def test_normalize_phone_removes_legacy_indian_trunk_prefix(self):
         self.assertEqual(normalize_phone("09384283226"), "+919384283226")
 
+    def test_outbound_call_requires_a_verified_tenant_number_before_provider_creation(self):
+        db = MagicMock()
+        with (
+            patch("app.services.telephony_service._reload_env"),
+            patch("app.services.telephony_service.has_owned_call_context", return_value=True),
+            patch("app.services.telephony_service.has_verified_tenant_calling_number", return_value=False),
+            patch("app.services.telephony_service.get_telephony_provider") as provider_factory,
+        ):
+            result = start_outbound_call(db, 9, 1, "9876543210", 2)
+
+        self.assertEqual(result["status"], "number_setup_required")
+        self.assertEqual(result["setup_path"], "/integrations/plivo-number")
+        provider_factory.assert_not_called()
+
     def test_shared_outbound_path_passes_duration_limit_to_provider(self):
         db = MagicMock()
         provider = MagicMock()
@@ -97,6 +111,7 @@ class CallGuardrailServiceTests(unittest.TestCase):
         with (
             patch("app.services.telephony_service._reload_env"),
             patch("app.services.telephony_service._public_base_url", return_value="https://voice.test"),
+            patch("app.services.telephony_service.has_verified_tenant_calling_number", return_value=True),
             patch("app.services.telephony_service.get_telephony_provider", return_value=provider),
             patch("app.services.telephony_service.is_suppressed", return_value=False),
             patch("app.services.telephony_service.entitlement_service.check_call_quota", return_value=None),

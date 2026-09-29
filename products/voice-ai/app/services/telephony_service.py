@@ -18,6 +18,7 @@ from app.services import call_log_service
 from app.services import suppression_service
 from app.services import entitlement_service
 from app.services import realtime_prewarm
+from app.services import plivo_provisioning_service
 from app.services.call_guardrail_service import call_duration_limit_seconds
 from app.services.telephony import get_telephony_provider
 
@@ -98,6 +99,27 @@ def has_owned_call_context(
     return cursor.fetchone() is not None
 
 
+def has_verified_tenant_calling_number(db, tenant_id: int) -> bool:
+    """Whether this tenant completed dedicated-number provisioning.
+
+    This deliberately does not consult the shared Plivo environment fallback.
+    """
+    return plivo_provisioning_service.get_verified_tenant_calling_credentials(db, tenant_id) is not None
+
+
+def calling_number_setup_required_result() -> dict:
+    """A consistent, non-error result for every outbound-call entry point."""
+    return {
+        "message": "Set up and verify a dedicated calling number before placing outbound calls.",
+        "provider": "plivo",
+        "provider_call_id": None,
+        "request_id": None,
+        "call_sid": None,
+        "status": "number_setup_required",
+        "setup_path": "/integrations/plivo-number",
+    }
+
+
 def start_outbound_call(
     db,
     tenant_id: int,
@@ -108,21 +130,28 @@ def start_outbound_call(
     sheet_row: Optional[int] = None,
 ) -> dict:
     _reload_env()
-    provider = get_telephony_provider(db, tenant_id)
-    base_url = _public_base_url()
-    duration_limit = call_duration_limit_seconds()
 
     if not has_owned_call_context(
         db, customer_id, campaign_id, tenant_id
     ):
         return {
             "message": "Customer or campaign is unavailable for this tenant.",
-            "provider": provider.name,
+            "provider": "plivo",
             "provider_call_id": None,
             "request_id": None,
             "call_sid": None,
             "status": "invalid_context",
         }
+
+    # Never instantiate a provider until this tenant has its own approved
+    # caller number.  get_telephony_provider has a legacy shared-env fallback;
+    # using it here would let a new workspace spend against DigiDARA's account.
+    if not has_verified_tenant_calling_number(db, tenant_id):
+        return calling_number_setup_required_result()
+
+    provider = get_telephony_provider(db, tenant_id)
+    base_url = _public_base_url()
+    duration_limit = call_duration_limit_seconds()
 
     if is_suppressed(db, customer_id, tenant_id, phone_number):
         return {
