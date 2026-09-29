@@ -250,7 +250,7 @@ export default function ChatbotWidget({ compact = false }) {
       {!open && <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className={`chatbot-widget no-print fixed bottom-[max(3rem,env(safe-area-inset-bottom))] right-4 z-[80] flex items-center rounded-2xl bg-violet-700 text-white shadow-[0_14px_32px_-12px_rgba(76,29,149,0.7)] ring-1 ring-white/40 transition hover:-translate-y-0.5 hover:bg-violet-800 sm:bottom-6 sm:right-6 ${compact ? "h-11 w-11 justify-center p-1" : "h-12 gap-2 px-2"}`}
+        className={`chatbot-widget no-print fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] right-4 z-[80] flex items-center rounded-2xl bg-violet-700 text-white shadow-[0_14px_32px_-12px_rgba(76,29,149,0.7)] ring-1 ring-white/40 transition hover:-translate-y-0.5 hover:bg-violet-800 sm:bottom-6 sm:right-6 ${compact ? "h-11 w-11 justify-center p-1" : "h-11 w-11 justify-center p-1 sm:h-12 sm:w-auto sm:justify-start sm:gap-2 sm:px-2"}`}
         aria-label={open ? "Close DigiDARA AI Assistant" : "Open DigiDARA AI Assistant"}
         aria-expanded={open}
       >
@@ -258,7 +258,7 @@ export default function ChatbotWidget({ compact = false }) {
           <Logo size="h-full w-full" className="rounded-xl" />
           {!open && <span className="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />}
         </span>
-        <span className={`${compact ? "sr-only" : "min-w-0 pr-0.5 text-left"}`}>
+        <span className={`${compact ? "sr-only" : "hidden sm:block min-w-0 pr-0.5 text-left"}`}>
           <span className="block whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.12em] text-purple-100">DigiDARA</span>
           <span className="block whitespace-nowrap text-sm font-black leading-tight">AI Assistant</span>
         </span>

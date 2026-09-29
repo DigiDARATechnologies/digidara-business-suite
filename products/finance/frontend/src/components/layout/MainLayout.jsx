@@ -23,7 +23,7 @@ function MainLayout() {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="mx-auto w-full max-w-[1680px] px-4 pb-24 pt-3 sm:px-6 sm:pb-24 lg:px-8"
+          className="mx-auto w-full max-w-[1680px] px-4 pb-32 pt-3 sm:px-6 sm:pb-24 lg:px-8"
         >
           <Outlet />
         </motion.main>
