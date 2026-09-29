@@ -1,5 +1,6 @@
 """Tenant-specific Company Profile API contract tests (no database required)."""
 import json
+import pytest
 from unittest.mock import patch
 
 from flask import Flask, g
@@ -101,3 +102,36 @@ def test_save_rejects_non_object_profile_details():
 
     assert response.status_code == 400
     assert cursor.executed == []
+
+
+@pytest.mark.parametrize("malicious_url", [
+    "javascript:alert(document.domain)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+])
+def test_save_rejects_non_http_company_profile_links(malicious_url):
+    cursor = Cursor([])
+    with patch("routes.settings.get_db_connection", return_value=Connection(cursor)):
+        response = _client().post("/api/company/", json={
+            "company_name": "Acme",
+            "profile_details": {"linkedin": malicious_url, "website": "https://acme.test"},
+        })
+
+    assert response.status_code == 400
+    assert response.json["fields"] == ["linkedin"]
+    assert cursor.executed == []
+
+
+def test_save_accepts_http_and_https_company_profile_links():
+    cursor = Cursor([(9,)])
+    with patch("routes.settings.get_db_connection", return_value=Connection(cursor)), \
+         patch("routes.settings.write_audit"):
+        response = _client().post("/api/company/", json={
+            "company_name": "Acme",
+            "profile_details": {
+                "website": "https://acme.test",
+                "linkedin": "http://linkedin.example/acme",
+            },
+        })
+
+    assert response.status_code == 200

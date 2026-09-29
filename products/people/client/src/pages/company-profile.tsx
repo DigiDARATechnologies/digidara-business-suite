@@ -60,6 +60,15 @@ function Field({ label, value, name, badge = false, badgeColor = "blue", type = 
 // caption standing in for it.
 const socialAddress = (href: string) => href.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/+$/, "");
 
+const isSafeHttpUrl = (href: string) => {
+    try {
+        const url = new URL(href);
+        return url.protocol === "http:" || url.protocol === "https:";
+    } catch {
+        return false;
+    }
+};
+
 export default function CompanyProfile() {
     const [isEditing, setIsEditing] = useState(false);
     const [data, setData] = useState<CompanyProfileData>(EMPTY_PROFILE);
@@ -102,6 +111,12 @@ export default function CompanyProfile() {
     const handleSave = async () => {
         if (!data.companyName.trim()) {
             toast.error('Legal company name is required.');
+            return;
+        }
+        const invalidUrlField = ['website', 'facebook', 'instagram', 'linkedin', 'twitter', 'youtube']
+            .find((field) => data[field].trim() && !isSafeHttpUrl(data[field].trim()));
+        if (invalidUrlField) {
+            toast.error('Website and social links must use an http:// or https:// URL.');
             return;
         }
         setSaving(true);
@@ -252,7 +267,7 @@ export default function CompanyProfile() {
                                     { href: data.linkedin, icon: Linkedin, bg: "bg-sky-50/50", border: "border-sky-100", text: "text-sky-700", iconCol: "text-sky-600", label: "LinkedIn" },
                                     { href: data.twitter, icon: Twitter, bg: "bg-slate-50/50", border: "border-slate-200", text: "text-slate-700", iconCol: "text-slate-900", label: "Twitter / X" },
                                     { href: data.youtube, icon: Youtube, bg: "bg-red-50/50", border: "border-red-100", text: "text-red-700", iconCol: "text-red-600", label: "YouTube" }
-                                ].filter((social) => social.href.trim()).map((social) => (
+                                ].filter((social) => isSafeHttpUrl(social.href.trim())).map((social) => (
                                     <a
                                         key={social.label}
                                         title={social.href}

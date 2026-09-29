@@ -5,6 +5,7 @@ from db import get_db_connection
 from authorization import require_permission
 from services.audit_service import write_audit, close_safely
 import json
+from urllib.parse import urlsplit
 
 settings_bp = Blueprint('settings', __name__)
 company_bp = Blueprint('company', __name__)
@@ -17,6 +18,22 @@ COMPANY_PROFILE_DETAIL_FIELDS = frozenset({
     'founderExpertise', 'professionalsTrained', 'strategicPartners', 'globalHubs',
     'trustScore', 'placementRate', 'careerHighlights'
 })
+
+# These values are rendered as hyperlinks in the company profile.  Keep the
+# allowlist at the API boundary so a malicious URL cannot be stored for another
+# employee to click, including when the profile is updated outside this UI.
+COMPANY_PROFILE_URL_FIELDS = frozenset({
+    'website', 'facebook', 'instagram', 'linkedin', 'twitter', 'youtube',
+})
+
+
+def is_http_url(value):
+    """Return whether a non-empty profile link is an absolute HTTP(S) URL."""
+    try:
+        parsed = urlsplit(value)
+    except (TypeError, ValueError):
+        return False
+    return parsed.scheme.lower() in {'http', 'https'} and bool(parsed.netloc)
 
 
 # SETTINGS
@@ -167,6 +184,16 @@ def save_company():
         for key, value in raw_details.items()
         if key in COMPANY_PROFILE_DETAIL_FIELDS and value is not None
     }
+    invalid_url_fields = [
+        field for field in COMPANY_PROFILE_URL_FIELDS
+        if details.get(field) and not is_http_url(details[field])
+    ]
+    if invalid_url_fields:
+        return jsonify({
+            'success': False,
+            'message': 'Website and social links must use an http:// or https:// URL.',
+            'fields': invalid_url_fields,
+        }), 400
 
     # Helper to get with camelCase fallback
     def get_val(key, default=None):
