@@ -196,10 +196,11 @@ def get_employees():
     
     transformed_emps = [{
         'id': emp['id'],
+        'employee_number': emp.get('employee_number'),
         'name': f"{emp['first_name']} {emp['last_name']}".strip(),
         'firstName': emp['first_name'],
         'lastName': emp['last_name'],
-        'employeeId': str(emp['id']),
+        'employeeId': str(emp.get('employee_number', emp['id'])),
         'email': emp['email'],
         'phone': emp['phone'] or '',
         'department': emp['department'] or 'General',
@@ -367,15 +368,22 @@ def create_employee():
 
         employment_type = validated.get('employment_type', 'Full-time')
         
+        # Generate organization-specific employee number
+        cursor.execute(
+            "SELECT COALESCE(MAX(employee_number), 0) + 1 as next_number FROM employees WHERE tenant_id = %s",
+            (g.tenant_id,)
+        )
+        next_employee_number = cursor.fetchone()['next_number']
+        
         query = """
             INSERT INTO employees (
-                tenant_id, first_name, last_name, email, phone, department, department_id, designation, basic_salary, status, joining_date,
+                tenant_id, employee_number, first_name, last_name, email, phone, department, department_id, designation, basic_salary, status, joining_date,
                 hra, allowances, deductions, employment_type
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
         
         values = (
-            g.tenant_id, first_name, last_name, email, phone, department, department_id, designation,
+            g.tenant_id, next_employee_number, first_name, last_name, email, phone, department, department_id, designation,
             basic_salary, status, joining_date, hra, allowances, deductions, employment_type
         )
         
@@ -405,8 +413,8 @@ def create_employee():
         # All required reads happen before the single business commit.
         cursor.execute('SELECT * FROM employees WHERE id=%s AND tenant_id=%s', (new_id,g.tenant_id))
         emp = cursor.fetchone()
-        transformed = {'id':new_id, 'firstName':emp['first_name'], 'lastName':emp['last_name'],
-                       'employeeId':str(new_id), 'email':emp['email'], 'phone':emp['phone'] or '',
+        transformed = {'id':new_id, 'employee_number':emp['employee_number'], 'firstName':emp['first_name'], 'lastName':emp['last_name'],
+                       'employeeId':str(emp['employee_number']), 'email':emp['email'], 'phone':emp['phone'] or '',
                        'department':emp['department'], 'role':emp['designation'],
                        'designation':emp['designation'], 'joiningDate':emp['joining_date'], 'status':emp['status']}
         conn.commit()

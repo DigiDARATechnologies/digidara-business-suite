@@ -367,9 +367,16 @@ def assign_credentials():
         first_name = parts[0]
         last_name  = parts[1] if len(parts) > 1 else ''
 
+        # Generate organization-specific employee number
         cursor.execute(
-            "INSERT INTO employees (tenant_id, first_name, last_name, email, designation, department) VALUES (%s,%s,%s,%s,%s,%s)",
-            (g.tenant_id, first_name, last_name, email, designation, department)
+            "SELECT COALESCE(MAX(employee_number), 0) + 1 as next_number FROM employees WHERE tenant_id = %s",
+            (g.tenant_id,)
+        )
+        next_employee_number = cursor.fetchone()['next_number']
+
+        cursor.execute(
+            "INSERT INTO employees (tenant_id, employee_number, first_name, last_name, email, designation, department) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (g.tenant_id, next_employee_number, first_name, last_name, email, designation, department)
         )
         employee_id   = cursor.lastrowid
         password_hash = hash_password(password)
@@ -382,11 +389,17 @@ def assign_credentials():
         membership_role = 'COMPANY_ADMIN' if str(role).lower() in ('admin', 'administrator') else 'EMPLOYEE'
         membership_status = 'ACTIVE' if status == 'Active' else 'SUSPENDED'
         cursor.execute("INSERT INTO tenant_memberships (tenant_id,user_id,employee_id,role,status) VALUES (%s,%s,%s,%s,%s)", (g.tenant_id, user_id, employee_id, membership_role, membership_status))
+        
+        # Get the employee data to include employee_number in response
+        cursor.execute("SELECT employee_number FROM employees WHERE id=%s AND tenant_id=%s", (employee_id, g.tenant_id))
+        emp_data = cursor.fetchone()
+        
         conn.commit()
 
         return jsonify({
             "message":     "Credentials assigned successfully",
             "employee_id": employee_id,
+            "employee_number": emp_data['employee_number'] if emp_data else None,
             "username":    username,
             "email":       email,
             "role":        role,
