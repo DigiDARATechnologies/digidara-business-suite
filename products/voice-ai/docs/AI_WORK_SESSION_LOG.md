@@ -61,6 +61,12 @@ Do not place secrets, credentials, customer personal data, raw call content, or 
 - Full disposable read-only, no-network backend suite verification passed: `python3 -m unittest discover -s tests -q` ran **809 tests**, with **1 intentional skip**, exit code 0. The container and all temporary overlay files were removed. No deployment, commit, or push has occurred.
 - Working branch: `codex/voice-ai-qa-fixes`, based on `97579dc`. Next: complete the remaining QA-finding fixes, run the full backend suite, then request review before committing/pushing/deploying.
 
+### Published and deployed
+
+- User authorized release of the QA fixes. Commit `4253154a65fb4030f93764f49ea8c491c23adb4d` was pushed to `origin/product/voice-ai` and deployed to `/opt/voice-ai-test`.
+- Before replacing files, the server created `.codex-backups/voice-ai-qa-4253154-20260929-154601/files-before.tgz`; its manifest records the deployed commit, backend/frontend image IDs, and UTC deployment time. Only the backend and frontend services were rebuilt/recreated; the MySQL service was left running.
+- Backend and frontend containers reported healthy. Local and public `GET /health` and `GET /readyz` returned HTTP 200; local `GET /openapi.json` and frontend `/` also returned HTTP 200.
+
 ---
 
 ## 2026-08-05 — Bulk-calling improvements and landing-page brief
