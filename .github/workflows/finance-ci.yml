@@ -31,9 +31,9 @@ jobs:
           cache-dependency-path: |
             products/finance/backend/package-lock.json
             products/finance/frontend/package-lock.json
-      - run: npm ci
+      - run: npm install
         working-directory: products/finance/backend
-      - run: npm ci
+      - run: npm install
         working-directory: products/finance/frontend
       - run: npm run lint && npm run build
         working-directory: products/finance/frontend
@@ -101,7 +101,7 @@ jobs:
         with: {clean: true}
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm, cache-dependency-path: products/finance/backend/package-lock.json}
-      - run: npm ci
+      - run: npm install
       - name: Start disposable MySQL 8.4
         run: |
           docker network create finance-ci-migrate-net-${{ github.run_id }}
@@ -112,7 +112,7 @@ jobs:
           docker run --rm --network finance-ci-migrate-net-${{ github.run_id }} --user node --read-only --tmpfs /tmp --tmpfs /workspace/backend/node_modules:uid=1000,gid=1000,mode=0755 \
             --mount type=bind,src="$GITHUB_WORKSPACE/products/finance",dst=/workspace,readonly \
             -e npm_config_cache=/tmp/npm-cache -e DB_HOST=finance-ci-mysql-migrate-${{ github.run_id }} -e DB_PORT=3306 -e DB_USER=root -e DB_PASSWORD="$CI_DB_PASSWORD" -e DB_NAME="$CI_DB_NAME" \
-            -w /workspace/backend node:22-bookworm sh -c 'npm ci && npm run migrate:up'
+            -w /workspace/backend node:22-bookworm sh -c 'npm install && npm run migrate:up'
       - name: Clean job resources
         if: always()
         run: |
@@ -133,7 +133,7 @@ jobs:
         with: {clean: true}
       - uses: actions/setup-node@v4
         with: {node-version: 22, cache: npm, cache-dependency-path: products/finance/backend/package-lock.json}
-      - run: npm ci
+      - run: npm install
       - name: Start disposable MySQL 8.4
         run: |
           docker run -d --name finance-ci-mysql-tests-${{ github.run_id }} --tmpfs /var/lib/mysql --memory 768m -e MYSQL_ROOT_PASSWORD="$CI_DB_PASSWORD" -e MYSQL_DATABASE="$CI_DB_NAME" -p 127.0.0.1::3306 mysql:8.4
