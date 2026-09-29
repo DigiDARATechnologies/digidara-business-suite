@@ -30,9 +30,9 @@ const fingerprintPayment = (targetType, targetId, payload) => createHash('sha256
   notes: payload.notes?.trim() || null,
 })).digest('hex');
 
-const findIdempotentPayment = async (idempotencyKey, requestFingerprint, transaction) => {
+const findIdempotentPayment = async (idempotencyKey, tenantId, requestFingerprint, transaction) => {
   if (!idempotencyKey) return null;
-  const existing = await Payment.findOne({ where: { idempotencyKey }, transaction });
+  const existing = await Payment.findOne({ where: { idempotencyKey, tenantId }, transaction });
   if (!existing) return null;
   if (existing.requestFingerprint !== requestFingerprint) throw serviceError('Idempotency key was already used for a different payment request.', 409);
   return existing;
@@ -132,7 +132,7 @@ export const recordInvoicePayment = async (invoiceId, tenantId, payload, recorde
   if (!invoice) throw serviceError('Invoice not found.', 404);
   if (invoice.invoiceStatus === 'Cancelled') throw serviceError('Payments cannot be recorded against a cancelled invoice.', 409);
   const requestFingerprint = fingerprintPayment('invoice', invoice.id, payload);
-  const replay = await findIdempotentPayment(idempotencyKey, requestFingerprint, transaction);
+  const replay = await findIdempotentPayment(idempotencyKey, tenantId, requestFingerprint, transaction);
   if (replay) return { payment: safePayment(replay), invoice: await getInvoicePaymentPosition(invoice, tenantId, transaction), idempotentReplay: true };
   const position = await getInvoicePaymentPosition(invoice, tenantId, transaction);
   const amount = money(payload.amount);
@@ -171,7 +171,7 @@ export const recordStudentPayment = async (studentId, tenantId, payload, recorde
   const student = await tenantFind(Student, studentId, tenantId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!student) throw serviceError('Student not found.', 404);
   const requestFingerprint = fingerprintPayment('student_fee', student.id, payload);
-  const replay = await findIdempotentPayment(idempotencyKey, requestFingerprint, transaction);
+  const replay = await findIdempotentPayment(idempotencyKey, tenantId, requestFingerprint, transaction);
   if (replay) return { payment: safePayment(replay), student: await calculateStudentBalance(student.id, tenantId, transaction), idempotentReplay: true };
   const position = await calculateStudentBalance(student.id, tenantId, transaction);
   const amount = money(payload.amount);
@@ -193,7 +193,7 @@ export const recordClientPayment = async (clientId, tenantId, payload, recordedB
   const client = await tenantFind(Client, clientId, tenantId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!client) throw serviceError('Client not found.', 404);
   const requestFingerprint = fingerprintPayment('client', client.id, payload);
-  const replay = await findIdempotentPayment(idempotencyKey, requestFingerprint, transaction);
+  const replay = await findIdempotentPayment(idempotencyKey, tenantId, requestFingerprint, transaction);
   if (replay) return { payment: safePayment(replay), summary: await getClientPaymentSummary(client.id, tenantId), idempotentReplay: true };
   const amount = money(payload.amount);
   const payment = await Payment.create({
