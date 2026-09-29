@@ -75,9 +75,11 @@ class UpdateSheetFeedbackCredentialErrorTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             with patch.object(sheets, "find_credentials_file", return_value="/fake/credentials.json"):
                 with patch("os.path.exists", return_value=False):
-                    sheets.update_sheet_feedback(
-                        "https://docs.google.com/spreadsheets/d/abc123/edit", 2, {"status": "completed"},
-                    )  # must not raise
+                    with patch.object(sheets, "_record_tenant_sheet_usage"):
+                        sheets.update_sheet_feedback(
+                            "https://docs.google.com/spreadsheets/d/abc123/edit", 2,
+                            {"status": "completed"}, tenant_id=7,
+                        )  # must not raise
 
 
 if __name__ == "__main__":

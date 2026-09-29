@@ -32,7 +32,7 @@ def _mock_db(existing_row):
 
 def _base_row(**overrides):
     row = {
-        "id": 53, "customer_id": 16, "created_at": "2026-08-21 16:30:00",
+        "id": 53, "tenant_id": 27, "customer_id": 16, "created_at": "2026-08-21 16:30:00",
         "transcript": "user: hello\nassistant: hi",
         "summary": "", "quick_summary": "",
         "lead_score": None, "lead_status": None, "qualification": None,
@@ -55,6 +55,23 @@ def _update_params(cursor):
 
 
 class CallbackRequestTrackingTests(unittest.TestCase):
+    def test_post_call_shared_ai_usage_is_attributed_to_the_call_tenant(self):
+        db, cursor = _mock_db(_base_row())
+        analysis = json.dumps({"summary": "Done", "quick_summary": "Done"})
+        with patch.object(groq_service, "client", MagicMock()), \
+             patch.object(groq_service, "analyze_conversation", return_value=analysis):
+            call_log_service.finalize_call_log(
+                db, "sid-usage", "completed", 30,
+                transcript="user: hello\nassistant: hi",
+            )
+        usage_call = next(
+            call for call in cursor.execute.call_args_list
+            if "INSERT INTO shared_service_usage" in call.args[0]
+        )
+        self.assertEqual(usage_call.args[1][0], 27)
+        self.assertEqual(usage_call.args[1][1], "groq")
+        self.assertEqual(usage_call.args[1][-2], "53")
+
     def test_callback_requested_sets_followup_required_and_date(self):
         db, cursor = _mock_db(_base_row())
         analysis = json.dumps({

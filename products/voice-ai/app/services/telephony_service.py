@@ -303,7 +303,8 @@ def trigger_next_queued_call(
         read_rows = partial(bulk_upload_service.read_rows, tenant_id=tenant_id)
         write_status = partial(bulk_upload_service.update_status, tenant_id=tenant_id)
     else:
-        read_rows, write_status = google_sheets_service.read_sheet_data, google_sheets_service.update_sheet_status
+        read_rows = partial(google_sheets_service.read_sheet_data, tenant_id=tenant_id)
+        write_status = partial(google_sheets_service.update_sheet_status, tenant_id=tenant_id)
 
     db = get_db_connection()
     try:

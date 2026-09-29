@@ -43,6 +43,7 @@ path generates the greeting live, exactly as it always has.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from typing import Any, Dict, List, Optional
 
@@ -104,6 +105,30 @@ class PrewarmedGreeting:
 _pending_greetings: Dict[str, PrewarmedGreeting] = {}
 
 
+def _record_background_usage(
+    tenant_id: int, correlation_id: str, provider: str, service: str,
+    operation: str, result: str,
+) -> None:
+    """Write aggregate prewarm metering without retaining caller data."""
+    db = None
+    try:
+        from app.services.shared_usage_service import record_shared_service_usage
+
+        db = get_db_connection()
+        record_shared_service_usage(
+            db, tenant_id=tenant_id, provider=provider, service=service,
+            operation=operation, quantity=1, unit="request",
+            resource_type="call_correlation",
+            resource_id=hashlib.sha256(correlation_id.encode("utf-8")).hexdigest(),
+            result=result,
+        )
+    except Exception as exc:
+        print(f"[RealtimePrewarm][Usage] unable to record {provider} usage: {type(exc).__name__}")
+    finally:
+        if db is not None:
+            db.close()
+
+
 def bind_event_loop(loop: asyncio.AbstractEventLoop) -> None:
     """Call once from the app's startup event, on the loop FastAPI runs on."""
     global _main_loop
@@ -121,12 +146,22 @@ async def _connect(url: str, headers: dict) -> Any:
     )
 
 
-async def _prewarm_and_expire(correlation_id: str, url: str, headers: dict) -> None:
+async def _prewarm_and_expire(
+    correlation_id: str, tenant_id: int, url: str, headers: dict,
+) -> None:
     try:
         connection = await _connect(url, headers)
     except Exception as exc:
+        await asyncio.to_thread(
+            _record_background_usage, tenant_id, correlation_id,
+            "openai", "realtime", "prewarm_connect", "failure",
+        )
         print(f"[RealtimePrewarm] connect failed for {correlation_id}: {exc}")
         return
+    await asyncio.to_thread(
+        _record_background_usage, tenant_id, correlation_id,
+        "openai", "realtime", "prewarm_connect", "success",
+    )
     _pending[correlation_id] = connection
     await asyncio.sleep(CLAIM_TIMEOUT_SECONDS)
     if _pending.get(correlation_id) is connection:
@@ -166,6 +201,9 @@ async def _generate_greeting(
 ) -> None:
     result = PrewarmedGreeting()
     _pending_greetings[correlation_id] = result
+    openai_requested = False
+    tts_requested = False
+    tts_provider = "elevenlabs" if elevenlabs_tts_enabled() else "sarvam"
     try:
         if not (sarvam_tts_enabled() or elevenlabs_tts_enabled()):
             # OpenAI's own native audio streams progressively as it
@@ -193,8 +231,10 @@ async def _generate_greeting(
             sarvam_session = ElevenLabsSpeechSession(on_chunk, lambda: True)
         else:
             sarvam_session = SarvamSpeechSession(on_chunk, lambda: True)
+        tts_requested = True
         await sarvam_session.start()
         try:
+            openai_requested = True
             async with await _connect(url, headers) as openai_ws:
                 await openai_ws.send(json.dumps({
                     "type": "session.update",
@@ -239,6 +279,16 @@ async def _generate_greeting(
     except Exception as exc:
         print(f"[RealtimePrewarm] greeting pre-synthesis failed for {correlation_id}: {exc}")
     finally:
+        if openai_requested:
+            await asyncio.to_thread(
+                _record_background_usage, tenant_id, correlation_id,
+                "openai", "realtime", "prewarm_greeting", "success" if result.ok else "failure",
+            )
+        if tts_requested:
+            await asyncio.to_thread(
+                _record_background_usage, tenant_id, correlation_id,
+                tts_provider, "speech_synthesis", "prewarm_greeting", "success" if result.ok else "failure",
+            )
         result.ready.set()
         await asyncio.sleep(CLAIM_TIMEOUT_SECONDS)
         _pending_greetings.pop(correlation_id, None)
@@ -276,7 +326,7 @@ def prewarm(
     url = f"wss://api.openai.com/v1/realtime?model={model}"
     headers = {"Authorization": f"Bearer {api_key}"}
     asyncio.run_coroutine_threadsafe(
-        _prewarm_and_expire(correlation_id, url, headers), _main_loop,
+        _prewarm_and_expire(correlation_id, tenant_id, url, headers), _main_loop,
     )
     if not warm_greeting:
         return

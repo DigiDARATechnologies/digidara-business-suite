@@ -117,6 +117,12 @@ class PlivoProvider:
         content_type = response.headers.get("Content-Type", "audio/mpeg").split(";", 1)[0]
         return response.content, content_type
 
+    def delete_recording(self, recording_id: str) -> None:
+        """Permanently remove one recording from the configured Plivo account."""
+        if not recording_id or not re.fullmatch(r"[A-Za-z0-9-]{10,100}", recording_id):
+            raise ValueError("Invalid provider recording ID")
+        self.client.recordings.delete(recording_id=recording_id)
+
     def validate_callback(
         self, *, method: str, url: str, nonce: str,
         signature: str, params: Mapping[str, Any],

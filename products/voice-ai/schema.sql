@@ -402,6 +402,7 @@ CREATE TABLE IF NOT EXISTS provider_callback_events (
 CREATE TABLE IF NOT EXISTS realtime_usage (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     call_log_id INT NOT NULL,
+    tenant_id INT NOT NULL,
     model_name VARCHAR(100) NOT NULL,
     voice_name VARCHAR(100) NULL,
     input_audio_tokens INT NOT NULL DEFAULT 0,
@@ -415,8 +416,30 @@ CREATE TABLE IF NOT EXISTS realtime_usage (
     estimated_cost_usd DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
     usage_data JSON NULL, -- tokens plus prompt counts, latest intent, interruption and short-response metrics; never full prompts
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,
     FOREIGN KEY (call_log_id) REFERENCES call_logs(id) ON DELETE CASCADE,
-    INDEX idx_usage_call (call_log_id)
+    INDEX idx_usage_call (call_log_id),
+    INDEX idx_usage_tenant_created (tenant_id,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Metering/audit ledger for shared DigiDARA AI and Google Sheets services.
+-- Store aggregate use and opaque resource IDs only, never prompts or row data.
+CREATE TABLE IF NOT EXISTS shared_service_usage (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id INT NOT NULL,
+    provider VARCHAR(40) NOT NULL,
+    service VARCHAR(60) NOT NULL,
+    operation VARCHAR(60) NOT NULL,
+    quantity DECIMAL(18,4) NOT NULL DEFAULT 1,
+    unit VARCHAR(30) NOT NULL DEFAULT 'request',
+    estimated_cost_usd DECIMAL(14,6) NULL,
+    resource_type VARCHAR(60) NULL,
+    resource_id VARCHAR(100) NULL,
+    result VARCHAR(20) NOT NULL DEFAULT 'success',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT,
+    INDEX idx_shared_usage_tenant_created (tenant_id,created_at),
+    INDEX idx_shared_usage_provider_created (provider,created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Existing installations may predate cached-token observability.

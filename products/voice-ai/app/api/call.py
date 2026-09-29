@@ -547,7 +547,7 @@ def run_sheet(
         )
 
     try:
-        rows = google_sheets_service.read_sheet_data(request_data.sheet_url)
+        rows = google_sheets_service.read_sheet_data(request_data.sheet_url, tenant_id)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -556,7 +556,8 @@ def run_sheet(
 
     return _trigger_campaign_rows(
         db, tenant_id, request_data.campaign_id, request_data.sheet_url, rows,
-        google_sheets_service.update_sheet_status, google_sheets_service.update_sheet_feedback,
+        partial(google_sheets_service.update_sheet_status, tenant_id=tenant_id),
+        partial(google_sheets_service.update_sheet_feedback, tenant_id=tenant_id),
         "Google Sheet",
     )
 
@@ -627,7 +628,7 @@ def sheet_status(sheet_url: str, user=Depends(current_user)):
         if bulk_upload_service.is_upload_reference(sheet_url):
             rows = bulk_upload_service.read_rows(sheet_url, tenant_id=user["tenant_id"])
         else:
-            rows = google_sheets_service.read_sheet_data(sheet_url)
+            rows = google_sheets_service.read_sheet_data(sheet_url, user["tenant_id"])
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -740,6 +741,14 @@ def read_call_recording(
     recording_id = (log or {}).get("provider_recording_id") or (log or {}).get("recording_sid")
     if not log or not recording_id:
         raise HTTPException(status_code=404, detail="Recording is not available yet")
+    expiry_cursor = db.cursor()
+    expiry_cursor.execute(
+        "SELECT recording_retention_until <= NOW() AS expired FROM call_logs WHERE id=%s AND tenant_id=%s",
+        (id, admin["tenant_id"]),
+    )
+    expiry = expiry_cursor.fetchone() or {}
+    if expiry.get("expired"):
+        raise HTTPException(status_code=404, detail="Recording retention period has expired")
     try:
         audio, media_type = get_telephony_provider(db, admin["tenant_id"]).get_recording(str(recording_id))
     except Exception as exc:

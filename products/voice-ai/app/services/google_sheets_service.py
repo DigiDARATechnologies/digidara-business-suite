@@ -239,7 +239,28 @@ def find_header_row(records: List[List[str]]) -> Tuple[int, List[str], Dict[str,
         return 1, records[0], normalize_headers(records[0])
     return 1, [], {}
 
-def read_sheet_data(sheet_url: str) -> List[Dict[str, Any]]:
+def _record_tenant_sheet_usage(
+    tenant_id: int, sheet_url: str, operation: str, result: str = "success",
+) -> None:
+    """Meter shared service-account access without persisting sheet contents."""
+    import hashlib
+    from app.database.db import get_db_connection
+    from app.services.shared_usage_service import record_shared_service_usage
+
+    digest = hashlib.sha256(normalize_sheet_url(sheet_url).encode("utf-8")).hexdigest()
+    db = get_db_connection()
+    try:
+        record_shared_service_usage(
+            db, tenant_id=tenant_id, provider="google", service="sheets",
+            operation=operation, quantity=1, unit="request",
+            resource_type="spreadsheet_sha256", resource_id=digest,
+            result=result,
+        )
+    finally:
+        db.close()
+
+
+def read_sheet_data(sheet_url: str, tenant_id: int) -> List[Dict[str, Any]]:
     """
     Reads the Google Sheet data.
     Attempts to authenticate with credentials.json in the workspace root first.
@@ -248,6 +269,8 @@ def read_sheet_data(sheet_url: str) -> List[Dict[str, Any]]:
     and includes the 'row_number' (1-indexed starting at 1, but header is row 1, so first data row is 2).
     """
     sheet_url = normalize_sheet_url(sheet_url)
+    if not isinstance(tenant_id, int) or tenant_id < 1:
+        raise ValueError("tenant_id is required for shared Google Sheets access")
     _ensure_time_sync()
     # 1. Try Credentials-based reading via gspread
     auth_error = None
@@ -302,6 +325,7 @@ def read_sheet_data(sheet_url: str) -> List[Dict[str, Any]]:
                     normalized["course_duration"] = row_dict.get(header_map["course_duration"], "").strip()
                     
                 results.append(normalized)
+            _record_tenant_sheet_usage(tenant_id, sheet_url, "read")
             return results
         except Exception as e:
             auth_error = str(e)
@@ -347,6 +371,7 @@ def read_sheet_data(sheet_url: str) -> List[Dict[str, Any]]:
                 normalized["course_duration"] = row_dict.get(header_map["course_duration"], "").strip()
                 
             results.append(normalized)
+        _record_tenant_sheet_usage(tenant_id, sheet_url, "read")
         return results
     except Exception as e:
         fallback_error = str(e)
@@ -357,12 +382,16 @@ def read_sheet_data(sheet_url: str) -> List[Dict[str, Any]]:
             )
         raise RuntimeError(f"Unable to read spreadsheet: {fallback_error}")
 
-def update_sheet_feedback(sheet_url: str, row_number: int, feedback_data: Dict[str, Any]) -> None:
+def update_sheet_feedback(
+    sheet_url: str, row_number: int, feedback_data: Dict[str, Any], tenant_id: int,
+) -> None:
     """
     Updates the Google Sheet at row_number with the provided feedback data.
     Automatically checks and appends tracking columns ('Call Status', 'Duration (sec)', 'Summary', 'Transcript')
     if they do not already exist as headers.
     """
+    if not isinstance(tenant_id, int) or tenant_id < 1:
+        raise ValueError("tenant_id is required for shared Google Sheets access")
     sheet_url = normalize_sheet_url(sheet_url)
     _ensure_time_sync()
     try:
@@ -449,19 +478,23 @@ def update_sheet_feedback(sheet_url: str, row_number: int, feedback_data: Dict[s
         if cells_to_update:
             sheet.batch_update(cells_to_update)
             
+        _record_tenant_sheet_usage(tenant_id, sheet_url, "write")
         print(f"Successfully updated Google Sheet row {row_number} with call details.")
     except Exception as e:
+        try:
+            _record_tenant_sheet_usage(tenant_id, sheet_url, "write", "failure")
+        except Exception as usage_error:
+            print(f"[GoogleSheets][Usage] failed to record tenant usage: {type(usage_error).__name__}")
         print(f"Failed to write feedback back to Google Sheet: {repr(e)}")
         traceback.print_exc()
         print(f"[Fallback Outcome Log] Row: {row_number} | Data: {feedback_data}")
 
 
-def update_sheet_status(sheet_url: str, row_number: int, status: str) -> None:
+def update_sheet_status(sheet_url: str, row_number: int, status: str, tenant_id: int) -> None:
     """Update just the Status/Call Status column for one sheet row.
 
     Thin wrapper around update_sheet_feedback, matching the same "status"
     key already used successfully by the /calls/run-sheet queue-marking
     logic (e.g. "queue", "ongoing", "calling", "do_not_call").
     """
-    update_sheet_feedback(sheet_url, row_number, {"status": status})
-
+    update_sheet_feedback(sheet_url, row_number, {"status": status}, tenant_id)

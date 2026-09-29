@@ -37,6 +37,8 @@ class TelephonyProvider(Protocol):
 
     def get_recording(self, recording_id: str) -> tuple[bytes, str]: ...
 
+    def delete_recording(self, recording_id: str) -> None: ...
+
     def validate_callback(
         self, *, method: str, url: str, nonce: str,
         signature: str, params: Mapping[str, Any],

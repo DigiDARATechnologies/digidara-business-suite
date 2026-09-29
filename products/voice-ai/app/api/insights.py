@@ -86,12 +86,19 @@ def usage_summary(admin=Depends(current_admin), db=Depends(get_db)):
         row["total_usd"] = costs["openai_estimated_usd"] + costs["plivo_recorded_usd"]
         row["total_inr"] = costs["total_estimated_inr"]
     total_costs = provider_cost_summary(totals.get("openai_usd"), totals.get("telephony_usd"))
+    cur.execute("""SELECT provider,service,COUNT(*) requests,COALESCE(SUM(quantity),0) quantity,
+        COALESCE(SUM(estimated_cost_usd),0) estimated_cost_usd
+        FROM shared_service_usage WHERE tenant_id=%s
+          AND created_at>=DATE_SUB(CURDATE(), INTERVAL DAYOFMONTH(CURDATE())-1 DAY)
+        GROUP BY provider,service ORDER BY provider,service""", (tenant_id,))
+    shared_services = cur.fetchall()
     return {
         **totals,
         **total_costs,
         "total_usd": total_costs["openai_estimated_usd"] + total_costs["plivo_recorded_usd"],
         "total_inr": total_costs["total_estimated_inr"],
         "usd_to_inr": total_costs["openai_usd_to_inr"],
+        "shared_services": shared_services,
         "customers": customers,
     }
 

@@ -17,7 +17,7 @@ class InsightsCostPresentationTests(unittest.TestCase):
             "openai_usd": Decimal("0.70316548"),
             "telephony_usd": Decimal("0.09"),
         }
-        cursor.fetchall.return_value = [{
+        cursor.fetchall.side_effect = [[{
             "id": 1,
             "name": "dhanush",
             "calls": 3,
@@ -25,7 +25,8 @@ class InsightsCostPresentationTests(unittest.TestCase):
             "tokens": 148337,
             "openai_usd": Decimal("0.70316548"),
             "telephony_usd": Decimal("0.09"),
-        }]
+        }], [{"provider": "openai", "service": "text_generation", "requests": 2,
+              "quantity": Decimal("2"), "estimated_cost_usd": Decimal("0.01")}]]
 
         with patch.dict(
             os.environ,
@@ -39,7 +40,8 @@ class InsightsCostPresentationTests(unittest.TestCase):
         self.assertEqual(result["total_estimated_inr"], 74.82)
         self.assertEqual(result["total_inr"], 74.82)
         self.assertEqual(result["customers"][0]["total_estimated_inr"], 74.82)
-        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertEqual(cursor.execute.call_count, 3)
+        self.assertEqual(result["shared_services"][0]["provider"], "openai")
 
 
 if __name__ == "__main__":

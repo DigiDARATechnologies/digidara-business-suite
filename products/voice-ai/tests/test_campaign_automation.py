@@ -113,10 +113,10 @@ class UpdateSheetStatusTests(unittest.TestCase):
         with patch(
             "app.services.google_sheets_service.update_sheet_feedback"
         ) as feedback_mock:
-            update_sheet_status("https://sheet.example", 5, "do_not_call")
+            update_sheet_status("https://sheet.example", 5, "do_not_call", tenant_id=9)
 
         feedback_mock.assert_called_once_with(
-            "https://sheet.example", 5, {"status": "do_not_call"}
+            "https://sheet.example", 5, {"status": "do_not_call"}, 9
         )
 
 

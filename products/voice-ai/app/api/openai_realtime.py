@@ -3211,7 +3211,7 @@ async def openai_realtime(
                     ),
                 )
                 db.commit()
-                cur.execute("SELECT id FROM call_logs WHERE call_sid=%s ORDER BY id DESC LIMIT 1", (call_sid,))
+                cur.execute("SELECT id,tenant_id FROM call_logs WHERE call_sid=%s ORDER BY id DESC LIMIT 1", (call_sid,))
                 row = cur.fetchone()
                 if row:
                     cost = estimate_openai_cost_usd(
@@ -3242,11 +3242,11 @@ async def openai_realtime(
                         ),
                     }
                     cur.execute("""INSERT INTO realtime_usage
-                        (call_log_id,model_name,voice_name,input_audio_tokens,output_audio_tokens,
+                        (call_log_id,tenant_id,model_name,voice_name,input_audio_tokens,output_audio_tokens,
                          input_text_tokens,output_text_tokens,cached_input_audio_tokens,
                          cached_input_text_tokens,estimated_cost_usd,usage_data)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (
-                        row["id"], model, voice_label, usage_totals["input_audio"], usage_totals["output_audio"],
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (
+                        row["id"], row["tenant_id"], model, voice_label, usage_totals["input_audio"], usage_totals["output_audio"],
                         usage_totals["input_text"], usage_totals["output_text"],
                         usage_totals["cached_input_audio"], usage_totals["cached_input_text"], cost,
                         json.dumps({
@@ -3279,6 +3279,28 @@ async def openai_realtime(
                             "cache_aware_estimated_cost_usd": float(cost),
                         }),
                     ))
+                    token_quantity = sum(int(usage_totals.get(key) or 0) for key in (
+                        "input_audio", "output_audio", "input_text", "output_text",
+                        "transcription_input_audio", "transcription_output_text",
+                    ))
+                    cur.execute(
+                        """INSERT INTO shared_service_usage
+                           (tenant_id,provider,service,operation,quantity,unit,
+                            estimated_cost_usd,resource_type,resource_id,result)
+                           VALUES (%s,'openai','realtime','call',%s,'token',%s,
+                                   'call_log',%s,'success')""",
+                        (row["tenant_id"], token_quantity, cost, str(row["id"])),
+                    )
+                    tts_provider = str(runtime_metadata.get("tts_provider") or "").lower()
+                    if tts_provider in {"sarvam", "elevenlabs"}:
+                        cur.execute(
+                            """INSERT INTO shared_service_usage
+                               (tenant_id,provider,service,operation,quantity,unit,
+                                resource_type,resource_id,result)
+                               VALUES (%s,%s,'speech_synthesis','call',1,'call',
+                                       'call_log',%s,'success')""",
+                            (row["tenant_id"], tts_provider, str(row["id"])),
+                        )
                     db.commit()
             except Exception as exc:
                 print(f"[OpenAI Realtime] call log finalize failed: {exc}")

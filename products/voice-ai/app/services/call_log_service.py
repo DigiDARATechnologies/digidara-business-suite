@@ -1,5 +1,6 @@
 import datetime
 import json
+import os
 from typing import List, Optional, Dict, Any
 
 def row_to_dict(row: Any) -> Dict[str, Any]:
@@ -48,8 +49,17 @@ def create_call_log(
             json.dumps(provider_metadata or {}, ensure_ascii=False), failure_reason,
         )
     )
-    conn.commit()
     new_id = cursor.lastrowid
+    # Snapshot the tenant's retention window at call creation. Changing the
+    # policy later affects future calls; an admin can explicitly re-evaluate
+    # existing records through the retention workflow.
+    cursor.execute(
+        """UPDATE call_logs l JOIN tenants t ON t.id=l.tenant_id
+           SET l.recording_retention_until=DATE_ADD(l.created_at, INTERVAL t.data_retention_days DAY)
+           WHERE l.id=%s AND l.tenant_id=%s""",
+        (new_id, tenant_id),
+    )
+    conn.commit()
     return get_call_log_by_id(conn, new_id, tenant_id)
 
 def get_call_log_by_id(
@@ -274,6 +284,19 @@ def finalize_call_log(
     if transcript and not summary_is_reusable:
         try:
             analysis_json = groq_service.analyze_conversation(transcript)
+            provider_name = (
+                "groq" if groq_service.client is not None
+                else "openai" if (os.getenv("OPENAI_API_KEY") or "").strip()
+                else None
+            )
+            if provider_name:
+                from app.services.shared_usage_service import record_shared_service_usage
+                record_shared_service_usage(
+                    conn, tenant_id=int(log["tenant_id"]), provider=provider_name,
+                    service="post_call_analysis", operation="analyze_transcript",
+                    quantity=1, unit="request", resource_type="call_log",
+                    resource_id=str(log["id"]),
+                )
             analysis_dict = parse_analysis_response(analysis_json)
             raw_followup_date = analysis_dict.get("followup_date", "N/A")
             raw_joining_date = analysis_dict.get("joining_date", "N/A")
@@ -473,7 +496,9 @@ def update_feedback_and_trigger_next(
         if bulk_upload_service.is_upload_reference(sheet_url):
             bulk_upload_service.update_feedback(sheet_url, row_number, feedback_data, tenant_id=tenant_id)
         else:
-            google_sheets_service.update_sheet_feedback(sheet_url, row_number, feedback_data)
+            google_sheets_service.update_sheet_feedback(
+                sheet_url, row_number, feedback_data, tenant_id=tenant_id,
+            )
     except Exception as e:
         print(f"Error updating sheet feedback: {str(e)}")
         

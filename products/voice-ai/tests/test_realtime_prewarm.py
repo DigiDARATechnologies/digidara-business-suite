@@ -28,6 +28,9 @@ class RealtimePrewarmTests(unittest.IsolatedAsyncioTestCase):
         realtime_prewarm._pending.clear()
         realtime_prewarm._pending_greetings.clear()
         realtime_prewarm.bind_event_loop(asyncio.get_running_loop())
+        usage = patch("app.services.realtime_prewarm._record_background_usage")
+        usage.start()
+        self.addCleanup(usage.stop)
         patcher = patch(
             "app.services.realtime_prewarm._generate_greeting",
             AsyncMock(return_value=None),
@@ -135,6 +138,9 @@ class PrewarmedGreetingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         realtime_prewarm._pending_greetings.clear()
         realtime_prewarm.bind_event_loop(asyncio.get_running_loop())
+        usage = patch("app.services.realtime_prewarm._record_background_usage")
+        usage.start()
+        self.addCleanup(usage.stop)
 
     async def asyncTearDown(self):
         realtime_prewarm._pending_greetings.clear()

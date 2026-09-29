@@ -342,6 +342,15 @@ def init_db():
         cursor.execute("ALTER TABLE call_logs ADD COLUMN consent_verified BOOLEAN NOT NULL DEFAULT FALSE")
     if "recording_retention_until" not in columns:
         cursor.execute("ALTER TABLE call_logs ADD COLUMN recording_retention_until DATETIME NULL")
+    cursor.execute("SHOW INDEX FROM call_logs WHERE Key_name='idx_call_retention' ")
+    if not cursor.fetchone():
+        cursor.execute("CREATE INDEX idx_call_retention ON call_logs(tenant_id,recording_retention_until)")
+    cursor.execute("""
+        UPDATE call_logs l
+        JOIN tenants t ON t.id=l.tenant_id
+        SET l.recording_retention_until=DATE_ADD(l.created_at, INTERVAL t.data_retention_days DAY)
+        WHERE l.recording_retention_until IS NULL
+    """)
     if "campaign_id" not in columns:
         cursor.execute("ALTER TABLE call_logs ADD COLUMN campaign_id INT NULL")
     if "status" not in columns:
@@ -576,6 +585,7 @@ def init_db():
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS realtime_usage (
             id BIGINT AUTO_INCREMENT PRIMARY KEY, call_log_id INT NOT NULL,
+            tenant_id INT NOT NULL,
             model_name VARCHAR(100) NOT NULL, voice_name VARCHAR(100) NULL,
             input_audio_tokens INT NOT NULL DEFAULT 0, output_audio_tokens INT NOT NULL DEFAULT 0,
             input_text_tokens INT NOT NULL DEFAULT 0, output_text_tokens INT NOT NULL DEFAULT 0,
@@ -608,6 +618,26 @@ def init_db():
         cursor.execute("ALTER TABLE realtime_usage MODIFY COLUMN usage_data JSON NULL")
     cursor.execute("SHOW COLUMNS FROM realtime_usage")
     usage_columns = {column["Field"] for column in cursor.fetchall()}
+    if "tenant_id" not in usage_columns:
+        cursor.execute("ALTER TABLE realtime_usage ADD COLUMN tenant_id INT NULL AFTER call_log_id")
+    # Backfill the explicit tenant key on historical usage rows. The join is
+    # authoritative: callers never supply a tenant independently of call_logs.
+    cursor.execute("""
+        UPDATE realtime_usage ru
+        JOIN call_logs l ON l.id=ru.call_log_id
+        SET ru.tenant_id=l.tenant_id
+        WHERE ru.tenant_id IS NULL
+    """)
+    cursor.execute("SELECT COUNT(*) AS missing FROM realtime_usage WHERE tenant_id IS NULL")
+    if int((cursor.fetchone() or {}).get("missing") or 0):
+        raise RuntimeError("Cannot enforce realtime_usage.tenant_id: legacy usage rows have no call tenant")
+    cursor.execute("SHOW COLUMNS FROM realtime_usage LIKE 'tenant_id'")
+    usage_tenant_column = cursor.fetchone() or {}
+    if str(usage_tenant_column.get("Null") or usage_tenant_column.get("null") or "").upper() == "YES":
+        cursor.execute("ALTER TABLE realtime_usage MODIFY COLUMN tenant_id INT NOT NULL")
+    cursor.execute("SHOW INDEX FROM realtime_usage WHERE Key_name='idx_usage_tenant_created'")
+    if not cursor.fetchone():
+        cursor.execute("CREATE INDEX idx_usage_tenant_created ON realtime_usage(tenant_id,created_at)")
     for name in ("cached_input_audio_tokens", "cached_input_text_tokens"):
         if name not in usage_columns:
             cursor.execute(
@@ -623,6 +653,25 @@ def init_db():
             user_agent VARCHAR(500) NULL, result VARCHAR(30) NOT NULL DEFAULT 'success',
             metadata_json JSON NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_audit_tenant_created (tenant_id,created_at)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS shared_service_usage (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            provider VARCHAR(40) NOT NULL,
+            service VARCHAR(60) NOT NULL,
+            operation VARCHAR(60) NOT NULL,
+            quantity DECIMAL(18,4) NOT NULL DEFAULT 1,
+            unit VARCHAR(30) NOT NULL DEFAULT 'request',
+            estimated_cost_usd DECIMAL(14,6) NULL,
+            resource_type VARCHAR(60) NULL,
+            resource_id VARCHAR(100) NULL,
+            result VARCHAR(20) NOT NULL DEFAULT 'success',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_shared_usage_tenant_created (tenant_id,created_at),
+            INDEX idx_shared_usage_provider_created (provider,created_at),
+            FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT
         )
     """)
     cursor.execute("""

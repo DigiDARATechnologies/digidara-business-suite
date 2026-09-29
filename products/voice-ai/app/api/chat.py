@@ -12,6 +12,7 @@ from app.api.auth import current_admin
 from app.services import customer_service
 from app.services.chatbot_knowledge import build_chatbot_knowledge
 from app.api.request_limits import rate_limit
+from app.services.shared_usage_service import record_shared_service_usage
 
 router = APIRouter(tags=["AI"], dependencies=[Depends(current_admin)])
 
@@ -61,6 +62,22 @@ def _dashboard_reply(prompt: str, question: str) -> str:
         print(f"[Dashboard assistant] provider request failed: {exc}")
         return "I could not reach the configured AI provider. Please check the API key and model settings."
 
+
+def _record_chat_usage(db, tenant_id: int, operation: str, resource_id: str | None = None) -> None:
+    groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    openai_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+    if groq_key and groq_key != "mock_key_placeholder":
+        provider = "groq"
+    elif openai_key:
+        provider = "openai"
+    else:
+        return  # deterministic/demo fallback made no external provider request
+    record_shared_service_usage(
+        db, tenant_id=tenant_id, provider=provider, service="text_generation",
+        operation=operation, quantity=1, unit="request",
+        resource_type="campaign" if resource_id else None, resource_id=resource_id,
+    )
+
 def _tamil_only_prompt(prompt: str) -> str:
     return f"{prompt}\n\nLANGUAGE REQUIREMENT: Respond only in Tamil script. Do not use English sentences, translations, or mixed Tamil-English text, even if the user writes in English."
 
@@ -108,6 +125,7 @@ def website_assistant(data: ChatRequest, admin=Depends(current_admin), db=Depend
       "live data don't cover the question, say so clearly instead of guessing. Keep replies concise."
       "\n\nCHATBOT KNOWLEDGE:\n"+build_chatbot_knowledge()+"\n\nLIVE DASHBOARD DATA:\n"+str(live_context))
     reply=_dashboard_reply(prompt,data.message)
+    _record_chat_usage(db, tenant_id, "dashboard_assistant")
     cur.execute("INSERT INTO assistant_chat_messages (tenant_id,user_id,role,message,page_path) VALUES (%s,%s,'user',%s,%s)",(tenant_id,admin["id"],data.message,data.page))
     cur.execute("INSERT INTO assistant_chat_messages (tenant_id,user_id,role,message,page_path) VALUES (%s,%s,'assistant',%s,%s)",(tenant_id,admin["id"],reply,data.page)); db.commit()
     return {"reply":reply}
@@ -131,6 +149,7 @@ def chat(
         _tamil_only_prompt(prompt) if _campaign_requires_tamil_only(prompt) else prompt,
         data.message
     )
+    _record_chat_usage(db, admin["tenant_id"], "campaign_chat", str(campaign_id))
 
     return {
         "reply": reply
@@ -166,6 +185,7 @@ def chat_with_customer(
         prompt,
         data.message
     )
+    _record_chat_usage(db, tenant_id, "customer_campaign_chat", str(campaign_id))
 
     # Save AI response to conversation history
     save_conversation(db, customer_id, "assistant", reply)

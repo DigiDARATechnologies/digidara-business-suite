@@ -58,7 +58,10 @@ class GenerateQaBankTests(unittest.TestCase):
         )
         self.assertTrue(result)
 
-        delete_sql, delete_params = cursor.execute.call_args_list[0].args
+        delete_sql, delete_params = next(
+            call.args for call in cursor.execute.call_args_list
+            if "DELETE FROM campaign_qa_pairs" in call.args[0]
+        )
         self.assertIn("DELETE FROM campaign_qa_pairs", delete_sql)
         self.assertEqual((1, 5), delete_params)
 

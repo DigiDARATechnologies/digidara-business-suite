@@ -209,6 +209,12 @@ def generate_qa_bank(
         )
         system_prompt = _QA_SYSTEM_PROMPT.format(count=QA_PAIRS_PER_CAMPAIGN)
         data = _openai_chat_json(api_key, system_prompt, user_prompt)
+        from app.services.shared_usage_service import record_shared_service_usage
+        record_shared_service_usage(
+            db, tenant_id=tenant_id, provider="openai", service="campaign_qa",
+            operation="generate_bank", quantity=1, unit="request",
+            resource_type="campaign", resource_id=str(campaign_id),
+        )
         pairs = [p for p in (_clean_pair(raw) for raw in (data or {}).get("pairs") or []) if p]
         if not pairs:
             return False

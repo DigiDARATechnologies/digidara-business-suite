@@ -12,6 +12,7 @@ from slowapi.errors import RateLimitExceeded
 from app.database.db import get_db, init_db
 from app.services.rate_limiter import limiter
 from app.api import customer, campaign, lead_score
+from app.api.data_privacy import router as data_privacy_router
 from app.api.call import router as call_router
 from app.api.chat import router as chat_router
 from app.api.rag import router as rag_router
@@ -218,6 +219,7 @@ app.include_router(billing_router)
 app.include_router(razorpay_test_router)
 app.include_router(receptionists_router)
 app.include_router(calendar_router)
+app.include_router(data_privacy_router)
 
 
 @app.get("/health", include_in_schema=False)

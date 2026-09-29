@@ -54,7 +54,7 @@ class SheetUrlValidationTests(unittest.TestCase):
         for url in EVIL_URLS[:6]:
             with self.subTest(url=url), patch.object(sheets.requests, "get") as get:
                 with self.assertRaises(sheets.InvalidSheetUrlError):
-                    sheets.read_sheet_data(url)
+                    sheets.read_sheet_data(url, tenant_id=1)
                 get.assert_not_called()
 
     def test_real_google_sheet_links_and_bare_ids_still_work(self):
