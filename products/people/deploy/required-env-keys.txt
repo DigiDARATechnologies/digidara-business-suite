@@ -1,0 +1,9 @@
+# Names only. Values remain solely in the server's /opt-style People .env.
+SECRET_KEY
+JWT_SECRET
+DB_PASSWORD
+ADMIN_EMAIL
+ADMIN_PASSWORD
+MYSQL_ROOT_PASSWORD
+CORS_ORIGINS
+FRONTEND_PORT
