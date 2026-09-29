@@ -111,5 +111,5 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  return <AuthContext.Provider value={{ user, initializing, loading, error, login, register, logout, updateProfile }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, initializing, loading, error, login, googleLogin, register, logout, updateProfile }}>{children}</AuthContext.Provider>;
 };

@@ -10,6 +10,10 @@ import TenantSubscription from '../../models/TenantSubscription.js';
 import { auditContextFromRequest, recordSecurityEvent } from '../../services/audit/auditService.js';
 import { createSession, hashToken, revokeUserSessions } from '../../services/auth/sessionService.js';
 import Session from '../../models/Session.js';
+import { OAuth2Client } from 'google-auth-library';
+import crypto from 'crypto';
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const httpError = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const safeUser = (user, token = null) => ({
@@ -217,6 +221,64 @@ export const loginUser = asyncHandler(async (req, res) => {
     sameSite: 'strict',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
+  return res.status(200).json(safeUser(user, token));
+});
+
+export const googleAuth = asyncHandler(async (req, res) => {
+  const { credential } = req.body;
+  if (!credential) throw httpError('Google credential is required.', 400);
+  if (!process.env.GOOGLE_CLIENT_ID) throw httpError('Google login is not configured on the server.', 500);
+
+  let payload;
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+    payload = ticket.getPayload();
+  } catch (error) {
+    throw httpError('Invalid Google credential.', 401);
+  }
+
+  const { sub: googleId, email: googleEmail, email_verified, name: googleName } = payload;
+  if (!email_verified) throw httpError('Your Google email address must be verified.', 401);
+
+  const email = googleEmail.toLowerCase();
+  let user = await User.findOne({ where: { googleId } });
+
+  if (!user) {
+    user = await User.findOne({ where: { email } });
+    if (user) {
+      user.googleId = googleId;
+      await user.save();
+    }
+  }
+
+  if (user) {
+    if (user.status === USER_STATUSES.DISABLED) {
+      await safeAudit({ action: 'AUTH_LOGIN_DISABLED', entityId: user.id, description: 'Disabled account attempted Google login.', metadata: { attemptedIdentity: email }, context: { ...auditContextFromRequest(req), tenantId: user.tenantId } });
+      throw httpError('This account is disabled. Contact an administrator.', 403);
+    }
+    // reset lockout
+    if (user.lockedUntil) {
+      user.lockedUntil = null;
+      user.failedLoginAttempts = 0;
+      await user.save();
+    }
+  } else {
+    throw httpError('No account found for this Google email. Please register first.', 404);
+  }
+
+  const { token, session, context } = await issueSession(user, req);
+  await safeAudit({ action: 'AUTH_LOGIN_SUCCESS_GOOGLE', entityId: user.id, description: 'User signed in with Google.', metadata: { sessionId: session.id }, context: { ...context, tenantId: user.tenantId, actorUserId: user.id, actorUsername: user.username, actorRole: user.role } });
+  
+  res.cookie('token', token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+  
   return res.status(200).json(safeUser(user, token));
 });
 

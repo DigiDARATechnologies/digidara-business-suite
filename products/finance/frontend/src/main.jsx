@@ -5,6 +5,7 @@ import App from './app/App.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
 import { ThemeProvider } from './context/ThemeContext.jsx'
 import { ToastProvider } from './context/ToastContext.jsx'
+import { GoogleOAuthProvider } from '@react-oauth/google'
 import ErrorBoundary from './components/common/ErrorBoundary.jsx'
 
 createRoot(document.getElementById('root')).render(
@@ -13,7 +14,9 @@ createRoot(document.getElementById('root')).render(
       <AuthProvider>
         <ThemeProvider>
           <ToastProvider>
-            <App />
+            <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID || '123'}>
+              <App />
+            </GoogleOAuthProvider>
           </ToastProvider>
         </ThemeProvider>
       </AuthProvider>

@@ -1,5 +1,5 @@
 import express from 'express';
-import { changePassword, getProfile, listSessions, logoutUser, registerUser, loginUser, revokeOtherSessions, updateProfile } from '../../controllers/auth/authController.js';
+import { changePassword, getProfile, listSessions, logoutUser, registerUser, loginUser, googleAuth, revokeOtherSessions, updateProfile } from '../../controllers/auth/authController.js';
 import { protect } from '../../middleware/authMiddleware.js';
 import { authRateLimit } from '../../middleware/rateLimit.js';
 
@@ -12,6 +12,10 @@ router.post('/register', authRateLimit, registerUser);
 // @route   POST /api/auth/login
 // @desc    Login a user
 router.post('/login', authRateLimit, loginUser);
+
+// @route   POST /api/auth/google
+// @desc    Continue with Google
+router.post('/google', authRateLimit, googleAuth);
 
 router.get('/profile', protect, getProfile);
 

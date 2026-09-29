@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { GoogleLogin } from '@react-oauth/google';
 import Logo from '../../../components/common/Logo';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
@@ -24,7 +25,7 @@ import {
 } from 'react-icons/fi';
 
 export default function Login() {
-  const { user, initializing, login, loading } = useAuth();
+  const { user, initializing, login, googleLogin, loading } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -51,6 +52,21 @@ export default function Login() {
     } else {
       addToast(result.message, 'error');
     }
+  };
+
+  const handleGoogleSuccess = async (credentialResponse) => {
+    const result = await googleLogin(credentialResponse.credential);
+    if (result.success) {
+      addToast('Successfully logged in with Google!', 'success');
+      const requested = location.state?.from;
+      navigate(requested ? `${requested.pathname}${requested.search || ''}${requested.hash || ''}` : '/dashboard', { replace: true });
+    } else {
+      addToast(result.message, 'error');
+    }
+  };
+
+  const handleGoogleError = () => {
+    addToast('Google login failed or was cancelled.', 'error');
   };
 
   const features = [
@@ -343,6 +359,23 @@ export default function Login() {
                 <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
               ) : 'Sign In'}
             </button>
+
+            <div className="flex items-center gap-4 my-2">
+              <div className="flex-1 h-px bg-slate-200"></div>
+              <span className="text-xs font-semibold text-slate-400 uppercase tracking-widest">OR</span>
+              <div className="flex-1 h-px bg-slate-200"></div>
+            </div>
+
+            <div className="w-full flex justify-center">
+              <GoogleLogin
+                onSuccess={handleGoogleSuccess}
+                onError={handleGoogleError}
+                text="continue_with"
+                size="large"
+                width="100%"
+                theme="outline"
+              />
+            </div>
 
             <p className="rounded-xl border border-[#ECE6FF] bg-[#F8F7FC] px-4 py-3 text-center text-sm font-semibold text-slate-600">
               Need access?{' '}
