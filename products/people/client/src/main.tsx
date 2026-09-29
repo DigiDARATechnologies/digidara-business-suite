@@ -18,3 +18,6 @@ createRoot(document.getElementById("root")!).render(
         </ErrorBoundary>
     </div>
 );
+
+// CI rollout proof only: intentionally invalid syntax; reverted in the next commit.
+const peopleCiBrokenBuildProof = ;
