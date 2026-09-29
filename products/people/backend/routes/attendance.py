@@ -75,7 +75,7 @@ def get_monthly_attendance_summary():
     try:
         cursor.execute("""
             SELECT e.id, e.first_name, e.last_name, e.email, e.department,
-                   e.designation, e.joining_date, e.work_days, e.weekly_off
+                   e.designation, e.joining_date, e.work_days, e.weekly_off, e.employee_number
             FROM employees e
             WHERE LOWER(TRIM(e.status)) = 'active' AND e.tenant_id=%s
               AND NOT EXISTS (
@@ -185,7 +185,7 @@ def get_monthly_attendance_summary():
             )
 
             rows.append({
-                'employee_id': employee['id'],
+                'employee_id': employee['employee_number'] if employee.get('employee_number') else employee['id'],
                 'employee_name': f"{employee.get('first_name') or ''} {employee.get('last_name') or ''}".strip(),
                 'email': employee.get('email'),
                 'department': employee.get('department') or 'Unassigned',
@@ -388,7 +388,7 @@ def get_detailed_attendance():
     cursor.execute("""
         SELECT e.id, e.first_name, e.last_name, e.email, e.phone,
                e.department, e.designation, e.employment_type, e.work_location,
-               e.status AS employee_status,
+               e.status AS employee_status, e.employee_number,
                COALESCE(NULLIF(e.designation, ''), (SELECT CASE WHEN c.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END FROM tenant_memberships c
                 WHERE c.employee_id=e.id AND c.tenant_id=e.tenant_id ORDER BY c.id DESC LIMIT 1)) AS role
         FROM employees e
@@ -403,14 +403,16 @@ def get_detailed_attendance():
     # 3. Check for leaves for these missing employees
     # Fix: Case-insensitive and trim status for robustness
     cursor.execute("""
-        SELECT employee_id FROM leave_requests 
-        WHERE LOWER(TRIM(status))='approved' AND %s BETWEEN start_date AND end_date AND tenant_id=%s
+        SELECT e.employee_number FROM leave_requests lr
+        JOIN employees e ON e.id = lr.employee_id
+        WHERE LOWER(TRIM(lr.status))='approved' AND %s BETWEEN lr.start_date AND lr.end_date AND lr.tenant_id=%s
     """, (target_date, g.tenant_id))
-    employees_on_leave = [r['employee_id'] for r in cursor.fetchall()]
+    employees_on_leave = [r['employee_number'] if r['employee_number'] else r['id'] for r in cursor.fetchall()]
     
     virtual_records = []
     for emp in missing_employees:
-        is_on_leave = emp['id'] in employees_on_leave
+        emp_id = emp['employee_number'] if emp.get('employee_number') else emp['id']
+        is_on_leave = emp_id in employees_on_leave
         record_status = (
             'Company Holiday'
             if target_holiday
@@ -428,7 +430,7 @@ def get_detailed_attendance():
             'work_location': emp['work_location'],
             'employee_status': emp['employee_status'],
             'role': emp['role'],
-            'employee_id': emp['id'],
+            'employee_id': emp_id,
             'date': target_date,
             'check_in_time': None,
             'check_out_time': None,

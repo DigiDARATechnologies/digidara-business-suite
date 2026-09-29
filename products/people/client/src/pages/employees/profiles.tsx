@@ -137,7 +137,7 @@ export default function EmployeeProfiles() {
         setFormData({
             firstName: emp.firstName || emp.first_name || "",
             lastName: emp.lastName || emp.last_name || "",
-            employeeId: emp.employeeId || emp.id?.toString() || "",
+            employeeId: emp.employee_number || emp.employeeId || emp.id?.toString() || "",
             email: emp.email || "",
             phone: emp.phone || "",
             department: emp.department || "",
@@ -414,7 +414,7 @@ export default function EmployeeProfiles() {
                                                         {(emp.name || "?").charAt(0).toUpperCase()}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <span className="employee-directory-id">#{emp.id}</span>
+                                                        <span className="employee-directory-id">#{emp.employee_number || emp.employeeId || emp.id}</span>
                                                         <p className="text-sm font-semibold text-[#1F2937]" title={emp.name || "Unknown Employee"}>{emp.name || "Unknown Employee"}</p>
                                                         <p className="text-xs text-[#6B7280]" title={emp.email || "Email not available"}>{emp.email || "Email not available"}</p>
                                                     </div>
