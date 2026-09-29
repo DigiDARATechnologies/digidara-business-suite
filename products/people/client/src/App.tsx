@@ -11,14 +11,7 @@ import EmployeeCredentials from "./pages/employees/credentials";
 import ApprovalsMonitor from "./pages/approvals/monitor";
 import ApprovalsWorkflow from "./pages/approvals/workflow";
 import TotalEmployees12 from "./pages/employees/total-12";
-import CalculateSalary from "./pages/payroll-run/calculate-salary";
-import FinalSalary from "./pages/payroll-run/final-salary";
-import PayrollComparison from "./pages/payroll-run/comparison";
 import SalaryHistory from "./pages/payroll-run/history";
-import BonusAllowance from "./pages/payroll-run/bonus-allowance";
-import PayrollDashboard from "./pages/payroll-run/dashboard";
-import SalaryStructure from "./pages/payroll-run/structure";
-import PayrollApproval from "./pages/payroll-run/approval";
 import CompanyProfile from "./pages/company-profile";
 import Payroll from "./pages/payroll";
 import Leave from "./pages/leave";
@@ -51,6 +44,8 @@ import { ProtectedRoute } from "./components/protected-route";
 import { Toaster } from "./components/ui/toaster";
 import { Toaster as SonnerToaster } from "sonner";
 import { useAuth } from "./hooks/use-auth-hook";
+
+const PayrollRunFallback = () => <Redirect to="/employees/payments" />;
 
 
 
@@ -88,14 +83,16 @@ function App() {
         <ProtectedRoute path="/employees/credentials" component={EmployeeCredentials} adminOnly={true} />
         <ProtectedRoute path="/approvals/monitor" component={ApprovalsMonitor} adminOnly={true} />
         <ProtectedRoute path="/approvals/workflow" component={ApprovalsWorkflow} adminOnly={true} />
-        <ProtectedRoute path="/payroll-run/calculate-salary" component={CalculateSalary} adminOnly={true} />
-        <ProtectedRoute path="/payroll-run/final-salary" component={FinalSalary} adminOnly={true} />
-        <ProtectedRoute path="/payroll-run/comparison" component={PayrollComparison} adminOnly={true} />
+        {/* Payroll is managed from the tenant-backed Employee Payments workflow. */}
+        <ProtectedRoute path="/payroll-run/calculate-salary" component={PayrollRunFallback} adminOnly={true} />
+        {/* Retired mock-up routes redirect to the tenant-backed payroll workflow. */}
+        <ProtectedRoute path="/payroll-run/final-salary" component={PayrollRunFallback} adminOnly={true} />
+        <ProtectedRoute path="/payroll-run/comparison" component={PayrollRunFallback} adminOnly={true} />
         <ProtectedRoute path="/payroll-run/history" component={SalaryHistory} adminOnly={true} />
-        <ProtectedRoute path="/payroll-run/bonus-allowance" component={BonusAllowance} adminOnly={true} />
-        <ProtectedRoute path="/payroll-run/dashboard" component={PayrollDashboard} adminOnly={true} />
-        <ProtectedRoute path="/payroll-run/structure" component={SalaryStructure} adminOnly={true} />
-        <ProtectedRoute path="/payroll-run/approval" component={PayrollApproval} adminOnly={true} />
+        <ProtectedRoute path="/payroll-run/bonus-allowance" component={PayrollRunFallback} adminOnly={true} />
+        <ProtectedRoute path="/payroll-run/dashboard" component={PayrollRunFallback} adminOnly={true} />
+        <ProtectedRoute path="/payroll-run/structure" component={PayrollRunFallback} adminOnly={true} />
+        <ProtectedRoute path="/payroll-run/approval" component={PayrollRunFallback} adminOnly={true} />
         <ProtectedRoute path="/payroll" component={Payroll} />
         <ProtectedRoute path="/leave" component={Leave} />
         <ProtectedRoute path="/company-profile" component={CompanyProfile} />

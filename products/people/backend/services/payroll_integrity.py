@@ -111,7 +111,7 @@ def generate(conn,tenant_id,period):
 
 def update_draft(conn,tenant_id,payroll_id,data):
     row=payroll(conn,tenant_id,payroll_id,True)
-    if row['status']!='Pending':
+    if row['status'] not in ('Pending','Paid'):
         raise PayrollError('PAYROLL_IMMUTABLE',409)
     allowed={'basic_salary','hra','allowances','pf_deduction','tds','allowance_type','allowance_reason'}
     if not isinstance(data,dict) or set(data)-allowed:
@@ -125,11 +125,17 @@ def update_draft(conn,tenant_id,payroll_id,data):
     try:
         cursor.execute("""UPDATE payroll SET basic_salary=%s,hra=%s,allowances=%s,pf_deduction=%s,tds=%s,
                        deductions=%s,net_salary=%s,allowance_type=%s,allowance_reason=%s,
-                       allowance_manually_updated=%s WHERE id=%s AND tenant_id=%s AND status='Pending'""",
-                       (*values,allowance_type,reason,bool(allowance_type or reason),payroll_id,tenant_id))
+                       allowance_manually_updated=%s WHERE id=%s AND tenant_id=%s AND status=%s""",
+                       (*values,allowance_type,reason,bool(allowance_type or reason),payroll_id,tenant_id,row['status']))
         if cursor.rowcount!=1:
             raise PayrollError('PAYROLL_IMMUTABLE',409)
-        return values[-1]
+        net=values[-1]
+        if row['status']=='Paid':
+            net=payable(conn,tenant_id,payroll_id)
+            cursor.execute("""UPDATE payments SET basic_salary=%s,bonus=%s,deductions=%s,net_salary=%s
+                           WHERE tenant_id=%s AND payroll_id=%s""",
+                           (values[0],values[1]+values[2],values[5],net,tenant_id,payroll_id))
+        return net
     finally:
         cursor.close()
 

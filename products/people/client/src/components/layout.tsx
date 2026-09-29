@@ -83,7 +83,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const employeeSubItems = [
     { title: "Employee Management", url: "/employees/profiles" },
-    { title: "Employee Payments", url: "/employees/payments" },
     { title: "Employee Credentials", url: "/employees/credentials" }
   ];
 
@@ -92,6 +91,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   ];
 
   const payrollRunSubItems = [
+    { title: "Payroll Management", url: "/employees/payments" },
     { title: "Salary Paid History", url: "/payroll-run/history" },
   ];
 
@@ -101,7 +101,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { title: "Employees", icon: Users, url: "/employees/profiles", subItems: employeeSubItems },
     { title: "Attendance", icon: ClipboardCheck, url: "/attendance/summary", subItems: attendanceSubItems },
     { title: "Approvals", icon: ListChecks, url: "/approvals/monitor", subItems: approvalSubItems },
-    { title: "Payroll Run", icon: Receipt, url: "/payroll-run/history", subItems: payrollRunSubItems },
+    { title: "Payroll Run", icon: Receipt, url: "/employees/payments", subItems: payrollRunSubItems },
     { title: "Resignations", icon: LogOutIcon, url: "/admin/resignation-management" },
     { title: "Company Profile", icon: Building2, url: "/company-profile" },
     { title: "Departments", icon: Building2, url: "/departments" },
@@ -258,7 +258,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     '/attendance/detailed': 'Detailed Attendance',
                     '/approvals/monitor': 'Leave Approvals',
                     '/payroll-run/history': 'Payroll History',
-                    '/payroll-run/calculate-salary': 'Salary Calculator',
                     '/company-profile': 'Company Profile',
                     '/settings': 'Settings',
                     '/employee/profile': 'My Profile',

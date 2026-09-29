@@ -90,6 +90,28 @@ def test_adjustment_history_and_paid_policy(state):
     assert state['call']('POST',path,3,json={'adjustment_type':'CREDIT','amount':1,'reason':'Late'}).status_code==409
 
 
+def test_paid_salary_correction_updates_payroll_and_payment_ledger(state):
+    identifier=payroll_row(state)
+    state['call']('PUT',f'/api/admin/payroll/process/{identifier}',3)
+
+    response=state['call']('PATCH',f'/api/admin/payroll/{identifier}/set-salary',3,json={
+        'basic_salary':14000,
+        'hra':0,
+        'allowances':2000,
+        'pf_deduction':0,
+        'tds':0,
+        'allowance_type':'Performance Bonus',
+        'allowance_reason':'September Month',
+    })
+
+    assert response.status_code==200
+    assert response.json['data']['net_salary']==16000.0
+    payroll=state['sql']('SELECT basic_salary,allowances,net_salary,status FROM payroll WHERE id=%s',(identifier,),True)[0]
+    payment=state['sql']('SELECT basic_salary,bonus,deductions,net_salary FROM payments WHERE payroll_id=%s',(identifier,),True)[0]
+    assert payroll=={'basic_salary':14000,'allowances':2000,'net_salary':16000,'status':'Paid'}
+    assert payment=={'basic_salary':14000,'bonus':2000,'deductions':0,'net_salary':16000}
+
+
 @pytest.mark.parametrize('body',[{}, {'adjustment_type':'CREDIT','amount':0,'reason':'x'},
  {'adjustment_type':'CREDIT','amount':1,'reason':''},{'adjustment_type':'OTHER','amount':1,'reason':'x'}])
 def test_adjustment_validation(state,body):
