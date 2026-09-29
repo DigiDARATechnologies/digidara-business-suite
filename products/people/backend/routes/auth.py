@@ -122,14 +122,12 @@ def login():
             full_name = user['username']
             profile_picture = None
             department = None
-            employee_number = None
             if user.get('employee_id'):
-                cursor.execute("SELECT first_name, last_name, profile_picture, department, employee_number FROM employees WHERE id = %s", (user['employee_id'],))
+                cursor.execute("SELECT first_name, last_name, profile_picture, department FROM employees WHERE id = %s", (user['employee_id'],))
                 emp = cursor.fetchone()
                 if emp:
                     profile_picture = emp.get('profile_picture')
                     department = emp.get('department')
-                    employee_number = emp.get('employee_number')
                     if emp.get('first_name'):
                         full_name = f"{emp['first_name']} {emp.get('last_name', '')}".strip()
 
@@ -148,7 +146,6 @@ def login():
                 "user": {
                     "id":          user['id'],
                     "employee_id": user['employee_id'],
-                    "employee_number": employee_number,
                     "username":    user['username'],
                     "email":       user['email'],
                     "role":        response_role,
