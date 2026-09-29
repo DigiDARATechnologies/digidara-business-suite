@@ -17,7 +17,9 @@ jobs:
   build:
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 25
-    concurrency: {group: people-ci-build-${{ github.ref }}, cancel-in-progress: true}
+    concurrency:
+      group: people-ci-build-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with: {clean: true}
@@ -49,7 +51,9 @@ jobs:
     name: Empty-database migration check
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 20
-    concurrency: {group: people-ci-migrate-${{ github.ref }}, cancel-in-progress: true}
+    concurrency:
+      group: people-ci-migrate-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
         with: {clean: true}
@@ -73,7 +77,9 @@ jobs:
     needs: [build, migrate-check]
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 25
-    concurrency: {group: people-ci-realdata-${{ github.ref }}, cancel-in-progress: false}
+    concurrency:
+      group: people-ci-realdata-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with: {clean: true}
@@ -90,7 +96,9 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 20
-    concurrency: {group: people-ci-${{ github.ref }}, cancel-in-progress: false}
+    concurrency:
+      group: people-ci-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with: {clean: true}
@@ -133,7 +141,18 @@ jobs:
           for i in {1..60}; do docker exec people-ci-mysql-tests-${{ github.run_id }} mysqladmin ping -h127.0.0.1 -uroot -p"$CI_DB_PASSWORD" --silent && exit 0; sleep 2; done; exit 1
       - name: Run backend tests
         working-directory: products/people
-        env: {DB_HOST: people-ci-mysql-tests-${{ github.run_id }}, DB_PORT: '3306', DB_USER: root, DB_PASSWORD: '${{ env.CI_DB_PASSWORD }}', DB_NAME: '${{ env.CI_DB_NAME }}', PHASE_A_MYSQL_TEST_PORT: '3306', SECRET_KEY: ci-only-secret, JWT_SECRET: ci-only-jwt, ADMIN_EMAIL: ci@example.invalid, ADMIN_PASSWORD: ci-only-password, CORS_ORIGINS: http://localhost:8080}
+        env:
+          DB_HOST: people-ci-mysql-tests-${{ github.run_id }}
+          DB_PORT: '3306'
+          DB_USER: root
+          DB_PASSWORD: ${{ env.CI_DB_PASSWORD }}
+          DB_NAME: ${{ env.CI_DB_NAME }}
+          PHASE_A_MYSQL_TEST_PORT: '3306'
+          SECRET_KEY: ci-only-secret
+          JWT_SECRET: ci-only-jwt
+          ADMIN_EMAIL: ci@example.invalid
+          ADMIN_PASSWORD: ci-only-password
+          CORS_ORIGINS: http://localhost:8080
         run: python -m pip install -r backend/requirements.txt && python -m pytest -q
       - name: Run frontend tests
         working-directory: products/people
