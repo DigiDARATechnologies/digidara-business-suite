@@ -87,7 +87,7 @@ export const registerUser = asyncHandler(async (req, res) => {
   validateRegistration({ username, email, password, organizationName });
 
   const userExists = await User.findOne({ where: { email } });
-  if (userExists) throw httpError('This email is already registered. Please login instead.', 409);
+  if (userExists) throw httpError('Registration failed. Please check your details.', 400);
 
   let baseSlug = organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'org';
   let slug = baseSlug;
@@ -170,12 +170,16 @@ export const loginUser = asyncHandler(async (req, res) => {
     ? await User.findOne({ where: { email } })
     : await User.findOne({ where: { username } });
 
+  const DUMMY_HASH = '$2a$10$vI8aWBnW3fID.ZQ4/zo1G.q1lRps.9cGLcZEiGDMVr5yUP1KUOYTa';
+  const hashToCompare = user ? user.password : DUMMY_HASH;
+  const passwordMatch = await bcrypt.compare(password, hashToCompare);
+
   if (user && user.lockedUntil && user.lockedUntil > new Date()) {
     await safeAudit({ action: 'AUTH_LOGIN_LOCKED', entityId: user.id, description: 'Attempted login to locked account.', metadata: { attemptedIdentity: email || username }, context: { ...auditContextFromRequest(req), tenantId: user.tenantId } });
-    throw httpError('Your account has been temporarily locked due to multiple failed login attempts. Please try again later.', 423);
+    throw httpError('Invalid credentials', 401);
   }
 
-  if (!user || !(await bcrypt.compare(password, user.password))) {
+  if (!user || !passwordMatch) {
     if (user) {
       user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
       if (user.failedLoginAttempts >= 5) {

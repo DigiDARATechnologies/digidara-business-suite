@@ -37,11 +37,7 @@ export const createInvitation = async ({ email, role = 'User', req }) => {
   // 1. Check if user already exists
   const existingUser = await User.findOne({ where: { email: cleanEmail } });
   if (existingUser) {
-    if (Number(existingUser.tenantId) === Number(tenantId)) {
-      throw httpError('This user is already a member of your organization.', 409);
-    } else {
-      throw httpError('This email address is already registered with another organization.', 409);
-    }
+    throw httpError('Invitation failed. The user cannot be invited or an invitation is already pending.', 400);
   }
 
   // 2. Check for active pending invitation in this tenant
@@ -55,7 +51,7 @@ export const createInvitation = async ({ email, role = 'User', req }) => {
     },
   });
   if (activePending) {
-    throw httpError('A pending invitation already exists for this email address in your organization.', 409);
+    throw httpError('Invitation failed. The user cannot be invited or an invitation is already pending.', 400);
   }
 
   // 3. Generate token & hash
@@ -228,7 +224,7 @@ export const acceptInvitation = async ({ token, username, password, req }) => {
 
   const existingUser = await User.findOne({ where: { email: invitation.email } });
   if (existingUser) {
-    throw httpError('An account with this email address already exists.', 409);
+    throw httpError('Acceptance failed. Please check your details.', 400);
   }
 
   const passwordHash = await bcrypt.hash(cleanPassword, 10);
