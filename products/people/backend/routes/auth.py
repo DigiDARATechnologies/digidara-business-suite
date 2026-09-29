@@ -30,8 +30,15 @@ def login():
         if not data:
             return jsonify({"error": "Invalid request format. Please send JSON data."}), 400
 
-        email    = data.get('email', '').strip()
-        password = data.get('password', '')
+        email = data.get('email')
+        password = data.get('password')
+
+        # Type check before calling string methods
+        if not isinstance(email, str) or not isinstance(password, str):
+            return jsonify({"error": "Email and password are required"}), 400
+
+        email = email.strip()
+        password = password.strip()
 
         if not email or not password:
             return jsonify({"error": "Email and password are required"}), 400

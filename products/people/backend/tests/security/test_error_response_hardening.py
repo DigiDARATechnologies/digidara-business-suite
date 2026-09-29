@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from flask import Flask, g
 
-from routes import admin_ai, admin_payroll, ai, checkin
+from routes import admin_ai, admin_payroll, ai, checkin, auth
 
 
 SECRET = "mysql://internal-host/private_table"
@@ -103,3 +103,32 @@ def test_frontend_nginx_sends_hsts_for_every_header_scope():
     # Server scope plus each location that declares its own add_header values;
     # nginx otherwise stops inheriting the server-level headers in that block.
     assert config.count(header) == 4
+
+
+def test_login_non_string_input_returns_400_not_500():
+    """Test that non-string email/password values return 400 instead of 500."""
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(auth.auth_bp, url_prefix="/api")
+
+    client = app.test_client()
+
+    # Test with array values
+    response = client.post("/api/login", json={"email": ["x@y.com"], "password": ["x"]})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Email and password are required"}
+
+    # Test with object values
+    response = client.post("/api/login", json={"email": {"$ne": 1}, "password": 123})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Email and password are required"}
+
+    # Test with number values
+    response = client.post("/api/login", json={"email": 123, "password": 456})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Email and password are required"}
+
+    # Test with null values
+    response = client.post("/api/login", json={"email": None, "password": None})
+    assert response.status_code == 400
+    assert response.get_json() == {"error": "Email and password are required"}
