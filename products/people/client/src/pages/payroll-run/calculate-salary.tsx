@@ -206,7 +206,10 @@ export default function CalculateSalary() {
                 );
                 setMonthHolidays(attendanceResult?.data?.holidays || []);
                 const mapped = result.data.map((emp: any) => {
-                    const basic = Number(emp.basicSalary || emp.basic_salary || 30000);
+                    // The directory API returns the employee's configured
+                    // salary.  Never substitute a made-up salary when it is
+                    // missing or zero.
+                    const basic = Number(emp.basic_salary ?? emp.basicSalary ?? 0);
                     const attendance = attendanceByEmployee.get(Number(emp.id)) as any;
                     const workingDays = Number(attendance?.working_days ?? 22);
                     const presentDays = Number(attendance?.worked_days ?? workingDays);
@@ -273,8 +276,10 @@ export default function CalculateSalary() {
 
     // Payroll Summary Calculations
     const totalEmployees = data.length;
-    const totalGrossSalary = data.reduce((sum, e) => sum + (e.basic_salary + e.hra + e.allowances), 0);
-    const totalDeductions = data.reduce((sum, e) => sum + (e.deductions || 0), 0);
+    // Use the same calculated fields displayed in each table row so all
+    // summary cards remain reconcilable with the payroll detail.
+    const totalGrossSalary = data.reduce((sum, e) => sum + (e.gross_salary || 0), 0);
+    const totalDeductions = data.reduce((sum, e) => sum + (e.total_deductions || 0), 0);
     const totalNetPayroll = data.reduce((sum, e) => sum + (e.net_salary || 0), 0);
     const payPeriodLabel = new Date(`${selectedMonth}-01T00:00:00`).toLocaleDateString("en-IN", {
         month: "short",
@@ -507,6 +512,12 @@ export default function CalculateSalary() {
                     </div>
                 )}
 
+                {selectedMonth === new Date().toISOString().slice(0, 7) && (
+                    <p className="text-xs font-medium text-[#6B7280]">
+                        Attendance figures are provisional through today; absence deductions use completed working days only.
+                    </p>
+                )}
+
                 <Card className="bg-white border-[#E5E7EB] shadow-sm overflow-hidden rounded-xl">
                     <div className="p-3 border-b border-[#E5E7EB] bg-transparent flex items-center gap-2">
                         <Button onClick={handleRecalculateSelected} variant="outline" size="sm" disabled={selectedEmployees.length === 0}
@@ -519,8 +530,8 @@ export default function CalculateSalary() {
                         </Button>
                         <span className="text-xs font-bold text-[#6B7280] uppercase tracking-widest ml-auto mr-2">{selectedEmployees.length} selected</span>
                     </div>
-                    <div className="overflow-x-auto">
-                        <Table>
+                    <div className="overflow-x-auto pb-2">
+                        <Table className="min-w-[1120px]">
                             <TableHeader className="bg-white/80 border-b border-[#E5E7EB]">
                                 <TableRow className="border-none hover:bg-transparent">
                                     <TableHead className="w-[40px] px-2">
@@ -571,12 +582,12 @@ export default function CalculateSalary() {
                                                 </div>
                                             </div>
                                         </TableCell>
-                                        <TableCell className="text-xs text-right text-[#6B7280] font-medium px-2">{formatCurrency(c.basic_salary)}</TableCell>
-                                        <TableCell className="text-xs text-right text-[#6B7280] font-bold px-2">{formatCurrency(c.attendance_salary || 0)}</TableCell>
-                                        <TableCell className="text-xs text-right text-[#2563EB] font-bold px-2">+{formatCurrency(c.overtime_pay || 0)}</TableCell>
-                                        <TableCell className="text-xs text-right text-[#2563EB] font-bold px-2">+{formatCurrency(c.allowance_total || 0)}</TableCell>
-                                        <TableCell className="text-xs text-right text-[#DC2626] font-bold px-2">-{formatCurrency(c.total_deductions || 0)}</TableCell>
-                                        <TableCell className="text-sm font-black text-[#16A34A] text-right px-2">{formatCurrency(c.net_salary || 0)}</TableCell>
+                                        <TableCell className="text-xs text-right text-[#6B7280] font-medium px-2 whitespace-nowrap">{formatCurrency(c.basic_salary)}</TableCell>
+                                        <TableCell className="text-xs text-right text-[#6B7280] font-bold px-2 whitespace-nowrap">{formatCurrency(c.attendance_salary || 0)}</TableCell>
+                                        <TableCell className="text-xs text-right text-[#2563EB] font-bold px-2 whitespace-nowrap">+{formatCurrency(c.overtime_pay || 0)}</TableCell>
+                                        <TableCell className="text-xs text-right text-[#2563EB] font-bold px-2 whitespace-nowrap">+{formatCurrency(c.allowance_total || 0)}</TableCell>
+                                        <TableCell className="text-xs text-right text-[#DC2626] font-bold px-2 whitespace-nowrap">-{formatCurrency(c.total_deductions || 0)}</TableCell>
+                                        <TableCell className="text-sm font-black text-[#16A34A] text-right px-2 whitespace-nowrap">{formatCurrency(c.net_salary || 0)}</TableCell>
                                         <TableCell className="text-center px-2">
                                             <Badge variant="outline" className={`rounded-full px-3 font-bold text-[10px] uppercase tracking-widest border ${statusBadge(c.status)}`}>
                                                 {c.status}

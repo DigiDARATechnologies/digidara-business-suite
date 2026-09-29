@@ -154,6 +154,17 @@ def test_sort_response_contract_unchanged():
     assert body["data"][0]["employeeId"] == "101"
 
 
+def test_directory_includes_configured_basic_salary_for_payroll_processing():
+    client = _make_app()
+    cursor, db_patch = _db_env(rows=[ROW], total=1)
+    with db_patch:
+        response = client.get("/api/employees")
+
+    assert response.status_code == 200
+    assert response.json["data"][0]["basic_salary"] == 1000
+    assert response.json["data"][0]["basicSalary"] == 1000
+
+
 def test_employee_role_cannot_use_sorting_endpoint():
     client = _make_app(perms=frozenset({"employee.self.read"}))
     cursor, db_patch = _db_env()

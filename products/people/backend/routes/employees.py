@@ -205,6 +205,11 @@ def get_employees():
         'department': emp['department'] or 'General',
         'role': emp['role'] or emp['designation'] or 'Employee',
         'designation': emp['designation'],
+        # Payroll Processing consumes this directory endpoint.  Keep its basic
+        # pay in sync with the employee record instead of making the client
+        # invent a default salary.
+        'basic_salary': float(emp['basic_salary'] or 0),
+        'basicSalary': float(emp['basic_salary'] or 0),
         'joiningDate': emp['joining_date'].isoformat() if isinstance(emp['joining_date'], (datetime.date, datetime.datetime)) else emp['joining_date'],
         'status': emp.get('effective_status') or emp['status'] or 'Active',
         'profile_picture': emp['profile_picture']
