@@ -11,6 +11,37 @@ export default defineConfig({
   publicDir: "public",
   build: {
     outDir: "../dist",
+    // Enable code splitting and better caching
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          // Split vendor dependencies into separate chunks
+          'react-vendor': ['react', 'react-dom'],
+          'radix-vendor': [
+            '@radix-ui/react-dialog',
+            '@radix-ui/react-select',
+            '@radix-ui/react-tabs',
+            '@radix-ui/react-dropdown-menu',
+            '@radix-ui/react-toast',
+          ],
+          'ui-vendor': [
+            'lucide-react',
+            'class-variance-authority',
+            'tailwind-merge',
+          ],
+          'data-vendor': [
+            'date-fns',
+            'recharts',
+          ],
+        },
+        // Use content hashing for long-term caching
+        chunkFileNames: 'assets/[name]-[hash].js',
+        entryFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: 'assets/[name]-[hash].[ext]',
+      },
+    },
+    // Enable chunk size warnings
+    chunkSizeWarningLimit: 1000,
   },
   resolve: {
     alias: {
@@ -25,6 +56,5 @@ export default defineConfig({
         changeOrigin: true,
       }
     },
-
   },
 });

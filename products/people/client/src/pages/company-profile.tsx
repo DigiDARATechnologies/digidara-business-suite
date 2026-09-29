@@ -39,11 +39,12 @@ const CompanyProfileFieldContext = createContext<{
 
 function Field({ label, value, name, badge = false, badgeColor = "blue", type = "text" }: FieldProps) {
     const { isEditing, onChange } = useContext(CompanyProfileFieldContext);
+    const inputId = `field-${name}`;
     return (
         <div className="min-w-0 max-w-full space-y-2.5 group transition-all">
-            <p className="max-w-full text-xs font-bold uppercase tracking-[0.12em] text-[#64748B] ml-1 group-hover:text-[#2563EB] transition-colors [overflow-wrap:anywhere]">{label}</p>
+            <label htmlFor={inputId} className="max-w-full text-xs font-bold uppercase tracking-[0.12em] text-[#64748B] ml-1 group-hover:text-[#2563EB] transition-colors [overflow-wrap:anywhere]">{label}</label>
             {isEditing ? (
-                <Input name={name} value={value} onChange={onChange} className="w-full min-w-0 max-w-full bg-white text-[#0F172A] border-[#E2E8F0] focus:border-[#2563EB] h-12 rounded-xl font-semibold shadow-sm text-sm px-4" type={type} />
+                <Input id={inputId} name={name} value={value} onChange={onChange} className="w-full min-w-0 max-w-full bg-white text-[#0F172A] border-[#E2E8F0] focus:border-[#2563EB] h-12 rounded-xl font-semibold shadow-sm text-sm px-4" type={type} />
             ) : badge && value ? (
                 <Badge className={`max-w-full whitespace-normal rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider border transition-all [overflow-wrap:anywhere] ${badgeColor === 'green' ? 'bg-emerald-50 text-emerald-700 border-emerald-100 hover:bg-emerald-100' : 'bg-blue-50 text-blue-700 border-blue-100 hover:bg-blue-100'}`}>
                     {value}
@@ -306,7 +307,10 @@ export default function CompanyProfile() {
                         </CardHeader>
                         <CardContent className="p-6 lg:p-8">
                             {isEditing ? (
-                                <Textarea name="mission" value={data.mission} onChange={handleChange} className="min-h-[160px] bg-white text-[#0F172A] border-[#E2E8F0] rounded-xl p-4 font-semibold text-sm leading-relaxed focus:border-blue-600" />
+                                <div>
+                                    <label htmlFor="mission" className="sr-only">Mission</label>
+                                    <Textarea id="mission" name="mission" value={data.mission} onChange={handleChange} className="min-h-[160px] bg-white text-[#0F172A] border-[#E2E8F0] rounded-xl p-4 font-semibold text-sm leading-relaxed focus:border-blue-600" />
+                                </div>
                             ) : (
                                 <p className={cn("leading-relaxed text-center font-semibold text-sm sm:text-base italic tracking-tight", data.mission ? "text-[#475569]" : "text-slate-400")}>{data.mission ? `"${data.mission}"` : 'Mission not provided.'}</p>
                             )}
@@ -323,7 +327,10 @@ export default function CompanyProfile() {
                         </CardHeader>
                         <CardContent className="p-6 lg:p-8">
                             {isEditing ? (
-                                <Textarea name="vision" value={data.vision} onChange={handleChange} className="min-h-[160px] bg-white text-[#0F172A] border-[#E2E8F0] rounded-xl p-4 font-semibold text-sm leading-relaxed focus:border-emerald-600" />
+                                <div>
+                                    <label htmlFor="vision" className="sr-only">Vision</label>
+                                    <Textarea id="vision" name="vision" value={data.vision} onChange={handleChange} className="min-h-[160px] bg-white text-[#0F172A] border-[#E2E8F0] rounded-xl p-4 font-semibold text-sm leading-relaxed focus:border-emerald-600" />
+                                </div>
                             ) : (
                                 <p className={cn("leading-relaxed text-center font-semibold text-sm sm:text-base italic tracking-tight", data.vision ? "text-[#475569]" : "text-slate-400")}>{data.vision ? `"${data.vision}"` : 'Vision not provided.'}</p>
                             )}
@@ -361,7 +368,12 @@ export default function CompanyProfile() {
                                     <span className="w-1.5 h-1.5 bg-blue-600 rounded-full"></span>
                                     Professional Biography
                                 </h4>
-                                {isEditing ? <Textarea name="founderBio" value={data.founderBio} onChange={handleChange} placeholder="Add the leader's professional biography" className="min-h-[140px]" /> : <p className={cn("text-sm leading-relaxed whitespace-pre-line", data.founderBio ? "text-slate-600" : "text-slate-400 italic")}>{data.founderBio || 'Professional biography not provided.'}</p>}
+                                {isEditing ? (
+                                    <div>
+                                        <label htmlFor="founderBio" className="sr-only">Professional Biography</label>
+                                        <Textarea id="founderBio" name="founderBio" value={data.founderBio} onChange={handleChange} placeholder="Add the leader's professional biography" className="min-h-[140px]" />
+                                    </div>
+                                ) : <p className={cn("text-sm leading-relaxed whitespace-pre-line", data.founderBio ? "text-slate-600" : "text-slate-400 italic")}>{data.founderBio || 'Professional biography not provided.'}</p>}
                             </div>
 
                             {/* Expertise Areas */}

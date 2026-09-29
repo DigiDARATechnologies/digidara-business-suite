@@ -409,18 +409,18 @@ export default function EmployeePayments() {
             {/* CONTROL BAR */}
             <Card className="bg-white border-[#E5E7EB] shadow-sm mb-6 rounded-2xl">
                 <CardContent className="p-5">
-                    <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-                        <div className="flex items-center gap-3">
-                            <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="bg-white border-[#E5E7EB] w-44" />
-                            <Button onClick={handleGenerate} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-bold">
+                    <div className="flex flex-col gap-4">
+                        <div className="flex flex-col sm:flex-row items-center gap-3">
+                            <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="bg-white border-[#E5E7EB] w-full sm:w-44" />
+                            <Button onClick={handleGenerate} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-bold w-full sm:w-auto">
                                 <RefreshCcw className="w-4 h-4 mr-2" /> Generate Records
                             </Button>
                         </div>
-                        <div className="flex items-center gap-3">
-                            <Button onClick={handleProcessAll} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-bold">
+                        <div className="flex flex-col sm:flex-row items-center gap-3">
+                            <Button onClick={handleProcessAll} className="bg-[#2563EB] text-white hover:bg-[#1D4ED8] font-bold w-full sm:w-auto">
                                 <CheckCircle className="w-4 h-4 mr-2" /> Pay All Pending
                             </Button>
-                            <Button onClick={handleDownloadReport} variant="ghost" className="text-[#6B7280] hover:bg-[#F8F6F1]">
+                            <Button onClick={handleDownloadReport} variant="ghost" className="text-[#6B7280] hover:bg-[#F8F6F1] w-full sm:w-auto">
                                 <FileDown className="w-4 h-4 mr-2" /> Download CSV
                             </Button>
                         </div>

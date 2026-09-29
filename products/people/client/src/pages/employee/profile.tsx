@@ -37,6 +37,13 @@ function formatExperience(joiningDate?: string) {
     return `${years} ${years === 1 ? "year" : "years"}, ${remainingMonths} ${remainingMonths === 1 ? "month" : "months"}`;
 }
 
+function formatDateDisplay(dateString?: string) {
+    if (!dateString) return "—";
+    const date = new Date(dateString);
+    if (Number.isNaN(date.getTime())) return "—";
+    return format(date, "dd MMM yyyy");
+}
+
 const Lock = ({ className }: any) => <Shield className={className} />;
 
 // Document slots that only accept one kind of file, mirroring the server-side
@@ -59,7 +66,7 @@ const documentFormatError = (documentName: string, file: File) => {
 
 const FieldInfo = ({ label, name, value, required = false, isInput = false, type = "text", placeholder = "", readOnly = false, isEditing = false, formData = {}, handleChange = (n: string, v: any) => { } }: any) => (
     <div className="min-w-0 w-full space-y-1.5">
-        <Label className="max-w-full text-xs font-semibold text-[#6B7280] uppercase tracking-wider flex items-center gap-1 [overflow-wrap:anywhere]">
+        <Label htmlFor={`profile-${name}`} className="max-w-full text-xs font-semibold text-[#6B7280] uppercase tracking-wider flex items-center gap-1 [overflow-wrap:anywhere]">
             {label} {required && <span className="text-[#2563EB]">*</span>}
             {readOnly && <Lock className="h-3 w-3 opacity-50" />}
         </Label>
@@ -242,9 +249,9 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
             nationality: profileData?.nationality || "Indian",
             country: profileData?.country || "India",
             employment_type: profileData?.employment_type || "Full-time",
-            work_location: profileData?.work_location || "Trichy, Tamil Nadu",
-            shift: profileData?.shift || "General Shift (9AM – 6PM)",
-            work_days: profileData?.work_days || "Monday – Saturday",
+            work_location: profileData?.work_location || "",
+            shift: profileData?.shift || "",
+            work_days: profileData?.work_days || "",
             weekly_off: profileData?.weekly_off || "Sunday",
             bank_holder: profileData?.bank_holder || fullName,
             account_type: profileData?.account_type || "Savings"
@@ -480,8 +487,12 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                 <div className="flex min-w-0 flex-col gap-6 md:flex-row md:justify-between md:items-center bg-white p-4 sm:p-6 rounded-2xl border border-[#E5E7EB] shadow-lg relative overflow-hidden">
                     <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-[#2563EB]/10 rounded-full blur-[80px] -z-10 pointer-events-none"></div>
                     <div className="min-w-0">
-                        <h1 className="text-2xl sm:text-3xl font-display font-bold text-[#1F2937] tracking-tight break-words">My Profile</h1>
-                        <p className="text-[#6B7280] mt-1 text-sm">View and manage your personal information</p>
+                        <h1 className="text-2xl sm:text-3xl font-display font-bold text-[#1F2937] tracking-tight break-words">
+                            {params?.id ? `${profileData?.first_name || ''} ${profileData?.last_name || ''}`.trim() || 'Employee Profile' : 'My Profile'}
+                        </h1>
+                        <p className="text-[#6B7280] mt-1 text-sm">
+                            {params?.id ? `View and manage ${profileData?.first_name || ''} ${profileData?.last_name || ''}`.trim() + "'s information" : 'View and manage your personal information'}
+                        </p>
                     </div>
                     <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row md:shrink-0">
                         {isEditing ? (
@@ -567,7 +578,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                 </div>
                                 <div className="h-full min-h-24 min-w-0 space-y-1 text-center lg:text-left bg-white/40 p-3 rounded-xl border border-[#E5E7EB] flex flex-col justify-center">
                                     <p className="text-[11px] uppercase tracking-wider text-[#6B7280] font-semibold">Joined Date</p>
-                                    <p className="min-w-0 text-sm text-[#1F2937] font-medium flex items-center justify-center lg:justify-start gap-1.5 [overflow-wrap:anywhere]"><Calendar className="h-3.5 w-3.5 shrink-0 opacity-70" /> {profileData.joining_date ? format(new Date(profileData.joining_date), "dd MMM yyyy") : "—"}</p>
+                                    <p className="min-w-0 text-sm text-[#1F2937] font-medium flex items-center justify-center lg:justify-start gap-1.5 [overflow-wrap:anywhere]"><Calendar className="h-3.5 w-3.5 shrink-0 opacity-70" /> {formatDateDisplay(profileData.joining_date)}</p>
                                 </div>
                                 <div className="h-full min-h-24 min-w-0 space-y-1 text-center lg:text-left bg-white/40 p-3 rounded-xl border border-[#E5E7EB] flex flex-col justify-center">
                                     <p className="text-[11px] uppercase tracking-wider text-[#6B7280] font-semibold">Experience</p>
@@ -676,7 +687,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("designation")} formData={formData} handleChange={handleChange} label="Designation" name="designation" value={profileData.designation || "Not specified"} />
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("employment_type")} formData={formData} handleChange={handleChange} label="Employment Type" name="employment_type" value={profileData.employment_type || "Full-time"} />
 
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("joining_date")} formData={formData} handleChange={handleChange} label="Date of Joining" name="joining_date" value={profileData.joining_date ? format(new Date(profileData.joining_date), "dd MMMM yyyy") : "—"} />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("joining_date")} formData={formData} handleChange={handleChange} label="Date of Joining" name="joining_date" value={formatDateDisplay(profileData.joining_date)} />
                                     <div className="min-w-0 w-full space-y-1.5">
                                         <Label className="text-xs font-semibold text-[#6B7280] uppercase tracking-wider">Department <span className="text-red-500">*</span></Label>
                                         {isEditing && (user.role === "Administrator" || user.role === "Admin") ? <Select value={formData.department || ""} onValueChange={value => handleChange("department", value)}><SelectTrigger className="h-12 bg-white"><SelectValue placeholder="Select active department" /></SelectTrigger><SelectContent>{departments.map(department => <SelectItem key={department.id} value={department.name}>{department.name}</SelectItem>)}</SelectContent></Select> : <p className="min-w-0 max-w-full text-sm font-medium text-[#1F2937] bg-white/60 p-2.5 rounded-lg border border-[#E5E7EB]">{profileData.department || "Not specified"}</p>}
@@ -694,10 +705,10 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     <FieldInfo label="Reporting Manager" value="— (Top Level)" readOnly />
 
                                     <div className="col-span-1 lg:col-span-2 pt-4 border-t border-[#E5E7EB] grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("work_location")} formData={formData} handleChange={handleChange} label="Work Location" name="work_location" value={profileData.work_location || "Trichy, Tamil Nadu"} />
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("shift")} formData={formData} handleChange={handleChange} label="Shift" name="shift" value={profileData.shift || "General Shift (9AM – 6PM)"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("work_location")} formData={formData} handleChange={handleChange} label="Work Location" name="work_location" value={profileData.work_location || "—"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("shift")} formData={formData} handleChange={handleChange} label="Shift" name="shift" value={profileData.shift || "—"} />
 
-                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("work_days")} formData={formData} handleChange={handleChange} label="Work Days" name="work_days" value={profileData.work_days || "Monday – Saturday"} />
+                                        <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("work_days")} formData={formData} handleChange={handleChange} label="Work Days" name="work_days" value={profileData.work_days || "—"} />
                                         <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("weekly_off")} formData={formData} handleChange={handleChange} label="Weekly Off" name="weekly_off" value={profileData.weekly_off || "Sunday"} />
                                     </div>
                                 </div>

@@ -545,37 +545,37 @@ export default function EmployeeProfiles() {
                         <form onSubmit={handleSubmit}>
                             <div className="px-8 py-6 grid grid-cols-2 gap-5 max-h-[65vh] overflow-y-auto">
                                 <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">First Name <span className="text-red-500">*</span></Label>
-                                    <Input name="firstName" placeholder="e.g. Priya" value={formData.firstName} onChange={handleChange}
+                                    <Label htmlFor="firstName" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">First Name <span className="text-red-500">*</span></Label>
+                                    <Input id="firstName" name="firstName" placeholder="e.g. Priya" value={formData.firstName} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Last Name <span className="text-red-500">*</span></Label>
-                                    <Input name="lastName" placeholder="e.g. Sharma" value={formData.lastName} onChange={handleChange}
+                                    <Label htmlFor="lastName" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Last Name <span className="text-red-500">*</span></Label>
+                                    <Input id="lastName" name="lastName" placeholder="e.g. Sharma" value={formData.lastName} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5 col-span-2">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Work Email <span className="text-red-500">*</span></Label>
-                                    <Input type="email" name="email" placeholder="e.g. priya@company.com" value={formData.email} onChange={handleChange}
+                                    <Label htmlFor="email" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Work Email <span className="text-red-500">*</span></Label>
+                                    <Input id="email" type="email" name="email" placeholder="e.g. priya@company.com" value={formData.email} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Phone Number</Label>
-                                    <Input type="tel" name="phone" placeholder="e.g. 9876543210" value={formData.phone} onChange={handleChange}
+                                    <Label htmlFor="phone" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Phone Number</Label>
+                                    <Input id="phone" type="tel" name="phone" placeholder="e.g. 9876543210" value={formData.phone} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Joining Date</Label>
-                                    <Input type="date" name="joiningDate" value={formData.joiningDate} onChange={handleChange}
+                                    <Label htmlFor="joiningDate" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Joining Date</Label>
+                                    <Input id="joiningDate" type="date" name="joiningDate" value={formData.joiningDate} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">
+                                    <Label htmlFor="department" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">
                                         Department
                                         {!isAdminRoleLabel && <span className="text-red-500">*</span>}
                                     </Label>
                                     <Select value={formData.department} onValueChange={v => handleSelectChange('department', v)}>
-                                        <SelectTrigger className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
+                                        <SelectTrigger id="department" className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
                                             <SelectValue placeholder="Select department" />
                                         </SelectTrigger>
                                         <SelectContent className="bg-white border-[#E5E7EB]">
@@ -584,36 +584,36 @@ export default function EmployeeProfiles() {
                                     </Select>
                                 </div>
                                 <div className="space-y-1.5">
-                                    <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Job Role / Designation <span className="text-red-500">*</span></Label>
-                                    <Input name="designation" placeholder="e.g. Software Engineer" value={formData.designation} onChange={handleChange}
+                                    <Label htmlFor="designation" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Job Role / Designation <span className="text-red-500">*</span></Label>
+                                    <Input id="designation" name="designation" placeholder="e.g. Software Engineer" value={formData.designation} onChange={handleChange}
                                         className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF]" required />
                                 </div>
                                 <div className="space-y-1.5 col-span-2 grid grid-cols-2 gap-5 pt-4 border-t border-[#F3F4F6]">
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">UPI Address for Payments</Label>
-                                        <Input name="upiId" placeholder="e.g. name@oksbi" value={formData.upiId} onChange={handleChange}
+                                        <Label htmlFor="upiId" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">UPI Address for Payments</Label>
+                                        <Input id="upiId" name="upiId" placeholder="e.g. name@oksbi" value={formData.upiId} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 placeholder:text-[#9CA3AF] font-mono" />
                                     </div>
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank Name</Label>
-                                        <Input name="bankName" placeholder="e.g. HDFC Bank" value={(formData as any).bankName} onChange={handleChange}
+                                        <Label htmlFor="bankName" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank Name</Label>
+                                        <Input id="bankName" name="bankName" placeholder="e.g. HDFC Bank" value={(formData as any).bankName} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                     </div>
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Account Number</Label>
-                                        <Input name="bankAccount" placeholder="e.g. 501004523..." value={(formData as any).bankAccount} onChange={handleChange}
+                                        <Label htmlFor="bankAccount" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Account Number</Label>
+                                        <Input id="bankAccount" name="bankAccount" placeholder="e.g. 501004523..." value={(formData as any).bankAccount} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 font-mono" />
                                     </div>
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank IFSC Code</Label>
-                                        <Input name="bankIfsc" placeholder="e.g. HDFC0001234" value={(formData as any).bankIfsc} onChange={handleChange}
+                                        <Label htmlFor="bankIfsc" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Bank IFSC Code</Label>
+                                        <Input id="bankIfsc" name="bankIfsc" placeholder="e.g. HDFC0001234" value={(formData as any).bankIfsc} onChange={handleChange}
                                             className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400 font-mono" />
                                     </div>
                                 </div>
                                 <div className="space-y-1.5 col-span-2">
-                                     <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Employment Status</Label>
+                                     <Label htmlFor="status" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Employment Status</Label>
                                      <Select value={formData.status} onValueChange={v => handleSelectChange('status', v)}>
-                                         <SelectTrigger className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
+                                         <SelectTrigger id="status" className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400">
                                              <SelectValue />
                                          </SelectTrigger>
                                          <SelectContent className="bg-white border-[#E5E7EB]">
@@ -629,33 +629,33 @@ export default function EmployeeProfiles() {
                                      <h3 className="text-sm font-bold text-[#2563EB] uppercase tracking-widest mb-4">Salary Configuration</h3>
                                      <div className="grid grid-cols-2 gap-5">
                                          <div className="space-y-1.5">
-                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Basic Salary</Label>
-                                             <Input type="number" name="basic_salary" placeholder="0.00" value={formData.basic_salary} onChange={handleChange}
+                                             <Label htmlFor="basic_salary" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Basic Salary</Label>
+                                             <Input id="basic_salary" type="number" name="basic_salary" placeholder="0.00" value={formData.basic_salary} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">HRA</Label>
-                                             <Input type="number" name="hra" placeholder="0.00" value={formData.hra} onChange={handleChange}
+                                             <Label htmlFor="hra" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">HRA</Label>
+                                             <Input id="hra" type="number" name="hra" placeholder="0.00" value={formData.hra} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Allowances</Label>
-                                             <Input type="number" name="allowances" placeholder="0.00" value={formData.allowances} onChange={handleChange}
+                                             <Label htmlFor="allowances" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Allowances</Label>
+                                             <Input id="allowances" type="number" name="allowances" placeholder="0.00" value={formData.allowances} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-[#1F2937] focus:border-blue-400" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">PF Deduction</Label>
-                                             <Input type="number" name="pf_deduction" placeholder="0.00" value={formData.pf_deduction} onChange={handleChange}
+                                             <Label htmlFor="pf_deduction" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">PF Deduction</Label>
+                                             <Input id="pf_deduction" type="number" name="pf_deduction" placeholder="0.00" value={formData.pf_deduction} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-red-600 focus:border-red-400 font-semibold" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">TDS</Label>
-                                             <Input type="number" name="tds" placeholder="0.00" value={formData.tds} onChange={handleChange}
+                                             <Label htmlFor="tds" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">TDS</Label>
+                                             <Input id="tds" type="number" name="tds" placeholder="0.00" value={formData.tds} onChange={handleChange}
                                                  className="h-11 rounded-xl border-[#E5E7EB] bg-[#F9FAFB] text-red-600 focus:border-red-400 font-semibold" />
                                          </div>
                                          <div className="space-y-1.5">
-                                             <Label className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Take Home (Estimate)</Label>
-                                             <div className="h-11 rounded-xl border-2 border-emerald-100 bg-emerald-50/50 flex items-center px-4 text-emerald-700 font-black text-lg">
+                                             <Label htmlFor="takeHome" className="text-xs font-semibold text-[#374151] uppercase tracking-wider">Take Home (Estimate)</Label>
+                                             <div id="takeHome" className="h-11 rounded-xl border-2 border-emerald-100 bg-emerald-50/50 flex items-center px-4 text-emerald-700 font-black text-lg" role="status" aria-live="polite">
                                                  ₹ {(parseFloat(formData.basic_salary || "0") + parseFloat(formData.hra || "0") + parseFloat(formData.allowances || "0") - parseFloat(formData.pf_deduction || "0") - parseFloat(formData.tds || "0")).toLocaleString()}
                                              </div>
                                          </div>
