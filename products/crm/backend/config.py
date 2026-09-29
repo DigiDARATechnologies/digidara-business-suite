@@ -166,7 +166,9 @@ class Config:
     ]
     AI_CHAT_MAX_CONVERSATIONS = int(os.getenv("AI_CHAT_MAX_CONVERSATIONS", "30"))
     AI_CHAT_MAX_MESSAGES_PER_CONVERSATION = int(os.getenv("AI_CHAT_MAX_MESSAGES_PER_CONVERSATION", "50"))
-    AI_CHAT_CONTEXT_MESSAGES = int(os.getenv("AI_CHAT_CONTEXT_MESSAGES", "6"))
+    # Tenant/user-scoped conversation memory. Relevant older turns are
+    # retrieved locally; CRM content is never sent to an external memory store.
+    AI_CHAT_CONTEXT_MESSAGES = int(os.getenv("AI_CHAT_CONTEXT_MESSAGES", "12"))
     # Mutations are proposals by default. This opt-in only applies to tools
     # explicitly classified safe; high/critical actions always require review.
     AI_CHAT_AUTO_EXECUTE_SAFE_WRITES = os.getenv("AI_CHAT_AUTO_EXECUTE_SAFE_WRITES", "false").lower() == "true"
