@@ -43,8 +43,8 @@ test('SaaS Entitlement and Usage APIs', async (t) => {
   await sessionA.update({ sessionTokenHash: hashToken(tokenA) });
   await sessionB.update({ sessionTokenHash: hashToken(tokenB) });
 
-  await UsageCounter.create({ tenantId: tenantA.id, featureKey: 'invoices', value: 85, periodStart: new Date('2026-09-01'), periodEnd: new Date('2026-09-30') });
-  await UsageCounter.create({ tenantId: tenantB.id, featureKey: 'invoices', value: 5, periodStart: new Date('2026-09-01'), periodEnd: new Date('2026-09-30') });
+  await UsageCounter.create({ tenantId: tenantA.id, featureKey: 'invoices', value: 85, periodStart: new Date('2020-01-01'), periodEnd: new Date('2020-01-31') });
+  await UsageCounter.create({ tenantId: tenantB.id, featureKey: 'invoices', value: 5, periodStart: new Date('2020-01-01'), periodEnd: new Date('2020-01-31') });
 
   await t.test('GET /api/saas/subscription - returns current subscription for tenant A', async () => {
     const res = await request(app)

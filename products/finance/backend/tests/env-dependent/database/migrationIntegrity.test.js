@@ -44,21 +44,44 @@ test('runtime-column migration adopts former startup mutations with reversible u
 });
 
 test('payment idempotency migration adds unique protection and has a reversible down', async () => {
-  const payment = {};
-  const indexes = [];
-  const queryInterface = {
-    describeTable: async () => payment,
-    addColumn: async (_table, column) => { payment[column] = {}; },
-    removeColumn: async (_table, column) => { delete payment[column]; },
-    showIndex: async () => indexes,
-    addIndex: async (_table, _columns, options) => indexes.push(options),
-    removeIndex: async () => indexes.splice(0),
+  // Clean-database path: tenant isolation is introduced by a later migration, so the
+  // composite unique index must not reference tenantId at this point in history.
+  const cleanPayment = {};
+  const cleanIndexes = [];
+  const cleanInterface = {
+    describeTable: async () => cleanPayment,
+    addColumn: async (_table, column) => { cleanPayment[column] = {}; },
+    removeColumn: async (_table, column) => { delete cleanPayment[column]; },
+    showIndex: async () => cleanIndexes,
+    addIndex: async (_table, _columns, options) => cleanIndexes.push(options),
+    removeIndex: async () => cleanIndexes.splice(0),
   };
-  await idempotencyMigration.up(queryInterface, types);
-  assert.ok(payment.idempotencyKey && payment.requestFingerprint);
-  assert.equal(indexes[0].unique, true);
-  await idempotencyMigration.down(queryInterface);
-  assert.deepEqual(payment, {});
+  await idempotencyMigration.up(cleanInterface, types);
+  assert.ok(cleanPayment.idempotencyKey && cleanPayment.requestFingerprint);
+  assert.equal(cleanIndexes.length, 0, 'clean database must not reference tenantId yet');
+  await idempotencyMigration.down(cleanInterface);
+  assert.deepEqual(cleanPayment, {});
+
+  // Tenant-scoped path: the unique index is created exactly once and is reversible.
+  const tenantPayment = { tenantId: {} };
+  const tenantIndexes = [];
+  const tenantInterface = {
+    describeTable: async () => tenantPayment,
+    addColumn: async (_table, column) => { tenantPayment[column] = {}; },
+    removeColumn: async (_table, column) => { delete tenantPayment[column]; },
+    showIndex: async () => tenantIndexes,
+    addIndex: async (_table, _columns, options) => tenantIndexes.push(options),
+    removeIndex: async () => tenantIndexes.splice(0),
+  };
+  await idempotencyMigration.up(tenantInterface, types);
+  assert.ok(tenantPayment.idempotencyKey && tenantPayment.requestFingerprint);
+  assert.equal(tenantIndexes.length, 1);
+  assert.equal(tenantIndexes[0].name, 'payments_tenant_idempotency_key_uq');
+  assert.equal(tenantIndexes[0].unique, true);
+  await idempotencyMigration.up(tenantInterface, types);
+  assert.equal(tenantIndexes.length, 1, 'existing unique index must not be recreated');
+  await idempotencyMigration.down(tenantInterface);
+  assert.deepEqual(tenantPayment, { tenantId: {} });
 });
 
 test('read-only startup migration status does not create schema metadata', async () => {
