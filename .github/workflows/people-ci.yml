@@ -66,7 +66,7 @@ jobs:
           for i in {1..60}; do docker exec people-ci-mysql-migrate-${{ github.run_id }} sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqladmin -h127.0.0.1 -uroot ping --silent' && exit 0; sleep 2; done; exit 1
       - name: Run migrations in non-root disposable runtime
         run: |
-          docker run --rm --network people-ci-migrate-net-${{ github.run_id }} --user app --read-only --tmpfs /tmp --tmpfs /work:uid=100,gid=101,mode=0755 --mount type=bind,src="$GITHUB_WORKSPACE/products/people",dst=/source,readonly -e DB_HOST=people-ci-mysql-migrate-${{ github.run_id }} -e DB_PORT=3306 -e DB_USER=root -e DB_PASSWORD="$CI_DB_PASSWORD" -e DB_NAME="$CI_DB_NAME" -w /work/backend digidara-people-backend:ci-${{ github.run_id }} sh -c 'cp -R /source/. /work/ && python -m migrations.runner'
+          docker run --rm --network people-ci-migrate-net-${{ github.run_id }} --user root --read-only --tmpfs /tmp --tmpfs /work --mount type=bind,src="$GITHUB_WORKSPACE/products/people",dst=/source,readonly -e DB_HOST=people-ci-mysql-migrate-${{ github.run_id }} -e DB_PORT=3306 -e DB_USER=root -e DB_PASSWORD="$CI_DB_PASSWORD" -e DB_NAME="$CI_DB_NAME" -w /work/backend digidara-people-backend:ci-${{ github.run_id }} sh -c 'cp -R /source/. /work/ && chown -R app:app /work && exec su -s /bin/sh app -c "cd /work/backend && python -m migrations.runner"'
       - name: Clean migration resources
         if: always()
         run: |
