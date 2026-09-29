@@ -206,6 +206,8 @@ export const verifyInvitationToken = async (rawToken) => {
 };
 
 export const acceptInvitation = async ({ token, username, password, req }) => {
+  if (username !== undefined && typeof username !== 'string') throw httpError('Username must be a string.', 400);
+  if (password !== undefined && typeof password !== 'string') throw httpError('Password must be a string.', 400);
   const cleanUsername = String(username || '').trim();
   const cleanPassword = String(password || '');
 

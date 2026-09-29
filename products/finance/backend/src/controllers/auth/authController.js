@@ -78,6 +78,13 @@ export const registerUser = asyncHandler(async (req, res) => {
     return res.status(403).json({ message: 'Registration is disabled. Please contact an administrator.' });
   }
 
+  if (req.body?.username !== undefined && typeof req.body.username !== 'string') throw httpError('Username must be a string.', 400);
+  if (req.body?.name !== undefined && typeof req.body.name !== 'string') throw httpError('Name must be a string.', 400);
+  if (req.body?.email !== undefined && typeof req.body.email !== 'string') throw httpError('Email must be a string.', 400);
+  if (req.body?.password !== undefined && typeof req.body.password !== 'string') throw httpError('Password must be a string.', 400);
+  if (req.body?.organizationName !== undefined && typeof req.body.organizationName !== 'string') throw httpError('Organization name must be a string.', 400);
+  if (req.body?.companyName !== undefined && typeof req.body.companyName !== 'string') throw httpError('Company name must be a string.', 400);
+
   const username = String(req.body?.username || req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
@@ -255,6 +262,8 @@ export const revokeOtherSessions = asyncHandler(async (req, res) => {
 });
 
 export const changePassword = asyncHandler(async (req, res) => {
+  if (req.body?.currentPassword !== undefined && typeof req.body.currentPassword !== 'string') throw httpError('Current password must be a string.', 400);
+  if (req.body?.newPassword !== undefined && typeof req.body.newPassword !== 'string') throw httpError('New password must be a string.', 400);
   const currentPassword = String(req.body?.currentPassword || '');
   const newPassword = String(req.body?.newPassword || '');
   validatePasswordPolicy(newPassword);
