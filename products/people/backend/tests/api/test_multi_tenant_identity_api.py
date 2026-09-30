@@ -211,13 +211,21 @@ class FakeIdentityDB:
             row = next((e for e in self.employees
                         if e["tenant_id"] == p[0] and str(e["email"]).lower() == str(p[1]).lower()), None)
             return "one", ({"id": row["id"]} if row else None), None
+        if "select id from tenants where id=%s for update" in sql:
+            exists = p[0] in self.tenants.values()
+            return "one", ({"id": p[0]} if exists else None), None
+        if "select coalesce(max(employee_number), 0) + 1 as employee_number" in sql:
+            numbers = [e.get("employee_number", index + 1)
+                       for index, e in enumerate(self.employees)
+                       if e["tenant_id"] == p[0]]
+            return "one", {"employee_number": max(numbers, default=0) + 1}, None
         if "select id,name from departments where tenant_id=%s and lower(name)=lower(%s)" in sql:
             return "one", {"id": 7, "name": str(p[1]).title()}, None
         if sql.startswith("insert into employees"):
             employee_id = self._new_id()
             columns = ("tenant_id", "first_name", "last_name", "email", "phone", "department",
                        "department_id", "designation", "basic_salary", "status", "joining_date",
-                       "hra", "allowances", "deductions", "employment_type")
+                       "hra", "allowances", "deductions", "employment_type", "employee_number")
             row = dict(zip(columns, p[:len(columns)]))
             row["id"] = employee_id
             row["designation"] = row.get("designation") or "Employee"

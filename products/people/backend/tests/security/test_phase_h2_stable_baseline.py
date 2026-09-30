@@ -92,6 +92,6 @@ def test_release_checklist_has_all_operational_stages():
         assert heading in checklist
 
 
-def test_latest_application_migration_is_tenant_foreign_keys():
+def test_latest_application_migration_is_tenant_employee_numbers():
     versions=sorted(path.name for path in (PRODUCT/'backend/migrations/versions').glob('[0-9][0-9][0-9]_*.py'))
-    assert versions[-1]=='019_tenant_foreign_keys.py'
+    assert versions[-1]=='020_tenant_employee_numbers.py'

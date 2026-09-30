@@ -137,18 +137,21 @@ jobs:
         run: |
           set -euo pipefail
           docker network create people-ci-tests-net-${{ github.run_id }}
-          docker run -d --name people-ci-mysql-tests-${{ github.run_id }} --network people-ci-tests-net-${{ github.run_id }} --tmpfs /var/lib/mysql --memory 768m -e MYSQL_ROOT_PASSWORD="$CI_DB_PASSWORD" -e MYSQL_DATABASE="$CI_DB_NAME" mysql:8.4 --log-bin-trust-function-creators=1
+          docker run -d --name people-ci-mysql-tests-${{ github.run_id }} --network people-ci-tests-net-${{ github.run_id }} -p 127.0.0.1::3306 --tmpfs /var/lib/mysql --memory 768m -e MYSQL_ROOT_PASSWORD="$CI_DB_PASSWORD" -e MYSQL_DATABASE="$CI_DB_NAME" mysql:8.4 --log-bin-trust-function-creators=1
           docker run -d --name people-ci-redis-tests-${{ github.run_id }} --network people-ci-tests-net-${{ github.run_id }} --memory 128m redis:7-alpine
-          for i in {1..60}; do docker exec people-ci-mysql-tests-${{ github.run_id }} sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot -e "SELECT 1"' >/dev/null 2>&1 && exit 0; sleep 2; done; exit 1
+          for i in {1..60}; do docker exec people-ci-mysql-tests-${{ github.run_id }} sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot -e "SELECT 1"' >/dev/null 2>&1 && break; sleep 2; done
+          docker exec people-ci-mysql-tests-${{ github.run_id }} sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot -e "SELECT 1"' >/dev/null
+          TEST_MYSQL_PORT="$(docker port people-ci-mysql-tests-${{ github.run_id }} 3306/tcp | sed 's/.*://')"
+          test -n "$TEST_MYSQL_PORT"
+          echo "DB_HOST=127.0.0.1" >> "$GITHUB_ENV"
+          echo "DB_PORT=$TEST_MYSQL_PORT" >> "$GITHUB_ENV"
+          echo "PHASE_A_MYSQL_TEST_PORT=$TEST_MYSQL_PORT" >> "$GITHUB_ENV"
       - name: Run backend tests
         working-directory: products/people
         env:
-          DB_HOST: people-ci-mysql-tests-${{ github.run_id }}
-          DB_PORT: '3306'
           DB_USER: root
           DB_PASSWORD: ${{ env.CI_DB_PASSWORD }}
           DB_NAME: ${{ env.CI_DB_NAME }}
-          PHASE_A_MYSQL_TEST_PORT: '3306'
           SECRET_KEY: ci-only-secret
           JWT_SECRET: ci-only-jwt
           ADMIN_EMAIL: ci@example.invalid
