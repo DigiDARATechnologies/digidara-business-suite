@@ -111,8 +111,8 @@ jobs:
         run: |
           docker run --rm --network finance-ci-migrate-net-${{ github.run_id }} --user node --read-only --tmpfs /tmp --tmpfs /workspace/backend/node_modules:uid=1000,gid=1000,mode=0755 \
             --mount type=bind,src="$GITHUB_WORKSPACE/products/finance",dst=/workspace,readonly \
-            -e npm_config_cache=/tmp/npm-cache -e DB_HOST=finance-ci-mysql-migrate-${{ github.run_id }} -e DB_PORT=3306 -e DB_USER=root -e DB_PASSWORD="$CI_DB_PASSWORD" -e DB_NAME="$CI_DB_NAME" \
-            -w /workspace/backend node:22-bookworm sh -c 'npm install && npm run migrate:up'
+            -e npm_config_cache=/tmp/npm-cache -e npm_config_package_lock=false -e DB_HOST=finance-ci-mysql-migrate-${{ github.run_id }} -e DB_PORT=3306 -e DB_USER=root -e DB_PASSWORD="$CI_DB_PASSWORD" -e DB_NAME="$CI_DB_NAME" \
+            -w /workspace/backend node:22-bookworm sh -c 'npm install --no-save && npm run migrate:up'
       - name: Clean job resources
         if: always()
         run: |
