@@ -11,6 +11,7 @@ from session_security import issue_session, exchange_session, revoke_user_sessio
 from authorization import require_permission
 from config import Config
 from services.audit_service import write_audit, close_safely
+from services.employee_numbers import next_employee_number
 from crm_sso import issue_crm_sso_token
 
 auth_bp = Blueprint('auth', __name__)
@@ -367,9 +368,10 @@ def assign_credentials():
         first_name = parts[0]
         last_name  = parts[1] if len(parts) > 1 else ''
 
+        employee_number = next_employee_number(cursor, g.tenant_id)
         cursor.execute(
-            "INSERT INTO employees (tenant_id, first_name, last_name, email, designation, department) VALUES (%s,%s,%s,%s,%s,%s)",
-            (g.tenant_id, first_name, last_name, email, designation, department)
+            "INSERT INTO employees (tenant_id, first_name, last_name, email, designation, department, employee_number) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            (g.tenant_id, first_name, last_name, email, designation, department, employee_number)
         )
         employee_id   = cursor.lastrowid
         password_hash = hash_password(password)

@@ -212,8 +212,8 @@ def _create_company(cursor, company: str, email: str, subject: str, claims: dict
     cursor.execute("INSERT INTO departments (tenant_id, name, is_active) VALUES (%s,'Management',TRUE)", (tenant_id,))
     department_id = cursor.lastrowid
     cursor.execute(
-        "INSERT INTO employees (tenant_id, first_name, last_name, email, designation, department, department_id) "
-        "VALUES (%s,%s,%s,%s,'Administrator','Management',%s)",
+        "INSERT INTO employees (tenant_id, first_name, last_name, email, designation, department, department_id, employee_number) "
+        "VALUES (%s,%s,%s,%s,'Administrator','Management',%s,1)",
         (tenant_id, given, family, email, department_id),
     )
     employee_id = cursor.lastrowid

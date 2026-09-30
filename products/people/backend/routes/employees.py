@@ -17,6 +17,7 @@ from services.workforce_validation import (
     generated_username,
     validate_employee_payload,
 )
+from services.employee_numbers import next_employee_number
 
 employees_bp = Blueprint('employees', __name__)
 
@@ -45,7 +46,7 @@ def normalize_update_fields(data):
 # direction, never raw SQL. e.id is always appended as a stable tiebreaker so
 # pagination stays deterministic regardless of sort choice.
 SORTABLE_COLUMNS = {
-    'id': 'e.id',
+    'id': 'e.employee_number',
     'name': "CONCAT(e.first_name, ' ', e.last_name)",
     'email': 'e.email',
     'department': 'e.department',
@@ -78,7 +79,7 @@ def get_employees():
     offset = (page - 1) * page_size
 
     # Optional server-side sorting: ?sort=<key>&order=<asc|desc>. Defaults
-    # preserve the historical ORDER BY e.id ASC contract when unspecified.
+    # use the tenant-local employee number when unspecified.
     sort_key = (request.args.get('sort') or '').strip().lower()
     order_key = (request.args.get('order') or 'asc').strip().lower()
     if sort_key and sort_key not in SORTABLE_COLUMNS:
@@ -92,7 +93,7 @@ def get_employees():
     elif sort_key:
         order_clause = f"ORDER BY {SORTABLE_COLUMNS[sort_key]} {order_key.upper()}, e.id ASC"
     else:
-        order_clause = "ORDER BY e.id ASC"
+        order_clause = "ORDER BY e.employee_number ASC, e.id ASC"
 
     # Optional server-side search/filter support:
     # ?search=<term>&department_id=<int>&role=<designation>
@@ -161,10 +162,10 @@ def get_employees():
             "e.designation LIKE %s",
         ]
         search_params = [like_pattern, like_pattern, like_pattern]
-        # Numeric terms additionally match an exact employee ID; arbitrary
+        # Numeric terms additionally match an exact tenant-local employee number; arbitrary
         # text is never interpreted as an ID.
         if search_value.isdigit():
-            search_parts.append("e.id = %s")
+            search_parts.append("e.employee_number = %s")
             search_params.append(int(search_value))
         conditions.append("(" + " OR ".join(search_parts) + ")")
         params.extend(search_params)
@@ -179,7 +180,7 @@ def get_employees():
     total = cursor.fetchone()['total']
 
     cursor.execute("""
-        SELECT e.id, e.first_name, e.last_name, e.email, e.phone,
+        SELECT e.id, e.employee_number, e.first_name, e.last_name, e.email, e.phone,
                e.department, e.designation, e.basic_salary, e.status,
                CASE WHEN """ + APPROVED_LEAVE_TODAY_SQL + """
                     THEN 'On Leave' ELSE e.status END AS effective_status,
@@ -196,6 +197,7 @@ def get_employees():
     
     transformed_emps = [{
         'id': emp['id'],
+        'employeeNumber': emp.get('employee_number') or emp['id'],
         'name': f"{emp['first_name']} {emp['last_name']}".strip(),
         'firstName': emp['first_name'],
         'lastName': emp['last_name'],
@@ -367,16 +369,18 @@ def create_employee():
 
         employment_type = validated.get('employment_type', 'Full-time')
         
+        employee_number = next_employee_number(cursor, g.tenant_id)
         query = """
             INSERT INTO employees (
                 tenant_id, first_name, last_name, email, phone, department, department_id, designation, basic_salary, status, joining_date,
                 hra, allowances, deductions, employment_type
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                , employee_number
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """
         
         values = (
             g.tenant_id, first_name, last_name, email, phone, department, department_id, designation,
-            basic_salary, status, joining_date, hra, allowances, deductions, employment_type
+            basic_salary, status, joining_date, hra, allowances, deductions, employment_type, employee_number
         )
         
         cursor.execute(query, values)

@@ -3,7 +3,7 @@
 Validates the allow-listed sort/order parameters added to GET /api/employees:
 - invalid sort fields and directions are rejected with 400
 - allow-listed sorts translate to developer-controlled ORDER BY fragments
-- the default contract (ORDER BY e.id ASC) is preserved when unspecified
+- the default contract uses the tenant-local employee number
 - permission and tenant scoping remain intact
 """
 from datetime import date
@@ -93,13 +93,13 @@ def test_invalid_order_is_rejected():
     assert cursor.executed == []
 
 
-def test_default_contract_is_id_ascending():
+def test_default_contract_is_tenant_employee_number_ascending():
     client = _make_app()
     cursor, db_patch = _db_env(rows=[ROW], total=1)
     with db_patch:
         resp = client.get("/api/employees")
     assert resp.status_code == 200
-    assert "ORDER BY e.id ASC" in cursor.executed[1][0]
+    assert "ORDER BY e.employee_number ASC, e.id ASC" in cursor.executed[1][0]
     assert "ORDER BY CONCAT" not in cursor.executed[1][0]
 
 

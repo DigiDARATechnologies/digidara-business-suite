@@ -26,3 +26,8 @@ test('quick edit sends a designation without overwriting the permission role', (
   assert.doesNotMatch(payload, /^\s*role\s*:/m);
   assert.ok(page.includes('name="designation"'));
 });
+
+test('employee directory displays the tenant-local employee number', () => {
+  assert.ok(page.includes('#{emp.employeeNumber ?? emp.id}'));
+  assert.ok(page.includes('/employees/profile/${emp.id}'));
+});

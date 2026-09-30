@@ -414,7 +414,7 @@ export default function EmployeeProfiles() {
                                                         {(emp.name || "?").charAt(0).toUpperCase()}
                                                     </div>
                                                     <div className="min-w-0">
-                                                        <span className="employee-directory-id">#{emp.id}</span>
+                                                        <span className="employee-directory-id">#{emp.employeeNumber ?? emp.id}</span>
                                                         <p className="text-sm font-semibold text-[#1F2937]" title={emp.name || "Unknown Employee"}>{emp.name || "Unknown Employee"}</p>
                                                         <p className="text-xs text-[#6B7280]" title={emp.email || "Email not available"}>{emp.email || "Email not available"}</p>
                                                     </div>

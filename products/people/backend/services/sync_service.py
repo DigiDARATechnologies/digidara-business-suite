@@ -13,6 +13,7 @@ from db import get_db_connection
 from services.integration_config import IntegrationError
 from services.integration_mappings import normalize_external_id, resolve, save_mapping
 from services.password_policy import hash_password
+from services.employee_numbers import next_employee_number
 
 logger = logging.getLogger(__name__)
 
@@ -87,10 +88,11 @@ def auto_provision_employee(connection, cursor, tenant_id, integration_id, exter
         first_name, _ = provider_name(row, external)
     else:
         first_name, last_name = provider_name(row, external)
+        employee_number = next_employee_number(cursor, tenant_id)
         cursor.execute('''INSERT INTO employees
-                          (tenant_id,first_name,last_name,email,status)
-                          VALUES (%s,%s,%s,%s,'Active')''',
-                       (tenant_id, first_name, last_name, email))
+                          (tenant_id,first_name,last_name,email,status,employee_number)
+                          VALUES (%s,%s,%s,%s,'Active',%s)''',
+                       (tenant_id, first_name, last_name, email, employee_number))
         employee_id = cursor.lastrowid
     save_mapping(connection, tenant_id, None, integration_id,
                  {'entity_type': 'employee', 'external_id': external,

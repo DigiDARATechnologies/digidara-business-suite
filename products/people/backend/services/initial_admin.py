@@ -2,6 +2,7 @@
 from config import Config
 from db import get_db_connection
 from services.password_policy import hash_password
+from services.employee_numbers import next_employee_number
 
 
 def provision_initial_admin():
@@ -18,7 +19,8 @@ def provision_initial_admin():
         password_hash = hash_password(Config.ADMIN_PASSWORD)
         cursor.execute("SELECT id FROM tenants WHERE slug='digidara' FOR UPDATE")
         tenant_id = cursor.fetchone()[0]
-        cursor.execute("INSERT INTO employees (tenant_id,first_name,last_name,email,designation,department) VALUES (%s,'Admin','User',%s,'Administrator','Staff')", (tenant_id, Config.ADMIN_EMAIL))
+        employee_number = next_employee_number(cursor, tenant_id)
+        cursor.execute("INSERT INTO employees (tenant_id,first_name,last_name,email,designation,department,employee_number) VALUES (%s,'Admin','User',%s,'Administrator','Staff',%s)", (tenant_id, Config.ADMIN_EMAIL, employee_number))
         employee_id = cursor.lastrowid
         cursor.execute("INSERT INTO users (tenant_id,employee_id,username,email,password_hash,role) VALUES (%s,%s,'admin',%s,%s,'Admin')", (tenant_id, employee_id, Config.ADMIN_EMAIL, password_hash))
         user_id = cursor.lastrowid
