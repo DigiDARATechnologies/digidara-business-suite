@@ -116,13 +116,13 @@ export default function Settings() {
     
     // Form and Toggle state
     const [companyInfo, setCompanyInfo] = useState({
-        company_name: "DigiDARA Technologies",
-        address: "2nd Floor, bus stand, Periyasamy Tower, No 8, near Chathiram, Tiruchirappalli, TN 620002",
-        contact: "+91 98765 43210",
-        tax_id: "REG-2024-889",
-        support_email: "support@digidaratechnologies.com",
-        shift_start: "09:30",
-        shift_end: "19:30",
+        company_name: "",
+        address: "",
+        contact: "",
+        tax_id: "",
+        support_email: "",
+        shift_start: "09:00",
+        shift_end: "18:00",
         auto_checkout: true,
         gps_fence: true
     });
@@ -146,14 +146,14 @@ export default function Settings() {
     const [profileInfo, setProfileInfo] = useState({
         fullName: user?.name || user?.username || "",
         email: user?.email || "",
-        department: user?.department || "Staff"
+        department: user?.department || ""
     });
 
     useEffect(() => {
         setProfileInfo({
             fullName: user?.name || user?.username || "",
             email: user?.email || "",
-            department: user?.department || "Staff"
+            department: user?.department || ""
         });
     }, [user?.name, user?.username, user?.email, user?.department]);
 
@@ -165,19 +165,17 @@ export default function Settings() {
                     const compRes = await fetchWithAuth('/api/company/');
                     const compData = await compRes.json();
                     if (compData.success && compData.data) {
-                        setCompanyInfo(prev => ({
-                            ...prev,
-                            ...compData.data,
-                            // map backend names to state
-                            company_name: compData.data.company_name || prev.company_name,
-                            address: compData.data.address || prev.address,
-                            contact: compData.data.contact || prev.contact,
-                            tax_id: compData.data.tax_id || prev.tax_id,
-                            shift_start: compData.data.shift_start || prev.shift_start,
-                            shift_end: compData.data.shift_end || prev.shift_end,
-                            auto_checkout: compData.data.auto_checkout !== undefined ? !!compData.data.auto_checkout : prev.auto_checkout,
-                            gps_fence: compData.data.gps_fence !== undefined ? !!compData.data.gps_fence : prev.gps_fence
-                        }));
+                        setCompanyInfo({
+                            company_name: compData.data.company_name ?? "",
+                            address: compData.data.address ?? "",
+                            contact: compData.data.contact ?? "",
+                            tax_id: compData.data.tax_id ?? "",
+                            support_email: compData.data.support_email ?? "",
+                            shift_start: compData.data.shift_start ?? "09:00",
+                            shift_end: compData.data.shift_end ?? "18:00",
+                            auto_checkout: compData.data.auto_checkout === undefined ? true : !!compData.data.auto_checkout,
+                            gps_fence: compData.data.gps_fence === undefined ? true : !!compData.data.gps_fence
+                        });
                     }
                 }
 
@@ -325,10 +323,10 @@ export default function Settings() {
                     <div className="relative min-w-0">
                         <h1 className="min-w-0 text-2xl sm:text-3xl font-black text-[#1F2937] tracking-tight flex items-center gap-3 sm:gap-4 uppercase">
                             <SettingsIcon className="h-7 w-7 sm:h-8 sm:w-8 shrink-0 text-[#2563EB]" />
-                            <span className="min-w-0 [overflow-wrap:anywhere]">{isAdmin ? "Global Settings" : "My Preferences"}</span>
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{isAdmin ? "Organization Settings" : "My Preferences"}</span>
                         </h1>
                         <p className="text-[#6B7280] text-[10px] sm:text-xs font-bold uppercase tracking-widest opacity-70 mt-1 [overflow-wrap:anywhere]">
-                            {isAdmin ? "System-wide configurations and company profile" : "Personal identifiers and account preferences"}
+                            {isAdmin ? "Current organization configuration and company profile" : "Personal identifiers and account preferences"}
                         </p>
                     </div>
                     <div className="relative flex w-full sm:w-auto flex-wrap gap-3">
