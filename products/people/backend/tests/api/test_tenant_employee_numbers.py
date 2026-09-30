@@ -23,3 +23,10 @@ def test_directory_exposes_local_number_without_replacing_internal_id():
     assert "SELECT e.id, e.employee_number" in source
     assert "'employeeNumber': emp.get('employee_number') or emp['id']" in source
     assert "'employeeId': str(emp['id'])" in source
+
+
+def test_detailed_attendance_exposes_local_number_for_real_and_virtual_rows():
+    source = (ROOT / "routes/attendance.py").read_text()
+    assert "SELECT a.id, e.employee_number" in source
+    assert "SELECT e.id, e.employee_number" in source
+    assert "'employee_number': emp['employee_number']" in source

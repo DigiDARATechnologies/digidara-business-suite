@@ -354,7 +354,7 @@ def get_detailed_attendance():
     
     # 1. Get existing attendance records
     query = """
-        SELECT a.id, e.first_name, e.last_name, e.email, e.phone,
+        SELECT a.id, e.employee_number, e.first_name, e.last_name, e.email, e.phone,
                e.department, e.designation, e.employment_type, e.work_location,
                e.status AS employee_status,
                COALESCE(NULLIF(e.designation, ''), (SELECT CASE WHEN c.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END FROM tenant_memberships c
@@ -387,7 +387,7 @@ def get_detailed_attendance():
         
     # 2. Add 'Absent' or 'On Leave' records for employees without a record
     cursor.execute("""
-        SELECT e.id, e.first_name, e.last_name, e.email, e.phone,
+        SELECT e.id, e.employee_number, e.first_name, e.last_name, e.email, e.phone,
                e.department, e.designation, e.employment_type, e.work_location,
                e.status AS employee_status,
                COALESCE(NULLIF(e.designation, ''), (SELECT CASE WHEN c.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END FROM tenant_memberships c
@@ -430,6 +430,7 @@ def get_detailed_attendance():
             'employee_status': emp['employee_status'],
             'role': emp['role'],
             'employee_id': emp['id'],
+            'employee_number': emp['employee_number'],
             'date': target_date,
             'check_in_time': None,
             'check_out_time': None,
