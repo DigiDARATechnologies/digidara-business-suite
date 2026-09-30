@@ -203,7 +203,7 @@ export default function ApprovalsMonitor() {
                                                     <TableCell className="py-8 px-10">
                                                         <div>
                                                             <p className="text-sm font-bold text-[#1F2937]">{leave.first_name} {leave.last_name}</p>
-                                                            <p className="text-[10px] text-[#2563EB] mt-1 font-black uppercase tracking-widest opacity-95">Employee ID: {leave.employee_id || 'N/A'}</p>
+                                                            <p className="text-[10px] text-[#2563EB] mt-1 font-black uppercase tracking-widest opacity-95">Employee ID: {leave.employee_number || leave.employee_id || 'N/A'}</p>
                                                         </div>
                                                     </TableCell>
                                                     <TableCell className="approvals-leave-date-column py-8 px-10">

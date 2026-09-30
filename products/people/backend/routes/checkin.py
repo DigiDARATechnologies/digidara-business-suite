@@ -466,6 +466,7 @@ def get_recent_checkins():
             SELECT
                 CONCAT(e.first_name, ' ', e.last_name) AS employee_name,
                 e.id AS employee_id,
+                e.employee_number,
                 ec.checkin_time,
                 ec.checkout_time,
                 ec.session_number,
@@ -511,6 +512,7 @@ def get_all_checkins():
             SELECT
                 CONCAT(e.first_name, ' ', e.last_name) AS employee_name,
                 e.id AS employee_id,
+                e.employee_number,
                 ec.id AS checkin_id,
                 ec.checkin_time,
                 ec.checkout_time,
@@ -542,6 +544,7 @@ def get_all_checkins():
             sessions_sorted = sorted(sessions, key=lambda x: x['session_number'])
             result_groups.append({
                 "employee_id": sessions_sorted[0]['employee_id'],
+                "employee_number": sessions_sorted[0]['employee_number'],
                 "employee_name": sessions_sorted[0]['employee_name'],
                 "date": key.split('_')[1],
                 "sessions": sessions_sorted,

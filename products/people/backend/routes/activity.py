@@ -116,7 +116,7 @@ def get_all_activities():
         cursor = conn.cursor(dictionary=True)
         
         query = """
-        SELECT e.first_name, e.last_name, a.id, a.employee_id, a.task_title, a.deadline, a.status, a.completion_note, a.completed_at, a.created_at
+        SELECT e.first_name, e.last_name, e.employee_number, a.id, a.employee_id, a.task_title, a.deadline, a.status, a.completion_note, a.completed_at, a.created_at
         FROM activity a
         JOIN employees e ON a.employee_id=e.id AND a.tenant_id=e.tenant_id
         WHERE a.tenant_id=%s

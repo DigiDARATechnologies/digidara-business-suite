@@ -142,7 +142,7 @@ export default function AttendanceDetailed() {
 
     const filteredRecords = records.filter((record) => {
         const employeeName = `${record?.first_name || ""} ${record?.last_name || ""}`.trim();
-        const employeeId = String(record?.employee_id ?? record?.employeeId ?? "");
+        const employeeId = String(record?.employee_number ?? record?.employeeNumber ?? record?.employee_id ?? record?.employeeId ?? "");
         const search = searchTerm.trim().toLowerCase();
         const matchesSearch = !search ||
             employeeName.toLowerCase().includes(search) ||
@@ -168,7 +168,7 @@ export default function AttendanceDetailed() {
                 Boolean(record?.check_in_time) &&
                 !record?.check_out_time;
             return [
-                record?.employee_id ?? record?.employeeId ?? "",
+                record?.employee_number ?? record?.employeeNumber ?? record?.employee_id ?? record?.employeeId ?? "",
                 escapeCsv(name),
                 escapeCsv(formatTime(record?.check_in_time)),
                 escapeCsv(formatTime(record?.check_out_time)),
@@ -287,7 +287,7 @@ export default function AttendanceDetailed() {
                                     No attendance records found.
                                 </div>
                             ) : filteredRecords.map((record) => {
-                                const employeeId = record?.employee_id ?? record?.employeeId ?? "—";
+                                const employeeId = record?.employee_number ?? record?.employeeNumber ?? record?.employee_id ?? record?.employeeId ?? "—";
                                 const employeeName = `${record?.first_name || ""} ${record?.last_name || ""}`.trim() || record?.name || "Unknown Employee";
                                 const status = String(record?.status || "Not set");
                                 const isActive = getDateKey(record?.date) === getLocalDateValue() &&

@@ -464,12 +464,13 @@ def _session_payload(cursor, user, membership) -> dict:
     is_admin = role in ADMIN_ROLES
     tokens = issue_session(cursor, user, membership["id"])
     cursor.execute("UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = %s", (user["id"],))
-    full_name, profile_picture, department = user["username"], None, None
+    full_name, profile_picture, department, employee_number = user["username"], None, None, None
     if user.get("employee_id"):
-        cursor.execute("SELECT first_name, last_name, profile_picture, department FROM employees WHERE id = %s", (user["employee_id"],))
+        cursor.execute("SELECT first_name, last_name, profile_picture, department, employee_number FROM employees WHERE id = %s", (user["employee_id"],))
         emp = cursor.fetchone()
         if emp:
             profile_picture, department = emp.get("profile_picture"), emp.get("department")
+            employee_number = emp.get("employee_number")
             if emp.get("first_name"):
                 full_name = f"{emp['first_name']} {emp.get('last_name', '')}".strip()
     response_role = "Administrator" if is_admin else "Employee"
@@ -480,7 +481,7 @@ def _session_payload(cursor, user, membership) -> dict:
         "redirect": "/dashboard" if is_admin else "/employee/dashboard",
         "crm_sso_token": issue_crm_sso_token(user["email"], full_name, role),
         "user": {
-            "id": user["id"], "employee_id": user["employee_id"], "username": user["username"],
+            "id": user["id"], "employee_id": user["employee_id"], "employee_number": employee_number, "username": user["username"],
             "email": user["email"], "role": response_role, "name": full_name,
             "profile_picture": profile_picture, "department": department,
         },

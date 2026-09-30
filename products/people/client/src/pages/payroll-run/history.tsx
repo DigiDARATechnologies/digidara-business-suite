@@ -16,6 +16,7 @@ import { toast } from "sonner";
 interface HistoryRecord {
     id: number;
     employee_id: number;
+    employee_number?: number;
     first_name: string;
     last_name: string;
     department: string;
@@ -268,7 +269,7 @@ export default function SalaryHistory() {
         if (filtered.length === 0) { toast.info("No records to export"); return; }
         const headers = ["#", "Name", "Department", "Month", "Basic", "Allowances", "Allowance Type", "Allowance Reason", "Net Salary", "Status", "Payment Date"];
         const rows = filtered.map((r) => [
-            r.employee_id,
+            r.employee_number ?? r.employee_id,
             `"${r.first_name} ${r.last_name}"`,
             `"${r.department || ""}"`,
             r.month,
@@ -392,7 +393,7 @@ export default function SalaryHistory() {
                                                     </Avatar>
                                                     <div className="min-w-0">
                                                         <div className="truncate font-black text-sm text-[#1F2937] uppercase tracking-tight">{r.first_name} {r.last_name}</div>
-                                                        <div className="truncate text-[10px] text-[#6B7280] font-bold">#{r.employee_id} · {r.department || "Department not set"}</div>
+                                                        <div className="truncate text-[10px] text-[#6B7280] font-bold">#{r.employee_number ?? r.employee_id} · {r.department || "Department not set"}</div>
                                                     </div>
                                                 </div>
                                             </TableCell>
@@ -556,7 +557,7 @@ export default function SalaryHistory() {
                         </div>
                         <div className="p-6 space-y-3">
                             {[
-                                { label: "Employee ID", val: `#${receiptEmp.employee_id}` },
+                                { label: "Employee ID", val: `#${receiptEmp.employee_number ?? receiptEmp.employee_id}` },
                                 { label: "Department", val: receiptEmp.department || "-" },
                                 { label: "Basic Salary", val: fmt(receiptEmp.basic_salary) },
                                 { label: "Allowances", val: fmt(receiptEmp.allowances) },

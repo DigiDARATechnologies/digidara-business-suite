@@ -191,12 +191,13 @@ class FakeIdentityDB:
             return "write", None, self._new_id()
         if "update users set last_login" in sql:
             return "write", None, 1
-        if "select first_name, last_name, profile_picture, department from employees where id" in sql:
+        if "select first_name, last_name, profile_picture, department, employee_number from employees where id" in sql:
             emp = next((e for e in self.employees if e["id"] == p[0]), None)
             if emp is None:
                 return "one", None, None
             return "one", {"first_name": emp["first_name"], "last_name": emp["last_name"],
-                           "profile_picture": None, "department": emp.get("department")}, None
+                           "profile_picture": None, "department": emp.get("department"),
+                           "employee_number": emp.get("employee_number", emp["id"])}, None
         # Audit trail (login failures, employee create/update success).
         if sql.startswith("insert into audit_events"):
             return "write", None, self._new_id()

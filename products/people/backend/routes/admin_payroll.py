@@ -47,7 +47,7 @@ def get_payroll():
             # 'Terminated'), so every operational listing must exclude them or a
             # deleted employee keeps showing up on the payments page.
             query = """
-                SELECT p.*, e.first_name, e.last_name, e.department, e.upi_id
+                SELECT p.*, e.employee_number, e.first_name, e.last_name, e.department, e.upi_id
                 FROM payroll p
                 JOIN employees e ON p.employee_id=e.id AND p.tenant_id=e.tenant_id
                 WHERE p.month=%s AND p.tenant_id=%s AND e.status != 'Terminated'
@@ -79,7 +79,7 @@ def get_payroll_history():
                 SELECT p.id, p.employee_id, p.month, p.basic_salary, p.hra, p.allowances,
                        p.allowance_type, p.allowance_reason, p.allowance_manually_updated,
                        p.pf_deduction, p.tds, p.deductions, p.net_salary, p.status, p.payment_date,
-                       e.first_name, e.last_name, e.department
+                       e.employee_number, e.first_name, e.last_name, e.department
                 FROM payroll p
                 JOIN employees e ON p.employee_id=e.id AND p.tenant_id=e.tenant_id
                 WHERE p.tenant_id=%s AND e.status != 'Terminated'
@@ -109,12 +109,13 @@ def get_employee_payroll(employee_id):
     try:
         with conn.cursor() as cursor:
             cursor.execute("""
-                SELECT id, employee_id, month, basic_salary, hra, allowances,
+                SELECT p.id, p.employee_id, e.employee_number, p.month, p.basic_salary, p.hra, p.allowances,
                        allowance_type, allowance_reason, allowance_manually_updated,
                        pf_deduction, tds, deductions, net_salary, status, payment_date
-                FROM payroll
-                WHERE employee_id=%s AND tenant_id=%s
-                ORDER BY month DESC
+                FROM payroll p
+                JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id
+                WHERE p.employee_id=%s AND p.tenant_id=%s
+                ORDER BY p.month DESC
             """, (employee_id, g.tenant_id))
             results = cursor.fetchall()
             for r in results:

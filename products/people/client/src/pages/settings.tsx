@@ -510,7 +510,7 @@ export default function Settings() {
                                             </div>
                                             <div className="min-w-0 flex-1 grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6">
                                                 <Field label="Full Name"><Input value={profileInfo.fullName} onChange={(e) => setProfileInfo({ ...profileInfo, fullName: e.target.value })} className="h-12 rounded-xl bg-white border-[#E5E7EB]" /></Field>
-                                                <Field label="Employee ID"><Input readOnly value={user?.employee_id || "EMP000"} className="h-12 rounded-xl bg-slate-50 opacity-60 font-mono" /></Field>
+                                                <Field label="Employee ID"><Input readOnly value={`EMP${user?.employee_number || user?.employee_id || "000"}`} className="h-12 rounded-xl bg-slate-50 opacity-60 font-mono" /></Field>
                                                 <div className="lg:col-span-2 min-w-0">
                                                     <Field label="Work Email"><Input type="email" value={profileInfo.email} onChange={(e) => setProfileInfo({ ...profileInfo, email: e.target.value })} title={profileInfo.email} className="h-12 w-full rounded-xl bg-white border-[#E5E7EB]" /></Field>
                                                 </div>

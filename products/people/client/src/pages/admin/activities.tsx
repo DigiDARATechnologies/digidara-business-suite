@@ -264,7 +264,7 @@ export default function AdminActivityManagement() {
                                                 <TableCell className="py-4">
                                                     <div className="min-w-0 flex flex-col">
                                                         <span className="font-bold text-[var(--text-primary)] [overflow-wrap:anywhere]">{act.employee_name}</span>
-                                                        <span className="text-[10px] text-[#6B7280] uppercase tracking-wider [overflow-wrap:anywhere]">ID: EMP{act.employee_id}</span>
+                                                        <span className="text-[10px] text-[#6B7280] uppercase tracking-wider [overflow-wrap:anywhere]">ID: EMP{act.employee_number ?? act.employee_id}</span>
                                                     </div>
                                                 </TableCell>
                                                 <TableCell className="py-4 text-[var(--text-primary)] font-medium [overflow-wrap:anywhere]">{act.task_title}</TableCell>

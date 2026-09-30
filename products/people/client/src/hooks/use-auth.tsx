@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 interface User {
     id: number;
     employee_id?: number;
+    employee_number?: number;
     username: string;
     email: string;
     role: string;

@@ -12,6 +12,7 @@ import { toast } from "sonner";
 
 interface EmployeeAttendanceSummary {
     employee_id: number;
+    employee_number: number;
     employee_name: string;
     email: string;
     department: string;
@@ -219,7 +220,7 @@ export default function AttendanceSummary() {
                                             <SelectItem value="All">All employees</SelectItem>
                                             {employees.map((employee) => (
                                                 <SelectItem key={employee.employee_id} value={String(employee.employee_id)}>
-                                                    #{employee.employee_id} · {employee.employee_name}
+                                                    #{employee.employee_number} · {employee.employee_name}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>
@@ -310,7 +311,7 @@ export default function AttendanceSummary() {
                                                                 {employee.employee_name}
                                                             </p>
                                                             <p className="mt-0.5 whitespace-nowrap text-xs text-[#6B7280]">
-                                                                #{employee.employee_id} · {employee.designation} · {employee.department}
+                                                                #{employee.employee_number} · {employee.designation} · {employee.department}
                                                             </p>
                                                         </div>
                                                     </div>

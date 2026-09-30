@@ -142,8 +142,8 @@ class Cursor:
             self.result = [dict(u)] if u and u["tenant_id"] == p[1] else []
         elif s.startswith("UPDATE users SET last_login"):
             pass
-        elif s.startswith("SELECT first_name, last_name, profile_picture, department FROM employees"):
-            self.result = [{"first_name": "Owner", "last_name": "", "profile_picture": None, "department": "Management"}]
+        elif s.startswith("SELECT first_name, last_name, profile_picture, department, employee_number FROM employees"):
+            self.result = [{"first_name": "Owner", "last_name": "", "profile_picture": None, "department": "Management", "employee_number": 1}]
         else:
             raise AssertionError("unexpected SQL: " + s[:120])
 

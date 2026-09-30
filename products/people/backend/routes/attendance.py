@@ -74,7 +74,7 @@ def get_monthly_attendance_summary():
     cursor = conn.cursor(dictionary=True)
     try:
         cursor.execute("""
-            SELECT e.id, e.first_name, e.last_name, e.email, e.department,
+            SELECT e.id, e.employee_number, e.first_name, e.last_name, e.email, e.department,
                    e.designation, e.joining_date, e.work_days, e.weekly_off
             FROM employees e
             WHERE LOWER(TRIM(e.status)) = 'active' AND e.tenant_id=%s
@@ -186,6 +186,7 @@ def get_monthly_attendance_summary():
 
             rows.append({
                 'employee_id': employee['id'],
+                'employee_number': employee['employee_number'],
                 'employee_name': f"{employee.get('first_name') or ''} {employee.get('last_name') or ''}".strip(),
                 'email': employee.get('email'),
                 'department': employee.get('department') or 'Unassigned',

@@ -25,6 +25,7 @@ def get_pending_leaves():
             COALESCE(e.first_name, 'Unknown') as first_name, 
             COALESCE(e.last_name, 'Employee') as last_name, 
             l.employee_id, 
+            COALESCE(e.employee_number, l.employee_id) AS employee_number,
             l.start_date, 
             l.end_date, 
             l.reason, 

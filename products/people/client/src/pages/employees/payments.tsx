@@ -19,6 +19,7 @@ const todayValue = () => {
 interface PayrollRecord {
     id: number;
     employee_id: number;
+    employee_number?: number;
     first_name: string;
     last_name: string;
     department: string;
@@ -339,7 +340,7 @@ export default function EmployeePayments() {
         if (filteredRecords.length === 0) { toast.info("No records to download"); return; }
         const headers = ["Employee ID", "Name", "Department", "Basic", "Allowances", "Deductions", "Net Salary", "Status", "Payment Date"];
         const rows = filteredRecords.map((r) => [
-            r.employee_id,
+            r.employee_number ?? r.employee_id,
             `"${r.first_name} ${r.last_name}"`,
             `"${r.department || ""}"`,
             r.basic_salary,
@@ -496,7 +497,7 @@ export default function EmployeePayments() {
                                 ) : (
                                     filteredRecords.map((r) => (
                                         <TableRow key={r.id} className="salary-records-row border-[#E5E7EB] hover:bg-[#F8F6F1] transition-colors">
-                                            <TableCell data-label="Employee ID" className="pl-6 font-medium text-[#2563EB] whitespace-nowrap">#{r.employee_id}</TableCell>
+                                            <TableCell data-label="Employee ID" className="pl-6 font-medium text-[#2563EB] whitespace-nowrap">#{r.employee_number ?? r.employee_id}</TableCell>
                                             <TableCell data-label="Employee" className="text-[#1F2937] font-bold">
                                                 {r.first_name} {r.last_name}
                                             </TableCell>
@@ -678,7 +679,7 @@ export default function EmployeePayments() {
                             <div>
                                 <p className="text-[#6B7280] text-sm font-bold uppercase tracking-widest mb-1">Paying</p>
                                 <h3 className="text-2xl font-black text-[#1F2937]">{payRecord.first_name} {payRecord.last_name}</h3>
-                                <p className="text-[#6B7280] text-xs mt-1">#{payRecord.employee_id} · {payRecord.department}</p>
+                                <p className="text-[#6B7280] text-xs mt-1">#{payRecord.employee_number ?? payRecord.employee_id} · {payRecord.department}</p>
                             </div>
                             <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4">
                                 <p className="text-3xl font-black text-emerald-700">{fmt(payRecord.net_salary)}</p>
@@ -728,7 +729,7 @@ export default function EmployeePayments() {
                             <div className="text-center">
                                 <p className="text-[#6B7280] text-xs font-bold uppercase tracking-widest mb-1">Recorded payment for</p>
                                 <h3 className="text-lg font-black text-[#1F2937]">{dateRecord.first_name} {dateRecord.last_name}</h3>
-                                <p className="text-[#6B7280] text-xs mt-1">#{dateRecord.employee_id} · {dateRecord.month} · {fmt(dateRecord.net_salary)}</p>
+                                <p className="text-[#6B7280] text-xs mt-1">#{dateRecord.employee_number ?? dateRecord.employee_id} · {dateRecord.month} · {fmt(dateRecord.net_salary)}</p>
                             </div>
                             <div className="space-y-2">
                                 <label htmlFor="edit-payment-date" className="text-xs font-bold uppercase tracking-widest text-[#6B7280]">

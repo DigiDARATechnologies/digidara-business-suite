@@ -566,7 +566,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                         <div className="min-w-0 flex-1 w-full flex flex-col items-center lg:items-start text-center lg:text-left">
                             <div className="flex min-w-0 max-w-full flex-col lg:flex-row gap-3 items-center lg:items-start mb-2">
                                 <h2 className="max-w-full text-2xl font-bold text-[#1F2937] tracking-tight [overflow-wrap:anywhere]">{profileData.first_name} {profileData.last_name}</h2>
-                                <Badge variant="outline" className="border-[#E5E7EB] bg-white/50 text-[#6B7280] font-medium tracking-wide">EMP00{profileData.id}</Badge>
+                                <Badge variant="outline" className="border-[#E5E7EB] bg-white/50 text-[#6B7280] font-medium tracking-wide">EMP{profileData.employee_number ?? profileData.id}</Badge>
                             </div>
                             <p className="max-w-full text-[#2563EB] font-medium text-sm lg:text-base mb-6 [overflow-wrap:anywhere]">{profileData.designation}</p>
 
@@ -682,7 +682,7 @@ export default function EmployeeProfile({ params }: { params?: { id?: string } }
                                     </div>
                                 </div>
                                 <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6">
-                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("id")} formData={formData} handleChange={handleChange} label="Employee ID" name="id" value={`EMP00${profileData.id}`} readOnly />
+                                    <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("id")} formData={formData} handleChange={handleChange} label="Employee ID" name="id" value={`EMP${profileData.employee_number ?? profileData.id}`} readOnly />
 
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("designation")} formData={formData} handleChange={handleChange} label="Designation" name="designation" value={profileData.designation || "Not specified"} />
                                     <FieldInfo isEditing={isEditing && (user.role === "Administrator" ? ADMIN_FIELDS : SELF_FIELDS).has("employment_type")} formData={formData} handleChange={handleChange} label="Employment Type" name="employment_type" value={profileData.employment_type || "Full-time"} />

@@ -191,7 +191,7 @@ export default function EmployeeApplyLeave() {
                                         </div>
                                         <div>
                                             <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest opacity-70">Requesting As</p>
-                                            <h4 className="font-black text-[#1F2937] uppercase">{user?.username || "Employee"} • {user?.employee_id || "EMP-001"}</h4>
+                                            <h4 className="font-black text-[#1F2937] uppercase">{user?.username || "Employee"} • EMP{user?.employee_number || user?.employee_id || "001"}</h4>
                                         </div>
                                     </div>
 
