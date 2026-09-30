@@ -45,6 +45,7 @@ import * as fixInvoiceAmountPrecision from '../migrations/20260925000000-fix-inv
 import * as fixTenantEmailUniqueIndexes from '../../migrations/20261002000000-fix-tenant-email-unique-indexes.js';
 import * as alignMoneyPrecision from '../../migrations/20261003000000-align-money-precision.js';
 import createInvoiceSettings from '../../migrations/20261004000100-create-invoice-settings.js';
+import * as addGoogleIdToUsers from '../../migrations/20261005000000-add-googleid-to-users.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -82,17 +83,18 @@ export const migrations = Object.freeze([
   ['20260915002000-create-tenant-subscriptions.js', tenantSubscriptions],
   ['20260915001000-backfill-tenant-subscriptions.js', backfillTenantSubscriptions],
   ['20260916000000-add-billing-fields-and-webhooks.js', addBillingFieldsAndWebhooks],
-['20260920000100-create-feature-entitlements.js', createFeatureEntitlements],
-['20260920000200-seed-free-plan-entitlements.js', seedFreePlanEntitlements],
-['20260921000100-create-usage-counters.js', createUsageCounters],
-['20260923000000-add-lockout-to-users.js', addLockoutToUsers],
-['20260924000100-scope-invoice-contract-numbers-to-tenant.js', scopeInvoiceContractNumbers],
-['20260924000000-add-phone-and-address-to-clients.js', addPhoneAndAddressToClients],
-['20261001000000-enforce-tenantid-not-null.js', enforceTenantId],
-['20260925000000-fix-invoice-amount-precision.js', fixInvoiceAmountPrecision],
-['20261002000000-fix-tenant-email-unique-indexes.js', fixTenantEmailUniqueIndexes],
+  ['20260920000100-create-feature-entitlements.js', createFeatureEntitlements],
+  ['20260920000200-seed-free-plan-entitlements.js', seedFreePlanEntitlements],
+  ['20260921000100-create-usage-counters.js', createUsageCounters],
+  ['20260923000000-add-lockout-to-users.js', addLockoutToUsers],
+  ['20260924000100-scope-invoice-contract-numbers-to-tenant.js', scopeInvoiceContractNumbers],
+  ['20260924000000-add-phone-and-address-to-clients.js', addPhoneAndAddressToClients],
+  ['20261001000000-enforce-tenantid-not-null.js', enforceTenantId],
+  ['20260925000000-fix-invoice-amount-precision.js', fixInvoiceAmountPrecision],
+  ['20261002000000-fix-tenant-email-unique-indexes.js', fixTenantEmailUniqueIndexes],
   ['20261003000000-align-money-precision.js', alignMoneyPrecision],
   ['20261004000100-create-invoice-settings.js', createInvoiceSettings],
+  ['20261005000000-add-googleid-to-users.js', addGoogleIdToUsers],
 ]);
 
 const ensureMetadata = async (queryInterface) => {
