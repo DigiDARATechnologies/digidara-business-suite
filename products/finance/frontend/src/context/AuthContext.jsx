@@ -64,6 +64,27 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const googleLogin = async (credential) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.post('/auth/google', { credential });
+      const { token, ...userData } = response.data;
+      if (!token) throw new Error('The server did not return a valid session.');
+      localStorage.setItem('user', JSON.stringify(userData));
+      setUser(userData);
+      setInitializing(false);
+      return { success: true };
+    } catch (requestError) {
+      const message = requestError.response?.data?.message
+        || (requestError.code === 'ECONNABORTED' ? 'The finance server took too long to respond.' : 'Google login failed. Please try again.');
+      setError(message);
+      return { success: false, message };
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const register = async ({ username, email, password, organizationName }) => {
     setLoading(true);
     setError(null);

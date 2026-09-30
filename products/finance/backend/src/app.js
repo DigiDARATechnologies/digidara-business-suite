@@ -61,7 +61,11 @@ app.use(cors({
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-File-Name'],
+  credentials: true,
 }));
+
+// Enable cookie parsing so req.cookies is populated
+app.use(cookieParser());
 
 // morgan("dev"): Logs HTTP requests to the console in a concise "dev" format, helpful for debugging.
 app.use(morgan('dev'));
