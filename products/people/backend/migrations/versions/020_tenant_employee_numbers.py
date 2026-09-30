@@ -13,6 +13,26 @@ def upgrade(conn):
         if not cursor.fetchone():
             cursor.execute("ALTER TABLE employees ADD COLUMN employee_number INT NULL AFTER tenant_id")
 
+        # A restored production dump can retain the original account as this
+        # trigger's DEFINER. Disposable CI databases intentionally do not
+        # create that account, so any employees UPDATE would fail with MySQL
+        # 1449. Recreate the application-owned trigger under the migration
+        # account before backfilling; its behavior remains unchanged.
+        cursor.execute("DROP TRIGGER IF EXISTS people_session_employee_revoke")
+        cursor.execute("""
+            CREATE TRIGGER people_session_employee_revoke
+            AFTER UPDATE ON employees FOR EACH ROW
+            BEGIN
+                IF NEW.status <> 'Active' OR OLD.tenant_id <> NEW.tenant_id THEN
+                    UPDATE refresh_tokens rt
+                    JOIN tenant_memberships tm ON tm.id = rt.membership_id
+                    SET rt.revoked_at = COALESCE(rt.revoked_at, CURRENT_TIMESTAMP)
+                    WHERE tm.employee_id = OLD.id
+                      AND tm.tenant_id = OLD.tenant_id;
+                END IF;
+            END
+        """)
+
         # Preserve creation order for existing workspaces.  The global primary
         # key remains the identifier used by foreign keys; this is the number a
         # person sees within their own company.

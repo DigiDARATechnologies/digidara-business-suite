@@ -11,6 +11,8 @@ def test_migration_backfills_and_enforces_tenant_local_numbers():
     assert "earlier_employee.tenant_id = current_employee.tenant_id" in source
     assert "UNIQUE INDEX uq_employees_tenant_number" in source
     assert source.count("LIMIT 1") >= 2
+    assert "DROP TRIGGER IF EXISTS people_session_employee_revoke" in source
+    assert "CREATE TRIGGER people_session_employee_revoke" in source
     allocator = (ROOT / "services/employee_numbers.py").read_text()
     assert "FROM tenants WHERE id=%s FOR UPDATE" in allocator
     assert "MAX(employee_number)" in allocator
