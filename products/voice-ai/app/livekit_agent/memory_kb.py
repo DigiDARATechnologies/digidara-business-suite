@@ -230,6 +230,18 @@ _EN_TRANSLITERATION_EXPANSIONS = {
     "ட்யூரேஷன்": "duration",
 }
 
+# Callers' words for the same need, mapped to the words the knowledge base
+# uses. Call 228 (2026-10-01): "what modules are covered in the AI and ML
+# program?" got "modules aren't listed" (the course doc says "Topics:"), and
+# "how can I enroll it?" missed the enrollment docs.
+_EN_SYNONYM_EXPANSIONS = (
+    (re.compile(r"\b(modules?|syllabus|curriculum|subjects|chapters|units)\b", re.IGNORECASE),
+     "topics syllabus covers"),
+    (re.compile(r"\b(enrol\w*|enroll\w*|admissions?|register\w*|registration|"
+                r"sign ?up|apply|application|join|joining)\b", re.IGNORECASE),
+     "enroll enrolling enrollment register registration join"),
+)
+
 
 def _expand_query(
     query: str, lang: str = "en", tenant_id: Optional[int] = None, db: Any = None,
@@ -248,6 +260,9 @@ def _expand_query(
     else:
         for key, expansion in _EN_TRANSLITERATION_EXPANSIONS.items():
             if key in lowered:
+                extra.append(expansion)
+        for pattern, expansion in _EN_SYNONYM_EXPANSIONS:
+            if pattern.search(query or ""):
                 extra.append(expansion)
     for rule_lang, term, expansion in _tenant_synonyms(tenant_id, db):
         if rule_lang in ("", "any", lang_key) and term in lowered:
@@ -272,6 +287,9 @@ _COURSE_TOPIC_HINTS = {
     "data science": "data_science",
     "machine learning": "ai_ml",
     "ai ml": "ai_ml",
+    "ai and ml": "ai_ml",
+    "ai & ml": "ai_ml",
+    "ai/ml": "ai_ml",
     "python full stack": "python_fullstack",
     "full stack": "python_fullstack",
     "ai for managers": "ai_managers",
@@ -333,7 +351,9 @@ def _preferred_collections(query: str, lang: str = "en") -> List[str]:
     # preferred collection gets stops discriminating between them, so the
     # actual course-topic doc can still lose to pricing/internship-overview
     # docs. Short-circuit past the broader multi-collection scoring below.
-    if any(word in current_turn for word in ["syllabus", "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்"]):
+    if any(word in current_turn for word in [
+        "syllabus", "module", "curriculum", "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்", "மாட்யூல்",
+    ]):
         return ["courses"]
     preferences = []
     if any(word in lowered for word in ["internship", "இன்டர்ன", "இண்டர்ன"]):
@@ -352,7 +372,8 @@ def _preferred_collections(query: str, lang: str = "en") -> List[str]:
     ]):
         preferences.append("contact")
     if any(word in lowered for word in [
-        "enroll", "enrol", "register", "application",
+        "enroll", "enrol", "register", "application", "admission", "join", "apply",
+        "அட்மிஷன்", "ஜாயின்",
         "சேர", "சேர்வது", "சேரணும்", "என்ரோல்", "ரெஜிஸ்டர்",
     ]):
         preferences.append("enrollment")

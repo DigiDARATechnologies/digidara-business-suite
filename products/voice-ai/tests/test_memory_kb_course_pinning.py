@@ -47,5 +47,19 @@ class EnglishCoursePinningTests(unittest.TestCase):
         self.assertTrue(_COURSE_LIST_QUESTION_RE.search(question))
         self.assertTrue(_OTHER_COURSE_INTENT_RE.search(question))
 
+    def test_modules_question_is_answered_like_a_syllabus_question(self):
+        # Call 228: "modules" got "not listed", "syllabus" worked a turn later.
+        result = search(
+            "What I actually want means, what are the modules covered in that AI and ML program?",
+            lang="en", tenant_id=DIGIDARA_TENANT_ID,
+        )
+        self.assertIn("Supervised and Unsupervised Learning", result.split("\n- ")[1])
+
+    def test_enroll_and_join_questions_find_the_enrollment_answer(self):
+        for question in ("Okay, how can I enroll it?", "how do I join the course"):
+            result = search(question, lang="en", tenant_id=DIGIDARA_TENANT_ID)
+            self.assertIn("enroll", result.split("\n- ")[1].casefold(), question)
+
+
 if __name__ == "__main__":
     unittest.main()
