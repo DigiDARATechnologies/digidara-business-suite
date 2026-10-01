@@ -107,7 +107,7 @@ class TamilKnowledgeParityTests(unittest.TestCase):
         the Latin form. See app/livekit_agent/memory_kb.py's
         _TA_QUERY_EXPANSIONS / _preferred_collections Tamil-script entries."""
         self.assertIn(
-            "ஆறு முக்கிய courses", search("வேற என்ன கோர்ஸ்லாம் ஆஃபர் பண்றாங்க?", "ta")
+            "ஆறு courses", search("வேற என்ன கோர்ஸ்லாம் ஆஃபர் பண்றாங்க?", "ta")
         )
         self.assertIn(
             "9:30", search("ஆபிஸ் டைமிங் என்ன?", "ta", top_k=1)

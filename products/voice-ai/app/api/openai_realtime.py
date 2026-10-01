@@ -55,6 +55,7 @@ from app.services.realtime_input_gate import (
     caller_perceived_latency_ms,
     is_credible_barge_in,
     mulaw_rms,
+    plausible_word_limit,
     validate_turn,
 )
 from app.services.plivo_stream import (
@@ -2084,6 +2085,25 @@ async def openai_realtime(
                         f"language={language} item={item_id} reason=greeting_in_progress"
                     )
                     return
+                if call_lifecycle_state != "ACTIVE":
+                    # Once end_call fired the farewell owns the line. Call 227
+                    # (2026-10-01) saved three invented Tamil phrases from
+                    # post-goodbye line noise as caller turns, and the summary
+                    # took one ("நண்பகல் வணக்கம்!") as the call's outcome.
+                    timing["validation_completed_ms"] = turn_clock_ms()
+                    timing["validation_outcome"] = "call_ending"
+                    timing["response_path"] = "rejected"
+                    processed_input_items.add(item_id)
+                    await openai_ws.send(json.dumps({
+                        "type": "conversation.item.delete",
+                        "item_id": item_id,
+                    }))
+                    response_latency_started_at = None
+                    print(
+                        "[OpenAI Realtime] turn rejected | "
+                        f"language={language} item={item_id} reason=call_ending"
+                    )
+                    return
                 assistant_reference = " ".join(
                     part for part in (
                         recent_assistant_text,
@@ -2122,6 +2142,12 @@ async def openai_realtime(
                         echo_detail = (
                             f" echo_tokens={echo_tokens} "
                             f"word_overlap={echo_words:.2f} pair_overlap={echo_pairs:.2f}"
+                        )
+                    elif reason == "transcript_implausibly_long_for_audio":
+                        # Counts only, like the echo detail above.
+                        echo_detail = (
+                            f" words={len(text.split())} "
+                            f"allowed_words={plausible_word_limit(stats, turn_max_words_per_second):.1f}"
                         )
                     print(
                         "[OpenAI Realtime] turn rejected | "
@@ -2186,11 +2212,24 @@ async def openai_realtime(
                     # language, the same way the initial session.update does.
                     switched_voice, _, _ = resolve_realtime_voice(response_language)
                     switched_speed = resolve_realtime_speed(response_language)
+                    # ASR must follow too: call 226 (2026-10-01) kept the Tamil
+                    # transcription prompt after the caller asked for English,
+                    # so their English was written in Tamil script, mangled
+                    # the saved transcript and summary, and cut one question
+                    # in half.
+                    switched_transcription = _input_transcription_config(
+                        response_language, transcription_model, customer,
+                    )
+                    if response_language == "tamil" and transcription_prompt_is_dynamic:
+                        switched_transcription["prompt"] = contextual_tamil_transcription_prompt(
+                            customer, recent_customer_text, recent_assistant_text,
+                        )
                     await openai_ws.send(json.dumps({
                         "type": "session.update",
                         "session": {
                             "type": "realtime",
                             "audio": {
+                                "input": {"transcription": switched_transcription},
                                 "output": {
                                     "format": {"type": "audio/pcmu"},
                                     "voice": switched_voice,
@@ -2872,7 +2911,7 @@ async def openai_realtime(
                         )
                         if assistant_text and not transcript_interrupted:
                             recent_assistant_text = assistant_text
-                            if transcription_prompt_is_dynamic:
+                            if transcription_prompt_is_dynamic and response_language == "tamil":
                                 await openai_ws.send(json.dumps({
                                     "type": "session.update",
                                     "session": {

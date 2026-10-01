@@ -117,8 +117,9 @@ COURSES_DOCS: List[KBDocument] = [
     {
         "id": "courses_overview",
         "text": (
-            "DigiDARA offers 6 practical, portfolio-ready AI training programs. All courses: "
-            "Duration 3 months each. Modes: Online, Offline (Trichy), Hybrid. "
+            "DigiDARA's flagship program is the 12-week AI Systems Engineer program. It also offers "
+            "6 practical, portfolio-ready AI training programs of 3 months each, and a Business AI "
+            "Masterclass for business owners and leaders. Modes: Online, Offline (Trichy), Hybrid. "
             "Includes: hands-on labs, mini-projects, capstone project, ISO-aligned DigiDARA certificate, "
             "lifetime access to recordings, placement support. "
             "Programs: Data Science and Data Analytics Mastery, Artificial Intelligence and Machine Learning, "
@@ -202,7 +203,7 @@ COURSES_DOCS: List[KBDocument] = [
         "metadata": {"collection": "courses", "topic": "ai_managers"},
     },
     # Course FAQs
-    {"id": "faq_which_courses", "text": "Q: Which courses does DigiDARA offer?\nA: We offer 6 programs: Data Science and Analytics (3M), AI and ML (3M), Generative and Agentic AI (3M), AI in Digital Marketing (3M), Python Full Stack (3M), and AI for Managers (3M). View all at https://www.digidaratechnologies.com/courses", "metadata": {"collection": "courses", "keywords": "courses list programs what training"}},
+    {"id": "faq_which_courses", "text": "Q: Which courses does DigiDARA offer? What courses are available?\nA: Our flagship is the 12-week AI Systems Engineer program. We also offer 6 programs: Data Science and Analytics (3M), AI and ML (3M), Generative and Agentic AI (3M), AI in Digital Marketing (3M), Python Full Stack (3M), and AI for Managers (3M), plus the Business AI Masterclass for business owners. View all at https://www.digidaratechnologies.com/courses", "metadata": {"collection": "courses", "keywords": "courses list programs what training"}},
     {"id": "faq_courses_beginners", "text": "Q: Are DigiDARA courses suitable for beginners?\nA: Yes. All courses start from foundational concepts and progress to advanced hands-on projects, making them ideal for beginners, working professionals, and upskillers alike.", "metadata": {"collection": "courses", "keywords": "beginner suitable prior experience"}},
     {"id": "faq_courses_certificate", "text": "Q: Do the courses include projects and a certificate?\nA: Yes. Every program includes real-world mini-projects and a capstone project, plus an ISO-aligned DigiDARA certificate recognized by educational and industry partners.", "metadata": {"collection": "courses", "keywords": "certificate project capstone included"}},
     {"id": "faq_courses_online_offline", "text": "Q: Are classes available online and offline?\nA: Yes. We offer Online, Offline at our Trichy center, and Hybrid learning modes with live and recorded sessions for maximum flexibility.", "metadata": {"collection": "courses", "keywords": "online offline hybrid mode"}},

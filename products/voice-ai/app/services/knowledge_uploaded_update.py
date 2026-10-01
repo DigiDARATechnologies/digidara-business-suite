@@ -10,7 +10,7 @@ EN_UPDATES = {
         {"id":"uploaded_company_core","text":"DigiDARA Technologies Private Limited is an ISO-certified AI training and consulting company in Trichy, Tamil Nadu. It specializes in Generative AI, Agentic AI, Data Science, internships and AI business solutions. Its mission is practical project-based AI education and enterprise consulting. Its vision is to make Trichy a global AI hub and empower one million learners and leaders by 2030.","metadata":{"source":"user_master_knowledge","language":"en","topic":"company"}},
     ],
     "courses": [
-        {"id":"uploaded_courses_summary","text":"DigiDARA programs include Data Science and Analytics, AI and Machine Learning, Generative and Agentic AI, AI in Digital Marketing, Python Full Stack and AI for Managers. Programs use hands-on labs, mini-projects, a capstone and ISO-aligned certificates. Learning modes can be online, offline or hybrid with live and recorded sessions.","metadata":{"source":"user_master_knowledge","language":"en","topic":"courses"}},
+        {"id":"uploaded_courses_summary","text":"DigiDARA programs include the 12-week AI Systems Engineer program, Data Science and Analytics, AI and Machine Learning, Generative and Agentic AI, AI in Digital Marketing, Python Full Stack, AI for Managers and the Business AI Masterclass. Programs use hands-on labs, mini-projects, a capstone and ISO-aligned certificates. Learning modes can be online, offline or hybrid with live and recorded sessions.","metadata":{"source":"user_master_knowledge","language":"en","topic":"courses"}},
         {"id":"uploaded_ai_systems_engineer","text":"The AI Systems Engineer program is a 12-week curriculum covering AI foundations, LLMs, prompt engineering, RAG, vector databases, multimodal AI, AI agents, LangGraph, MCP, enterprise automation, product development and deployment. It ends with a capstone project and career-readiness support. Registration: https://docs.google.com/forms/d/e/1FAIpQLScctnHY14B_PcqspPw2W1cKCbjz7dg3Ugroh21bSFiCgolABw/viewform?usp=header","metadata":{"source":"user_master_knowledge","language":"en","topic":"ai_systems_engineer"}},
         {"id":"uploaded_business_masterclass","text":"The Business AI Masterclass is for business owners, founders and decision-makers. It covers AI Business Infrastructure, WhatsApp Sales Pipeline automation, LeadFLUX for CEOs and the Scalability Blueprint. Registration: https://docs.google.com/forms/d/e/1FAIpQLSeUiYXbuKWK5crhTPQi3ukUnkjBIdvkjy06IztYl0INoMF6Xg/viewform?usp=header","metadata":{"source":"user_master_knowledge","language":"en","topic":"business_masterclass"}},
     ],
@@ -84,8 +84,8 @@ TA_UPDATES = {
         _ta_doc(
             "courses",
             "courses_overview",
-            "DigiDARA-ல ஆறு முக்கிய courses இருக்கு: Data Science and Analytics, AI and Machine Learning, "
-            "Generative and Agentic AI, AI in Digital Marketing, Python Full Stack, AI for Managers. "
+            "DigiDARA-ல முக்கிய program 12 வார AI Systems Engineer. அதோட ஆறு courses இருக்கு: Data Science and Analytics, AI and Machine Learning, "
+            "Generative and Agentic AI, AI in Digital Marketing, Python Full Stack, AI for Managers. Business owners-க்கு Business AI Masterclass இருக்கு. "
             "இந்த regular courses பொதுவா மூணு மாதம். Online, Trichy offline, hybrid mode இருக்கு. "
             "Hands-on labs, mini projects, capstone project, recordings, certificate மற்றும் placement support சேரும்.",
             "overview",

@@ -169,5 +169,32 @@ class AssistantEchoFalsePositiveTests(unittest.TestCase):
         self.assertEqual(assistant_echo_overlap("hello there friend", ""), (3, 0.0, 0.0))
 
 
+
+class Call226GateRegressionTests(unittest.TestCase):
+    """Real call 226 (2026-10-01): quiet but clear caller turns were dropped."""
+
+    def test_short_clear_english_request_is_accepted(self):
+        stats = TurnAudioStats(duration_ms=2165, peak_rms=6859, average_rms=1190, voiced_frames=45)
+        accepted, reason = validate_turn("Okay, can you speak in English?", stats)
+        self.assertTrue(accepted, reason)
+
+    def test_long_course_question_is_accepted(self):
+        stats = TurnAudioStats(duration_ms=8142, peak_rms=7347, average_rms=1493, voiced_frames=291)
+        accepted, reason = validate_turn(
+            "Okay, I want to know what and all the topics will be covered as part of "
+            "AI Engineer. Can you share more details about that?",
+            stats,
+        )
+        self.assertTrue(accepted, reason)
+
+    def test_short_weak_clip_still_rejects_fabricated_sentence(self):
+        stats = TurnAudioStats(duration_ms=1000, peak_rms=500, voiced_frames=20)
+        accepted, reason = validate_turn(
+            "Can you please tell me whether the certification is valid abroad?", stats,
+        )
+        self.assertFalse(accepted)
+        self.assertEqual(reason, "transcript_implausibly_long_for_audio")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 
 from groq import Groq
 
-from app.services.groq_service import api_key
+from app.services.groq_service import ANALYSIS_MODEL, api_key
 
 client = Groq(api_key=api_key) if api_key and api_key != "mock_key_placeholder" else None
 
@@ -88,7 +88,7 @@ def extract_lead_fields(conversation_text: str) -> Dict[str, Any]:
 
     try:
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=ANALYSIS_MODEL,
             messages=[
                 {"role": "system", "content": EXTRACTION_PROMPT},
                 {"role": "user", "content": conversation_text},

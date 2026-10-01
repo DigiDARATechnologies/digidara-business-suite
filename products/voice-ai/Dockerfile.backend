@@ -7,7 +7,7 @@ FROM python:3.11-slim AS backend
 # transitive C extensions) that don't ship a prebuilt wheel for every
 # platform; removed from the final layer via apt's own cache cleanup.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc g++ curl \
+    && apt-get install -y --no-install-recommends gcc g++ curl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv/app

@@ -200,6 +200,36 @@ def _tenant_synonyms(tenant_id: Optional[int], db: Any) -> List[Tuple[str, str, 
     _SYNONYM_CACHE[tenant_id] = rules
     return rules
 
+# English loanwords the Tamil-tuned speech-to-text writes in Tamil script even
+# on an English-language call: call 227 (2026-10-01) saved "how can I contact
+# them?" as "ஹௌ கேன் ஐ கண்டாக்ட் அவர்கள்?", nothing matched, and the assistant
+# said it had no contact details. Applies to every tenant's English search.
+_EN_TRANSLITERATION_EXPANSIONS = {
+    "கண்டாக்ட்": "contact",
+    "காண்டாக்ட்": "contact",
+    "கான்டாக்ட்": "contact",
+    "நம்பர்": "number phone",
+    "போன்": "phone number",
+    "சப்போர்ட்": "support",
+    "மெயில்": "mail email",
+    "ஈமெயில்": "email",
+    "இமெயில்": "email",
+    "வெப்சைட்": "website",
+    "அட்ரஸ்": "address",
+    "கோர்ஸ்": "course courses",
+    "கோர்சஸ்": "courses",
+    "ஃபீஸ்": "fees fee",
+    "பீஸ்": "fees fee",
+    "சிலபஸ்": "syllabus topics",
+    "சில்லபஸ்": "syllabus topics",
+    "டாபிக்ஸ்": "topics syllabus",
+    "இன்டர்ன்ஷிப்": "internship",
+    "இண்டர்ன்ஷிப்": "internship",
+    "பிளேஸ்மென்ட்": "placement",
+    "சர்டிபிகேட்": "certificate",
+    "ட்யூரேஷன்": "duration",
+}
+
 
 def _expand_query(
     query: str, lang: str = "en", tenant_id: Optional[int] = None, db: Any = None,
@@ -215,6 +245,10 @@ def _expand_query(
             for key, expansion in table.items():
                 if key in lowered:
                     extra.append(expansion)
+    else:
+        for key, expansion in _EN_TRANSLITERATION_EXPANSIONS.items():
+            if key in lowered:
+                extra.append(expansion)
     for rule_lang, term, expansion in _tenant_synonyms(tenant_id, db):
         if rule_lang in ("", "any", lang_key) and term in lowered:
             extra.append(expansion)
@@ -224,6 +258,13 @@ def _expand_query(
 
 
 _COURSE_TOPIC_HINTS = {
+    # Checked first: callers shorten "AI Systems Engineer" to "AI Engineer"
+    # (real call 226), which must not fall through to a generic match.
+    "ai systems engineer": "ai_systems_engineer",
+    "ai system engineer": "ai_systems_engineer",
+    "systems engineer": "ai_systems_engineer",
+    "system engineer": "ai_systems_engineer",
+    "ai engineer": "ai_systems_engineer",
     "digital marketing": "digital_marketing",
     "genai": "genai_agentic",
     "agentic": "genai_agentic",
@@ -237,6 +278,22 @@ _COURSE_TOPIC_HINTS = {
     "ai managers": "ai_managers",
     "business leaders": "ai_managers",
 }
+
+_COURSE_LIST_QUESTION_RE = re.compile(
+    r"\b(courses|programs|programmes|trainings)\b"
+    r"|\bwhat\b.*\b(course|program|training)s?\b.*\b(offer|have|available|provide)\b"
+    r"|\b(which|what|available)\b.*\b(course|program)\b",
+    re.IGNORECASE,
+)
+# A question about one aspect of the courses wants that aspect's doc instead.
+_OTHER_COURSE_INTENT_RE = re.compile(
+    r"\b(fees?|cost|price|pricing|contact|duration|syllabus|topics|placement|"
+    r"internships?|certificate|certification|enrol\w*|register\w*|batch|timing)\b",
+    re.IGNORECASE,
+)
+_COURSE_LIST_DOC_IDS = frozenset({
+    "faq_which_courses", "courses_overview", "uploaded_courses_summary",
+})
 
 
 def _course_topic_hint(query: str) -> Optional[str]:
@@ -725,6 +782,25 @@ def search(
             in_topic = [item for item in results if topic in item[1].id]
             results = in_topic if in_topic else results
         results = sorted(results, key=lambda item: item[0], reverse=True)
+    elif _is_digidara(tenant_id):
+        # English has no collection preferences, so a named course was left
+        # to raw BM25: call 226's "topics covered in the AI Engineer course"
+        # returned testimonials (matched on "topics") instead of the AI
+        # Systems Engineer curriculum, and the assistant said it had no
+        # topic list. Lead with the named course's own doc(s), keep the rest.
+        topic = _course_topic_hint(query)
+        if topic:
+            in_topic = [item for item in results if topic in item[1].id]
+            results = in_topic + [item for item in results if item not in in_topic]
+        elif (
+            _COURSE_LIST_QUESTION_RE.search(current_turn := query.split("(Assistant had just said:", 1)[0])
+            and not _OTHER_COURSE_INTENT_RE.search(current_turn)
+        ):
+            # Call 227: "what are the available courses currently?" matched
+            # "What is DigiDARA" and "best AI company in Trichy", never the
+            # course list itself.
+            listing = [item for item in results if item[1].id in _COURSE_LIST_DOC_IDS]
+            results = listing + [item for item in results if item not in listing]
     results = results[:top_k]
     if _is_digidara(tenant_id):
         header = "DigiDara Tamil Knowledge Base:" if lang_key == "ta" else "DigiDara Knowledge Base:"

@@ -75,5 +75,19 @@ class SummaryFormattingTests(unittest.TestCase):
         self.assertIn("visit", full)
 
 
+
+class RefinalizedSummaryTests(unittest.TestCase):
+    def test_stored_formatted_summary_is_not_wrapped_again(self):
+        transcript = (
+            "assistant: Hello\n"
+            "user: What topics are covered in the AI Engineer course?\n"
+            "assistant: It covers LLMs, RAG and AI agents.\n"
+        )
+        stored, _ = fallback_summary(transcript, "completed")
+        summary, _ = build_call_summary({"summary": stored}, transcript, "completed")
+        self.assertNotIn("Customer need: Customer need:", summary)
+        self.assertEqual(summary.count("Outcome:"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

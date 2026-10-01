@@ -134,7 +134,14 @@ def build_call_summary(
     quick = _clean(analysis.get("quick_summary"))
     next_action = _clean(analysis.get("next_action"))
 
-    if not customer_need and len(legacy_summary) >= 20 and not legacy_summary.startswith("{"):
+    # A re-finalized call passes its stored summary back in as "summary"; it is
+    # already formatted, and wrapping it again produced call 226's
+    # "Customer need: Customer need: ..." with a duplicated outcome.
+    already_formatted = legacy_summary.casefold().startswith(("customer need:", "call outcome:"))
+    if (
+        not customer_need and len(legacy_summary) >= 20
+        and not legacy_summary.startswith("{") and not already_formatted
+    ):
         customer_need = legacy_summary
     if customer_need:
         clean_status = _clean(status).replace("-", " ") or "completed"

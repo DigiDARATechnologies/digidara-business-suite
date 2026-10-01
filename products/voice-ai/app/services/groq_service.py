@@ -54,7 +54,9 @@ _is_mock = api_key == "mock_key_placeholder"
 # Groq retired llama-3.1-8b-instant for developer-tier accounts on 2026-08-16.
 # Keep the Playground and non-Realtime reply paths on Groq's supported successor.
 FAST_MODEL = "openai/gpt-oss-20b"
-ANALYSIS_MODEL = "llama-3.3-70b-versatile"
+# Groq retired llama-3.3-70b-versatile (404 model_not_found on every call by
+# 2026-10-01), which silently emptied every call summary and lead score.
+ANALYSIS_MODEL = (os.getenv("GROQ_ANALYSIS_MODEL") or "openai/gpt-oss-120b").strip()
 
 client = Groq(api_key=api_key) if not _is_mock else None
 async_client = AsyncGroq(api_key=api_key) if not _is_mock else None

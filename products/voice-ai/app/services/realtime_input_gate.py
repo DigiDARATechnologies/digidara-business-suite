@@ -138,14 +138,40 @@ def validate_turn(
     # using raw duration_ms let that fabrication slip under the threshold
     # undetected on the call where it actually happened. Each frame is one
     # Plivo media event (20ms of 8kHz mulaw audio), the same per-frame unit
-    # minimum_voiced_frames above is already counted in.
-    MS_PER_VOICED_FRAME = 20
-    word_count = len(_tokens(transcript))
-    voiced_ms = stats.voiced_frames * MS_PER_VOICED_FRAME
-    max_plausible_words = (voiced_ms / 1000) * max_words_per_second + 2
-    if word_count > max_plausible_words:
+    # minimum_voiced_frames above is already counted in. Longer, clearly
+    # voiced turns get more allowance -- see plausible_word_limit.
+    if len(_tokens(transcript)) > plausible_word_limit(stats, max_words_per_second):
         return False, "transcript_implausibly_long_for_audio"
     return True, "accepted"
+
+
+MS_PER_VOICED_FRAME = 20
+# Below this much voiced audio a turn is the short/weak clip the fabrication
+# check exists for, so only voiced time counts.
+CREDIBLE_SPEECH_VOICED_FRAMES = 25
+CREDIBLE_SPEECH_DURATION_SHARE = 0.6
+SUSTAINED_SPEECH_VOICED_MS = 2000
+SUSTAINED_SPEECH_RATE_FACTOR = 1.25
+
+
+def plausible_word_limit(stats: TurnAudioStats, max_words_per_second: float = 4.0) -> float:
+    """Most words a turn's audio could plausibly hold.
+
+    Voiced frames undercount quiet phone speech: real call 226 (2026-10-01)
+    lost a clear 2.2s "Okay, can you speak in English?" (45 voiced frames ->
+    5.6 words allowed for 6 spoken) and an 8.1s course question, leaving the
+    caller unanswered for 17s. Once a turn has credible voicing, most of its
+    VAD window is speech, and sustained speech carries faster-than-voiced
+    word rates. The short fabricated clips stay measured on voiced time alone.
+    """
+    voiced_ms = stats.voiced_frames * MS_PER_VOICED_FRAME
+    speech_ms = voiced_ms
+    if stats.voiced_frames >= CREDIBLE_SPEECH_VOICED_FRAMES:
+        speech_ms = max(voiced_ms, stats.duration_ms * CREDIBLE_SPEECH_DURATION_SHARE)
+    rate = max_words_per_second
+    if voiced_ms >= SUSTAINED_SPEECH_VOICED_MS:
+        rate *= SUSTAINED_SPEECH_RATE_FACTOR
+    return (speech_ms / 1000) * rate + 2
 
 
 def build_turn_stats(
