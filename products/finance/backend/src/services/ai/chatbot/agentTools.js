@@ -10,6 +10,13 @@ import {
 import { getInvoiceIntelligence } from '../modules/invoiceIntelligenceService.js';
 import { getExpenseIntelligence as fetchExpenseIntelligence } from '../modules/expenseIntelligenceService.js';
 import { getClientIntelligence as fetchClientIntelligence } from '../modules/clientIntelligenceService.js';
+import Project from '../../../models/Project.js';
+import Contract from '../../../models/Contract.js';
+import Subscription from '../../../models/Subscription.js';
+import Payment from '../../../models/Payment.js';
+import PaymentReminder from '../../../models/PaymentReminder.js';
+import Client from '../../../models/Client.js';
+import Student from '../../../models/Student.js';
 
 export const AGENT_TOOLS_SCHEMA = [
   {
@@ -17,11 +24,7 @@ export const AGENT_TOOLS_SCHEMA = [
     function: {
       name: "getDashboardMetrics",
       description: "Get the high-level financial overview including collected revenue, total expenses, net profit, and outstanding amounts.",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      }
+      parameters: { type: "object", properties: {}, required: [] }
     }
   },
   {
@@ -29,11 +32,7 @@ export const AGENT_TOOLS_SCHEMA = [
     function: {
       name: "getInvoiceSummary",
       description: "Get a summary of invoices including counts and amounts for paid, unpaid, pending, and overdue statuses.",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      }
+      parameters: { type: "object", properties: {}, required: [] }
     }
   },
   {
@@ -41,11 +40,7 @@ export const AGENT_TOOLS_SCHEMA = [
     function: {
       name: "getOverdueInvoices",
       description: "Get a list of overdue invoices that require immediate collection follow-up.",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      }
+      parameters: { type: "object", properties: {}, required: [] }
     }
   },
   {
@@ -53,11 +48,7 @@ export const AGENT_TOOLS_SCHEMA = [
     function: {
       name: "getExpenseSummary",
       description: "Get an intelligence summary of expenses, including the highest expense category and expense growth trend.",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      }
+      parameters: { type: "object", properties: {}, required: [] }
     }
   },
   {
@@ -65,11 +56,7 @@ export const AGENT_TOOLS_SCHEMA = [
     function: {
       name: "getClientSummary",
       description: "Get a summary of clients including top clients by outstanding balance and revenue.",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      }
+      parameters: { type: "object", properties: {}, required: [] }
     }
   },
   {
@@ -77,11 +64,39 @@ export const AGENT_TOOLS_SCHEMA = [
     function: {
       name: "getStudentSummary",
       description: "Get a summary of students including recorded fees, payments, and outstanding balances.",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      }
+      parameters: { type: "object", properties: {}, required: [] }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "getProjects",
+      description: "Get a list of all active or completed projects for the tenant.",
+      parameters: { type: "object", properties: {}, required: [] }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "getContracts",
+      description: "Get a list of all contracts for the tenant.",
+      parameters: { type: "object", properties: {}, required: [] }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "getSubscriptions",
+      description: "Get a list of active subscriptions for the tenant.",
+      parameters: { type: "object", properties: {}, required: [] }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "getPaymentReminders",
+      description: "Get a list of active payment reminders.",
+      parameters: { type: "object", properties: {}, required: [] }
     }
   }
 ];
@@ -122,6 +137,22 @@ export const executeTool = async (name, args, tenantId) => {
     case 'getStudentSummary': {
       const summary = await getStudentSummary(snapshot, tenantId);
       return { success: true, data: summary };
+    }
+    case 'getProjects': {
+      const projects = await Project.findAll({ where: { tenantId }, limit: 50 });
+      return { success: true, data: projects };
+    }
+    case 'getContracts': {
+      const contracts = await Contract.findAll({ where: { tenantId }, limit: 50 });
+      return { success: true, data: contracts };
+    }
+    case 'getSubscriptions': {
+      const subscriptions = await Subscription.findAll({ where: { tenantId }, limit: 50 });
+      return { success: true, data: subscriptions };
+    }
+    case 'getPaymentReminders': {
+      const reminders = await PaymentReminder.findAll({ where: { tenantId }, limit: 50 });
+      return { success: true, data: reminders };
     }
     default:
       return { success: false, error: `Tool ${name} not found or not permitted.` };
