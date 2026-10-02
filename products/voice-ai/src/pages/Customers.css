@@ -12,9 +12,28 @@
 }
 
 .source-filter-tab {
-  @apply flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-semibold text-slate-500 transition-colors;
-  min-height: 36px;
+  @apply flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition-colors;
+  /* Was a 36px, cursor-less, grey-on-grey target that read as disabled and
+     was hard to hit, especially on touch. 44px is the minimum touch target. */
+  min-height: 44px;
+  min-width: 96px;
   white-space: nowrap;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.source-filter-tab:hover:not(.active) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.source-filter-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .source-filter-tab.active {
