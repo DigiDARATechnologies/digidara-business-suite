@@ -225,6 +225,42 @@ def test_platform_admin_can_suspend_company_admin_and_revoke_sessions(app, monke
     assert any(query.startswith("update tenant_memberships set status") for query in queries)
     assert any(query.startswith("update users set account_status") for query in queries)
     assert any(query.startswith("update employee_credentials set account_status") for query in queries)
-    assert revoked == [(44, "platform_admin_suspension")]
-    assert audit["args"][:3] == ("platform.organization.administrator.status.update", "tenant_membership", 81)
+    assert revoked == [(44, "platform_employee_suspension")]
+    assert audit["args"][:3] == ("platform.organization.employee.status.update", "tenant_membership", 81)
+    assert connection.state["commits"] == 1
+
+
+class OrdinaryEmployeeStatusCursor(AdministratorStatusCursor):
+    def fetchone(self):
+        account = super().fetchone()
+        if isinstance(account, dict) and account.get("role") == "COMPANY_ADMIN":
+            return {**account, "role": "EMPLOYEE", "status": "SUSPENDED", "account_status": "Suspended"}
+        return account
+
+
+class OrdinaryEmployeeStatusConnection(FakeConnection):
+    def cursor(self, dictionary=False):
+        return OrdinaryEmployeeStatusCursor(self.state, dictionary)
+
+
+def test_platform_admin_can_reactivate_soft_deleted_employee(app, monkeypatch):
+    connection = OrdinaryEmployeeStatusConnection()
+    audit = {}
+    monkeypatch.setattr(platform, "get_db_connection", lambda: connection)
+    monkeypatch.setattr(platform, "write_audit", lambda *args, **kwargs: audit.update({"args": args, "kwargs": kwargs}))
+
+    response = app.test_client().patch(
+        "/api/platform/organizations/2/employees/9/status",
+        json={"status": "ACTIVE"},
+        headers={"X-Test-Role": "PLATFORM_SUPER_ADMIN", "X-Test-Tenant": "1"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["data"] == {"id": 9, "status": "ACTIVE"}
+    queries = [query for query, _ in connection.state["queries"]]
+    assert any(query.startswith("update tenant_memberships set status") for query in queries)
+    assert any(query.startswith("update users set account_status") for query in queries)
+    assert any(query.startswith("update employee_credentials set account_status") for query in queries)
+    assert any(query.startswith("update employees set status") for query in queries)
+    assert audit["args"][:3] == ("platform.organization.employee.status.update", "tenant_membership", 81)
     assert connection.state["commits"] == 1

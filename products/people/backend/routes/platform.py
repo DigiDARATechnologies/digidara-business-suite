@@ -555,12 +555,12 @@ def update_organization_employee_status(tenant_id, employee_id):
             return jsonify({"success": False, "error": "Employee account not found"}), 404
         if account["role"] == "PLATFORM_SUPER_ADMIN" or account["user_id"] == getattr(g, "user_id", None):
             return jsonify({"success": False, "error": "The current platform administrator cannot be suspended here."}), 409
-        if account["role"] not in {"COMPANY_ADMIN", "HR_ADMIN"}:
-            return jsonify({"success": False, "error": "This control is available for organization administrators only."}), 409
+        if account["role"] not in {"COMPANY_ADMIN", "HR_ADMIN", "EMPLOYEE"}:
+            return jsonify({"success": False, "error": "This account cannot be managed from the organization employee list."}), 409
         if new_status == "ACTIVE" and account["tenant_status"] != "ACTIVE":
-            return jsonify({"success": False, "error": "Activate the organization before activating its administrator."}), 409
+            return jsonify({"success": False, "error": "Activate the organization before activating its employee accounts."}), 409
         if account["status"] == "ACTIVATION_REQUIRED":
-            return jsonify({"success": False, "error": "This administrator must complete account activation first."}), 409
+            return jsonify({"success": False, "error": "This employee must complete account activation first."}), 409
 
         old_status = account["status"]
         if old_status != new_status:
@@ -577,10 +577,15 @@ def update_organization_employee_status(tenant_id, employee_id):
                 "UPDATE employee_credentials SET account_status=%s WHERE employee_id=%s AND tenant_id=%s",
                 (user_status, employee_id, tenant_id),
             )
+            if account["role"] == "EMPLOYEE":
+                cursor.execute(
+                    "UPDATE employees SET status=%s WHERE id=%s AND tenant_id=%s",
+                    ("Active" if new_status == "ACTIVE" else "Terminated", employee_id, tenant_id),
+                )
             if new_status == "SUSPENDED":
-                revoke_user_sessions(cursor, account["user_id"], "platform_admin_suspension")
+                revoke_user_sessions(cursor, account["user_id"], "platform_employee_suspension")
             write_audit(
-                "platform.organization.administrator.status.update",
+                "platform.organization.employee.status.update",
                 "tenant_membership",
                 account["membership_id"],
                 old_values={"status": old_status},
