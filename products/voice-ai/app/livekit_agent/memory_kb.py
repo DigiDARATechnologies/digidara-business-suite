@@ -309,6 +309,11 @@ _OTHER_COURSE_INTENT_RE = re.compile(
     r"internships?|certificate|certification|enrol\w*|register\w*|batch|timing)\b",
     re.IGNORECASE,
 )
+# Wording that asks about several courses, even when one is named.
+_MANY_COURSES_RE = re.compile(
+    r"\b(courses|programs|programmes|other|others|list|all|apart from|besides|except)\b",
+    re.IGNORECASE,
+)
 _COURSE_LIST_DOC_IDS = frozenset({
     "faq_which_courses", "courses_overview", "uploaded_courses_summary",
 })
@@ -809,19 +814,28 @@ def search(
         # returned testimonials (matched on "topics") instead of the AI
         # Systems Engineer curriculum, and the assistant said it had no
         # topic list. Lead with the named course's own doc(s), keep the rest.
-        topic = _course_topic_hint(query)
-        if topic:
-            in_topic = [item for item in results if topic in item[1].id]
-            results = in_topic + [item for item in results if item not in in_topic]
-        elif (
-            _COURSE_LIST_QUESTION_RE.search(current_turn := query.split("(Assistant had just said:", 1)[0])
+        current_turn = query.split("(Assistant had just said:", 1)[0]
+        caller_topic = _course_topic_hint(current_turn)
+        asks_for_list = (
+            _COURSE_LIST_QUESTION_RE.search(current_turn)
             and not _OTHER_COURSE_INTENT_RE.search(current_turn)
-        ):
-            # Call 227: "what are the available courses currently?" matched
-            # "What is DigiDARA" and "best AI company in Trichy", never the
-            # course list itself.
+            and (not caller_topic or _MANY_COURSES_RE.search(current_turn))
+        )
+        if asks_for_list:
+            # A list question gets the full course list first, even when it
+            # names a course ("apart from digital marketing, what other
+            # courses...") or the assistant's last line did. Call 228 pinned
+            # Digital Marketing instead: one answer left out AI Systems
+            # Engineer, the next said it could "only confirm" Digital Marketing.
+            # Call 227: without the pin, "what are the available courses
+            # currently?" matched "What is DigiDARA" instead of the list.
             listing = [item for item in results if item[1].id in _COURSE_LIST_DOC_IDS]
             results = listing + [item for item in results if item not in listing]
+        else:
+            topic = caller_topic or _course_topic_hint(query)
+            if topic:
+                in_topic = [item for item in results if topic in item[1].id]
+                results = in_topic + [item for item in results if item not in in_topic]
     results = results[:top_k]
     if _is_digidara(tenant_id):
         header = "DigiDara Tamil Knowledge Base:" if lang_key == "ta" else "DigiDara Knowledge Base:"

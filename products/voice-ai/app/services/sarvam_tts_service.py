@@ -50,6 +50,7 @@ from sarvamai import SarvamAI
 from sarvamai.types import ConfigureConnection, ConfigureConnectionData
 
 from app.services.realtime_turns import bounded_float_env
+from app.services.speech_text import to_speakable
 
 _SENTENCE_END_RE = re.compile(r"[.?!]")
 
@@ -253,7 +254,7 @@ class SarvamSpeechSession:
         nothing raised anywhere, and the sentence was silently truncated
         with no error for a caller to catch and retry.
         """
-        text = text.strip()
+        text = to_speakable(text.strip())
         if not text or self._ws is None or not self._should_continue():
             return
         self._sentences_sent += 1

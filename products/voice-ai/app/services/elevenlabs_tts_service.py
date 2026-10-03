@@ -41,6 +41,8 @@ from typing import Awaitable, Callable, Optional
 
 import websockets
 
+from app.services.speech_text import to_speakable
+
 ELEVENLABS_WS_HOST = "wss://api.elevenlabs.io/v1/text-to-speech"
 
 # Confirmed directly against ElevenLabs' own docs: eleven_flash_v2_5
@@ -239,7 +241,7 @@ class ElevenLabsSpeechSession:
             self._closed_by_server = True
 
     async def speak(self, text: str) -> None:
-        text = text.strip()
+        text = to_speakable(text.strip())
         if not text or not self._should_continue():
             return
         if self.closed_or_stale:

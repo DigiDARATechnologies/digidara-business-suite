@@ -60,6 +60,37 @@ class EnglishCoursePinningTests(unittest.TestCase):
             result = search(question, lang="en", tenant_id=DIGIDARA_TENANT_ID)
             self.assertIn("enroll", result.split("\n- ")[1].casefold(), question)
 
+    def test_list_question_beats_a_named_or_recent_course(self):
+        # Call 228: "digital marketing" (in the question, or in the assistant's
+        # last line) pinned that one course, so the list left out AI Systems
+        # Engineer and then the bot could "only confirm" Digital Marketing.
+        from app.api.openai_realtime import knowledge_query_for_turn
+
+        last_line = "If you need help with fees, syllabus, or start dates for Digital Marketing, just ask."
+        for question in (
+            "Apart from digital marketing, what are the other courses available in digital technologies?",
+            "Can you list again the courses offered in Digital Technologies?",
+        ):
+            result = search(
+                knowledge_query_for_turn(question, {}, last_line),
+                lang="en", tenant_id=DIGIDARA_TENANT_ID,
+            )
+            self.assertIn("AI Systems Engineer", result.split("\n- ")[1], question)
+
+    def test_single_course_questions_still_get_that_course(self):
+        from app.api.openai_realtime import knowledge_query_for_turn
+
+        last_line = "If you need help with fees, syllabus, or start dates for Digital Marketing, just ask."
+        for question, expected in (
+            ("Can you explain the data science and analytics course?", "Data Science"),
+            ("Okay, what about the AI and ML course?", "Machine Learning"),
+        ):
+            result = search(
+                knowledge_query_for_turn(question, {}, last_line),
+                lang="en", tenant_id=DIGIDARA_TENANT_ID,
+            )
+            self.assertIn(expected, result.split("\n- ")[1], question)
+
 
 if __name__ == "__main__":
     unittest.main()
