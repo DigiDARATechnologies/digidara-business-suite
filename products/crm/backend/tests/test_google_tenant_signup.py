@@ -41,7 +41,7 @@ class GoogleTenantSignupTestCase(unittest.TestCase):
         self.context.pop()
 
     def start(self, name="Viyan Technologies"):
-        response = self.client.post("/api/auth/google/signup/start", json={"organization_name": name})
+        response = self.client.post("/api/auth/google/signup/start", json={"organization_name": name, "accepted_terms": True})
         self.assertEqual(200, response.status_code)
         url = response.get_json()["authorization_url"]
         state = parse_qs(urlparse(url).query)["state"][0]
@@ -83,6 +83,8 @@ class GoogleTenantSignupTestCase(unittest.TestCase):
         self.assertEqual(tenant.id, user.tenant_id)
         self.assertEqual("admin", user.role)
         self.assertFalse(user.otp_enabled)
+        self.assertEqual("google", user.signup_method)
+        self.assertIsNotNone(user.terms_accepted_at)
         self.assertEqual("owner@example.com", UserIdentity.query.one().provider_email)
         self.assertEqual("Viyan Technologies", CompanySettings.query.one().company_name)
         self.assertEqual(1, AuthSession.query.count())
@@ -97,7 +99,7 @@ class GoogleTenantSignupTestCase(unittest.TestCase):
         self.assertEqual(1, Tenant.query.count())
 
     def test_signup_rejects_invalid_company_name_and_tampered_identity(self):
-        invalid = self.client.post("/api/auth/google/signup/start", json={"organization_name": " "})
+        invalid = self.client.post("/api/auth/google/signup/start", json={"organization_name": " ", "accepted_terms": True})
         self.assertEqual(400, invalid.status_code)
 
         state, transaction = self.start()
@@ -109,8 +111,13 @@ class GoogleTenantSignupTestCase(unittest.TestCase):
         self.assertTrue(self.client.get("/api/auth/google/signup/status").get_json()["enabled"])
         self.app.config["GOOGLE_TENANT_SIGNUP_ENABLED"] = False
         self.assertFalse(self.client.get("/api/auth/google/signup/status").get_json()["enabled"])
-        response = self.client.post("/api/auth/google/signup/start", json={"organization_name": "Acme"})
+        response = self.client.post("/api/auth/google/signup/start", json={"organization_name": "Acme", "accepted_terms": True})
         self.assertEqual(503, response.status_code)
+
+    def test_signup_requires_consent(self):
+        response = self.client.post("/api/auth/google/signup/start", json={"organization_name": "Acme"})
+        self.assertEqual(400, response.status_code)
+        self.assertIn("Terms of Service", response.get_json()["message"])
 
 
 if __name__ == "__main__":

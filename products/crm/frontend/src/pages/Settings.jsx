@@ -5,13 +5,14 @@ import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import LeadCustomizationEditor from "../components/settings/LeadCustomizationEditor.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
   ["integrations", "Company & Integrations", "Identity and delivery channels"],
-  ["options", "Lead Options", "Course, internship and project lists"],
+  ["lead_customization", "Lead Forms", "Forms, fields, choices and layout"],
   ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards"],
   ["permissions", "Permissions", "Role-based page and action access"],
 ];
@@ -30,12 +31,16 @@ export default function Settings() {
   const mayUpdate = can(user, "settings", "update");
   const mayManage = can(user, "settings", "manage");
   const [workspaceCodeCopied, setWorkspaceCodeCopied] = useState(false);
+  const [leadCustomization, setLeadCustomization] = useState(null);
+  const [savedLeadCustomization, setSavedLeadCustomization] = useState(null);
 
   const load = async () => {
     try {
-      const requests = [api.get("/settings/company"), api.get("/settings/integrations")];
+      const requests = [api.get("/settings/company"), api.get("/settings/integrations"), api.get("/settings/lead-customization")];
       if (mayManage) requests.push(api.get("/settings/permissions"));
-      const [company, integrationStatus, permissions] = await Promise.all(requests);
+      const responses = await Promise.all(requests);
+      const [company, integrationStatus, customization] = responses;
+      const permissions = mayManage ? responses[3] : null;
       setForm(company.data);
       updateTenantBranding({
         name: company.data.company_name,
@@ -43,8 +48,9 @@ export default function Settings() {
         website: company.data.website,
       });
       setIntegrations(integrationStatus.data);
+      setLeadCustomization(customization.data);
+      setSavedLeadCustomization(customization.data);
       setIntegrationDraft({
-        whatsapp_business_account_id: integrationStatus.data.whatsapp?.business_account_id || "",
         whatsapp_phone_number_id: integrationStatus.data.whatsapp?.phone_number_id || "",
         whatsapp_api_token: "",
         gmail_address: integrationStatus.data.gmail?.address || "",
@@ -151,7 +157,7 @@ export default function Settings() {
 
   async function saveIntegration(provider) {
     const fields = {
-      whatsapp: ["whatsapp_business_account_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
+      whatsapp: ["whatsapp_phone_number_id", "whatsapp_api_token"],
       gmail: ["gmail_address", "gmail_app_password"],
       google_reviews: ["google_review_url"],
     }[provider];
@@ -170,6 +176,36 @@ export default function Settings() {
       setToast({ type: "success", message: `${integrationName(provider)} configuration saved` });
     } catch (error) {
       notifyError(error, "Integration save failed", setToast);
+    } finally {
+      setSaving("");
+    }
+  }
+
+  async function saveLeadCustomization(nextCustomization = leadCustomization) {
+    setSaving("lead_customization");
+    try {
+      const { data } = await api.put("/settings/lead-customization", nextCustomization);
+      setLeadCustomization(data);
+      setSavedLeadCustomization(data);
+      setToast({ type: "success", message: "Lead customization saved" });
+      return data;
+    } catch (error) {
+      notifyError(error, "Lead customization save failed", setToast);
+      return null;
+    } finally {
+      setSaving("");
+    }
+  }
+
+  async function restoreLeadCustomization() {
+    setSaving("lead_customization");
+    try {
+      const { data } = await api.post("/settings/lead-customization/restore");
+      setLeadCustomization(data);
+      setSavedLeadCustomization(data);
+      setToast({ type: "success", message: "Default lead settings restored" });
+    } catch (error) {
+      notifyError(error, "Could not restore defaults", setToast);
     } finally {
       setSaving("");
     }
@@ -321,7 +357,6 @@ export default function Settings() {
             <IntegrationCard title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
               <Field label="Meta phone number ID"><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} />
-              <Field label="WhatsApp Business Account ID (optional)"><input inputMode="numeric" value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.replace(/\D/g, ""))} placeholder="123456789012345" /><small>Needed only for approved WhatsApp template sync.</small></Field>
             </IntegrationCard>
             <IntegrationCard title="Gmail" description="Email follow-ups from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
               <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
@@ -351,6 +386,21 @@ export default function Settings() {
               </section>
             ))}
           </div>
+        </Card>
+      )}
+
+      {tab === "lead_customization" && leadCustomization && (
+        <Card>
+          <LeadCustomizationEditor
+            value={leadCustomization}
+            savedValue={savedLeadCustomization}
+            onChange={setLeadCustomization}
+            onSave={saveLeadCustomization}
+            onCancel={(saved) => setLeadCustomization(structuredClone(saved))}
+            onRestore={restoreLeadCustomization}
+            saving={saving === "lead_customization"}
+            canEdit={mayUpdate}
+          />
         </Card>
       )}
 

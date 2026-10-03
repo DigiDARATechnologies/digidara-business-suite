@@ -84,6 +84,7 @@ class Config:
     AUTH_LOGIN_ACCOUNT_RATE_LIMIT = os.getenv("AUTH_LOGIN_ACCOUNT_RATE_LIMIT", AUTH_LOGIN_RATE_LIMIT)
     AUTH_LOGIN_IP_RATE_LIMIT = os.getenv("AUTH_LOGIN_IP_RATE_LIMIT", "30 per minute")
     AUTH_GOOGLE_START_RATE_LIMIT = os.getenv("AUTH_GOOGLE_START_RATE_LIMIT", "10 per minute")
+    AUTH_SIGNUP_RATE_LIMIT = os.getenv("AUTH_SIGNUP_RATE_LIMIT", "5 per minute")
     AUTH_LOGIN_RATE_WINDOW_SECONDS = max(10, int(os.getenv("AUTH_LOGIN_RATE_WINDOW_SECONDS", "60")))
     AUTH_LOGIN_PROXY_HOPS = max(0, int(os.getenv("AUTH_LOGIN_PROXY_HOPS", "0")))
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or mysql_database_url()
@@ -135,6 +136,9 @@ class Config:
     CHATBOT_SYNC_URL = os.getenv("CHATBOT_SYNC_URL", "")
     CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
     CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+    OPENAI_TIMEOUT_SECONDS = max(5, min(int(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")), 60))
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL = RETIRED_GROQ_MODELS.get(
         os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
@@ -147,7 +151,9 @@ class Config:
     ]
     AI_CHAT_MAX_CONVERSATIONS = int(os.getenv("AI_CHAT_MAX_CONVERSATIONS", "30"))
     AI_CHAT_MAX_MESSAGES_PER_CONVERSATION = int(os.getenv("AI_CHAT_MAX_MESSAGES_PER_CONVERSATION", "50"))
-    AI_CHAT_CONTEXT_MESSAGES = int(os.getenv("AI_CHAT_CONTEXT_MESSAGES", "6"))
+    # Tenant/user-scoped conversation memory. Relevant older turns are
+    # retrieved locally; CRM content is never sent to an external memory store.
+    AI_CHAT_CONTEXT_MESSAGES = int(os.getenv("AI_CHAT_CONTEXT_MESSAGES", "12"))
     # Mutations are proposals by default. This opt-in only applies to tools
     # explicitly classified safe; high/critical actions always require review.
     AI_CHAT_AUTO_EXECUTE_SAFE_WRITES = os.getenv("AI_CHAT_AUTO_EXECUTE_SAFE_WRITES", "false").lower() == "true"

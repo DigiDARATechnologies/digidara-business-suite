@@ -7,6 +7,7 @@ import Card from "../components/UI/Card.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const SOURCE_COLORS = ["#2374f5", "#19b979", "#8b5cf6", "#f5b51b", "#ef5a67"];
+const LEAD_TYPE_COLORS = ["#8b5cf6", "#2374f5", "#19b979", "#f5b51b", "#ef5a67", "#06b6d4"];
 const tooltipStyle = { background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 10, color: "var(--text)" };
 
 export default function Dashboard() {
@@ -91,6 +92,10 @@ export default function Dashboard() {
           <Panel title="Lead Sources" subtitle="Where your leads come from" icon={IconChartBar} action={<span>This month</span>}><LeadSources data={owner.source_performance || []} total={total} /></Panel>
         </div>
 
+        <Panel title="AI Classified Lead Types" subtitle="Shown only after AI classification succeeds" icon={IconSparkles} badge={`${owner.classified_leads || 0} classified`}>
+          <LeadTypes data={owner.lead_type_breakdown || []} total={owner.classified_leads || 0} />
+        </Panel>
+
         <Panel title="Growth Overview" subtitle="Leads and conversions trend" icon={IconChartBar} action={<PeriodTabs value={trendMonths} onChange={setTrendMonths} />} className="growth-panel">
           <div className="growth-chart">
             <ResponsiveContainer width="100%" height="100%"><LineChart data={owner.monthly_trend || []} margin={{ top: 12, right: 10, left: -22, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Line type="monotone" dataKey="leads" name="Leads" stroke="#2374f5" strokeWidth={2.5} dot={{ r: 3, fill: "#2374f5" }} /><Line type="monotone" dataKey="won" name="Conversions" stroke="#19b979" strokeWidth={2.5} dot={{ r: 3, fill: "#19b979" }} /></LineChart></ResponsiveContainer>
@@ -160,13 +165,21 @@ function BusinessCategoryCard({ item }) {
 }
 
 function SalesJourney({ data }) {
-  const stages = ["new", "contacted", "qualified", "won"].map((key) => data.find((item) => item.key === key) || { key, name: key, value: 0, share: 0 });
+  const stages = data.filter((item) => item.key !== "lost");
   return <div className="sales-journey">{stages.map((stage, index) => <Link className={`journey-stage stage-${index + 1}`} to={`/leads?status=${stage.key}`} key={stage.key}><strong>{stage.value}</strong><span>{stage.name}</span><small>{stage.share}%</small></Link>)}</div>;
 }
 
 function LeadSources({ data, total }) {
-  const rows = data.slice(0, 4);
+  const rows = data;
   return <div className="lead-sources"><div className="source-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={rows} dataKey="leads" nameKey="name" innerRadius={42} outerRadius={62} paddingAngle={1}>{rows.map((row, index) => <Cell fill={SOURCE_COLORS[index % SOURCE_COLORS.length]} key={row.key} />)}</Pie><Tooltip contentStyle={tooltipStyle} /></PieChart></ResponsiveContainer><div><strong>{total}</strong><span>Total leads</span></div></div><div className="source-legend">{rows.map((row, index) => <Link to={`/leads?source=${encodeURIComponent(row.key)}`} key={row.key}><i style={{ background: SOURCE_COLORS[index % SOURCE_COLORS.length] }} /><span>{row.name}</span><strong>{Math.round((row.leads / Math.max(total, 1)) * 100)}%</strong></Link>)}{!rows.length && <small>No source data yet</small>}</div></div>;
+}
+
+function LeadTypes({ data, total }) {
+  if (!data.length) return <div className="empty-control">No leads have been classified by AI yet.</div>;
+  return <div className="lead-type-breakdown">
+    <div className="lead-type-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data} dataKey="leads" nameKey="name" innerRadius={48} outerRadius={72} paddingAngle={2}>{data.map((row, index) => <Cell fill={LEAD_TYPE_COLORS[index % LEAD_TYPE_COLORS.length]} key={row.name} />)}</Pie><Tooltip contentStyle={tooltipStyle} /></PieChart></ResponsiveContainer><div><strong>{total}</strong><span>AI classified</span></div></div>
+    <div className="lead-type-list">{data.map((row, index) => <div key={row.name}><i style={{ background: LEAD_TYPE_COLORS[index % LEAD_TYPE_COLORS.length] }} /><span>{row.name}</span><strong>{row.leads}</strong><small>{Math.round((row.leads / Math.max(total, 1)) * 100)}%</small></div>)}</div>
+  </div>;
 }
 
 function PeriodTabs({ value, onChange }) {

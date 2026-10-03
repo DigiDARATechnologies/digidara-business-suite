@@ -35,6 +35,10 @@ class User(db.Model):
     last_login = db.Column(db.DateTime)
     otp_secret = db.Column(db.Text)
     otp_enabled = db.Column(db.Integer, default=1)
+    signup_method = db.Column(db.String(30), nullable=False, default="admin_created")
+    terms_accepted_at = db.Column(db.DateTime)
+    privacy_accepted_at = db.Column(db.DateTime)
+    consent_version = db.Column(db.String(30))
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password, method="pbkdf2:sha256")
@@ -59,4 +63,5 @@ class User(db.Model):
             "is_active": bool(self.is_active),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "last_login": self.last_login.isoformat() if self.last_login else None,
+            "signup_method": self.signup_method,
         }

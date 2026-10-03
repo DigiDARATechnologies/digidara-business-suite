@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
-import { IconMoon, IconSun } from "@tabler/icons-react";
+import {
+  IconArrowRight, IconBell, IconChartBar, IconCheck, IconColumns3, IconEye,
+  IconEyeOff, IconFileDescription, IconLayoutDashboard, IconMoon, IconSearch,
+  IconShieldCheck, IconSparkles, IconSun, IconUsers,
+} from "@tabler/icons-react";
 import { Link, useSearchParams } from "react-router-dom";
 import api from "../api/client.js";
 import Toast from "../components/UI/Toast.jsx";
+import "../styles/signup.css";
 
 const ERRORS = {
   google_cancelled: "Google signup was cancelled.",
@@ -11,24 +16,45 @@ const ERRORS = {
   google_signup_conflict: "This signup could not be completed. Please try again.",
 };
 
+const previewColumns = [
+  { name: "New", count: 12, tone: "blue", leads: [["Ananya Rao", "GenAI Course"], ["Rohan Mehta", "AI Internship"]] },
+  { name: "Contacted", count: 8, tone: "gold", leads: [["Kavya Nair", "AI Consulting"], ["Vikram Shah", "Python Full Stack"]] },
+  { name: "Qualified", count: 6, tone: "violet", leads: [["Maya Studios", "AI Product"], ["Aarav Gupta", "Website Project"]] },
+  { name: "Won", count: 4, tone: "green", leads: [["Nisha Kapoor", "ML Course"], ["Zenith Labs", "AI Training"]] },
+];
+
 function GoogleIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.5-.2-2.2H12v4.3h5.4a4.7 4.7 0 0 1-2 3v2.8h3.5c2-1.9 3.2-4.6 3.2-7.9Z" /><path fill="#34A853" d="M12 22c2.9 0 5.3-.9 7-2.6l-3.5-2.8c-1 .7-2.2 1-3.5 1-2.7 0-5-1.8-5.9-4.3H2.5v2.8A10.6 10.6 0 0 0 12 22Z" /><path fill="#FBBC05" d="M6.1 13.3a6.4 6.4 0 0 1 0-4.1V6.4H2.5a10.4 10.4 0 0 0 0 9.7l3.6-2.8Z" /><path fill="#EA4335" d="M12 4.9c1.6 0 3 .5 4.1 1.6l3.1-3A10.3 10.3 0 0 0 2.5 6.3l3.6 2.8c.9-2.5 3.2-4.2 5.9-4.2Z" /></svg>;
+  return <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.5-.2-2.2H12v4.3h5.4a4.7 4.7 0 0 1-2 3v2.8h3.5c2-1.9 3.2-4.6 3.2-7.9Z" /><path fill="#34A853" d="M12 22c2.9 0 5.3-.9 7-2.6l-3.5-2.8c-1 .7-2.2 1-3.5 1-2.7 0-5-1.8-5.9-4.3H2.5v2.8A10.6 10.6 0 0 0 12 22Z" /><path fill="#FBBC05" d="M6.1 13.3a6.4 6.4 0 0 1 0-4.1V6.4H2.5a10.4 10.4 0 0 0 0 9.7l3.6-2.8Z" /><path fill="#EA4335" d="M12 4.9c1.6 0 3 .5 4.1 1.6l3.1-3A10.3 10.3 0 0 0 2.5 6.3l3.6 2.8c.9-2.5 3.2-4.2 5.9-4.2Z" /></svg>;
+}
+
+function SignupBrand() {
+  return <Link className="signup-brand" to="/" aria-label="DigiDARA CRM home"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><span><b>Digi<span>DARA</span></b><i />CRM</span></Link>;
+}
+
+function PipelineArtwork() {
+  return <div className="signup-product-window" aria-label="DigiDARA CRM lead pipeline preview">
+    <header><div className="signup-mini-brand"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><strong>Digi<span>DARA</span> <small>CRM</small></strong></div><div className="signup-preview-search"><IconSearch size={13} /><span>Search leads, contacts or companies...</span></div><IconBell size={16} /><b className="signup-avatar">PS</b></header>
+    <div className="signup-preview-body">
+      <aside><span><IconLayoutDashboard size={14} />Dashboard</span><span className="active"><IconColumns3 size={14} />Leads</span><span><IconUsers size={14} />Customers</span><span><IconChartBar size={14} />Reports</span></aside>
+      <main><div className="signup-preview-title"><div><small>LEADS</small><strong>Your pipeline</strong></div><button type="button" tabIndex="-1">+ Add lead</button></div><div className="signup-preview-board">
+        {previewColumns.map((column) => <section className={`signup-preview-column ${column.tone}`} key={column.name}><header><strong>{column.name}</strong><b>{column.count}</b></header>{column.leads.map(([name, interest], index) => <article key={name}><div><span>{name.charAt(0)}</span><strong>{name}</strong><b>•••</b></div><small>{interest}</small><footer><em>{index === 0 ? "Hot" : "Warm"}</em><time>{index + 1}d ago</time></footer></article>)}</section>)}
+      </div></main>
+    </div>
+  </div>;
 }
 
 export default function Signup() {
   const [theme, setTheme] = useState(() => localStorage.getItem("crm_theme") || "light");
-  const [organizationName, setOrganizationName] = useState("");
-  const [enabled, setEnabled] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState({ organization_name: "", full_name: "", email: "", phone: "", password: "", password_confirmation: "", accepted_terms: false });
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
   const [toast, setToast] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("crm_theme", theme); }, [theme]);
-  useEffect(() => {
-    api.get("/auth/google/signup/status")
-      .then(({ data }) => setEnabled(Boolean(data.enabled)))
-      .catch(() => setEnabled(false));
-  }, []);
+  useEffect(() => { api.get("/auth/google/signup/status").then(({ data }) => setGoogleEnabled(Boolean(data.enabled))).catch(() => setGoogleEnabled(false)); }, []);
   useEffect(() => {
     const error = searchParams.get("auth_error");
     if (!error) return;
@@ -38,29 +64,69 @@ export default function Signup() {
     setSearchParams(clean, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  async function submit(event) {
-    event.preventDefault();
-    if (!enabled || loading) return;
-    setLoading(true);
+  const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+
+  async function startGoogleSignup() {
+    if (!googleEnabled || busy || form.organization_name.trim().length < 2 || !form.accepted_terms) return;
+    setBusy("google");
     try {
-      const { data } = await api.post("/auth/google/signup/start", { organization_name: organizationName });
+      const { data } = await api.post("/auth/google/signup/start", { organization_name: form.organization_name, accepted_terms: true });
       window.location.assign(data.authorization_url);
     } catch (error) {
       setToast({ type: "error", message: error.response?.data?.message || "Unable to start Google signup." });
-      setLoading(false);
+      setBusy("");
     }
   }
 
-  return <div className="login-page">
-    <button className="login-theme" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}{theme === "dark" ? "Light" : "Dark"}</button>
-    <section><div className="login-mark company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Digidara Technologies" /></div><h1>Create your CRM workspace</h1><p>Start with a private company dashboard and invite your staff when you are ready.</p>{["Isolated company data", "Google-secured administrator", "Fresh dashboard for your team", "Tenant-specific staff access"].map((item) => <span key={item}>{item}</span>)}</section>
-    <form onSubmit={submit} className="login-card" autoComplete="off">
-      <small>NEW WORKSPACE</small><h2>Sign up with Google</h2>
-      <p>Your Google account becomes the first administrator of this company workspace.</p>
-      <label>Company name<input autoComplete="organization" value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} minLength={2} maxLength={150} placeholder="Viyan Technologies" required autoFocus /></label>
-      <button className="google-signin" type="submit" disabled={!enabled || loading}><GoogleIcon />{loading ? "Opening Google..." : enabled ? "Create workspace with Google" : "Google signup unavailable"}</button>
-      <span className="workspace-help">Only you can access the new workspace initially. Add staff later using their exact Google email addresses.</span>
-      <div className="signup-prompt">Already have a workspace? <Link to="/login">Sign in</Link></div>
-    </form><Toast toast={toast} />
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    if (form.password !== form.password_confirmation) {
+      setToast({ type: "error", message: "Passwords do not match." });
+      return;
+    }
+    setBusy("email");
+    try {
+      await api.post("/auth/signup", form);
+      window.location.assign("/dashboard");
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Unable to create your workspace." });
+      setBusy("");
+    }
+  }
+
+  return <div className="signup-page-v2">
+    <button className="signup-theme-toggle" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}>{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}</button>
+    <section className="signup-showcase">
+      <div className="signup-aurora aurora-one" /><div className="signup-aurora aurora-two" /><div className="signup-dot-field" /><span className="signup-gold-line line-one" /><span className="signup-gold-line line-two" />
+      <SignupBrand />
+      <div className="signup-message"><span className="signup-kicker"><IconSparkles size={15} /> BUILT FOR FOCUSED TEAMS</span><h1>Build a CRM that<br /><span>fits your business.</span></h1><p>Create your workspace, organize every lead and give your team a clear view of what needs attention next.</p></div>
+      <div className="signup-benefits"><article><span><IconFileDescription size={23} /></span><div><strong>Complete lead context</strong><small>Keep the right details together.</small></div></article><article><span><IconColumns3 size={23} /></span><div><strong>Visual pipeline</strong><small>Move every opportunity forward.</small></div></article><article><span><IconChartBar size={23} /></span><div><strong>Live CRM insight</strong><small>See performance as it changes.</small></div></article></div>
+      <div className="signup-artwork-wrap"><PipelineArtwork /><div className="signup-ai-float"><span><IconSparkles size={16} /></span><div><strong>CRM AI is ready</strong><small>Ask about leads, customers and tasks</small></div><i /></div></div>
+    </section>
+
+    <main className="signup-form-panel">
+      <form onSubmit={submit} className="signup-workspace-card signup-account-card" autoComplete="off">
+        <div className="signup-form-mark"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /></div>
+        <span className="signup-step">YOUR PRIVATE CRM WORKSPACE</span><h2>Create your account</h2><p>Set up your DigiDARA account and company workspace.</p>
+        <label className="signup-company-field"><span>Company name</span><div><input autoComplete="organization" value={form.organization_name} onChange={(event) => setField("organization_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Acme Technologies" required autoFocus /><IconCheck size={18} className={form.organization_name.trim().length >= 2 ? "valid" : ""} /></div></label>
+        <button className="signup-google-alternative" type="button" onClick={startGoogleSignup} disabled={!googleEnabled || Boolean(busy) || form.organization_name.trim().length < 2 || !form.accepted_terms}><GoogleIcon /><span>{busy === "google" ? "Opening Google..." : googleEnabled ? "Continue with Google" : "Google signup unavailable"}</span></button>
+        <div className="signup-separator"><span>or continue with email</span></div>
+        <div className="signup-field-grid">
+          <label className="signup-company-field"><span>Full name</span><div><input autoComplete="name" value={form.full_name} onChange={(event) => setField("full_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Priya Sharma" required /></div></label>
+          <label className="signup-company-field"><span>Email address</span><div><input type="email" autoComplete="email" value={form.email} onChange={(event) => setField("email", event.target.value)} maxLength={190} placeholder="you@company.com" required /></div></label>
+          <label className="signup-company-field"><span>Mobile number</span><div><input type="tel" autoComplete="tel" value={form.phone} onChange={(event) => setField("phone", event.target.value)} maxLength={24} placeholder="e.g. +91 98765 43210" required /></div></label>
+          <label className="signup-company-field"><span>Password</span><div><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setField("password", event.target.value)} minLength={8} maxLength={128} placeholder="Create a strong password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
+          <label className="signup-company-field"><span>Re-enter password</span><div><input type={showConfirmation ? "text" : "password"} autoComplete="new-password" value={form.password_confirmation} onChange={(event) => setField("password_confirmation", event.target.value)} minLength={8} maxLength={128} placeholder="Re-enter your password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowConfirmation((value) => !value)} aria-label={showConfirmation ? "Hide password confirmation" : "Show password confirmation"}>{showConfirmation ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
+        </div>
+        <label className="signup-consent"><input type="checkbox" checked={form.accepted_terms} onChange={(event) => setField("accepted_terms", event.target.checked)} required /><span>I have read and agree to the DigiDARA <b>Terms of Service</b> and <b>Privacy Policy</b>, and consent to the collection and use of my account data.</span></label>
+        <button className="signup-google-button" type="submit" disabled={Boolean(busy) || !form.accepted_terms}><span>{busy === "email" ? "Creating workspace..." : "Create account"}</span><IconArrowRight size={19} /></button>
+        <div className="signup-safe-note"><IconShieldCheck size={16} /><span>Your company data stays isolated in its own workspace. Invite staff only when you are ready.</span></div>
+        <div className="signup-login-link"><span>Already have a workspace?</span><Link to="/login">Log in <IconArrowRight size={15} /></Link></div>
+        <Link className="signup-back-home" to="/">← Back to DigiDARA CRM</Link>
+      </form>
+      <footer>Your password is stored only as a secure one-way hash. Password confirmation is checked but never saved.</footer>
+    </main>
+    <Toast toast={toast} />
   </div>;
 }

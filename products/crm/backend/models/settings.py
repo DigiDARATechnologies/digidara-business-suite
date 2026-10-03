@@ -27,6 +27,7 @@ class CompanySettings(db.Model):
     course_name_options = db.Column(db.Text, default="GenAI Course\nPython Full Stack\nAI Training")
     internship_name_options = db.Column(db.Text, default="AI Internship\nML / Data Science\nWeb Development Internship")
     business_service_options = db.Column(db.Text, default="AI Product Development\nDigital Marketing\nAI Consulting\nWebsite Development\nSoftware Development")
+    lead_customization_json = db.Column(db.Text)
     ai_followups_enabled = db.Column(db.Boolean, default=False)
     ai_followup_hot_interval_days = db.Column(db.Integer, default=2)
     ai_followup_warm_interval_days = db.Column(db.Integer, default=4)

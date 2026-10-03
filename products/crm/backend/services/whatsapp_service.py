@@ -40,12 +40,13 @@ def whatsapp_credentials():
 
 
 def whatsapp_meta_config():
+    legacy_tenant = current_tenant_id() == 1
     configured = integration_config("whatsapp")
     token, phone_number_id, api_url = whatsapp_credentials()
     return {
         "token": token,
         "phone_number_id": phone_number_id,
-        "waba_id": configured.get("waba_id") or configured.get("business_account_id") or current_app.config.get("WHATSAPP_BUSINESS_ACCOUNT_ID") or "",
+        "waba_id": configured.get("waba_id") or configured.get("business_account_id") or (current_app.config.get("WHATSAPP_BUSINESS_ACCOUNT_ID") if legacy_tenant else "") or "",
         "api_url": api_url,
         "app_secret": current_app.config.get("WHATSAPP_APP_SECRET") or configured.get("app_secret") or "",
         "verify_token": current_app.config.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") or configured.get("verify_token") or "",

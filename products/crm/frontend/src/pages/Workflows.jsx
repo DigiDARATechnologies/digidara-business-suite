@@ -64,6 +64,7 @@ function runTone(status) {
 
 export default function Workflows() {
   const { user } = useAuth();
+  const mayManage = can(user, "workflows", "manage");
   const [rules, setRules] = useState([]);
   const [users, setUsers] = useState([]);
   const [runs, setRuns] = useState([]);
@@ -105,16 +106,19 @@ export default function Workflows() {
   useEffect(() => { loadRuns(selected); }, [selected?.id]);
 
   const startCreate = () => {
+    if (!mayManage) return;
     setForm({ ...blankRule, actions: [{ type: "assign_to_user", user_id: users[0]?.id || "" }] });
     setOpen(true);
   };
 
   const startEdit = (rule) => {
+    if (!mayManage) return;
     setForm(hydrate(rule));
     setOpen(true);
   };
 
   const save = () => {
+    if (!mayManage) return;
     if (!form.name.trim()) {
       setToast({ type: "error", message: "Rule name is required" });
       return;
@@ -139,6 +143,7 @@ export default function Workflows() {
   };
 
   const remove = (rule) => {
+    if (!mayManage) return;
     if (!confirm(`Delete workflow "${rule.name}"?`)) return;
     api.delete(`/workflows/${rule.id}`)
       .then(() => {
@@ -149,7 +154,7 @@ export default function Workflows() {
       .catch(() => setToast({ type: "error", message: "Could not delete workflow" }));
   };
 
-  const toggle = (rule) => api.post(`/workflows/${rule.id}/toggle`)
+  const toggle = (rule) => mayManage && api.post(`/workflows/${rule.id}/toggle`)
     .then(({ data }) => {
       setSelected(hydrate(data));
       loadRules();
@@ -178,11 +183,11 @@ export default function Workflows() {
     { key: "trigger", label: "Trigger", render: (row) => `Lead status -> ${row.trigger_config?.to_status || "any"}` },
     { key: "actions", label: "Actions", render: (row) => row.actions.map((action) => actionLabel(action, users)).join(", ") || "-" },
     { key: "is_active", label: "Active", render: (row) => <Badge tone={row.is_active ? "teal" : "red"}>{row.is_active ? "Active" : "Off"}</Badge> },
-    { key: "manage", label: "Manage", render: (row) => <div className="row-actions">
+    ...(mayManage ? [{ key: "manage", label: "Manage", render: (row) => <div className="row-actions">
       <button onClick={(event) => { event.stopPropagation(); toggle(row); }}>{row.is_active ? "Disable" : "Enable"}</button>
       <button onClick={(event) => { event.stopPropagation(); startEdit(row); }}><IconEdit size={16} /></button>
       <button onClick={(event) => { event.stopPropagation(); remove(row); }}><IconTrash size={16} /></button>
-    </div> },
+    </div> }] : []),
   ];
 
   return <div className="page workflows-page">
@@ -192,7 +197,7 @@ export default function Workflows() {
           <h2>Workflow automation</h2>
           <small>Rule-based lead automation for assignment, notifications and messages.</small>
         </div>
-        {can(user, "workflows", "manage") && <Button onClick={startCreate}><IconPlus size={16} /> New Rule</Button>}
+        {mayManage && <Button onClick={startCreate}><IconPlus size={16} /> New Rule</Button>}
       </div>
       <DataTable columns={columns} data={rules} empty="No workflow rules configured." onRow={setSelected} />
     </Card>

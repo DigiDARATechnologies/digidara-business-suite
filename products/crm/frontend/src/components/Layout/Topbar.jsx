@@ -7,6 +7,7 @@ import { sentenceCase } from "../../utils/text.js";
 import ProfileAvatar from "./ProfileAvatar.jsx";
 import Toast from "../UI/Toast.jsx";
 import { readProfileImage } from "../../utils/profileImage.js";
+import { can } from "../../permissions.js";
 
 const titles = {
   dashboard: ["Business Control Centre", "Admin workspace"],
@@ -25,6 +26,9 @@ const titles = {
 
 export default function Topbar({ onMenuClick, navigationOpen = false }) {
   const { user, updateCurrentUser } = useAuth();
+  const maySearch = can(user, "dashboard", "view");
+  const mayViewNotifications = can(user, "notifications", "view");
+  const mayUpdateNotifications = can(user, "notifications", "update");
   const pathname = useLocation().pathname;
   const key = pathname === "/communication/whatsapp" ? "whatsapp" : pathname.split("/")[1] || "dashboard";
   const [title, configuredSubtitle] = titles[key] || titles.dashboard;
@@ -54,14 +58,17 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("crm_theme", theme); }, [theme]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !mayViewNotifications) {
+      setNotifications([]);
+      return undefined;
+    }
     const loadNotifications = () => api.get("/notifications", { params: { limit: 30 } })
       .then(({ data }) => setNotifications(data))
       .catch(() => setNotifications([]));
     loadNotifications();
     const timer = setInterval(loadNotifications, 60000);
     return () => clearInterval(timer);
-  }, [user, key]);
+  }, [user?.id, key, mayViewNotifications]);
 
   useEffect(() => {
     if (!open) return;
@@ -90,6 +97,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   }, [search, user]);
 
   const markAllRead = () => {
+    if (!mayUpdateNotifications) return;
     api.post("/notifications/read-all")
       .then(() => setNotifications((items) => items.map((item) => ({ ...item, is_read: true }))))
       .catch(() => {});
@@ -97,7 +105,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
 
   const openNotification = (item) => {
     if (item.href) setOpen(false);
-    if (!item.is_read) {
+    if (!item.is_read && mayUpdateNotifications) {
       api.post(`/notifications/${item.id}/read`)
         .then(() => setNotifications((items) => items.map((row) => row.id === item.id ? { ...row, is_read: true } : row)))
         .catch(() => {});
@@ -105,7 +113,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   };
 
   const markRead = (item) => {
-    if (item.is_read) return;
+    if (item.is_read || !mayUpdateNotifications) return;
     api.post(`/notifications/${item.id}/read`)
       .then(() => setNotifications((items) => items.map((row) => row.id === item.id ? { ...row, is_read: true } : row)))
       .catch(() => {});
@@ -138,7 +146,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
         <span>{subtitle}</span>
       </div>
       <time className="topbar-date" dateTime={todayDateTime}><IconCalendarStats size={16} aria-hidden="true" />{today}</time>
-      <div className="global-search">
+      {maySearch && <div className="global-search">
         <div className="search">
           <IconSearch size={16} />
           <input
@@ -170,9 +178,9 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
             {!searching && !searchResults.length && <div className="search-empty">No matching CRM records.</div>}
           </div>
         )}
-      </div>
+      </div>}
       <button className="icon-btn theme-toggle" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} title={`Use ${theme === "dark" ? "light" : "dark"} theme`} aria-label="Toggle color theme">{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}</button>
-      <div className="notify-wrap" ref={notifyRef}>
+      {mayViewNotifications && <div className="notify-wrap" ref={notifyRef}>
         <button className={`icon-btn notify ${unread.length ? "has-unread" : ""}`} onClick={() => setOpen((value) => !value)} aria-label={`${unread.length} unread notifications`} aria-expanded={open} aria-haspopup="dialog">
           <IconBell size={18} />
           {unread.length > 0 && <span>{unread.length > 99 ? "99+" : unread.length}</span>}
@@ -180,18 +188,18 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
         {open && <div className="notify-menu" role="dialog" aria-label="Notifications">
           <div className="notify-menu-head">
             <div><strong>Notifications</strong><span>{unread.length} unread</span></div>
-            <div>{unread.length > 0 && <button onClick={markAllRead}><IconChecks size={15} />Mark all read</button>}<button className="notify-close" onClick={() => setOpen(false)} aria-label="Close notifications"><IconX size={16} /></button></div>
+            <div>{mayUpdateNotifications && unread.length > 0 && <button onClick={markAllRead}><IconChecks size={15} />Mark all read</button>}<button className="notify-close" onClick={() => setOpen(false)} aria-label="Close notifications"><IconX size={16} /></button></div>
           </div>
           <div className="notify-filters"><button className={notificationFilter === "all" ? "active" : ""} onClick={() => setNotificationFilter("all")}>All <span>{notifications.length}</span></button><button className={notificationFilter === "unread" ? "active" : ""} onClick={() => setNotificationFilter("unread")}>Unread <span>{unread.length}</span></button></div>
           <div className="notify-list">
             {visibleNotifications.map((item) => <div className={`notify-item-row ${item.is_read ? "" : "unread"}`} key={item.id}>
               {item.href ? <Link className="notify-item" to={item.href} onClick={() => openNotification(item)}><NotificationContent item={item} /></Link> : <button className="notify-item" onClick={() => openNotification(item)}><NotificationContent item={item} /></button>}
-              {!item.is_read && <button className="notify-read" title="Mark as read" aria-label={`Mark ${item.title} as read`} onClick={() => markRead(item)}><IconCheck size={15} /></button>}
+              {mayUpdateNotifications && !item.is_read && <button className="notify-read" title="Mark as read" aria-label={`Mark ${item.title} as read`} onClick={() => markRead(item)}><IconCheck size={15} /></button>}
             </div>)}
             {!visibleNotifications.length && <div className="notify-empty"><IconBell size={22} /><strong>{notificationFilter === "unread" ? "You’re all caught up." : "No notifications yet."}</strong><span>{notificationFilter === "unread" ? "New task and workflow alerts will appear here." : "Alerts will appear here when CRM activity needs your attention."}</span></div>}
           </div>
         </div>}
-      </div>
+      </div>}
       <button className="topbar-profile-photo" type="button" onClick={() => profileInputRef.current?.click()} disabled={profileUploading} title={profileUploading ? "Uploading profile photo..." : "Upload profile photo"} aria-label="Upload profile photo"><ProfileAvatar user={user} /><IconCamera className="topbar-profile-camera" size={13} aria-hidden="true" /></button>
       <input ref={profileInputRef} className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadProfilePhoto} />
       <Toast toast={profileToast} />

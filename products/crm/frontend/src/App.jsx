@@ -14,7 +14,8 @@ const Customers = lazy(() => import("./pages/Customers.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Employees = lazy(() => import("./pages/Employees.jsx"));
 const Leads = lazy(() => import("./pages/Leads.jsx"));
-const Login = lazy(() => import("./pages/Login.jsx"));
+const Landing = lazy(() => import("./pages/Landing.jsx"));
+const Login = lazy(() => import("./pages/LoginRedesign.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
 const Signup = lazy(() => import("./pages/Signup.jsx"));
@@ -28,6 +29,12 @@ function PrivateRoute({ children, page }) {
   if (!user) return <Navigate to="/login" replace />;
   if (page && !can(user, page)) return <Shell><div className="access-denied"><strong>Access denied</strong><span>You do not have permission to open this page.</span><Link to="/dashboard">Back to dashboard</Link></div></Shell>;
   return <Shell>{children}</Shell>;
+}
+
+function HomeRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="boot">Loading Digidara CRM...</div>;
+  return user ? <Navigate to="/dashboard" replace /> : <Landing />;
 }
 
 class AppErrorBoundary extends Component {
@@ -67,7 +74,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/t/:tenantSlug/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/" element={<Navigate to="/signup" replace />} />
+          <Route path="/" element={<HomeRoute />} />
           <Route path="/dashboard" element={<PrivateRoute page="dashboard"><Dashboard /></PrivateRoute>} />
           <Route path="/leads" element={<PrivateRoute page="leads"><Leads /></PrivateRoute>} />
           <Route path="/customers" element={<PrivateRoute page="customers"><Customers /></PrivateRoute>} />

@@ -13,14 +13,14 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import AIInteraction, Campaign, Lead, RolePermission, Tenant, User, WorkflowRule
+from models import AIInteraction, Campaign, Customer, Lead, RolePermission, Task, Tenant, User, WorkflowRule
 from routes.ai_copilot import llm_json as real_llm_json, parse_llm_json
 
 
 class AIChatConversationTestCase(unittest.TestCase):
     def setUp(self):
         self.app = create_app()
-        self.app.config.update(TESTING=True)
+        self.app.config.update(TESTING=True, OPENAI_API_KEY="")
         self.context = self.app.app_context()
         self.context.push()
         db.drop_all()
@@ -423,6 +423,206 @@ class AIChatConversationTestCase(unittest.TestCase):
         )
         self.assertNotIn("Other Staff Lead", str(body))
 
+    @patch("routes.ai_copilot.llm_json")
+    def test_admin_named_employee_filter_applies_to_customers_and_tasks(self, llm_json):
+        owner = User(name="Priya Owner", email="priya@example.com", role="staff", is_active=1, tenant_id=1)
+        other = User(name="Other Owner", email="other.owner@example.com", role="staff", is_active=1, tenant_id=1)
+        owner.set_password("Staff@1234")
+        other.set_password("Staff@1234")
+        db.session.add_all([owner, other])
+        db.session.flush()
+        owner_lead = Lead(name="Priya Source Lead", phone="9000000301", service="Course", assigned_to=owner.id, tenant_id=1)
+        other_lead = Lead(name="Other Source Lead", phone="9000000302", service="Course", assigned_to=other.id, tenant_id=1)
+        db.session.add_all([owner_lead, other_lead])
+        db.session.flush()
+        db.session.add_all([
+            Customer(lead_id=owner_lead.id, name="Priya Customer", phone="9000000301", service="Course", assigned_to=owner.id, tenant_id=1),
+            Customer(lead_id=other_lead.id, name="Hidden Customer", phone="9000000302", service="Course", assigned_to=other.id, tenant_id=1),
+            Task(title="Priya Task", assigned_to=owner.id, created_by=self.user_id, tenant_id=1),
+            Task(title="Hidden Task", assigned_to=other.id, created_by=self.user_id, tenant_id=1),
+        ])
+        db.session.commit()
+        llm_json.side_effect = [
+            {"tool": "customers", "query": "show customers", "scope": "none", "owner_requested": False, "owner_id": None},
+            None,
+            {"tool": "tasks", "query": "show tasks", "scope": "none", "owner_requested": False, "owner_id": None},
+            None,
+        ]
+
+        customers = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Show Priya Owner's customers in a table"}, headers=self.headers,
+        ).get_json()
+        tasks = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Show Priya Owner's tasks in a table"}, headers=self.headers,
+        ).get_json()
+
+        self.assertEqual([row["name"] for row in customers["structured"]["table"]["rows"]], ["Priya Customer"])
+        self.assertNotIn("Hidden Customer", str(customers))
+        self.assertEqual([row["title"] for row in tasks["structured"]["table"]["rows"]], ["Priya Task"])
+        self.assertNotIn("Hidden Task", str(tasks))
+
+    @patch("routes.ai_copilot.llm_json", return_value=None)
+    def test_vague_read_prompt_returns_scoped_overview_without_clarification(self, _llm_json):
+        db.session.add(Lead(name="Overview Lead", phone="9000000399", service="Course", tenant_id=1))
+        db.session.commit()
+
+        response = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "What should I know?"}, headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["intent"], "database_query")
+        self.assertEqual(body["structured"]["metrics"][0]["value"], 1)
+        self.assertNotEqual(body["response_format"], "clarification")
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_llm_synthesis_cannot_replace_verified_database_answer(self, llm_json):
+        db.session.add(Lead(name="Verified Lead", phone="9000000401", service="Course", tenant_id=1))
+        db.session.commit()
+        llm_json.side_effect = [
+            {"tool": "leads", "query": "analyze leads", "scope": "none", "owner_requested": False, "owner_id": None},
+            {"answer": "There are 999 imaginary leads.", "insights": [], "actions": []},
+        ]
+
+        body = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Analyze our leads"}, headers=self.headers,
+        ).get_json()
+
+        self.assertIn("1 lead", body["response"])
+        self.assertNotIn("999", body["response"])
+        self.assertIn("permission-scoped CRM data", body["structured"]["notes"][-1])
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_greeting_is_friendly_and_does_not_query_the_database_planner(self, llm_json):
+        body = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Hello"}, headers=self.headers,
+        ).get_json()
+
+        self.assertEqual(body["intent"], "conversation")
+        self.assertIn("Hello Admin!", body["response"])
+        self.assertIn("How can I help", body["response"])
+        llm_json.assert_not_called()
+
+    def test_common_typos_still_return_requested_employee_phone_and_lead_name(self):
+        staff = User(name="Phone Staff", email="phone.staff@example.com", phone="9876543210", role="staff", is_active=1, tenant_id=1)
+        staff.set_password("Staff@1234")
+        db.session.add_all([
+            staff,
+            Lead(name="Today Lead", phone="9000000402", service="Course", tenant_id=1),
+        ])
+        db.session.commit()
+
+        employees = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "i need th etotal employees list with name and phon numebr"}, headers=self.headers,
+        ).get_json()
+        leads = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "i need today added lead anme"}, headers=self.headers,
+        ).get_json()
+
+        self.assertIn("Phone Staff", employees["response"])
+        self.assertIn("9876543210", employees["response"])
+        self.assertIn("Today Lead", leads["response"])
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_explicit_staff_task_question_overrides_wrong_overview_route(self, llm_json):
+        staff = User(name="Task Staff", email="task.staff@example.com", role="staff", is_active=1, tenant_id=1)
+        staff.set_password("Staff@1234")
+        db.session.add(staff)
+        db.session.flush()
+        db.session.add_all([
+            Task(title="Completed work", status="done", assigned_to=staff.id, created_by=self.user_id, tenant_id=1),
+            Task(title="Open work", status="pending", assigned_to=staff.id, created_by=self.user_id, tenant_id=1),
+        ])
+        db.session.commit()
+        llm_json.return_value = {
+            "tool": "overview", "query": "all staff complete all tasks?", "tone": "professional",
+            "scope": "all", "owner_requested": False, "owner_id": None,
+        }
+
+        body = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Did all staff complete all tasks?"}, headers=self.headers,
+        ).get_json()
+
+        self.assertIn("No.", body["response"])
+        self.assertIn("1 of 2", body["response"])
+        self.assertEqual(body["structured"]["agent"]["tool"], "tasks")
+        self.assertEqual(body["structured"]["tone"], "professional")
+        self.assertIn("Task Staff: 1 of 2 completed", str(body["structured"]["sections"]))
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_one_turn_can_execute_multiple_permission_scoped_queries(self, llm_json):
+        lead = Lead(name="Combined Lead", phone="9000000555", service="Course", tenant_id=1)
+        db.session.add(lead)
+        db.session.flush()
+        db.session.add(Customer(lead_id=lead.id, name="Combined Customer", phone="9000000556", service="Course", tenant_id=1))
+        db.session.commit()
+        llm_json.return_value = {
+            "tone": "friendly",
+            "queries": [
+                {"tool": "leads", "query": "lead summary", "scope": "all", "owner_requested": False, "owner_id": None},
+                {"tool": "customers", "query": "customer summary", "scope": "all", "owner_requested": False, "owner_id": None},
+            ],
+        }
+
+        body = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Please give me leads and customers summary"}, headers=self.headers,
+        ).get_json()
+
+        self.assertEqual(body["structured"]["query_count"], 2)
+        self.assertEqual(body["structured"]["agent"]["mode"], "multi-query-planner")
+        self.assertEqual(body["structured"]["tone"], "friendly")
+        self.assertIn("leads", body["sources"])
+        self.assertIn("customers", body["sources"])
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_admin_can_query_safe_business_dataset_without_raw_sql(self, llm_json):
+        db.session.add_all([
+            Lead(name="Dataset Lead One", phone="9000000561", service="Course", tenant_id=1),
+            Lead(name="Dataset Lead Two", phone="9000000562", service="Course", tenant_id=1),
+        ])
+        db.session.commit()
+        llm_json.return_value = {
+            "tool": "records", "dataset": "leads", "operation": "count", "filters": [],
+            "query": "count records in leads", "scope": "all", "owner_requested": False, "owner_id": None,
+        }
+
+        body = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Count records in the leads dataset"}, headers=self.headers,
+        ).get_json()
+
+        self.assertIn("2 matching leads records", body["response"])
+        self.assertEqual(body["structured"]["agent"]["tool"], "records")
+        self.assertNotIn("password", str(body).lower())
+
+    def test_memory_metadata_is_saved_for_follow_up_retrieval(self):
+        db.session.add(Lead(name="Memory Lead", phone="9000000571", service="Course", tenant_id=1))
+        db.session.commit()
+
+        body = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Show leads professionally"}, headers=self.headers,
+        ).get_json()
+        row = AIInteraction.query.filter_by(conversation_id=body["conversation_id"]).one()
+        stored = __import__("json").loads(row.response_data)
+
+        self.assertEqual(stored["memory"]["tool"], "leads")
+        self.assertIn("leads", stored["memory"]["topics"])
+        self.assertEqual(stored["memory"]["tone"], "professional")
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_overall_status_uses_overview_when_model_returns_an_invalid_tool(self, llm_json):
+        db.session.add(Lead(name="Status Lead", phone="9000000403", service="Course", tenant_id=1))
+        db.session.commit()
+        llm_json.return_value = {"tool": "clarification", "missing_fields": ["area"]}
+
+        body = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "what are the overall status?"}, headers=self.headers,
+        ).get_json()
+
+        self.assertEqual(body["intent"], "database_query")
+        self.assertEqual(body["structured"]["title"], "CRM business overview")
+        self.assertEqual(body["structured"]["metrics"][0]["value"], 1)
+
     @patch("routes.ai_copilot.llm_json", return_value=None)
     def test_planner_failure_uses_scoped_local_database_query(self, _llm_json):
         db.session.add(Lead(name="Must Not Leak", phone="9000000299", service="Course", tenant_id=1))
@@ -512,6 +712,40 @@ class AIChatConversationTestCase(unittest.TestCase):
 
         self.assertEqual(calls, ["openai/gpt-oss-120b"])
         self.assertEqual(result["tool"], "leads")
+
+    def test_openai_responses_api_is_primary_when_configured(self):
+        class FakeResponse:
+            @staticmethod
+            def raise_for_status():
+                return None
+
+            @staticmethod
+            def json():
+                return {
+                    "output": [{
+                        "content": [{
+                            "type": "output_text",
+                            "text": '{"tool":"tasks","query":"all staff tasks"}',
+                        }],
+                    }],
+                }
+
+        self.app.config.update(
+            TESTING=False,
+            OPENAI_API_KEY="test-openai-key",
+            OPENAI_MODEL="gpt-5-mini",
+            OPENAI_TIMEOUT_SECONDS=17,
+            GROQ_API_KEY="test-groq-key",
+        )
+        with patch("routes.ai_copilot.requests.post", return_value=FakeResponse()) as post:
+            result = real_llm_json("Return JSON", {"question": "all staff complete all tasks?"})
+
+        self.assertEqual(result["tool"], "tasks")
+        request = post.call_args
+        self.assertEqual(request.args[0], "https://api.openai.com/v1/responses")
+        self.assertEqual(request.kwargs["json"]["model"], "gpt-5-mini")
+        self.assertEqual(request.kwargs["json"]["text"], {"format": {"type": "json_object"}})
+        self.assertEqual(request.kwargs["timeout"], 17)
 
     def test_model_json_parser_ignores_reasoning_and_markdown_wrappers(self):
         content = '<think>private reasoning</think>\nHere is the result:\n```json\n{"tool":"leads","query":"Vinita leads"}\n```'

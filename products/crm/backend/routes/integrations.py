@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import ActivityLog, Lead, TenantSyncSource, User
-from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, tenant_get_or_404
+from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, permission_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 
@@ -482,7 +482,7 @@ def outbound_sync_tenant(source_system, fallback):
 
 
 @bp.post("/sync/voice-ai")
-@login_required
+@permission_required("leads", "create")
 def sync_voice_ai():
     """"Sync Voice AI Leads" button: trigger Voice AI to deliver its
     pending CRM events now."""
@@ -492,7 +492,7 @@ def sync_voice_ai():
 
 
 @bp.post("/leads/<int:lead_id>/call")
-@login_required
+@permission_required("communication", "send")
 def call_lead_via_voice_ai(lead_id):
     """"Call via Voice AI" button on a lead: places a real outbound call
     right now, through Voice AI's telephony pipeline (do-not-call
@@ -531,7 +531,7 @@ def call_lead_via_voice_ai(lead_id):
 
 
 @bp.post("/sync/chatbot")
-@login_required
+@permission_required("leads", "create")
 def sync_chatbot():
     """"Sync Chatbot Leads" button: trigger the website chatbot to deliver
     its pending CRM events now."""

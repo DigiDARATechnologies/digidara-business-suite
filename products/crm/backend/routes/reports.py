@@ -6,10 +6,33 @@ from sqlalchemy import case, func, or_
 from extensions import db
 from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
+from services.lead_customization_service import config_for_tenant
 from .utils import csv_safe, current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
 OPEN_STATUSES = ("new", "contacted", "qualified")
+
+
+def configured_sources(rows, metric_count):
+    config = config_for_tenant(current_tenant_id())
+    counts = {str(row[0] or "unknown"): tuple(row[1:]) for row in rows}
+    result = []
+    configured_keys = set()
+    for choice in config["sources"]:
+        key = choice["key"]
+        configured_keys.add(key)
+        values = counts.get(key, (0,) * metric_count)
+        result.append((key, choice["label"], *values))
+    for key, values in counts.items():
+        if key not in configured_keys:
+            result.append((key, key.replace("_", " ").title(), *values))
+    return result
+
+
+def configured_statuses(include_terminal=True):
+    rows = config_for_tenant(current_tenant_id())["statuses"]
+    allowed = {"new", "contacted", "qualified", "won", "lost"} if not include_terminal else None
+    return [(row["key"], row["label"]) for row in rows if allowed is None or row["key"] in allowed]
 
 
 def scoped_leads(user=None):
@@ -83,7 +106,7 @@ def owner_report_data(period_value="90", user=None):
     won = leads.filter(Lead.status == "won").count()
     lost = leads.filter(Lead.status == "lost").count()
     open_count = leads.filter(Lead.status.in_(OPEN_STATUSES)).count()
-    pipeline_order = (("new", "New"), ("contacted", "Contacted"), ("qualified", "Qualified"), ("won", "Won"), ("lost", "Lost"))
+    pipeline_order = configured_statuses(include_terminal=False)
     pipeline = []
     for key, name in pipeline_order:
         count = leads.filter(Lead.status == key).count()
@@ -109,11 +132,11 @@ def owner_report_data(period_value="90", user=None):
         func.sum(case((Lead.status == "lost", 1), else_=0)),
     ).group_by(Lead.source).all()
     sources = []
-    for source, source_total, source_won, source_lost in source_groups:
+    for source, source_label, source_total, source_won, source_lost in configured_sources(source_groups, 3):
         source_total, source_won, source_lost = int(source_total or 0), int(source_won or 0), int(source_lost or 0)
         sources.append({
             "id": source or "unknown", "key": source or "unknown",
-            "name": (source or "unknown").replace("_", " ").title(),
+            "name": source_label,
             "leads": source_total, "won": source_won, "lost": source_lost,
             "conversion_rate": round(source_won / max(source_total, 1) * 100, 1),
         })
@@ -307,23 +330,32 @@ def owner_overview():
     ).group_by(Lead.source).all()
     source_performance = [{
         "key": source or "unknown",
-        "name": (source or "unknown").replace("_", " ").title(),
+        "name": source_label,
         "leads": int(source_total or 0),
         "won": int(source_won or 0),
         "lost": int(source_lost or 0),
         "conversion_rate": round(int(source_won or 0) / max(int(source_total or 0), 1) * 100, 1),
-    } for source, source_total, source_won, source_lost in source_rows]
-    source_performance.sort(key=lambda item: (item["leads"], item["won"]), reverse=True)
+    } for source, source_label, source_total, source_won, source_lost in configured_sources(source_rows, 3)]
+
+    # Lead type is an AI result. Dashboard reporting must never expose the
+    # placeholder value or records whose classification is pending/failed.
+    lead_type_rows = leads.filter(
+        Lead.lead_type_status == "classified",
+        Lead.lead_type.isnot(None),
+        Lead.lead_type != "",
+        func.lower(Lead.lead_type) != "unclassified",
+    ).with_entities(
+        Lead.lead_type,
+        func.count(Lead.id),
+    ).group_by(Lead.lead_type).order_by(func.count(Lead.id).desc(), Lead.lead_type.asc()).all()
+    lead_type_breakdown = [
+        {"name": lead_type, "leads": int(count or 0)}
+        for lead_type, count in lead_type_rows
+    ]
 
     loss_reasons = loss_reason_breakdown(leads, lost, limit=6)
 
-    pipeline_order = [
-        ("new", "New"),
-        ("contacted", "Contacted"),
-        ("qualified", "Qualified"),
-        ("won", "Won"),
-        ("lost", "Lost"),
-    ]
+    pipeline_order = configured_statuses(include_terminal=False)
     pipeline_counts = dict(leads.with_entities(Lead.status, func.count(Lead.id)).group_by(Lead.status).all())
     pipeline_total = sum(int(pipeline_counts.get(key, 0) or 0) for key, _ in pipeline_order)
     pipeline_snapshot = [{
@@ -363,6 +395,8 @@ def owner_overview():
         "monthly_trend": monthly_trend,
         "monthly_trend_months": trend_months,
         "source_performance": source_performance,
+        "lead_type_breakdown": lead_type_breakdown,
+        "classified_leads": sum(row["leads"] for row in lead_type_breakdown),
         "loss_reasons": loss_reasons,
         "pipeline_snapshot": pipeline_snapshot,
         "staff_performance": staff_performance,
@@ -450,7 +484,7 @@ def leads_by_source():
     base = scoped_leads()
     total = max(base.count(), 1)
     rows = base.with_entities(Lead.source, func.count(Lead.id)).group_by(Lead.source).all()
-    return jsonify([{"name": r[0], "count": r[1], "share": round(r[1] / total * 100, 1)} for r in rows])
+    return jsonify([{"key": key, "name": label, "count": count or 0, "share": round((count or 0) / total * 100, 1)} for key, label, count in configured_sources(rows, 1)])
 
 
 @bp.get("/source-conversions")
@@ -471,8 +505,13 @@ def source_conversions():
         func.coalesce(func.sum(Customer.value), 0),
         ).join(Customer, Customer.lead_id == Lead.id).filter(Customer.tenant_id == current_tenant_id()).group_by(Lead.source).all()
     }
+    configured = config_for_tenant(current_tenant_id())["sources"]
+    source_labels = {row["key"]: row["label"] for row in configured}
+    source_order = {row["key"]: index for index, row in enumerate(configured)}
     result = []
+    seen = set()
     for source, total, won, pipeline_value in lead_rows:
+        seen.add(source)
         customer_data = customer_rows.get(source, {"customers": 0, "revenue": 0})
         customer_count = customer_data["customers"]
         revenue = customer_data["revenue"]
@@ -480,7 +519,9 @@ def source_conversions():
         won = int(won or 0)
         revenue = int(revenue or 0)
         result.append({
+            "key": source or "unknown",
             "name": source or "unknown",
+            "label": source_labels.get(source, source or "unknown"),
             "leads": total,
             "won": won,
             "customers": customer_count,
@@ -489,8 +530,11 @@ def source_conversions():
             "pipeline_value": int(pipeline_value or 0),
             "avg_deal_size": round(revenue / max(customer_count, 1)),
         })
-    result.sort(key=lambda row: (row["conversion_rate"], row["revenue"]), reverse=True)
-    best = result[0] if result else None
+    for source in configured:
+        if source["key"] not in seen:
+            result.append({"key": source["key"], "name": source["key"], "label": source["label"], "leads": 0, "won": 0, "customers": 0, "conversion_rate": 0, "revenue": 0, "pipeline_value": 0, "avg_deal_size": 0})
+    result.sort(key=lambda row: source_order.get(row["key"], len(source_order)))
+    best = max(result, key=lambda row: (row["conversion_rate"], row["revenue"]), default=None)
     return jsonify({
         "items": result,
         "best_source": best["name"] if best else None,
@@ -502,9 +546,9 @@ def source_conversions():
 @bp.get("/pipeline-funnel")
 @permission_required("dashboard", "view")
 def pipeline_funnel():
-    order = ["new", "contacted", "qualified", "won", "lost"]
+    order = configured_statuses(include_terminal=False)
     counts = dict(scoped_leads().with_entities(Lead.status, func.count(Lead.id)).group_by(Lead.status).all())
-    return jsonify([{"name": s.title(), "value": counts.get(s, 0)} for s in order])
+    return jsonify([{"key": key, "name": label, "value": counts.get(key, 0)} for key, label in order])
 
 
 @bp.get("/employee-performance")

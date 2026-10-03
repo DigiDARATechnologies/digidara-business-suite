@@ -12,6 +12,7 @@ const GOOGLE_ERRORS = {
   account_inactive: "This CRM account is inactive. Contact your administrator.",
   tenant_unavailable: "This workspace is unavailable or inactive.",
   google_identity_conflict: "This Google account cannot be linked. Contact your administrator.",
+  google_account_ambiguous: "This Google account belongs to more than one company. Use your company's login link or contact your administrator.",
   google_unavailable: "Google sign-in is not configured for this workspace.",
   too_many_attempts: "Too many sign-in attempts. Please wait and try again.",
   google_auth_failed: "Google sign-in could not be completed. Please try again.",
@@ -40,7 +41,9 @@ export default function Login() {
   const { tenantSlug: routeTenantSlug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTenantSlug = routeTenantSlug || searchParams.get("tenant") || "";
-  const [tenantSlug, setTenantSlug] = useState(() => requestedTenantSlug || localStorage.getItem(CRM_TENANT_SLUG_KEY) || "");
+  // Only an explicit tenant URL scopes login. A remembered company must not
+  // override Google account discovery on the normal /login page.
+  const [tenantSlug, setTenantSlug] = useState(() => requestedTenantSlug);
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("crm_theme", theme); }, [theme]);
   useEffect(() => {
@@ -57,19 +60,15 @@ export default function Login() {
   }, [searchParams, setSearchParams]);
   useEffect(() => {
     let active = true;
-    const normalizedSlug = tenantSlug.trim().toLowerCase();
-    if (!normalizedSlug) { setGoogleStatus({ enabled: false, tenant: null }); return undefined; }
-    setGoogleStatus({ enabled: false, tenant: null });
-    const timer = window.setTimeout(() => {
-      api.get("/auth/google/status", { params: { tenant_slug: normalizedSlug } })
-        .then(({ data }) => {
-          if (!active) return;
-          setGoogleStatus(data);
-          if (data.tenant?.slug) localStorage.setItem(CRM_TENANT_SLUG_KEY, data.tenant.slug);
-        })
-        .catch(() => { if (active) setGoogleStatus({ enabled: false, tenant: null }); });
-    }, 250);
-    return () => { active = false; window.clearTimeout(timer); };
+    const params = tenantSlug.trim() ? { tenant_slug: tenantSlug.trim().toLowerCase() } : {};
+    api.get("/auth/google/status", { params })
+      .then(({ data }) => {
+        if (!active) return;
+        setGoogleStatus(data);
+        if (data.tenant?.slug) localStorage.setItem(CRM_TENANT_SLUG_KEY, data.tenant.slug);
+      })
+      .catch(() => { if (active) setGoogleStatus({ enabled: false, tenant: null }); });
+    return () => { active = false; };
   }, [tenantSlug]);
   useEffect(() => {
     if (resendIn <= 0) return undefined;
@@ -78,9 +77,10 @@ export default function Login() {
   }, [resendIn]);
 
   function startGoogleLogin() {
-    if (!googleStatus.enabled || !googleStatus.tenant?.slug || googleLoading) return;
+    if (!googleStatus.enabled || googleLoading) return;
     setGoogleLoading(true);
-    const params = new URLSearchParams({ tenant_slug: googleStatus.tenant.slug, return_to: "/dashboard" });
+    const params = new URLSearchParams({ return_to: "/dashboard" });
+    if (googleStatus.tenant?.slug) params.set("tenant_slug", googleStatus.tenant.slug);
     window.location.assign(`${API_BASE_URL}/auth/google/start?${params}`);
   }
 
@@ -94,8 +94,7 @@ export default function Login() {
         await verifyOtp(challenge.challenge_id, otp);
         navigate("/dashboard");
       } else {
-        if (!googleStatus.tenant) throw new Error("Select a valid company workspace.");
-        const result = await login(form.email, form.password, loginType, googleStatus.tenant.slug);
+        const result = await login(form.email, form.password, loginType, googleStatus.tenant?.slug || "");
         if (result.otp_required) {
           setChallenge(result);
           setResendIn(result.resend_in || 0);
@@ -143,9 +142,7 @@ export default function Login() {
       <small>SECURE WORKSPACE</small><h2>{challenge ? "Verify your login" : "Welcome back"}</h2>
       <p>{challenge ? `Enter the 6-digit OTP sent to WhatsApp number ${challenge.phone_hint}.` : googleStatus.tenant ? `Sign in to ${googleStatus.tenant.name}.` : `Sign in to the ${loginType === "admin" ? "administrator" : "staff"} workspace.`}</p>
       {challenge ? <><label>One-time password<input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required autoFocus /></label><Button disabled={loading || otp.length !== 6}>{loading ? "Verifying..." : "Verify and sign in"}</Button><div className="otp-actions"><button type="button" onClick={backToLogin}>Back to login</button><button type="button" onClick={resend} disabled={loading || resendIn > 0}>{resendIn > 0 ? `Resend in ${resendIn}s` : "Resend OTP"}</button></div></> : <>
-        <label>Company workspace<input autoComplete="organization" value={tenantSlug} onChange={(event) => setTenantSlug(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} placeholder="your-company" required /></label>
-        {tenantSlug && !googleStatus.tenant && <span className="workspace-help">Enter the workspace code provided by your company administrator.</span>}
-        <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : googleStatus.enabled ? "Continue with Google" : "Enter workspace to use Google"}</button><div className="login-separator"><span>or use your CRM credentials</span></div>
+        <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : googleStatus.enabled ? "Continue with Google" : "Google sign-in unavailable"}</button><div className="login-separator"><span>or use your CRM credentials</span></div>
         <div className="seg" aria-label="Login type"><button type="button" aria-pressed={loginType === "admin"} onClick={() => chooseLoginType("admin")}>Admin Login</button><button type="button" aria-pressed={loginType === "staff"} onClick={() => chooseLoginType("staff")}>Staff Login</button></div>
         <label>Email or login ID<input autoComplete="off" readOnly={!credentialsEditable} value={form.email} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
         <label>Password<div className="password-input"><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>

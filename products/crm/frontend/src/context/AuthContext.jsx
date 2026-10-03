@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import api, {
   clearSession,
   refreshSession,
@@ -13,6 +13,7 @@ import api, {
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 export const CRM_TENANT_SLUG_KEY = "crm_tenant_slug";
+const PERMISSION_SYNC_INTERVAL_MS = 10_000;
 
 function rememberTenant(user) {
   if (user?.tenant?.slug) localStorage.setItem(CRM_TENANT_SLUG_KEY, user.tenant.slug);
@@ -21,11 +22,22 @@ function rememberTenant(user) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const userSyncRef = useRef(null);
 
-  useEffect(() => {
-    api.get("/auth/me").then(({ data }) => {
+  const refreshCurrentUser = useCallback(() => {
+    if (userSyncRef.current) return userSyncRef.current;
+    userSyncRef.current = api.get("/auth/me").then(({ data }) => {
       setUser(data);
       rememberTenant(data);
+      return data;
+    }).finally(() => {
+      userSyncRef.current = null;
+    });
+    return userSyncRef.current;
+  }, []);
+
+  useEffect(() => {
+    refreshCurrentUser().then(() => {
       const now = Date.now();
       if (!Number(localStorage.getItem(SESSION_LAST_ACTIVITY_KEY))) {
         localStorage.setItem(SESSION_LAST_ACTIVITY_KEY, String(now));
@@ -34,7 +46,23 @@ export function AuthProvider({ children }) {
         localStorage.setItem(SESSION_LAST_RENEWAL_KEY, String(now));
       }
     }).catch(() => logout()).finally(() => setLoading(false));
-  }, []);
+  }, [refreshCurrentUser]);
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    const sync = () => refreshCurrentUser().catch(() => {});
+    const onVisible = () => { if (document.visibilityState === "visible") sync(); };
+    window.addEventListener("focus", sync);
+    window.addEventListener("crm:permissions-invalidated", sync);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(sync, PERMISSION_SYNC_INTERVAL_MS);
+    return () => {
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("crm:permissions-invalidated", sync);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(timer);
+    };
+  }, [user?.id, refreshCurrentUser]);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -93,7 +121,7 @@ export function AuthProvider({ children }) {
       document.removeEventListener("visibilitychange", checkIdle);
       window.clearInterval(idleTimer);
     };
-  }, [user]);
+  }, [user?.id]);
 
   function completeLogin(data) {
     const now = Date.now();
@@ -143,6 +171,6 @@ export function AuthProvider({ children }) {
     }
   }
 
-  const value = useMemo(() => ({ user, loading, login, verifyOtp, resendOtp, updateTenantBranding, updateCurrentUser, logout, isAdmin: user?.role === "admin" }), [user, loading]);
+  const value = useMemo(() => ({ user, loading, login, verifyOtp, resendOtp, refreshCurrentUser, updateTenantBranding, updateCurrentUser, logout, isAdmin: user?.role === "admin" }), [user, loading, refreshCurrentUser]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -6,15 +6,15 @@ status, role, and permissions.
 
 ## Flow
 
-1. Open `/t/<tenant-slug>/login`, for example `/t/digidara-legacy/login`.
+1. Open `/login` and choose **Continue with Google**. No company code is required.
 2. CRM creates a short-lived, single-use database transaction containing a
-   hashed OAuth state value, nonce, tenant, and safe return path.
+   hashed OAuth state value, nonce, and safe return path.
 3. Google authenticates the user using OpenID Connect scopes `openid email profile`.
 4. The backend exchanges the authorization code, verifies the signed ID token,
    and checks issuer, audience, time, nonce, verified email, and `sub`.
-5. CRM finds the verified email inside the tenant selected before the redirect.
-   Unknown users are denied. A first successful login links Google's stable
-   `sub` identifier to the existing CRM user.
+5. CRM finds an existing link for Google's stable `sub` identifier. On first
+   use, it finds the invited user by verified email and creates that link.
+   The linked user's tenant determines which company dashboard opens.
 6. CRM issues its normal HttpOnly access and refresh cookies and redirects to
    `/dashboard`. Google access and refresh tokens are never stored.
 
@@ -69,16 +69,17 @@ same tables from `backend/schema.sql`.
 ## Provisioning and tenant behaviour
 
 An administrator must create or invite the CRM user before their first Google
-login. The normalized, Google-verified email must equal the user's email in the
-selected tenant. Google login never creates tenants, users, roles, or admins.
+login. The normalized, Google-verified email must uniquely match the user's
+email in an active tenant. Google login never creates tenants, users, roles, or
+admins.
 
-The same email may exist in multiple tenants. The tenant slug in the initial
-login URL selects the membership; the callback cannot override it. Existing
+If the same Google account belongs to multiple tenants, CRM does not guess;
+the user must use a tenant-specific `/t/<tenant-slug>/login` link. Existing
 roles and permissions are unchanged.
 
 ## Verification checklist
 
-- Open `/t/<tenant-slug>/login` and confirm the tenant name and Google button.
+- Open `/login` and confirm the Google button is available without a company code.
 - Sign in with an invited active account and confirm `/dashboard` opens.
 - Confirm `/api/auth/me` returns the expected tenant-scoped user.
 - Try an uninvited account and confirm access is denied.

@@ -124,6 +124,26 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(response.get_json()["assigned_to"], self.staff.id)
         acknowledgement.assert_called_once()
 
+    def test_bulk_lead_update_uses_the_permission_for_the_requested_action(self):
+        lead = Lead(
+            name="Permission Check", phone="9000000011", service="Course",
+            status="new", tag="warm", assigned_to=self.staff.id, tenant_id=1,
+        )
+        db.session.add_all([
+            lead,
+            RolePermission(role="staff", page_key="leads", action="update", allowed=0),
+        ])
+        db.session.commit()
+
+        response = self.client.post(
+            "/api/leads/bulk",
+            json={"ids": [lead.id], "action": "status", "value": "qualified"},
+            headers=self.staff_headers,
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(db.session.get(Lead, lead.id).status, "new")
+
     def test_assignee_list_contains_only_active_non_admin_users(self):
         response = self.client.get("/api/leads/assignees", headers=self.admin_headers)
 

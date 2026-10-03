@@ -80,6 +80,10 @@ CREATE TABLE IF NOT EXISTS users (
     last_login      DATETIME NULL,
     otp_secret      VARCHAR(255) NULL,
     otp_enabled     TINYINT(1) NOT NULL DEFAULT 1,
+    signup_method   VARCHAR(30) NOT NULL DEFAULT 'admin_created',
+    terms_accepted_at DATETIME(6) NULL,
+    privacy_accepted_at DATETIME(6) NULL,
+    consent_version VARCHAR(30) NULL,
 
     PRIMARY KEY (id),
     KEY idx_users_tenant (tenant_id),
@@ -174,7 +178,7 @@ CREATE TABLE IF NOT EXISTS user_identities (
 
 CREATE TABLE IF NOT EXISTS oauth_login_transactions (
     id          VARCHAR(36) NOT NULL,
-    tenant_id   INT UNSIGNED NOT NULL,
+    tenant_id   INT UNSIGNED NULL,
     provider    VARCHAR(30) NOT NULL,
     state_hash  CHAR(64) NOT NULL,
     nonce       VARCHAR(128) NOT NULL,
@@ -196,6 +200,8 @@ CREATE TABLE IF NOT EXISTS oauth_signup_transactions (
     state_hash        CHAR(64) NOT NULL,
     nonce             VARCHAR(128) NOT NULL,
     organization_name VARCHAR(150) NOT NULL,
+    consent_version   VARCHAR(30) NOT NULL DEFAULT '2026-09-29',
+    consent_accepted_at DATETIME(6) NOT NULL,
     expires_at        DATETIME(6) NOT NULL,
     consumed_at       DATETIME(6) NULL,
     created_at        DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -231,6 +237,7 @@ CREATE TABLE IF NOT EXISTS leads (
     company              VARCHAR(190) NULL,
     service              VARCHAR(190) NOT NULL,
     lead_category        VARCHAR(30) NOT NULL DEFAULT 'course',
+    lead_form_key        VARCHAR(40) NULL,
     qualification        VARCHAR(190) NULL,
     program_duration     VARCHAR(50) NULL,
     course_name          VARCHAR(190) NULL,
@@ -247,6 +254,11 @@ CREATE TABLE IF NOT EXISTS leads (
     lost_reason_detail   TEXT NULL,
     assigned_to          INT UNSIGNED NULL,
     notes                TEXT NULL,
+    lead_type            VARCHAR(120) NOT NULL DEFAULT 'Unclassified',
+    lead_type_status     VARCHAR(30) NOT NULL DEFAULT 'pending',
+    lead_type_error      VARCHAR(255) NULL,
+    lead_type_classified_at DATETIME NULL,
+    custom_fields_json   LONGTEXT NULL,
     ai_score             INT NULL,
     ai_reason            TEXT NULL,
     ai_score_factors     TEXT NULL,
@@ -301,8 +313,7 @@ CREATE TABLE IF NOT EXISTS leads (
     CONSTRAINT fk_leads_assigned_to
         FOREIGN KEY (assigned_to) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE SET NULL,
-    CONSTRAINT chk_leads_category CHECK (lead_category IN ('course', 'internship', 'business')),
-    CONSTRAINT chk_leads_source CHECK (source IN ('website', 'chatbot', 'whatsapp', 'email', 'inperson')),
+    CONSTRAINT chk_leads_category CHECK (lead_category IN ('course', 'internship', 'business', 'generic')),
     CONSTRAINT chk_leads_tag CHECK (tag IN ('new', 'hot', 'warm', 'cold')),
     CONSTRAINT chk_leads_status CHECK (status IN ('new', 'contacted', 'qualified', 'won', 'lost', 'converted', 'closed', 'not_interested')),
     CONSTRAINT chk_leads_deal_value CHECK (deal_value >= 0),
@@ -1152,6 +1163,7 @@ CREATE TABLE IF NOT EXISTS company_settings (
     course_name_options        TEXT NULL,
     internship_name_options    TEXT NULL,
     business_service_options   TEXT NULL,
+    lead_customization_json    LONGTEXT NULL,
     ai_followups_enabled       TINYINT(1) NOT NULL DEFAULT 0,
     ai_followup_hot_interval_days INT NOT NULL DEFAULT 2,
     ai_followup_warm_interval_days INT NOT NULL DEFAULT 4,
@@ -1368,6 +1380,13 @@ CALL add_column_if_missing('company_settings', 'gmail_app_password', 'VARCHAR(25
 CALL add_column_if_missing('company_settings', 'course_name_options', 'TEXT NULL');
 CALL add_column_if_missing('company_settings', 'internship_name_options', 'TEXT NULL');
 CALL add_column_if_missing('company_settings', 'business_service_options', 'TEXT NULL');
+CALL add_column_if_missing('company_settings', 'lead_customization_json', 'LONGTEXT NULL');
+CALL add_column_if_missing('leads', 'lead_type', 'VARCHAR(120) NOT NULL DEFAULT ''Unclassified''');
+CALL add_column_if_missing('leads', 'lead_type_status', 'VARCHAR(30) NOT NULL DEFAULT ''pending''');
+CALL add_column_if_missing('leads', 'lead_type_error', 'VARCHAR(255) NULL');
+CALL add_column_if_missing('leads', 'lead_type_classified_at', 'DATETIME NULL');
+CALL add_column_if_missing('leads', 'custom_fields_json', 'LONGTEXT NULL');
+CALL add_column_if_missing('leads', 'lead_form_key', 'VARCHAR(40) NULL');
 CALL add_column_if_missing('company_settings', 'ai_followups_enabled', 'TINYINT(1) NOT NULL DEFAULT 0');
 CALL add_column_if_missing('company_settings', 'ai_followup_hot_interval_days', 'INT NOT NULL DEFAULT 2');
 CALL add_column_if_missing('company_settings', 'ai_followup_warm_interval_days', 'INT NOT NULL DEFAULT 4');
@@ -1385,6 +1404,12 @@ CALL add_column_if_missing('users', 'phone', 'VARCHAR(40) NULL');
 CALL add_column_if_missing('users', 'otp_secret', 'VARCHAR(255) NULL');
 CALL add_column_if_missing('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('users', 'avatar_url', 'MEDIUMTEXT NULL');
+CALL add_column_if_missing('users', 'signup_method', 'VARCHAR(30) NOT NULL DEFAULT ''admin_created''');
+CALL add_column_if_missing('users', 'terms_accepted_at', 'DATETIME(6) NULL');
+CALL add_column_if_missing('users', 'privacy_accepted_at', 'DATETIME(6) NULL');
+CALL add_column_if_missing('users', 'consent_version', 'VARCHAR(30) NULL');
+CALL add_column_if_missing('oauth_signup_transactions', 'consent_version', 'VARCHAR(30) NOT NULL DEFAULT ''2026-09-29''');
+CALL add_column_if_missing('oauth_signup_transactions', 'consent_accepted_at', 'DATETIME(6) NULL');
 CALL modify_column_if_exists('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('login_otp_challenges', 'send_attempts', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0');
 CALL add_column_if_missing('login_otp_challenges', 'delivery_status', 'VARCHAR(20) NOT NULL DEFAULT ''pending''');
@@ -1396,6 +1421,8 @@ CALL add_index_if_missing(
 );
 CALL drop_check_if_exists('users', 'chk_users_role');
 CALL drop_check_if_exists('role_permissions', 'chk_role_permissions_role');
+-- Lead Sources are tenant-defined stable keys; do not restrict them globally.
+CALL drop_check_if_exists('leads', 'chk_leads_source');
 CALL add_column_if_missing('role_permissions', 'updated_by', 'INT UNSIGNED NULL');
 CALL add_column_if_missing('role_permissions', 'updated_at', 'DATETIME NULL');
 CALL add_index_if_missing(

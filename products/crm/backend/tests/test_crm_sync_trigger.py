@@ -20,7 +20,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import Tenant, User
+from models import RolePermission, Tenant, User
 
 
 class CrmSyncTriggerTestCase(unittest.TestCase):
@@ -44,11 +44,14 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         db.session.flush()
 
         self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
+        self.staff = User(name="Staff", email="staff@example.com", role="staff", is_active=1, tenant_id=1)
         self.admin.set_password("Password@123")
-        db.session.add(self.admin)
+        self.staff.set_password("Password@123")
+        db.session.add_all([self.admin, self.staff])
         db.session.commit()
 
         self.admin_headers = {"Authorization": f"Bearer {create_access_token(identity=str(self.admin.id))}"}
+        self.staff_headers = {"Authorization": f"Bearer {create_access_token(identity=str(self.staff.id))}"}
         self.client = self.app.test_client()
 
     def tearDown(self):
@@ -113,6 +116,16 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
     def test_sync_chatbot_requires_login(self):
         response = self.client.post("/api/integrations/sync/chatbot")
         self.assertEqual(response.status_code, 401)
+
+    def test_revoked_lead_create_permission_blocks_product_sync_buttons_backend(self):
+        db.session.add(RolePermission(role="staff", page_key="leads", action="create", allowed=0))
+        db.session.commit()
+        with patch("routes.integrations.requests.post") as mocked_post:
+            voice = self.client.post("/api/integrations/sync/voice-ai", headers=self.staff_headers)
+            chatbot = self.client.post("/api/integrations/sync/chatbot", headers=self.staff_headers)
+        self.assertEqual(voice.status_code, 403)
+        self.assertEqual(chatbot.status_code, 403)
+        mocked_post.assert_not_called()
 
     def test_sync_voice_ai_is_disabled_when_not_configured(self):
         self.app.config.update(VOICE_AI_SYNC_URL="")

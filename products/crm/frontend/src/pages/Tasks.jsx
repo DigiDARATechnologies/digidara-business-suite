@@ -17,6 +17,8 @@ export default function Tasks() {
   const [searchParams] = useSearchParams();
   const requestedTaskId = Number(searchParams.get("task") || 0);
   const isManager = can(user, "tasks", "assign");
+  const mayCreate = can(user, "tasks", "create");
+  const mayUpdate = can(user, "tasks", "update");
   const [items, setItems] = useState([]);
   const [assignees, setAssignees] = useState([]);
   const [filter, setFilter] = useState(searchParams.get("view") || "open");
@@ -60,6 +62,7 @@ export default function Tasks() {
 
   const save = (event) => {
     event.preventDefault();
+    if (editing ? !mayUpdate : !mayCreate) return resetForm();
     const payload = { ...form, assigned_to: Number(form.assigned_to || user.id), reminder_at: form.reminder_at || null };
     const request = editing ? api.put(`/tasks/${editing.id}`, payload) : api.post("/tasks", payload);
     request.then(() => { setToast({ type: "success", message: editing ? "Task updated" : isManager ? "Task assigned" : "Task added to your work" }); resetForm(); load(); })
@@ -89,7 +92,7 @@ export default function Tasks() {
   ];
 
   return <div className="page tasks-page">
-    <div className="task-page-head"><div><span>Team execution</span><h2>{isManager ? "Assign and track work" : "My assigned work"}</h2><p>{isManager ? "Keep assignments, due dates and next actions clear." : "Focus on what is due, complete the work and keep your manager informed."}</p></div>{can(user, "tasks", "create") && <Button onClick={startNew}><IconPlus size={17} />New task</Button>}</div>
+    <div className="task-page-head"><div><span>Team execution</span><h2>{isManager ? "Assign and track work" : "My assigned work"}</h2><p>{isManager ? "Keep assignments, due dates and next actions clear." : "Focus on what is due, complete the work and keep your manager informed."}</p></div>{mayCreate && <Button onClick={startNew}><IconPlus size={17} />New task</Button>}</div>
 
     <div className="task-summary focused">
       <button className={filter === "mine" ? "active" : ""} onClick={() => setFilter("mine")}><span>My open tasks</span><strong>{metrics.myOpen}</strong></button>
@@ -99,7 +102,7 @@ export default function Tasks() {
       <button className={filter === "done" ? "active" : ""} onClick={() => setFilter("done")}><span>Completed</span><strong>{metrics.completed}</strong></button>
     </div>
 
-    {showForm && <Card className="focused-task-form"><div className="task-form-head"><div><h2>{editing ? "Edit task" : isManager ? "Assign a task" : "Add my task"}</h2><span>Only the information needed to execute the work is required.</span></div><button className="ghost-action compact" type="button" onClick={resetForm}>Close</button></div>
+    {showForm && (editing ? mayUpdate : mayCreate) && <Card className="focused-task-form"><div className="task-form-head"><div><h2>{editing ? "Edit task" : isManager ? "Assign a task" : "Add my task"}</h2><span>Only the information needed to execute the work is required.</span></div><button className="ghost-action compact" type="button" onClick={resetForm}>Close</button></div>
       <form className="task-form essential" onSubmit={save}>
         <label className="field wide"><span>Task title</span><input value={form.title} onChange={(event) => set("title", event.target.value)} placeholder="State the expected action" required /></label>
         {isManager && <label className="field"><span>Assign to</span><select value={form.assigned_to} onChange={(event) => set("assigned_to", event.target.value)} required><option value="">Select employee</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.id === user?.id ? " (Me)" : ""}</option>)}</select></label>}

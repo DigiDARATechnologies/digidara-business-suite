@@ -17,6 +17,7 @@ from services.campaign_service import (
     required_body_variables, scoped_leads, snapshot_campaign,
 )
 from services.integration_service import configured_agency_id
+from services.lead_customization_service import config_for_tenant, custom_values
 from services.whatsapp_service import (
     fetch_approved_templates, provider_message_id, safe_provider_response,
     send_whatsapp_template, upload_whatsapp_media, validate_whatsapp_credentials,
@@ -123,11 +124,33 @@ def csv_line(values):
     return stream.getvalue()
 
 
-def lead_export_response(filters, filename="lead-audience.csv"):
+def lead_export_response(filters, filename="lead-audience.csv", use_customization=False):
     query = scoped_leads(current_user(), filters)
+    config = config_for_tenant(current_tenant_id()) if use_customization else None
+    export_columns = [row for row in (config or {}).get("table_columns", []) if row.get("visible")]
+    source_labels = {row["key"]: row["label"] for row in (config or {}).get("sources", [])}
+    status_labels = {row["key"]: row["label"] for row in (config or {}).get("statuses", [])}
+
+    def export_value(lead, key):
+        if key == "assigned_to":
+            return lead.assigned_user.name if lead.assigned_user else ""
+        if key == "source":
+            return source_labels.get(lead.source, lead.source)
+        if key == "status":
+            return status_labels.get(lead.status, lead.status)
+        if key == "created_at":
+            return lead.created_at.isoformat() if lead.created_at else ""
+        if key in custom_values(lead):
+            return custom_values(lead).get(key)
+        return getattr(lead, key, "")
 
     @stream_with_context
     def rows():
+        if export_columns:
+            yield "\ufeff" + csv_line([row["label"] for row in export_columns])
+            for lead in query.yield_per(500):
+                yield csv_line([export_value(lead, row["key"]) for row in export_columns])
+            return
         yield "\ufeff" + csv_line([
             "Name", "Phone", "Email", "Company", "Classification", "Status", "Source", "Service",
             "Destination", "City", "Assigned Staff", "Branch", "Consent", "Opted Out", "Created Date",

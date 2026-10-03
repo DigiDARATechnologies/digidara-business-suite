@@ -7,7 +7,9 @@ class OAuthLoginTransaction(db.Model):
     __tablename__ = "oauth_login_transactions"
 
     id = db.Column(db.String(36), primary_key=True)
-    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    # A tenant is optional until Google has identified the user. Legacy
+    # tenant-specific login links still populate this column.
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id", ondelete="CASCADE"), nullable=True, index=True)
     provider = db.Column(db.String(30), nullable=False)
     state_hash = db.Column(db.String(64), nullable=False, unique=True)
     nonce = db.Column(db.String(128), nullable=False)

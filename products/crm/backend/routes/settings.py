@@ -1,6 +1,7 @@
 import base64
 import binascii
 import re
+import json
 from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, request
@@ -10,6 +11,7 @@ from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
 from services.whatsapp_service import whatsapp_credentials, whatsapp_meta_config
+from services.lead_customization_service import config_for_tenant, default_config, validate_config
 from .utils import admin_required, current_tenant_id, current_user, login_required, log_activity, permission_required
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
@@ -57,7 +59,6 @@ def integration_payload(settings):
         "whatsapp": {
             "configured": bool(whatsapp_token and whatsapp_phone_number_id),
             "templates_configured": bool(whatsapp_token and whatsapp_config["waba_id"]),
-            "business_account_id": whatsapp_config["waba_id"] or "",
             "phone_number_id": whatsapp_phone_number_id or "",
             "secret_configured": bool(whatsapp_token),
         },
@@ -281,7 +282,49 @@ def update_integrations():
 @login_required
 def lead_options():
     settings = row()
-    return jsonify({field: getattr(settings, field) for field in OPTION_FIELDS})
+    return jsonify({field: getattr(settings, field) for field in OPTION_FIELDS} | {
+        "lead_customization": config_for_tenant(current_tenant_id()),
+    })
+
+
+@bp.get("/lead-customization")
+@login_required
+def lead_customization():
+    return jsonify(config_for_tenant(current_tenant_id()))
+
+
+@bp.put("/lead-customization")
+@permission_required("settings", "update")
+def update_lead_customization():
+    settings = row()
+    try:
+        clean = validate_config(request.get_json() or {}, defaults=default_config(settings))
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    settings.lead_customization_json = json.dumps(clean, separators=(",", ":"), ensure_ascii=False)
+    legacy_options = {
+        "course_enquiry": ("course_name", "course_name_options"),
+        "internship_enquiry": ("internship_name", "internship_name_options"),
+        "project_enquiry": ("business_requirement", "business_service_options"),
+    }
+    for form_key, (field_key, setting_key) in legacy_options.items():
+        form = next((item for item in clean["forms"] if item["key"] == form_key), None)
+        field = next((item for item in (form or {}).get("fields", []) if item["key"] == field_key), None)
+        if field and field.get("options"):
+            setattr(settings, setting_key, "\n".join(field["options"]))
+    log_activity(current_user().id, "updated lead customization", "settings", settings.id, "Lead customization")
+    db.session.commit()
+    return jsonify(clean)
+
+
+@bp.post("/lead-customization/restore")
+@permission_required("settings", "update")
+def restore_lead_customization():
+    settings = row()
+    settings.lead_customization_json = None
+    log_activity(current_user().id, "restored lead customization", "settings", settings.id, "Lead customization")
+    db.session.commit()
+    return jsonify(default_config())
 
 
 def permission_response():
@@ -323,7 +366,7 @@ def permission_response():
 
 
 @bp.get("/permissions")
-@admin_required
+@permission_required("settings", "manage")
 def get_permissions():
     return jsonify(permission_response())
 
@@ -349,7 +392,7 @@ def save_role_permissions(role_key, pages):
 
 
 @bp.put("/permissions/<role_key>")
-@admin_required
+@permission_required("settings", "manage")
 def save_role_permission_set(role_key):
     data = request.get_json() or {}
     try:
@@ -363,7 +406,7 @@ def save_role_permission_set(role_key):
 
 
 @bp.put("/permissions")
-@admin_required
+@permission_required("settings", "manage")
 def save_permissions():
     data = request.get_json() or {}
     for role_key, pages in (data.get("permissions") or {}).items():

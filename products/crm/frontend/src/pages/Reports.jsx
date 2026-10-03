@@ -6,12 +6,15 @@ import api from "../api/client";
 import Card from "../components/UI/Card.jsx";
 import KpiCard from "../components/UI/KpiCard.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
+import { can } from "../permissions.js";
 
 const periods = [{ key: "30", label: "30 days" }, { key: "90", label: "90 days" }, { key: "180", label: "6 months" }, { key: "365", label: "12 months" }, { key: "all", label: "All time" }];
 const emptyReport = { period: {}, summary: {}, categories: [], sources: [], loss_reasons: [], trend: [], aging: [], employees: [], actions: [], pipeline: [], conversion_insights: {} };
 const tooltipStyle = { background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 10, color: "var(--text)" };
 
 export default function Reports() {
+  const { user } = useAuth();
   const [period, setPeriod] = useState("90");
   const [data, setData] = useState(emptyReport);
   const [loading, setLoading] = useState(true);
@@ -46,7 +49,7 @@ export default function Reports() {
   return <div className="page reports-page">
     <section className="report-owner-intro">
       <div><span>Business operating report</span><h2>Growth quality and execution health</h2><p>Understand which business lines and sources convert, why enquiries are lost and where the team needs intervention—without revenue noise.</p></div>
-      <button className="btn primary report-export" disabled={exporting} onClick={download}><IconDownload size={18} /> {exporting ? "Preparing..." : "Export this view"}</button>
+      {can(user, "reports", "export") && <button className="btn primary report-export" disabled={exporting} onClick={download}><IconDownload size={18} /> {exporting ? "Preparing..." : "Export this view"}</button>}
     </section>
 
     <section className="report-toolbar" aria-label="Report period">

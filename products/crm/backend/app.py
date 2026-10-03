@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import datetime
 from threading import Event, Thread
@@ -363,6 +364,10 @@ def ensure_user_access_columns(app):
         "login_id": "TEXT",
         "branch": "TEXT",
         "avatar_url": "TEXT",
+        "signup_method": "TEXT NOT NULL DEFAULT 'admin_created'",
+        "terms_accepted_at": "DATETIME",
+        "privacy_accepted_at": "DATETIME",
+        "consent_version": "TEXT",
     }
     with app.app_context():
         if is_sqlite(app):
@@ -376,6 +381,19 @@ def ensure_user_access_columns(app):
                 WHERE login_id IS NULL OR login_id = ''
             """))
             db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_tenant_login_id ON users(tenant_id, login_id)"))
+            signup_columns = {
+                "consent_version": "TEXT NOT NULL DEFAULT '2026-09-29'",
+                "consent_accepted_at": "DATETIME",
+            }
+            signup_existing = {row[1] for row in db.session.execute(text("PRAGMA table_info(oauth_signup_transactions)")).all()}
+            for name, kind in signup_columns.items():
+                if name not in signup_existing:
+                    db.session.execute(text(f"ALTER TABLE oauth_signup_transactions ADD COLUMN {name} {kind}"))
+            db.session.execute(text("""
+                UPDATE oauth_signup_transactions
+                SET consent_accepted_at = COALESCE(consent_accepted_at, created_at)
+                WHERE consent_accepted_at IS NULL
+            """))
         else:
             existing = set(db.session.execute(text("""
                 SELECT COLUMN_NAME
@@ -387,6 +405,10 @@ def ensure_user_access_columns(app):
                 "login_id": "VARCHAR(80) NULL",
                 "branch": "VARCHAR(100) NULL",
                 "avatar_url": "MEDIUMTEXT NULL",
+                "signup_method": "VARCHAR(30) NOT NULL DEFAULT 'admin_created'",
+                "terms_accepted_at": "DATETIME(6) NULL",
+                "privacy_accepted_at": "DATETIME(6) NULL",
+                "consent_version": "VARCHAR(30) NULL",
             }
             for name, kind in mysql_columns.items():
                 if name not in existing:
@@ -697,6 +719,8 @@ app = None if os.getenv("DIGIDARA_SKIP_AUTO_APP") == "1" else create_app()
 if __name__ == "__main__":
     if app is None:
         app = create_app()
+    if os.getenv("CRM_SUPPRESS_ACCESS_LOG", "0") == "1":
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
     debug = os.getenv("FLASK_DEBUG", "0") == "1"
     if not debug or os.getenv("WERKZEUG_RUN_MAIN") == "true":
         start_local_followup_scheduler(app)

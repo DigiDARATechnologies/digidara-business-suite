@@ -70,6 +70,18 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         transaction = OAuthLoginTransaction.query.order_by(OAuthLoginTransaction.created_at.desc()).first()
         return state, transaction
 
+    def start_discovery(self, return_to="/dashboard"):
+        response = self.client.get(
+            "/api/auth/google/start",
+            query_string={"return_to": return_to},
+        )
+        self.assertEqual(302, response.status_code)
+        query = parse_qs(urlparse(response.location).query)
+        state = query["state"][0]
+        transaction = OAuthLoginTransaction.query.order_by(OAuthLoginTransaction.created_at.desc()).first()
+        self.assertIsNone(transaction.tenant_id)
+        return state, transaction
+
     def claims(self, transaction, **overrides):
         now = datetime.datetime.now(datetime.timezone.utc).timestamp()
         data = {
@@ -195,6 +207,42 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         self.assertEqual("admin", identity.user.role)
         self.assertEqual("http://localhost:5173/dashboard", response.location)
 
+    def test_company_is_discovered_from_existing_google_identity(self):
+        db.session.add(UserIdentity(
+            tenant_id=2, user_id=self.beta_user.id, provider="google",
+            issuer="https://accounts.google.com", provider_subject="google-subject-1",
+            provider_email="member@example.com", email_verified=1,
+        ))
+        db.session.commit()
+
+        state, transaction = self.start_discovery()
+        response = self.callback(state, self.claims(transaction))
+
+        self.assertEqual("http://localhost:5173/dashboard", response.location)
+        session = AuthSession.query.one()
+        self.assertEqual(self.beta_user.id, session.user_id)
+
+    def test_first_google_login_discovers_unique_company_by_verified_email(self):
+        unique_user = self.add_user(2, "unique@example.com", "employee")
+        state, transaction = self.start_discovery()
+        response = self.callback(
+            state,
+            self.claims(transaction, email="unique@example.com", sub="unique-google-subject"),
+        )
+
+        self.assertEqual("http://localhost:5173/dashboard", response.location)
+        identity = UserIdentity.query.one()
+        self.assertEqual(unique_user.id, identity.user_id)
+        self.assertEqual(2, identity.tenant_id)
+
+    def test_discovery_does_not_guess_when_email_has_multiple_companies(self):
+        state, transaction = self.start_discovery()
+        response = self.callback(state, self.claims(transaction))
+
+        self.assertIn("auth_error=google_account_ambiguous", response.location)
+        self.assertEqual(0, UserIdentity.query.count())
+        self.assertEqual(0, AuthSession.query.count())
+
     def test_callback_tenant_parameter_cannot_override_state_tenant(self):
         state, transaction = self.start("acme")
         claims = self.claims(transaction)
@@ -227,6 +275,10 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
                 self.assertEqual("/dashboard", transaction.return_path)
 
     def test_status_and_disabled_configuration_are_controlled(self):
+        discovery_status = self.client.get("/api/auth/google/status").get_json()
+        self.assertTrue(discovery_status["enabled"])
+        self.assertIsNone(discovery_status["tenant"])
+
         status = self.client.get("/api/auth/google/status", query_string={"tenant_slug": "acme"}).get_json()
         self.assertTrue(status["enabled"])
         self.assertEqual("Acme", status["tenant"]["name"])

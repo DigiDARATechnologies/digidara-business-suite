@@ -155,7 +155,7 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
             "whatsapp_api_token": "test-token",
         })
         self.assertEqual(saved.status_code, 200)
-        self.assertEqual(saved.get_json()["whatsapp"]["business_account_id"], "123456789012345")
+        self.assertNotIn("business_account_id", saved.get_json()["whatsapp"])
         get.return_value.ok = True
         get.return_value.status_code = 200
         get.return_value.content = b"{}"
@@ -165,6 +165,27 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
         self.assertIn("/123456789012345/message_templates", get.call_args.args[0])
+
+    @patch("services.whatsapp_service.requests.get")
+    def test_other_tenant_does_not_inherit_deployment_waba_id(self, get):
+        tenant = Tenant(id=2, name="Other Tenant", slug="other-tenant", status="active")
+        db.session.add(tenant)
+        db.session.flush()
+        admin = User(name="Other Admin", email="other-admin@example.com", role="admin", is_active=1, tenant_id=2)
+        admin.set_password("Password@123")
+        db.session.add(admin)
+        db.session.commit()
+        headers = {"Authorization": f"Bearer {create_access_token(identity=str(admin.id))}"}
+        self.app.config["WHATSAPP_BUSINESS_ACCOUNT_ID"] = "2010807419784994"
+
+        settings = self.client.get("/api/settings/integrations", headers=headers)
+        refresh = self.client.post("/api/campaigns/templates/refresh", headers=headers)
+
+        self.assertEqual(settings.status_code, 200)
+        self.assertNotIn("business_account_id", settings.get_json()["whatsapp"])
+        self.assertEqual(refresh.status_code, 400)
+        self.assertEqual(refresh.get_json()["error_code"], "missing_waba_id")
+        get.assert_not_called()
 
     def test_launch_snapshots_recipients_and_prevents_double_launch(self):
         campaign = self.create_campaign()

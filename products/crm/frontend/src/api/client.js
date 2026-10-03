@@ -43,7 +43,7 @@ export function sessionIsIdle(now = Date.now()) {
 }
 
 function isPublicAuthRequest(url = "") {
-  return ["/auth/login", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso", "/auth/google/"]
+  return ["/auth/login", "/auth/signup", "/auth/verify-otp", "/auth/resend-otp", "/auth/refresh", "/auth/logout", "/auth/sso", "/auth/google/"]
     .some((path) => url.includes(path));
 }
 
@@ -98,6 +98,9 @@ api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const request = err.config;
+    if (err.response?.status === 403 && globalThis.window) {
+      window.dispatchEvent(new Event("crm:permissions-invalidated"));
+    }
     if (err.response?.status === 401 && request && !request._sessionRetry && !isPublicAuthRequest(request.url)) {
       request._sessionRetry = true;
       try {

@@ -58,6 +58,7 @@ function ResponseBlock({ block, onAction, actionBusy }) {
 function ChatExchange({ item, onAction, actionBusy }) {
   const data = item.structured;
   const sources = (item.sources || "CRM database").split(",").filter(Boolean);
+  const hasClarificationBlock = data?.blocks?.some((block) => block.type === "clarification");
   const points = data?.points?.length ? data.points : (data?.metrics || []).map((metric) => `${metric.label}: ${metric.value}`);
   const sections = data?.sections?.length ? data.sections : (points.length ? [{ title: "Key details", points }] : []);
   return <article className="ai-exchange">
@@ -66,7 +67,7 @@ function ChatExchange({ item, onAction, actionBusy }) {
       <div className="ai-bot-avatar"><IconSparkles size={18} /></div>
       <div className="ai-assistant-content">
         <div className="ai-assistant-title"><strong>{data?.title || "CRM answer"}</strong><span><i />Live CRM data</span></div>
-        <p>{item.response}</p>
+        {!hasClarificationBlock && <p>{item.response}</p>}
         {data?.blocks?.length ? <div className="ai-response-blocks">{data.blocks.filter((block) => block.type !== "text").map((block, index) => <ResponseBlock block={block} onAction={onAction} actionBusy={actionBusy} key={`${block.type}-${index}`} />)}</div> : <><div className="ai-answer-sections">{sections.map((section, sectionIndex) => <section key={`${section.title}-${sectionIndex}`}><h4>{section.title}</h4><ul className="ai-answer-points">{(section.points || []).map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul></section>)}</div><AnswerTable table={data?.table} /></>}
         {!!data?.notes?.length && <div className="ai-notes">{data.notes.map((note) => <span key={note}>{note}</span>)}</div>}
         <footer className="ai-message-meta"><span><IconDatabase size={14} />{sources.map((source) => sourceNames[source] || source).join(" · ")}</span><span><IconShieldCheck size={14} />{data?.scope || "Authorized records"}</span><time>{formatMessageTime(item.created_at)}</time></footer>
