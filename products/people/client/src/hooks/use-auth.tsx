@@ -8,6 +8,7 @@ interface User {
     username: string;
     email: string;
     role: string;
+    role_key?: "PLATFORM_SUPER_ADMIN" | "COMPANY_ADMIN" | "HR_ADMIN" | "EMPLOYEE";
     name?: string;
     department?: string;
     profile_picture?: string;

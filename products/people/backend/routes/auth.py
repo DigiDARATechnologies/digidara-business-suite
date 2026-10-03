@@ -144,6 +144,7 @@ def login():
                 "token":          tokens["token"],
                 "refresh_token":  tokens["refresh_token"],
                 "role":           response_role,
+                "role_key":       role,
                 "redirect":       redirect_path,
                 "crm_sso_token":  crm_sso_token,
                 "user": {
@@ -153,6 +154,7 @@ def login():
                     "username":    user['username'],
                     "email":       user['email'],
                     "role":        response_role,
+                    "role_key":    role,
                     "name":        full_name,
                     "profile_picture": profile_picture,
                     "department":  department
@@ -225,6 +227,7 @@ def current_session():
         user = cursor.fetchone()
         user['employee_id'] = g.employee_id
         user['role'] = 'Administrator' if g.user_role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else 'Employee'
+        user['role_key'] = g.user_role
         response = jsonify(success=True, user=user)
         response.headers['Cache-Control'] = 'no-store'
         return response

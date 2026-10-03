@@ -160,7 +160,7 @@ jobs:
         run: python -m pip install -r backend/requirements.txt && python -m pytest -q
       - name: Run frontend tests
         working-directory: products/people
-        run: npm ci && node --experimental-strip-types --test client/tests/session-client.test.mjs client/tests/phase-c-session.test.mjs client/tests/phase-d-chat-privacy.test.mjs client/tests/attendance-status-filter.test.mjs
+        run: npm ci && node --experimental-strip-types --test client/tests/session-client.test.mjs client/tests/phase-c-session.test.mjs client/tests/phase-d-chat-privacy.test.mjs client/tests/attendance-status-filter.test.mjs client/tests/platform-administration.test.mjs
       - name: Clean test resources
         if: always()
         run: |

@@ -81,7 +81,11 @@ async function rotate(expiredToken: string | null): Promise<boolean> {
         storeTokens(data);
         const storedUser = localStorage.getItem('user');
         if (storedUser && data.role) {
-            localStorage.setItem('user', JSON.stringify({ ...JSON.parse(storedUser), role: data.role }));
+            localStorage.setItem('user', JSON.stringify({
+                ...JSON.parse(storedUser),
+                role: data.role,
+                ...(data.role_key ? { role_key: data.role_key } : {}),
+            }));
             window.dispatchEvent(new Event('people:session-changed'));
         }
         return true;

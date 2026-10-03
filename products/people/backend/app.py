@@ -36,6 +36,7 @@ from routes.departments import departments_bp
 from routes.policies import policies_bp
 from routes.admin_ai import admin_ai_bp
 from routes.ai import ai_bp
+from routes.platform import platform_bp
 from flask_mail import Mail, Message
 from middleware.auth import register_auth_middleware
 from config import Config
@@ -177,6 +178,7 @@ app.register_blueprint(departments_bp, url_prefix='/api/departments')
 app.register_blueprint(policies_bp, url_prefix='/api/policies')
 app.register_blueprint(admin_ai_bp, url_prefix='/api/admin-ai')
 app.register_blueprint(ai_bp, url_prefix='/api/ai')
+app.register_blueprint(platform_bp, url_prefix='/api/platform')
 
 # ─── Apply tighter rate limit to login endpoint ────────────────────────────────
 @app.after_request

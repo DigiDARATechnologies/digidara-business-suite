@@ -24,7 +24,7 @@ def provision_initial_admin():
         employee_id = cursor.lastrowid
         cursor.execute("INSERT INTO users (tenant_id,employee_id,username,email,password_hash,role) VALUES (%s,%s,'admin',%s,%s,'Admin')", (tenant_id, employee_id, Config.ADMIN_EMAIL, password_hash))
         user_id = cursor.lastrowid
-        cursor.execute("INSERT INTO tenant_memberships (tenant_id,user_id,employee_id,role,status) VALUES (%s,%s,%s,'COMPANY_ADMIN','ACTIVE')", (tenant_id, user_id, employee_id))
+        cursor.execute("INSERT INTO tenant_memberships (tenant_id,user_id,employee_id,role,status) VALUES (%s,%s,%s,'PLATFORM_SUPER_ADMIN','ACTIVE')", (tenant_id, user_id, employee_id))
         cursor.execute("INSERT INTO employee_credentials (tenant_id,employee_id,username,password,role) VALUES (%s,%s,'admin',%s,'Admin')", (tenant_id, employee_id, password_hash))
         conn.commit()
     except Exception:

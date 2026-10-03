@@ -119,9 +119,14 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-}
+      PRIVATE_DOCUMENT_ROOT: /app/backend/private_uploads/documents
+      PROFILE_PICTURE_ROOT: /app/backend/private_uploads/profile_pictures
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
       TRUSTED_PROXY_HOPS: "1"
       RATELIMIT_STORAGE_URI: redis://shared-redis:6379/0
+    volumes:
+      - private_documents:/app/backend/private_uploads/documents
+      - profile_pictures:/app/backend/private_uploads/profile_pictures
     depends_on:
       backend:
         condition: service_healthy

@@ -133,6 +133,7 @@ def exchange_session(raw, logout=False):
             return None
         result = issue_session(cursor, user, membership['id'], record['family_id'], record['expires_at'])
         result['role'] = 'Administrator' if membership['role'] in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else 'Employee'
+        result['role_key'] = membership['role']
         conn.commit()
         security_event('refresh_success', user['id'])
         return result

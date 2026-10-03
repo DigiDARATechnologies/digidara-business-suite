@@ -40,6 +40,8 @@ import TermsOfService from "./pages/terms";
 import Announcements from "./pages/announcements";
 import Policies from "./pages/policies";
 import Departments from "./pages/departments";
+import PlatformOrganizations from "./pages/platform/organizations";
+import PlatformOrganizationDetails from "./pages/platform/organization-details";
 import { ProtectedRoute } from "./components/protected-route";
 import { Toaster } from "./components/ui/toaster";
 import { Toaster as SonnerToaster } from "sonner";
@@ -105,6 +107,8 @@ function App() {
         <ProtectedRoute path="/announcements" component={Announcements} />
         <ProtectedRoute path="/policies" component={Policies} />
         <ProtectedRoute path="/departments" component={Departments} adminOnly={true} />
+        <ProtectedRoute path="/platform/organizations" component={PlatformOrganizations} platformOnly={true} />
+        <ProtectedRoute path="/platform/organizations/:id" component={PlatformOrganizationDetails} platformOnly={true} />
 
         {/* Employee Portal Routes */}
         <ProtectedRoute path="/employee/dashboard" component={EmployeeDashboard} />

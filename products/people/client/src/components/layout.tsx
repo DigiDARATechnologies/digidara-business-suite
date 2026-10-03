@@ -24,7 +24,8 @@ import {
   User,
   PanelLeftClose,
   PanelLeftOpen,
-  LogOut as LogOutIcon
+  LogOut as LogOutIcon,
+  Landmark
 } from "lucide-react";
 import {
   Sidebar,
@@ -75,6 +76,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isAdmin = user?.role?.toLowerCase() === "administrator" || user?.role?.toLowerCase() === "admin";
+  const isPlatformAdmin = user?.role_key === "PLATFORM_SUPER_ADMIN";
 
   const attendanceSubItems = [
     { title: "Attendance Summary", url: "/attendance/summary" },
@@ -124,7 +126,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { title: "Help & Support", icon: HelpCircle, url: "/help-support" },
   ];
 
-  const currentMenuItems = isAdmin ? menuItems : employeeMenuItems;
+  const platformMenuItems = [
+    { title: "Organizations", icon: Landmark, url: "/platform/organizations" },
+  ];
+
+  const currentMenuItems = isAdmin
+    ? (isPlatformAdmin ? [...platformMenuItems, ...menuItems] : menuItems)
+    : employeeMenuItems;
 
   const sidebarStyle = {
     "--sidebar-width": "18.25rem",
@@ -268,6 +276,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     '/employee/apply-leave': 'Apply for Leave',
                     '/employee/reports': 'My Reports',
                     '/help-support': 'Help & Support',
+                    '/platform/organizations': 'Platform Organizations',
                     '/notifications': 'Notifications',
                   };
                   return titleMap[location] || location.substring(1).replace(/-/g, ' ').replace(/\//g, ' › ');

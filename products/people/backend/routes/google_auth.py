@@ -394,7 +394,7 @@ def google_callback():
         # Fragment, not query: never sent to any server or written to access logs.
         return _no_store(redirect(f"{_frontend_base()}/auth/google/complete#{urlencode({'code': login_code, 'portal': portal})}"))
     except Exception:
-        log.warning("google_callback_unexpected_error")
+        log.exception("google_callback_unexpected_error")
         try:
             conn.rollback()
         except Exception:
@@ -448,7 +448,7 @@ def google_exchange():
         conn.commit()
         return jsonify(payload), 200
     except Exception:
-        log.warning("google_exchange_unexpected_error")
+        log.exception("google_exchange_unexpected_error")
         try:
             conn.rollback()
         except Exception:
@@ -478,11 +478,12 @@ def _session_payload(cursor, user, membership) -> dict:
         "token": tokens["token"],
         "refresh_token": tokens["refresh_token"],
         "role": response_role,
+        "role_key": role,
         "redirect": "/dashboard" if is_admin else "/employee/dashboard",
         "crm_sso_token": issue_crm_sso_token(user["email"], full_name, role),
         "user": {
             "id": user["id"], "employee_id": user["employee_id"], "employee_number": employee_number, "username": user["username"],
-            "email": user["email"], "role": response_role, "name": full_name,
+            "email": user["email"], "role": response_role, "role_key": role, "name": full_name,
             "profile_picture": profile_picture, "department": department,
         },
     }

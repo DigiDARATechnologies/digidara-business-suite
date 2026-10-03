@@ -5,11 +5,13 @@ import { Loader2 } from "lucide-react";
 export function ProtectedRoute({
   component: Component,
   path,
-  adminOnly = false
+  adminOnly = false,
+  platformOnly = false
 }: {
   component: any;
   path: string;
   adminOnly?: boolean;
+  platformOnly?: boolean;
 }) {
   const { user, isLoading } = useAuth();
 
@@ -26,12 +28,17 @@ export function ProtectedRoute({
 
         if (!user) {
           const isEmployeeRoute = path.startsWith('/employee/');
-          const isAdminRoute = adminOnly || path === "/dashboard" || path.startsWith('/admin/');
+          const isAdminRoute = adminOnly || platformOnly || path === "/dashboard" || path.startsWith('/admin/');
           return <Redirect to={isEmployeeRoute ? "/employee/login" : isAdminRoute ? "/admin/login" : "/login"} />;
         }
 
         const isEmployeeRoute = path.startsWith('/employee/');
         const isEmployee = !user.role || (user.role.toLowerCase() !== "administrator" && user.role.toLowerCase() !== "admin");
+        const isPlatformAdmin = user.role_key === "PLATFORM_SUPER_ADMIN";
+
+        if (platformOnly && !isPlatformAdmin) {
+          return <Redirect to={isEmployee ? "/employee/dashboard" : "/dashboard"} />;
+        }
 
         if (adminOnly && isEmployee) {
           return <Redirect to="/employee/dashboard" />;

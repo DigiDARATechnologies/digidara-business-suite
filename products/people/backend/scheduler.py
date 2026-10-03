@@ -113,6 +113,11 @@ def auto_send_attendance_report():
 
 def wake():
     try:
+        from services.tenant_file_cleanup import retry_cleanup
+        retry_cleanup()
+    except Exception:
+        logger.warning('Tenant file cleanup unavailable; it will be retried')
+    try:
         recover_due(HANDLERS)
     except Exception:
         logger.warning('Job recovery unavailable; check database and migrations')
