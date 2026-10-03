@@ -191,22 +191,27 @@ class HikCentralSync:
                 if not existing:
                     if dt.hour >= 14:
                         my_cur.execute('''INSERT INTO attendance
-                                          (tenant_id,employee_id,date,check_out_time,total_hours,status,remarks)
-                                          VALUES (%s,%s,%s,%s,0,'Present','Synced: Late Swipe')''',
+                                          (tenant_id,employee_id,date,check_out_time,total_hours,status,remarks,attendance_source)
+                                          VALUES (%s,%s,%s,%s,0,'Present','Synced: Late Swipe','HIKVISION')''',
                                        (tenant_id, mysql_emp_id, dt.date(), dt))
                     else:
                         my_cur.execute('''INSERT INTO attendance
-                                          (tenant_id,employee_id,date,check_in_time,status,remarks)
-                                          VALUES (%s,%s,%s,%s,%s,'Synced: Entry')''',
+                                          (tenant_id,employee_id,date,check_in_time,status,remarks,attendance_source)
+                                          VALUES (%s,%s,%s,%s,%s,'Synced: Entry','HIKVISION')''',
                                        (tenant_id, mysql_emp_id, dt.date(), dt, 'Late' if dt.hour >= 10 else 'Present'))
                 elif existing['check_in_time'] and dt < existing['check_in_time']:
-                    my_cur.execute('UPDATE attendance SET check_in_time=%s WHERE id=%s AND tenant_id=%s',
+                    my_cur.execute("""UPDATE attendance SET check_in_time=%s,
+                                      attendance_source=CASE WHEN attendance_source IN ('HIKVISION','MIXED')
+                                          THEN attendance_source ELSE 'MIXED' END
+                                      WHERE id=%s AND tenant_id=%s""",
                                    (dt, existing['id'], tenant_id))
                 elif ((not existing['check_in_time'] or dt > existing['check_in_time'])
                       and (not existing['check_out_time'] or dt > existing['check_out_time'])):
                     start = existing['check_in_time'] or dt
                     hours = round((dt - start).total_seconds() / 3600, 2)
-                    my_cur.execute('''UPDATE attendance SET check_out_time=%s,total_hours=%s
+                    my_cur.execute('''UPDATE attendance SET check_out_time=%s,total_hours=%s,
+                                      attendance_source=CASE WHEN attendance_source IN ('HIKVISION','MIXED')
+                                          THEN attendance_source ELSE 'MIXED' END
                                       WHERE id=%s AND tenant_id=%s''',
                                    (dt, hours, existing['id'], tenant_id))
                 else:

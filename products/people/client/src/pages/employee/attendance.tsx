@@ -47,6 +47,9 @@ export default function EmployeeAttendance() {
         if (todayStatus?.checkedIn && todayStatus.data) {
             setIsCheckedIn(true);
             setCheckInTime(new Date(todayStatus.data.checkin_time));
+        } else if (todayStatus && !todayStatus.checkedIn) {
+            setIsCheckedIn(false);
+            setCheckInTime(null);
         }
     }, [todayStatus]);
 
@@ -213,12 +216,16 @@ export default function EmployeeAttendance() {
 
     const handleCheckInToggle = async () => {
         if (!employeeId) return;
+        let succeeded = false;
         if (!isCheckedIn) {
-            await handleCheckIn(Number(employeeId));
+            succeeded = await handleCheckIn(Number(employeeId));
         } else {
-            await handleCheckOut(Number(employeeId));
+            succeeded = await handleCheckOut(Number(employeeId));
         }
-        fetchAttendanceData();
+        if (succeeded) {
+            await checkTodayStatus(Number(employeeId));
+            await fetchAttendanceData();
+        }
     };
 
     const todayKey = format(new Date(), "yyyy-MM-dd");
@@ -226,6 +233,9 @@ export default function EmployeeAttendance() {
     const upcomingHolidays = holidays
         .filter((holiday: any) => holiday.date >= todayKey)
         .slice(0, 4);
+    const activeSession = todayStatus?.sessions?.find((session) => !session.checkout_time);
+    const activeWorkMode = activeSession?.work_mode || todayStatus?.data?.work_mode;
+    const isWfhSession = isCheckedIn && activeWorkMode === "WFH";
 
     return (
         <Layout>
@@ -297,7 +307,7 @@ export default function EmployeeAttendance() {
                     </Card>
                 </div>
 
-                {/* Status Information Only */}
+                {/* Current attendance status */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <Card className="bg-white border-[#E5E7EB] rounded-[2rem] p-8">
                         <p className="text-[10px] font-black uppercase tracking-widest text-[#6B7280] mb-2">Today's Date</p>
@@ -312,9 +322,56 @@ export default function EmployeeAttendance() {
                                 {isCheckedIn ? "Checked In" : "No Active Session"}
                             </p>
                         </div>
-                        <p className="text-[10px] text-[#6B7280] mt-2 font-medium italic">Biometric attendance connection active.</p>
+                        <p className="text-[10px] text-[#6B7280] mt-2 font-medium italic">Office attendance uses your organization’s configured GPS geofence.</p>
                     </Card>
                 </div>
+
+                <Card className="overflow-hidden rounded-[2rem] border border-blue-200 bg-gradient-to-br from-blue-50 to-white shadow-sm">
+                    <CardContent className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+                        <div className="flex min-w-0 items-start gap-4">
+                            <span className="shrink-0 rounded-2xl bg-blue-600 p-3 text-white shadow-lg shadow-blue-200">
+                                <MapPin className="h-6 w-6" />
+                            </span>
+                            <div className="min-w-0">
+                                <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-700">Office geofence</p>
+                                <h2 className="mt-1 text-xl font-black text-[#1F2937]">
+                                    {isWfhSession ? "Your WFH session is active" : isCheckedIn ? "Your office session is active" : "Check in from your office"}
+                                </h2>
+                                <p className="mt-1 text-sm font-medium text-[#6B7280]">
+                                    {isWfhSession
+                                        ? `Working time: ${elapsedTime}. You can end this remote session without office location validation.`
+                                        : isCheckedIn
+                                        ? `Working time: ${elapsedTime}. Check out while you are within the configured office radius.`
+                                        : "Allow location access. Your position will be securely validated against this organization’s office."}
+                                </p>
+                                {gpsError && <p className="mt-2 text-sm font-bold text-rose-600">{gpsError}</p>}
+                            </div>
+                        </div>
+                        <Button
+                            onClick={handleCheckInToggle}
+                            disabled={isCheckingIn || isCheckingOut || isLoadingStatus || Boolean(todayHoliday && !isCheckedIn)}
+                            className={cn(
+                                "min-h-12 shrink-0 rounded-xl px-6 font-black text-white",
+                                isCheckedIn ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"
+                            )}
+                        >
+                            {isCheckingIn || isCheckingOut || isLoadingStatus ? (
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : isCheckedIn ? (
+                                <LogOut className="mr-2 h-4 w-4" />
+                            ) : (
+                                <LogIn className="mr-2 h-4 w-4" />
+                            )}
+                            {todayHoliday && !isCheckedIn
+                                ? "Company Holiday"
+                                : isWfhSession
+                                    ? "End WFH Session"
+                                    : isCheckedIn
+                                    ? "Office Check Out"
+                                    : "Office Check In"}
+                        </Button>
+                    </CardContent>
+                </Card>
 
                 {upcomingHolidays.length > 0 && (
                     <Card className="rounded-[2rem] border-[#E5E7EB] bg-white p-6">

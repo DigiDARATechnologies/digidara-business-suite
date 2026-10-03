@@ -124,7 +124,10 @@ export default function Settings() {
         shift_start: "09:00",
         shift_end: "18:00",
         auto_checkout: true,
-        gps_fence: true
+        gps_fence: false,
+        office_latitude: "",
+        office_longitude: "",
+        geofence_radius_meters: "100"
     });
 
     const [toggles, setToggles] = useState<any>({
@@ -174,7 +177,10 @@ export default function Settings() {
                             shift_start: compData.data.shift_start ?? "09:00",
                             shift_end: compData.data.shift_end ?? "18:00",
                             auto_checkout: compData.data.auto_checkout === undefined ? true : !!compData.data.auto_checkout,
-                            gps_fence: compData.data.gps_fence === undefined ? true : !!compData.data.gps_fence
+                            gps_fence: compData.data.gps_fence === undefined ? false : !!compData.data.gps_fence,
+                            office_latitude: compData.data.office_latitude == null ? "" : String(compData.data.office_latitude),
+                            office_longitude: compData.data.office_longitude == null ? "" : String(compData.data.office_longitude),
+                            geofence_radius_meters: compData.data.geofence_radius_meters == null ? "100" : String(compData.data.geofence_radius_meters)
                         });
                     }
                 }
@@ -460,6 +466,49 @@ export default function Settings() {
                                                             checked={!!companyInfo.gps_fence} 
                                                             onCheckedChange={(val) => setCompanyInfo({...companyInfo, gps_fence: val})}
                                                         />
+                                                    </div>
+                                                    <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl border border-[#E5E7EB] bg-slate-50/70 p-4">
+                                                        <div className="sm:col-span-2">
+                                                            <p className="text-sm font-bold text-[#1F2937]">Primary office geofence</p>
+                                                            <p className="text-[10px] text-[#6B7280]">Configure this organization’s own office coordinates. Employees must be within the allowed radius for office check-in and check-out.</p>
+                                                        </div>
+                                                        <Field label="Office Latitude">
+                                                            <Input
+                                                                type="number"
+                                                                min="-90"
+                                                                max="90"
+                                                                step="0.0000001"
+                                                                placeholder="Enter office latitude"
+                                                                value={companyInfo.office_latitude}
+                                                                onChange={(e) => setCompanyInfo({...companyInfo, office_latitude: e.target.value})}
+                                                                className="h-12 rounded-xl bg-white"
+                                                            />
+                                                        </Field>
+                                                        <Field label="Office Longitude">
+                                                            <Input
+                                                                type="number"
+                                                                min="-180"
+                                                                max="180"
+                                                                step="0.0000001"
+                                                                placeholder="Enter office longitude"
+                                                                value={companyInfo.office_longitude}
+                                                                onChange={(e) => setCompanyInfo({...companyInfo, office_longitude: e.target.value})}
+                                                                className="h-12 rounded-xl bg-white"
+                                                            />
+                                                        </Field>
+                                                        <div className="sm:col-span-2">
+                                                            <Field label="Allowed Radius (metres)">
+                                                                <Input
+                                                                    type="number"
+                                                                    min="25"
+                                                                    max="5000"
+                                                                    step="1"
+                                                                    value={companyInfo.geofence_radius_meters}
+                                                                    onChange={(e) => setCompanyInfo({...companyInfo, geofence_radius_meters: e.target.value})}
+                                                                    className="h-12 rounded-xl bg-white"
+                                                                />
+                                                            </Field>
+                                                        </div>
                                                     </div>
                                                 </div>
                                                 <div className="min-w-0 space-y-4">

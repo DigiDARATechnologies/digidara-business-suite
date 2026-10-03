@@ -4,7 +4,6 @@ from decimal import Decimal, InvalidOperation
 import math
 
 
-MAX_GPS_ACCURACY_METERS = Decimal("50")
 MAX_GPS_TOLERANCE_METERS = Decimal("25")
 
 
@@ -30,7 +29,11 @@ def coordinates(latitude, longitude):
 
 
 def accuracy(value):
-    return finite_decimal(0 if value is None else value, "accuracy", Decimal("0"), MAX_GPS_ACCURACY_METERS)
+    # Browsers may honestly report coarse Wi-Fi/IP-assisted accuracy well over
+    # 50 metres, especially on desktop. Accept the reported measurement but
+    # never let it enlarge the permitted geofence by more than the separately
+    # capped tolerance below.
+    return finite_decimal(0 if value is None else value, "accuracy", Decimal("0"))
 
 
 def distance_meters(latitude, longitude, office_latitude, office_longitude):
@@ -42,18 +45,41 @@ def distance_meters(latitude, longitude, office_latitude, office_longitude):
     return Decimal(str(6371000 * 2 * math.atan2(math.sqrt(value), math.sqrt(1-value))))
 
 
-def geofence(cursor, tenant_id, latitude, longitude, supplied_accuracy, office_latitude, office_longitude, radius):
-    cursor.execute("SELECT gps_fence FROM company_profile WHERE tenant_id=%s ORDER BY id DESC LIMIT 1", (tenant_id,))
+def geofence(cursor, tenant_id, latitude, longitude, supplied_accuracy):
+    cursor.execute(
+        "SELECT gps_fence,office_latitude,office_longitude,geofence_radius_meters "
+        "FROM company_profile WHERE tenant_id=%s ORDER BY id DESC LIMIT 1",
+        (tenant_id,),
+    )
     profile = cursor.fetchone()
-    enabled = profile is None or bool(profile.get("gps_fence") if isinstance(profile, dict) else profile[0])
+    if not profile:
+        raise AttendanceError("Office attendance is not configured for this organization")
+    if not isinstance(profile, dict):
+        profile = {
+            "gps_fence": profile[0],
+            "office_latitude": profile[1],
+            "office_longitude": profile[2],
+            "geofence_radius_meters": profile[3],
+        }
+    enabled = bool(profile.get("gps_fence"))
     if not enabled:
-        return {"enabled": False, "distance": Decimal("0"), "radius": Decimal(str(radius)), "accuracy": Decimal("0"), "effective_radius": Decimal(str(radius))}
+        return {"enabled": False, "distance": Decimal("0"), "radius": Decimal("0"), "accuracy": Decimal("0"), "effective_radius": Decimal("0")}
+    office_latitude = profile.get("office_latitude")
+    office_longitude = profile.get("office_longitude")
+    radius = profile.get("geofence_radius_meters")
+    if office_latitude is None or office_longitude is None or radius is None:
+        raise AttendanceError("Office geofence is not configured for this organization")
     radius_value = finite_decimal(radius, "configured radius", Decimal("0"))
     gps_accuracy = accuracy(supplied_accuracy)
     measured = distance_meters(latitude, longitude, office_latitude, office_longitude)
     effective = radius_value + min(gps_accuracy, MAX_GPS_TOLERANCE_METERS)
     if measured > effective:
-        raise AttendanceError("GPS validation failed")
+        measured_display = measured.quantize(Decimal("0.1"))
+        radius_display = radius_value.quantize(Decimal("0.1"))
+        raise AttendanceError(
+            f"You are outside the allowed office radius. "
+            f"Current distance: {measured_display} m; configured radius: {radius_display} m."
+        )
     return {"enabled": True, "distance": measured, "radius": radius_value, "accuracy": gps_accuracy, "effective_radius": effective}
 
 

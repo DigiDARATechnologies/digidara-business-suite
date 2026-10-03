@@ -1,7 +1,6 @@
 from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
-from config import get_office_coordinates, get_allowed_radius
 import datetime
 import logging
 from decimal import Decimal
@@ -115,8 +114,7 @@ def create_checkin():
                 conn.rollback(); cursor.close(); conn.close()
                 return jsonify({"success": False, "message": "Location is required for office check-in"}), 400
             try:
-                result = geofence(cursor, g.tenant_id, latitude, longitude, accuracy,
-                                  *get_office_coordinates(), get_allowed_radius())
+                result = geofence(cursor, g.tenant_id, latitude, longitude, accuracy)
                 distance = result['distance']
             except AttendanceError as exc:
                 conn.rollback(); cursor.close(); conn.close()
@@ -208,26 +206,35 @@ def create_checkin():
         """, (g.tenant_id, employee_id, employee_id, latitude, longitude, initial_status, event_time, session_number, distance, work_mode))
         checkin_id = cursor.lastrowid
 
-        if work_mode == 'WFH':
-            cursor.execute(
-                "SELECT id FROM attendance WHERE tenant_id=%s AND employee_id=%s AND date=%s ORDER BY id LIMIT 1",
-                (g.tenant_id, employee_id, today)
-            )
-            attendance_record = cursor.fetchone()
-            if attendance_record:
-                cursor.execute("""
-                    UPDATE attendance
-                    SET check_in_time = COALESCE(check_in_time, %s),
-                        status = 'WFH',
-                        remarks = 'Work From Home session'
-                    WHERE id=%s AND tenant_id=%s
-                """, (event_time, attendance_record['id'], g.tenant_id))
-            else:
-                cursor.execute("""
-                    INSERT INTO attendance
-                    (tenant_id, employee_id, date, check_in_time, total_hours, status, remarks)
-                    VALUES (%s, %s, %s, %s, 0, 'WFH', 'Work From Home session')
-                """, (g.tenant_id, employee_id, today, event_time))
+        attendance_source = 'WFH' if work_mode == 'WFH' else 'GEOFENCE'
+        cursor.execute(
+            "SELECT id,attendance_source,check_in_time FROM attendance "
+            "WHERE tenant_id=%s AND employee_id=%s AND date=%s ORDER BY id LIMIT 1 FOR UPDATE",
+            (g.tenant_id, employee_id, today)
+        )
+        attendance_record = cursor.fetchone()
+        attendance_status = 'WFH' if work_mode == 'WFH' else ('Late' if event_time.hour >= 10 else 'Present')
+        attendance_remarks = 'Work From Home session' if work_mode == 'WFH' else 'Geofence: Office check-in'
+        if attendance_record:
+            existing_source = attendance_record.get('attendance_source') or 'MANUAL'
+            merged_source = existing_source if existing_source in (attendance_source, 'MIXED') else 'MIXED'
+            cursor.execute("""
+                UPDATE attendance
+                SET check_in_time=CASE
+                        WHEN check_in_time IS NULL OR %s < check_in_time THEN %s
+                        ELSE check_in_time
+                    END,
+                    status=%s, remarks=%s, attendance_source=%s
+                WHERE id=%s AND tenant_id=%s
+            """, (event_time, event_time, attendance_status, attendance_remarks,
+                  merged_source, attendance_record['id'], g.tenant_id))
+        else:
+            cursor.execute("""
+                INSERT INTO attendance
+                (tenant_id,employee_id,date,check_in_time,total_hours,status,remarks,attendance_source)
+                VALUES (%s,%s,%s,%s,0,%s,%s,%s)
+            """, (g.tenant_id, employee_id, today, event_time, attendance_status,
+                  attendance_remarks, attendance_source))
 
         conn.commit()
 
@@ -255,7 +262,7 @@ def create_checkin():
         logger.exception("Failed to create check-in")
         return jsonify({
             "success": False,
-            "message": "Could not start the WFH session",
+            "message": "Could not start the attendance session",
             "code": "CHECKIN_UNAVAILABLE",
         }), 500
 
@@ -318,8 +325,7 @@ def create_checkout():
                 return jsonify({"success": False, "message": "Location is required for office checkout"}), 400
 
             try:
-                geofence(cursor, g.tenant_id, latitude, longitude, data.get('accuracy', 0),
-                         *get_office_coordinates(), get_allowed_radius())
+                geofence(cursor, g.tenant_id, latitude, longitude, data.get('accuracy', 0))
             except AttendanceError as exc:
                 conn.rollback(); cursor.close(); conn.close()
                 return jsonify({"success": False, "message": str(exc)}), 400
@@ -333,8 +339,7 @@ def create_checkout():
             WHERE id=%s AND tenant_id=%s
         """, (event_time, active['id'], g.tenant_id))
 
-        if active.get('work_mode') == 'WFH':
-            cursor.execute("""
+        cursor.execute("""
                 SELECT
                     MIN(checkin_time) AS first_checkin,
                     MAX(checkout_time) AS last_checkout,
@@ -343,8 +348,9 @@ def create_checkout():
                 WHERE employee_id=%s AND tenant_id=%s
                   AND DATE(checkin_time) = %s
                   AND checkout_time IS NOT NULL
-            """, (employee_id, g.tenant_id, active['checkin_time'].date()))
-            work_time = cursor.fetchone()
+        """, (employee_id, g.tenant_id, active['checkin_time'].date()))
+        work_time = cursor.fetchone()
+        if active.get('work_mode') == 'WFH':
             cursor.execute("""
                 UPDATE attendance
                 SET check_in_time = COALESCE(check_in_time, %s),
@@ -358,6 +364,20 @@ def create_checkout():
                 work_time['last_checkout'],
                 work_time['worked_hours'],
                 employee_id, g.tenant_id,
+                active['checkin_time'].date()
+            ))
+        else:
+            cursor.execute("""
+                UPDATE attendance
+                SET check_in_time=COALESCE(check_in_time,%s),
+                    check_out_time=%s,
+                    total_hours=%s,
+                    status=CASE WHEN HOUR(COALESCE(check_in_time,%s)) >= 10 THEN 'Late' ELSE 'Present' END,
+                    remarks='Geofence: Office work time recorded'
+                WHERE employee_id=%s AND tenant_id=%s AND date=%s
+            """, (
+                work_time['first_checkin'], work_time['last_checkout'], work_time['worked_hours'],
+                work_time['first_checkin'], employee_id, g.tenant_id,
                 active['checkin_time'].date()
             ))
 

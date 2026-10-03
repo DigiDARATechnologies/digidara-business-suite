@@ -173,12 +173,13 @@ export default function AttendanceDetailed() {
                 escapeCsv(formatTime(record?.check_in_time)),
                 escapeCsv(formatTime(record?.check_out_time)),
                 escapeCsv(formatWorkingHours(record, isActive)),
-                escapeCsv(record?.status || "Not set")
+                escapeCsv(record?.status || "Not set"),
+                escapeCsv(record?.attendance_source || "MANUAL")
             ].join(",");
         });
 
         const csv = [
-            "Employee ID,Employee Name,Check-In,Check-Out,Total Working Hours,Status",
+            "Employee ID,Employee Name,Check-In,Check-Out,Total Working Hours,Status,Source",
             ...rows
         ].join("\n");
         const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -270,8 +271,8 @@ export default function AttendanceDetailed() {
                         <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">{filteredRecords.length} records</span>
                     </CardHeader>
                     <CardContent className="p-3 sm:p-4">
-                        <div className="hidden grid-cols-[.7fr_1.3fr_1fr_1fr_1fr_1fr] gap-4 px-4 py-2 lg:grid">
-                            {["Employee ID", "Employee Name", "Check-In", "Check-Out", "Working Hours", "Status"].map((heading) => (
+                        <div className="hidden grid-cols-[.7fr_1.3fr_1fr_1fr_1fr_1fr_.8fr] gap-4 px-4 py-2 lg:grid">
+                            {["Employee ID", "Employee Name", "Check-In", "Check-Out", "Working Hours", "Status", "Source"].map((heading) => (
                                 <p key={heading} className="text-[10px] font-black uppercase tracking-wider text-[#6B7280]">{heading}</p>
                             ))}
                         </div>
@@ -297,7 +298,7 @@ export default function AttendanceDetailed() {
                                 return (
                                     <div
                                         key={String(record?.id ?? `${employeeId}-${getDateKey(record?.date)}`)}
-                                        className="grid min-w-0 grid-cols-2 gap-4 rounded-xl border border-[#E5E7EB] bg-white p-4 lg:grid-cols-[.7fr_1.3fr_1fr_1fr_1fr_1fr] lg:items-center"
+                                        className="grid min-w-0 grid-cols-2 gap-4 rounded-xl border border-[#E5E7EB] bg-white p-4 lg:grid-cols-[.7fr_1.3fr_1fr_1fr_1fr_1fr_.8fr] lg:items-center"
                                     >
                                         <div className="min-w-0">
                                             <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Employee ID</p>
@@ -332,6 +333,12 @@ export default function AttendanceDetailed() {
                                             <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Status</p>
                                             <span className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${getStatusClasses(status)}`}>
                                                 {status}
+                                            </span>
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="mb-1 text-[9px] font-black uppercase text-[#6B7280] lg:hidden">Source</p>
+                                            <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-700">
+                                                {record?.attendance_source || "MANUAL"}
                                             </span>
                                         </div>
                                     </div>

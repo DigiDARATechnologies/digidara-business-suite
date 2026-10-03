@@ -26,33 +26,7 @@ interface TodayStatusResponse {
   message?: string;
 }
 
-// ─── Office Configuration ─────────────────────────────────────────────────────
-
-const DEBUG_USE_MY_LOCATION_AS_OFFICE = false;
-const OFFICE_LATITUDE               = 10.8315; // Trichy Office
-const OFFICE_LONGITUDE              = 78.6937; // Trichy Office
-const MAX_ALLOWED_RADIUS_METERS     = 100;
 const MAX_SESSIONS_PER_DAY          = 3;
-const BYPASS_GEOFENCING             = true;
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371e3; // meters
-  const phi1 = lat1 * Math.PI / 180;
-  const phi2 = lat2 * Math.PI / 180;
-  const dPhi = (lat2 - lat1) * Math.PI / 180;
-  const dLambda = (lon2 - lon1) * Math.PI / 180;
-
-  const a =
-    Math.sin(dPhi / 2) * Math.sin(dPhi / 2) +
-    Math.cos(phi1) * Math.cos(phi2) *
-    Math.sin(dLambda / 2) * Math.sin(dLambda / 2);
-
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-  return R * c;
-}
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
@@ -63,10 +37,6 @@ export function useCheckInReliable() {
   const [todayStatus, setTodayStatus]         = useState<TodayStatusResponse | null>(null);
   const [gpsError, setGpsError]               = useState<string | null>(null);
   const { toast } = useToast();
-
-  const getOfficeLocation = () => {
-    return { lat: OFFICE_LATITUDE, lng: OFFICE_LONGITUDE };
-  };
 
   // ── Fetch today's sessions ────────────────────────────────────────────────
 
@@ -183,24 +153,14 @@ export function useCheckInReliable() {
       const location = await getCurrentLocation();
       const { latitude, longitude, accuracy } = location;
 
-      const officeCoords = { lat: OFFICE_LATITUDE, lng: OFFICE_LONGITUDE };
-      const distance = calculateDistance(latitude, longitude, officeCoords.lat, officeCoords.lng);
-
-      // Apply Accuracy Tolerance
-      const effectiveRadius = MAX_ALLOWED_RADIUS_METERS + accuracy;
-
-      if (!BYPASS_GEOFENCING && distance > effectiveRadius) {
-        throw new Error(`You are ${Math.round(distance)} meters away from office`);
-      }
-
       toast({
-        title: '✅ Location Verified',
-        description: `${distance.toFixed(1)}m from office (Accuracy: ±${Math.round(accuracy)}m). Processing check-in...`,
+        title: '✅ Location Captured',
+        description: `Accuracy: ±${Math.round(accuracy)}m. Your organization’s office fence will now be verified.`,
       });
 
       const response = await fetchWithAuth('/api/checkin', {
         method: 'POST',
-        body: JSON.stringify({ employee_id: employeeId, latitude, longitude, distance, accuracy }),
+        body: JSON.stringify({ employee_id: employeeId, latitude, longitude, accuracy }),
       });
 
       const contentType = response.headers.get('content-type');
@@ -347,19 +307,9 @@ export function useCheckInReliable() {
       const location = await getCurrentLocation();
       const { latitude, longitude, accuracy } = location;
 
-      const officeCoords = { lat: OFFICE_LATITUDE, lng: OFFICE_LONGITUDE };
-      const distance = calculateDistance(latitude, longitude, officeCoords.lat, officeCoords.lng);
-
-      // Apply Accuracy Tolerance
-      const effectiveRadius = MAX_ALLOWED_RADIUS_METERS + accuracy;
-
-      if (!BYPASS_GEOFENCING && distance > effectiveRadius) {
-        throw new Error(`You are ${Math.round(distance)} meters away from office`);
-      }
-
       const response = await fetchWithAuth('/api/checkout', {
         method: 'POST',
-        body: JSON.stringify({ employee_id: employeeId, latitude, longitude, distance, accuracy }),
+        body: JSON.stringify({ employee_id: employeeId, latitude, longitude, accuracy }),
       });
 
       const contentType = response.headers.get('content-type');
@@ -428,9 +378,6 @@ export function useCheckInReliable() {
     checkTodayStatus,
     clearTodayStatus,
     clearGpsError,
-    officeLatitude:  OFFICE_LATITUDE,
-    officeLongitude: OFFICE_LONGITUDE,
-    maxRadius:       MAX_ALLOWED_RADIUS_METERS,
     maxSessions:     MAX_SESSIONS_PER_DAY,
   };
 }

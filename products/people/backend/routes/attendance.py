@@ -360,7 +360,7 @@ def get_detailed_attendance():
                COALESCE(NULLIF(e.designation, ''), (SELECT CASE WHEN c.role='EMPLOYEE' THEN 'Employee' ELSE 'Admin' END FROM tenant_memberships c
                 WHERE c.employee_id=e.id AND c.tenant_id=e.tenant_id ORDER BY c.id DESC LIMIT 1)) AS role,
                a.employee_id, a.date, a.check_in_time, a.check_out_time,
-               a.status, a.total_hours, a.remarks
+               a.status, a.total_hours, a.remarks, a.attendance_source
         FROM attendance a
         JOIN employees e ON a.employee_id=e.id AND a.tenant_id=e.tenant_id
     """
@@ -436,6 +436,7 @@ def get_detailed_attendance():
             'check_out_time': None,
             'status': record_status,
             'total_hours': 0,
+            'attendance_source': 'SYSTEM',
             'remarks': (
                 target_holiday['name']
                 if target_holiday

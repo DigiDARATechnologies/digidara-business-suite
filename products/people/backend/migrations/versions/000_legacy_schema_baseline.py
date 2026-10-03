@@ -27,6 +27,7 @@ TABLES = [
     total_hours DECIMAL(5, 2) DEFAULT 0.00,
     status VARCHAR(20) DEFAULT 'Absent',
     remarks VARCHAR(500),
+    attendance_source VARCHAR(20) NOT NULL DEFAULT 'MANUAL',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE
 )""",
@@ -76,7 +77,10 @@ TABLES = [
     shift_start TIME DEFAULT '09:00:00',
     shift_end TIME DEFAULT '18:00:00',
     auto_checkout BOOLEAN DEFAULT TRUE,
-    gps_fence BOOLEAN DEFAULT TRUE,
+    gps_fence BOOLEAN DEFAULT FALSE,
+    office_latitude DECIMAL(10,7) NULL,
+    office_longitude DECIMAL(10,7) NULL,
+    geofence_radius_meters INT NULL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 )""",
     """CREATE TABLE IF NOT EXISTS employee_credentials (

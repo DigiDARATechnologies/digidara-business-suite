@@ -1,6 +1,7 @@
 """Tenant-specific Company Profile API contract tests (no database required)."""
 import json
 import pytest
+from decimal import Decimal
 from unittest.mock import patch
 
 from flask import Flask, g
@@ -135,3 +136,61 @@ def test_save_accepts_http_and_https_company_profile_links():
         })
 
     assert response.status_code == 200
+
+
+def test_save_persists_tenant_office_geofence_configuration():
+    cursor = Cursor([(9,)])
+    conn = Connection(cursor)
+    with patch("routes.settings.get_db_connection", return_value=conn), \
+         patch("routes.settings.write_audit"):
+        response = _client().post("/api/company/", json={
+            "company_name": "Acme",
+            "gps_fence": True,
+            "office_latitude": "12.9715987",
+            "office_longitude": "77.5945627",
+            "geofence_radius_meters": "150",
+        })
+
+    assert response.status_code == 200
+    update_sql, update_params = cursor.executed[1]
+    assert "office_latitude=%s" in update_sql
+    assert "office_longitude=%s" in update_sql
+    assert "geofence_radius_meters=%s" in update_sql
+    assert update_params[-6:-3] == (Decimal("12.9715987"), Decimal("77.5945627"), 150)
+
+
+def test_save_rejects_enabled_fence_without_office_coordinates():
+    cursor = Cursor([])
+    with patch("routes.settings.get_db_connection", return_value=Connection(cursor)):
+        response = _client().post("/api/company/", json={
+            "company_name": "Acme",
+            "gps_fence": True,
+            "geofence_radius_meters": 100,
+        })
+
+    assert response.status_code == 400
+    assert "required" in response.json["message"]
+    assert cursor.executed == []
+
+
+@pytest.mark.parametrize("field,value", [
+    ("office_latitude", 91),
+    ("office_longitude", -181),
+    ("geofence_radius_meters", 24),
+    ("geofence_radius_meters", 5001),
+])
+def test_save_rejects_invalid_office_geofence_values(field, value):
+    payload = {
+        "company_name": "Acme",
+        "gps_fence": False,
+        "office_latitude": 10,
+        "office_longitude": 20,
+        "geofence_radius_meters": 100,
+        field: value,
+    }
+    cursor = Cursor([])
+    with patch("routes.settings.get_db_connection", return_value=Connection(cursor)):
+        response = _client().post("/api/company/", json=payload)
+
+    assert response.status_code == 400
+    assert cursor.executed == []

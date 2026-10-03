@@ -5,6 +5,7 @@ from db import get_db_connection
 from authorization import require_permission
 from services.audit_service import write_audit, close_safely
 import json
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 settings_bp = Blueprint('settings', __name__)
@@ -201,9 +202,39 @@ def save_company():
         camel = camel[0].lower() + camel[1:]
         return data.get(key, data.get(camel, default))
 
+    def decimal_field(key, minimum, maximum):
+        value = get_val(key)
+        if value in (None, ''):
+            return None
+        try:
+            parsed = Decimal(str(value))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValueError(key)
+        if not parsed.is_finite() or parsed < Decimal(str(minimum)) or parsed > Decimal(str(maximum)):
+            raise ValueError(key)
+        return parsed
+
+    try:
+        office_latitude = decimal_field('office_latitude', -90, 90)
+        office_longitude = decimal_field('office_longitude', -180, 180)
+        geofence_radius = decimal_field('geofence_radius_meters', 25, 5000)
+    except ValueError as exc:
+        return jsonify({'success': False, 'message': f'Invalid {exc.args[0].replace("_", " ")}.'}), 400
+
+    raw_gps_fence = get_val('gps_fence', False)
+    gps_fence = raw_gps_fence if isinstance(raw_gps_fence, bool) else str(raw_gps_fence).strip().lower() in {'1', 'true', 'yes', 'on'}
+    if geofence_radius is not None and geofence_radius != geofence_radius.to_integral_value():
+        return jsonify({'success': False, 'message': 'Invalid geofence radius meters.'}), 400
+    if gps_fence and (office_latitude is None or office_longitude is None or geofence_radius is None):
+        return jsonify({
+            'success': False,
+            'message': 'Office latitude, longitude, and radius are required when GPS Fence is enabled.',
+        }), 400
+
     fields = [
         'company_name', 'address', 'contact', 'tax_id',
-        'shift_start', 'shift_end', 'auto_checkout', 'gps_fence', 'profile_details'
+        'shift_start', 'shift_end', 'auto_checkout', 'gps_fence',
+        'office_latitude', 'office_longitude', 'geofence_radius_meters', 'profile_details'
     ]
     conn = get_db_connection()
     has_support_email = True  # Guaranteed by ordered migrations.
@@ -211,7 +242,9 @@ def save_company():
     values = [
         get_val('company_name'), get_val('address'), get_val('contact'), get_val('tax_id'),
         get_val('shift_start', '09:00:00'), get_val('shift_end', '18:00:00'),
-        get_val('auto_checkout', True), get_val('gps_fence', True), json.dumps(details)
+        get_val('auto_checkout', True), gps_fence,
+        office_latitude, office_longitude, int(geofence_radius) if geofence_radius is not None else None,
+        json.dumps(details)
     ]
     if has_support_email:
         fields.insert(4, 'support_email')

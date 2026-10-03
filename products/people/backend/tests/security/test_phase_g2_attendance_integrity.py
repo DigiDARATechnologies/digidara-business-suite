@@ -22,11 +22,11 @@ def test_coordinates_invalid(lat,lon):
     with pytest.raises(integrity.AttendanceError): integrity.coordinates(lat,lon)
 
 
-@pytest.mark.parametrize("value,expected", [(None,'0'),(0,'0'),('0.1','0.1'),(25,'25'),(50,'50')])
+@pytest.mark.parametrize("value,expected", [(None,'0'),(0,'0'),('0.1','0.1'),(25,'25'),(50,'50'),(500,'500'),(25000,'25000')])
 def test_accuracy_valid(value,expected): assert integrity.accuracy(value)==Decimal(expected)
 
 
-@pytest.mark.parametrize("value", [-1,50.01,100,'NaN','Infinity','-Infinity',True,False,'bad',[],{}])
+@pytest.mark.parametrize("value", [-1,'NaN','Infinity','-Infinity',True,False,'bad',[],{}])
 def test_accuracy_invalid(value):
     with pytest.raises(integrity.AttendanceError): integrity.accuracy(value)
 
@@ -38,29 +38,68 @@ class Cursor:
 
 
 def test_missing_profile_enforces_and_exact_location_passes():
-    result=integrity.geofence(Cursor(None),7,10,20,0,10,20,100)
-    assert result['enabled'] and result['distance']==0
+    with pytest.raises(integrity.AttendanceError, match="not configured"):
+        integrity.geofence(Cursor(None),7,10,20,0)
 
 
 def test_explicit_disabled_profile_preserved_without_coordinates():
-    result=integrity.geofence(Cursor({'gps_fence':0}),7,None,None,'bad',10,20,100)
+    result=integrity.geofence(Cursor({'gps_fence':0,'office_latitude':None,'office_longitude':None,'geofence_radius_meters':None}),7,None,None,'bad')
     assert not result['enabled']
 
 
 def test_accuracy_tolerance_is_capped():
-    cursor=Cursor({'gps_fence':1})
-    result=integrity.geofence(cursor,7,0,0,50,0,0,100)
+    cursor=Cursor({'gps_fence':1,'office_latitude':0,'office_longitude':0,'geofence_radius_meters':100})
+    result=integrity.geofence(cursor,7,0,0,50)
+    assert result['effective_radius']==Decimal('125')
+
+
+def test_coarse_browser_accuracy_does_not_expand_geofence_beyond_cap():
+    cursor=Cursor({'gps_fence':1,'office_latitude':0,'office_longitude':0,'geofence_radius_meters':100})
+    result=integrity.geofence(cursor,7,0,0,25000)
+    assert result['accuracy']==Decimal('25000')
     assert result['effective_radius']==Decimal('125')
 
 
 def test_just_outside_effective_boundary_rejected(monkeypatch):
     monkeypatch.setattr(integrity,'distance_meters',lambda *a:Decimal('125.0001'))
-    with pytest.raises(integrity.AttendanceError): integrity.geofence(Cursor(None),1,0,0,50,0,0,100)
+    profile={'gps_fence':1,'office_latitude':0,'office_longitude':0,'geofence_radius_meters':100}
+    with pytest.raises(integrity.AttendanceError, match=r"outside the allowed office radius.*Current distance: 125.0 m; configured radius: 100.0 m"):
+        integrity.geofence(Cursor(profile),1,0,0,50)
 
 
 def test_exact_effective_boundary_allowed(monkeypatch):
     monkeypatch.setattr(integrity,'distance_meters',lambda *a:Decimal('125'))
-    assert integrity.geofence(Cursor(None),1,0,0,50,0,0,100)['distance']==125
+    profile={'gps_fence':1,'office_latitude':0,'office_longitude':0,'geofence_radius_meters':100}
+    assert integrity.geofence(Cursor(profile),1,0,0,50)['distance']==125
+
+
+def test_configured_500_meter_radius_accepts_employee_within_radius(monkeypatch):
+    monkeypatch.setattr(integrity,'distance_meters',lambda *a:Decimal('499.9'))
+    profile={'gps_fence':1,'office_latitude':0,'office_longitude':0,'geofence_radius_meters':500}
+    assert integrity.geofence(Cursor(profile),1,0,0,0)['distance']==Decimal('499.9')
+
+
+def test_configured_500_meter_radius_rejects_employee_outside_radius_without_accuracy_tolerance(monkeypatch):
+    monkeypatch.setattr(integrity,'distance_meters',lambda *a:Decimal('500.1'))
+    profile={'gps_fence':1,'office_latitude':0,'office_longitude':0,'geofence_radius_meters':500}
+    with pytest.raises(integrity.AttendanceError, match=r"Current distance: 500.1 m; configured radius: 500.0 m"):
+        integrity.geofence(Cursor(profile),1,0,0,0)
+
+
+def test_each_tenant_geofence_uses_its_own_profile_coordinates(monkeypatch):
+    observed=[]
+    monkeypatch.setattr(integrity,'distance_meters',lambda lat,lon,office_lat,office_lon: observed.append((office_lat,office_lon)) or Decimal('1'))
+    first={'gps_fence':1,'office_latitude':10.1,'office_longitude':20.2,'geofence_radius_meters':100}
+    second={'gps_fence':1,'office_latitude':30.3,'office_longitude':40.4,'geofence_radius_meters':250}
+    assert integrity.geofence(Cursor(first),1,10,20,1)['radius']==100
+    assert integrity.geofence(Cursor(second),2,30,40,1)['radius']==250
+    assert observed==[(10.1,20.2),(30.3,40.4)]
+
+
+def test_enabled_geofence_requires_complete_office_configuration():
+    profile={'gps_fence':1,'office_latitude':None,'office_longitude':20,'geofence_radius_meters':100}
+    with pytest.raises(integrity.AttendanceError, match="not configured"):
+        integrity.geofence(Cursor(profile),1,10,20,1)
 
 
 @pytest.mark.parametrize('start,end',[(datetime(2026,9,8,22),datetime(2026,9,9,6)),(datetime(2026,9,9,9),datetime(2026,9,9,9))])
