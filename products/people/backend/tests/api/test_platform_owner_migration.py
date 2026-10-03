@@ -32,10 +32,13 @@ def test_existing_digidara_company_admin_is_promoted_once():
         "UPDATE tenant_memberships SET role='PLATFORM_SUPER_ADMIN' WHERE id=%s",
         (42,),
     )
+    queries = [query for query, _ in connection.db_cursor.executed]
+    assert queries[0] == "DROP TRIGGER IF EXISTS people_session_membership_revoke"
+    assert queries[1].startswith("CREATE TRIGGER people_session_membership_revoke")
 
 
 def test_existing_platform_owner_is_not_reassigned():
     migration = import_module("migrations.versions.021_platform_super_admin")
     connection = Connection([(7,)])
     migration.upgrade(connection)
-    assert len(connection.db_cursor.executed) == 1
+    assert len(connection.db_cursor.executed) == 3

@@ -9,6 +9,27 @@ platform owner when no platform owner has already been assigned.
 def upgrade(conn):
     cursor = conn.cursor()
     try:
+        # Restored production dumps retain the original database account as
+        # this trigger's DEFINER. The disposable real-data migration gate uses
+        # a different account, so any membership UPDATE would otherwise fail
+        # with MySQL 1449. Recreate the application-owned trigger under the
+        # current migration account without changing its behavior.
+        cursor.execute("DROP TRIGGER IF EXISTS people_session_membership_revoke")
+        cursor.execute("""
+            CREATE TRIGGER people_session_membership_revoke
+            AFTER UPDATE ON tenant_memberships FOR EACH ROW
+            BEGIN
+                IF NEW.status <> 'ACTIVE'
+                   OR OLD.user_id <> NEW.user_id
+                   OR OLD.tenant_id <> NEW.tenant_id
+                   OR NOT (OLD.employee_id <=> NEW.employee_id) THEN
+                    UPDATE refresh_tokens
+                    SET revoked_at=COALESCE(revoked_at,CURRENT_TIMESTAMP)
+                    WHERE membership_id=OLD.id;
+                END IF;
+            END
+        """)
+
         cursor.execute("""
             SELECT tm.id
             FROM tenant_memberships tm
