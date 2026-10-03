@@ -172,6 +172,16 @@ def _classify_query(message: str):
     # operational rules; "how many/much" data queries are unaffected.
     if re.search(r"\bhow\s+(?:do|to|can|should)\b", message, re.I):
         return (False, "workflow_guidance")
+    # Personal worked-time questions are attendance data, while general
+    # "working hours" questions remain company shift-configuration requests.
+    if re.search(
+        r"\bmy\s+(?:total\s+)?(?:working|worked|work)\s+(?:hours?|time)\b"
+        r"|\bhow\s+(?:many|much)\s+hours?\s+(?:did|have)\s+i\s+work(?:ed)?\b"
+        r"|\b(?:total\s+)?hours?\s+i\s+(?:worked|have worked)\b",
+        message,
+        re.I,
+    ):
+        return (True, "attendance")
     strong = _STRONG_OPERATIONAL.search(message) is not None
     if strong:
         for domain, pattern in OPERATIONAL_DOMAIN_PATTERNS:

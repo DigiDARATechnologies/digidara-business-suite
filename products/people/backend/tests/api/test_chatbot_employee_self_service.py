@@ -30,7 +30,29 @@ def test_employee_can_read_own_attendance(context_app, monkeypatch):
         assert result["authorized"] is True
         assert result["intent"] == "own_attendance"
         assert "2 recorded days" in result["response"]
-        assert "15.50" in result["response"]
+        assert "15h 30m" in result["response"]
+        assert "15.50 decimal hours" in result["response"]
+    finally:
+        context.pop()
+
+
+def test_employee_working_hours_uses_attendance_and_human_duration(context_app, monkeypatch):
+    context = _employee_context(context_app)
+    try:
+        monkeypatch.setattr(live, "today_local", lambda: date(2026, 10, 3))
+        monkeypatch.setattr(live, "_query", lambda sql, params, one=False: [
+            {"status": "Late", "total_hours": 0.92},
+        ])
+        for question in (
+            "What are my working hours today?",
+            "How many hours did I work today?",
+            "Total hours I worked today",
+        ):
+            assert classify_query(question) == (True, "attendance")
+            result = live.route_live_data(question, 41, SELF_ONLY)
+            assert result["intent"] == "own_attendance", question
+            assert "0h 55m" in result["response"], question
+            assert "0.92 decimal hours" in result["response"], question
     finally:
         context.pop()
 

@@ -160,6 +160,13 @@ def _current_employee_id():
     return getattr(g, "employee_id", None)
 
 
+def _duration_label(decimal_hours):
+    """Render stored decimal hours as the same hours/minutes users see in UI."""
+    value = max(float(decimal_hours or 0), 0.0)
+    total_minutes = int(round(value * 60))
+    return f"{total_minutes // 60}h {total_minutes % 60}m"
+
+
 def own_attendance(text, tenant_id):
     employee_id = _current_employee_id()
     if employee_id is None:
@@ -180,7 +187,8 @@ def own_attendance(text, tenant_id):
         total_hours += float(row.get("total_hours") or 0)
     breakdown = ", ".join(f"{status}: {count}" for status, count in sorted(counts.items()))
     return (f"Your attendance for {period['label']}: {len(rows)} recorded day"
-            f"{'s' if len(rows) != 1 else ''} ({breakdown}). Total recorded hours: {total_hours:.2f}.")
+            f"{'s' if len(rows) != 1 else ''} ({breakdown}). "
+            f"Total recorded time: {_duration_label(total_hours)} ({total_hours:.2f} decimal hours).")
 
 
 def own_leave_balance(text, tenant_id):
@@ -1201,7 +1209,11 @@ LIVE_DATA_INTENTS = [
  Intent("company_policy","policies",("policies.read",),_company_policy_question,policy),
  Intent("next_holiday","holidays",("employee.self.read","reports.read"),lambda s:bool(re.search(r"\bnext\s+(?:company\s+)?holiday\b|\bwhen\s+is\s+.*\bholiday\b",s,re.I)),next_holiday),
  Intent("own_leave_balance","leave",("employee.self.read",),lambda s:bool(re.search(r"\b(?:my|i|i've|i have)\b.*\b(?:leave|leaves|pto)\b.*\b(?:balance|left|remaining|available)\b|\bhow many\b.*\b(?:leave|leaves|pto)\b.*\b(?:do i have|left|remaining)\b",s,re.I)),own_leave_balance),
- Intent("own_attendance","attendance",("employee.self.read",),lambda s:bool(re.search(r"\bmy\s+attendance\b|\battendance\b.*\b(?:for me|of mine)\b",s,re.I)),own_attendance),
+ Intent("own_attendance","attendance",("employee.self.read",),lambda s:bool(re.search(
+     r"\bmy\s+attendance\b|\battendance\b.*\b(?:for me|of mine)\b"
+     r"|\bmy\s+(?:total\s+)?(?:working|worked|work)\s+(?:hours?|time)\b"
+     r"|\bhow\s+(?:many|much)\s+hours?\s+(?:did|have)\s+i\s+work(?:ed)?\b"
+     r"|\b(?:total\s+)?hours?\s+i\s+(?:worked|have worked)\b",s,re.I)),own_attendance),
  Intent("own_tasks","tasks",("employee.self.read",),lambda s:bool(re.search(r"\bmy\b.*\b(?:tasks?|todos?|deliverables?)\b|\b(?:tasks?|todos?|deliverables?)\b.*\b(?:assigned to me|for me)\b",s,re.I)),own_tasks),
  Intent("workforce_summary","dashboard",("reports.read",),lambda s:re.search(r"workforce summary|today.?s hr summary|what.?s happening today",s,re.I),None),
  Intent("hr_dashboard","dashboard",("reports.read",),lambda s:re.search(r"\b(?:hr|workforce|management|organization|organisation)\s+dashboard\b|\b(?:organization|organisation)\s+summary\b|\bdaily\s+hr\s+report\b|\bexecutive\s+summary\b|\boperational\s+health\b",s,re.I),None),
