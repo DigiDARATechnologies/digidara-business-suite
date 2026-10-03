@@ -16,6 +16,7 @@ from services.password_policy import hash_password
 from services.tenant_deletion import delete_tenant_data
 from services.tenant_file_cleanup import CONTENT, DOCUMENT, PROFILE, retry_cleanup, schedule
 from services.workforce_validation import EMAIL_RE, ValidationError, generated_username, validate_employee_payload
+from session_security import revoke_user_sessions
 
 
 platform_bp = Blueprint("platform", __name__)
@@ -526,6 +527,79 @@ def create_organization_employee(tenant_id):
     delivery = deliver_activation(email, activation_token, token_id)
     write_audit("platform.organization.employee.create", "employee", employee_id, new_values={"tenant_id": tenant_id, "email": email})
     return jsonify({"success": True, "message": "Employee added and invited." if delivery["activation_email_sent"] else "Employee added, but the activation email was not sent.", "data": {"id": employee_id, "employee_number": employee_number, "email": email}, **delivery}), 201
+
+
+@platform_bp.route("/organizations/<int:tenant_id>/employees/<int:employee_id>/status", methods=["PATCH"])
+@require_platform_super_admin
+def update_organization_employee_status(tenant_id, employee_id):
+    data = request.get_json(silent=True) or {}
+    new_status = str(data.get("status") or "").strip().upper()
+    if new_status not in {"ACTIVE", "SUSPENDED"}:
+        return jsonify({"success": False, "error": "Status must be ACTIVE or SUSPENDED"}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT e.id,e.email,tm.id AS membership_id,tm.user_id,tm.role,tm.status,
+                   u.account_status,t.status AS tenant_status
+            FROM employees e
+            JOIN tenant_memberships tm ON tm.employee_id=e.id AND tm.tenant_id=e.tenant_id
+            JOIN users u ON u.id=tm.user_id AND u.tenant_id=tm.tenant_id
+            JOIN tenants t ON t.id=tm.tenant_id
+            WHERE e.id=%s AND e.tenant_id=%s
+            FOR UPDATE
+        """, (employee_id, tenant_id))
+        account = cursor.fetchone()
+        if not account:
+            return jsonify({"success": False, "error": "Employee account not found"}), 404
+        if account["role"] == "PLATFORM_SUPER_ADMIN" or account["user_id"] == getattr(g, "user_id", None):
+            return jsonify({"success": False, "error": "The current platform administrator cannot be suspended here."}), 409
+        if account["role"] not in {"COMPANY_ADMIN", "HR_ADMIN"}:
+            return jsonify({"success": False, "error": "This control is available for organization administrators only."}), 409
+        if new_status == "ACTIVE" and account["tenant_status"] != "ACTIVE":
+            return jsonify({"success": False, "error": "Activate the organization before activating its administrator."}), 409
+        if account["status"] == "ACTIVATION_REQUIRED":
+            return jsonify({"success": False, "error": "This administrator must complete account activation first."}), 409
+
+        old_status = account["status"]
+        if old_status != new_status:
+            user_status = "Active" if new_status == "ACTIVE" else "Suspended"
+            cursor.execute(
+                "UPDATE tenant_memberships SET status=%s WHERE id=%s AND tenant_id=%s",
+                (new_status, account["membership_id"], tenant_id),
+            )
+            cursor.execute(
+                "UPDATE users SET account_status=%s WHERE id=%s AND tenant_id=%s",
+                (user_status, account["user_id"], tenant_id),
+            )
+            cursor.execute(
+                "UPDATE employee_credentials SET account_status=%s WHERE employee_id=%s AND tenant_id=%s",
+                (user_status, employee_id, tenant_id),
+            )
+            if new_status == "SUSPENDED":
+                revoke_user_sessions(cursor, account["user_id"], "platform_admin_suspension")
+            write_audit(
+                "platform.organization.administrator.status.update",
+                "tenant_membership",
+                account["membership_id"],
+                old_values={"status": old_status},
+                new_values={"status": new_status},
+                metadata={"tenant_id": tenant_id, "employee_id": employee_id, "email": account["email"]},
+                connection=conn,
+            )
+        conn.commit()
+        action = "activated" if new_status == "ACTIVE" else "suspended"
+        return jsonify({
+            "success": True,
+            "message": f"{account['email']} was {action}.",
+            "data": {"id": employee_id, "status": new_status},
+        })
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        close_safely(cursor, conn)
 
 
 @platform_bp.route("/organizations/<int:tenant_id>/employees/<int:employee_id>", methods=["DELETE"])

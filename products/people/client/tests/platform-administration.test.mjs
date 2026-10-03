@@ -32,6 +32,9 @@ test('organization UI supports search, pagination, details and status updates', 
   assert.ok(details.includes('Delete organization'));
   assert.ok(details.includes('confirm_email'));
   assert.ok(details.includes('confirm_slug'));
+  assert.ok(details.includes('/employees/${employee.id}/status'));
+  assert.ok(details.includes('Suspend'));
+  assert.ok(details.includes('Activate'));
 });
 
 test('safe first version does not implement tenant impersonation or switching', () => {

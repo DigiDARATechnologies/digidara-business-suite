@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowLeft, Building2, ChevronLeft, ChevronRight, Clock3, Mail, MapPin, Plus, Search, ShieldCheck, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Ban, Building2, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Mail, MapPin, Plus, Search, ShieldCheck, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { Layout } from "@/components/layout";
@@ -27,6 +27,7 @@ export default function PlatformOrganizationDetails({ params }: { params: { id: 
   const [employeeLoading, setEmployeeLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [updatingEmployeeId, setUpdatingEmployeeId] = useState<number | null>(null);
   const [employeeForm, setEmployeeForm] = useState({ first_name: "", last_name: "", email: "", phone: "", department: "General", designation: "Employee", joining_date: "" });
 
   const load = useCallback(async () => {
@@ -120,6 +121,29 @@ export default function PlatformOrganizationDetails({ params }: { params: { id: 
     } catch (error: any) { toast.error(error.message || "Employee deletion failed"); }
   };
 
+  const updateAdministratorStatus = async (employee: any) => {
+    const currentStatus = String(employee.membership_status || "").toUpperCase();
+    const nextStatus = currentStatus === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+    const action = nextStatus === "ACTIVE" ? "Activate" : "Suspend";
+    if (!window.confirm(`${action} administrator ${employee.email}?`)) return;
+    setUpdatingEmployeeId(employee.id);
+    try {
+      const response = await fetchWithAuth(`/api/platform/organizations/${tenantId}/employees/${employee.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.success) throw new Error(payload.error || "Administrator status update failed");
+      toast.success(payload.message);
+      await Promise.all([load(), loadEmployees()]);
+    } catch (error: any) {
+      toast.error(error.message || "Administrator status update failed");
+    } finally {
+      setUpdatingEmployeeId(null);
+    }
+  };
+
   if (loading) return <Layout><div className="flex min-h-[50vh] items-center justify-center text-slate-500">Loading organization…</div></Layout>;
   if (!data) return <Layout><div className="mx-auto max-w-xl py-20 text-center"><p className="text-slate-600">Organization details are unavailable.</p><Button asChild className="mt-4"><Link href="/platform/organizations">Back to organizations</Link></Button></div></Layout>;
 
@@ -149,7 +173,7 @@ export default function PlatformOrganizationDetails({ params }: { params: { id: 
           <CardHeader className="gap-4 sm:flex-row sm:items-center sm:justify-between"><div><CardTitle className="text-base">Organization employees</CardTitle><p className="mt-1 text-sm text-slate-500">Add invited employees or permanently remove ordinary employee accounts.</p></div><Button disabled={organization.status !== "ACTIVE"} onClick={() => setAddOpen(true)}><Plus className="mr-2 h-4 w-4" />Add employee</Button></CardHeader>
           <CardContent className="p-0">
             <div className="border-y p-4"><div className="relative max-w-md"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input value={employeeSearch} onChange={(event) => { setEmployeeSearch(event.target.value); setEmployeePage(1); }} placeholder="Search employee name, email, or ID" className="pl-9" /></div></div>
-            <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-sm"><thead className="border-b bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">ID</th><th className="px-5 py-3">Employee</th><th className="px-5 py-3">Department</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody className="divide-y">{employeeLoading ? <tr><td colSpan={6} className="p-8 text-center text-slate-500">Loading employees…</td></tr> : employees.length ? employees.map((employee) => <tr key={employee.id}><td className="px-5 py-4 font-mono">#{employee.employee_number}</td><td className="px-5 py-4"><p className="font-bold">{employee.first_name} {employee.last_name}</p><p className="text-xs text-slate-500">{employee.email}</p></td><td className="px-5 py-4">{employee.department || "—"}</td><td className="px-5 py-4">{employee.membership_role?.replaceAll("_", " ") || employee.designation}</td><td className="px-5 py-4"><Badge variant="outline">{employee.membership_status || employee.status}</Badge></td><td className="px-5 py-4 text-right"><Button size="sm" variant="destructive" disabled={employee.membership_role !== "EMPLOYEE"} title={employee.membership_role !== "EMPLOYEE" ? "Administrators are protected" : undefined} onClick={() => void deleteEmployee(employee)}><Trash2 className="mr-2 h-4 w-4" />Delete</Button></td></tr>) : <tr><td colSpan={6} className="p-8 text-center text-slate-500">No employees found.</td></tr>}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-sm"><thead className="border-b bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-5 py-3">ID</th><th className="px-5 py-3">Employee</th><th className="px-5 py-3">Department</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody className="divide-y">{employeeLoading ? <tr><td colSpan={6} className="p-8 text-center text-slate-500">Loading employees…</td></tr> : employees.length ? employees.map((employee) => { const isAdministrator = ["COMPANY_ADMIN", "HR_ADMIN"].includes(employee.membership_role); const isActive = employee.membership_status === "ACTIVE"; return <tr key={employee.id}><td className="px-5 py-4 font-mono">#{employee.employee_number}</td><td className="px-5 py-4"><p className="font-bold">{employee.first_name} {employee.last_name}</p><p className="text-xs text-slate-500">{employee.email}</p></td><td className="px-5 py-4">{employee.department || "—"}</td><td className="px-5 py-4">{employee.membership_role?.replaceAll("_", " ") || employee.designation}</td><td className="px-5 py-4"><Badge variant="outline" className={isActive ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}>{employee.membership_status || employee.status}</Badge></td><td className="px-5 py-4 text-right">{isAdministrator ? <Button size="sm" variant={isActive ? "outline" : "default"} disabled={updatingEmployeeId === employee.id || employee.membership_status === "ACTIVATION_REQUIRED"} title={employee.membership_status === "ACTIVATION_REQUIRED" ? "Administrator must complete account activation first" : undefined} onClick={() => void updateAdministratorStatus(employee)}>{isActive ? <Ban className="mr-2 h-4 w-4" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}{updatingEmployeeId === employee.id ? "Updating…" : isActive ? "Suspend" : "Activate"}</Button> : <Button size="sm" variant="destructive" disabled={employee.membership_role !== "EMPLOYEE"} title={employee.membership_role !== "EMPLOYEE" ? "Platform administrators are protected" : undefined} onClick={() => void deleteEmployee(employee)}><Trash2 className="mr-2 h-4 w-4" />Delete</Button>}</td></tr>; }) : <tr><td colSpan={6} className="p-8 text-center text-slate-500">No employees found.</td></tr>}</tbody></table></div>
             <div className="flex items-center justify-between border-t bg-slate-50/50 px-5 py-4"><p className="text-xs text-slate-500">Page {employeePagination.page} of {employeePagination.total_pages} · {employeePagination.total} employees</p><div className="flex gap-2"><Button size="sm" variant="outline" disabled={employeePage <= 1} onClick={() => setEmployeePage((page) => Math.max(1, page - 1))}><ChevronLeft className="h-4 w-4" />Previous</Button><Button size="sm" variant="outline" disabled={employeePage >= employeePagination.total_pages} onClick={() => setEmployeePage((page) => page + 1)}>Next<ChevronRight className="h-4 w-4" /></Button></div></div>
           </CardContent>
         </Card>

@@ -98,6 +98,7 @@ def test_company_admin_cannot_list_platform_organizations(app, monkeypatch):
     ("delete", "/api/platform/organizations/2"),
     ("get", "/api/platform/organizations/2/employees"),
     ("post", "/api/platform/organizations/2/employees"),
+    ("patch", "/api/platform/organizations/2/employees/9/status"),
     ("delete", "/api/platform/organizations/2/employees/9"),
 ])
 def test_company_admin_cannot_mutate_platform_resources(app, monkeypatch, method, path):
@@ -181,3 +182,49 @@ def test_permanent_employee_delete_removes_google_identity_before_user():
     identity_delete = constants.index("DELETE FROM user_identities")
     user_delete = constants.index("DELETE FROM users")
     assert identity_delete < user_delete
+
+
+class AdministratorStatusCursor(FakeCursor):
+    def fetchone(self):
+        if "from employees e join tenant_memberships tm" in self.current:
+            return {
+                "id": 9,
+                "email": "admin@tenant.test",
+                "membership_id": 81,
+                "user_id": 44,
+                "role": "COMPANY_ADMIN",
+                "status": "ACTIVE",
+                "account_status": "Active",
+                "tenant_status": "ACTIVE",
+            }
+        return super().fetchone()
+
+
+class AdministratorStatusConnection(FakeConnection):
+    def cursor(self, dictionary=False):
+        return AdministratorStatusCursor(self.state, dictionary)
+
+
+def test_platform_admin_can_suspend_company_admin_and_revoke_sessions(app, monkeypatch):
+    connection = AdministratorStatusConnection()
+    revoked = []
+    audit = {}
+    monkeypatch.setattr(platform, "get_db_connection", lambda: connection)
+    monkeypatch.setattr(platform, "revoke_user_sessions", lambda cursor, user_id, reason: revoked.append((user_id, reason)))
+    monkeypatch.setattr(platform, "write_audit", lambda *args, **kwargs: audit.update({"args": args, "kwargs": kwargs}))
+
+    response = app.test_client().patch(
+        "/api/platform/organizations/2/employees/9/status",
+        json={"status": "SUSPENDED"},
+        headers={"X-Test-Role": "PLATFORM_SUPER_ADMIN", "X-Test-Tenant": "1"},
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["data"] == {"id": 9, "status": "SUSPENDED"}
+    queries = [query for query, _ in connection.state["queries"]]
+    assert any(query.startswith("update tenant_memberships set status") for query in queries)
+    assert any(query.startswith("update users set account_status") for query in queries)
+    assert any(query.startswith("update employee_credentials set account_status") for query in queries)
+    assert revoked == [(44, "platform_admin_suspension")]
+    assert audit["args"][:3] == ("platform.organization.administrator.status.update", "tenant_membership", 81)
+    assert connection.state["commits"] == 1
