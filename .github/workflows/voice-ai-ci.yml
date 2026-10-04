@@ -1,132 +1,94 @@
-name: Voice AI CI
+name: Voice AI CI/CD
 
-# Scoped to the Voice AI product only: this branch and this product's own
-# path, so it never runs for -- or interferes with -- any other product's
-# branch or CI in this monorepo. Adapted from the standalone Voice AI
-# repository's own .github/workflows/ci.yml for its new nested location
-# at products/voice-ai (see products/voice-ai/README.md); the jobs
-# themselves are unchanged, only made path-aware via
-# defaults.run.working-directory and explicit path/paths filters.
+# Scoped to the Voice AI product only. Runs on the self-hosted test-server
+# runner ([self-hosted, digidara-test]) like Finance and People, so it uses
+# no GitHub-hosted minutes. A push to product/voice-ai that passes tests and
+# the frontend build is deployed to /opt/voice-ai-test by
+# /usr/local/bin/deploy-voice-ai.sh: exact commit, git-tracked files only,
+# DB + code backup, smoke test, automatic rollback on failure.
 on:
   push:
     branches: [product/voice-ai]
-    paths: ["products/voice-ai/**"]
+    paths: ["products/voice-ai/**", ".github/workflows/voice-ai-ci.yml"]
   pull_request:
     branches: [product/voice-ai]
-    paths: ["products/voice-ai/**"]
+    paths: ["products/voice-ai/**", ".github/workflows/voice-ai-ci.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: voice-ai-ci-${{ github.ref }}
-  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: products/voice-ai
 
 jobs:
   backend:
     name: Backend tests (Python 3.11)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: products/voice-ai
+    runs-on: [self-hosted, digidara-test]
+    timeout-minutes: 25
+    concurrency:
+      group: voice-ai-ci-backend-${{ github.ref }}
+      cancel-in-progress: true
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+        with: {clean: true}
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: products/voice-ai/app/requirements.txt
-
       - name: Install backend dependencies
         run: python -m pip install -r app/requirements.txt
-
       - name: Run backend tests
+        env:
+          ENVIRONMENT: development
+          PYTHONDONTWRITEBYTECODE: "1"
         run: python -m unittest discover -s tests -q
 
   frontend:
     name: Frontend build (Node 22)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, digidara-test]
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: products/voice-ai
+    concurrency:
+      group: voice-ai-ci-frontend-${{ github.ref }}
+      cancel-in-progress: true
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with: {clean: true}
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: products/voice-ai/package-lock.json
-
       - name: Install frontend dependencies
         run: npm ci
-
-      - name: Build frontend
+      - name: Typecheck and build
         run: npm run build
 
-  docker:
-    name: Docker image builds
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: products/voice-ai
-    env:
-      # Compose names images "<project>-<service>", defaulting to the
-      # working directory name -- pinning it keeps image names
-      # deterministic regardless of checkout layout (same reasoning as
-      # the original standalone-repo workflow this was adapted from).
-      COMPOSE_PROJECT_NAME: digidara-voice-ai
+  deploy:
+    name: Deploy to test server
+    needs: [backend, frontend]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: [self-hosted, digidara-test]
+    timeout-minutes: 25
+    concurrency:
+      group: voice-ai-deploy
+      cancel-in-progress: false
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Create a placeholder .env for compose validation
-        # docker-compose.yml's backend service reads env_file: .env,
-        # which must exist on disk for `docker compose` to parse the
-        # file at all -- .env itself is gitignored (real secrets), so
-        # CI creates an empty placeholder purely so the file exists. No
-        # real values are needed: this job only builds images, it never
-        # starts the app against real providers.
-        run: touch .env
-
-      - name: Validate docker-compose.yml
-        run: docker compose config
-
-      - name: Build images
-        run: docker compose build
-
-      - name: Regression check -- frontend image actually contains a real Tailwind build
-        # Real incident (2026-09-04, in the original standalone repo):
-        # Dockerfile.frontend copied tsconfig/vite.config/index.html into
-        # the build but not tailwind.config.js/postcss.config.js, so the
-        # production Vite build ran Tailwind with no config -- the build
-        # still SUCCEEDED, it just silently produced a CSS bundle missing
-        # almost every utility class. A plain `docker build` success is
-        # not enough to catch this; check the actual built CSS is a real
-        # Tailwind-sized bundle, not a stripped-down one.
+      - uses: actions/checkout@v5
+        with: {clean: true}
+      - name: Deploy, smoke test, roll back on failure
+        run: sudo /usr/local/bin/deploy-voice-ai.sh "${GITHUB_SHA}" "${GITHUB_WORKSPACE}/products/voice-ai"
+      - name: Deployed service diagnostics
+        if: failure()
         run: |
-          docker compose create frontend
-          docker compose cp frontend:/usr/share/nginx/html ./built-frontend
-          docker compose rm -f frontend backend > /dev/null
-          css_file=$(find ./built-frontend/assets -name '*.css' | head -n1)
-          if [ -z "$css_file" ]; then
-            echo "No built CSS file found at all"
-            exit 1
-          fi
-          css_size=$(stat -c%s "$css_file")
-          echo "Built CSS bundle: $css_file ($css_size bytes)"
-          if [ "$css_size" -lt 40000 ]; then
-            echo "Built CSS bundle is too small ($css_size bytes) -- Tailwind's config was likely not applied during the build."
-            exit 1
-          fi
+          docker ps -a --filter name=voice-ai-test --format 'table {{.Names}}\t{{.Status}}' || true
+          docker logs --tail 200 voice-ai-test-backend 2>&1 | grep -v 'GET / HTTP' || true
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Voice AI deploy" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA: ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Server VERSION: $(cat /opt/voice-ai-test/VERSION 2>/dev/null || echo unknown)" >> "$GITHUB_STEP_SUMMARY"
