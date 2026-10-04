@@ -44,8 +44,8 @@ jobs:
       - name: Build People images serially
         working-directory: products/people
         run: |
-          docker build --file backend/Dockerfile --tag digidara-people-backend:ci-${{ github.run_id }} .
-          docker build --file Dockerfile.frontend --tag digidara-people-frontend:ci-${{ github.run_id }} .
+          docker build --file backend/Dockerfile --provenance=false --tag digidara-people-backend:ci-${{ github.run_id }} .
+          docker build --file Dockerfile.frontend --provenance=false --tag digidara-people-frontend:ci-${{ github.run_id }} .
 
   migrate-check:
     name: Empty-database migration check
@@ -94,7 +94,7 @@ jobs:
 
   tests:
     name: Release-gating tests
-    needs: [build]
+    needs: [build, migrate-check, migrate-check-real-data]
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 25
     steps:
@@ -108,7 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           docker network create people-ci-tests-net-${{ github.run_id }}
-          docker run -d --name people-ci-mysql-tests-${{ github.run_id }} --network people-ci-tests-net-${{ github.run_id }} -p 127.0.0.1::3306 --tmpfs /var/lib/mysql --memory 768m -e MYSQL_ROOT_PASSWORD="$CI_DB_PASSWORD" -e MYSQL_DATABASE="$CI_DB_NAME" mysql:8.4 --log-bin-trust-function-creators=1
+          docker run -d --name people-ci-mysql-tests-${{ github.run_id }} --network people-ci-tests-net-${{ github.run_id }} -p 127.0.0.1::3306 --tmpfs /var/lib/mysql --memory 1g -e MYSQL_ROOT_PASSWORD="$CI_DB_PASSWORD" -e MYSQL_DATABASE="$CI_DB_NAME" mysql:8.4 --innodb-buffer-pool-size=256M --performance-schema=OFF --log-bin-trust-function-creators=1
           docker run -d --name people-ci-redis-tests-${{ github.run_id }} --network people-ci-tests-net-${{ github.run_id }} --memory 128m redis:7.4-alpine
           for i in {1..60}; do docker exec people-ci-mysql-tests-${{ github.run_id }} sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot -e "SELECT 1"' >/dev/null 2>&1 && break; sleep 2; done
           docker exec people-ci-mysql-tests-${{ github.run_id }} sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot -e "SELECT 1"' >/dev/null
@@ -139,6 +139,12 @@ jobs:
       - name: Run every frontend test
         working-directory: products/people
         run: npm ci && node --experimental-strip-types --test client/tests/*.mjs
+      - name: Capture failed test service diagnostics
+        if: failure()
+        run: |
+          docker inspect people-ci-mysql-tests-${{ github.run_id }} --format 'mysql_status={{.State.Status}} mysql_exit_code={{.State.ExitCode}} mysql_oom_killed={{.State.OOMKilled}}' || true
+          docker logs --tail 200 people-ci-mysql-tests-${{ github.run_id }} || true
+          docker inspect people-ci-redis-tests-${{ github.run_id }} --format 'redis_status={{.State.Status}} redis_exit_code={{.State.ExitCode}} redis_oom_killed={{.State.OOMKilled}}' || true
       - name: Clean test resources
         if: always()
         run: |
@@ -147,7 +153,7 @@ jobs:
 
   security:
     name: Release-gating security checks
-    needs: [build]
+    needs: [build, tests]
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 25
     steps:

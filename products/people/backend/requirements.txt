@@ -13,6 +13,8 @@ APScheduler==3.11.2
 tzlocal==5.3.1
 pymysql==1.2.0
 requests==2.34.2
+urllib3==2.8.0
+msgpack==1.2.1
 groq==1.5.0
 Flask-Mail==0.10.0
 python-dateutil==2.9.0.post0

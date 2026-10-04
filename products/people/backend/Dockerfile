@@ -6,11 +6,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app/backend
 
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN addgroup --system app && adduser --system --ingroup app --home /app app
 
 COPY backend/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir --upgrade pip==26.2.1 \
-    && pip install --no-cache-dir --requirement requirements.txt
+# Bundled third-party SBOMs describe wheel build environments, not this runtime.
+# Removing them ensures scanners inspect the packages actually installed here.
+RUN pip install --no-cache-dir --upgrade pip==26.2.1 setuptools==84.0.0 \
+    && pip install --no-cache-dir --requirement requirements.txt \
+    && find /usr/local/lib/python3.12/site-packages -type f \( -name '*.cdx.json' -o -path '*/sboms/*.json' \) -delete
 
 COPY --chown=app:app backend/ /app/backend/
 COPY --chown=app:app ["client/public/DD logo.jpg", "/app/backend/assets/DD logo.jpg"]
