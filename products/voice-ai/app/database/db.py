@@ -734,12 +734,18 @@ def init_db():
             chunk_index INT NOT NULL,
             chunk_text MEDIUMTEXT NOT NULL,
             metadata_json TEXT NULL,
+            campaign_id INT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uq_tenant_doc_chunk (tenant_id, doc_id, chunk_index),
             INDEX idx_tenant_lang (tenant_id, lang)
         )
     """)
+    # NULL = shared by every call; a campaign id = only that campaign's calls
+    # (inbound receptionists use their linked campaign). See memory_kb.
+    cursor.execute("SHOW COLUMNS FROM knowledge_chunks")
+    if "campaign_id" not in [col["Field"] for col in cursor.fetchall()]:
+        cursor.execute("ALTER TABLE knowledge_chunks ADD COLUMN campaign_id INT NULL")
     # Each tenant's own search vocabulary: a caller's word (often a Tamil-script
     # loanword like "ஆஃபர்") mapped to the words the tenant's documents use.
     # See app/livekit_agent/memory_kb.py `_tenant_synonyms`.

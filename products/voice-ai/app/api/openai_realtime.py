@@ -104,6 +104,7 @@ from app.services.conversation_policy_service import (
     is_end_call_intent,
     is_not_interested_intent,
     is_stop_intent,
+    should_block_end_call,
     normalize_allowed_languages,
     resolve_named_language,
     resolve_realtime_model,
@@ -849,8 +850,9 @@ async def openai_realtime(
     # search misses must still leave the model knowing what the business is
     # and offers (calls 202/203, 2026-09-21: "I only have limited info").
     knowledge = (
-        get_core_facts("ta", tenant_id=tenant_id, db=db) if language == "tamil"
-        else get_fast_context("en", tenant_id=tenant_id, db=db)
+        get_core_facts("ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
+        if language == "tamil"
+        else get_fast_context("en", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
     )
     instructions = _instructions(
         customer, campaign, language, memory, knowledge, tenant_name,
@@ -2007,6 +2009,7 @@ async def openai_realtime(
                             min_score=0.2,
                             tenant_id=tenant_id,
                             db=db,
+                            campaign_id=campaign_id,
                         )
                         timing["rag_completed_ms"] = turn_clock_ms()
                     else:
@@ -2807,6 +2810,31 @@ async def openai_realtime(
                             except (TypeError, ValueError):
                                 args = {}
                             reason = args.get("reason") or "other"
+                            caller_last_words = next(
+                                (line[6:] for line in reversed(transcript_lines) if line.startswith("user: ")),
+                                "",
+                            )
+                            if call_id and should_block_end_call(caller_last_words, reason, response_language):
+                                # Call 230: "ஹலோ" (checking the line) was taken as not-interested
+                                # and the call was cut. Keep the call open and let the model answer.
+                                print(
+                                    "[OpenAI Realtime] end_call vetoed | "
+                                    f"reason={reason} latest_user={caller_last_words!r} call={call_sid}"
+                                )
+                                await openai_ws.send(json.dumps({"type": "conversation.item.create", "item": {
+                                    "type": "function_call_output", "call_id": call_id,
+                                    "output": json.dumps({"ok": False, "ended": False,
+                                                          "reason": "caller is still on the line"}),
+                                }}))
+                                await openai_ws.send(json.dumps({"type": "response.create", "response": {
+                                    "output_modalities": response_output_modalities(response_language),
+                                    "instructions": (
+                                        "The caller is still on the line; they only said "
+                                        f"{caller_last_words!r}. Do not end the call or say goodbye. In one short "
+                                        "sentence, confirm you are here and ask how else you can help."
+                                    ),
+                                }}))
+                                continue
                             if call_id:
                                 pending_tool_call = (call_id, reason)
                                 if call_lifecycle_state == "ACTIVE":

@@ -434,7 +434,7 @@ def _load_tenant_chunks(db: Any, tenant_id: int, lang: str) -> List[Document]:
     """
     cursor = db.cursor()
     cursor.execute(
-        """SELECT collection, doc_id, chunk_index, chunk_text, metadata_json
+        """SELECT collection, doc_id, chunk_index, chunk_text, metadata_json, campaign_id
            FROM knowledge_chunks WHERE tenant_id=%s AND lang=%s
            ORDER BY doc_id, chunk_index""",
         (tenant_id, lang),
@@ -442,6 +442,8 @@ def _load_tenant_chunks(db: Any, tenant_id: int, lang: str) -> List[Document]:
     docs: List[Document] = []
     for row in cursor.fetchall():
         metadata = json.loads(row["metadata_json"]) if row.get("metadata_json") else {}
+        if row.get("campaign_id") is not None:
+            metadata["campaign_id"] = row["campaign_id"]
         docs.append(Document(
             f"{row['doc_id']}__{row['chunk_index']}", row["chunk_text"], row["collection"], metadata,
         ))
@@ -475,7 +477,19 @@ def _build_corpus(lang: str = "en", tenant_id: Optional[int] = None, db: Any = N
 
     if tenant_id is not None:
         if db is not None:
-            corpus.extend(_load_tenant_chunks(db, tenant_id, lang_key))
+            own = _load_tenant_chunks(db, tenant_id, lang_key)
+            corpus.extend(own)
+            if lang_key == "ta":
+                # A tenant that uploaded a document only in English must still
+                # have it on Tamil calls (2026-10-04 test: an English-only offer
+                # was invisible to every Tamil caller). Tamil query expansion
+                # adds the English words ("ஆஃபர்" -> "offer"), and the model
+                # answers in Tamil. Skipped when a Tamil version exists.
+                tamil_docs = {doc.id.rsplit("__", 1)[0] for doc in own}
+                corpus.extend(
+                    doc for doc in _load_tenant_chunks(db, tenant_id, "en")
+                    if doc.id.rsplit("__", 1)[0] not in tamil_docs
+                )
             print(f"[InMemoryKB] Loaded {len(corpus)} {lang_key} documents into RAM for tenant {tenant_id}.")
         else:
             print(
@@ -487,6 +501,29 @@ def _build_corpus(lang: str = "en", tenant_id: Optional[int] = None, db: Any = N
 
     _CORPUS_CACHE[cache_key] = corpus
     return corpus
+
+
+def _visible_to_campaign(doc: Document, campaign_id: Optional[int]) -> bool:
+    """A document scoped to one campaign is only for that campaign's calls.
+
+    campaign_id None means "no campaign filter" (dashboard chat, Playground,
+    legacy callers): everything stays visible, exactly as before scoping."""
+    if campaign_id is None:
+        return True
+    scope = doc.metadata.get("campaign_id")
+    return scope is None or int(scope) == int(campaign_id)
+
+
+def _scoped_to_campaign(doc: Document, campaign_id: Optional[int]) -> bool:
+    """True for a document the tenant limited to exactly this campaign."""
+    scope = doc.metadata.get("campaign_id")
+    return campaign_id is not None and scope is not None and int(scope) == int(campaign_id)
+
+
+def _for_campaign(corpus: List[Document], campaign_id: Optional[int]) -> List[Document]:
+    if campaign_id is None:
+        return corpus
+    return [doc for doc in corpus if _visible_to_campaign(doc, campaign_id)]
 
 
 class _BM25Index:
@@ -643,7 +680,7 @@ _DIGIDARA_CORE_PRIORITY = (
     "career_support_overview",
 )
 
-_CORE_FACTS_CACHE: Dict[Tuple[Optional[int], str, int], str] = {}
+_CORE_FACTS_CACHE: Dict[Tuple[Optional[int], str, int, Optional[int]], str] = {}
 _CORE_FACTS_DEFAULT_CHARS = 1400
 _CORE_FACTS_PER_DOC_CHARS = 360
 
@@ -715,7 +752,7 @@ def _select_core_docs(corpus: List[Document], tenant_id: Optional[int]) -> List[
 
 def get_core_facts(
     lang: str = "ta", tenant_id: Optional[int] = None, db: Any = None,
-    max_chars: Optional[int] = None,
+    max_chars: Optional[int] = None, campaign_id: Optional[int] = None,
 ) -> str:
     """A short, approved overview of ONE tenant, built from that tenant's own
     knowledge base only.
@@ -729,10 +766,10 @@ def get_core_facts(
     """
     lang_key = _normalize_lang(lang)
     budget = min(max(int(max_chars), 300), 3000) if max_chars else _overview_chars()
-    cache_key = (tenant_id, lang_key, budget)
+    cache_key = (tenant_id, lang_key, budget, campaign_id)
     if cache_key in _CORE_FACTS_CACHE:
         return _CORE_FACTS_CACHE[cache_key]
-    corpus = _build_corpus(lang_key, tenant_id, db)
+    corpus = _for_campaign(_build_corpus(lang_key, tenant_id, db), campaign_id)
     header = (
         "Business overview (approved facts). Use them to say what this business "
         "offers and to answer general questions; do not read them out verbatim, "
@@ -762,7 +799,7 @@ def get_core_facts(
 
 def search(
     query: str, lang: str = "en", top_k: int = 3, min_score: float = 0.2,
-    tenant_id: Optional[int] = None, db: Any = None,
+    tenant_id: Optional[int] = None, db: Any = None, campaign_id: Optional[int] = None,
 ) -> str:
     """BM25 search — 0.1-0.2ms, no network, no ChromaDB.
 
@@ -788,6 +825,9 @@ def search(
     # it. A tenant's corpus here is realistically dozens of documents, so
     # scanning generously more of it costs nothing measurable.
     results = index.query(expanded_query, top_k=max(top_k * 4, top_k, 60))
+    # One shared index per tenant; another campaign's documents are dropped
+    # here rather than kept in a separate index per campaign.
+    results = [item for item in results if _visible_to_campaign(item[1], campaign_id)]
     # The collection preferences and course-name hints below are written for
     # DigiDARA's own collections ("courses", "pricing", ...). Another tenant's
     # documents are named by that tenant, so for them retrieval is left to
@@ -806,7 +846,10 @@ def search(
         # re-ranking around the noise; fall back to the full list only if
         # the preferred collection has nothing at all, so this never turns
         # a real result into silence.
-        in_preferred = [item for item in results if item[1].collection in preferred]
+        in_preferred = [
+            item for item in results
+            if item[1].collection in preferred or _scoped_to_campaign(item[1], campaign_id)
+        ]
         results = in_preferred if in_preferred else results
         # Within the preferred collection, a specific course name mentioned
         # in the query (surviving Tamil ASR as English loanwords -- see
@@ -866,7 +909,26 @@ def search(
             if topic:
                 in_topic = [item for item in results if topic in item[1].id]
                 results = in_topic + [item for item in results if item not in in_topic]
+    # A document the tenant limited to this campaign was written for exactly
+    # these calls: when it matches at all it leads (2026-10-04: a Tamil "any
+    # offer?" matched the inbound-only offer at 3.2 but DigiDARA's generic
+    # company doc at 6.3 on broad expansion words, burying the real answer).
+    top_score = results[0][0] if results else 0.0
+    scoped = [
+        item for item in results
+        if _scoped_to_campaign(item[1], campaign_id) and item[0] >= 0.35 * top_score
+    ]
+    if scoped:
+        results = scoped + [item for item in results if item not in scoped]
     results = results[:top_k]
+    # One document far ahead of the rest is the answer, even to a question
+    # that sounds general ("any special offer this week?" matched the
+    # tenant's offer doc at 19.0 vs 4.2, yet the overview was put first).
+    dominant_match = bool(results) and (
+        len(results) == 1
+        or results[0][0] >= 2 * results[1][0]
+        or _scoped_to_campaign(results[0][1], campaign_id)
+    )
     if _is_digidara(tenant_id):
         header = "DigiDara Tamil Knowledge Base:" if lang_key == "ta" else "DigiDara Knowledge Base:"
     else:
@@ -887,7 +949,7 @@ def search(
     # hand the model this tenant's own overview, so it never has to say it has
     # no information about a business whose knowledge base is loaded.
     if generic or not match_lines:
-        overview = get_core_facts(lang_key, tenant_id, db)
+        overview = get_core_facts(lang_key, tenant_id, db, campaign_id=campaign_id)
         for overview_line in overview.splitlines()[1:]:
             fact = overview_line[2:] if overview_line.startswith("- ") else overview_line
             if overview_line.strip() and not any(fact[:60] in text for text in used_texts):
@@ -895,7 +957,10 @@ def search(
     # For a general question the overview leads: the per-turn context is length
     # limited, and an incidental keyword hit (call 202: a registration form
     # matched on the word "offer") must not push the real answer out of it.
-    body = overview_lines + match_lines if generic else match_lines + overview_lines
+    body = (
+        overview_lines + match_lines if generic and not dominant_match
+        else match_lines + overview_lines
+    )
     return "\n".join([header] + body) if body else ""
 
 
@@ -967,7 +1032,7 @@ def _canonical_id(doc: Document) -> str:
 
 def get_fast_context(
     lang: str = "en", max_chars: int = 7000,
-    tenant_id: Optional[int] = None, db: Any = None,
+    tenant_id: Optional[int] = None, db: Any = None, campaign_id: Optional[int] = None,
 ) -> str:
     """Small approved bilingual core injected once per call, at call start.
 
@@ -982,7 +1047,7 @@ def get_fast_context(
     fallback.
     """
     lang_key = _normalize_lang(lang)
-    corpus = _build_corpus(lang_key, tenant_id, db)
+    corpus = _for_campaign(_build_corpus(lang_key, tenant_id, db), campaign_id)
     is_digidara = tenant_id is None or tenant_id == DIGIDARA_TENANT_ID
 
     if is_digidara:

@@ -7,6 +7,7 @@ import {
   useTenantKBDocuments,
 } from "../api/tenantKnowledgeBase";
 import { getErrorMessage } from "../api/client";
+import { useCampaigns } from "../api/campaigns";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -23,8 +24,12 @@ export function TenantKnowledgeBase() {
   const documents = useTenantKBDocuments();
   const addDocument = useAddTenantDocument();
   const deleteDocument = useDeleteTenantDocument();
+  const campaigns = useCampaigns();
+  const campaignName = (id: number | null) =>
+    id == null ? null : campaigns.data?.find((c) => c.id === id)?.campaign_name || `Campaign #${id}`;
+  const emptyForm = { collection: "", doc_id: "", text: "", lang: "en", campaign_id: "" };
   const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState({ collection: "", doc_id: "", text: "", lang: "en" });
+  const [form, setForm] = useState(emptyForm);
   const [file, setFile] = useState<File | null>(null);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -46,10 +51,11 @@ export function TenantKnowledgeBase() {
         doc_id: form.doc_id.trim(),
         text: form.text.trim(),
         lang: form.lang,
+        campaign_id: form.campaign_id ? Number(form.campaign_id) : null,
         file,
       });
       toast.success(`Added ${result.chunks_inserted} chunk(s) — your live calls will use this immediately.`);
-      setForm({ collection: "", doc_id: "", text: "", lang: "en" });
+      setForm(emptyForm);
       setFile(null);
       setAddOpen(false);
     } catch (error) {
@@ -116,6 +122,9 @@ export function TenantKnowledgeBase() {
                     <p className="text-sm font-bold text-slate-900 truncate">{doc.doc_id}</p>
                     <Badge tone="gray">{doc.collection}</Badge>
                     <Badge tone="blue">{doc.lang === "ta" ? "Tamil" : "English"}</Badge>
+                    <Badge tone={doc.campaign_id == null ? "green" : "amber"}>
+                      {campaignName(doc.campaign_id) ?? "All calls"}
+                    </Badge>
                   </div>
                   <p className="text-xs text-slate-500">
                     {doc.chunk_count} chunk{doc.chunk_count === 1 ? "" : "s"}
@@ -165,6 +174,26 @@ export function TenantKnowledgeBase() {
               {LANGUAGES.map((language) => (
                 <option key={language.value} value={language.value}>
                   {language.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className="label">
+              Used by{" "}
+              <span className="text-slate-400">
+                (all calls, or only one campaign — inbound calls use their receptionist's campaign)
+              </span>
+            </span>
+            <select
+              className="field"
+              value={form.campaign_id}
+              onChange={(event) => setForm((f) => ({ ...f, campaign_id: event.target.value }))}
+            >
+              <option value="">All calls (inbound and outbound)</option>
+              {campaigns.data?.map((campaign) => (
+                <option key={campaign.id} value={String(campaign.id)}>
+                  Only: {campaign.campaign_name}
                 </option>
               ))}
             </select>

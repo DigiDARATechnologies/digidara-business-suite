@@ -48,12 +48,15 @@ def extract_text_from_file(filename: str, content: bytes) -> str:
 
 def add_document(
     db, tenant_id: int, *, lang: str, collection: str, doc_id: str,
-    text: str, metadata: Optional[dict] = None,
+    text: str, metadata: Optional[dict] = None, campaign_id: Optional[int] = None,
 ) -> int:
     """Chunks and upserts a document into a tenant's own knowledge
     base. Replaces any existing chunks for the same doc_id (so re-posting
     the same doc_id updates its content). Returns the number of chunks
-    written."""
+    written.
+
+    `campaign_id` None shares the document with every call; a campaign id
+    limits it to that campaign's calls (see memory_kb._for_campaign)."""
     chunks = chunk_text(text)
     metadata_json = json.dumps(metadata or {}, default=str)
 
@@ -65,12 +68,13 @@ def add_document(
     for index, chunk in enumerate(chunks):
         cursor.execute(
             """INSERT INTO knowledge_chunks
-                   (tenant_id, lang, collection, doc_id, chunk_index, chunk_text, metadata_json)
-               VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-            (tenant_id, lang, collection, doc_id, index, chunk, metadata_json),
+                   (tenant_id, lang, collection, doc_id, chunk_index, chunk_text, metadata_json, campaign_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (tenant_id, lang, collection, doc_id, index, chunk, metadata_json, campaign_id),
         )
     db.commit()
-    invalidate_tenant_index(tenant_id, lang)
+    # Both languages: Tamil calls also read English-only uploads.
+    invalidate_tenant_index(tenant_id)
     return len(chunks)
 
 
@@ -89,8 +93,7 @@ def delete_document(db, tenant_id: int, doc_id: str) -> bool:
         (tenant_id, doc_id),
     )
     db.commit()
-    for lang in langs:
-        invalidate_tenant_index(tenant_id, lang)
+    invalidate_tenant_index(tenant_id)  # Tamil calls also read English uploads
     return True
 
 
@@ -141,9 +144,10 @@ def list_documents(db, tenant_id: int) -> list[dict[str, Any]]:
     not per chunk)."""
     cursor = db.cursor()
     cursor.execute(
-        """SELECT doc_id, lang, collection, COUNT(*) AS chunk_count, MAX(updated_at) AS updated_at
+        """SELECT doc_id, lang, collection, campaign_id,
+                  COUNT(*) AS chunk_count, MAX(updated_at) AS updated_at
            FROM knowledge_chunks WHERE tenant_id=%s
-           GROUP BY doc_id, lang, collection
+           GROUP BY doc_id, lang, collection, campaign_id
            ORDER BY updated_at DESC""",
         (tenant_id,),
     )

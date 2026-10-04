@@ -41,10 +41,26 @@ def normalize_collection_label(value: str) -> str:
 SUPPORTED_LANGS = {"en", "ta"}
 
 
+def resolve_campaign_scope(db, tenant_id: int, value: Optional[str]) -> Optional[int]:
+    """Blank means shared by every call; otherwise it must be one of this
+    tenant's own campaigns (never another tenant's id)."""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if not raw.isdigit():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "campaign_id must be a campaign id or empty")
+    cursor = db.cursor()
+    cursor.execute("SELECT id FROM campaigns WHERE id=%s AND tenant_id=%s", (int(raw), tenant_id))
+    if not cursor.fetchone():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Campaign is not available in this workspace")
+    return int(raw)
+
+
 class TenantDocumentOut(BaseModel):
     doc_id: str
     lang: str
     collection: str
+    campaign_id: Optional[int] = None
     chunk_count: int
     updated_at: Optional[str] = None
 
@@ -53,6 +69,7 @@ class AddResult(BaseModel):
     doc_id: str
     collection: str
     lang: str
+    campaign_id: Optional[int] = None
     chunks_inserted: int
 
 
@@ -67,7 +84,7 @@ def list_documents(admin: dict = Depends(current_admin), db=Depends(get_db)):
     return [
         TenantDocumentOut(
             doc_id=row["doc_id"], lang=row["lang"], collection=row["collection"],
-            chunk_count=row["chunk_count"],
+            campaign_id=row.get("campaign_id"), chunk_count=row["chunk_count"],
             updated_at=str(row["updated_at"]) if row.get("updated_at") else None,
         )
         for row in rows
@@ -87,6 +104,9 @@ async def add_document(
     lang: str = Form("en", description="Language this document is written in: 'en' or 'ta'"),
     text: str = Form("", description="Document text to chunk and index"),
     file: Optional[UploadFile] = File(None, description="A .pdf, .docx, or .txt file to extract text from"),
+    campaign_id: Optional[str] = Form(
+        None, description="Limit this document to one campaign's calls; empty = every call",
+    ),
     admin: dict = Depends(current_admin),
     db=Depends(get_db),
 ):
@@ -100,6 +120,7 @@ async def add_document(
     pasted text.
     """
     collection = normalize_collection_label(collection)  # BUG-018: raises 422 on junk
+    scope = resolve_campaign_scope(db, admin["tenant_id"], campaign_id)
     lang_normalized = lang.strip().lower()
     if lang_normalized not in SUPPORTED_LANGS:
         raise HTTPException(
@@ -130,9 +151,12 @@ async def add_document(
 
     chunks = tenant_knowledge_service.add_document(
         db, admin["tenant_id"], lang=lang_normalized, collection=collection,
-        doc_id=doc_id, text=combined_text,
+        doc_id=doc_id, text=combined_text, campaign_id=scope,
     )
-    return AddResult(doc_id=doc_id, collection=collection, lang=lang_normalized, chunks_inserted=chunks)
+    return AddResult(
+        doc_id=doc_id, collection=collection, lang=lang_normalized,
+        campaign_id=scope, chunks_inserted=chunks,
+    )
 
 
 SYNONYM_LANGS = {"any", "en", "ta"}

@@ -362,6 +362,32 @@ def is_end_call_intent(text: str, language: str = "english") -> bool:
     )
 
 
+_PRESENCE_CHECKS = {
+    "hello", "hello hello", "hi", "hey", "are you there", "you there",
+    "ஹலோ", "ஹலோ ஹலோ", "ஹாலோ", "இருக்கீங்களா", "கேக்குதா", "கேட்குதா",
+}
+
+
+def should_block_end_call(latest_user_text: str, reason: str, language: str = "english") -> bool:
+    """Server-side veto on a model end_call that the caller's words don't support.
+
+    Real call 230 (2026-10-04): after an answer, the caller said only "ஹலோ"
+    (checking the line) and the model ended the call as not-interested. A
+    bare presence check never ends a call; a bare acknowledgement ("ok",
+    "சரி") is not by itself "not interested". Anything carrying a real end
+    signal (goodbye, thanks-bye, not interested, stop calling) is left to
+    the model's judgment, as before.
+    """
+    value = _normalise(latest_user_text)
+    if not value or is_end_call_intent(latest_user_text, language):
+        return False
+    if value in _PRESENCE_CHECKS:
+        return True
+    # "no"/"இல்ல" can genuinely mean not interested, so only positive acks.
+    positive_acks = (_ACKS | {"ஓகே", "ஓக்கே"}) - {"no", "இல்ல", "இல்லை"}
+    return reason in {"customer_not_interested", "other"} and value in positive_acks
+
+
 def is_not_interested_intent(text: str) -> bool:
     value = _normalise(text)
     return value in {"வேண்டாம்", "வேணாம்", "vendam", "vendaam"} or any(

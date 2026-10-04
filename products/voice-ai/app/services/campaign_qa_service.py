@@ -201,7 +201,7 @@ def generate_qa_bank(
     if not api_key:
         return False
     try:
-        knowledge = get_fast_context("ta", tenant_id=tenant_id, db=db)
+        knowledge = get_fast_context("ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
         user_prompt = (
             f"Campaign objective: {campaign.get('objective') or ''}\n\n"
             f"Campaign script/instructions: {campaign.get('ai_prompt') or ''}\n\n"

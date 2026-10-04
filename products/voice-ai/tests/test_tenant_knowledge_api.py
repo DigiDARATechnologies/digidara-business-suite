@@ -45,7 +45,7 @@ class AddDocumentTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             _run(api.add_document(
                 collection="faq", doc_id="d1", lang="en", text="   ", file=None,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         self.assertEqual(422, raised.exception.status_code)
 
@@ -53,7 +53,7 @@ class AddDocumentTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             _run(api.add_document(
                 collection="faq", doc_id="d1", lang="fr", text="hello", file=None,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         self.assertEqual(422, raised.exception.status_code)
 
@@ -62,7 +62,7 @@ class AddDocumentTests(unittest.TestCase):
             result = _run(api.add_document(
                 collection="pricing", doc_id="acme_pricing", lang="en",
                 text="Acme charges 999/mo.", file=None,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         add_mock.assert_called_once()
         args, kwargs = add_mock.call_args
@@ -76,7 +76,7 @@ class AddDocumentTests(unittest.TestCase):
         with patch.object(api.tenant_knowledge_service, "add_document", return_value=1) as add_mock:
             _run(api.add_document(
                 collection="faq", doc_id="d1", lang="EN", text="hello", file=None,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         self.assertEqual("en", add_mock.call_args.kwargs["lang"])
 
@@ -85,7 +85,7 @@ class AddDocumentTests(unittest.TestCase):
         with patch.object(api.tenant_knowledge_service, "add_document", return_value=1) as add_mock:
             _run(api.add_document(
                 collection="policies", doc_id="refund", lang="en", text="", file=upload,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         self.assertEqual("Refunds within 45 days.", add_mock.call_args.kwargs["text"])
 
@@ -94,7 +94,7 @@ class AddDocumentTests(unittest.TestCase):
         with patch.object(api.tenant_knowledge_service, "add_document", return_value=1) as add_mock:
             _run(api.add_document(
                 collection="policies", doc_id="refund", lang="en", text="See below:", file=upload,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         combined = add_mock.call_args.kwargs["text"]
         self.assertIn("See below:", combined)
@@ -105,7 +105,7 @@ class AddDocumentTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             _run(api.add_document(
                 collection="faq", doc_id="d1", lang="en", text="", file=upload,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         self.assertEqual(422, raised.exception.status_code)
 
@@ -114,7 +114,7 @@ class AddDocumentTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             _run(api.add_document(
                 collection="faq", doc_id="d1", lang="en", text="", file=upload,
-                admin={"tenant_id": 42}, db=MagicMock(),
+                campaign_id=None, admin={"tenant_id": 42}, db=MagicMock(),
             ))
         self.assertEqual(422, raised.exception.status_code)
 

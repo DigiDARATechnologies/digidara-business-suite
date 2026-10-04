@@ -43,7 +43,8 @@ class AddDocumentTests(unittest.TestCase):
         self.assertEqual(0, insert_params[4])
 
         db.commit.assert_called_once()
-        invalidate_mock.assert_called_once_with(42, "en")
+        # Every language: Tamil calls also read English-only uploads.
+        invalidate_mock.assert_called_once_with(42)
 
     def test_long_text_produces_multiple_chunks_each_inserted(self):
         db, cursor = _mock_db()
@@ -78,10 +79,8 @@ class DeleteDocumentTests(unittest.TestCase):
         self.assertEqual(1, len(delete_calls))
         self.assertEqual((42, "bilingual_doc"), delete_calls[0].args[1])
         db.commit.assert_called_once()
-        self.assertEqual(
-            [(42, "en"), (42, "ta")],
-            [c.args for c in invalidate_mock.call_args_list],
-        )
+        # Every language at once: Tamil calls also read English-only uploads.
+        invalidate_mock.assert_called_once_with(42)
 
     def test_only_deletes_within_the_caller_tenant(self):
         db, cursor = _mock_db(fetchall_return=[{"lang": "en"}])
