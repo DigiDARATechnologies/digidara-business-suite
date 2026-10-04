@@ -25,6 +25,7 @@ from app.services.conversation_end import (
     farewell_instruction,
 )
 from app.services.memory_service import build_memory_context, get_memory
+from app.services.speech_text import speakable_links
 from app.services.sales_playbook import (
     SALES_CONVERSATION_PROFILE,
     enquiry_subject,
@@ -241,9 +242,12 @@ def _greeting_instruction(
         )
     if language == "english":
         name = (customer.get("name") or "Customer").strip()
+        # Call 235: name the lead's real type ("Digital Marketing internship"),
+        # not always "course".
         course = (
-            customer.get("investigated_course")
-            or "AI and Machine Learning course"
+            enquiry_subject(customer, "tamil")
+            if customer.get("investigated_course")
+            else "AI and Machine Learning course"
         ).strip()
         return (
             "Speak now. Say one short natural English greeting that clearly "
@@ -849,7 +853,7 @@ async def openai_realtime(
     # business overview rather than from nothing: a question the keyword
     # search misses must still leave the model knowing what the business is
     # and offers (calls 202/203, 2026-09-21: "I only have limited info").
-    knowledge = (
+    knowledge = speakable_links(
         get_core_facts("ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
         if language == "tamil"
         else get_fast_context("en", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
@@ -2011,6 +2015,9 @@ async def openai_realtime(
                             db=db,
                             campaign_id=campaign_id,
                         )
+                        # Links as speakable words: OpenAI's own voice reads
+                        # whatever text it is given (call 235).
+                        turn_knowledge = speakable_links(turn_knowledge)
                         timing["rag_completed_ms"] = turn_clock_ms()
                     else:
                         timing["rag_used"] = False

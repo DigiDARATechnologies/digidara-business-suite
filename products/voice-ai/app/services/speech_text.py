@@ -11,7 +11,7 @@ import re
 _DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
 _WHATSAPP_LINK_RE = re.compile(
-    r"(?:\bWhatsApp\s+(?:us\s+)?(?:via|at|on|using)\s+)?"
+    r"(?:\bWhatsApp\s+(?:us\s+)?(?:(?:via|at|on|using)\s+)?)?"
     r"\b(?:https?://)?(?:wa\.me|api\.whatsapp\.com)/[^\s<>()]*?(?=[.,;:!?)]*(?:\s|$))",
     re.IGNORECASE,
 )
@@ -61,6 +61,23 @@ def _say_url(match: re.Match) -> str:
     if first_segment and re.fullmatch(r"[A-Za-z-]{2,30}", first_segment):
         spoken += " slash " + first_segment.replace("-", " ")
     return spoken + trailing
+
+
+def speakable_links(text: str) -> str:
+    """Rewrite only links and emails, keeping digits as written.
+
+    For knowledge text given to the model itself: English calls use OpenAI's
+    own voice, with no text step for to_speakable to run on, so a raw
+    "https://wa.me/919500406945" in the knowledge base was read out character
+    by character (call 235, 2026-10-04) despite the prompt saying not to.
+    """
+    if not text:
+        return text
+    text = _WHATSAPP_LINK_RE.sub("WhatsApp on the same number", text)
+    text = _FORM_LINK_RE.sub("the registration form we can share with you", text)
+    text = _EMAIL_RE.sub(lambda m: f"{m.group(1)} at {_say_domain(m.group(2))}", text)
+    text = _URL_RE.sub(_say_url, text)
+    return re.sub(r"[ 	]{2,}", " ", text)
 
 
 def to_speakable(text: str) -> str:

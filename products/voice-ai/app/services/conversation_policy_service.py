@@ -439,9 +439,15 @@ def classify_intent(text: str, language: str = "english") -> str:
     # detected. "சொல்" is safe to add unqualified: this branch only runs
     # when requested_language is already true, so a bare "syllabus சொல்லு"
     # (tell me the syllabus) never reaches here.
+    # Call 235 (2026-10-04): "தமிழ்ல பேசலாமா?" ("can we speak in Tamil?") was
+    # missed -- "பேசலாமா" is built on the stem "பேச", not "பேசு" -- so ASR,
+    # voice and the farewell stayed English while the model answered in Tamil.
     if requested_language and any(
         verb in value
-        for verb in ("speak", "talk", "பேசு", "சொல்", "pesu", "sollu", "solu")
+        for verb in (
+            "speak", "talk", "continue", "பேச", "சொல்", "pesu", "pesa",
+            "sollu", "solu",
+        )
     ):
         return "language_switch"
     categories = (
@@ -650,9 +656,10 @@ def build_greeting_instruction(
     tenant_name: str = "DigiDara Technologies",
 ) -> str:
     name = re.sub(r"\s+", " ", str(customer.get("name") or "")).strip()[:80]
-    course = re.sub(
-        r"\s+", " ", str(customer.get("investigated_course") or "course")
-    ).strip()[:120]
+    # Call 235: an Internship lead was greeted about a "Digital Marketing
+    # course" and the next turn said "internship". enquiry_subject adds the
+    # lead's real type to the name ("Digital Marketing internship").
+    course = re.sub(r"\s+", " ", enquiry_subject(customer, "tamil")).strip()[:120]
     address = f" {name}" if name else ""
     if language == "tamil":
         # Free-form, casual-style guided -- not a fixed script to recite.
@@ -686,7 +693,7 @@ def build_greeting_instruction(
             f"identify yourself as the AI voice assistant from {tenant_name}, "
             f"{name_instruction}, mention their {course} enquiry, and ask if now is "
             f"a good time to talk. Use natural English loanwords the way a real "
-            f"caller would (course, enquiry) rather than formal literary Tamil "
+            f"caller would (enquiry) rather than formal literary Tamil "
             f"vocabulary -- but the sentence structure itself must stay Tamil. Do "
             f"not retrieve knowledge or add another introduction. Do not wait for "
             f"user input."
