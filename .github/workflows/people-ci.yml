@@ -204,7 +204,7 @@ jobs:
           PEOPLE_SMOKE_ATTEMPTS: "90"
         run: |
           set -euo pipefail
-          frontend_id="$(docker ps -q --filter "label=com.docker.compose.project=$PEOPLE_DEPLOY_PROJECT" --filter 'label=com.docker.compose.service=frontend' | head -n 1)"
+          frontend_id="$(docker ps -q --filter "name=$PEOPLE_DEPLOY_PROJECT-frontend" | head -n 1)"
           test -n "$frontend_id" || { echo "deployed frontend container was not found" >&2; exit 1; }
           frontend_port="$(docker inspect --format '{{(index (index .NetworkSettings.Ports "80/tcp") 0).HostPort}}' "$frontend_id")"
           test -n "$frontend_port" || { echo "deployed frontend has no published HTTP port" >&2; exit 1; }
@@ -216,8 +216,8 @@ jobs:
         env:
           PEOPLE_DEPLOY_PROJECT: people-test
         run: |
-          docker ps -a --filter "label=com.docker.compose.project=$PEOPLE_DEPLOY_PROJECT" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
-          for container in $(docker ps -aq --filter "label=com.docker.compose.project=$PEOPLE_DEPLOY_PROJECT"); do
+          docker ps -a --filter "name=$PEOPLE_DEPLOY_PROJECT" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
+          for container in $(docker ps -aq --filter "name=$PEOPLE_DEPLOY_PROJECT"); do
             echo "--- docker logs: $container ---"
             docker logs --tail 250 "$container" || true
           done
