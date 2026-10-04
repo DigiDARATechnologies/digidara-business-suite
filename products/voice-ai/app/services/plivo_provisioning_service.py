@@ -379,6 +379,132 @@ def sync_inbound_webhook_urls() -> Optional[dict]:
     return {"app_id": app_id, "changed": True, **desired}
 
 
+def _inbound_urls() -> Optional[dict]:
+    base = (os.getenv("WEBHOOK_BASE_URL") or "").strip().rstrip("/")
+    if not base:
+        return None
+    return {
+        "answer_url": f"{base}/api/plivo/inbound",
+        "fallback_answer_url": f"{base}/api/plivo/fallback",
+        "hangup_url": f"{base}/api/plivo/hangup",
+    }
+
+
+def ensure_tenant_inbound_application(db, tenant_id: int) -> Optional[dict]:
+    """Make the tenant's own number answer inbound calls, with no manual Plivo step.
+
+    A number bought through provision_number() lives in the tenant's
+    subaccount, which Plivo signs callbacks for with the subaccount's token.
+    It needs an Application in that same subaccount pointing at our inbound
+    URLs (call 229 era: the number was bought and moved, but never attached
+    to any Application, so inbound calls could not reach us). Idempotent:
+    creates the Application once, then only updates it when the URLs drift.
+    Returns None when the tenant has no own number/credentials yet.
+    """
+    credentials = tenant_credentials_service.get_credential(db, tenant_id, "plivo") or {}
+    auth_id = str(credentials.get("auth_id") or "").strip()
+    auth_token = str(credentials.get("auth_token") or "").strip()
+    number = canonical_indian_number(credentials.get("from_number") or "")
+    desired = _inbound_urls()
+    if not (auth_id and auth_token and number and desired):
+        return None
+
+    client = plivo.RestClient(auth_id=auth_id, auth_token=auth_token)
+    try:
+        number_resource = client.numbers.get(number)
+    except Exception as exc:
+        raise ProvisioningError(f"Number {number} is not in this tenant's Plivo account: {exc}") from exc
+    application_uri = getattr(number_resource, "application", None) or ""
+    app_id = application_uri.rstrip("/").rsplit("/", 1)[-1] if application_uri else ""
+
+    application = None
+    if app_id:
+        try:
+            application = client.applications.get(app_id)
+        except Exception:
+            application = None  # attached to an Application this account can't see
+
+    if application is not None:
+        current = {key: getattr(application, key, None) for key in desired}
+        if current == desired:
+            return {"app_id": app_id, "number": number, "changed": False}
+        client.applications.update(
+            app_id,
+            answer_url=desired["answer_url"], answer_method="POST",
+            fallback_answer_url=desired["fallback_answer_url"], fallback_method="POST",
+            hangup_url=desired["hangup_url"], hangup_method="POST",
+        )
+        return {"app_id": app_id, "number": number, "changed": True}
+
+    created = client.applications.create(
+        app_name=f"digidara-org-{tenant_id}-inbound",
+        answer_url=desired["answer_url"], answer_method="POST",
+        fallback_answer_url=desired["fallback_answer_url"], fallback_method="POST",
+        hangup_url=desired["hangup_url"], hangup_method="POST",
+    )
+    app_id = getattr(created, "app_id", None) or _as_dict(created).get("app_id")
+    if not app_id:
+        raise ProvisioningError("Plivo did not return an application id")
+    client.numbers.update(number=number, app_id=app_id)
+    return {"app_id": app_id, "number": number, "changed": True}
+
+
+def point_receptionists_to_number(
+    db, tenant_id: int, new_number: str, previous_number: Optional[str] = None,
+) -> int:
+    """Move the tenant's receptionist(s) onto its newly provisioned number.
+
+    Only receptionists still on the tenant's previous number, the shared
+    platform number, or no number at all are moved -- one the tenant
+    deliberately pointed at some other number of its own is left alone.
+    """
+    new_digits = canonical_indian_number(new_number)
+    if not new_digits:
+        return 0
+    replaceable = {
+        canonical_indian_number(value)
+        for value in (previous_number, os.getenv("PLIVO_FROM_NUMBER"))
+        if value
+    }
+    replaceable.discard(new_digits)
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT id, phone_number_normalized FROM receptionists WHERE tenant_id=%s",
+        (tenant_id,),
+    )
+    ids = [
+        row["id"] for row in cursor.fetchall() or []
+        if not (row.get("phone_number_normalized") or "")
+        or canonical_indian_number(row["phone_number_normalized"]) in replaceable
+    ]
+    for receptionist_id in ids:
+        cursor.execute(
+            """UPDATE receptionists SET phone_number=%s, phone_number_normalized=%s
+               WHERE id=%s AND tenant_id=%s""",
+            (f"+{new_digits}", new_digits, receptionist_id, tenant_id),
+        )
+    db.commit()
+    return len(ids)
+
+
+def sync_all_tenant_inbound_applications(db) -> list[dict]:
+    """Startup counterpart of sync_inbound_webhook_urls() for tenant-owned numbers."""
+    cursor = db.cursor()
+    cursor.execute(
+        """SELECT DISTINCT tenant_id FROM plivo_compliance_applications
+           WHERE provisioned_number IS NOT NULL AND provisioned_number <> ''"""
+    )
+    results = []
+    for row in cursor.fetchall() or []:
+        tenant_id = int(row["tenant_id"])
+        try:
+            outcome = ensure_tenant_inbound_application(db, tenant_id)
+            results.append({"tenant_id": tenant_id, **(outcome or {"skipped": True})})
+        except Exception as exc:
+            results.append({"tenant_id": tenant_id, "error": str(exc)})
+    return results
+
+
 def provision_number(db, tenant_id: int, number: str, compliance_application_id: str) -> dict:
     """Buy a specific, customer-chosen number and hand it off to the org's subaccount.
 
@@ -408,8 +534,20 @@ def provision_number(db, tenant_id: int, number: str, compliance_application_id:
 
     from_number = f"+{number}" if not number.startswith("+") else number
     existing = tenant_credentials_service.get_credential(db, tenant_id, "plivo") or {}
+    previous_number = existing.get("from_number")
     tenant_credentials_service.set_credential(db, tenant_id, "plivo", {
         **existing, "from_number": from_number,
     })
 
-    return {"number": number, "subaccount_auth_id": subaccount["auth_id"]}
+    # The number is already bought at this point, so an inbound-setup hiccup
+    # must not fail the purchase; it is reported and retried on next startup.
+    inbound: dict = {}
+    try:
+        inbound = ensure_tenant_inbound_application(db, tenant_id) or {}
+        inbound["receptionists_updated"] = point_receptionists_to_number(
+            db, tenant_id, from_number, previous_number,
+        )
+    except Exception as exc:
+        inbound = {"error": str(exc)}
+
+    return {"number": number, "subaccount_auth_id": subaccount["auth_id"], "inbound": inbound}

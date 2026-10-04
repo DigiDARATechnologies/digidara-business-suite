@@ -92,5 +92,44 @@ class EnglishCoursePinningTests(unittest.TestCase):
             self.assertIn(expected, result.split("\n- ")[1], question)
 
 
+class TamilCourseListTests(unittest.TestCase):
+    """Real call 229 (2026-10-04): both Tamil course-list questions got only
+    AI/ML -- the assistant's own previous line (fees/enrollment menu, then
+    "AI and Machine Learning") steered the Tamil retrieval instead."""
+
+    LIST_MARKER = "AI Systems Engineer"
+
+    def _first_fact(self, caller, assistant):
+        query = f"{caller} (Assistant had just said: {assistant})"
+        result = search(query, lang="ta", tenant_id=DIGIDARA_TENANT_ID)
+        return result.split("\n- ")[1]
+
+    def test_list_question_after_a_fees_menu_returns_the_course_list(self):
+        fact = self._first_fact(
+            "டிஜிடாரா டெக்னாலஜிசஸ் என்னென்ன கோர்ஸ் பண்ணாங்க?",
+            "Course தொடர்பானதை சொல்லுங்க—fees, duration, syllabus, அல்லது enrollment மாதிரி என்ன வேண்டுமானாலும்.",
+        )
+        self.assertIn(self.LIST_MARKER, fact)
+        self.assertIn("Data Science", fact)
+
+    def test_other_courses_after_assistant_named_one_returns_the_full_list(self):
+        fact = self._first_fact(
+            "ஓகே வேற எந்த கோர்ஸ் இல்லையா?",
+            "எனக்குத் தெரிந்தது AI and Machine Learning course இருக்கிறது, 3 மாதம்",
+        )
+        self.assertIn(self.LIST_MARKER, fact)
+        self.assertIn("Python Full Stack", fact)
+
+    def test_caller_named_course_still_wins_for_a_specific_question(self):
+        fact = self._first_fact(
+            "digital marketing course எத்தனை மாதம்?", "Data Science course இருக்கு.",
+        )
+        self.assertIn("Digital Marketing", fact)
+
+    def test_caller_fees_question_is_not_turned_into_a_course_list(self):
+        fact = self._first_fact("fees எவ்வளவு?", "AI and Machine Learning course மூணு மாதம்.")
+        self.assertIn("fees", fact.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

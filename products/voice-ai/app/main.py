@@ -121,6 +121,17 @@ async def lifespan(app: FastAPI):
                 print("[Startup] Plivo inbound webhook URLs already in sync.")
         except Exception as e:
             print(f"[Startup] Plivo inbound webhook URL sync failed: {e}")
+        try:
+            from app.database.db import get_db_connection
+            from app.services.plivo_provisioning_service import sync_all_tenant_inbound_applications
+            db = get_db_connection()
+            try:
+                for outcome in sync_all_tenant_inbound_applications(db):
+                    print(f"[Startup] Tenant inbound application: {outcome}")
+            finally:
+                db.close()
+        except Exception as e:
+            print(f"[Startup] Tenant inbound application sync failed: {e}")
 
     threading.Thread(target=_sync_plivo_inbound_urls, daemon=True).start()
 

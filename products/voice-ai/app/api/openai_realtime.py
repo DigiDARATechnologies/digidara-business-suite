@@ -229,8 +229,14 @@ def _greeting_instruction(
             f"naturally in {spoken}, translating it if it is written in another "
             "language and keeping the business name as written: "
             f"{receptionist_greeting}. Do not mention an "
-            "outbound campaign or assume the caller's enquiry. Then ask one short "
-            "open question about how you can help."
+            "outbound campaign or assume the caller's enquiry."
+            + (
+                # Call 229: the configured greeting already ended "How can I
+                # help you today?", and this added a second "how can I help?".
+                " Do not add another question after it."
+                if "?" in receptionist_greeting
+                else " Then ask one short open question about how you can help."
+            )
         )
     if language == "english":
         name = (customer.get("name") or "Customer").strip()

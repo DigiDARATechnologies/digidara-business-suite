@@ -314,6 +314,12 @@ _MANY_COURSES_RE = re.compile(
     r"\b(courses|programs|programmes|other|others|list|all|apart from|besides|except)\b",
     re.IGNORECASE,
 )
+_TA_COURSE_LIST_QUESTION_RE = re.compile(
+    r"(என்னென்ன|எந்தெந்த|எந்த|வேற|வேறு|மற்ற|எல்லா|other|all|list|which|what)"
+    r".*(கோர்ஸ்|course|பயிற்சி|program)"
+    r"|(கோர்ஸ்கள்|courses|programs)",
+    re.IGNORECASE,
+)
 _COURSE_LIST_DOC_IDS = frozenset({
     "faq_which_courses", "courses_overview", "uploaded_courses_summary",
 })
@@ -360,52 +366,59 @@ def _preferred_collections(query: str, lang: str = "en") -> List[str]:
         "syllabus", "module", "curriculum", "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்", "மாட்யூல்",
     ]):
         return ["courses"]
-    preferences = []
-    if any(word in lowered for word in ["internship", "இன்டர்ன", "இண்டர்ன"]):
-        preferences.append("internships")
-    if any(word in lowered for word in ["placement", "job", "career", "வேலை", "வேலைவாய்ப்பு"]):
-        preferences.append("career")
-    if any(word in lowered for word in [
-        "fee", "fees", "cost", "price", "amount", "evlo", "evalo", "evolo",
-        "evvalavu", "kaasu", "கட்டணம்", "விலை", "காசு", "எவ்வளவு",
-    ]):
-        preferences.append("pricing")
-    if any(word in lowered for word in [
-        "contact", "phone", "whatsapp", "office", "enga", "where", "email",
-        "முகவரி", "தொடர்பு", "ஆபிஸ்", "டைமிங்", "வொர்க்கிங்",
-        "மேல் ஐடி", "ஈமெயில்", "இமெயில்",
-    ]):
-        preferences.append("contact")
-    if any(word in lowered for word in [
-        "enroll", "enrol", "register", "application", "admission", "join", "apply",
-        "அட்மிஷன்", "ஜாயின்",
-        "சேர", "சேர்வது", "சேரணும்", "என்ரோல்", "ரெஜிஸ்டர்",
-    ]):
-        preferences.append("enrollment")
-    if any(word in lowered for word in [
-        "course", "courses", "duration", "syllabus", "batch", "timing",
-        "online", "offline", "maasam", "naal", "beginner", "fresher",
-        "basic", "கோர்ஸ்", "பயிற்சி", "மாதம்", "ஆரம்பநிலை",
-        "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்", "இன்டர்ன்ஷிப்", "இண்டர்ன்ஷிப்",
-    ]):
-        preferences.append("courses")
-    if any(word in lowered for word in [
-        "service", "services", "chatbot", "consulting", "digital marketing",
-        "ai agent", "business solution", "சேவை", "சாட்பாட்",
-    ]):
-        preferences.append("services")
-    if any(word in lowered for word in [
-        "product", "lead flux", "leadflux", "ai crm", "career mate",
-        "college gpt", "academy", "தயாரிப்பு",
-    ]):
-        preferences.append("products")
-    if any(word in lowered for word in ["founder", "senthil", "நிறுவனர்"]):
-        preferences.append("founder")
-    if any(word in lowered for word in [
-        "company", "digidara", "iso", "certification", "நிறுவனம்",
-    ]):
-        preferences.append("company")
-    return preferences
+    # Call 229: the assistant's own menu ("fees, duration, syllabus,
+    # enrollment") in the appended context pulled a course-list question to
+    # the fees doc. Use what the caller said; fall back to the context only
+    # when the caller's words name no collection at all.
+    for text in (current_turn, lowered):
+        preferences = []
+        if any(word in text for word in ["internship", "இன்டர்ன", "இண்டர்ன"]):
+            preferences.append("internships")
+        if any(word in text for word in ["placement", "job", "career", "வேலை", "வேலைவாய்ப்பு"]):
+            preferences.append("career")
+        if any(word in text for word in [
+            "fee", "fees", "cost", "price", "amount", "evlo", "evalo", "evolo",
+            "evvalavu", "kaasu", "கட்டணம்", "விலை", "காசு", "எவ்வளவு",
+        ]):
+            preferences.append("pricing")
+        if any(word in text for word in [
+            "contact", "phone", "whatsapp", "office", "enga", "where", "email",
+            "முகவரி", "தொடர்பு", "ஆபிஸ்", "டைமிங்", "வொர்க்கிங்",
+            "மேல் ஐடி", "ஈமெயில்", "இமெயில்",
+        ]):
+            preferences.append("contact")
+        if any(word in text for word in [
+            "enroll", "enrol", "register", "application", "admission", "join", "apply",
+            "அட்மிஷன்", "ஜாயின்",
+            "சேர", "சேர்வது", "சேரணும்", "என்ரோல்", "ரெஜிஸ்டர்",
+        ]):
+            preferences.append("enrollment")
+        if any(word in text for word in [
+            "course", "courses", "duration", "syllabus", "batch", "timing",
+            "online", "offline", "maasam", "naal", "beginner", "fresher",
+            "basic", "கோர்ஸ்", "பயிற்சி", "மாதம்", "ஆரம்பநிலை",
+            "சில்லபஸ்", "சிலபஸ்", "பாடத்திட்டம்", "இன்டர்ன்ஷிப்", "இண்டர்ன்ஷிப்",
+        ]):
+            preferences.append("courses")
+        if any(word in text for word in [
+            "service", "services", "chatbot", "consulting", "digital marketing",
+            "ai agent", "business solution", "சேவை", "சாட்பாட்",
+        ]):
+            preferences.append("services")
+        if any(word in text for word in [
+            "product", "lead flux", "leadflux", "ai crm", "career mate",
+            "college gpt", "academy", "தயாரிப்பு",
+        ]):
+            preferences.append("products")
+        if any(word in text for word in ["founder", "senthil", "நிறுவனர்"]):
+            preferences.append("founder")
+        if any(word in text for word in [
+            "company", "digidara", "iso", "certification", "நிறுவனம்",
+        ]):
+            preferences.append("company")
+        if preferences:
+            return preferences
+    return []
 
 
 def _seed_docs_for(lang: str):
@@ -803,11 +816,28 @@ def search(
         # doc that actually answers a multi-course conversation's syllabus
         # question, since raw BM25 term overlap doesn't know which course
         # the caller meant.
-        topic = _course_topic_hint(query)
-        if topic:
-            in_topic = [item for item in results if topic in item[1].id]
-            results = in_topic if in_topic else results
+        current_turn = query.split("(Assistant had just said:", 1)[0]
+        caller_topic = _course_topic_hint(current_turn)
+        asks_for_list = (
+            "courses" in preferred
+            and _TA_COURSE_LIST_QUESTION_RE.search(current_turn)
+            and not _OTHER_COURSE_INTENT_RE.search(current_turn)
+            and (not caller_topic or _MANY_COURSES_RE.search(current_turn))
+        )
+        if not asks_for_list:
+            topic = caller_topic or _course_topic_hint(query)
+            if topic:
+                in_topic = [item for item in results if topic in item[1].id]
+                results = in_topic if in_topic else results
         results = sorted(results, key=lambda item: item[0], reverse=True)
+        if asks_for_list:
+            # Call 229: "என்னென்ன கோர்ஸ்?" then "வேற கோர்ஸ் இல்லையா?" got only
+            # AI/ML -- the assistant had named it, which pinned the topic.
+            listing = [
+                item for item in results
+                if item[1].id.replace("ta_", "", 1) in _COURSE_LIST_DOC_IDS
+            ]
+            results = listing + [item for item in results if item not in listing]
     elif _is_digidara(tenant_id):
         # English has no collection preferences, so a named course was left
         # to raw BM25: call 226's "topics covered in the AI Engineer course"
