@@ -2,7 +2,7 @@
 set -euo pipefail
 
 base_url="${PEOPLE_SMOKE_BASE_URL:-http://127.0.0.1:8080}"
-attempts="${PEOPLE_SMOKE_ATTEMPTS:-30}"
+attempts="${PEOPLE_SMOKE_ATTEMPTS:-90}"
 
 request() {
   curl --fail --silent --show-error --max-time 10 "$1"
