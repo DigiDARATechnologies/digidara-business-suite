@@ -80,6 +80,20 @@ class PublicAccountSignupTestCase(unittest.TestCase):
             self.assertEqual(400, response.status_code)
         self.assertEqual(0, Tenant.query.count())
 
+    def test_rejects_email_that_already_belongs_to_any_role_or_tenant(self):
+        first = self.client.post("/api/auth/signup", json=self.payload())
+        self.assertEqual(201, first.status_code)
+
+        duplicate = self.client.post(
+            "/api/auth/signup",
+            json=self.payload(organization_name="Another Company", full_name="Another Role"),
+        )
+
+        self.assertEqual(409, duplicate.status_code)
+        self.assertIn("already exists", duplicate.get_json()["message"])
+        self.assertEqual(1, User.query.count())
+        self.assertEqual(1, Tenant.query.count())
+
 
 if __name__ == "__main__":
     unittest.main()

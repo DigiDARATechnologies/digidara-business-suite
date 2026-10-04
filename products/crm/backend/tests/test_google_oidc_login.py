@@ -4,6 +4,8 @@ import unittest
 from urllib.parse import parse_qs, urlparse
 from unittest.mock import patch
 
+from sqlalchemy.exc import IntegrityError
+
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 os.environ["SECRET_KEY"] = "test-google-secret"
@@ -37,7 +39,7 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         ])
         db.session.commit()
         self.acme_user = self.add_user(1, "member@example.com", "employee")
-        self.beta_user = self.add_user(2, "member@example.com", "admin")
+        self.beta_user = self.add_user(2, "beta.member@example.com", "admin")
         self.client = self.app.test_client()
 
     def tearDown(self):
@@ -198,9 +200,9 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         self.assertNotIn("token", response.location.lower())
         self.assertNotIn("code", response.location.lower())
 
-    def test_same_email_in_two_tenants_uses_selected_tenant_only(self):
+    def test_selected_tenant_uses_its_own_unique_account(self):
         state, transaction = self.start("beta")
-        response = self.callback(state, self.claims(transaction))
+        response = self.callback(state, self.claims(transaction, email="beta.member@example.com"))
         identity = UserIdentity.query.one()
         self.assertEqual(2, identity.tenant_id)
         self.assertEqual(self.beta_user.id, identity.user_id)
@@ -211,12 +213,12 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         db.session.add(UserIdentity(
             tenant_id=2, user_id=self.beta_user.id, provider="google",
             issuer="https://accounts.google.com", provider_subject="google-subject-1",
-            provider_email="member@example.com", email_verified=1,
+            provider_email="beta.member@example.com", email_verified=1,
         ))
         db.session.commit()
 
         state, transaction = self.start_discovery()
-        response = self.callback(state, self.claims(transaction))
+        response = self.callback(state, self.claims(transaction, email="beta.member@example.com"))
 
         self.assertEqual("http://localhost:5173/dashboard", response.location)
         session = AuthSession.query.one()
@@ -235,13 +237,13 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         self.assertEqual(unique_user.id, identity.user_id)
         self.assertEqual(2, identity.tenant_id)
 
-    def test_discovery_does_not_guess_when_email_has_multiple_companies(self):
-        state, transaction = self.start_discovery()
-        response = self.callback(state, self.claims(transaction))
-
-        self.assertIn("auth_error=google_account_ambiguous", response.location)
-        self.assertEqual(0, UserIdentity.query.count())
-        self.assertEqual(0, AuthSession.query.count())
+    def test_same_email_cannot_be_added_to_a_second_company(self):
+        duplicate = User(tenant_id=2, name="Duplicate", email="member@example.com", role="admin")
+        duplicate.set_password("not-used")
+        db.session.add(duplicate)
+        with self.assertRaises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
 
     def test_callback_tenant_parameter_cannot_override_state_tenant(self):
         state, transaction = self.start("acme")

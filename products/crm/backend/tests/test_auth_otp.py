@@ -91,7 +91,7 @@ class LoginOtpTestCase(unittest.TestCase):
         other_staff = User(
             name="Other Staff",
             login_id="staff",
-            email="staff@digidaratechnologies.com",
+            email="staff@other-company.example",
             phone="+919000000002",
             role="staff",
             is_active=1,

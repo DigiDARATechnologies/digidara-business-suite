@@ -521,6 +521,12 @@ def complete_google_signup(transaction, now):
 
     email = str(claims["email"]).strip().lower()
     display_name = organization_name(claims.get("name")) or email.split("@", 1)[0]
+    subject = str(claims["sub"])
+    if User.query.filter_by(email=email).first() or UserIdentity.query.filter_by(
+        provider="google", issuer="https://accounts.google.com", provider_subject=subject
+    ).first():
+        current_app.logger.info("Google tenant signup rejected: account already exists")
+        return no_store_redirect(frontend_signup_url("account_already_exists"))
     slug = tenant_slug(transaction.organization_name)
     while Tenant.query.filter_by(slug=slug).first():
         slug = tenant_slug(transaction.organization_name)
@@ -549,7 +555,7 @@ def complete_google_signup(transaction, now):
         user_id=user.id,
         provider="google",
         issuer="https://accounts.google.com",
-        provider_subject=str(claims["sub"]),
+        provider_subject=subject,
         provider_email=email,
         email_verified=1,
         last_login_at=now,
@@ -613,6 +619,9 @@ def email_signup():
         response.headers["Retry-After"] = str(retry_after)
         return response
 
+    if User.query.filter_by(email=email).first():
+        return jsonify({"message": "An account already exists for this email. Sign in instead or ask your administrator to change your role."}), 409
+
     now = datetime.utcnow()
     slug = tenant_slug(company_name)
     while Tenant.query.filter_by(slug=slug).first():
@@ -656,7 +665,7 @@ def email_signup():
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return jsonify({"message": "This workspace could not be created. Please try again."}), 409
+        return jsonify({"message": "An account already exists for this email. Sign in instead or ask your administrator to change your role."}), 409
 
     current_app.logger.info("Email tenant signup succeeded tenant_id=%s user_id=%s", tenant.id, user.id)
     response = authenticated_response(payload)

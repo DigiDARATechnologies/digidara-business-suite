@@ -12,7 +12,7 @@ from app import create_app
 from extensions import db
 from models import (
     AIInteraction, ActivityLog, Campaign, Customer, Lead, MessageLog, Notification,
-    SavedView, Task, Tenant, User, WorkflowRule,
+    Role, SavedView, Task, Tenant, User, WorkflowRule,
 )
 
 
@@ -99,6 +99,37 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("cannot deactivate", response.get_json()["message"].lower())
         self.assertEqual(db.session.get(User, self.admin.id).is_active, 1)
+
+    def test_cannot_create_second_role_for_email_registered_in_another_company(self):
+        other_tenant = Tenant(name="Other Tenant", slug="other-tenant", status="active")
+        db.session.add_all([
+            other_tenant,
+            Role(key="admin", label="Administrator", is_system=1, is_active=1),
+        ])
+        db.session.flush()
+        existing = User(name="Existing User", email="existing@example.com", role="staff", tenant_id=other_tenant.id)
+        existing.set_password("Staff@1234")
+        db.session.add(existing)
+        db.session.commit()
+
+        response = self.client.post(
+            "/api/employees/",
+            json={
+                "name": "Existing User",
+                "phone": "+919876543210",
+                "email": "existing@example.com",
+                "branch": "Main",
+                "department": "Sales",
+                "role": "admin",
+                "password": "Admin@1234",
+                "confirm_password": "Admin@1234",
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(409, response.status_code)
+        self.assertIn("already has a CRM account", response.get_json()["message"])
+        self.assertEqual(1, User.query.filter_by(email="existing@example.com").count())
 
 
 if __name__ == "__main__":

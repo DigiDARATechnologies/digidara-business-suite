@@ -7,6 +7,7 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import api from "../api/client.js";
 import Toast from "../components/UI/Toast.jsx";
+import PhoneInput from "../components/shared/PhoneInput.jsx";
 import "../styles/signup.css";
 
 const ERRORS = {
@@ -14,6 +15,7 @@ const ERRORS = {
   google_unavailable: "Google workspace signup is currently unavailable.",
   google_auth_failed: "Google could not verify this signup. Please try again.",
   google_signup_conflict: "This signup could not be completed. Please try again.",
+  account_already_exists: "This Google account is already registered. Sign in instead or ask your administrator to change your role.",
 };
 
 const previewColumns = [
@@ -115,7 +117,7 @@ export default function Signup() {
         <div className="signup-field-grid">
           <label className="signup-company-field"><span>Full name</span><div><input autoComplete="name" value={form.full_name} onChange={(event) => setField("full_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Priya Sharma" required /></div></label>
           <label className="signup-company-field"><span>Email address</span><div><input type="email" autoComplete="email" value={form.email} onChange={(event) => setField("email", event.target.value)} maxLength={190} placeholder="you@company.com" required /></div></label>
-          <label className="signup-company-field"><span>Mobile number</span><div><input type="tel" autoComplete="tel" value={form.phone} onChange={(event) => setField("phone", event.target.value)} maxLength={24} placeholder="e.g. +91 98765 43210" required /></div></label>
+          <label className="signup-company-field"><span>Mobile number</span><PhoneInput value={form.phone} onChange={(value) => setField("phone", value)} placeholder="98765 43210" required /></label>
           <label className="signup-company-field"><span>Password</span><div><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setField("password", event.target.value)} minLength={8} maxLength={128} placeholder="Create a strong password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
           <label className="signup-company-field"><span>Re-enter password</span><div><input type={showConfirmation ? "text" : "password"} autoComplete="new-password" value={form.password_confirmation} onChange={(event) => setField("password_confirmation", event.target.value)} minLength={8} maxLength={128} placeholder="Re-enter your password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowConfirmation((value) => !value)} aria-label={showConfirmation ? "Hide password confirmation" : "Show password confirmation"}>{showConfirmation ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
         </div>

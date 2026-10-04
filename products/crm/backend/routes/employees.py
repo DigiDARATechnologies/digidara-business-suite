@@ -1,6 +1,7 @@
 import re
 
 from flask import Blueprint, jsonify, request
+from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import (
@@ -192,8 +193,8 @@ def create_employee():
     if current_user().role != "admin" and role.key != "staff":
         return jsonify({"message": "Only an administrator can assign elevated or custom roles."}), 403
     email = data.get("email", "").strip().lower()
-    if User.query.filter_by(tenant_id=current_tenant_id(), email=email).first():
-        return jsonify({"message": "Email already exists."}), 409
+    if User.query.filter_by(email=email).first():
+        return jsonify({"message": "This email already has a CRM account. Change the existing user's role instead."}), 409
     user = update_model(User(tenant_id=current_tenant_id()), data, ["name", "phone", "branch", "department", "avatar_color"])
     user.role = role.key
     user.email = email
@@ -201,15 +202,19 @@ def create_employee():
     user.avatar_initials = "".join(part[0] for part in user.name.split()[:2]).upper()
     user.set_password(password)
     db.session.add(user)
-    db.session.flush()
-    notify_user_and_admins(
-        user.id,
-        user.tenant_id,
-        "employee_created",
-        "CRM access created",
-        f"{user.name} was added with the {role.label} role.",
-    )
-    db.session.commit()
+    try:
+        db.session.flush()
+        notify_user_and_admins(
+            user.id,
+            user.tenant_id,
+            "employee_created",
+            "CRM access created",
+            f"{user.name} was added with the {role.label} role.",
+        )
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"message": "This email already has a CRM account. Change the existing user's role instead."}), 409
     return jsonify(employee_dict(user)), 201
 
 

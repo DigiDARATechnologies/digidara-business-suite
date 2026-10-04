@@ -7,8 +7,8 @@ class UserIdentity(db.Model):
     __tablename__ = "user_identities"
     __table_args__ = (
         db.UniqueConstraint(
-            "provider", "issuer", "provider_subject", "tenant_id",
-            name="uq_user_identities_provider_subject_tenant",
+            "provider", "issuer", "provider_subject",
+            name="uq_user_identities_provider_subject",
         ),
         db.UniqueConstraint(
             "tenant_id", "user_id", "provider",

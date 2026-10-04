@@ -380,6 +380,7 @@ def ensure_user_access_columns(app):
                 SET login_id = lower(substr(email, 1, instr(email, '@') - 1))
                 WHERE login_id IS NULL OR login_id = ''
             """))
+            db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users(email)"))
             db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_tenant_login_id ON users(tenant_id, login_id)"))
             signup_columns = {
                 "consent_version": "TEXT NOT NULL DEFAULT '2026-09-29'",
@@ -423,6 +424,16 @@ def ensure_user_access_columns(app):
             """)).scalar()
             if not has_index:
                 db.session.execute(text("ALTER TABLE users ADD UNIQUE KEY uq_users_tenant_login_id (tenant_id, login_id)"))
+            has_email_index = db.session.execute(text("""
+                SELECT 1
+                FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'users'
+                  AND INDEX_NAME = 'uq_users_email'
+                LIMIT 1
+            """)).scalar()
+            if not has_email_index:
+                db.session.execute(text("ALTER TABLE users ADD UNIQUE KEY uq_users_email (email)"))
         db.session.commit()
 
 

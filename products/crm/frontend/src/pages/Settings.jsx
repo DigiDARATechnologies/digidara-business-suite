@@ -6,6 +6,7 @@ import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import LeadCustomizationEditor from "../components/settings/LeadCustomizationEditor.jsx";
+import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 
@@ -339,7 +340,7 @@ export default function Settings() {
               </div>
               <Field label="Company name *"><input required maxLength={150} value={form.company_name || ""} onChange={(e) => set("company_name", e.target.value)} /></Field>
               <Field label="Company email *"><input required type="email" value={form.email || ""} onChange={(e) => set("email", e.target.value)} /></Field>
-              <Field label="Phone *"><input required type="tel" value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} /></Field>
+              <Field label="Phone *"><PhoneInput required value={form.phone || ""} onChange={(value) => set("phone", value)} /></Field>
               <Field label="Website *">
                 <div className="website-field">
                   <input required type="url" value={form.website || ""} onChange={(e) => set("website", e.target.value)} placeholder="https://example.com" />

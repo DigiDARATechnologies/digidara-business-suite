@@ -9,6 +9,7 @@ import Drawer from "../components/UI/Drawer.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import Modal from "../components/UI/Modal.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
+import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { lostReasonOptions } from "../constants/leadOptions.js";
@@ -962,6 +963,7 @@ function ConfiguredLeadField({ field, form, set, sources, statuses, canConvert, 
   if (key === "preferred_contact_method") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">Select method</option><option>Phone</option><option>WhatsApp</option><option>Email</option><option>In Person</option></select></label>;
   if (["deal_value", "quantity_seats"].includes(key)) return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="number" min="0" {...common} /></label>;
   if (key === "email") return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="email" {...common} /></label>;
+  if (key === "phone") return <label className="field"><span>{label}{required ? " *" : ""}</span><PhoneInput value={form[key] ?? ""} onChange={(value) => set(key, value)} required={required} placeholder={field.placeholder || "98765 43210"} /></label>;
   return <label className="field"><span>{label}{required ? " *" : ""}</span><input {...common} /></label>;
 }
 

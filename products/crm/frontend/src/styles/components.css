@@ -7,6 +7,23 @@
   min-width: 0;
 }
 
+.phone-input {
+  display: grid;
+  grid-template-columns: minmax(132px, 42%) minmax(0, 1fr);
+  width: 100%;
+  gap: 8px;
+}
+
+.phone-input select,
+.phone-input input {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 480px) {
+  .phone-input { grid-template-columns: minmax(112px, 44%) minmax(0, 1fr); gap: 6px; }
+}
+
 .card h2 {
   margin: 0 0 16px;
   font-size: 17px;

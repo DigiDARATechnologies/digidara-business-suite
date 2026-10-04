@@ -28,6 +28,8 @@ class SchemaContractTestCase(unittest.TestCase):
             "CALL add_column_if_missing('ai_interactions', 'model', 'VARCHAR(100) NULL')",
             "CALL add_column_if_missing('ai_interactions', 'status', 'VARCHAR(30) NOT NULL DEFAULT ''success''')",
             "CALL add_column_if_missing('ai_interactions', 'sources', 'VARCHAR(255) NULL')",
+            "UNIQUE KEY uq_users_email (email)",
+            "UNIQUE KEY uq_user_identities_provider_subject (provider, issuer, provider_subject)",
         ]
         for fragment in expected_fragments:
             with self.subTest(fragment=fragment):

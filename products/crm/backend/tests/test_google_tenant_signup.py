@@ -119,6 +119,23 @@ class GoogleTenantSignupTestCase(unittest.TestCase):
         self.assertEqual(400, response.status_code)
         self.assertIn("Terms of Service", response.get_json()["message"])
 
+    def test_signup_rejects_existing_email_without_creating_another_role_or_tenant(self):
+        existing_tenant = Tenant(name="Existing", slug="existing", status="active")
+        db.session.add(existing_tenant)
+        db.session.flush()
+        existing_user = User(tenant_id=existing_tenant.id, name="Existing Staff", email="owner@example.com", role="staff")
+        existing_user.set_password("not-used")
+        db.session.add(existing_user)
+        db.session.commit()
+
+        state, transaction = self.start("Another Company")
+        response = self.callback(state, self.claims(transaction))
+
+        self.assertIn("auth_error=account_already_exists", response.location)
+        self.assertEqual(1, User.query.count())
+        self.assertEqual(1, Tenant.query.count())
+        self.assertEqual(0, UserIdentity.query.count())
+
 
 if __name__ == "__main__":
     unittest.main()

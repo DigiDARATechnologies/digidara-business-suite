@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS users (
     KEY idx_users_tenant (tenant_id),
     CONSTRAINT fk_users_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_users_tenant_login_id (tenant_id, login_id),
-    UNIQUE KEY uq_users_tenant_email (tenant_id, email),
+    UNIQUE KEY uq_users_email (email),
     KEY idx_users_role (role),
     KEY idx_users_active (is_active),
     CONSTRAINT chk_users_is_active CHECK (is_active IN (0, 1)),
@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS user_identities (
     last_login_at    DATETIME NULL,
 
     PRIMARY KEY (id),
-    UNIQUE KEY uq_user_identities_provider_subject_tenant (provider, issuer, provider_subject, tenant_id),
+    UNIQUE KEY uq_user_identities_provider_subject (provider, issuer, provider_subject),
     UNIQUE KEY uq_user_identities_tenant_user_provider (tenant_id, user_id, provider),
     KEY idx_user_identities_tenant_email (tenant_id, provider_email),
     CONSTRAINT fk_user_identities_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,

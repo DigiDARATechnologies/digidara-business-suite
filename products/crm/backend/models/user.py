@@ -7,13 +7,10 @@ from extensions import db
 class User(db.Model):
     __tablename__ = "users"
     __table_args__ = (
-        # Phase 2: uniqueness is per-tenant, not global -- two different
-        # tenants may each have their own user with the same email/login_id.
-        # (Login-flow disambiguation for that case is an explicit, documented
-        # forward-looking gap -- see migrations/20260917_tenant_query_scoping.sql
-        # -- not needed until a second real tenant with overlapping emails is
-        # provisioned.)
-        db.UniqueConstraint("tenant_id", "email", name="uq_users_tenant_email"),
+        # A person may have exactly one CRM account. Roles belong to that
+        # account and must be changed in-place instead of creating another
+        # user in a different workspace.
+        db.UniqueConstraint("email", name="uq_users_email"),
         db.UniqueConstraint("tenant_id", "login_id", name="uq_users_tenant_login_id"),
     )
 
