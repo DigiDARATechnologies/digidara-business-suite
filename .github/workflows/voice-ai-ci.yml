@@ -72,7 +72,8 @@ jobs:
     needs: [backend, frontend]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, digidara-test]
-    timeout-minutes: 25
+    # Up to 15 min waiting for live calls to finish, plus the rebuild.
+    timeout-minutes: 40
     concurrency:
       group: voice-ai-deploy
       cancel-in-progress: false

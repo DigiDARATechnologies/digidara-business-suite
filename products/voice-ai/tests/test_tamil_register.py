@@ -78,6 +78,16 @@ class TamilRegisterTests(unittest.TestCase):
                 self.assertIn("ordinary Tamil Nadu person chatting", instruction)
                 self.assertIn("not textbook-correct, grammatically stiff Tamil", instruction)
 
+    def test_every_register_lists_spoken_over_written_word_choices(self):
+        """Calls 229-235 (2026-10-04) still used written Tamil such as
+        "பாடநெறி", "இருக்கிறது" and "தயவு செய்து" despite the style example."""
+        for transcript in ("தமிழ்ல பேசுங்க", "இந்த course online mode இருக்கா", "tanglish la explain pannunga"):
+            with self.subTest(transcript=transcript):
+                instruction = tamil_register_instruction(transcript)
+                self.assertIn("course (not பாடநெறி)", instruction)
+                self.assertIn("இருக்கு (not இருக்கிறது)", instruction)
+                self.assertIn("drop தயவு செய்து", instruction)
+
 
 if __name__ == "__main__":
     unittest.main()
