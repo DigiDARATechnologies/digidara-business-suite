@@ -11,9 +11,10 @@ from services.whatsapp_service import WhatsAppService
 
 @pytest.fixture
 def phase_c(state, monkeypatch):
+    monkeypatch.setenv('HIKCENTRAL_AUTO_PROVISION', 'false')
     # Complete both tenants' role matrices without changing Phase A/B fixtures.
-    for uid, emp, role in ((5, 202, 'HR_ADMIN'), (6, 203, 'EMPLOYEE')):
-        state['sql']("INSERT INTO employees (id,tenant_id,first_name,last_name,email,status) VALUES (%s,2,'Synthetic','Worker',%s,'Active')", (emp, f'user{uid}@example.invalid'))
+    for uid, emp, employee_number, role in ((5, 202, 2, 'HR_ADMIN'), (6, 203, 3, 'EMPLOYEE')):
+        state['sql']("INSERT INTO employees (id,tenant_id,employee_number,first_name,last_name,email,status) VALUES (%s,2,%s,'Synthetic','Worker',%s,'Active')", (emp, employee_number, f'user{uid}@example.invalid'))
         state['sql']("INSERT INTO users (tenant_id,id,employee_id,username,email,password_hash,role,account_status) VALUES (2,%s,%s,%s,%s,%s,'Employee','Active')", (uid, emp, f'user{uid}', f'user{uid}@example.invalid', HASH))
         state['sql']("INSERT INTO tenant_memberships (id,tenant_id,user_id,employee_id,role,status) VALUES (%s,2,%s,%s,%s,'ACTIVE')", (uid, uid, emp, role))
     alerts = []
@@ -34,7 +35,7 @@ def phase_c(state, monkeypatch):
 def test_hr_cannot_mutate_admin_identity_atomically(phase_c, field, value):
     s = phase_c
     before = s['sql']('SELECT email,username,password_hash FROM users WHERE id=3', rows=True)
-    response = s['call']('PUT', '/api/employees/103', 2, json={field:value, 'phone':'must-not-save'})
+    response = s['call']('PUT', '/api/employees/103', 2, json={field:value, 'phone':'1234567890'})
     assert response.status_code == 403
     assert s['sql']('SELECT email,username,password_hash FROM users WHERE id=3', rows=True) == before
     assert s['sql']('SELECT phone FROM employees WHERE id=103', rows=True)[0]['phone'] is None
@@ -65,8 +66,8 @@ def test_admin_identity_change_revokes_old_sessions(phase_c, path):
 
 def test_hr_profile_and_employee_self_service_remain_available(phase_c):
     s = phase_c
-    assert s['call']('PUT','/api/employees/101',2,json={'department':'Support','phone':'123'}).status_code == 200
-    assert s['call']('PUT','/api/employees/101',1,json={'phone':'456'}).status_code == 200
+    assert s['call']('PUT','/api/employees/101',2,json={'department':'Support','phone':'1234567890'}).status_code == 200
+    assert s['call']('PUT','/api/employees/101',1,json={'phone':'0987654321'}).status_code == 200
     assert s['call']('PUT','/api/employees/101',2,json={'email':'hr-controlled@example.invalid'}).status_code == 403
     assert s['call']('PUT','/api/employees/203',3,json={'email':'foreign@example.invalid'}).status_code == 404
 
@@ -130,7 +131,7 @@ def test_sync_checks_employee_ownership_before_attendance(phase_c, monkeypatch, 
                       (tenant_id,integration_id,entity_type,external_id,local_entity_id)
                       SELECT 1,id,'employee','101',101 FROM tenant_integrations WHERE tenant_id=1""")
     monkeypatch.setattr(Config, 'LEGACY_INTEGRATION_OWNER_SLUG', 'digidara', raising=False)
-    mock_pg(monkeypatch, [(external_id,'Synthetic Worker',datetime.datetime(2026,9,5,9), 'Entry','Synthetic')])
+    mock_pg(monkeypatch, [(external_id,'Synthetic Worker','Synthetic','Worker',datetime.datetime(2026,9,5,9), 'Entry','Synthetic')])
     response = phase_c['call']('POST','/api/sync/hikcentral',3)
     assert response.status_code == 200
     assert response.json['count'] == expected

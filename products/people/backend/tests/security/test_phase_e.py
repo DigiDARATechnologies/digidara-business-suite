@@ -15,7 +15,9 @@ def schema_connection():
     if not port:
         pytest.skip('Requires disposable MySQL')
     schema = 'people_phase_e_' + uuid.uuid4().hex
-    admin = _CONNECT(host='127.0.0.1', port=int(port), user='root', password='phase-a-disposable-only')
+    admin = _CONNECT(host='127.0.0.1', port=int(port),
+                     user=os.environ.get('PHASE_A_MYSQL_TEST_USER', 'root'),
+                     password=os.environ.get('PHASE_A_MYSQL_TEST_PASSWORD', 'phase-a-disposable-only'))
     cursor = admin.cursor()
     cursor.execute(f'CREATE DATABASE {schema}')
     cursor.execute("CREATE USER IF NOT EXISTS 'phase_e_owner'@'%' IDENTIFIED BY 'phase-e-synthetic-only'")
@@ -390,8 +392,9 @@ def test_schema_conflicting_identity_fails_without_merging(schema_connection):
 
 def test_schema_runtime_uses_dml_only_account(state,monkeypatch):
     from config import Config
+    database = os.environ.get('PHASE_A_MYSQL_TEST_DATABASE', 'people_phase_a_test')
     state['sql']("CREATE USER IF NOT EXISTS 'phase_e_runtime'@'%' IDENTIFIED BY 'phase-e-runtime-only'")
-    state['sql']("GRANT SELECT,INSERT,UPDATE,DELETE ON people_phase_a_test.* TO 'phase_e_runtime'@'%'")
+    state['sql'](f"GRANT SELECT,INSERT,UPDATE,DELETE ON `{database}`.* TO 'phase_e_runtime'@'%'")
     monkeypatch.setattr(Config,'DB_USER','phase_e_runtime')
     monkeypatch.setattr(Config,'DB_PASSWORD','phase-e-runtime-only')
     for path in ['/api/settings/notifications','/api/company/','/api/checkin/today/103','/api/admin/payroll']:

@@ -225,6 +225,7 @@ class HikCentralSync:
             logger.info('HikCentral synchronization completed: %s', log_summary)
             return True, summary
         except Exception:
+            # Keep provider payloads and exception text out of application logs.
             logger.error('HikCentral synchronization failed')
             if my_conn is not None:
                 my_conn.rollback()

@@ -169,7 +169,8 @@ def db(monkeypatch):
         return {"token": f"access-{user['id']}", "refresh_token": f"refresh-{user['id']}"}
 
     monkeypatch.setattr(google_auth, "issue_session", fake_issue_session)
-    for key, value in (("GOOGLE_OIDC_ENABLED", True), ("GOOGLE_OIDC_CLIENT_ID", CLIENT), ("GOOGLE_OIDC_CLIENT_SECRET", "secret"),
+    for key, value in (("GOOGLE_OIDC_ENABLED", True), ("GOOGLE_TENANT_SIGNUP_ENABLED", False),
+                       ("GOOGLE_OIDC_CLIENT_ID", CLIENT), ("GOOGLE_OIDC_CLIENT_SECRET", "secret"),
                        ("GOOGLE_OIDC_REDIRECT_URI", "https://people.example.com/api/auth/google/callback"),
                        ("GOOGLE_OIDC_FRONTEND_URL", ""), ("GOOGLE_OIDC_STATE_TTL_SECONDS", 300)):
         monkeypatch.setattr(Config, key, value)

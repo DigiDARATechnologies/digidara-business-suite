@@ -23,7 +23,9 @@ def database():
     if not port:
         pytest.skip('Requires disposable MySQL')
     schema = 'people_phase_f1_' + uuid.uuid4().hex
-    admin = CONNECT(host='127.0.0.1', port=int(port), user='root', password='phase-a-disposable-only')
+    admin = CONNECT(host='127.0.0.1', port=int(port),
+                    user=os.environ.get('PHASE_A_MYSQL_TEST_USER', 'root'),
+                    password=os.environ.get('PHASE_A_MYSQL_TEST_PASSWORD', 'phase-a-disposable-only'))
     cur = admin.cursor()
     cur.execute(f'CREATE DATABASE {schema}')
     cur.execute("CREATE USER IF NOT EXISTS 'phase_f1_owner'@'%' IDENTIFIED BY 'f1-synthetic-only'")
@@ -303,8 +305,8 @@ def test_resignation_failure_rolls_back_employee_and_request(jobs):
 def test_hikcentral_owner_and_duplicate(jobs, monkeypatch):
     import scheduler
     calls = []
-    monkeypatch.setattr(HikCentralSync,'sync_data',lambda self,owner_tenant_id,connection,**kwargs:
-                        calls.append((owner_tenant_id,connection is not None)) or (True,0))
+    monkeypatch.setattr(scheduler,'execute_integration',lambda connection,owner_tenant_id,*args,**kwargs:
+                        calls.append((owner_tenant_id,connection is not None)) or {})
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     assert calls == [(1,True)]
@@ -312,13 +314,15 @@ def test_hikcentral_owner_and_duplicate(jobs, monkeypatch):
 
 def test_hikcentral_nonowner_never_enters_provider(jobs, monkeypatch):
     import scheduler
-    monkeypatch.setattr(HikCentralSync,'sync_data',lambda *a,**kw: pytest.fail('provider entered'))
+    monkeypatch.setattr(scheduler,'execute_integration',lambda *a,**kw: pytest.fail('provider entered'))
     assert run(scheduler.hikcentral_job,tenant=2,key='hikcentral_sync') == 'skipped'
 
 
 def test_hikcentral_failure_recorded(jobs, monkeypatch):
     import scheduler
-    monkeypatch.setattr(HikCentralSync,'sync_data',lambda *a,**kw: (False,'secret'))
+    def fail(*args, **kwargs):
+        raise RuntimeError('synthetic provider failure')
+    monkeypatch.setattr(scheduler,'execute_integration',fail)
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'retryable'
 
 
@@ -329,8 +333,8 @@ def test_hikcentral_dedupe_across_occurrences(jobs, monkeypatch):
          ON DUPLICATE KEY UPDATE local_entity_id=901""")
     import scheduler
     from test_phase_c import FakePG
-    rows = [(901,'Synthetic',datetime(2026,1,1,9),'Entry','Test'),
-            (901,'Synthetic',datetime(2026,1,1,17),'Exit','Test')]
+    rows = [(901,'Synthetic','Synthetic','Worker',datetime(2026,1,1,9),'Entry','Test'),
+            (901,'Synthetic','Synthetic','Worker',datetime(2026,1,1,17),'Exit','Test')]
     monkeypatch.setattr(HikCentralSync,'get_pg_connection',lambda self: FakePG(rows))
     assert run(scheduler.hikcentral_job,key='hikcentral_sync') == 'succeeded'
     before = jobs('SELECT * FROM attendance',rows=True)
@@ -347,7 +351,7 @@ def test_hikcentral_writes_rollback_with_failed_completion(jobs, monkeypatch):
     import scheduler
     from test_phase_c import FakePG
     monkeypatch.setattr(HikCentralSync,'get_pg_connection',lambda self:
-                        FakePG([(901,'Synthetic',datetime(2026,1,1,9),'Entry','Test')]))
+                        FakePG([(901,'Synthetic','Synthetic','Worker',datetime(2026,1,1,9),'Entry','Test')]))
     def handler(conn, tenant, due):
         assert scheduler.hikcentral_job(conn,tenant,due) == 'succeeded'
         raise RuntimeError('after sync')
@@ -475,7 +479,7 @@ def test_phase_e_upgrade_preserves_existing_data(database):
     cur.execute('DROP TABLE scheduled_job_attempts')
     cur.execute('DROP TABLE scheduled_job_runs')
     cur.execute("DELETE FROM schema_migrations WHERE version='006_phase_f1_job_runs'")
-    cur.execute("INSERT INTO employees(tenant_id,first_name,last_name,email) VALUES (1,'Upgrade','Marker','upgrade-f1@example.invalid')")
+    cur.execute("INSERT INTO employees(tenant_id,employee_number,first_name,last_name,email) VALUES (1,99,'Upgrade','Marker','upgrade-f1@example.invalid')")
     employee = cur.lastrowid
     conn.commit()
     run_migrations(conn)

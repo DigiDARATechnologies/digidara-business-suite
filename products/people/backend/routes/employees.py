@@ -454,11 +454,17 @@ def update_employee(id):
         if not isinstance(raw, dict):
             return jsonify({'success': False, 'message': 'Expected an object'}), 400
         data = normalize_update_fields(raw)
+        allowed = (ADMIN_UPDATE_FIELDS | {'department_id'}) if has_permission('employee.update') else SELF_UPDATE_FIELDS
+        # Reject forbidden fields before parsing or validating their values.
+        # Besides being clearer, this prevents validation details for
+        # privileged fields from being exposed to ordinary employees.
+        requested_fields = set(data)
+        if requested_fields - allowed:
+            return jsonify({'success': False, 'message': 'One or more fields are not permitted'}), 403
         try:
             data.update(validate_employee_payload(data))
         except ValidationError as error:
             return jsonify({'success': False, 'message': str(error)}), 400
-        allowed = (ADMIN_UPDATE_FIELDS | {'department_id'}) if has_permission('employee.update') else SELF_UPDATE_FIELDS
         department_id = data.pop('department_id', data.pop('departmentId', raw.get('departmentId')))
         # Authorize the requested field before resolving a department.  This
         # avoids leaking validation details to an employee who is not allowed
@@ -483,8 +489,6 @@ def update_employee(id):
                 return jsonify(success=False, message='Select an active department.'), 400
             data['department_id'] = selected_department['id']
             data['department'] = selected_department['name']
-        if set(data) - allowed:
-            return jsonify({'success': False, 'message': 'One or more fields are not permitted'}), 403
         if 'role' in data and not has_permission('tenant.settings.update'):
             return jsonify({'success': False, 'message': 'Role management is not permitted'}), 403
 

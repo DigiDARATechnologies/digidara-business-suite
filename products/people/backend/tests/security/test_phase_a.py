@@ -1,6 +1,8 @@
 """Executed HTTP/SQL regressions against a disposable MySQL database only.
 
-Set PHASE_A_MYSQL_TEST_PORT to an isolated container's loopback port.
+Set PHASE_A_MYSQL_TEST_PORT to an isolated container's loopback port. Its
+credentials use dedicated PHASE_A_MYSQL_TEST_* variables because conftest
+deliberately poisons normal DB_* values to prevent accidental external I/O.
 Never point this port at an existing database server: this fixture clears the
 fixed people_phase_a_test database. No configured application database is used.
 """
@@ -34,18 +36,21 @@ def state(monkeypatch):
     port = os.environ.get('PHASE_A_MYSQL_TEST_PORT')
     if not port:
         pytest.skip('Requires disposable MySQL: PHASE_A_MYSQL_TEST_PORT')
-    for name, value in dict(DB_HOST='127.0.0.1', DB_PORT=int(port), DB_USER='root',
-                            DB_PASSWORD='phase-a-disposable-only', DB_NAME='people_phase_a_test',
+    db_user = os.environ.get('PHASE_A_MYSQL_TEST_USER', 'root')
+    db_password = os.environ.get('PHASE_A_MYSQL_TEST_PASSWORD', 'phase-a-disposable-only')
+    db_name = os.environ.get('PHASE_A_MYSQL_TEST_DATABASE', 'people_phase_a_test')
+    for name, value in dict(DB_HOST='127.0.0.1', DB_PORT=int(port), DB_USER=db_user,
+                            DB_PASSWORD=db_password, DB_NAME=db_name,
                             ADMIN_EMAIL='seed@example.invalid', ADMIN_PASSWORD=PASSWORD).items():
         monkeypatch.setattr(Config, name, value)
     def connect(**kwargs):
         assert kwargs.get('host') == '127.0.0.1'
         assert kwargs.get('port') == int(port)
-        assert kwargs.get('database') == 'people_phase_a_test'
+        assert kwargs.get('database') == db_name
         return _CONNECT(**kwargs)
     monkeypatch.setattr(mysql.connector, 'connect', connect)
     def pyconnect(**kwargs):
-        assert kwargs.get('host') == '127.0.0.1' and kwargs.get('database') == 'people_phase_a_test'
+        assert kwargs.get('host') == '127.0.0.1' and kwargs.get('database') == db_name
         assert kwargs.get('port') == int(port)
         return _PYCONNECT(**kwargs)
     monkeypatch.setattr(pymysql, 'connect', pyconnect)
@@ -72,8 +77,8 @@ def state(monkeypatch):
     cursor.execute('SET FOREIGN_KEY_CHECKS=1'); conn.commit(); cursor.close(); conn.close()
     sql("INSERT INTO tenants (id,name,slug) VALUES (1,'A','digidara'),(2,'B','tenant-b')")
     sql("INSERT INTO departments (tenant_id,name,is_active) VALUES (1,'Support',TRUE),(2,'Support',TRUE)")
-    for uid, emp, tenant, role in ((1,101,1,'EMPLOYEE'), (2,102,1,'HR_ADMIN'), (3,103,1,'COMPANY_ADMIN'), (4,201,2,'COMPANY_ADMIN')):
-        sql("INSERT INTO employees (id,tenant_id,first_name,last_name,email,status,basic_salary) VALUES (%s,%s,'Test','Worker',%s,'Active',1000)", (emp,tenant,f'user{uid}@example.invalid'))
+    for uid, emp, tenant, employee_number, role in ((1,101,1,1,'EMPLOYEE'), (2,102,1,2,'HR_ADMIN'), (3,103,1,3,'COMPANY_ADMIN'), (4,201,2,1,'COMPANY_ADMIN')):
+        sql("INSERT INTO employees (id,tenant_id,employee_number,first_name,last_name,email,status,basic_salary) VALUES (%s,%s,%s,'Test','Worker',%s,'Active',1000)", (emp,tenant,employee_number,f'user{uid}@example.invalid'))
         sql("INSERT INTO users (tenant_id,id,employee_id,username,email,password_hash,role,account_status) VALUES (%s,%s,%s,%s,%s,%s,%s,'Active')", (tenant,uid,emp,f'user{uid}',f'user{uid}@example.invalid',HASH,'Employee' if uid==1 else 'Admin'))
         sql("INSERT INTO tenant_memberships (id,tenant_id,user_id,employee_id,role,status) VALUES (%s,%s,%s,%s,%s,'ACTIVE')", (uid,tenant,uid,emp,role))
         sql("INSERT INTO employee_credentials (tenant_id,employee_id,username,password) VALUES (%s,%s,%s,%s)", (tenant,emp,f'user{uid}',HASH))
@@ -116,8 +121,8 @@ def test_self_sensitive_fields_rejected(state,field):
 
 
 def test_self_normal_and_company_admin_updates(state):
-    assert state['call']('PUT','/api/employees/101',json={'phone':'12345'}).status_code==200
-    assert state['sql']('SELECT phone FROM employees WHERE id=101',rows=True)[0]['phone']=='12345'
+    assert state['call']('PUT','/api/employees/101',json={'phone':'1234567890'}).status_code==200
+    assert state['sql']('SELECT phone FROM employees WHERE id=101',rows=True)[0]['phone']=='1234567890'
     assert state['call']('PUT','/api/employees/101',3,json={'basic_salary':1500,'department':'Support'}).status_code==200
     assert state['sql']('SELECT basic_salary FROM employees WHERE id=101',rows=True)[0]['basic_salary']==1500
 

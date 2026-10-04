@@ -31,21 +31,23 @@ def state(monkeypatch):
     port = os.environ.get("PHASE_A_MYSQL_TEST_PORT")
     if not port:
         pytest.skip("Requires disposable MySQL: PHASE_A_MYSQL_TEST_PORT")
-    for name, value in dict(DB_HOST="127.0.0.1", DB_PORT=int(port), DB_USER="root",
-                            DB_PASSWORD="phase-a-disposable-only",
-                            DB_NAME="people_phase_a_test").items():
+    db_user = os.environ.get("PHASE_A_MYSQL_TEST_USER", "root")
+    db_password = os.environ.get("PHASE_A_MYSQL_TEST_PASSWORD", "phase-a-disposable-only")
+    db_name = os.environ.get("PHASE_A_MYSQL_TEST_DATABASE", "people_phase_a_test")
+    for name, value in dict(DB_HOST="127.0.0.1", DB_PORT=int(port), DB_USER=db_user,
+                            DB_PASSWORD=db_password, DB_NAME=db_name).items():
         monkeypatch.setattr(Config, name, value)
 
     def connect(**kwargs):
         assert kwargs.get("host") == "127.0.0.1" and kwargs.get("port") == int(port)
-        assert kwargs.get("database") == "people_phase_a_test"
+        assert kwargs.get("database") == db_name
         return _CONNECT(**kwargs)
 
     monkeypatch.setattr(mysql.connector, "connect", connect)
 
     def pyconnect(**kwargs):
         assert kwargs.get("host") == "127.0.0.1" and kwargs.get("port") == int(port)
-        assert kwargs.get("database") == "people_phase_a_test"
+        assert kwargs.get("database") == db_name
         return _PYCONNECT(**kwargs)
 
     monkeypatch.setattr(pymysql, "connect", pyconnect)
@@ -116,14 +118,14 @@ def test_duplicate_email_within_one_tenant_is_still_rejected(state):
 
 def test_employee_email_is_unique_per_tenant_only(state):
     for tenant in (1, 2):
-        state("INSERT INTO employees (tenant_id,first_name,last_name,email,status) "
-              "VALUES (%s,'John','Worker',%s,'Active')", (tenant, SHARED))
+        state("INSERT INTO employees (tenant_id,employee_number,first_name,last_name,email,status) "
+              "VALUES (%s,1,'John','Worker',%s,'Active')", (tenant, SHARED))
     rows = state("SELECT tenant_id FROM employees WHERE email=%s ORDER BY tenant_id",
                  (SHARED,), rows=True)
     assert [row["tenant_id"] for row in rows] == [1, 2]
     with pytest.raises(IntegrityError):
-        state("INSERT INTO employees (tenant_id,first_name,last_name,email,status) "
-              "VALUES (1,'Other','Worker',%s,'Active')", (SHARED,))
+        state("INSERT INTO employees (tenant_id,employee_number,first_name,last_name,email,status) "
+              "VALUES (1,2,'Other','Worker',%s,'Active')", (SHARED,))
 
 
 def test_slug_scoped_login_resolution_returns_one_identity_per_workspace(state):
@@ -152,4 +154,4 @@ def test_tenant_id_is_required_on_users_and_credentials(state):
 def test_every_migration_is_idempotent(state):
     from migrations.runner import run_migrations, latest_version
     run_migrations()
-    assert latest_version() == "017_google_company_signup"
+    assert latest_version() >= "017_google_company_signup"

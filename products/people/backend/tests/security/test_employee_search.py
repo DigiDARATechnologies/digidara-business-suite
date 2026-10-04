@@ -13,9 +13,9 @@ from test_phase_a import state
 def _seed_employee(state, employee_id, name, email, designation, department_id=None, status='Active', tenant_id=1):
     first, last = name.split(' ', 1)
     state['sql'](
-        "INSERT INTO employees (id, tenant_id, first_name, last_name, email, designation, department, department_id, status) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-        (employee_id, tenant_id, first, last, email, designation, designation or None, department_id, status),
+        "INSERT INTO employees (id, tenant_id, employee_number, first_name, last_name, email, designation, department, department_id, status) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (employee_id, tenant_id, employee_id, first, last, email, designation, designation or None, department_id, status),
     )
 
 
@@ -71,7 +71,7 @@ def test_search_designation_partial(state):
 
 def test_search_numeric_employee_id_exact(state):
     # IDs containing digits appear nowhere else in name/email/designation so the
-    # match can only come from the exact e.id condition.
+    # match can only come from the exact tenant-local employee number.
     _seed_employee(state, 1001, 'Alpha Gamma', 'alpha@example.invalid', 'Lead', 1)
     _seed_employee(state, 1002, 'Beta Delta', 'beta@example.invalid', 'Engineer', 1)
     response = state['call']('GET', '/api/employees?search=1001', 3)
@@ -196,9 +196,9 @@ def _seed_bulk(state, count, start_id=1001):
     for i in range(count):
         employee_id = start_id + i
         state['sql'](
-            "INSERT INTO employees (id, tenant_id, first_name, last_name, email, designation, department, department_id, status) "
-            "VALUES (%s, 1, %s, 'User', %s, %s, NULL, %s, 'Active')",
-            (employee_id, f'Bulk{i}', f'bulk{employee_id}@example.invalid', 'Engineer', 1),
+            "INSERT INTO employees (id, tenant_id, employee_number, first_name, last_name, email, designation, department, department_id, status) "
+            "VALUES (%s, 1, %s, %s, 'User', %s, %s, NULL, %s, 'Active')",
+            (employee_id, employee_id, f'Bulk{i}', f'bulk{employee_id}@example.invalid', 'Engineer', 1),
         )
 
 
