@@ -21,7 +21,8 @@ import {
   Lightbulb,
   Phone,
   Mail,
-  Bot
+  Bot,
+  UserRound
 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -222,10 +223,15 @@ export default function Home() {
               </div>
 
               <div className="flex items-center gap-8 pt-8 border-t border-slate-100">
-                <div className="flex -space-x-3">
-                  {[1, 2, 3, 4].map(i => (
-                    <div key={i} className="w-12 h-12 rounded-full border-2 border-white bg-slate-100 flex items-center justify-center overflow-hidden">
-                      <img src={`https://i.pravatar.cc/150?u=${i + 10}`} alt="User" />
+                <div className="flex -space-x-3" aria-hidden="true">
+                  {[
+                    "from-blue-500 to-indigo-600",
+                    "from-violet-500 to-purple-600",
+                    "from-sky-500 to-cyan-600",
+                    "from-emerald-500 to-teal-600",
+                  ].map((color) => (
+                    <div key={color} className={`w-12 h-12 rounded-full border-2 border-white bg-gradient-to-br ${color} text-white flex items-center justify-center shadow-sm`}>
+                      <UserRound className="w-5 h-5" strokeWidth={2.5} />
                     </div>
                   ))}
                 </div>
