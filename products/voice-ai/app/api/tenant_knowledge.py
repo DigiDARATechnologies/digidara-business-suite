@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.api.auth import current_admin
 from app.database.db import get_db
-from app.services import tenant_knowledge_service
+from app.services import tenant_branch_service, tenant_knowledge_service
 from app.api.request_limits import MAX_UPLOAD_BYTES, rate_limit
 
 router = APIRouter(prefix="/tenant-knowledge-base", tags=["Tenant Knowledge Base"])
@@ -226,3 +226,53 @@ def delete_synonym(synonym_id: int, admin: dict = Depends(current_admin), db=Dep
 def delete_document(doc_id: str, admin: dict = Depends(current_admin), db=Depends(get_db)):
     deleted = tenant_knowledge_service.delete_document(db, admin["tenant_id"], doc_id)
     return DeleteResult(doc_id=doc_id, deleted=deleted)
+
+
+class BranchIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120, description="e.g. 'Head office'")
+    city: str = Field(..., min_length=1, max_length=80, description="e.g. 'Trichy'")
+    address: str = Field(..., min_length=5, max_length=500)
+    phone: Optional[str] = Field(None, max_length=40)
+    hours: Optional[str] = Field(None, max_length=200, description="e.g. 'Mon-Fri 9:30-7:30, Sat 10-6'")
+    map_url: Optional[str] = Field(None, max_length=500)
+    sort_order: int = Field(0, ge=0, le=1000)
+
+
+class BranchOut(BranchIn):
+    id: int
+
+
+def _clean_branch(body: BranchIn) -> dict:
+    data = {key: (value.strip() if isinstance(value, str) else value) for key, value in body.model_dump().items()}
+    for key in ("phone", "hours", "map_url"):
+        data[key] = data.get(key) or None
+    if not data["name"] or not data["city"] or len(data["address"]) < 5:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "name, city and address are required")
+    return data
+
+
+@router.get("/branches", response_model=List[BranchOut], summary="List this tenant's branches")
+def list_branches(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    """Every branch is given to the AI on every call -- never searched -- so
+    callers always get the right address, phone and hours."""
+    return [BranchOut(**row) for row in tenant_branch_service.list_branches(db, admin["tenant_id"])]
+
+
+@router.post("/branches", response_model=BranchOut, status_code=status.HTTP_201_CREATED,
+             summary="Add a branch", dependencies=[Depends(rate_limit("kb-write", 20))])
+def create_branch(body: BranchIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    return BranchOut(**tenant_branch_service.create_branch(db, admin["tenant_id"], _clean_branch(body)))
+
+
+@router.put("/branches/{branch_id}", response_model=BranchOut, summary="Update a branch")
+def update_branch(branch_id: int, body: BranchIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    row = tenant_branch_service.update_branch(db, admin["tenant_id"], branch_id, _clean_branch(body))
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Branch not found")
+    return BranchOut(**row)
+
+
+@router.delete("/branches/{branch_id}", response_model=DeleteResult, summary="Delete a branch")
+def delete_branch(branch_id: int, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    deleted = tenant_branch_service.delete_branch(db, admin["tenant_id"], branch_id)
+    return DeleteResult(doc_id=str(branch_id), deleted=deleted)

@@ -13,7 +13,7 @@ from typing import Any
 _TENANT_TABLES = (
     "customers", "campaigns", "call_logs", "realtime_usage",
     "shared_service_usage", "audit_logs", "suppression_list",
-    "bulk_upload_rows", "knowledge_chunks", "tenant_synonyms",
+    "bulk_upload_rows", "knowledge_chunks", "tenant_synonyms", "tenant_branches",
     "customer_field_definitions", "appointments", "campaign_qa_pairs",
 )
 

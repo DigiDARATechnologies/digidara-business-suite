@@ -13,6 +13,7 @@ import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
+import { BranchesCard } from "./BranchesCard";
 import "./TenantKnowledgeBase.css";
 
 const LANGUAGES = [
@@ -100,6 +101,8 @@ export function TenantKnowledgeBase() {
           </p>
         </div>
       </Card>
+
+      <BranchesCard />
 
       <Card>
         <p className="label mb-3">Your documents</p>

@@ -759,6 +759,61 @@ def _select_core_docs(corpus: List[Document], tenant_id: Optional[int]) -> List[
     return ordered
 
 
+_FULL_KNOWLEDGE_DEFAULT_TOKENS = 9000
+
+
+def _full_knowledge_budget() -> int:
+    raw = (os.getenv("FULL_KNOWLEDGE_MAX_TOKENS") or "").split("#", 1)[0].strip()
+    try:
+        value = int(raw) if raw else _FULL_KNOWLEDGE_DEFAULT_TOKENS
+    except ValueError:
+        value = _FULL_KNOWLEDGE_DEFAULT_TOKENS
+    return min(max(value, 0), 20000)
+
+
+def get_full_knowledge(
+    lang: str = "ta", tenant_id: Optional[int] = None, db: Any = None,
+    campaign_id: Optional[int] = None,
+) -> Optional[str]:
+    """The tenant's whole knowledge base, when it is small enough to give the
+    model in full at call start -- otherwise None (use per-turn retrieval).
+
+    Keyword retrieval on the speech transcript kept missing on real calls:
+    call 238 (2026-10-05) asked for the office address three times -- ASR
+    wrote "ஆஃபீஸ் அடுத்தது" (not a synonym the index knew), the lookup
+    returned ISO certificates, and the model said it had no address. With the
+    whole knowledge base in the session the model answers from what it
+    heard, with nothing to look up and nothing to miss. DigiDARA's is ~4k
+    tokens (Tamil) / ~6.6k (English); the session prefix is cached after the
+    first turn. FULL_KNOWLEDGE_MAX_TOKENS=0 turns this off.
+    """
+    from app.utils.token_estimator import estimate_prompt_tokens
+
+    budget = _full_knowledge_budget()
+    if budget <= 0:
+        return None
+    lang_key = _normalize_lang(lang)
+    corpus = _for_campaign(_build_corpus(lang_key, tenant_id, db), campaign_id)
+    if not corpus:
+        return None
+    lines = [
+        "COMPLETE BUSINESS KNOWLEDGE (approved facts). This is everything you "
+        "know about this business. Answer every question from it directly, in "
+        "your own words; never say you don't have information that appears "
+        "here, and never read it out verbatim:"
+    ]
+    seen = set()
+    for doc in corpus:
+        text = re.sub(r"\s+", " ", doc.text or "").strip()
+        key = text.casefold()
+        if not text or key in seen:
+            continue
+        seen.add(key)
+        lines.append(f"- [{doc.collection}] {text}")
+    full = "\n".join(lines)
+    return full if estimate_prompt_tokens(full) <= budget else None
+
+
 def get_core_facts(
     lang: str = "ta", tenant_id: Optional[int] = None, db: Any = None,
     max_chars: Optional[int] = None, campaign_id: Optional[int] = None,

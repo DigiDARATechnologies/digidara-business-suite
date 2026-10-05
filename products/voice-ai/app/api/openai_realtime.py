@@ -26,6 +26,7 @@ from app.services.conversation_end import (
 )
 from app.services.memory_service import build_memory_context, get_memory
 from app.services.speech_text import speakable_links
+from app.services.tenant_branch_service import build_branches_context, list_branches
 from app.services.sales_playbook import (
     SALES_CONVERSATION_PROFILE,
     enquiry_subject,
@@ -33,6 +34,7 @@ from app.services.sales_playbook import (
 from app.livekit_agent.memory_kb import (
     get_core_facts,
     get_fast_context,
+    get_full_knowledge,
     search as search_knowledge,
 )
 from app.services.audio_utils import MuLawSpeechEnhancer
@@ -854,14 +856,36 @@ async def openai_realtime(
     # business overview rather than from nothing: a question the keyword
     # search misses must still leave the model knowing what the business is
     # and offers (calls 202/203, 2026-09-21: "I only have limited info").
+    # Call 238 (2026-10-05): keyword retrieval on the transcript kept missing
+    # (a garbled "office address" returned ISO certificates). When the whole
+    # knowledge base fits, the model gets all of it and per-turn retrieval is
+    # skipped; larger knowledge bases keep the overview + retrieval path.
+    full_knowledge = get_full_knowledge(
+        "ta" if language == "tamil" else "en",
+        tenant_id=tenant_id, db=db, campaign_id=campaign_id,
+    )
+    use_full_knowledge = full_knowledge is not None
     knowledge = speakable_links(
-        get_core_facts("ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
+        full_knowledge if use_full_knowledge
+        else get_core_facts("ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
         if language == "tamil"
         else get_fast_context("en", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
+    )
+    print(
+        "[OpenAI Realtime] knowledge mode | "
+        f"{'full knowledge base in session' if use_full_knowledge else 'overview + per-turn retrieval'} "
+        f"tokens~{estimate_prompt_tokens(knowledge)}"
     )
     instructions = _instructions(
         customer, campaign, language, memory, knowledge, tenant_name,
     )
+    try:
+        branches_context = build_branches_context(list_branches(db, tenant_id))
+    except Exception as exc:  # a call must never fail over this block
+        print(f"[OpenAI Realtime] branches unavailable | error={exc}")
+        branches_context = ""
+    if branches_context:
+        instructions += "\n\n" + speakable_links(branches_context)
     instructions += "\n\n" + build_language_guardrail(allowed_languages)
     if receptionist and not appointments_enabled:
         # Inbound receptionist lines only: outbound campaigns never had a
@@ -2011,7 +2035,7 @@ async def openai_realtime(
                                 response_in_progress = False
                                 sarvam_session = None
                     turn_knowledge = ""
-                    if should_retrieve_knowledge(transcript, response_language):
+                    if not use_full_knowledge and should_retrieve_knowledge(transcript, response_language):
                         timing["rag_started_ms"] = turn_clock_ms()
                         turn_knowledge = search_knowledge(
                             knowledge_query_for_turn(

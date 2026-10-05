@@ -528,12 +528,18 @@ def build_turn_knowledge_context(
         used += len(fact)
     if not facts:
         return ""
+    # Call 238: given only a wrong per-turn reference, the model said it had
+    # no address although the address was in its session knowledge.
     rewrite = (
-        "Use only facts required for the latest question. Rewrite them into one "
-        "or two natural spoken Tamil/Tanglish sentences."
+        "These add to the business knowledge you already have, they do not "
+        "replace it: if a fact is in either, use it and never say you don't "
+        "have it. Use only facts required for the latest question. Rewrite them "
+        "into one or two natural spoken Tamil/Tanglish sentences."
         if language == "tamil"
-        else "Use only facts required for the latest question. Rewrite them into "
-        "one or two short natural English sentences."
+        else "These add to the business knowledge you already have, they do not "
+        "replace it: if a fact is in either, use it and never say you don't "
+        "have it. Use only facts required for the latest question. Rewrite them "
+        "into one or two short natural English sentences."
     )
     return (
         "FACTUAL REFERENCE — DO NOT READ VERBATIM:\n"
@@ -648,7 +654,10 @@ def build_response_instruction(
         "repeat or continue explaining the topic you just covered."
     )
     parts = [base, f"Internal intent: {intent}. Do not say this label."]
-    if customer:
+    # Only a lead with a recorded enquiry has a topic to anchor to. Call 238
+    # (2026-10-05): an inbound caller asking for the office address was asked
+    # "which course?" because every call was anchored to a "course enquiry".
+    if customer and str(customer.get("investigated_course") or "").strip():
         subject = enquiry_subject(customer, language)
         if language == "tamil":
             parts.append(

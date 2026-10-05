@@ -762,6 +762,24 @@ def init_db():
             INDEX idx_tenant_synonym (tenant_id)
         )
     """)
+    # Each tenant's branches / contact points: always given to the model in
+    # full, never retrieved (call 238 missed the office address three times).
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tenant_branches (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            name VARCHAR(120) NOT NULL,
+            city VARCHAR(80) NOT NULL,
+            address VARCHAR(500) NOT NULL,
+            phone VARCHAR(40) NULL,
+            hours VARCHAR(200) NULL,
+            map_url VARCHAR(500) NULL,
+            sort_order INT NOT NULL DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_tenant_branch (tenant_id)
+        )
+    """)
     # Per-tenant custom customer fields ("Add fields" in the Add customer popup).
     # Values live in customers.custom_fields (JSON) keyed by field_key.
     cursor.execute("""

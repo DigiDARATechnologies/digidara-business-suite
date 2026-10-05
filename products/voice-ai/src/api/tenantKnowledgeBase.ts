@@ -57,3 +57,44 @@ export function useDeleteTenantDocument() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: TENANT_KB_KEY }),
   });
 }
+
+/** A branch / contact point. Every branch is given to the AI on every call. */
+export interface TenantBranch {
+  id: number;
+  name: string;
+  city: string;
+  address: string;
+  phone: string | null;
+  hours: string | null;
+  map_url: string | null;
+  sort_order: number;
+}
+
+export type TenantBranchInput = Omit<TenantBranch, "id">;
+
+const TENANT_BRANCHES_KEY = ["tenant-knowledge-base", "branches"] as const;
+
+export function useTenantBranches() {
+  return useQuery({
+    queryKey: TENANT_BRANCHES_KEY,
+    queryFn: async () => (await api.get<TenantBranch[]>("/tenant-knowledge-base/branches")).data,
+  });
+}
+
+export function useAddTenantBranch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: TenantBranchInput) =>
+      (await api.post<TenantBranch>("/tenant-knowledge-base/branches", payload)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TENANT_BRANCHES_KEY }),
+  });
+}
+
+export function useDeleteTenantBranch() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (branchId: number) =>
+      (await api.delete(`/tenant-knowledge-base/branches/${branchId}`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TENANT_BRANCHES_KEY }),
+  });
+}
