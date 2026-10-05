@@ -87,7 +87,9 @@ class DeleteCampaignTests(unittest.TestCase):
     def test_deletes_qa_pairs_before_the_campaign_and_invalidates_the_cache(self, invalidate_mock):
         existing = {"id": 5, "tenant_id": 1, "campaign_name": "A", "objective": "obj", "ai_prompt": "prompt"}
         db, cursor = _mock_db([existing])
-        result = campaign_service.delete_campaign(db, 5, 1)
+        # No receptionist answers with this campaign, so deleting it is allowed.
+        with patch.object(campaign_service.campaign_number_service, "receptionists_using_campaign", return_value=[]):
+            result = campaign_service.delete_campaign(db, 5, 1)
         self.assertTrue(result)
 
         # call_args_list[0] is get_campaign_by_id's own existence-check SELECT.

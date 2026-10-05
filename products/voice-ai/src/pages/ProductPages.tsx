@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useCustomer, useCustomers } from "../api/customers";
-import { useCampaign, useCampaigns, useSaveCampaign } from "../api/campaigns";
+import { useCampaign, useCampaigns, useSaveCampaign, useWorkspaceNumbers } from "../api/campaigns";
 import { getRecordingUrl, useCallLog, useCallLogs, useCustomerCallLogs, useRunSheet } from "../api/calls";
 import { sendChatMessage } from "../api/chat";
 import { useAnalyticsReport, useDashboardSummary, useSystemData, useUsageSummary } from "../api/insights";
@@ -12,7 +12,7 @@ import { getErrorMessage } from "../api/client";
 import { buildLeads } from "../utils/leads";
 import { callFullSummary } from "../utils/callSummary";
 import { isLiveStatus } from "../utils/statusBadge";
-import type { CampaignPayload, CallLog } from "../types";
+import type { CallDirection, CampaignPayload, CallLog } from "../types";
 import { createAdmin } from "../api/auth";
 import { TenantNameForm } from "../components/TenantNameForm";
 import { PlanSubscriptionPanel } from "../components/PlanSubscriptionPanel";
@@ -30,7 +30,115 @@ export function OverviewPage(){const q=useDashboardSummary();if(q.isLoading)retu
 
 export function Customer360(){const {id}=useParams();const customerQuery=useCustomer(id);const logs=useCustomerCallLogs(id);const customer=customerQuery.data;const history=logs.data||[];if(customerQuery.isLoading||logs.isLoading)return <Loading/>;if(!customer)return <ErrorState message="Customer was not found."/>;const latest=history[0];return <><Header title={customer.name} description="Customer 360 generated from the customer and call-log tables."/><section className="profile-card"><span className="avatar-lg">{customer.name.split(" ").map(x=>x[0]).slice(0,2).join("")}</span><div><h2>{customer.name}</h2><p>{customer.phone||"No phone"} · {customer.email} · {customer.language||"No language"}</p></div><div className="score"><b>{latest?.lead_score??"—"}</b><small>Latest lead score</small></div></section><section className="two-col"><article className="panel"><h2>Call history</h2>{history.length?<Table headers={["Call SID","Status","Duration","Lead"]} rows={history.map(x=>[x.call_sid||`#${x.id}`,x.call_status||x.status,x.duration||0,x.qualification||"—"])}/>:<Empty text="This customer has no calls yet."/>}</article><article className="panel"><h2>Current information</h2><Table headers={["Field","Value"]} rows={[["Language",customer.language||"—"],["Course",customer.investigated_course||"—"],["Program type",customer.internship_or_course||"—"],["Latest summary",latest?.quick_summary||latest?.summary||"—"]]}/></article></section></>}
 
-export function CampaignBuilder(){const {id}=useParams();const campaignQuery=useCampaign(id);const save=useSaveCampaign();const nav=useNavigate();const existing=campaignQuery.data;const [form,setForm]=useState<CampaignPayload>({campaign_name:"",objective:"",ai_prompt:""});useEffect(()=>{if(existing)setForm({campaign_name:existing.campaign_name,objective:existing.objective,ai_prompt:existing.ai_prompt})},[existing?.id]);async function submit(e:FormEvent){e.preventDefault();if(!form.campaign_name.trim()||!form.objective.trim()||!form.ai_prompt.trim())return toast.error("Complete all campaign fields.");try{await save.mutateAsync({id:existing?.id,payload:form});toast.success("Campaign saved.");nav("/campaigns")}catch(err){toast.error(getErrorMessage(err))}}if(id&&campaignQuery.isLoading)return <Loading/>;if(id&&!existing)return <ErrorState message="Campaign was not found."/>;return <><Header title={existing?"Edit Campaign":"New Campaign"} description="This form saves directly to the campaigns table."/><form className="two-col" onSubmit={submit}><article className="panel form-grid"><label>Campaign name<input value={form.campaign_name} onChange={e=>setForm({...form,campaign_name:e.target.value})}/></label><label>Objective<textarea value={form.objective} onChange={e=>setForm({...form,objective:e.target.value})}/></label><label>AI prompt<textarea value={form.ai_prompt} onChange={e=>setForm({...form,ai_prompt:e.target.value})}/></label><button className="accent-btn" disabled={save.isPending}>{save.isPending?"Saving…":"Save campaign"}</button></article><article className="panel"><h2>Prompt checklist</h2><p className="text-sm text-slate-500">AI disclosure, Tamil/English delivery, factual safeguards and the course/internship/project sales flow are applied automatically. Add this campaign&apos;s objective, special offer facts and desired closing action without inventing fees or guarantees.</p><div className="health-row"><span>Characters</span><b>{form.ai_prompt.length}</b></div></article></form></>}
+export function CampaignBuilder() {
+  const { id } = useParams();
+  const campaignQuery = useCampaign(id);
+  const numbers = useWorkspaceNumbers();
+  const save = useSaveCampaign();
+  const nav = useNavigate();
+  const existing = campaignQuery.data;
+  const [form, setForm] = useState<CampaignPayload>({
+    campaign_name: "", objective: "", ai_prompt: "", call_direction: "outbound", phone_number: null,
+  });
+  useEffect(() => {
+    if (existing)
+      setForm({
+        campaign_name: existing.campaign_name,
+        objective: existing.objective,
+        ai_prompt: existing.ai_prompt,
+        call_direction: existing.call_direction || "outbound",
+        phone_number: existing.phone_number,
+      });
+  }, [existing?.id]);
+  const direction = form.call_direction || "outbound";
+  // Inbound needs a number that can answer calls; outbound one that can dial out.
+  const usableNumbers = (numbers.data || []).filter(
+    (n) => (direction === "outbound" || n.inbound) && (direction === "inbound" || n.outbound),
+  );
+  useEffect(() => {
+    if (!form.phone_number && usableNumbers.length === 1) setForm((f) => ({ ...f, phone_number: usableNumbers[0].number }));
+  }, [direction, numbers.data]);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!form.campaign_name.trim() || !form.objective.trim() || !form.ai_prompt.trim())
+      return toast.error("Complete all campaign fields.");
+    if (direction !== "outbound" && !form.phone_number)
+      return toast.error("Choose which number this campaign answers.");
+    try {
+      await save.mutateAsync({ id: existing?.id, payload: form });
+      toast.success(
+        direction === "outbound" ? "Campaign saved." : `Campaign saved — calls to ${form.phone_number} will use it.`,
+      );
+      nav("/campaigns");
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  }
+  if (id && campaignQuery.isLoading) return <Loading />;
+  if (id && !existing) return <ErrorState message="Campaign was not found." />;
+  return (
+    <>
+      <Header title={existing ? "Edit Campaign" : "New Campaign"} description="This form saves directly to the campaigns table." />
+      <form className="two-col" onSubmit={submit}>
+        <article className="panel form-grid">
+          <label>Campaign name<input value={form.campaign_name} onChange={(e) => setForm({ ...form, campaign_name: e.target.value })} /></label>
+          <label>
+            Used for
+            <select
+              value={direction}
+              onChange={(e) => setForm({ ...form, call_direction: e.target.value as CallDirection, phone_number: null })}
+            >
+              <option value="outbound">Outbound calls (we call customers)</option>
+              <option value="inbound">Inbound calls (customers call us)</option>
+              <option value="both">Both inbound and outbound</option>
+            </select>
+          </label>
+          <label>
+            Phone number
+            <select
+              value={form.phone_number || ""}
+              onChange={(e) => setForm({ ...form, phone_number: e.target.value || null })}
+            >
+              <option value="">{direction === "outbound" ? "Default calling number" : "Choose a number…"}</option>
+              {usableNumbers.map((n) => (
+                <option key={n.number} value={n.number}>
+                  {n.number} {n.inbound && n.outbound ? "(inbound + outbound)" : n.inbound ? "(inbound)" : "(outbound)"}
+                </option>
+              ))}
+            </select>
+            {!numbers.isLoading && !usableNumbers.length && (
+              <span className="text-xs text-amber-600">
+                No number available for this yet — set one up under Calling Number.
+              </span>
+            )}
+            {direction !== "outbound" && (
+              <span className="text-xs text-slate-500">
+                Calls to this number will be answered with this campaign.
+              </span>
+            )}
+          </label>
+          <label>Objective<textarea value={form.objective} onChange={(e) => setForm({ ...form, objective: e.target.value })} /></label>
+          <label>AI prompt<textarea value={form.ai_prompt} onChange={(e) => setForm({ ...form, ai_prompt: e.target.value })} /></label>
+          <button className="accent-btn" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save campaign"}</button>
+        </article>
+        <article className="panel">
+          <h2>Prompt checklist</h2>
+          <p className="text-sm text-slate-500">
+            AI disclosure, Tamil/English delivery, factual safeguards and the course/internship/project sales flow are
+            applied automatically. Add this campaign&apos;s objective, special offer facts and desired closing action
+            without inventing fees or guarantees.
+          </p>
+          <p className="text-sm text-slate-500 mt-2">
+            {direction === "outbound"
+              ? "Outbound: write it as a follow-up call — the customer enquired earlier."
+              : "Inbound: the caller rang you — don't assume an enquiry; answer their question first, then guide them to one next step."}
+          </p>
+          <div className="health-row"><span>Characters</span><b>{form.ai_prompt.length}</b></div>
+        </article>
+      </form>
+    </>
+  );
+}
 
 export function LiveOperations(){const calls=useCallLogs(2000);const customers=useCustomers();const live=(calls.data||[]).filter(x=>isLiveStatus(x.status,x.call_status,x.created_at));const names=new Map((customers.data||[]).map(x=>[x.id,x.name]));const [selectedId,setSelectedId]=useState<number|null>(null);const selected=live.find(x=>x.id===selectedId)||live[0];if(calls.isLoading)return <Loading/>;return <><Header title="Live Call Control Room" description="Customer and AI turns refresh from the active Realtime session every two seconds."/><section className="metric-grid"><Metric label="Active calls" value={live.length} icon={Phone}/><Metric label="English" value={live.filter(x=>x.language==="english").length} icon={Activity}/><Metric label="Tamil" value={live.filter(x=>x.language==="tamil").length} icon={Activity}/><Metric label="Connected" value={live.filter(x=>x.call_status==="in-progress").length} icon={Headphones}/></section>{live.length?<section className="live-layout"><article className="panel call-list"><h2>Active conversations</h2>{live.map(x=><button key={x.id} className={selected?.id===x.id?"selected":""} onClick={()=>setSelectedId(x.id)}><span><b>{names.get(x.customer_id||0)||`Customer #${x.customer_id}`}</b><small>{x.language||"—"} · {x.call_status||x.status}</small></span><span className="status-chip">Live</span></button>)}</article><article className="panel"><h2>{names.get(selected?.customer_id||0)||`Call #${selected?.id}`}</h2><Waveform/><h3>Live two-sided transcript</h3><Transcript text={selected?.transcript}/><p><b>Response latency:</b> {selected?.avg_response_latency_ms?`${selected.avg_response_latency_ms} ms`:"Measuring…"}</p></article></section>:<div className="panel"><Empty text="There are no live calls. Finished or stale calls are removed automatically."/></div>}</>}
 

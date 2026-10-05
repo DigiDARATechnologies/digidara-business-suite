@@ -1,6 +1,8 @@
 from typing import List, Optional, Dict, Any
 from app.schemas.campaign import CampaignCreate, CampaignUpdate
-from app.services import campaign_qa_service
+from app.services import campaign_number_service, campaign_qa_service
+
+_COLUMNS = "id, tenant_id, campaign_name, objective, ai_prompt, call_direction, phone_number"
 
 def row_to_dict(row: Any) -> Dict[str, Any]:
     """Helper to convert a row object to a standard Python dictionary."""
@@ -11,7 +13,7 @@ def get_campaign_by_id(
 ) -> Optional[Dict[str, Any]]:
     """Retrieves a single campaign by its database ID."""
     cursor = conn.cursor()
-    cursor.execute("SELECT id, tenant_id, campaign_name, objective, ai_prompt FROM campaigns WHERE id = %s AND tenant_id = %s", (campaign_id, tenant_id))
+    cursor.execute(f"SELECT {_COLUMNS} FROM campaigns WHERE id = %s AND tenant_id = %s", (campaign_id, tenant_id))
     row = cursor.fetchone()
     if row:
         return row_to_dict(row)
@@ -23,7 +25,7 @@ def get_all_campaigns(
     """Retrieves a list of all campaigns with pagination."""
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, tenant_id, campaign_name, objective, ai_prompt FROM campaigns WHERE tenant_id=%s ORDER BY id DESC LIMIT %s OFFSET %s",
+        f"SELECT {_COLUMNS} FROM campaigns WHERE tenant_id=%s ORDER BY id DESC LIMIT %s OFFSET %s",
         (tenant_id, limit, skip)
     )
     rows = cursor.fetchall()
@@ -32,15 +34,23 @@ def get_all_campaigns(
 def create_campaign(
     conn: Any, tenant_id: int, campaign_in: CampaignCreate,
 ) -> Dict[str, Any]:
-    """Inserts a new campaign."""
+    """Inserts a new campaign. An inbound/both campaign also becomes the one
+    that answers its number (CampaignNumberError if the number isn't valid)."""
+    direction = campaign_in.call_direction or "outbound"
+    number = campaign_number_service.validate_campaign_number(
+        conn, tenant_id, direction, campaign_in.phone_number,
+    )
     cursor = conn.cursor()
     cursor.execute(
-        "INSERT INTO campaigns (tenant_id,campaign_name,objective,ai_prompt) "
-        "VALUES (%s,%s,%s,%s)",
-        (tenant_id, campaign_in.campaign_name, campaign_in.objective, campaign_in.ai_prompt)
+        "INSERT INTO campaigns (tenant_id,campaign_name,objective,ai_prompt,call_direction,phone_number) "
+        "VALUES (%s,%s,%s,%s,%s,%s)",
+        (tenant_id, campaign_in.campaign_name, campaign_in.objective, campaign_in.ai_prompt,
+         direction, number)
     )
     conn.commit()
     new_id = cursor.lastrowid
+    if direction in ("inbound", "both") and number:
+        campaign_number_service.link_inbound_number(conn, tenant_id, new_id, number)
 
     created = get_campaign_by_id(conn, new_id, tenant_id)
     # BUG-020: generated in the background -- the save no longer waits on the
@@ -60,6 +70,20 @@ def update_campaign(
     update_data = campaign_in.model_dump(exclude_unset=True)
     if not update_data:
         return existing
+    if "call_direction" in update_data or "phone_number" in update_data:
+        direction = update_data.get("call_direction") or existing.get("call_direction") or "outbound"
+        number = campaign_number_service.validate_campaign_number(
+            conn, tenant_id, direction,
+            update_data["phone_number"] if "phone_number" in update_data else existing.get("phone_number"),
+        )
+        if direction == "outbound" and campaign_number_service.receptionists_using_campaign(
+            conn, tenant_id, campaign_id,
+        ):
+            raise campaign_number_service.CampaignNumberError(
+                "This campaign answers inbound calls. Link another campaign to that number "
+                "before making this one outbound only."
+            )
+        update_data["call_direction"], update_data["phone_number"] = direction, number
 
     fields = []
     values = []
@@ -74,6 +98,9 @@ def update_campaign(
     cursor.execute(query, tuple(values))
     conn.commit()
 
+    if update_data.get("call_direction") in ("inbound", "both") and update_data.get("phone_number"):
+        campaign_number_service.link_inbound_number(conn, tenant_id, campaign_id, update_data["phone_number"])
+
     updated = get_campaign_by_id(conn, campaign_id, tenant_id)
     # The objective/prompt may have changed -- regenerate the bank so it
     # reflects the campaign as saved, not a stale earlier version.
@@ -87,6 +114,11 @@ def update_campaign(
 def delete_campaign(conn: Any, campaign_id: int, tenant_id: int) -> bool:
     """Deletes a campaign by ID. Returns True if successfully deleted, False if campaign didn't exist."""
     existing = get_campaign_by_id(conn, campaign_id, tenant_id)
+    if existing and campaign_number_service.receptionists_using_campaign(conn, tenant_id, campaign_id):
+        # Deleting it would leave that number answering with no campaign.
+        raise campaign_number_service.CampaignNumberError(
+            "This campaign answers inbound calls. Link another campaign to that number first."
+        )
     if existing:
         campaign_qa_service.cancel_qa_generation(tenant_id, campaign_id)
     if not existing:

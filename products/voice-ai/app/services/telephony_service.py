@@ -143,6 +143,22 @@ def start_outbound_call(
             "status": "invalid_context",
         }
 
+    # An inbound-only campaign answers a number; it must never dial out.
+    direction_cursor = db.cursor()
+    direction_cursor.execute(
+        "SELECT call_direction FROM campaigns WHERE id=%s AND tenant_id=%s",
+        (campaign_id, tenant_id),
+    )
+    if str((direction_cursor.fetchone() or {}).get("call_direction") or "outbound") == "inbound":
+        return {
+            "message": "This campaign is for inbound calls only; choose an outbound campaign.",
+            "provider": "plivo",
+            "provider_call_id": None,
+            "request_id": None,
+            "call_sid": None,
+            "status": "inbound_only_campaign",
+        }
+
     # Never instantiate a provider until this tenant has its own approved
     # caller number.  get_telephony_provider has a legacy shared-env fallback;
     # using it here would let a new workspace spend against DigiDARA's account.

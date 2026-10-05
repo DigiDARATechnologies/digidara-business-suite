@@ -746,6 +746,17 @@ def init_db():
     cursor.execute("SHOW COLUMNS FROM knowledge_chunks")
     if "campaign_id" not in [col["Field"] for col in cursor.fetchall()]:
         cursor.execute("ALTER TABLE knowledge_chunks ADD COLUMN campaign_id INT NULL")
+    # Which calls a campaign is for (inbound answers a number, outbound dials
+    # from it) and which of the tenant's numbers. Existing campaigns stay
+    # outbound, which is all they could be before.
+    cursor.execute("SHOW COLUMNS FROM campaigns")
+    campaign_columns = [col["Field"] for col in cursor.fetchall()]
+    if "call_direction" not in campaign_columns:
+        cursor.execute(
+            "ALTER TABLE campaigns ADD COLUMN call_direction VARCHAR(10) NOT NULL DEFAULT 'outbound'"
+        )
+    if "phone_number" not in campaign_columns:
+        cursor.execute("ALTER TABLE campaigns ADD COLUMN phone_number VARCHAR(30) NULL")
     # Each tenant's own search vocabulary: a caller's word (often a Tamil-script
     # loanword like "ஆஃபர்") mapped to the words the tenant's documents use.
     # See app/livekit_agent/memory_kb.py `_tenant_synonyms`.

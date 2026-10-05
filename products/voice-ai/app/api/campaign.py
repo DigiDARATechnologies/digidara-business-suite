@@ -5,11 +5,20 @@ from typing import List
 from app.database.db import get_db
 from app.api.auth import current_user
 from app.schemas.campaign import CampaignCreate, CampaignUpdate, CampaignResponse
-from app.services import campaign_service
+from app.services import campaign_number_service, campaign_service
 from app.api.pagination import Limit, Skip
 from app.api.request_limits import rate_limit
 
 router = APIRouter(dependencies=[Depends(current_user)])
+
+@router.get(
+    "/campaigns/phone-numbers",
+    summary="This workspace's own numbers, for the campaign form",
+    description="Each number says whether it can answer inbound calls and place outbound calls.",
+)
+def read_campaign_phone_numbers(admin=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+    return campaign_number_service.list_tenant_numbers(db, admin["tenant_id"])
+
 
 @router.post(
     "/campaigns", 
@@ -28,6 +37,8 @@ def create_campaign(
         return campaign_service.create_campaign(
             db, admin["tenant_id"], campaign_in
         )
+    except campaign_number_service.CampaignNumberError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -114,6 +125,8 @@ def update_campaign(
             print("Failed to clear greeting cache after campaign update:", cache_err)
 
         return updated
+    except campaign_number_service.CampaignNumberError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -130,7 +143,10 @@ def delete_campaign(
     admin=Depends(current_user),
     db: pymysql.Connection = Depends(get_db)
 ):
-    success = campaign_service.delete_campaign(db, id, admin["tenant_id"])
+    try:
+        success = campaign_service.delete_campaign(db, id, admin["tenant_id"])
+    except campaign_number_service.CampaignNumberError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     if not success:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

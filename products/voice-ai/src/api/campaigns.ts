@@ -1,9 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import { fetchAllPages } from "./fetchAll";
-import type { Campaign, CampaignPayload } from "../types";
+import type { Campaign, CampaignPayload, WorkspaceNumber } from "../types";
 
 export const campaignsKey = ["campaigns"] as const;
+
+/** This workspace's own numbers, for the campaign form's number dropdown. */
+export function useWorkspaceNumbers() {
+  return useQuery({
+    queryKey: [...campaignsKey, "phone-numbers"],
+    queryFn: async () => (await api.get<WorkspaceNumber[]>("/campaigns/phone-numbers")).data,
+  });
+}
 
 export function useCampaigns() {
   return useQuery({

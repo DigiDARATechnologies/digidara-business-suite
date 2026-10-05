@@ -23,14 +23,27 @@ export interface CustomerField {
 
 export type CustomerPayload = Omit<Customer, "id" | "created_at" | "source">;
 
+export type CallDirection = "inbound" | "outbound" | "both";
+
 export interface Campaign {
   id: number;
   campaign_name: string;
   objective: string;
   ai_prompt: string;
+  /** inbound answers calls to phone_number, outbound dials from it, both does both. */
+  call_direction: CallDirection;
+  phone_number: string | null;
 }
 
-export type CampaignPayload = Omit<Campaign, "id">;
+/** One of the workspace's own numbers, as offered on the campaign form. */
+export interface WorkspaceNumber {
+  number: string;
+  inbound: boolean;
+  outbound: boolean;
+}
+
+export type CampaignPayload = Omit<Campaign, "id" | "call_direction" | "phone_number"> &
+  Partial<Pick<Campaign, "call_direction" | "phone_number">>;
 
 export interface CallLog {
   id: number;
