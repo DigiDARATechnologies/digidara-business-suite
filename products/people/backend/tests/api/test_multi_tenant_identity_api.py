@@ -323,7 +323,7 @@ class FakeIdentityDB:
                     record["used"] = True
                     return "write", None, 1
             return "write", None, 0
-        if "update users set password_hash=%s where id=%s" in sql:
+        if "update users set password_hash=%s, password_set_at=current_timestamp where id=%s" in sql:
             self.password_changes.append(p)
             return "write", None, 1
         if "update employee_credentials set password=%s where employee_id=%s" in sql:
