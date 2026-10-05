@@ -1,60 +1,113 @@
 name: Web chatbot CI
 
+# Scoped to the Web chatbot product only. Runs on GitHub-hosted runners, so it
+# never touches the production server. CI only: it builds and tests, it does
+# not deploy anything.
 on:
   push:
     branches: [product/web-chatbot]
+    paths: ["products/web-chatbot/**", ".github/workflows/web-chatbot-ci.yml"]
   pull_request:
     branches: [product/web-chatbot]
+    paths: ["products/web-chatbot/**", ".github/workflows/web-chatbot-ci.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: web-chatbot-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: products/web-chatbot
 
 jobs:
-  build-and-test:
+  secrets-guard:
+    name: No tracked secrets
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: products/web-chatbot
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-
-      - name: Reject tracked environment secrets
-        shell: bash
+      - name: Reject tracked environment files
+        working-directory: .
         run: |
-          python - <<'PY'
-          import pathlib, subprocess
-          paths = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
-          bad = [p for p in paths if (pathlib.PurePosixPath(p).name == '.env' or pathlib.PurePosixPath(p).name.startswith('.env.')) and pathlib.PurePosixPath(p).name != '.env.example']
-          if bad:
-              raise SystemExit('Forbidden tracked environment files: ' + ', '.join(bad))
-          PY
+          bad=$(git ls-files | awk -F/ '{f=$NF} (f==".env" || f ~ /^\.env\./) && f!=".env.example"')
+          if [ -n "$bad" ]; then
+            echo "Forbidden tracked environment files:"; echo "$bad"; exit 1
+          fi
 
-      - name: Prepare placeholder configuration
-        run: |
-          cp .env.example .env
-          cp backend/.env.example backend/.env
+  backend:
+    name: Backend tests (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: web-chatbot-ci-backend-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            products/web-chatbot/backend/requirements.txt
+            products/web-chatbot/backend/requirements-test.txt
+      - name: Install backend dependencies
+        working-directory: products/web-chatbot/backend
+        run: python -m pip install -r requirements.txt -r requirements-test.txt
+      - name: Run backend tests
+        # tests/conftest.py points the app at a throwaway SQLite file, so no
+        # database service or real credentials are needed.
+        working-directory: products/web-chatbot/backend
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python -m pytest -q
 
-      - name: Check Dockerfiles and Compose configuration
-        run: |
-          test -s backend/Dockerfile
-          test -s frontend/Dockerfile
-          docker compose config --quiet
+  frontend:
+    name: Frontend build (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: web-chatbot-ci-frontend-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: products/web-chatbot/frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: products/web-chatbot/frontend
+        run: npm ci
+      - name: Typecheck and build
+        working-directory: products/web-chatbot/frontend
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8000
+          PUBLIC_APP_BASE_URL: http://localhost:3000
+          NEXT_PUBLIC_APP_BASE_URL: http://localhost:3000
+        run: npm run build
 
-      - name: Build backend and frontend through Compose
-        run: docker compose build backend frontend
-
-      - name: Run backend tests in the built image
-        run: |
-          docker compose run --rm --no-deps backend sh -ec '
-            python -m pip install --no-cache-dir -r requirements-test.txt
-            python -m pytest -q
-          '
-
-      - name: Clean up
-        if: always()
-        run: docker compose down --volumes --remove-orphans
+  docker:
+    name: Docker image builds
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./products/web-chatbot/backend
+          push: false
+          tags: digidara-web-chatbot-backend:ci
+          cache-from: type=gha,scope=web-chatbot-backend
+          cache-to: type=gha,scope=web-chatbot-backend,mode=max
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./products/web-chatbot/frontend
+          push: false
+          tags: digidara-web-chatbot-frontend:ci
+          cache-from: type=gha,scope=web-chatbot-frontend
+          cache-to: type=gha,scope=web-chatbot-frontend,mode=max
