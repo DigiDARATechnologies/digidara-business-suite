@@ -1,4 +1,4 @@
-import { clearSession, storeTokens, logoutSession, authenticatedFetch, onLogin } from "@/lib/session-client";
+import { clearSession, storeTokens, logoutSession, authenticatedFetch, onLogin, refreshSession } from "@/lib/session-client";
 import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
 
 interface User {
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.addEventListener("storage", sync);
         const restore = async () => {
             try {
-                if (localStorage.getItem("jwt_token") && localStorage.getItem("refresh_token")) {
+                if (await refreshSession()) {
                     const response = await authenticatedFetch("/api/session");
                     if (!cancelled && response.ok) {
                         const data = await response.json();

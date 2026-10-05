@@ -43,7 +43,7 @@ from db import get_db_connection
 from rate_limits import limiter as _limiter
 from services.audit_service import close_safely, write_audit
 from services import google_oidc
-from session_security import issue_session
+from session_security import issue_session, set_refresh_cookie, legacy_refresh_body_allowed
 
 google_auth_bp = Blueprint("google_auth", __name__)
 log = logging.getLogger(__name__)
@@ -444,9 +444,9 @@ def google_exchange():
             conn.commit()
             return jsonify({"error": "This account is not active. Contact admin."}), 403
 
-        payload = _session_payload(cursor, user, membership)
+        payload, refresh_token = _session_payload(cursor, user, membership)
         conn.commit()
-        return jsonify(payload), 200
+        return set_refresh_cookie(jsonify(payload), refresh_token), 200
     except Exception:
         log.exception("google_exchange_unexpected_error")
         try:
@@ -458,7 +458,7 @@ def google_exchange():
         close_safely(cursor, conn)
 
 
-def _session_payload(cursor, user, membership) -> dict:
+def _session_payload(cursor, user, membership) -> tuple[dict, str]:
     """Same session and response shape as POST /api/login."""
     role = membership["role"]
     is_admin = role in ADMIN_ROLES
@@ -474,9 +474,8 @@ def _session_payload(cursor, user, membership) -> dict:
             if emp.get("first_name"):
                 full_name = f"{emp['first_name']} {emp.get('last_name', '')}".strip()
     response_role = "Administrator" if is_admin else "Employee"
-    return {
+    payload = {
         "token": tokens["token"],
-        "refresh_token": tokens["refresh_token"],
         "role": response_role,
         "role_key": role,
         "redirect": "/dashboard" if is_admin else "/employee/dashboard",
@@ -487,3 +486,6 @@ def _session_payload(cursor, user, membership) -> dict:
             "profile_picture": profile_picture, "department": department,
         },
     }
+    if legacy_refresh_body_allowed():
+        payload['refresh_token'] = tokens['refresh_token']
+    return payload, tokens['refresh_token']

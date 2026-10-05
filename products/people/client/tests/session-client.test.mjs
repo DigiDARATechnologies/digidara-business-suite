@@ -27,7 +27,7 @@ const assertCredentialsCleared = () => {
 
 beforeEach(() => {
     values.clear(); redirects.length = 0;
-    storeTokens({ token: 'access-A', refresh_token: 'refresh-A' });
+    storeTokens({ token: 'access-A' });
     localStorage.setItem('user', JSON.stringify({ id: 1, role: 'Employee' }));
 });
 
@@ -36,8 +36,8 @@ test('expired access rotates once and retries the original method/body', async (
     handler = async (input, init) => {
         if (path(input) === '/api/refresh-token') {
             rotations++;
-            assert.equal(JSON.parse(init.body).refresh_token, 'refresh-A');
-            return json({ token: 'access-B', refresh_token: 'refresh-B' });
+            assert.equal(init.credentials, 'same-origin');
+            return json({ token: 'access-B' });
         }
         requests++;
         assert.equal(input.method, 'POST');
@@ -47,7 +47,7 @@ test('expired access rotates once and retries the original method/body', async (
     const result = await authenticatedFetch('/api/profile', { method: 'POST', body: '{"phone":"123"}' });
     assert.equal(result.status, 200);
     assert.equal(rotations, 1); assert.equal(requests, 2);
-    assert.equal(localStorage.getItem('refresh_token'), 'refresh-B');
+    assert.equal(localStorage.getItem('refresh_token'), null);
 });
 
 test('concurrent expired requests share one rotation', async () => {
@@ -56,7 +56,7 @@ test('concurrent expired requests share one rotation', async () => {
         if (path(input) === '/api/refresh-token') {
             rotations++;
             await new Promise(resolve => setTimeout(resolve, 10));
-            return json({ token: 'access-B', refresh_token: 'refresh-B' });
+            return json({ token: 'access-B' });
         }
         return input.headers.get('Authorization') === 'Bearer access-A' ? expired() : json({ ok: true });
     };
@@ -79,7 +79,7 @@ test('failed refresh clears every credential and requires login', async () => {
 test('retry rejection does not recurse into another refresh', async () => {
     let rotations = 0; let requests = 0;
     handler = async input => {
-        if (path(input) === '/api/refresh-token') { rotations++; return json({ token: 'access-B', refresh_token: 'refresh-B' }); }
+        if (path(input) === '/api/refresh-token') { rotations++; return json({ token: 'access-B' }); }
         requests++; return expired();
     };
     assert.equal((await authenticatedFetch('/api/profile')).status, 401);
@@ -89,13 +89,13 @@ test('retry rejection does not recurse into another refresh', async () => {
 test('ordinary permission denial does not refresh or clear the session', async () => {
     handler = async () => json({ code: 'FORBIDDEN' }, 403);
     assert.equal((await authenticatedFetch('/api/admin')).status, 403);
-    assert.equal(localStorage.getItem('refresh_token'), 'refresh-A');
+    assert.equal(redirects.length, 0);
 });
 
-test('logout sends refresh credential and clears locally even when offline', async () => {
+test('logout relies on the HttpOnly refresh cookie and clears locally even when offline', async () => {
     handler = async (input, init) => {
         assert.equal(path(input), '/api/logout');
-        assert.equal(JSON.parse(init.body).refresh_token, 'refresh-A');
+        assert.equal(init.credentials, 'same-origin');
         throw new Error('offline');
     };
     await logoutSession();
@@ -110,7 +110,7 @@ test('an in-flight refresh cannot restore credentials after logout', async () =>
         if (path(input) === '/api/refresh-token') {
             started();
             await new Promise(resolve => { release = resolve; });
-            return json({ token: 'access-B', refresh_token: 'refresh-B' });
+            return json({ token: 'access-B' });
         }
         if (path(input) === '/api/logout') { logouts++; return json({ success: true }); }
         return expired();
@@ -136,7 +136,7 @@ test('external requests never receive browser session credentials', async () => 
 test('delayed expiry response uses tokens already rotated by another request', async () => {
     let rotations = 0; let release;
     handler = async input => {
-        if (path(input) === '/api/refresh-token') { rotations++; return json({ token: 'access-B', refresh_token: 'refresh-B' }); }
+        if (path(input) === '/api/refresh-token') { rotations++; return json({ token: 'access-B' }); }
         if (input.headers.get('Authorization') === 'Bearer access-B') return json({ ok: true });
         if (input.url.endsWith('/slow')) await new Promise(resolve => { release = resolve; });
         return expired();

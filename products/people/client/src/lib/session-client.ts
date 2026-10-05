@@ -1,10 +1,13 @@
 import { purgeLegacyChatHistory, resetChatPrivacy } from './chat-privacy.ts';
 
 purgeLegacyChatHistory(); // Upgrade: old, unclassified chat text is never restored.
-/** Shared by explicit API calls and the global interceptor. No cookie credentials. */
+/** Shared by explicit API calls and the global interceptor. */
 const transport = globalThis.fetch.bind(globalThis);
 let refreshing: Promise<boolean> | null = null;
 let loggingOut = false;
+// Access tokens deliberately never enter Web Storage. A reload obtains a new
+// short-lived access token through the HttpOnly refresh cookie.
+let accessToken: string | null = null;
 
 /**
  * PBA-02 / N5 — Session generation epoch.
@@ -34,6 +37,8 @@ function bumpGeneration() {
 
 export function clearSession() {
     resetChatPrivacy();
+    accessToken = null;
+    // Remove credentials left by the pre-cookie release. They are never read.
     localStorage.removeItem('jwt_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('user');
@@ -41,9 +46,10 @@ export function clearSession() {
     window.dispatchEvent(new Event('people:session-changed'));
 }
 
-export function storeTokens(data: { token: string; refresh_token: string }) {
-    localStorage.setItem('jwt_token', data.token);
-    localStorage.setItem('refresh_token', data.refresh_token);
+export function storeTokens(data: { token: string }) {
+    accessToken = data.token;
+    localStorage.removeItem('jwt_token');
+    localStorage.removeItem('refresh_token');
 }
 
 /**
@@ -63,21 +69,19 @@ function requireLogin(generation = currentGeneration()) {
     }
 }
 
-async function rotate(expiredToken: string | null): Promise<boolean> {
+async function rotate(_expiredToken: string | null): Promise<boolean> {
     if (loggingOut) return false;
-    // Another request/tab may already have replaced this access token.
-    if (localStorage.getItem('jwt_token') !== expiredToken) return !!localStorage.getItem('jwt_token');
-    const refresh = localStorage.getItem('refresh_token');
-    if (!refresh) return false;
+    // A concurrent request may already have rotated this in-memory credential.
+    if (accessToken !== _expiredToken) return accessToken !== null;
     try {
         const response = await transport('/api/refresh-token', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refresh_token: refresh }), signal: AbortSignal.timeout(15000),
+            credentials: 'same-origin', signal: AbortSignal.timeout(15000),
         });
         const data = await response.json();
-        if (!response.ok || typeof data.token !== 'string' || typeof data.refresh_token !== 'string') return false;
+        if (!response.ok || typeof data.token !== 'string') return false;
         // A logout/new login during the request must never be undone by its response.
-        if (loggingOut || localStorage.getItem('refresh_token') !== refresh) return false;
+        if (loggingOut) return false;
         storeTokens(data);
         const storedUser = localStorage.getItem('user');
         if (storedUser && data.role) {
@@ -95,7 +99,7 @@ async function rotate(expiredToken: string | null): Promise<boolean> {
     }
 }
 
-export function refreshSession(expiredToken = localStorage.getItem('jwt_token')): Promise<boolean> {
+export function refreshSession(expiredToken = accessToken): Promise<boolean> {
     if (!refreshing) {
         const run = (): Promise<boolean> => rotate(expiredToken);
         // Web Locks coordinate tabs when available. The promise also coordinates
@@ -110,14 +114,13 @@ export function refreshSession(expiredToken = localStorage.getItem('jwt_token'))
 export async function logoutSession() {
     loggingOut = true;
     resetChatPrivacy(); // Hide private output immediately, even if logout is offline/slow.
-    const refresh = localStorage.getItem('refresh_token');
     try {
         if (refreshing) await refreshing;
         // Even an already-rotated ancestor authenticates family logout. Capture
         // before awaiting so a failed-refresh cleanup cannot hide it from logout.
-        if (refresh) await transport('/api/logout', {
+        await transport('/api/logout', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refresh_token: refresh }), signal: AbortSignal.timeout(15000),
+            credentials: 'same-origin', signal: AbortSignal.timeout(15000),
         });
     } catch {
         // Local credentials are always removed, including when offline.
@@ -136,7 +139,7 @@ export async function authenticatedFetch(input: RequestInfo | URL, init?: Reques
     if (publicAuth.includes(url.pathname)) return transport(input, init);
     const original = input instanceof Request ? input.clone() : new Request(url);
     const request = new Request(original, init);
-    const token = localStorage.getItem('jwt_token');
+    const token = accessToken;
 
     // PBA-02: Capture the session generation at request-start.
     const requestGeneration = currentGeneration();
@@ -161,11 +164,11 @@ export async function authenticatedFetch(input: RequestInfo | URL, init?: Reques
         }
         if (await refreshSession(token)) {
             if (currentGeneration() !== requestGeneration) return response;
-            const retried = await send(localStorage.getItem('jwt_token'));
+            const retried = await send(accessToken);
             if (retried.status === 401) requireLogin(requestGeneration);
             return retried; // Exactly one retry, never recurse.
         }
-        if (localStorage.getItem('jwt_token') === token) requireLogin(requestGeneration);
+        if (accessToken === token) requireLogin(requestGeneration);
     } else if (['SESSION_REVOKED', 'INVALID_TOKEN', 'NO_TOKEN', 'ACCOUNT_INACTIVE', 'TENANT_INACTIVE'].includes(data.code)) {
         // PBA-02: Do not clear a newer session because of a stale response.
         if (currentGeneration() === requestGeneration) {

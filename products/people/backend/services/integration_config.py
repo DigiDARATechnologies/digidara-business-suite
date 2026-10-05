@@ -234,10 +234,13 @@ def resolve_legacy_pg_config(conn, tenant_id=None):
     if not owner:
         raise IntegrationError('INTEGRATION_UNAVAILABLE',403)
     from config import Config
-    return owner['id'], {'host':Config.PG_HOST,'user':Config.PG_USER,
+    pg_config = {'host':Config.PG_HOST,'user':Config.PG_USER,
                          'password':Config.PG_PASSWORD,'database':Config.PG_NAME,
                          'port':Config.PG_PORT,'connect_timeout':10,
-                         'options':'-c statement_timeout=60000'}
+                         'options':'-c statement_timeout=60000', 'sslmode': Config.PG_SSLMODE}
+    if Config.PG_SSLROOTCERT:
+        pg_config['sslrootcert'] = Config.PG_SSLROOTCERT
+    return owner['id'], pg_config
 
 
 def whatsapp_metadata(conn, tenant_id):

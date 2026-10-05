@@ -36,6 +36,16 @@ def test_login_stores_only_digest(state):
     assert payload['exp'] - payload['iat'] == 900
 
 
+def test_production_login_uses_http_only_refresh_cookie_not_json(state, monkeypatch):
+    monkeypatch.setattr(Config, 'ENVIRONMENT', 'production')
+    response = state['call']('POST', '/api/login', None,
+                             json={'email': 'user1@example.invalid', 'password': PASSWORD})
+    assert response.status_code == 200
+    assert 'refresh_token' not in response.json
+    cookie = response.headers['Set-Cookie']
+    assert 'people_refresh=' in cookie and 'HttpOnly' in cookie and 'Secure' in cookie and 'SameSite=Lax' in cookie
+
+
 def test_refresh_without_valid_access_rotates_and_preserves_expiry(state):
     first = login(state)
     expiry = state['sql']('SELECT expires_at FROM refresh_tokens', rows=True)[0]['expires_at']

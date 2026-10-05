@@ -186,7 +186,7 @@ class UnifiedAIService:
             best_intent = cls.INTENT_GENERAL
             best_score = max(best_score, 0.4)
         logger.info("Detected semantic intent: %s (confidence: %.2f)", best_intent, best_score)
-        logger.info("Original message: %s", message[:200])
+        logger.info("Semantic classification received message_length=%s", len(message))
         return best_intent, best_score
 
     def _get_relevant_providers(self, intent: str):
@@ -326,7 +326,7 @@ class UnifiedAIService:
         if not message or not message.strip():
             return {"success": False, "error": "Message is required", "answer": None, "confidence": 0, "sources": []}
         message = message.strip()[:1000]
-        logger.info("Received message: %s", message[:200])
+        logger.info("Unified AI request received message_length=%s", len(message))
         intent, intent_confidence = self.detect_intent_semantic(message)
         # P2.2: fan-out retrieval across all providers; intent is informational.
         providers = self._get_relevant_providers(intent)
@@ -339,8 +339,8 @@ class UnifiedAIService:
                         chunk["source"] = result.get("source", provider.source_name)
                         chunk["source_type"] = result.get("source_type", provider.source_type)
                     all_chunks.extend(result["chunks"])
-            except Exception as e:
-                logger.warning("provider_failed source=%s error=%s", provider.source_name, str(e))
+            except Exception:
+                logger.warning("provider_failed source=%s", provider.source_name)
         ranked_chunks = self._rank_results(all_chunks, message)
         answer, confidence = self._generate_answer(message, ranked_chunks)
         sources = self._build_source_list(ranked_chunks)

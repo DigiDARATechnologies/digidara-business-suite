@@ -30,8 +30,8 @@ const expired = () => json({ code: 'TOKEN_EXPIRED' }, 401);
 const path = input => typeof input === 'string' ? input : input.url;
 const isPath = (input, pathname) => path(input) === pathname || path(input).endsWith(pathname);
 
-function loginAs(token, refresh) {
-    storeTokens({ token, refresh_token: refresh });
+function loginAs(token) {
+    storeTokens({ token });
     localStorage.setItem('user', JSON.stringify({ id: 1, role: 'Employee' }));
     onLogin();
 }
@@ -39,7 +39,7 @@ function loginAs(token, refresh) {
 beforeEach(() => {
     values.clear();
     redirects.length = 0;
-    loginAs('access-A', 'refresh-A');
+    loginAs('access-A');
 });
 
 
@@ -50,14 +50,14 @@ test('PBA-02: same-session expired access rotates once and retries', async () =>
     handler = async (input, init) => {
         if (isPath(input, '/api/refresh-token')) {
             rotations++;
-            return json({ token: 'access-B', refresh_token: 'refresh-B' });
+            return json({ token: 'access-B' });
         }
         return input.headers.get('Authorization') === 'Bearer access-A' ? expired() : json({ ok: true });
     };
     const result = await authenticatedFetch('/api/profile', { method: 'GET' });
     assert.equal(result.status, 200);
     assert.equal(rotations, 1);
-    assert.equal(localStorage.getItem('refresh_token'), 'refresh-B');
+    assert.equal(localStorage.getItem('refresh_token'), null);
 });
 
 test('PBA-02: concurrent same-generation requests share one refresh', async () => {
@@ -66,7 +66,7 @@ test('PBA-02: concurrent same-generation requests share one refresh', async () =
         if (isPath(input, '/api/refresh-token')) {
             rotations++;
             await new Promise(resolve => setTimeout(resolve, 10));
-            return json({ token: 'access-B', refresh_token: 'refresh-B' });
+            return json({ token: 'access-B' });
         }
         return input.headers.get('Authorization') === 'Bearer access-A' ? expired() : json({ ok: true });
     };
@@ -101,7 +101,7 @@ test('PBA-02: stale Account-A request does not retry under Account-B credentials
     // A logs out, then B logs in
     await logoutSession();
     assert.equal(localStorage.getItem('refresh_token'), null, 'session cleared after logout');
-    loginAs('access-B', 'refresh-B');
+    loginAs('access-B');
 
     // Now release the slow response
     releaseSlowRequest();
@@ -111,7 +111,7 @@ test('PBA-02: stale Account-A request does not retry under Account-B credentials
     assert.equal(result.status, 401, 'stale A response must not be retried under B');
     assert.equal(rotations, 0, 'no refresh must have been attempted for the stale request');
     // Account B must still be logged in
-    assert.equal(localStorage.getItem('refresh_token'), 'refresh-B', 'Account B session must remain intact');
+    assert.equal(redirects.length, 0, 'Account B session must remain intact');
 });
 
 test('PBA-02: stale Account-A terminal error does not clear Account-B session', async () => {
@@ -128,13 +128,13 @@ test('PBA-02: stale Account-A terminal error does not clear Account-B session', 
 
     // A logs out, B logs in
     await logoutSession();
-    loginAs('access-B', 'refresh-B');
+    loginAs('access-B');
 
     releaseSlowRequest();
     await slowPromise;
 
     // B must still be logged in — the stale A response must not have called requireLogin
-    assert.equal(localStorage.getItem('refresh_token'), 'refresh-B', 'Account B session must not be cleared by stale A response');
+    assert.equal(localStorage.getItem('refresh_token'), null, 'refresh credentials never enter local storage');
     assert.equal(redirects.length, 0, 'no redirect caused by stale A response');
 });
 
@@ -143,7 +143,7 @@ test('PBA-02: stale Account-A request does not affect Account-B after A logout B
     const genBeforeLogout = currentGeneration();
     await logoutSession();
     const genAfterLogout = currentGeneration();
-    loginAs('access-B', 'refresh-B');
+    loginAs('access-B');
     const genAfterLogin = currentGeneration();
 
     // Generation must change on logout and on login
@@ -163,7 +163,7 @@ test('PBA-02: normal token rotation within same session does not bump generation
     handler = async input => {
         if (isPath(input, '/api/refresh-token')) {
             rotations++;
-            return json({ token: 'access-B', refresh_token: 'refresh-B' });
+            return json({ token: 'access-B' });
         }
         return input.headers.get('Authorization') === 'Bearer access-A' ? expired() : json({ ok: true });
     };
@@ -181,7 +181,7 @@ test('PBA-02: same-generation concurrent requests all succeed with one refresh',
         if (isPath(input, '/api/refresh-token')) {
             rotations++;
             await new Promise(resolve => setTimeout(resolve, 5));
-            return json({ token: 'access-B', refresh_token: 'refresh-B' });
+            return json({ token: 'access-B' });
         }
         return input.headers.get('Authorization') === 'Bearer access-A' ? expired() : json({ ok: true });
     };
@@ -192,5 +192,5 @@ test('PBA-02: same-generation concurrent requests all succeed with one refresh',
     ]);
     assert.ok(results.every(r => r.status === 200), 'all concurrent requests succeed');
     assert.equal(rotations, 1, 'only one refresh for concurrent same-session requests');
-    assert.equal(localStorage.getItem('refresh_token'), 'refresh-B');
+    assert.equal(localStorage.getItem('refresh_token'), null);
 });

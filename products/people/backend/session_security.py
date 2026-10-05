@@ -14,6 +14,29 @@ _logger.setLevel(logging.INFO)
 if not _logger.handlers:
     _logger.addHandler(logging.StreamHandler())
 
+REFRESH_COOKIE_NAME = 'people_refresh'
+REFRESH_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+
+
+def legacy_refresh_body_allowed():
+    """Temporary test/developer compatibility only; production is cookie-only."""
+    return Config.ENVIRONMENT not in ('production', 'prod')
+
+
+def set_refresh_cookie(response, refresh_token):
+    response.set_cookie(
+        REFRESH_COOKIE_NAME, refresh_token, max_age=REFRESH_COOKIE_MAX_AGE_SECONDS,
+        httponly=True, secure=Config.ENVIRONMENT in ('production', 'prod'),
+        samesite='Lax', path='/api/',
+    )
+    return response
+
+
+def clear_refresh_cookie(response):
+    response.delete_cookie(REFRESH_COOKIE_NAME, path='/api/',
+                           secure=Config.ENVIRONMENT in ('production', 'prod'), samesite='Lax')
+    return response
+
 def credential_version(password_hash):
     return hmac.new(Config.JWT_SECRET.encode(),
                     ("access-version:" + password_hash).encode(), hashlib.sha256).hexdigest()

@@ -48,7 +48,14 @@ services:
       PG_DB: ${PG_DB:-hikcentral}
       PG_USER: ${PG_USER:-}
       PG_PASS: ${PG_PASS:-}
-      HIKCENTRAL_AUTO_PROVISION: ${HIKCENTRAL_AUTO_PROVISION:-true}
+      # HikCentral transport must verify the PostgreSQL server certificate.
+      # When its CA is private, mount the PEM in this container and set
+      # PG_SSLROOTCERT to that in-container read-only path.
+      PG_SSLMODE: ${PG_SSLMODE:-verify-full}
+      PG_SSLROOTCERT: ${PG_SSLROOTCERT:-}
+      # Creating employee accounts from an external feed is a high-impact
+      # action. It must be intentionally enabled per environment.
+      HIKCENTRAL_AUTO_PROVISION: ${HIKCENTRAL_AUTO_PROVISION:-false}
       HIKCENTRAL_EMAIL_DOMAIN: ${HIKCENTRAL_EMAIL_DOMAIN:-company.com}
       # Shared login: opt-in, empty means the feature is simply off. Must
       # match CRM's PEOPLE_CRM_SSO_SECRET exactly.
@@ -111,8 +118,11 @@ services:
       PG_DB: ${PG_DB:-hikcentral}
       PG_USER: ${PG_USER:-}
       PG_PASS: ${PG_PASS:-}
+      PG_SSLMODE: ${PG_SSLMODE:-verify-full}
+      PG_SSLROOTCERT: ${PG_SSLROOTCERT:-}
       HIKCENTRAL_SYNC_INTERVAL_MINUTES: ${HIKCENTRAL_SYNC_INTERVAL_MINUTES:-30}
-      HIKCENTRAL_AUTO_PROVISION: ${HIKCENTRAL_AUTO_PROVISION:-true}
+      # Keep the scheduler aligned with the API: auto-provisioning is opt-in.
+      HIKCENTRAL_AUTO_PROVISION: ${HIKCENTRAL_AUTO_PROVISION:-false}
       HIKCENTRAL_EMAIL_DOMAIN: ${HIKCENTRAL_EMAIL_DOMAIN:-company.com}
       MAIL_SERVER: ${MAIL_SERVER:-}
       MAIL_PORT: ${MAIL_PORT:-587}

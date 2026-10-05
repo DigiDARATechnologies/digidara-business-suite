@@ -1,8 +1,23 @@
 """Tests for the centralized Admin AI Chat endpoint (POST /api/admin-ai/chat)."""
 import json
+import logging
 from unittest.mock import patch, MagicMock
 
 from flask import Flask, g
+
+
+def test_admin_ai_fallback_does_not_log_prompt_content(caplog):
+    """A fallback-only admin prompt must not put HR content into logs."""
+    from services.admin_ai_chat_service import AdminAIChatService
+
+    secret = "SYNTHETIC_SECRET_PEOPLE_AUDIT_92741"
+    with patch.object(AdminAIChatService, "_get_tenant_id", return_value=41), \
+         patch.object(AdminAIChatService, "search_knowledge", return_value=None), \
+         caplog.at_level(logging.INFO):
+        response = AdminAIChatService.handle_query(secret)
+
+    assert response["success"] is True
+    assert secret not in caplog.text
 
 
 def _make_app(tenant_id=41, role="Admin"):

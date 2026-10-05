@@ -35,7 +35,9 @@ class AIGatewayService:
         patch their own module names keep intercepting; defaults are the
         canonical chatbot_live_data / unified-gateway implementations.
         """
-        logger.info("[AI_GATEWAY] message=%r tenant_id=%s", message[:200], tenant_id)
+        # Prompts can contain employee, payroll, attendance, or other sensitive
+        # information. Keep operational logs useful without retaining content.
+        logger.info("[AI_GATEWAY] request tenant_id=%s message_length=%s", tenant_id, len(message))
         is_operational, domain = classify_query(message)
         logger.info("[CLASSIFIER] operational=%s domain=%s", is_operational, domain)
 
@@ -58,8 +60,8 @@ class AIGatewayService:
         logger.info("[LIVE_DATA] handler=route_live_data domain=%s", domain)
         try:
             result = live_data_fn(message, tenant_id, permissions_check)
-        except Exception as exc:
-            logger.warning("[LIVE_DATA] handler_failed domain=%s error=%s", domain, exc)
+        except Exception:
+            logger.warning("[LIVE_DATA] handler_failed domain=%s", domain)
             result = None
             failed = True
         else:
@@ -77,11 +79,11 @@ class AIGatewayService:
 
     # ── Knowledge route ──────────────────────────────────────────────────
     def _knowledge(self, message, tenant_id, permissions_check, unified_fn):
-        logger.info("[UNIFIED_RAG] message=%r", message[:200])
+        logger.info("[UNIFIED_RAG] request tenant_id=%s message_length=%s", tenant_id, len(message))
         try:
             result = unified_fn().handle_query(message, tenant_id)
-        except Exception as exc:
-            logger.warning("[UNIFIED_RAG] gateway_failed error=%s", exc)
+        except Exception:
+            logger.warning("[UNIFIED_RAG] gateway_failed")
             return {"route": "fallback", "response_mode": "knowledge_miss",
                     "source_type": None}
         if not isinstance(result, dict):

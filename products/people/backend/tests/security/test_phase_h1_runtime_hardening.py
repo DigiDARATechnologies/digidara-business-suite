@@ -52,6 +52,12 @@ def test_frontend_proxy_restores_only_the_private_host_hop():
     assert '${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-8080}:80' in compose
 
 
+def test_frontend_csp_restricts_active_content_and_network_access():
+    nginx=(PRODUCT_ROOT/'deploy'/'nginx.conf').read_text(encoding='utf-8')
+    expected = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    assert nginx.count(expected) == 3
+
+
 @pytest.mark.parametrize('ip',['bad','1.2.3.4, 5.6.7.8','',None])
 def test_malformed_real_ip_does_not_replace_peer(ip):
     headers={} if ip is None else {'HTTP_X_REAL_IP':ip}
@@ -112,6 +118,21 @@ def test_missing_production_setting_rejected(monkeypatch,name):
 def test_production_wildcard_cors_rejected(monkeypatch):
     for key,item in dict(ENVIRONMENT='production',SECRET_KEY='A'*40,JWT_SECRET='B'*40,DB_HOST='db',DB_USER='u',DB_PASSWORD='C'*40,DB_NAME='db',RATELIMIT_STORAGE_URI='redis://redis',TRUSTED_PROXY_CIDRS='10.0.0.0/8',TRUSTED_PROXY_HOPS=1,CORS_ORIGINS='*',APP_TIMEZONE='Asia/Kolkata').items(): monkeypatch.setattr(Config,key,item)
     with pytest.raises(RuntimeError): Config.validate()
+
+
+def test_hikcentral_connection_uses_certificate_verification_by_default(monkeypatch):
+    monkeypatch.setattr(Config, 'PG_SSLMODE', 'verify-full')
+    monkeypatch.setattr(Config, 'PG_SSLROOTCERT', '/run/secrets/hikcentral-ca.pem')
+    from services.integration_config import resolve_legacy_pg_config
+    class Cursor:
+        def execute(self, *_args): pass
+        def fetchone(self): return {'id': 1}
+        def close(self): pass
+    class Connection:
+        def cursor(self, **_kwargs): return Cursor()
+    _tenant_id, pg_config = resolve_legacy_pg_config(Connection())
+    assert pg_config['sslmode'] == 'verify-full'
+    assert pg_config['sslrootcert'] == '/run/secrets/hikcentral-ca.pem'
 
 
 def test_liveness_is_database_independent(monkeypatch):

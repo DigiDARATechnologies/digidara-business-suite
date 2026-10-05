@@ -7,7 +7,9 @@ import secrets
 import hashlib
 from db import get_db_connection
 from rate_limits import limiter as _limiter, account_key, actor_key, activation_recipient_key
-from session_security import issue_session, exchange_session, revoke_user_sessions, security_event
+from session_security import (issue_session, exchange_session, revoke_user_sessions, security_event,
+                              set_refresh_cookie, clear_refresh_cookie, legacy_refresh_body_allowed,
+                              REFRESH_COOKIE_NAME)
 from authorization import require_permission
 from config import Config
 from services.audit_service import write_audit, close_safely
@@ -140,9 +142,8 @@ def login():
             # again. None when PEOPLE_CRM_SSO_SECRET isn't configured -- the
             # frontend simply doesn't show an "Open CRM" link in that case.
             crm_sso_token = issue_crm_sso_token(user['email'], full_name, role)
-            return jsonify({
+            payload = {
                 "token":          tokens["token"],
-                "refresh_token":  tokens["refresh_token"],
                 "role":           response_role,
                 "role_key":       role,
                 "redirect":       redirect_path,
@@ -159,7 +160,10 @@ def login():
                     "profile_picture": profile_picture,
                     "department":  department
                 }
-            }), 200
+            }
+            if legacy_refresh_body_allowed():
+                payload['refresh_token'] = tokens['refresh_token']
+            return set_refresh_cookie(jsonify(payload), tokens['refresh_token']), 200
 
         except Exception:
             logging.getLogger(__name__).warning('login_unexpected_error')
@@ -177,15 +181,24 @@ def login():
 def refresh_token():
     data = request.get_json(silent=True)
     try:
-        result = exchange_session(data.get('refresh_token') if isinstance(data, dict) else None)
+        raw = request.cookies.get(REFRESH_COOKIE_NAME)
+        if raw is None and legacy_refresh_body_allowed() and isinstance(data, dict):
+            raw = data.get('refresh_token')
+        result = exchange_session(raw)
         if result is not None:
-            response = jsonify(success=True, **result)
+            refresh = result.pop('refresh_token')
+            payload = dict(result)
+            if legacy_refresh_body_allowed():
+                payload['refresh_token'] = refresh
+            response = jsonify(success=True, **payload)
             response.headers['Cache-Control'] = 'no-store'
-            return response
+            return set_refresh_cookie(response, refresh)
     except Exception:
         pass
     security_event('refresh_rejection')
-    return jsonify(success=False, error="Session expired or invalid. Please sign in again.", code="SESSION_INVALID"), 401
+    response = jsonify(success=False, error="Session expired or invalid. Please sign in again.", code="SESSION_INVALID")
+    clear_refresh_cookie(response)
+    return response, 401
 
 
 @auth_bp.route('/logout', methods=['POST'])
@@ -193,11 +206,16 @@ def refresh_token():
 def logout():
     data = request.get_json(silent=True)
     try:
-        exchange_session(data.get('refresh_token') if isinstance(data, dict) else None, logout=True)
+        raw = request.cookies.get(REFRESH_COOKIE_NAME)
+        if raw is None and legacy_refresh_body_allowed() and isinstance(data, dict):
+            raw = data.get('refresh_token')
+        exchange_session(raw, logout=True)
     except Exception:
         return jsonify(success=False, error="Unable to end session."), 503
     # Idempotent and indistinguishable for missing, unknown, and revoked credentials.
-    return jsonify(success=True, message="Logged out successfully")
+    response = jsonify(success=True, message="Logged out successfully")
+    clear_refresh_cookie(response)
+    return response
 
 
 @auth_bp.route('/logout-all', methods=['POST'])

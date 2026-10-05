@@ -559,7 +559,9 @@ class AdminAIChatService:
         if not message or not message.strip():
             return {"success": False, "error": "Message is required"}
         message = message.strip()[:1000]
-        logger.info("Received message: %s", message[:200])
+        # Admin prompts may contain employee, payroll, or other HR data. Keep
+        # observability without placing prompt content in application logs.
+        logger.info("Admin AI request received message_length=%s", len(message))
         
         tenant_id = cls._get_tenant_id()
         result = cls.search_knowledge(message, tenant_id)

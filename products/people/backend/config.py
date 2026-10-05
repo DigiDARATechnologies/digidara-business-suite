@@ -74,6 +74,11 @@ class Config:
     PG_PASSWORD = os.environ.get('PG_PASS', '')
     PG_NAME = os.environ.get('PG_DB', 'hikcentral')
     PG_PORT = int(os.environ.get('PG_PORT', 5432))
+    # HikCentral is an external database integration. Certificate validation is
+    # mandatory in production so attendance data never falls back to plaintext
+    # or an unauthenticated TLS connection.
+    PG_SSLMODE = os.environ.get('PG_SSLMODE', 'verify-full' if ENVIRONMENT in ('production', 'prod') else 'prefer').strip().lower()
+    PG_SSLROOTCERT = os.environ.get('PG_SSLROOTCERT', '').strip()
 
     # WhatsApp Cloud API configuration
     WHATSAPP_TOKEN = os.environ.get('WHATSAPP_TOKEN')

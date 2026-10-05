@@ -2,8 +2,10 @@ from authorization import require_permission
 from flask import Blueprint, request, jsonify, g
 from db import get_db_connection
 import datetime
+import logging
 
 resignation_bp = Blueprint('resignation', __name__)
+logger = logging.getLogger(__name__)
 
 def calculate_notice_period_end(approved_date):
     """Safely calculate approved_date + 2 months, accounting for varying month lengths."""
@@ -62,10 +64,10 @@ def apply_resignation():
             "message": "Your resignation request has been submitted successfully."
         }), 201
 
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        print(f"Error applying resignation: {e}")
-        return jsonify({"success": False, "error": str(e)}), 500
+        logger.warning("resignation_apply_failed")
+        return jsonify({"success": False, "error": "Unable to submit the resignation request. Please try again."}), 500
     finally:
         cursor.close()
         conn.close()
@@ -100,9 +102,9 @@ def get_resignation_status():
 
         return jsonify({"success": True, "data": requests}), 200
 
-    except Exception as e:
-        print(f"Error fetching resignation status: {e}")
-        return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.warning("resignation_status_fetch_failed")
+        return jsonify({"success": False, "error": "Unable to load resignation status. Please try again."}), 500
     finally:
         cursor.close()
         conn.close()
@@ -139,9 +141,9 @@ def get_all_requests():
 
         return jsonify({"success": True, "data": requests}), 200
 
-    except Exception as e:
-        print(f"Error fetching admin requests: {e}")
-        return jsonify({"success": False, "error": str(e)}), 500
+    except Exception:
+        logger.warning("resignation_admin_requests_fetch_failed")
+        return jsonify({"success": False, "error": "Unable to load resignation requests. Please try again."}), 500
     finally:
         cursor.close()
         conn.close()
@@ -187,10 +189,10 @@ def approve_request(request_id):
             }
         }), 200
 
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        print(f"Error approving request: {e}")
-        return jsonify({"success": False, "error": str(e)}), 500
+        logger.warning("resignation_approval_failed")
+        return jsonify({"success": False, "error": "Unable to approve the resignation request. Please try again."}), 500
     finally:
         cursor.close()
         conn.close()
@@ -246,10 +248,10 @@ def reject_request(request_id):
             }
         }), 200
 
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        print(f"Error rejecting request: {e}")
-        return jsonify({"success": False, "error": str(e)}), 500
+        logger.warning("resignation_rejection_failed")
+        return jsonify({"success": False, "error": "Unable to reject the resignation request. Please try again."}), 500
     finally:
         cursor.close()
         conn.close()
