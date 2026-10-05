@@ -339,3 +339,25 @@ def test_company_admin_can_generate_and_edit_payroll(state):
     assert state['call']('POST','/api/admin/payroll/generate',3,json={'month':'2026-10'}).status_code==200
     assert state['call']('PATCH','/api/admin/payroll/501/set-salary',3,json={'basic_salary':1200,'hra':0,'allowances':0,'pf_deduction':0,'tds':0}).status_code==200
     assert state['sql']('SELECT basic_salary FROM payroll WHERE id=501',rows=True)[0]['basic_salary']==1200
+
+
+def test_employee_payroll_details_use_payroll_deductions_and_enforce_access(state):
+    """The employee payroll join must select payroll values, not ambiguous columns.
+
+    Both payroll and employees contain PF/TDS/deductions/status.  Executing
+    this against MySQL catches an accidental removal of the `p.` qualifiers.
+    """
+    state['sql'](
+        "UPDATE payroll SET pf_deduction=12.5,tds=7.5,deductions=20,net_salary=980,status='Pending' WHERE id=501"
+    )
+    response = state['call']('GET', '/api/admin/payroll/employee/101', 3)
+    assert response.status_code == 200
+    record = response.json['data'][0]
+    assert record['pf_deduction'] == 12.5
+    assert record['tds'] == 7.5
+    assert record['deductions'] == 20.0
+    assert record['status'] == 'Pending'
+
+    # An employee may read only their own payroll; another employee ID is not
+    # exposed merely because the route is used by administrators too.
+    assert state['call']('GET', '/api/admin/payroll/employee/102', 1).status_code == 404

@@ -110,8 +110,8 @@ def get_employee_payroll(employee_id):
         with conn.cursor() as cursor:
             cursor.execute("""
                 SELECT p.id, p.employee_id, e.employee_number, p.month, p.basic_salary, p.hra, p.allowances,
-                       allowance_type, allowance_reason, allowance_manually_updated,
-                       pf_deduction, tds, deductions, net_salary, status, payment_date
+                       p.allowance_type, p.allowance_reason, p.allowance_manually_updated,
+                       p.pf_deduction, p.tds, p.deductions, p.net_salary, p.status, p.payment_date
                 FROM payroll p
                 JOIN employees e ON e.id=p.employee_id AND e.tenant_id=p.tenant_id
                 WHERE p.employee_id=%s AND p.tenant_id=%s
