@@ -241,8 +241,22 @@ def current_session():
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        cursor.execute('SELECT id, username, email FROM users WHERE id=%s', (g.user_id,))
+        # The username is a login identifier (for example "raj41"), not the
+        # employee-facing name. Join the tenant-owned employee record so every
+        # shared header/menu receives the same display identity as My Profile.
+        cursor.execute('''
+            SELECT u.id, u.username, u.email, u.employee_id,
+                   e.first_name, e.last_name, e.profile_picture,
+                   e.department, e.employee_number
+            FROM users u
+            LEFT JOIN employees e ON e.id=u.employee_id AND e.tenant_id=u.tenant_id
+            WHERE u.id=%s
+        ''', (g.user_id,))
         user = cursor.fetchone()
+        if user is None:
+            return jsonify(success=False, error='Session user not found'), 401
+        full_name = ' '.join(part for part in (user.pop('first_name', None), user.pop('last_name', None)) if part and part.strip()).strip()
+        user['name'] = full_name or user['username']
         user['employee_id'] = g.employee_id
         user['role'] = 'Administrator' if g.user_role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else 'Employee'
         user['role_key'] = g.user_role

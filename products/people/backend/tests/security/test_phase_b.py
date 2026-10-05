@@ -36,6 +36,16 @@ def test_login_stores_only_digest(state):
     assert payload['exp'] - payload['iat'] == 900
 
 
+def test_current_session_uses_employee_display_name_not_login_username(state):
+    session = login(state)
+    response = protected(state, session['token'], '/api/session')
+    assert response.status_code == 200
+    user = response.json['user']
+    assert user['username'] == 'user1'
+    assert user['name'] == 'Test Worker'
+    assert user['employee_number'] == 1
+
+
 def test_production_login_uses_http_only_refresh_cookie_not_json(state, monkeypatch):
     monkeypatch.setattr(Config, 'ENVIRONMENT', 'production')
     response = state['call']('POST', '/api/login', None,
