@@ -9,16 +9,13 @@ def upgrade(conn):
                             AND COLUMN_NAME='password_set_at'""")
         if not cursor.fetchone():
             cursor.execute("ALTER TABLE users ADD COLUMN password_set_at DATETIME NULL")
-        # Password-only accounts keep their existing login path. Google-linked
-        # accounts deliberately remain Google-only until a verified reset sets
-        # a People password.
-        cursor.execute("""UPDATE users u
-                          LEFT JOIN user_identities identity_provider
-                            ON identity_provider.tenant_id=u.tenant_id
-                           AND identity_provider.user_id=u.id
-                           AND identity_provider.provider='google'
-                          SET u.password_set_at=COALESCE(u.password_set_at, CURRENT_TIMESTAMP)
-                          WHERE identity_provider.id IS NULL""")
+        # Do not backfill existing users here. Restored production databases
+        # can retain legacy UPDATE triggers with a definer that is not present
+        # in the disposable migration-gate account. More importantly, this
+        # field represents a password explicitly chosen through a verified
+        # People flow, not merely an existing password hash. Password-only
+        # accounts keep their normal UI, while Google-linked accounts remain
+        # Google-only until a verified reset or password update records it.
         conn.commit()
     finally:
         cursor.close()
