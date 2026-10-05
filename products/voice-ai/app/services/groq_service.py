@@ -338,7 +338,9 @@ def analyze_conversation(conversation_text: str):
             model=ANALYSIS_MODEL,
             messages=messages,
             temperature=0.1,
-            max_tokens=700,
+            # Call 236: a 29-turn Tamil call ran out of room at 700 and the
+            # summary fell back to copying raw transcript lines.
+            max_tokens=1800,
             response_format={"type": "json_object"},
         )
         return response.choices[0].message.content or "{}"
@@ -361,7 +363,7 @@ def analyze_conversation(conversation_text: str):
                 "model": model,
                 "messages": messages,
                 "temperature": 0.1,
-                "max_tokens": 700,
+                "max_tokens": 1800,
                 "response_format": {"type": "json_object"},
             },
         )

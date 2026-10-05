@@ -149,6 +149,13 @@ MS_PER_VOICED_FRAME = 20
 # Below this much voiced audio a turn is the short/weak clip the fabrication
 # check exists for, so only voiced time counts.
 CREDIBLE_SPEECH_VOICED_FRAMES = 25
+# Call 236 (2026-10-05): five real 1.0-1.4s turns of 3-6 words (11-35 voiced
+# frames, 19-30% of the window voiced) were dropped as fabrications. A short
+# turn that is mostly voice is credible too; the "hello? ... hello?"
+# fabrication was only 7% voiced across a long pause, so it stays measured
+# on voiced time alone.
+SHORT_CREDIBLE_VOICED_FRAMES = 10
+SHORT_CREDIBLE_VOICED_SHARE = 0.15
 CREDIBLE_SPEECH_DURATION_SHARE = 0.6
 SUSTAINED_SPEECH_VOICED_MS = 2000
 SUSTAINED_SPEECH_RATE_FACTOR = 1.25
@@ -166,12 +173,16 @@ def plausible_word_limit(stats: TurnAudioStats, max_words_per_second: float = 4.
     """
     voiced_ms = stats.voiced_frames * MS_PER_VOICED_FRAME
     speech_ms = voiced_ms
-    if stats.voiced_frames >= CREDIBLE_SPEECH_VOICED_FRAMES:
+    short_but_credible = (
+        stats.voiced_frames >= SHORT_CREDIBLE_VOICED_FRAMES
+        and voiced_ms >= stats.duration_ms * SHORT_CREDIBLE_VOICED_SHARE
+    )
+    if stats.voiced_frames >= CREDIBLE_SPEECH_VOICED_FRAMES or short_but_credible:
         speech_ms = max(voiced_ms, stats.duration_ms * CREDIBLE_SPEECH_DURATION_SHARE)
     rate = max_words_per_second
     if voiced_ms >= SUSTAINED_SPEECH_VOICED_MS:
         rate *= SUSTAINED_SPEECH_RATE_FACTOR
-    return (speech_ms / 1000) * rate + 2
+    return (speech_ms / 1000) * rate + 3
 
 
 def build_turn_stats(
