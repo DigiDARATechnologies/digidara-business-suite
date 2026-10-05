@@ -264,7 +264,62 @@ export const googleAuth = asyncHandler(async (req, res) => {
       await user.save();
     }
   } else {
-    throw httpError('No account found for this Google email. Please register first.', 404);
+    // Auto-register the user if they don't exist
+    const username = googleName || email.split('@')[0];
+    const organizationName = `${username}'s Organization`;
+    
+    let baseSlug = organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'org';
+    let slug = baseSlug;
+
+    const existingTenant = await Tenant.findOne({ where: { slug } });
+    if (existingTenant) {
+      slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
+    }
+
+    // Generate a random password for Google-registered users since they authenticate via Google
+    const randomPassword = crypto.randomBytes(32).toString('hex');
+    const passwordHash = await bcrypt.hash(randomPassword, 10);
+
+    const result = await sequelize.transaction(async (transaction) => {
+      const createdTenant = await Tenant.create({
+        name: organizationName,
+        slug,
+        status: TENANT_STATUSES.ACTIVE,
+      }, { transaction });
+
+      const createdUser = await User.create({
+        username,
+        email,
+        password: passwordHash,
+        googleId,
+        tenantId: createdTenant.id,
+        role: USER_ROLES.ADMIN,
+        status: USER_STATUSES.ACTIVE,
+      }, { transaction });
+
+      await CompanyProfile.create({
+        tenantId: createdTenant.id,
+        companyName: organizationName,
+        email: email,
+      }, { transaction });
+
+      const freePlan = await SaaSPlan.findOne({ where: { slug: 'free' }, transaction });
+      await TenantSubscription.create({ tenantId: createdTenant.id, planId: freePlan.id, status: 'ACTIVE' }, { transaction });
+      return { tenant: createdTenant, user: createdUser };
+    });
+    
+    user = result.user;
+    
+    // Add audit log for auto-registration
+    const tempContext = auditContextFromRequest(req);
+    await safeAudit({
+      action: 'USER_ORGANIZATION_REGISTERED_GOOGLE',
+      entityType: 'Tenant',
+      entityId: result.tenant.id,
+      description: `Auto-registered new tenant "${result.tenant.name}" via Google Login.`,
+      afterData: { tenantId: result.tenant.id, tenantName: result.tenant.name, userId: user.id },
+      context: { ...tempContext, actorUserId: user.id, actorUsername: user.username, actorRole: user.role }
+    });
   }
 
   const { token, session, context } = await issueSession(user, req);
