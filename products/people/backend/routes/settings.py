@@ -62,7 +62,7 @@ def update_admin_password():
             """
             UPDATE users u
             JOIN tenant_memberships tm ON tm.user_id = u.id
-            SET u.password_hash = %s
+            SET u.password_hash = %s, u.password_set_at = CURRENT_TIMESTAMP
             WHERE u.username = %s AND tm.role IN ('COMPANY_ADMIN','HR_ADMIN','PLATFORM_SUPER_ADMIN') AND tm.tenant_id = %s
             """,
             (password_hash, username, g.tenant_id),

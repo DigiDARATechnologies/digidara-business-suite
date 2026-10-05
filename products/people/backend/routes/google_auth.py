@@ -484,6 +484,11 @@ def _session_payload(cursor, user, membership) -> tuple[dict, str]:
             "id": user["id"], "employee_id": user["employee_id"], "employee_number": employee_number, "username": user["username"],
             "email": user["email"], "role": response_role, "role_key": role, "name": full_name,
             "profile_picture": profile_picture, "department": department,
+            # This payload is issued only after the Google callback has linked
+            # and verified the identity, so no additional database lookup is
+            # necessary here.
+            "has_google_identity": True,
+            "has_people_password": bool(user.get('password_set_at')),
         },
     }
     if legacy_refresh_body_allowed():

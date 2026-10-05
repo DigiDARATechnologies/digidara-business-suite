@@ -120,7 +120,7 @@ def check_reset(consume=False):
                 conn.rollback()
                 return jsonify(invalid[0]), invalid[1]
             hashed = hash_password(password)
-            cursor.execute("UPDATE users SET password_hash=%s WHERE id=%s", (hashed, user['id']))
+            cursor.execute("UPDATE users SET password_hash=%s, password_set_at=CURRENT_TIMESTAMP WHERE id=%s", (hashed, user['id']))
             if user['employee_id']:
                 cursor.execute("UPDATE employee_credentials SET password=%s WHERE employee_id=%s", (hashed, user['employee_id']))
             cursor.execute("UPDATE password_resets SET used=TRUE WHERE user_id=%s AND used=FALSE", (user['id'],))

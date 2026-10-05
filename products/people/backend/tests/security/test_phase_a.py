@@ -79,7 +79,7 @@ def state(monkeypatch):
     sql("INSERT INTO departments (tenant_id,name,is_active) VALUES (1,'Support',TRUE),(2,'Support',TRUE)")
     for uid, emp, tenant, employee_number, role in ((1,101,1,1,'EMPLOYEE'), (2,102,1,2,'HR_ADMIN'), (3,103,1,3,'COMPANY_ADMIN'), (4,201,2,1,'COMPANY_ADMIN')):
         sql("INSERT INTO employees (id,tenant_id,employee_number,first_name,last_name,email,status,basic_salary) VALUES (%s,%s,%s,'Test','Worker',%s,'Active',1000)", (emp,tenant,employee_number,f'user{uid}@example.invalid'))
-        sql("INSERT INTO users (tenant_id,id,employee_id,username,email,password_hash,role,account_status) VALUES (%s,%s,%s,%s,%s,%s,%s,'Active')", (tenant,uid,emp,f'user{uid}',f'user{uid}@example.invalid',HASH,'Employee' if uid==1 else 'Admin'))
+        sql("INSERT INTO users (tenant_id,id,employee_id,username,email,password_hash,password_set_at,role,account_status) VALUES (%s,%s,%s,%s,%s,%s,CURRENT_TIMESTAMP,%s,'Active')", (tenant,uid,emp,f'user{uid}',f'user{uid}@example.invalid',HASH,'Employee' if uid==1 else 'Admin'))
         sql("INSERT INTO tenant_memberships (id,tenant_id,user_id,employee_id,role,status) VALUES (%s,%s,%s,%s,%s,'ACTIVE')", (uid,tenant,uid,emp,role))
         sql("INSERT INTO employee_credentials (tenant_id,employee_id,username,password) VALUES (%s,%s,%s,%s)", (tenant,emp,f'user{uid}',HASH))
     sql("INSERT INTO payroll (id,tenant_id,employee_id,month,basic_salary,net_salary) VALUES (501,1,101,'2026-09',1000,1000)")

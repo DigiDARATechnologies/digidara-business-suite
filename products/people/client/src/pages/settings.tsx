@@ -597,33 +597,37 @@ export default function Settings() {
                             <Card className="bg-white border-[#E5E7EB] rounded-3xl shadow-sm overflow-hidden">
                                 <SectionHeader title="Authentication & Security" icon={Shield} />
                                 <CardContent className="min-w-0 p-5 sm:p-6 lg:p-8 space-y-6">
-                                    <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5 lg:gap-6">
-                                        <Field label="Current Password">
-                                            <PasswordInput
-                                                value={passwords.current}
-                                                onChange={(current) => setPasswords((previous) => ({ ...previous, current }))}
-                                            />
-                                        </Field>
-                                        <Field label="New Password">
-                                            <PasswordInput
-                                                value={passwords.new}
-                                                onChange={(newPassword) => setPasswords((previous) => ({ ...previous, new: newPassword }))}
-                                            />
-                                        </Field>
-                                        <Field label="Confirm Password">
-                                            <PasswordInput
-                                                value={passwords.confirm}
-                                                onChange={(confirm) => setPasswords((previous) => ({ ...previous, confirm }))}
-                                            />
-                                        </Field>
-                                    </div>
-                                    <Button 
-                                        onClick={handleUpdateSecurity}
-                                        disabled={isSaving}
-                                        className="settings-security-button w-full sm:w-auto max-w-full whitespace-normal rounded-xl border border-blue-200 text-blue-600 bg-blue-50 hover:bg-blue-100 font-black text-xs min-h-12 uppercase tracking-widest"
-                                    >
-                                        {isSaving ? "Processing..." : "Update Security Credentials"}
-                                    </Button>
+                                    {user?.has_google_identity && !user.has_people_password ? (
+                                        <div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5 sm:p-6">
+                                            <p className="font-black text-[#1F2937]">This account signs in with Google</p>
+                                            <p className="mt-2 text-sm leading-6 text-slate-600">Google accounts do not have a current DigiDARA People password to enter. Use a verified reset code to set an optional People password.</p>
+                                            <Button
+                                                onClick={() => setLocation(`/forgot-password?email=${encodeURIComponent(user.email)}`)}
+                                                className="mt-4 w-full sm:w-auto rounded-xl border border-blue-200 text-blue-600 bg-white hover:bg-blue-100 font-black text-xs min-h-12 uppercase tracking-widest"
+                                            >
+                                                Set People Password
+                                            </Button>
+                                        </div>
+                                    ) : <>
+                                        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5 lg:gap-6">
+                                            <Field label="Current Password">
+                                                <PasswordInput value={passwords.current} onChange={(current) => setPasswords((previous) => ({ ...previous, current }))} />
+                                            </Field>
+                                            <Field label="New Password">
+                                                <PasswordInput value={passwords.new} onChange={(newPassword) => setPasswords((previous) => ({ ...previous, new: newPassword }))} />
+                                            </Field>
+                                            <Field label="Confirm Password">
+                                                <PasswordInput value={passwords.confirm} onChange={(confirm) => setPasswords((previous) => ({ ...previous, confirm }))} />
+                                            </Field>
+                                        </div>
+                                        <Button
+                                            onClick={handleUpdateSecurity}
+                                            disabled={isSaving}
+                                            className="settings-security-button w-full sm:w-auto max-w-full whitespace-normal rounded-xl border border-blue-200 text-blue-600 bg-blue-50 hover:bg-blue-100 font-black text-xs min-h-12 uppercase tracking-widest"
+                                        >
+                                            {isSaving ? "Processing..." : "Update Security Credentials"}
+                                        </Button>
+                                    </>}
                                 </CardContent>
                             </Card>
                         </div>

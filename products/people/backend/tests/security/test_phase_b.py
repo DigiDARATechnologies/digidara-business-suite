@@ -44,6 +44,21 @@ def test_current_session_uses_employee_display_name_not_login_username(state):
     assert user['username'] == 'user1'
     assert user['name'] == 'Test Worker'
     assert user['employee_number'] == 1
+    assert user['has_people_password'] is True
+
+
+def test_current_session_identifies_google_linked_accounts(state):
+    # Google-only accounts retain an internal random hash, not a password the
+    # person has chosen. Model that distinct state explicitly.
+    state['sql']("UPDATE users SET password_set_at=NULL WHERE id=1")
+    state['sql']("""INSERT INTO user_identities
+                  (tenant_id,user_id,provider,issuer,provider_subject,provider_email,email_verified)
+                  VALUES (1,1,'google','https://accounts.google.com','subject-1','user1@example.invalid',1)""")
+    session = login(state)
+    response = protected(state, session['token'], '/api/session')
+    assert response.status_code == 200
+    assert response.json['user']['has_google_identity'] is True
+    assert response.json['user']['has_people_password'] is False
 
 
 def test_production_login_uses_http_only_refresh_cookie_not_json(state, monkeypatch):

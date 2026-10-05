@@ -795,7 +795,7 @@ def update_password():
         new_password_hash = hash_password(new_password)
         
         # 4. Update password in both tables
-        cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (new_password_hash, user_id))
+        cursor.execute("UPDATE users SET password_hash = %s, password_set_at=CURRENT_TIMESTAMP WHERE id = %s", (new_password_hash, user_id))
         cursor.execute("UPDATE employee_credentials SET password = %s WHERE employee_id = %s", (new_password_hash, user_record['employee_id']))
         
         conn.commit()

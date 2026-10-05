@@ -8,7 +8,7 @@ import { fetchWithAuth } from "@/lib/fetch-with-auth";
 
 export default function ForgotPassword() {
     const [, setLocation] = useLocation();
-    const [email, setEmail] = useState("");
+    const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get("email") || "");
     const [challengeId, setChallengeId] = useState("");
     const [otp, setOtp] = useState("");
     const [newPassword, setNewPassword] = useState("");

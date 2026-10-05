@@ -12,6 +12,8 @@ interface User {
     name?: string;
     department?: string;
     profile_picture?: string;
+    has_google_identity?: boolean;
+    has_people_password?: boolean;
 }
 
 interface AuthContextType {

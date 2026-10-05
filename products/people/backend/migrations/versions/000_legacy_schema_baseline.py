@@ -50,6 +50,7 @@ TABLES = [
     username VARCHAR(50) UNIQUE NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
+    password_set_at DATETIME NULL,
     role ENUM('Admin', 'Employee') DEFAULT 'Employee',
     account_status ENUM('Active', 'Suspended') DEFAULT 'Active',
     last_login DATETIME NULL,

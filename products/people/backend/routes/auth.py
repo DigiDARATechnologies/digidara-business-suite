@@ -247,7 +247,14 @@ def current_session():
         cursor.execute('''
             SELECT u.id, u.username, u.email, u.employee_id,
                    e.first_name, e.last_name, e.profile_picture,
-                   e.department, e.employee_number
+                   e.department, e.employee_number,
+                   u.password_set_at IS NOT NULL AS has_people_password,
+                   EXISTS(
+                       SELECT 1 FROM user_identities identity_provider
+                       WHERE identity_provider.tenant_id=u.tenant_id
+                         AND identity_provider.user_id=u.id
+                         AND identity_provider.provider='google'
+                   ) AS has_google_identity
             FROM users u
             LEFT JOIN employees e ON e.id=u.employee_id AND e.tenant_id=u.tenant_id
             WHERE u.id=%s
@@ -257,6 +264,8 @@ def current_session():
             return jsonify(success=False, error='Session user not found'), 401
         full_name = ' '.join(part for part in (user.pop('first_name', None), user.pop('last_name', None)) if part and part.strip()).strip()
         user['name'] = full_name or user['username']
+        user['has_people_password'] = bool(user['has_people_password'])
+        user['has_google_identity'] = bool(user['has_google_identity'])
         user['employee_id'] = g.employee_id
         user['role'] = 'Administrator' if g.user_role in ('COMPANY_ADMIN', 'HR_ADMIN', 'PLATFORM_SUPER_ADMIN') else 'Employee'
         user['role_key'] = g.user_role
@@ -291,7 +300,7 @@ def activate_account():
         if not activation:
             return jsonify({"success": False, "message": "Activation link is invalid or expired"}), 400
         password_hash = hash_password(password)
-        cursor.execute("UPDATE users SET password_hash=%s, account_status='Active' WHERE id=%s", (password_hash, activation['user_id']))
+        cursor.execute("UPDATE users SET password_hash=%s, password_set_at=CURRENT_TIMESTAMP, account_status='Active' WHERE id=%s", (password_hash, activation['user_id']))
         cursor.execute("UPDATE tenant_memberships SET status='ACTIVE' WHERE user_id=%s AND status='ACTIVATION_REQUIRED'", (activation['user_id'],))
         cursor.execute("UPDATE employee_credentials ec JOIN users u ON u.employee_id=ec.employee_id SET ec.password=%s, ec.account_status='Active' WHERE u.id=%s", (password_hash, activation['user_id']))
         cursor.execute("UPDATE account_activation_tokens SET used_at=CURRENT_TIMESTAMP WHERE id=%s", (activation['id'],))
@@ -415,7 +424,7 @@ def assign_credentials():
         password_hash = hash_password(password)
 
         cursor.execute(
-            "INSERT INTO users (tenant_id, employee_id, username, email, password_hash, role, account_status) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+            "INSERT INTO users (tenant_id, employee_id, username, email, password_hash, password_set_at, role, account_status) VALUES (%s,%s,%s,%s,%s,CURRENT_TIMESTAMP,%s,%s)",
             (g.tenant_id, employee_id, username, email, password_hash, role, status)
         )
         user_id = cursor.lastrowid
@@ -573,6 +582,7 @@ def update_credentials(user_id):
             hashed = hash_password(new_password)
             update_parts.append("password_hash = %s")
             params.append(hashed)
+            update_parts.append("password_set_at = CURRENT_TIMESTAMP")
             
         if not update_parts:
             return jsonify({"message": "No changes requested"}), 200
@@ -649,7 +659,7 @@ def change_password():
         hashed = hash_password(new_pw)
         
         # Update password_hash in users table
-        cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (hashed, user_id))
+        cursor.execute("UPDATE users SET password_hash = %s, password_set_at=CURRENT_TIMESTAMP WHERE id = %s", (hashed, user_id))
         
         if user['employee_id']:
             # Also sync with employee_credentials table
