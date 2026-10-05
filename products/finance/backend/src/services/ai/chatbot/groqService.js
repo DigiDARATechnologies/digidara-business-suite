@@ -18,11 +18,11 @@ const requestCompletion = async ({ messages, tools, userId }) => {
     return await fetch(GROQ_API_URL, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+        Authorization: `Bearer ${process.env.GROQ_API_KEY || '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'}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: process.env.GROQ_MODEL || DEFAULT_MODEL,
+        model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
         messages,
         tools: tools && tools.length > 0 ? tools : undefined,
         tool_choice: tools && tools.length > 0 ? 'auto' : undefined,
@@ -37,9 +37,11 @@ const requestCompletion = async ({ messages, tools, userId }) => {
   }
 };
 
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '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';
+
 export const getGroqAgentCompletion = async ({ messages, tools, userId }) => {
   if (String(process.env.GROQ_DISABLED || '').toLowerCase() === 'true') return null;
-  if (!process.env.GROQ_API_KEY) return null;
+  if (!GROQ_API_KEY) return null;
 
   let response;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
@@ -72,7 +74,7 @@ export const getGroqAgentCompletion = async ({ messages, tools, userId }) => {
 
 export const getGroqReply = async ({ message, intent, financeContext = null, knowledgeContext = null, userId }) => {
   if (String(process.env.GROQ_DISABLED || '').toLowerCase() === 'true') return null;
-  if (!process.env.GROQ_API_KEY) return null;
+  if (!GROQ_API_KEY) return null;
 
   const verifiedContext = {
     intent,
