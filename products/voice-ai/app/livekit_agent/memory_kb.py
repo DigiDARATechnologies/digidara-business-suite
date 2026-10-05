@@ -479,17 +479,18 @@ def _build_corpus(lang: str = "en", tenant_id: Optional[int] = None, db: Any = N
         if db is not None:
             own = _load_tenant_chunks(db, tenant_id, lang_key)
             corpus.extend(own)
-            if lang_key == "ta":
-                # A tenant that uploaded a document only in English must still
-                # have it on Tamil calls (2026-10-04 test: an English-only offer
-                # was invisible to every Tamil caller). Tamil query expansion
-                # adds the English words ("ஆஃபர்" -> "offer"), and the model
-                # answers in Tamil. Skipped when a Tamil version exists.
-                tamil_docs = {doc.id.rsplit("__", 1)[0] for doc in own}
-                corpus.extend(
-                    doc for doc in _load_tenant_chunks(db, tenant_id, "en")
-                    if doc.id.rsplit("__", 1)[0] not in tamil_docs
-                )
+            # A document uploaded in only one language must still reach calls
+            # in the other: an English-only offer was invisible to every Tamil
+            # caller (2026-10-04), and tenant 21's English calls had no
+            # knowledge at all because all 110 of its documents are Tamil
+            # (2026-10-05). The model answers in the call's language either
+            # way. Skipped when the call's own language has that document.
+            other_lang = "en" if lang_key == "ta" else "ta"
+            own_docs = {doc.id.rsplit("__", 1)[0] for doc in own}
+            corpus.extend(
+                doc for doc in _load_tenant_chunks(db, tenant_id, other_lang)
+                if doc.id.rsplit("__", 1)[0] not in own_docs
+            )
             print(f"[InMemoryKB] Loaded {len(corpus)} {lang_key} documents into RAM for tenant {tenant_id}.")
         else:
             print(
@@ -759,7 +760,9 @@ def _select_core_docs(corpus: List[Document], tenant_id: Optional[int]) -> List[
     return ordered
 
 
-_FULL_KNOWLEDGE_DEFAULT_TOKENS = 9000
+# 16k covers every tenant's knowledge base today (tenant 21: ~14.6k Tamil);
+# above it, the overview + per-turn retrieval path is still used.
+_FULL_KNOWLEDGE_DEFAULT_TOKENS = 16000
 
 
 def _full_knowledge_budget() -> int:

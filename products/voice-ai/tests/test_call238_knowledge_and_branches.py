@@ -63,6 +63,10 @@ class FullKnowledgeTests(unittest.TestCase):
         self.assertIn("Inbound-only", full)
         self.assertNotIn("Outbound-only", full)
 
+    def test_default_budget_covers_a_15k_token_knowledge_base(self):
+        # Tenant 21 (~14.6k tokens of Tamil) fell back to keyword retrieval at 9k.
+        self.assertGreaterEqual(kb._full_knowledge_budget(), 15000)
+
     def test_digidara_tamil_knowledge_base_fits_and_has_the_address(self):
         full = kb.get_full_knowledge("ta", tenant_id=kb.DIGIDARA_TENANT_ID)
         self.assertIsNotNone(full)

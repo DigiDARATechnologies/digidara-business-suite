@@ -158,6 +158,21 @@ class TamilCallsSeeEnglishOnlyUploadsTests(unittest.TestCase):
         self.assertEqual([d.text for d in corpus], ["தமிழில் சிறப்பு ஆஃபர்."])
 
 
+    def test_tamil_only_upload_is_in_the_english_corpus(self):
+        # 2026-10-05: tenant 21 has 110 Tamil documents and no English ones,
+        # so its English calls had no business knowledge at all.
+        db = self._db([], [self._row("fees", "கட்டணம் counsellor confirm பண்ணுவாங்க.")])
+        ids = [d.id for d in kb._build_corpus("en", TENANT, db)]
+        self.assertIn("fees__0", ids)
+
+    def test_english_version_wins_over_the_tamil_one_on_english_calls(self):
+        db = self._db(
+            [self._row("fees", "Fees are confirmed by a counsellor.")],
+            [self._row("fees", "கட்டணம் counsellor confirm பண்ணுவாங்க.")],
+        )
+        corpus = kb._build_corpus("en", TENANT, db)
+        self.assertEqual([d.text for d in corpus], ["Fees are confirmed by a counsellor."])
+
 class DominantMatchLeadsTests(_ScopedKbTest):
     def test_far_better_match_comes_before_the_overview_for_a_general_question(self):
         question = "is there any special offer this week?"
