@@ -891,6 +891,19 @@ async def openai_realtime(
         # Inbound receptionist lines only: outbound campaigns never had a
         # booking flow, so their prompt is left as it was.
         instructions += "\n\n" + build_booking_unavailable_guardrail()
+
+    def with_session_instructions(reply_instruction: str) -> str:
+        """Session instructions plus this reply's own instruction.
+
+        A response.create "instructions" REPLACES the session instructions
+        for that response; it does not add to them. Every Tamil reply is
+        started by the server with its own per-turn instruction, so the
+        policy, campaign, full knowledge base and branches set in the session
+        were never seen -- call 239 (2026-10-05) had the whole knowledge base
+        loaded and still said it had no course list or address. The session
+        part comes first and is identical every turn, so it stays cached.
+        """
+        return f"{instructions}\n\nFOR THIS REPLY:\n{reply_instruction}"
     prompt_metrics = (
         initial_prompt_metrics(language, customer, campaign, memory, tenant_name, knowledge)
         if language == "tamil"
@@ -1927,9 +1940,9 @@ async def openai_realtime(
                                 "output_modalities": response_output_modalities(
                                     response_language
                                 ),
-                                "instructions": inactivity_reprompt_instruction(
+                                "instructions": with_session_instructions(inactivity_reprompt_instruction(
                                     response_language
-                                ),
+                                )),
                             },
                         }))
                         print(
@@ -1958,9 +1971,9 @@ async def openai_realtime(
                             "output_modalities": response_output_modalities(
                                 response_language
                             ),
-                            "instructions": inactivity_goodbye_instruction(
+                            "instructions": with_session_instructions(inactivity_goodbye_instruction(
                                 response_language
-                            ),
+                            )),
                         },
                     }))
                     print(
@@ -2088,7 +2101,7 @@ async def openai_realtime(
                                 "intent": latest_intent,
                                 "turn_gate_profile": turn_gate_profile,
                             },
-                            "instructions": turn_instruction_text,
+                            "instructions": with_session_instructions(turn_instruction_text),
                         },
                     }))
 
@@ -2476,9 +2489,9 @@ async def openai_realtime(
                                         "output_modalities": response_output_modalities(
                                             response_language
                                         ),
-                                        "instructions": _greeting_instruction(
+                                        "instructions": with_session_instructions(_greeting_instruction(
                                             customer, language, tenant_name, receptionist_greeting,
-                                        ),
+                                        )),
                                     },
                                 }))
                     elif kind == "media":
@@ -2843,7 +2856,7 @@ async def openai_realtime(
                             }}))
                             await openai_ws.send(json.dumps({"type": "response.create", "response": {
                                 "output_modalities": response_output_modalities(response_language),
-                                "instructions": "Use the calendar tool result accurately. If unavailable or failed, explain briefly and ask for another slot. Never claim a booking unless status is confirmed.",
+                                "instructions": with_session_instructions("Use the calendar tool result accurately. If unavailable or failed, explain briefly and ask for another slot. Never claim a booking unless status is confirmed."),
                             }}))
                         elif done_item.get("type") == "function_call" and done_item.get("name") == "end_call":
                             call_id = done_item.get("call_id") or ""
@@ -2870,11 +2883,11 @@ async def openai_realtime(
                                 }}))
                                 await openai_ws.send(json.dumps({"type": "response.create", "response": {
                                     "output_modalities": response_output_modalities(response_language),
-                                    "instructions": (
+                                    "instructions": with_session_instructions((
                                         "The caller is still on the line; they only said "
                                         f"{caller_last_words!r}. Do not end the call or say goodbye. In one short "
                                         "sentence, confirm you are here and ask how else you can help."
-                                    ),
+                                    )),
                                 }}))
                                 continue
                             if call_id:
@@ -3249,7 +3262,7 @@ async def openai_realtime(
                                     "output_modalities": response_output_modalities(
                                         response_language
                                     ),
-                                    "instructions": farewell_instruction(response_language),
+                                    "instructions": with_session_instructions(farewell_instruction(response_language)),
                                 },
                             }))
                         elif call_lifecycle_state == "ENDING" and final_farewell_requested:
@@ -3272,7 +3285,7 @@ async def openai_realtime(
                                 "type": "response.create",
                                 "response": {
                                     "output_modalities": response_output_modalities(response_language),
-                                    "instructions": (
+                                    "instructions": with_session_instructions((
                                         retry_context.get("instruction", "")
                                         + "\n\nIMPORTANT: your previous reply was in English, but "
                                         "this call is in Tamil. Answer the caller's last question "
@@ -3280,7 +3293,7 @@ async def openai_realtime(
                                         "Tamil/Tanglish: Tamil sentence structure, familiar English "
                                         "words are fine, one or two short sentences. Do not mention "
                                         "the language."
-                                    ).strip(),
+                                    ).strip()),
                                 },
                             }))
                         elif language == "tamil":

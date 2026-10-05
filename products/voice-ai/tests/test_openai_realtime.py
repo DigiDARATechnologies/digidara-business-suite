@@ -1391,7 +1391,8 @@ class TurnOutcomeTests(unittest.TestCase):
         source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
         tool_call_branch_index = source.index("if pending_tool_call is not None and not final_farewell_requested:")
         farewell_send_index = source.index(
-            '"instructions": farewell_instruction(response_language)', tool_call_branch_index,
+            '"instructions": with_session_instructions(farewell_instruction(response_language))',
+            tool_call_branch_index,
         )
         branch_block = source[tool_call_branch_index:farewell_send_index]
         self.assertIn("latest_llm_timing_item_id = done_timing_item_id", branch_block)
