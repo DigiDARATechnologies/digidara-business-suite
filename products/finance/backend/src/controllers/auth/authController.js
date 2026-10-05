@@ -78,9 +78,6 @@ const validateRegistration = ({ username, email, password, organizationName }) =
 };
 
 export const registerUser = asyncHandler(async (req, res) => {
-  if (String(process.env.REGISTRATION_ENABLED || 'true').toLowerCase() === 'false') {
-    return res.status(403).json({ message: 'Registration is disabled. Please contact an administrator.' });
-  }
 
   if (req.body?.username !== undefined && typeof req.body.username !== 'string') throw httpError('Username must be a string.', 400);
   if (req.body?.name !== undefined && typeof req.body.name !== 'string') throw httpError('Name must be a string.', 400);
