@@ -45,10 +45,12 @@ def tamil_register_instruction(transcript: str) -> str:
         "என்ன மாதிரி course வேணும், இந்த course எடுத்தா future-ல நல்ல value and job "
         "offers கிடைக்கும்' — not textbook-correct, grammatically stiff Tamil. "
         # Written-Tamil words that real calls (229-235, 2026-10-04) still used.
-        "Say the spoken form, not the written one: course (not பாடநெறி), இருக்கு "
+        "Always say the spoken form, never the written one: course (not பாடநெறி), இருக்கு "
         "(not இருக்கிறது), நீங்க/உங்க (not நீங்கள்/உங்களுடைய), பண்ணி/பண்றோம் (not "
         "செய்து/செய்கிறோம்), வேணும் (not வேண்டும்), பத்தி (not பற்றி), தெரியல (not "
-        "தெரியவில்லை), சொல்லுங்க (not சொல்லுங்கள்), சொல்றேன் (not பதில் தருகிறேன்); "
+        "தெரியவில்லை), சொல்லுங்க (not சொல்லுங்கள்), சொல்றேன் (not பதில் தருகிறேன்), "
+        # Call 236 (2026-10-05) still used these.
+        "பக்கத்துல (not அருகில்), தமிழ்ல (not தமிழில்), ஆமா (not ஆமாம்); "
         "drop தயவு செய்து."
     )
     if register == "tamil":

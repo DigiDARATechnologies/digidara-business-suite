@@ -105,6 +105,7 @@ from app.services.conversation_policy_service import (
     is_end_call_intent,
     is_not_interested_intent,
     is_stop_intent,
+    is_wrong_language_for_tamil,
     should_block_end_call,
     normalize_allowed_languages,
     resolve_named_language,
@@ -975,6 +976,11 @@ async def openai_realtime(
     false_turn_count = 0
     interrupted_item_ids: set[str] = set()
     interrupted_response_ids: set[str] = set()
+    # Call 236: Tamil-mode replies that came out in English are not spoken;
+    # the turn is answered again in Tamil once, after response.done.
+    wrong_language_response_ids: set[str] = set()
+    language_retry_sent_ids: set[str] = set()
+    language_retry_turns: set[int] = set()
     cancel_sent_response_ids: set[str] = set()
     suppress_response_audio = False
     response_in_progress = False
@@ -2918,6 +2924,22 @@ async def openai_realtime(
                                     sarvam_sentence_buffer
                                 )
                                 for sentence in sentences:
+                                    if current_response_id in wrong_language_response_ids:
+                                        continue
+                                    if (
+                                        response_language == "tamil"
+                                        and current_response_id
+                                        and not sarvam_anything_queued_this_response
+                                        and latest_customer_turn_id not in language_retry_turns
+                                        and is_wrong_language_for_tamil(sentence)
+                                    ):
+                                        wrong_language_response_ids.add(current_response_id)
+                                        language_retry_turns.add(latest_customer_turn_id)
+                                        print(
+                                            "[OpenAI Realtime] English reply in Tamil mode held back; "
+                                            f"will answer again in Tamil | response_id={current_response_id}"
+                                        )
+                                        continue
                                     # Enqueue only -- never await Sarvam here.
                                     # sarvam_tts_worker() is the sole reader;
                                     # this keeps reading OpenAI's NEXT delta
@@ -2949,6 +2971,7 @@ async def openai_realtime(
                         transcript_interrupted = (
                             event.get("item_id") in interrupted_item_ids
                             or transcript_response_id in interrupted_response_ids
+                            or transcript_response_id in wrong_language_response_ids
                         )
                         if assistant_text and not transcript_interrupted:
                             recent_assistant_text = assistant_text
@@ -3161,6 +3184,7 @@ async def openai_realtime(
                         usage_totals["cached_input_text"] += int(cached.get("text_tokens") or 0)
                         usage_totals["total"] += int(usage.get("total_tokens") or 0)
                         schedule_persist()
+                        done_reply_id = response.get("id") or current_response_id
                         current_response_id = None
                         if pending_tool_call is not None and not final_farewell_requested:
                             tool_call_id, tool_reason = pending_tool_call
@@ -3203,6 +3227,31 @@ async def openai_realtime(
                             schedule_graceful_customer_hangup()
                         elif customer_requested_end and not pending_response_items:
                             schedule_graceful_customer_hangup()
+                        elif (
+                            done_reply_id in wrong_language_response_ids
+                            and done_reply_id not in language_retry_sent_ids
+                            and not pending_response_items
+                        ):
+                            # Only once the held-back reply is fully done: a
+                            # second active response is an API error, and any
+                            # API error ends the call.
+                            language_retry_sent_ids.add(done_reply_id)
+                            response_in_progress = True
+                            if done_timing_item_id:
+                                latest_llm_timing_item_id = done_timing_item_id
+                            await openai_ws.send(json.dumps({
+                                "type": "response.create",
+                                "response": {
+                                    "output_modalities": response_output_modalities(response_language),
+                                    "instructions": (
+                                        "Your previous reply was in English, but this call is in "
+                                        "Tamil. Answer the caller's last question again in natural "
+                                        "spoken Tamil/Tanglish: Tamil sentence structure, familiar "
+                                        "English words are fine, one or two short sentences. Do not "
+                                        "mention the language."
+                                    ),
+                                },
+                            }))
                         elif language == "tamil":
                             await trigger_latest_response()
 

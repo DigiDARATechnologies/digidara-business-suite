@@ -96,6 +96,21 @@ _TAMIL_SCRIPT_RE = re.compile(r"[஀-௿]")
 _LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
 
 
+def is_wrong_language_for_tamil(sentence: str) -> bool:
+    """A Tamil-mode reply sentence written entirely in English.
+
+    Call 236 (2026-10-05): in Tamil mode two replies came out as plain English
+    ("Enroll timing depends on the next batch schedule...") and were spoken
+    by the Tamil voice. Tanglish (Tamil grammar with English words) always
+    contains Tamil script, so a sentence with none and 4+ English words is
+    the drift, not Tanglish.
+    """
+    return (
+        not _TAMIL_SCRIPT_RE.search(sentence or "")
+        and len(re.findall(r"[A-Za-z]{2,}", sentence or "")) >= 4
+    )
+
+
 def is_dominantly_tamil_script(text: str) -> bool:
     """Whether a turn's transcript is Tamil speech, not just a loanword or two.
 
@@ -567,6 +582,21 @@ def build_response_instruction(
                 if previous_answer
                 else "Ask clearly what they'd like explained."
             )
+        )
+    if intent == "acknowledgement":
+        # Call 236 (2026-10-05): after "சரிங்க" the full office address was
+        # read out a second time -- the generic "answer the latest question"
+        # instruction made the model re-answer the previous one.
+        if language == "tamil":
+            return (
+                "Customer 'சரி/ok' மட்டும் சொல்லிருக்காங்க. நீ சொன்ன பதிலை திரும்ப "
+                "சொல்லாதே. 'வேற ஏதாவது தெரிஞ்சுக்கணுமா?' மாதிரி ஒரு short "
+                "sentence மட்டும் சொல்லு."
+            )
+        return (
+            "The customer only acknowledged (ok/sure). Do not repeat your "
+            "previous answer. Say one short sentence such as 'Anything else "
+            "you'd like to know?'"
         )
     if intent == "callback":
         has_time = bool(re.search(
