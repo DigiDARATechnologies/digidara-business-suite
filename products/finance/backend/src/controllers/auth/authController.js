@@ -13,7 +13,8 @@ import Session from '../../models/Session.js';
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'crypto';
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '952657482476-0k4sprkomrkbq07d5ikcb4a5j0m03lfd.apps.googleusercontent.com';
+const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 const httpError = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const safeUser = (user, token = null) => ({
@@ -224,13 +225,13 @@ export const loginUser = asyncHandler(async (req, res) => {
 export const googleAuth = asyncHandler(async (req, res) => {
   const { credential } = req.body;
   if (!credential) throw httpError('Google credential is required.', 400);
-  if (!process.env.GOOGLE_CLIENT_ID) throw httpError('Google login is not configured on the server.', 500);
+  if (!GOOGLE_CLIENT_ID) throw httpError('Google login is not configured on the server.', 500);
 
   let payload;
   try {
     const ticket = await googleClient.verifyIdToken({
       idToken: credential,
-      audience: process.env.GOOGLE_CLIENT_ID,
+      audience: GOOGLE_CLIENT_ID,
     });
     payload = ticket.getPayload();
   } catch (error) {
