@@ -981,6 +981,9 @@ async def openai_realtime(
     wrong_language_response_ids: set[str] = set()
     language_retry_sent_ids: set[str] = set()
     language_retry_turns: set[int] = set()
+    # The last per-turn instruction (with its retrieved knowledge), reused by
+    # that retry: call 237's retry had no knowledge and said it had no address.
+    retry_context: dict[str, str] = {}
     cancel_sent_response_ids: set[str] = set()
     suppress_response_audio = False
     response_in_progress = False
@@ -2037,6 +2040,18 @@ async def openai_realtime(
                             f"{time.monotonic() - response_latency_started_at:.3f}s "
                             "ASR+validation+knowledge done; response.create sent"
                         )
+                    turn_instruction_text = _validated_turn_instruction(
+                        transcript,
+                        response_language,
+                        recent_assistant_text,
+                        turn_knowledge=turn_knowledge,
+                        ending=is_end_call_intent(
+                            transcript, response_language
+                        ),
+                        customer=customer,
+                        allowed_languages=allowed_languages,
+                    )
+                    retry_context["instruction"] = turn_instruction_text
                     await openai_ws.send(json.dumps({
                         "type": "response.create",
                         "response": {
@@ -2049,17 +2064,7 @@ async def openai_realtime(
                                 "intent": latest_intent,
                                 "turn_gate_profile": turn_gate_profile,
                             },
-                            "instructions": _validated_turn_instruction(
-                                transcript,
-                                response_language,
-                                recent_assistant_text,
-                                turn_knowledge=turn_knowledge,
-                                ending=is_end_call_intent(
-                                    transcript, response_language
-                                ),
-                                customer=customer,
-                                allowed_languages=allowed_languages,
-                            ),
+                            "instructions": turn_instruction_text,
                         },
                     }))
 
@@ -3244,12 +3249,14 @@ async def openai_realtime(
                                 "response": {
                                     "output_modalities": response_output_modalities(response_language),
                                     "instructions": (
-                                        "Your previous reply was in English, but this call is in "
-                                        "Tamil. Answer the caller's last question again in natural "
-                                        "spoken Tamil/Tanglish: Tamil sentence structure, familiar "
-                                        "English words are fine, one or two short sentences. Do not "
-                                        "mention the language."
-                                    ),
+                                        retry_context.get("instruction", "")
+                                        + "\n\nIMPORTANT: your previous reply was in English, but "
+                                        "this call is in Tamil. Answer the caller's last question "
+                                        "again using the facts above, in natural spoken "
+                                        "Tamil/Tanglish: Tamil sentence structure, familiar English "
+                                        "words are fine, one or two short sentences. Do not mention "
+                                        "the language."
+                                    ).strip(),
                                 },
                             }))
                         elif language == "tamil":

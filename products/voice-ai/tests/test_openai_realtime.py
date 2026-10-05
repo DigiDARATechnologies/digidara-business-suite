@@ -703,7 +703,9 @@ class LanguageFlowTests(unittest.TestCase):
         call_block = source[call_index:call_index + 200]
         self.assertIn("customer=customer", call_block)
 
-        site_index = source.index('"instructions": _validated_turn_instruction(')
+        # The call site keeps the instruction in a variable so the Tamil-mode
+        # language retry (call 237) can reuse it with its knowledge.
+        site_index = source.index('turn_instruction_text = _validated_turn_instruction(')
         site_block = source[site_index:site_index + 500]
         self.assertIn("customer=customer", site_block)
 

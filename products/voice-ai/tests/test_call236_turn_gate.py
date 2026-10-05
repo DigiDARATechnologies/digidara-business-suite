@@ -72,6 +72,10 @@ class Call236TamilModeEnglishReplyTests(unittest.TestCase):
         self.assertIn("is_wrong_language_for_tamil(sentence)", source)
         self.assertIn("done_reply_id in wrong_language_response_ids", source)
         self.assertIn("not pending_response_items", source)
+        # Call 237: the retry must carry the turn's knowledge, or it answers
+        # "I don't have the address" when the address is in the KB.
+        self.assertIn('retry_context["instruction"] = turn_instruction_text', source)
+        self.assertIn('retry_context.get("instruction", "")', source)
 
 
 class Call236AcknowledgementTests(unittest.TestCase):
