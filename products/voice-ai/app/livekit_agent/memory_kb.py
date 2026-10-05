@@ -673,9 +673,13 @@ def is_generic_inquiry(text: str) -> bool:
 # DigiDARA's own overview documents, in the order that best answers "what do
 # you offer": the courses first, then who it is, then internships/services and
 # how to reach or join. Only used for DigiDARA's own workspace.
+# Contact details right after the courses: call 237 (2026-10-05) asked for the
+# office address with a garbled transcript, the per-turn lookup missed, and the
+# overview (which only fits ~3 docs) had no address, so the reply was "I don't
+# have the exact address". Exact facts callers ask for most must always be there.
 _DIGIDARA_CORE_PRIORITY = (
-    "courses_overview", "company_overview", "internship_overview",
-    "services_overview", "contact_details", "pricing_info",
+    "courses_overview", "contact_details", "company_overview",
+    "internship_overview", "services_overview", "pricing_info",
     "enrollment_process", "book_demo", "products_overview",
     "career_support_overview",
 )
@@ -725,6 +729,11 @@ def _select_core_docs(corpus: List[Document], tenant_id: Optional[int]) -> List[
 
     for doc in corpus:
         if str(doc.metadata.get("core", "")).strip().lower() in {"true", "1", "yes"}:
+            add(doc)
+    # Any tenant: its contact document(s) next, for the same reason as
+    # contact_details in _DIGIDARA_CORE_PRIORITY.
+    for doc in corpus:
+        if "contact" in doc.collection.lower() and doc.id.endswith("__0"):
             add(doc)
     if _is_digidara(tenant_id):
         by_canonical: Dict[str, Document] = {}
