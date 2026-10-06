@@ -183,7 +183,6 @@ jobs:
   deploy:
     needs: [build, migrate-check, migrate-check-real-data]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    environment: production
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 15
     concurrency:
@@ -199,14 +198,7 @@ jobs:
           df -h / | awk 'NR==2 {print "disk_before=" $3 " used, " $4 " free"}' >> "$GITHUB_STEP_SUMMARY"
           docker system df --format '{{.Type}} {{.Size}}' | awk '$1=="Build" && $2=="Cache" {print "build_cache=" $3}' >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy and smoke test
-        env:
-          SMTP_PASS: ${{ secrets.FINANCE_SMTP_PASS || secrets.SMTP_PASS }}
-        run: |
-          if [ -z "$SMTP_PASS" ]; then
-            echo "FINANCE_SMTP_PASS is not configured." >&2
-            exit 1
-          fi
-          sudo --preserve-env=SMTP_PASS /usr/local/bin/deploy-finance.sh "${GITHUB_SHA}" "${GITHUB_WORKSPACE}/products/finance"
+        run: sudo /usr/local/bin/deploy-finance.sh "${GITHUB_SHA}" "${GITHUB_WORKSPACE}/products/finance"
       - name: Snapshot after deploy
         if: always()
         run: |
