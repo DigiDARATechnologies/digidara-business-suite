@@ -16,7 +16,6 @@ import { Playground } from "./pages/Playground";
 import { PlivoProvisioning } from "./pages/PlivoProvisioning";
 import { TenantKnowledgeBase } from "./pages/TenantKnowledgeBase";
 import { Settings } from "./pages/Settings";
-import RazorpayTest from "./pages/RazorpayTest";
 import { AdminPage, Analytics, CallDetail, CampaignBuilder, Customer360, KnowledgeCollections, LeadsPipeline, LiveOperations, OverviewPage, PlaygroundLab, SettingsCenter } from "./pages/ProductPages";
 
 export default function App() {
@@ -52,7 +51,6 @@ export default function App() {
               <Route path="/integrations/plivo-number" element={<PlivoProvisioning />} />
               <Route path="/team" element={<AdminPage type="team" />} />
               <Route path="/billing" element={<AdminPage type="billing" />} />
-              <Route path="/razorpay-test" element={<RazorpayTest />} />
               <Route path="/settings" element={<SettingsCenter />} />
             </Route>
           </Route>
