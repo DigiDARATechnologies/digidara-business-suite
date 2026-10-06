@@ -69,10 +69,10 @@ const tierTone = {
 
 const cardItems = (stats, rows) => [
   {
-    title: "Total Sent",
+    title: "Provider Accepted",
     value: stats.totalSent || rows.filter((row) => row.status === "sent").length,
-    helper: "Successful reminder emails",
-    meta: "Delivered",
+    helper: "Accepted by SMTP; delivery is not guaranteed",
+    meta: "Accepted",
     icon: FiMail,
     card: "border-violet-200 bg-[linear-gradient(135deg,#F5F3FF_0%,#FFFFFF_58%,#EDE9FE_100%)]",
     accent: "bg-violet-500",
@@ -123,7 +123,7 @@ function StatusBadge({ status }) {
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-black ${sent ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
       {sent ? <FiCheckCircle size={13} /> : <FiXCircle size={13} />}
-      {sent ? "Sent" : "Failed"}
+      {sent ? "SMTP Accepted" : "Failed"}
     </span>
   );
 }
@@ -231,10 +231,10 @@ export default function PaymentReminders() {
 
       <FilterBar searchTerm={search} onSearchChange={setSearch} searchPlaceholder="Search invoice, recipient, email, tier, status...">
         <select className="h-11 rounded-xl border border-[var(--border)] bg-[var(--color-brand-card)] px-3 text-sm font-bold text-slate-700" value={dateFilterMode} onChange={(event) => { setDateFilterMode(event.target.value); setDateFilterValue(""); setDateRangeStart(""); setDateRangeEnd(""); }}>
-          <option value="all">All Sent Dates</option>
-          <option value="day">Sent Day</option>
-          <option value="month">Sent Month</option>
-          <option value="year">Sent Year</option>
+          <option value="all">All Attempt Dates</option>
+          <option value="day">Attempt Day</option>
+          <option value="month">Attempt Month</option>
+          <option value="year">Attempt Year</option>
           <option value="range">Date Range</option>
         </select>
         {dateFilterMode === "day" && <input type="date" className="h-11 rounded-xl border border-[var(--border)] bg-[var(--color-brand-card)] px-3 text-sm font-bold text-slate-700" value={dateFilterValue} onChange={(event) => setDateFilterValue(event.target.value)} />}
@@ -276,7 +276,7 @@ export default function PaymentReminders() {
                 <th className="w-[23%] px-4 py-3">Recipient</th>
                 <th className="w-[15%] px-4 py-3">Reminder</th>
                 <th className="w-[15%] px-4 py-3">Due Position</th>
-                <th className="w-[16%] px-4 py-3">Sent</th>
+                <th className="w-[16%] px-4 py-3">Attempted</th>
                 <th className="w-[10%] px-4 py-3 text-right">Status</th>
               </tr>
             </thead>

@@ -31,7 +31,7 @@ export const triggerReminders = asyncHandler(async (req, res) => {
   const summary = await runInvoiceCollectionAgent('human', auditContext, { tenantId: req.user.tenantId });
 
   return res.status(200).json({
-    message: `Payment reminder agent execution complete. Sent: ${summary.sentCount}, Failed: ${summary.failedCount}, Skipped: ${summary.skippedCount}.`,
+    message: `Payment reminder agent execution complete. Provider accepted: ${summary.sentCount}, Failed: ${summary.failedCount}, Skipped: ${summary.skippedCount}.`,
     summary,
   });
 });

@@ -39,6 +39,7 @@ const PaymentReminder = sequelize.define('PaymentReminder', {
     type: DataTypes.ENUM('sent', 'failed'),
     allowNull: false,
     defaultValue: 'sent',
+    comment: 'sent means the SMTP provider accepted the message; it does not confirm inbox delivery',
   },
 
   errorMessage: {

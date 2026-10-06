@@ -37,9 +37,29 @@ const createTransporter = () => {
       console.log(`  Subject: ${options.subject}`);
       console.log(`  Body: ${options.text}`);
       console.log('----------------------------------------------------');
-      return { messageId: `mock-${Date.now()}` };
+      return { messageId: `mock-${Date.now()}`, simulated: true, accepted: [], rejected: [options.to] };
     },
   };
+};
+
+const normalizeAddress = (value) => String(value || '').trim().toLowerCase();
+const addressList = (values) => (Array.isArray(values) ? values : [])
+  .map((value) => normalizeAddress(typeof value === 'string' ? value : value?.address))
+  .filter(Boolean);
+
+export const classifyEmailSubmission = (info, destination) => {
+  const recipient = normalizeAddress(destination);
+  const accepted = addressList(info?.accepted);
+  const rejected = addressList(info?.rejected);
+  const pending = addressList(info?.pending);
+  const response = String(info?.response || '').trim().slice(0, 500);
+  const messageId = String(info?.messageId || '').trim().slice(0, 255) || null;
+
+  if (info?.simulated) return { accepted: false, reason: 'mock_transport', messageId, response };
+  if (rejected.includes(recipient)) return { accepted: false, reason: 'recipient_rejected', messageId, response };
+  if (pending.includes(recipient)) return { accepted: false, reason: 'recipient_pending', messageId, response };
+  if (accepted.includes(recipient)) return { accepted: true, reason: 'provider_accepted', messageId, response };
+  return { accepted: false, reason: 'acceptance_not_confirmed', messageId, response };
 };
 
 let transporterInstance = null;
