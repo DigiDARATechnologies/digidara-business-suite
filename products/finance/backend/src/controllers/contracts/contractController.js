@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
+import { Op } from 'sequelize';
 import sequelize from '../../config/db.js';
 import asyncHandler from '../../middleware/asyncHandler.js';
 import { tenantFind, tenantFindAll, tenantCreate, ensureTenantOwnership } from '../../utils/tenantHelpers.js';
@@ -60,9 +61,17 @@ const getProject = async (projectId, tenantId) => { const project = await tenant
 const getClient = async (clientId, tenantId) => { const client = await tenantFind(Client, clientId, tenantId); if (!client) throw Object.assign(new Error('Client not found.'), { statusCode: 404 }); return client; };
 const getContract = async (id, tenantId) => { const contract = await tenantFind(Contract, id, tenantId, { include: [projectInclude, clientInclude, documentInclude, milestoneInclude, versionInclude, invoiceInclude, sendHistoryInclude] }); if (!contract) throw Object.assign(new Error('Contract not found.'), { statusCode: 404 }); return contract; };
 const safeFilename = (header) => { try { return decodeURIComponent(String(header || '')); } catch { return String(header || ''); } };
-const nextContractNumber = async (tenantId, transaction) => {
+export const nextContractNumber = async (tenantId, transaction) => {
   const prefix = `CON-${new Date().getFullYear()}-`;
-  const rows = await Contract.findAll({ attributes: ['contractNumber'], where: { ...sequelize.where(sequelize.col('contractNumber'), 'LIKE', `${prefix}%`), tenantId }, transaction, lock: transaction ? true : undefined });
+  const rows = await Contract.findAll({
+    attributes: ['contractNumber'],
+    where: {
+      tenantId,
+      contractNumber: { [Op.like]: `${prefix}%` },
+    },
+    transaction,
+    lock: transaction ? true : undefined,
+  });
   const next = rows.reduce((max, row) => Math.max(max, Number(String(row.contractNumber || '').replace(prefix, '')) || 0), 0) + 1;
   return `${prefix}${String(next).padStart(4, '0')}`;
 };
