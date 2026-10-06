@@ -410,7 +410,8 @@ def _trigger_campaign_rows(
     if not rows:
         return {"message": f"No data rows found in {source_label}.", "calls_triggered": [], "sheet_url": sheet_url}
 
-    triggerable_statuses = ["pending", "no-answer", "no answer", "no answered", "no-answered", "not answered", "not-answered", "queue", "queued", ""]
+    # Any row the app hasn't already handled is callable, including rows
+    # whose Status column holds the user's own label ("Warm Lead" etc.).
     triggerable_rows = []
     for row in rows:
         phone = row.get("phone")
@@ -419,13 +420,18 @@ def _trigger_campaign_rows(
         clean_phone = re.sub(r"\D", "", phone)
         if not clean_phone:
             continue
-        status_val = row.get("status") or ""
-        clean_status = status_val.strip().lower()
-        if clean_status in triggerable_statuses:
+        if telephony_service.is_callable_row_status(row.get("status")):
             triggerable_rows.append(row)
 
     if not triggerable_rows:
-        return {"message": f"No pending or queueable data rows found in {source_label}.", "calls_triggered": [], "sheet_url": sheet_url}
+        return {
+            "message": (
+                f"No rows left to call in {source_label}: every row with a phone number "
+                "has already been called (Status is calling, completed, failed, busy or "
+                "do_not_call). Clear the Status of the rows you want to call again."
+            ),
+            "calls_triggered": [], "sheet_url": sheet_url,
+        }
 
     # Walk rows in order, resolving/creating the customer for each and
     # skipping anyone already on the do-not-call list, until a dialable row

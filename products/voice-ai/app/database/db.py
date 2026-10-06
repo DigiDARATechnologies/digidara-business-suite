@@ -902,9 +902,9 @@ def init_db():
     # tiers/prices before any live payment is taken.
     cursor.execute("""
         INSERT INTO plans (code,name,price_inr_paise,monthly_call_limit,seat_limit) VALUES
-            ('starter','Starter',999900,500,2),
-            ('growth','Growth',2999900,2000,5),
-            ('scale','Scale',7999900,10000,20)
+            ('starter','Starter',99900,500,2),
+            ('growth','Growth',299900,2000,5),
+            ('scale','Scale',799900,10000,20)
         ON DUPLICATE KEY UPDATE name=VALUES(name)
     """)
     cursor.execute("""

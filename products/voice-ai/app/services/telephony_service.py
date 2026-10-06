@@ -309,6 +309,24 @@ def start_outbound_call(
         }
 
 
+# Statuses the app itself writes into a bulk-calling row once it has handled
+# it. Any other value -- empty, pending, queued, no-answer (retried), or a
+# label the user keeps in their own Status column such as "Warm Lead" -- means
+# the row is still to be called. 2026-10-06: a sheet whose Status column held
+# "Warm Lead"/"Cold Lead" placed no calls at all and showed no error, because
+# only empty/pending/queued/no-answer used to count as callable.
+HANDLED_ROW_STATUSES = frozenset({
+    "calling", "ongoing", "initiated", "ringing", "in-progress", "in progress",
+    "completed", "failed", "busy", "canceled", "cancelled",
+    "do_not_call", "do not call",
+})
+
+
+def is_callable_row_status(status: str | None) -> bool:
+    """Whether a bulk-calling row with this Status should still be called."""
+    return (status or "").strip().lower() not in HANDLED_ROW_STATUSES
+
+
 def trigger_next_queued_call(
     sheet_url: str, campaign_id: int, tenant_id: int,
 ) -> None:
@@ -326,7 +344,7 @@ def trigger_next_queued_call(
     try:
         for index, row in enumerate(read_rows(sheet_url) or []):
             status = (row.get("Status") or row.get("status") or "").strip().lower()
-            if status not in {"queued", "queue", "pending", ""}:
+            if not is_callable_row_status(status):
                 continue
             row_index = row.get("row_number") or (index + 2)
             phone = row.get("Phone") or row.get("phone") or ""
