@@ -71,10 +71,99 @@ const briefText = (report) => {
   ].join("\n");
 };
 
+// html2canvas currently cannot parse CSS Color 4's oklch() syntax. Convert
+// those colors to sRGB in the temporary capture clone so the PDF preserves
+// the report palette instead of replacing every color with one gray fallback.
+const clamp = (value) => Math.min(1, Math.max(0, value));
+const srgb = (value) => {
+  const linear = clamp(value);
+  return Math.round(255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * (linear ** (1 / 2.4)) - 0.055));
+};
+
+const oklchToRgb = (lightness, chroma, hue) => {
+  const angle = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(angle);
+  const b = chroma * Math.sin(angle);
+  const l = lightness + 0.3963377774 * a + 0.2158037573 * b;
+  const m = lightness - 0.1055613458 * a - 0.0638541728 * b;
+  const s = lightness - 0.0894841775 * a - 1.291485548 * b;
+  const l3 = l ** 3;
+  const m3 = m ** 3;
+  const s3 = s ** 3;
+  return `rgb(${srgb(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3)}, ${srgb(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3)}, ${srgb(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3)})`;
+};
+
+const parseColorNumber = (value, percentageScale = 1) => {
+  const trimmed = String(value).trim();
+  return trimmed.endsWith('%') ? (Number.parseFloat(trimmed) / 100) * percentageScale : Number.parseFloat(trimmed);
+};
+
+const sanitizeUnsupportedPdfColors = (value) => String(value || '').replace(/oklch\(\s*([^\s]+)\s+([^\s]+)\s+([^\s]+)(?:\s*\/\s*[^)]+)?\s*\)/gi, (match, l, c, h) => {
+  const lightness = parseColorNumber(l, 1);
+  const chroma = parseColorNumber(c, 0.4);
+  const hue = parseColorNumber(h, 360);
+  if (![lightness, chroma, hue].every(Number.isFinite)) return 'rgb(100, 116, 139)';
+  return oklchToRgb(lightness, chroma, hue);
+});
+
+const sanitizePdfCapture = (clonedDocument) => {
+  clonedDocument.querySelectorAll('style').forEach((style) => {
+    style.textContent = sanitizeUnsupportedPdfColors(style.textContent);
+  });
+  clonedDocument.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
+    try {
+      const sheet = link.sheet;
+      const cssText = [...(sheet?.cssRules || [])].map((rule) => rule.cssText).join('\n');
+      if (!cssText) return;
+      const style = clonedDocument.createElement('style');
+      style.textContent = sanitizeUnsupportedPdfColors(cssText);
+      link.replaceWith(style);
+    } catch {
+      // Cross-origin stylesheets are left alone; report inline styles are still sanitized.
+    }
+  });
+  clonedDocument.querySelectorAll('[style]').forEach((element) => {
+    element.setAttribute('style', sanitizeUnsupportedPdfColors(element.getAttribute('style')));
+  });
+  const colorProperties = ["color", "backgroundColor", "borderColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "outlineColor", "textDecorationColor", "columnRuleColor", "fill", "stroke"];
+  clonedDocument.querySelectorAll('*').forEach((element) => {
+    const computed = clonedDocument.defaultView?.getComputedStyle(element);
+    colorProperties.forEach((property) => {
+      const value = computed?.[property];
+      if (value?.toLowerCase().includes('oklch')) element.style[property] = 'rgb(100, 116, 139)';
+    });
+  });
+};
+
+const temporarilySanitizeSourceStyles = () => {
+  const changed = [];
+  document.querySelectorAll('style').forEach((style) => {
+    const original = style.textContent;
+    const sanitized = sanitizeUnsupportedPdfColors(original);
+    if (sanitized !== original) {
+      style.textContent = sanitized;
+      changed.push(() => { style.textContent = original; });
+    }
+  });
+  return () => changed.reverse().forEach((restore) => restore());
+};
+
 const downloadReportPdf = async (report) => {
   const element = document.getElementById("ai-report-export-source");
   if (!element) throw new Error("The formal report source is unavailable.");
-  const canvas = await html2canvas(element, { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false });
+  const restoreSourceStyles = temporarilySanitizeSourceStyles();
+  let canvas;
+  try {
+    canvas = await html2canvas(element, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: "#ffffff",
+      logging: false,
+      onclone: sanitizePdfCapture,
+    });
+  } finally {
+    restoreSourceStyles();
+  }
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
