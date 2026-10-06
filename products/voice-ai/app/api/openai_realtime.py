@@ -409,6 +409,8 @@ HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0
 # wait's floor when zero audio has been sent yet; the already-sending-audio
 # case is untouched.
 FAREWELL_FIRST_AUDIO_GRACE_SECONDS = 6.0
+# Upper bound on waiting for queued farewell sentences to be synthesised.
+FAREWELL_TTS_DRAIN_MAX_SECONDS = 20.0
 
 # OpenAI's response.done fires when text generation finishes, not when
 # ElevenLabs has actually finished synthesizing and streaming the audio for
@@ -1123,6 +1125,12 @@ async def openai_realtime(
     termination_timestamp_ms: Optional[int] = None
     graceful_hangup_started = False
     closing_playback_complete = asyncio.Event()
+    # Tamil replies are spoken by the external TTS worker AFTER OpenAI's
+    # response.done, so the farewell hangup must wait for every queued
+    # response to be synthesised and sent before timing the playback.
+    tts_finalizes_pending = 0
+    tts_queue_drained = asyncio.Event()
+    tts_queue_drained.set()
 
     def turn_clock_ms() -> int:
         """Monotonic milliseconds since this bridge accepted the call."""
@@ -1213,6 +1221,19 @@ async def openai_realtime(
                 graceful_hangup_started = True
                 call_lifecycle_state = "ENDED"
                 termination_timestamp_ms = turn_clock_ms()
+                if not tts_queue_drained.is_set():
+                    # The farewell's later sentences are still being
+                    # synthesised: audio sent so far (and any playback
+                    # checkpoint for it) covers only the first part, so
+                    # hanging up now would cut the goodbye off mid-sentence.
+                    try:
+                        await asyncio.wait_for(
+                            tts_queue_drained.wait(), timeout=FAREWELL_TTS_DRAIN_MAX_SECONDS,
+                        )
+                    except asyncio.TimeoutError:
+                        print(f"[OpenAI Realtime] farewell TTS still queued at hangup | call={call_sid}")
+                    if response_audio_played_ms < response_last_mark_ms:
+                        closing_playback_complete.clear()
                 sent_ms = response_audio_sent_bytes // PCMU_BYTES_PER_MILLISECOND
                 remaining_seconds = max(
                     0.0, (sent_ms - response_audio_played_ms) / 1000
@@ -1658,6 +1679,7 @@ async def openai_realtime(
                 further Tamil audio for no visible reason.
                 """
                 nonlocal sarvam_session, sarvam_session_response_id
+                nonlocal tts_finalizes_pending
                 while True:
                     item = await sarvam_speak_queue.get()
                     queue_wait_s = time.monotonic() - item.enqueued_at
@@ -1676,6 +1698,10 @@ async def openai_realtime(
                                 sarvam_session_response_id = None
                         except Exception as exc:
                             print(f"[SarvamWorker] finalize checkpoint failed | error={exc}")
+                        finally:
+                            tts_finalizes_pending = max(0, tts_finalizes_pending - 1)
+                            if tts_finalizes_pending == 0:
+                                tts_queue_drained.set()
                         continue
                     # A barge-in (or a later turn superseding this one)
                     # already marked this item's response as interrupted by
@@ -2582,6 +2608,7 @@ async def openai_realtime(
                 nonlocal sarvam_session, sarvam_session_task, sarvam_sentence_buffer
                 nonlocal sarvam_anything_queued_this_response
                 nonlocal latest_llm_timing_item_id
+                nonlocal tts_finalizes_pending
                 async for raw in openai_ws:
                     event = json.loads(raw)
                     kind = event.get("type")
@@ -3079,6 +3106,8 @@ async def openai_realtime(
                                 # reopened every single response, which is
                                 # what triggered the server-side instability
                                 # the persistence design fixes.
+                                tts_finalizes_pending += 1
+                                tts_queue_drained.clear()
                                 sarvam_speak_queue.put_nowait(_SarvamQueueItem(
                                     kind="finalize",
                                     item_id_for_marks=response_item_id,
