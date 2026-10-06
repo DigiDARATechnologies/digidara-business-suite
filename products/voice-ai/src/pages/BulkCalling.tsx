@@ -1,8 +1,8 @@
-import { Download, FileSpreadsheet, RefreshCw, Sheet, UploadCloud } from "lucide-react";
+import { Download, Eye, FileSpreadsheet, RefreshCw, Sheet, Trash2, UploadCloud } from "lucide-react";
 import { ChangeEvent, FormEvent, useState } from "react";
 import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
-import { downloadBulkUploadResults, useRunSheet, useRunUpload, useSheetStatus } from "../api/calls";
+import { downloadBulkUploadResults, useBulkUploads, useDeleteBulkUpload, useRunSheet, useRunUpload, useSheetStatus } from "../api/calls";
 import { getErrorMessage } from "../api/client";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -25,15 +25,36 @@ export function BulkCalling() {
   const [lastResult, setLastResult] = useState<{ message: string; count: number } | null>(null);
   const [downloading, setDownloading] = useState(false);
 
+  const uploads = useBulkUploads();
+  const deleteUpload = useDeleteBulkUpload();
   const sheetStatus = useSheetStatus(triggeredUrl, Boolean(triggeredUrl));
   const statusRows = sheetStatus.data?.rows || [];
   const busy = runSheet.isPending || runUpload.isPending;
   const isUploadedBatch = triggeredUrl.startsWith("upload:");
 
-  async function downloadResults() {
+  function viewUpload(url: string) {
+    setTriggeredUrl(url);
+    setTimeout(() => document.getElementById("bulk-progress")?.scrollIntoView({ behavior: "smooth" }), 50);
+  }
+
+  async function removeUpload(upload: { upload_id: string; sheet_url: string; filename: string; pending: number }) {
+    const warning = upload.pending
+      ? `Delete "${upload.filename}"? Its ${upload.pending} not-yet-called number(s) will NOT be called. Call history is kept.`
+      : `Delete "${upload.filename}"? Call history is kept.`;
+    if (!window.confirm(warning)) return;
+    try {
+      await deleteUpload.mutateAsync(upload.upload_id);
+      if (triggeredUrl === upload.sheet_url) setTriggeredUrl("");
+      toast.success("Uploaded file deleted.");
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  }
+
+  async function downloadResults(url: string = triggeredUrl) {
     setDownloading(true);
     try {
-      await downloadBulkUploadResults(triggeredUrl);
+      await downloadBulkUploadResults(url);
     } catch (error) {
       toast.error(getErrorMessage(error));
     } finally {
@@ -70,6 +91,7 @@ export function BulkCalling() {
         toast.success(result.message);
         setLastResult({ message: result.message, count: result.calls_triggered?.length || 0 });
         if (result.sheet_url) setTriggeredUrl(result.sheet_url);
+        uploads.refetch();
       }
     } catch (error) {
       toast.error(getErrorMessage(error));
@@ -171,8 +193,67 @@ export function BulkCalling() {
           <p className="upload-hint">Same column recognition applies to uploaded files as to Google Sheets — header names like "Phone No" or "Ph No" are matched automatically either way.</p>
         </Card>
       </section>
+      <section className="mt-6">
+        <Card>
+          <h2 className="mb-4 text-lg font-bold">Uploaded files</h2>
+          {uploads.isLoading ? (
+            <p className="text-sm text-slate-500">Loading…</p>
+          ) : !(uploads.data || []).length ? (
+            <p className="text-sm text-slate-500">No files uploaded yet. Files you upload above appear here.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    <th>Campaign</th>
+                    <th>Uploaded</th>
+                    <th>Numbers</th>
+                    <th>Progress</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(uploads.data || []).map((upload) => (
+                    <tr key={upload.upload_id} className={triggeredUrl === upload.sheet_url ? "row-active" : ""}>
+                      <td>{upload.filename}</td>
+                      <td>{upload.campaign_name || "—"}</td>
+                      <td>{upload.uploaded_at ? new Date(upload.uploaded_at.replace(" ", "T")).toLocaleString() : "—"}</td>
+                      <td>{upload.total_rows}</td>
+                      <td className="text-xs">
+                        {upload.completed} done · {upload.failed} failed · {upload.pending} pending
+                        {upload.in_progress ? ` · ${upload.in_progress} calling` : ""}
+                        {upload.cancelled ? ` · ${upload.cancelled} cancelled` : ""}
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-1">
+                          <Button type="button" variant="ghost" onClick={() => viewUpload(upload.sheet_url)}>
+                            <Eye size={14} /> View
+                          </Button>
+                          <Button type="button" variant="ghost" onClick={() => downloadResults(upload.sheet_url)} disabled={downloading}>
+                            <Download size={14} /> Results
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => removeUpload(upload)}
+                            disabled={deleteUpload.isPending || upload.in_progress > 0}
+                            title={upload.in_progress ? "A call from this file is in progress" : "Delete this file"}
+                          >
+                            <Trash2 size={14} /> Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </section>
       {triggeredUrl && (
-        <section className="mt-6">
+        <section className="mt-6" id="bulk-progress">
           <Card>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-bold">Campaign progress</h2>
@@ -181,7 +262,7 @@ export function BulkCalling() {
                   <Button
                     type="button"
                     variant="ghost"
-                    onClick={downloadResults}
+                    onClick={() => downloadResults()}
                     disabled={downloading}
                   >
                     <Download size={14} />

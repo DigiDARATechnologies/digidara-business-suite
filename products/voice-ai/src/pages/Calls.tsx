@@ -1,4 +1,4 @@
-import { format, isAfter, isBefore, parseISO } from "date-fns";
+import { endOfDay, format, isAfter, isBefore, parseISO } from "date-fns";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -75,7 +75,7 @@ export function Calls() {
         if (alertsOnly && !log.is_abnormal) return false;
         const created = parsed(log.created_at);
         if (from && created && isBefore(created, parseISO(from))) return false;
-        if (to && created && isAfter(created, parseISO(to))) return false;
+        if (to && created && isAfter(created, endOfDay(parseISO(to)))) return false; // "To" includes that whole day
         return true;
       })
       .sort((a, b) => {
@@ -179,8 +179,19 @@ export function Calls() {
             />
             Alerts only
           </label>
-          <input className="field" type="date" value={from} onChange={(e) => setFrom(e.target.value)} title="From date" />
-          <input className="field" type="date" value={to} onChange={(e) => setTo(e.target.value)} title="To date" />
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+            From
+            <input className="field" type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="From date" />
+          </label>
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+            To
+            <input className="field" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="To date" />
+          </label>
+          {(from || to) && (
+            <button type="button" className="text-sm font-semibold text-indigo-600" onClick={() => { setFrom(""); setTo(""); }}>
+              Clear dates
+            </button>
+          )}
         </div>
 
         {/* Desktop table */}

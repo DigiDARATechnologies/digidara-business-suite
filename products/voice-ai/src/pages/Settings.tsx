@@ -55,7 +55,7 @@ export function Settings() {
 }
 
 /** Admins choose which other roles see customer details in the Ask DigiDara assistant. */
-function AssistantAccessCard() {
+export function AssistantAccessCard() {
   const [roles, setRoles] = useState<string[]>([]);
   const [configurable, setConfigurable] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);

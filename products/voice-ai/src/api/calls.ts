@@ -110,3 +110,34 @@ export function useSheetStatus(sheetUrl: string, enabled: boolean) {
     refetchInterval: enabled ? 4000 : false
   });
 }
+
+export interface BulkUpload {
+  upload_id: string;
+  sheet_url: string;
+  filename: string;
+  campaign_id: number | null;
+  campaign_name: string | null;
+  uploaded_at: string;
+  total_rows: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  in_progress: number;
+  pending: number;
+}
+
+export function useBulkUploads() {
+  return useQuery({
+    queryKey: ["bulk-uploads"],
+    queryFn: async () => (await api.get<{ uploads: BulkUpload[] }>("/calls/bulk-uploads")).data.uploads,
+    refetchInterval: 10000
+  });
+}
+
+export function useDeleteBulkUpload() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (uploadId: string) => (await api.delete(`/calls/bulk-uploads/${uploadId}`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bulk-uploads"] })
+  });
+}

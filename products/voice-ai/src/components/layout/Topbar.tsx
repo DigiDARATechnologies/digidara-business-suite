@@ -1,4 +1,5 @@
-import { Bell, LogOut, Menu, Moon, Radio, Search, Sun } from "lucide-react";
+import { LogOut, Menu, Moon, Radio, Search, Sun } from "lucide-react";
+import { NotificationBell } from "./NotificationBell";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { getApiBaseUrl } from "../../api/client";
@@ -35,7 +36,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         <Menu size={19} />
       </button>
       <form className="top-search" onSubmit={runSearch}><Search size={17}/><input aria-label="Global search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search customers, calls, campaigns..."/></form>
-      <div className="top-actions"><span className="api-health"><Radio size={14}/> Live</span><span className="language-btn">English <b>EN</b> தமிழ் <b>TA</b></span><button className="icon-btn" onClick={()=>setDark(v=>!v)} aria-label="Toggle complete light or dark theme">{dark?<Sun size={18}/>:<Moon size={18}/>}</button><span className="icon-btn" aria-label="Notifications"><Bell size={18}/></span><span className="profile-btn"><span>{initials}</span><b>{displayName}<small>{user.workspace_slug||user.role_code||"Admin"}</small></b></span><button className="icon-btn" onClick={logout} aria-label="Logout"><LogOut size={17}/></button></div>
+      <div className="top-actions"><span className="api-health"><Radio size={14}/> Live</span><span className="language-btn">English <b>EN</b> தமிழ் <b>TA</b></span><button className="icon-btn" onClick={()=>setDark(v=>!v)} aria-label="Toggle complete light or dark theme">{dark?<Sun size={18}/>:<Moon size={18}/>}</button><NotificationBell/><span className="profile-btn"><span>{initials}</span><b>{displayName}<small>{user.workspace_slug||user.role_code||"Admin"}</small></b></span><button className="icon-btn" onClick={logout} aria-label="Logout"><LogOut size={17}/></button></div>
     </header>
   );
 }

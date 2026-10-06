@@ -249,3 +249,64 @@ def build_results_workbook(db, sheet_url: str, *, tenant_id: int) -> bytes:
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+ACTIVE_ROW_STATUSES = ("calling", "ongoing", "initiated", "ringing", "in-progress", "in progress")
+# A row is only "calling" if it changed recently: a stopped or crashed run can
+# leave one stuck forever, which would otherwise block deleting the file.
+_ACTIVE_SQL = f"(LOWER(status) IN {ACTIVE_ROW_STATUSES!r} AND updated_at >= NOW() - INTERVAL 20 MINUTE)"
+
+
+def list_uploads(db, *, tenant_id: int) -> list[dict[str, Any]]:
+    """Every uploaded file for the Bulk Calling page, newest first, with progress."""
+    cursor = db.cursor()
+    cursor.execute(
+        f"""SELECT bur.upload_id, MAX(bur.source_filename) filename, MAX(bur.campaign_id) campaign_id,
+                   MAX(c.campaign_name) campaign_name, MIN(bur.created_at) uploaded_at,
+                   COUNT(*) total_rows,
+                   SUM(LOWER(bur.status)='completed') completed,
+                   SUM(LOWER(bur.status) IN ('failed','busy','no-answer')) failed,
+                   SUM(LOWER(bur.status) IN ('canceled','cancelled','do_not_call','do not call')) cancelled,
+                   SUM(LOWER(bur.status) IN {ACTIVE_ROW_STATUSES!r} AND bur.updated_at >= NOW() - INTERVAL 20 MINUTE) in_progress,
+                   SUM(LOWER(bur.status) IN {ACTIVE_ROW_STATUSES!r} AND bur.updated_at < NOW() - INTERVAL 20 MINUTE) stuck
+            FROM bulk_upload_rows bur
+            LEFT JOIN campaigns c ON c.id=bur.campaign_id AND c.tenant_id=bur.tenant_id
+            WHERE bur.tenant_id=%s
+            GROUP BY bur.upload_id ORDER BY uploaded_at DESC LIMIT 100""",
+        (tenant_id,),
+    )
+    uploads = []
+    for row in cursor.fetchall():
+        counts = {k: int(row.get(k) or 0) for k in ("total_rows", "completed", "failed", "cancelled", "in_progress")}
+        counts["failed"] += int(row.get("stuck") or 0)  # never finished: report as not completed
+        counts["pending"] = max(0, counts["total_rows"] - counts["completed"] - counts["failed"]
+                                - counts["cancelled"] - counts["in_progress"])
+        uploads.append({
+            "upload_id": row["upload_id"], "sheet_url": f"{UPLOAD_PREFIX}{row['upload_id']}",
+            "filename": row.get("filename") or "Uploaded file", "campaign_id": row.get("campaign_id"),
+            "campaign_name": row.get("campaign_name"), "uploaded_at": str(row.get("uploaded_at") or ""),
+            **counts,
+        })
+    return uploads
+
+
+class UploadInProgress(Exception):
+    """A call from this file is live; deleting now would orphan it."""
+
+
+def delete_upload(db, upload_id: str, *, tenant_id: int) -> int:
+    """Delete an uploaded file's rows (stops its remaining calls). Call history is kept."""
+    cursor = db.cursor()
+    cursor.execute(
+        f"""SELECT COUNT(*) total, SUM({_ACTIVE_SQL}) active
+            FROM bulk_upload_rows WHERE upload_id=%s AND tenant_id=%s""",
+        (upload_id, tenant_id),
+    )
+    found = cursor.fetchone() or {}
+    if not int(found.get("total") or 0):
+        return 0
+    if int(found.get("active") or 0):
+        raise UploadInProgress()
+    cursor.execute("DELETE FROM bulk_upload_rows WHERE upload_id=%s AND tenant_id=%s", (upload_id, tenant_id))
+    db.commit()
+    return int(found["total"])

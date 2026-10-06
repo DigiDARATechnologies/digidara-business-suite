@@ -684,6 +684,33 @@ def bulk_upload_export(sheet_url: str, user=Depends(current_user), db: pymysql.C
 
 
 @router.get(
+    "/calls/bulk-uploads",
+    summary="List uploaded bulk-calling files with their progress",
+    dependencies=[Depends(current_user)],
+)
+def list_bulk_uploads(user=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+    return {"uploads": bulk_upload_service.list_uploads(db, tenant_id=user["tenant_id"])}
+
+
+@router.delete(
+    "/calls/bulk-uploads/{upload_id}",
+    summary="Delete an uploaded file; its remaining rows are not called. Call history is kept.",
+    dependencies=[Depends(current_user)],
+)
+def delete_bulk_upload(upload_id: str, user=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+    try:
+        deleted = bulk_upload_service.delete_upload(db, upload_id, tenant_id=user["tenant_id"])
+    except bulk_upload_service.UploadInProgress:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A call from this file is in progress. Wait for it to finish, then delete.",
+        )
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded file not found.")
+    return {"deleted_rows": deleted}
+
+
+@router.get(
     "/calls/logs",
     response_model=List[CallLogResponse],
     summary="Retrieve all call logs",

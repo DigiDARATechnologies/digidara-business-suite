@@ -16,6 +16,8 @@ function currentTenantName(): string {
 export function TenantNameForm() {
   const [name, setName] = useState(currentTenantName());
   const [saving, setSaving] = useState(false);
+  const [savedName, setSavedName] = useState(currentTenantName());
+  const [savedAt, setSavedAt] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -25,6 +27,7 @@ export function TenantNameForm() {
       return;
     }
     setSaving(true);
+    setSavedAt(null);
     try {
       const result = await updateTenantName(trimmed);
       const user = JSON.parse(localStorage.getItem("digidara-user") || "{}");
@@ -32,8 +35,11 @@ export function TenantNameForm() {
         "digidara-user",
         JSON.stringify({ ...user, tenant_name: result.tenant_name }),
       );
-      toast.success("Organization name updated — your AI will use it on the next call.");
-      window.location.reload();
+      // No page reload: it wiped this confirmation before anyone could read it.
+      setName(result.tenant_name);
+      setSavedName(result.tenant_name);
+      setSavedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      toast.success("Organization name saved — your AI will use it on the next call.");
     } catch (error) {
       toast.error(getErrorMessage(error));
     } finally {
@@ -51,7 +57,13 @@ export function TenantNameForm() {
         <span className="label">Organization name</span>
         <input className="field" value={name} onChange={(event) => setName(event.target.value)} maxLength={180} />
       </label>
-      <Button disabled={saving}>{saving ? "Saving…" : "Save name"}</Button>
+      <Button disabled={saving || name.trim() === savedName}>{saving ? "Saving…" : "Save name"}</Button>
+      {savedAt && (
+        <p className="text-sm font-semibold text-emerald-600" role="status">
+          ✓ Saved at {savedAt}. Your AI agent will introduce itself as "{savedName}" from the next call.
+        </p>
+      )}
+      {!savedAt && name.trim() !== savedName && <p className="text-xs text-slate-500">Unsaved change</p>}
     </form>
   );
 }
