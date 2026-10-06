@@ -33,5 +33,21 @@ class FarewellWaitsForTtsQueueTests(unittest.TestCase):
         self.assertLessEqual(openai_realtime.FAREWELL_TTS_DRAIN_MAX_SECONDS, 30)
 
 
+class FarewellCannotBeInterruptedTests(unittest.TestCase):
+    """Call 243: the caller said "சரி" over the goodbye and it stopped at
+    "நன்றி. நல்ல…". The goodbye is now protected like the greeting."""
+
+    def setUp(self):
+        self.source = inspect.getsource(openai_realtime)
+
+    def test_confirmed_barge_in_skips_the_farewell(self):
+        body = self.source[self.source.index("async def confirm_barge_in"):]
+        body = body[: body.index("barge_in_rms_frames.get(item_id")]
+        self.assertIn("if farewell_is_playing():", body)
+
+    def test_immediate_clear_skips_the_farewell(self):
+        self.assertIn("if stream_sid and has_unplayed_audio and not farewell_is_playing():", self.source)
+
+
 if __name__ == "__main__":
     unittest.main()

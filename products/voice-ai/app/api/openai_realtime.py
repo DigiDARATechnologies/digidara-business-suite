@@ -1314,6 +1314,15 @@ async def openai_realtime(
                     or graceful_hangup_started
                 )
 
+            def farewell_is_playing() -> bool:
+                # Like the opening greeting, the closing goodbye always plays
+                # out in full: a caller's "ok"/"bye" over it must not cut it.
+                return bool(
+                    customer_requested_end
+                    or final_farewell_requested
+                    or call_lifecycle_state in ("ENDING", "ENDED")
+                )
+
             async def confirm_barge_in(item_id: str) -> None:
                 """Stop playback quickly after a short, credible caller-speech window."""
                 nonlocal response_item_id, response_audio_sent_bytes
@@ -1328,6 +1337,8 @@ async def openai_realtime(
                     or not stream_sid
                     or not response_item_id
                 ):
+                    return
+                if farewell_is_playing():
                     return
                 if greeting_item_id is not None and current_response_id == greeting_item_id:
                     # The opening greeting always plays out in full: a
@@ -2672,7 +2683,7 @@ async def openai_realtime(
                         has_unplayed_audio = bool(
                             response_item_id and sent_ms > response_audio_played_ms
                         )
-                        if stream_sid and has_unplayed_audio:
+                        if stream_sid and has_unplayed_audio and not farewell_is_playing():
                             timing_for(input_item_id)["interruption_detected_ms"] = turn_clock_ms()
                             if language == "english":
                                 # This is the established English behavior:
