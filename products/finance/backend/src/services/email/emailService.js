@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { requireProductionSmtp } from '../../config/smtp.js';
 
 /**
  * Nodemailer Email Service
@@ -10,19 +11,11 @@ import nodemailer from 'nodemailer';
  * or set to placeholder so local testing never crashes.
  */
 
-const isSmtpConfigured = () => {
-  const host = String(process.env.SMTP_HOST || '').trim();
-  return host && host !== 'smtp.mailtrap.io' && host !== 'localhost';
-};
-
 const createTransporter = () => {
-  const host = String(process.env.SMTP_HOST || '').trim();
-  const port = Number(process.env.SMTP_PORT || 587);
-  const user = String(process.env.SMTP_USER || '').trim();
-  const pass = String(process.env.SMTP_PASS || '').trim();
+  const { host, port, user, pass, missing } = requireProductionSmtp();
 
   // Real SMTP connection if valid host & credentials provided
-  if (host && user && pass && !host.includes('your_smtp')) {
+  if (!missing.length && !host.includes('your_smtp')) {
     return nodemailer.createTransport({
       host,
       port,
@@ -64,7 +57,10 @@ const getTransporter = () => {
  */
 export const sendEmail = async ({ to, subject, text, html, attachments = [], companyProfile = null }) => {
   const companyName = companyProfile?.companyName || 'Finance Team';
-  const fromEmail = companyProfile?.email || process.env.SMTP_FROM_EMAIL || 'billing@digidara.com';
+  const smtp = requireProductionSmtp();
+  const fromEmail = process.env.NODE_ENV === 'production'
+    ? smtp.fromEmail
+    : (companyProfile?.email || smtp.fromEmail || 'billing@digidara.com');
   const from = String(fromEmail).trim();
   const brandedSubject = String(subject || '').startsWith(`[${companyName}]`) ? subject : `[${companyName}] ${subject}`;
   const brandedText = `${text || ''}\n\nRegards,\n${companyName}`;

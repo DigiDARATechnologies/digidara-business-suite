@@ -12,6 +12,9 @@ import { createSession, hashToken, revokeUserSessions } from '../../services/aut
 import Session from '../../models/Session.js';
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'crypto';
+import { validatePasswordPolicy } from '../../services/auth/passwordPolicy.js';
+
+export { validatePasswordPolicy } from '../../services/auth/passwordPolicy.js';
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '952657482476-0k4sprkomrkbq07d5ikcb4a5j0m03lfd.apps.googleusercontent.com';
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
@@ -29,33 +32,6 @@ const safeUser = (user, token = null) => ({
 });
 const safeAudit = (event) => recordSecurityEvent(event).catch((error) => console.error('security_audit_failed', error.message));
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const hasStrongPassword = (password) => (
-  password.length >= 10
-  && /[a-z]/.test(password)
-  && /[A-Z]/.test(password)
-  && /\d/.test(password)
-  && /[^A-Za-z0-9]/.test(password)
-);
-
-// Simple list of common passwords to reject (can be expanded)
-const COMMON_PASSWORDS = [
-  '123456', '12345678', '123456789', 'password', 'qwerty', 'abc123', '111111', '123123', 'password1', '12345',
-];
-const isCommonPassword = (pwd) => {
-  const lower = pwd.trim().toLowerCase();
-  if (COMMON_PASSWORDS.includes(lower)) return true;
-  if (/^password\W*\d*$/.test(lower) || /^\d*\W*password$/.test(lower)) return true;
-  if (/^qwerty\W*\d*$/.test(lower)) return true;
-  if (/^admin\W*\d*$/.test(lower)) return true;
-  return false;
-};
-
-export const validatePasswordPolicy = (password) => {
-  const pwd = String(password || '');
-  if (pwd.length > 72) throw httpError('Password must be at most 72 characters.', 400);
-  if (isCommonPassword(pwd)) throw httpError('Password is too common. Choose a more secure password.', 400);
-  if (!hasStrongPassword(pwd)) throw httpError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.', 400);
-};
 const issueSession = async (user, req) => {
   const context = auditContextFromRequest(req);
   const session = await createSession(user.id, context);

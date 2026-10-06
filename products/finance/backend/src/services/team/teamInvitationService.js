@@ -11,15 +11,12 @@ import generateToken from '../../utils/generateToken.js';
 import { sendEmailNotification } from '../notifications/notificationService.js';
 import { tenantFind, tenantFindAll } from '../../utils/tenantHelpers.js';
 import EntitlementService from '../saas/entitlementService.js';
+import { buildInvitationUrl } from '../../config/frontendUrl.js';
+import { validatePasswordPolicy } from '../auth/passwordPolicy.js';
 
 const httpError = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 
 const hashInvitationToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
-
-const formatInviteUrl = (token) => {
-  const baseUrl = String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
-  return `${baseUrl}/accept-invitation?token=${token}`;
-};
 
 export const createInvitation = async ({ email, role = 'User', req }) => {
   const tenantId = req.user.tenantId;
@@ -75,24 +72,29 @@ export const createInvitation = async ({ email, role = 'User', req }) => {
     return created;
   });
 
-  const inviteUrl = formatInviteUrl(rawToken);
+  const inviteUrl = buildInvitationUrl(rawToken);
 
   // Send invitation email (best-effort; failure must not block invitation creation)
+  let emailDelivery = { status: 'failed', error: 'Invitation email was not attempted.' };
   try {
     const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
     const companyProfile = await CompanyProfile.findOne({ where: { tenantId } }).catch(() => null);
     const companyName = companyProfile?.companyName || 'Finance Team';
 
-    await sendEmailNotification({
+    emailDelivery = await sendEmailNotification({
       destination: cleanEmail,
       recipientType: 'invited_user',
       type: 'TEAM_INVITATION',
+      entityType: 'TenantInvitation',
+      entityId: `${invitation.id}:${tokenHash.slice(0, 12)}`,
+      scheduledDate: new Date().toISOString().slice(0, 10),
       title: `You have been invited to join ${companyName}`,
       message: `You were invited to join ${companyName} as a ${cleanRole}. Click here to accept your invitation: ${inviteUrl}`,
       html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #333;"><h2>You're Invited!</h2><p>You have been invited to join ${companyName} as <strong>${cleanRole}</strong>.</p><p><a href="${inviteUrl}" style="background-color: #4F46E5; color: white; padding: 12px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">Accept Invitation</a></p><p style="color: #666; font-size: 12px;">This invitation will expire in 7 days.</p></div>`,
     });
-  } catch {
-    // Email delivery is best-effort; invitation is still created successfully
+  } catch (error) {
+    emailDelivery = { status: 'failed', error: String(error?.message || error) };
+    console.error('[TeamInvitation] Email delivery failed:', error);
   }
 
   await recordAuditEvent({
@@ -104,7 +106,7 @@ export const createInvitation = async ({ email, role = 'User', req }) => {
     context: auditContextFromRequest(req),
   });
 
-  return { invitation, token: rawToken, inviteUrl };
+  return { invitation, token: rawToken, inviteUrl, emailDelivery };
 };
 
 export const listInvitations = async (tenantId) => {
@@ -132,23 +134,28 @@ export const resendInvitation = async ({ invitationId, req }) => {
     invitedBy: req.user.id,
   });
 
-  const inviteUrl = formatInviteUrl(rawToken);
+  const inviteUrl = buildInvitationUrl(rawToken);
 
+  let emailDelivery = { status: 'failed', error: 'Invitation email was not attempted.' };
   try {
     const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
     const companyProfile = await CompanyProfile.findOne({ where: { tenantId } }).catch(() => null);
     const companyName = companyProfile?.companyName || 'Finance Team';
 
-    await sendEmailNotification({
+    emailDelivery = await sendEmailNotification({
       destination: invitation.email,
       recipientType: 'invited_user',
       type: 'TEAM_INVITATION_RESENT',
+      entityType: 'TenantInvitation',
+      entityId: `${invitation.id}:${tokenHash.slice(0, 12)}`,
+      scheduledDate: new Date().toISOString().slice(0, 10),
       title: `Reminder: Invitation to join ${companyName}`,
       message: `Your invitation to join ${companyName} has been updated. Accept here: ${inviteUrl}`,
       html: `<div style="font-family: Arial, sans-serif; padding: 20px; color: #333;"><h2>Invitation Reminder</h2><p>Your invitation to join ${companyName} as <strong>${invitation.role}</strong> was updated.</p><p><a href="${inviteUrl}" style="background-color: #4F46E5; color: white; padding: 12px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">Accept Invitation</a></p></div>`,
     });
-  } catch {
-    // Email delivery is best-effort
+  } catch (error) {
+    emailDelivery = { status: 'failed', error: String(error?.message || error) };
+    console.error('[TeamInvitation] Email delivery failed:', error);
   }
 
   await recordAuditEvent({
@@ -159,7 +166,7 @@ export const resendInvitation = async ({ invitationId, req }) => {
     context: auditContextFromRequest(req),
   });
 
-  return { invitation, token: rawToken, inviteUrl };
+  return { invitation, token: rawToken, inviteUrl, emailDelivery };
 };
 
 export const revokeInvitation = async ({ invitationId, req }) => {
@@ -213,7 +220,6 @@ export const acceptInvitation = async ({ token, username, password, req }) => {
 
   if (!cleanUsername || cleanUsername.length < 2) throw httpError('Full name must be at least 2 characters.', 400);
   
-  const { validatePasswordPolicy } = await import('../auth/authController.js');
   validatePasswordPolicy(cleanPassword);
 
   const tokenHash = hashInvitationToken(token);

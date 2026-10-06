@@ -5,9 +5,12 @@ export const inviteUser = asyncHandler(async (req, res) => {
   const { email, role } = req.body;
   const result = await createInvitation({ email, role, req });
   const response = {
-    message: 'Invitation sent successfully.',
+    message: result.emailDelivery?.status === 'sent'
+      ? 'Invitation sent successfully.'
+      : 'Invitation created, but the email could not be delivered. Copy the invitation link or contact an administrator.',
     invitation: result.invitation,
     inviteUrl: result.inviteUrl,
+    emailDelivery: { status: result.emailDelivery?.status || 'failed' },
   };
   if (req.entitlementWarning) response.warning = req.entitlementWarning;
 
@@ -22,9 +25,12 @@ export const getInvitations = asyncHandler(async (req, res) => {
 export const resendInvite = asyncHandler(async (req, res) => {
   const result = await resendInvitation({ invitationId: req.params.id, req });
   res.status(200).json({
-    message: 'Invitation resent successfully.',
+    message: result.emailDelivery?.status === 'sent'
+      ? 'Invitation resent successfully.'
+      : 'Invitation link renewed, but the email could not be delivered. Copy the invitation link or contact an administrator.',
     invitation: result.invitation,
     inviteUrl: result.inviteUrl,
+    emailDelivery: { status: result.emailDelivery?.status || 'failed' },
   });
 });
 

@@ -48,7 +48,7 @@ export default function TeamManagement() {
     setInviteSubmitting(true);
     try {
       const res = await api.post('/team/invitations', inviteForm);
-      addToast(res.data.message || 'Invitation sent!', 'success');
+      addToast(res.data.message || 'Invitation created.', res.data.emailDelivery?.status === 'sent' ? 'success' : 'error');
       setLastInviteUrl(res.data.inviteUrl || '');
       setInviteForm({ email: '', role: 'User' });
       fetchData();
@@ -62,7 +62,7 @@ export default function TeamManagement() {
   const handleResend = async (invitationId) => {
     try {
       const res = await api.post(`/team/invitations/${invitationId}/resend`);
-      addToast('Invitation resent successfully!', 'success');
+      addToast(res.data.message || 'Invitation updated.', res.data.emailDelivery?.status === 'sent' ? 'success' : 'error');
       if (res.data.inviteUrl) {
         setLastInviteUrl(res.data.inviteUrl);
         setShowInviteModal(true);
