@@ -22,7 +22,7 @@ Set the values in `.env` before starting. Required runtime values are `DB_NAME`,
 
 Optional integrations and limits use the names documented in `.env.example`, including `GROQ_API_KEY`, `DEFAULT_ADMIN_USERNAME`, `DEFAULT_ADMIN_EMAIL`, and `DEFAULT_ADMIN_PASSWORD`.
 
-Team invitation delivery requires `FRONTEND_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM_EMAIL`. In production, `FRONTEND_URL` must be the public Finance origin (for example, `https://finance.example.com`), never a localhost address. The deployment preflight rejects missing invitation-delivery settings so the application cannot silently mock-send production invitations.
+Team invitation delivery requires `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM_EMAIL`. Set `FRONTEND_URL` to the public Finance origin when possible (for example, `https://finance.example.com`). If it is omitted, the backend derives the invitation origin from the first non-local entry in `CORS_ORIGINS`; production never falls back to localhost. The deployment preflight rejects missing SMTP settings so the application cannot silently mock-send production invitations.
 
 Do not commit `.env`. AI and SMTP credentials are passed only to the backend container and are never compiled into the frontend.
 
