@@ -14,7 +14,7 @@ from app.services.rate_limiter import limiter
 from app.api import customer, campaign, lead_score
 from app.api.data_privacy import router as data_privacy_router
 from app.api.call import router as call_router
-from app.api.chat import router as chat_router
+from app.api.chat import assistant_router, router as chat_router
 from app.api.rag import router as rag_router
 from app.api.openai_realtime import router as openai_realtime_router
 from app.api.plivo import router as plivo_router
@@ -216,6 +216,7 @@ async def bypass_localtunnel(request: Request, call_next):
 app.include_router(customer.router, tags=["Customers"])
 app.include_router(campaign.router, tags=["Campaigns"])
 app.include_router(chat_router)
+app.include_router(assistant_router)
 app.include_router(lead_score.router)
 app.include_router(call_router)
 app.include_router(rag_router)

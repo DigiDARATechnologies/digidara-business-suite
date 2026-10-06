@@ -74,6 +74,38 @@ CHATBOT_KNOWLEDGE_TOPICS: dict[str, str] = {
         "own live calls to answer customer questions accurately. It's separate "
         "per organization; nothing you upload here is shared with other tenants."
     ),
+    "Branches": (
+        "My Knowledge Base also has a Branches card: add each office/branch "
+        "(name, address, phone, timings). The voice agent always knows these, "
+        "so callers asking 'where is your office?' get the right branch."
+    ),
+    "Playground": (
+        "Playground lets you test a campaign by chatting with its AI before any "
+        "real call. Pick a campaign (and optionally a customer for context), "
+        "choose English or Tamil, then type what a customer would say. It uses "
+        "the same campaign prompt and knowledge as live calls and remembers the "
+        "test conversation; 'Clear chat' starts over. Each reply shows its "
+        "response time in ms."
+    ),
+    "Inbound calls": (
+        "To answer incoming calls, create a campaign with direction 'Inbound' "
+        "(or 'Both') and pick your phone number from the dropdown. Calls to "
+        "that number are answered by the AI with that campaign's prompt and "
+        "knowledge. 'Outbound' campaigns are used for calling customers."
+    ),
+    "Ask DigiDara assistant": (
+        "The Ask DigiDara button (bottom right) is this assistant. It explains "
+        "how to use the app and answers questions about your own workspace "
+        "data: calls (today, this week, by campaign/direction), leads, "
+        "customers, campaigns, usage and billing. It is read-only. Admins see "
+        "customer details; admins choose in Settings whether other roles can "
+        "too. 'New chat' starts a fresh conversation."
+    ),
+    "Sign in & password": (
+        "Sign in with your workspace ID, email and password. 'Forgot password?' "
+        "on the sign-in page emails a one-time reset link (valid for a short "
+        "time); resetting signs you out on every device."
+    ),
     "Integrations": (
         "Integrations shows which external services (Plivo, OpenAI, Google "
         "Sheets, etc.) are configured for your account."
@@ -100,8 +132,9 @@ CHATBOT_KNOWLEDGE_TOPICS: dict[str, str] = {
     "Security": "Security Center shows runtime security configuration status without exposing secrets.",
     "Audit Logs": "Audit Logs lists security-relevant account events (admin creation, org renames, etc.).",
     "Settings": (
-        "Settings covers your organization's display name and the light/dark "
-        "theme toggle (the sun/moon button in the top bar, saved per browser)."
+        "Settings covers your organization's display name, the light/dark "
+        "theme toggle (the sun/moon button in the top bar, saved per browser), "
+        "and (admins) which roles may see customer details in the assistant."
     ),
 }
 

@@ -166,36 +166,33 @@ class TenantScopedAggregateTests(unittest.TestCase):
 
     def test_dashboard_assistant_filters_and_persists_same_tenant(self):
         db = self._empty_db()
-        with patch("app.api.chat._dashboard_reply", return_value="reply"):
+        with patch("app.api.chat._assistant_completion", return_value={"content": "reply"}):
             website_assistant(
                 ChatRequest(message="metrics", page="dashboard"),
-                admin={"id": 7, "tenant_id": 42},
+                user={"id": 7, "tenant_id": 42, "role_code": "admin"},
                 db=db,
             )
         calls = db.cursor.return_value.execute.call_args_list
-        for executed in calls[:4]:
-            self.assertIn("tenant_id", executed.args[0])
-            self.assertIn(42, tuple(executed.args[1]))
+        for executed in calls:
+            if executed.args[0].lstrip().upper().startswith(("SELECT", "INSERT")):
+                self.assertIn("tenant_id", executed.args[0])
+                self.assertIn(42, tuple(executed.args[1]))
 
     def test_dashboard_assistant_prompt_grounds_in_app_help_not_business_knowledge(self):
-        """The 'Ask DigiDara' widget answers platform-usage questions (how to
-        create a campaign/number/etc.), not an tenant's own business or
-        course content — it must never fall back to any org's knowledge base,
-        DigiDARA's own included, since that would leak business content into
-        a generic app-help surface every tenant shares."""
+        """The 'Ask DigiDara' widget answers platform-usage questions plus the
+        tenant's own live data -- never any org's business/course knowledge."""
         db = self._empty_db()
-        with patch("app.api.chat._dashboard_reply", return_value="reply") as reply_mock:
+        with patch("app.api.chat._assistant_completion", return_value={"content": "reply"}) as reply_mock:
             website_assistant(
                 ChatRequest(message="how do I create a campaign?", page="/campaigns"),
-                admin={"id": 7, "tenant_id": 42},
+                user={"id": 7, "tenant_id": 42, "role_code": "admin"},
                 db=db,
             )
-        sent_prompt, sent_question = reply_mock.call_args.args
-        self.assertIn("CHATBOT KNOWLEDGE", sent_prompt)
-        self.assertIn("campaign name, an objective", sent_prompt)
-        self.assertNotIn("courses/services in retrieved knowledge", sent_prompt)
-        self.assertEqual("how do I create a campaign?", sent_question)
-
+        messages = reply_mock.call_args.args[0]
+        self.assertIn("APP GUIDE", messages[0]["content"])
+        self.assertIn("campaign name, an objective", messages[0]["content"])
+        self.assertNotIn("courses/services in retrieved knowledge", messages[0]["content"])
+        self.assertEqual("how do I create a campaign?", messages[-1]["content"])
 
 if __name__ == "__main__":
     unittest.main()

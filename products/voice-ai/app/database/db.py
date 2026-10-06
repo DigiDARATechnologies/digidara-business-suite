@@ -962,6 +962,13 @@ def init_db():
         cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_start DATETIME NULL")
     if "current_period_end" not in tenant_columns:
         cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_end DATETIME NULL")
+    # Roles (besides admin) allowed to see customer details in the assistant.
+    if "assistant_personal_data_roles" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN assistant_personal_data_roles VARCHAR(100) NOT NULL DEFAULT ''")
+    cursor.execute("SHOW COLUMNS FROM assistant_chat_messages")
+    if "cleared_at" not in [col["Field"] for col in cursor.fetchall()]:
+        # Set by "New chat": the old conversation is kept but no longer replayed.
+        cursor.execute("ALTER TABLE assistant_chat_messages ADD COLUMN cleared_at DATETIME NULL")
 
     # Pre-generated campaign Q&A bank: an LLM writes a bank of likely
     # question/answer pairs once, when a campaign is saved, grounded only in

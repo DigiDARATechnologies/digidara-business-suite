@@ -22,6 +22,7 @@ export function Playground() {
   const customers = useCustomers();
   const [campaignId, setCampaignId] = useState("");
   const [customerId, setCustomerId] = useState("");
+  const [language, setLanguage] = useState<"" | "english" | "tamil">("");
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
@@ -40,6 +41,7 @@ export function Playground() {
       return;
     }
     const userText = message.trim();
+    const history = messages.map((item) => ({ role: item.role, content: item.text }));
     setMessages((current) => [...current, { role: "user", text: userText }]);
     setMessage("");
     setLoading(true);
@@ -48,7 +50,9 @@ export function Playground() {
       const response = await sendChatMessage({
         campaignId: Number(campaignId),
         customerId: customerId ? Number(customerId) : undefined,
-        message: userText
+        message: userText,
+        language: language || undefined,
+        history
       });
       const latency = Math.round(performance.now() - start);
       setMessages((current) => [
@@ -91,6 +95,14 @@ export function Playground() {
                 ))}
               </select>
             </label>
+            <label>
+              <span className="label">Language</span>
+              <select className="field" value={language} onChange={(event) => { setLanguage(event.target.value as "" | "english" | "tamil"); setMessages([]); }}>
+                <option value="">Campaign default</option>
+                <option value="english">English</option>
+                <option value="tamil">Tamil</option>
+              </select>
+            </label>
             {selectedCampaign && (
               <details className="playground-prompt-preview">
                 <summary className="cursor-pointer text-xs font-bold uppercase tracking-normal text-slate-400 hover:text-indigo-600">
@@ -118,7 +130,10 @@ export function Playground() {
             <input className="field" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Type a customer message" />
             <Button className="playground-send-button" disabled={loading}>
               <Send size={16} />
-              Send
+              {loading ? "Thinking…" : "Send"}
+            </Button>
+            <Button type="button" variant="secondary" disabled={loading || !messages.length} onClick={() => setMessages([])}>
+              Clear chat
             </Button>
           </form>
         </div>
