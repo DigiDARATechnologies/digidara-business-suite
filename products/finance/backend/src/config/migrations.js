@@ -46,6 +46,7 @@ import * as fixTenantEmailUniqueIndexes from '../../migrations/20261002000000-fi
 import * as alignMoneyPrecision from '../../migrations/20261003000000-align-money-precision.js';
 import createInvoiceSettings from '../../migrations/20261004000100-create-invoice-settings.js';
 import * as addGoogleIdToUsers from '../../migrations/20261005000000-add-googleid-to-users.js';
+import * as addCompanyProfileLogo from '../../migrations/20261006000100-add-company-profile-logo.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -95,6 +96,7 @@ export const migrations = Object.freeze([
   ['20261003000000-align-money-precision.js', alignMoneyPrecision],
   ['20261004000100-create-invoice-settings.js', createInvoiceSettings],
   ['20261005000000-add-googleid-to-users.js', addGoogleIdToUsers],
+  ['20261006000100-add-company-profile-logo.js', addCompanyProfileLogo],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

@@ -46,7 +46,7 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({
-  limit: '1mb',
+  limit: '3mb',
   verify: (req, res, buf) => {
     req.rawBody = buf;
   }

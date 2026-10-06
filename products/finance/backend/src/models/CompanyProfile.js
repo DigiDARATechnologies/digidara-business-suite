@@ -41,6 +41,10 @@ const CompanyProfile = sequelize.define('CompanyProfile', {
     type: DataTypes.TEXT,
     allowNull: true,
   },
+  logoDataUrl: {
+    type: DataTypes.TEXT('medium'),
+    allowNull: true,
+  },
 }, {
   timestamps: true,
 });

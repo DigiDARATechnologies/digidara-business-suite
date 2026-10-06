@@ -14,6 +14,40 @@ const DEFAULT_COMPANY_PROFILE = {
   address: 'Chennai, Tamil Nadu, India - 600001',
 };
 
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const logoPattern = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/;
+
+const validationError = (message) => {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
+};
+
+export const normalizeCompanyLogoDataUrl = (value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  if (typeof value !== 'string') throw validationError('Company logo must be a PNG or JPG image.');
+
+  const match = value.match(logoPattern);
+  if (!match) throw validationError('Company logo must be a valid PNG or JPG image.');
+  const [, mimeSubtype, encoded] = match;
+  const image = Buffer.from(encoded, 'base64');
+  if (!image.length || image.length > MAX_LOGO_BYTES) throw validationError('Company logo must be 2 MB or less.');
+
+  const isPng = image.length >= 8 && image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const isJpeg = image.length >= 3 && image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
+  if ((mimeSubtype === 'png' && !isPng) || (mimeSubtype === 'jpeg' && !isJpeg)) {
+    throw validationError('Company logo content does not match its image type.');
+  }
+  return value;
+};
+
+const auditProfile = (value) => {
+  const plain = typeof value?.toJSON === 'function' ? value.toJSON() : value;
+  const { logoDataUrl, ...fields } = plain || {};
+  return { ...fields, logoConfigured: Boolean(logoDataUrl) };
+};
+
 const getOrCreateCompanyProfile = async (tenantId) => {
   const [profile] = await CompanyProfile.findOrCreate({
     where: { tenantId },
@@ -34,20 +68,25 @@ export const getCompanyProfile = asyncHandler(async (req, res) => {
 });
 
 export const updateCompanyProfile = asyncHandler(async (req, res) => {
-  const { companyName, email, phone, gst, website, address } = req.body;
+  const { companyName, email, phone, gst, website, address, logoDataUrl } = req.body;
 
   if (!companyName?.trim() || !email?.trim()) {
     res.status(400);
     throw new Error('Company name and email are required.');
   }
 
-  const profile = await getOrCreateCompanyProfile(req.user.tenantId);
-  const before = profile.toJSON();
+  const tenantId = req.tenant?.id || req.user?.tenantId;
+  if (!tenantId) throw validationError('Tenant context missing.');
+  const normalizedLogo = normalizeCompanyLogoDataUrl(logoDataUrl);
+  const profile = await getOrCreateCompanyProfile(tenantId);
+  const before = auditProfile(profile);
   await sequelize.transaction(async (transaction) => {
-    await profile.update({
+    const changes = {
       companyName: companyName.trim(), email: email.trim(), phone: phone?.trim() || '', gst: gst?.trim() || '', website: website?.trim() || '', address: address?.trim() || '',
-    }, { transaction });
-    await recordAuditEvent({ action: 'SETTINGS_CHANGED', entityType: 'CompanyProfile', entityId: profile.id, description: 'Company profile settings changed.', beforeData: before, afterData: profile, context: auditContextFromRequest(req), transaction });
+    };
+    if (normalizedLogo !== undefined) changes.logoDataUrl = normalizedLogo;
+    await profile.update(changes, { transaction });
+    await recordAuditEvent({ action: 'SETTINGS_CHANGED', entityType: 'CompanyProfile', entityId: profile.id, description: 'Company profile settings changed.', beforeData: before, afterData: auditProfile(profile), context: auditContextFromRequest(req), transaction });
   });
 
   res.status(200).json(profile);

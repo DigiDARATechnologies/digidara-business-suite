@@ -31,6 +31,7 @@ function CompanyProfile() {
         const profile = await getCompanyProfile();
         if (!active) return;
         setForm({ ...DEFAULT_COMPANY_PROFILE, ...profile });
+        setLogoPreview(profile.logoDataUrl || "");
       } catch (err) {
         if (!active) return;
         setError(err.response?.data?.message || "Unable to load company profile.");
@@ -59,8 +60,9 @@ function CompanyProfile() {
     setError("");
 
     try {
-      const profile = await updateCompanyProfile(form);
+      const profile = await updateCompanyProfile({ ...form, logoDataUrl: logoPreview || null });
       setForm({ ...DEFAULT_COMPANY_PROFILE, ...profile });
+      setLogoPreview(profile.logoDataUrl || "");
       setMessage("Company profile updated successfully.");
     } catch (err) {
       setError(err.response?.data?.message || "Unable to save company profile.");

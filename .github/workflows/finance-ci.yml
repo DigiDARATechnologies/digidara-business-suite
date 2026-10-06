@@ -40,7 +40,7 @@ jobs:
       - run: node --check src/server.js && node --input-type=module -e "import('./src/app.js')"
         working-directory: products/finance/backend
       - name: Verify critical Finance regressions
-        run: node --test tests/unit/ai/agentLoopFallback.test.js tests/unit/contracts/contractNumberGeneration.test.js tests/unit/expenses/expenseExtractionValidation.test.js tests/unit/expenses/pdfTextExtractor.test.js tests/unit/notifications/emailProviderAcceptance.test.js tests/unit/team/invitationDeliveryConfig.test.js
+        run: node --test tests/unit/ai/agentLoopFallback.test.js tests/unit/contracts/contractNumberGeneration.test.js tests/unit/expenses/expenseExtractionValidation.test.js tests/unit/expenses/pdfTextExtractor.test.js tests/unit/notifications/emailProviderAcceptance.test.js tests/unit/settings/companyProfilePersistence.test.js tests/unit/team/invitationDeliveryConfig.test.js
         working-directory: products/finance/backend
       - name: Validate compose configuration
         working-directory: products/finance
