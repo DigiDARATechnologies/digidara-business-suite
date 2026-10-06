@@ -18,7 +18,16 @@ const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart
 const money = (value) => `Rs. ${Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const formalReportText = (report) => {
-  const s = report.sections;
+  const s = report.sections || {};
+  const financialPosition = s.financialPosition || {};
+  const expenseAnalysis = s.expenseAnalysis || {};
+  const profitability = s.profitability || {};
+  const collectionAnalysis = s.collectionAnalysis || {};
+  const businessHealth = s.businessHealth || {};
+  const risks = Array.isArray(s.risks) ? s.risks : [];
+  const opportunities = Array.isArray(s.opportunities) ? s.opportunities : [];
+  const recommendations = Array.isArray(s.recommendations) ? s.recommendations : [];
+  const limitations = Array.isArray(report.dataLimitations) ? report.dataLimitations : [];
   return [
     `DigiDARA Verified Financial Management Report - ${report.period.label}`,
     "Generated using verified ERP records.",
@@ -27,31 +36,31 @@ const formalReportText = (report) => {
     report.executiveSummary,
     "",
     "VERIFIED FINANCIAL POSITION",
-    `Billed: ${money(s.financialPosition.totalBilledAmount)}`,
-    `Collected: ${money(s.financialPosition.collectedRevenue)}`,
-    `Outstanding: ${money(s.financialPosition.outstandingAmount)}`,
-    `Expenses: ${money(s.expenseAnalysis.totalExpenses)}`,
-    `Net profit: ${money(s.profitability.netProfit)}`,
-    `Collection rate: ${s.collectionAnalysis.collectionRate}%`,
+    `Billed: ${money(financialPosition.totalBilledAmount)}`,
+    `Collected: ${money(financialPosition.collectedRevenue)}`,
+    `Outstanding: ${money(financialPosition.outstandingAmount)}`,
+    `Expenses: ${money(expenseAnalysis.totalExpenses)}`,
+    `Net profit: ${money(profitability.netProfit)}`,
+    `Collection rate: ${collectionAnalysis.collectionRate ?? "N/A"}%`,
     "",
     "REVENUE AND EXPENSE ANALYSIS",
-    s.revenueAnalysis.summary,
-    s.expenseAnalysis.summary,
+    s.revenueAnalysis?.summary || "No revenue analysis available.",
+    expenseAnalysis.summary || "No expense analysis available.",
     "",
     "PROFITABILITY AND COLLECTIONS",
-    s.profitability.summary,
-    s.collectionAnalysis.summary,
+    profitability.summary || "No profitability analysis available.",
+    collectionAnalysis.summary || "No collection analysis available.",
     "",
     "BUSINESS HEALTH",
-    `${s.businessHealth.score}/100 - ${s.businessHealth.status}`,
+    `${businessHealth.score ?? "N/A"}/100 - ${businessHealth.status || "Not classified"}`,
     "",
     "MANAGEMENT DECISION",
-    ...(s.risks.length ? s.risks.map((item) => `Risk: ${item.title}`) : ["No threshold-based risk identified."]),
-    ...s.opportunities.map((item) => `Opportunity: ${item.title}`),
-    ...s.recommendations.map((item) => `Action: ${item.suggestedAction}`),
+    ...(risks.length ? risks.map((item) => `Risk: ${item.title}`) : ["No threshold-based risk identified."]),
+    ...opportunities.map((item) => `Opportunity: ${item.title}`),
+    ...recommendations.map((item) => `Action: ${item.suggestedAction}`),
     "",
     "DATA LIMITATIONS",
-    ...report.dataLimitations.map((item) => `- ${item}`),
+    ...limitations.map((item) => `- ${item}`),
     "",
     `Report ID: ${report.reportId}`,
   ].join("\n");
@@ -149,13 +158,13 @@ const temporarilySanitizeSourceStyles = () => {
 };
 
 const downloadReportPdf = async (report) => {
-  const element = document.getElementById("ai-report-export-source");
+  const element = document.getElementById("ai-report-export-source") || document.getElementById("ai-report-preview");
   if (!element) throw new Error("The formal report source is unavailable.");
   const restoreSourceStyles = temporarilySanitizeSourceStyles();
   let canvas;
   try {
     canvas = await html2canvas(element, {
-      scale: 2,
+    scale: 1.35,
       useCORS: true,
       backgroundColor: "#ffffff",
       logging: false,
@@ -220,11 +229,43 @@ export default function AIReportGenerator() {
 
   const copyText = async (text, successMessage) => {
     try {
-      await navigator.clipboard.writeText(text);
+      let copied = false;
+      // Run the synchronous path first while the click activation is still
+      // alive. Awaiting Clipboard API permissions can consume that activation
+      // in local/embedded browsers.
+      const fallback = document.createElement("textarea");
+      fallback.value = text;
+      fallback.setAttribute("readonly", "");
+      fallback.style.position = "fixed";
+      fallback.style.left = "-9999px";
+      fallback.style.top = "0";
+      document.body.appendChild(fallback);
+      fallback.focus();
+      fallback.select();
+      fallback.setSelectionRange(0, fallback.value.length);
+      copied = document.execCommand("copy");
+      fallback.remove();
+
+      // Keep this fallback inside the original click event as well; some
+      // browsers reject prompts after an awaited permission request.
+      if (!copied && typeof window.prompt === "function") {
+        window.prompt("Copy the report text below:", text);
+        copied = true;
+      }
+
+      try {
+        if (!copied && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch {
+        // Use the prompt fallback below when browser permissions reject it.
+      }
+      if (!copied) throw new Error("Clipboard copy was rejected.");
       setError("");
       setNotice(successMessage);
     } catch {
-      setError("Clipboard access is unavailable. Use the formal preview or PDF instead.");
+      setError("Clipboard access was blocked. Please allow clipboard permission and try again.");
     }
   };
 
