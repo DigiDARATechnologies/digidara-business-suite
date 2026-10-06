@@ -854,6 +854,132 @@ def llm_json(system_prompt, payload):
         return None
 
 
+def normalized_prompt(value):
+    return re.sub(r"\s+", " ", str(value or "").strip().lower())
+
+
+COMMAND_FIELDS = ("phone", "number", "email", "company", "service", "category", "qualification", "duration", "course", "internship", "business", "requirement", "source", "tag", "status", "deal value", "probability", "close date", "notes", "city", "destination", "travel date", "priority", "due", "title", "description", "message", "template")
+
+
+def _command_value(prompt, *labels):
+    labels_re = "|".join(re.escape(value) for value in sorted(labels, key=len, reverse=True))
+    stops_re = "|".join(re.escape(value) for value in sorted(COMMAND_FIELDS, key=len, reverse=True))
+    match = re.search(rf"\b(?:{labels_re})\b\s*(?:(?:is|to)\b|[=:])?\s*(.+?)(?=\s*(?:[,;]|\b(?:{stops_re})\b|$))", str(prompt or ""), re.I)
+    return match.group(1).strip(" \t.,;:'\"") if match else None
+
+
+def _command_date(value):
+    if not value: return None
+    value = value.strip().lower()
+    if value == "today": return date.today().isoformat()
+    if value == "tomorrow": return (date.today() + timedelta(days=1)).isoformat()
+    match = re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})", value)
+    return f"{match[3]}-{int(match[2]):02d}-{int(match[1]):02d}" if match else value
+
+
+def _command_employee(prompt):
+    text = normalized_prompt(prompt)
+    matches = [owner for owner in available_owners() if normalized_prompt(owner.get("name")) and re.search(rf"(?<!\w){re.escape(normalized_prompt(owner['name']))}(?!\w)", text)]
+    if len(matches) > 1: raise AIQueryClarification("More than one employee matched. Please use the full CRM name.")
+    return matches[0] if matches else None
+
+
+def _command_record(model, entity, field, prompt, context):
+    direct = re.search(rf"\b{entity}\s*(?:id\s*)?#?\s*(\d+)\b", str(prompt or ""), re.I)
+    if direct: return int(direct.group(1))
+    query = model.query.filter(model.tenant_id == current_tenant_id())
+    if current_user().role != "admin" and model in {Lead, Task}: query = query.filter(model.assigned_to == current_user().id)
+    text = normalized_prompt(prompt)
+    if re.search(r"\b(it|this|that|same)\b", text): text += " " + " ".join(normalized_prompt(item.get("question")) for item in context[-4:])
+    matches = [row for row in query.limit(200).all() if normalized_prompt(getattr(row, field, None)) and re.search(rf"(?<!\w){re.escape(normalized_prompt(getattr(row, field)))}(?!\w)", text)]
+    if len(matches) > 1: raise AIQueryClarification(f"More than one {entity} matched. Please include its numeric ID.")
+    return matches[0].id if matches else None
+
+
+def _lead_command_changes(prompt, creating):
+    changes = {}
+    if creating:
+        match = re.search(r"\b(?:add|create|register)\s+(?:a\s+|new\s+|the\s+)?lead(?:\s+(?:named|called))?\s+(.+?)(?=\s+(?:phone|number|mobile|email|company|service|course|source|tag|status|city|assigned|with)\b|[,;.]|$)", str(prompt), re.I)
+        if match: changes["name"] = match.group(1).strip().title()
+    phone = re.search(r"\b(?:phone|mobile|contact|number)(?:\s+number)?\s*(?:is|=|:|to)?\s*(\+?\d[\d ()-]{6,}\d)", str(prompt), re.I)
+    email = re.search(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", str(prompt))
+    if phone: changes["phone"] = re.sub(r"[^\d+]", "", phone.group(1))
+    if email: changes["email"] = email.group(0).lower()
+    fields = {"company": ("company",), "service": ("service",), "lead_category": ("lead category", "category"), "qualification": ("qualification",), "program_duration": ("program duration", "duration"), "course_name": ("course name", "course"), "internship_name": ("internship name", "internship"), "business_name": ("business name",), "business_requirement": ("business requirement", "requirement"), "source": ("source",), "tag": ("tag",), "status": ("status",), "notes": ("notes", "note"), "city": ("city",), "destination": ("destination",)}
+    for field, labels in fields.items():
+        value = _command_value(prompt, *labels)
+        if value: changes[field] = value.lower() if field in {"lead_category", "status"} else value
+    for field, labels in {"deal_value": ("deal value",), "probability": ("probability",)}.items():
+        number = re.search(r"\d+", _command_value(prompt, *labels) or "")
+        if number: changes[field] = int(number.group())
+    for field, labels in {"expected_close_date": ("close date",), "travel_date": ("travel date",)}.items():
+        value = _command_value(prompt, *labels)
+        if value: changes[field] = _command_date(value)
+    owner = _command_employee(prompt)
+    if owner and re.search(r"\b(assign(?:ed)?\s+to|assignee|for)\b", normalized_prompt(prompt)): changes["assigned_to"] = owner["id"]
+    return changes
+
+
+def _task_command_changes(prompt, creating):
+    changes = {}
+    if creating:
+        match = re.search(r"\b(?:add|create|make|schedule)\s+(?:a\s+|new\s+)?task(?:\s+(?:named|called|to))?\s+(.+?)(?=\s+(?:for|assigned\s+to|due|priority|notes?|related\s+to|reminder)\b|[,;.]|$)", str(prompt), re.I)
+        if match: changes["title"] = match.group(1).strip()
+    for field, labels in {"title": ("title",), "notes": ("notes",), "priority": ("priority",), "status": ("status",), "meeting_location": ("location",), "recurrence_rule": ("recurrence",)}.items():
+        value = _command_value(prompt, *labels)
+        if value: changes[field] = value.title() if field == "priority" else value.lower() if field in {"status", "recurrence_rule"} else value
+    for field, labels in {"due_date": ("due",), "reminder_at": ("reminder",)}.items():
+        value = _command_value(prompt, *labels)
+        if value: changes[field] = _command_date(value)
+    owner = _command_employee(prompt)
+    if owner and re.search(r"\b(for|assign(?:ed)?\s+to|assignee)\b", normalized_prompt(prompt)): changes["assigned_to"] = owner["id"]
+    return changes
+
+
+def local_write_plan(prompt, context):
+    text = normalized_prompt(prompt)
+    if not re.search(r"\b(add|create|register|update|edit|change|set|delete|remove|assign|complete|enable|disable|activate|deactivate|convert)\b", text): return None
+    entity = "workflow" if re.search(r"\b(workflow|automation)\b", text) else "task" if re.search(r"\b(task|to-?do)\b", text) else "lead" if re.search(r"\b(lead|prospect|enquiry)\b", text) else None
+    if not entity: return None
+    creating = bool(re.search(rf"\b(?:add|create|register|make|schedule)\s+(?:a\s+|new\s+|the\s+)?{entity}\b", text))
+    model, field = {"lead": (Lead, "name"), "task": (Task, "title"), "workflow": (WorkflowRule, "name")}[entity]
+    record_id = None if creating else _command_record(model, entity, field, prompt, context)
+    changes = _lead_command_changes(prompt, creating) if entity == "lead" else _task_command_changes(prompt, creating) if entity == "task" else {}
+    if entity == "workflow" and creating:
+        name = re.search(r"\b(?:create|add)\s+(?:a\s+|new\s+)?(?:workflow|automation)(?:\s+(?:named|called))?\s+(.+?)(?=\s+(?:when|that|to|action)\b|[,;.]|$)", str(prompt), re.I)
+        owner = _command_employee(prompt)
+        status = re.search(r"status\s+(?:changes?|becomes?)\s+(?:to\s+)?([a-z_-]+)", text)
+        if name: changes["name"] = name.group(1).strip()
+        if status: changes.update(entity_type="lead", trigger_type="status_changed", trigger_config={"to_status": status.group(1)})
+        if owner and "assign" in text: changes["actions"] = [{"type": "assign_to_user", "user_id": owner["id"]}]
+    deleting = bool(re.search(r"\b(delete|remove)\b", text))
+    if deleting: tool, changes = f"{entity}_delete", {}
+    elif entity == "workflow" and re.search(r"\b(enable|activate)\b", text): tool, changes = "workflow_enable", {}
+    elif entity == "workflow" and re.search(r"\b(disable|deactivate)\b", text): tool, changes = "workflow_disable", {}
+    elif entity == "task" and re.search(r"\b(complete|mark\s+(?:it\s+)?(?:as\s+)?done)\b", text): tool, changes = "task_complete", {}
+    elif entity == "lead" and "convert" in text: tool, changes = "lead_convert_to_customer", {}
+    else: tool = f"{entity}_{'create' if creating else 'update'}"
+    missing = []
+    if not creating and record_id is None: missing.append(f"{entity} numeric ID or exact name")
+    if tool == "lead_create": missing += [key for key in ("name", "phone") if not changes.get(key)]
+    if tool == "task_create" and not changes.get("title"): missing.append("task title")
+    if tool == "workflow_create": missing += [label for key, label in (("name", "workflow name"), ("actions", "workflow action")) if not changes.get(key)]
+    if tool.endswith("_update") and not changes: missing.append("field and new value")
+    return {"tool": tool, "record_id": record_id, "changes": changes, "missing_fields": missing, "summary": tool.replace("_", " ").title(), "planner": "local-write-fallback"}
+
+
+def _clean_action_missing(plan):
+    changes, remaining = plan.get("changes") or {}, []
+    for field in plan.get("missing_fields") or []:
+        value = str(field).lower()
+        if plan.get("record_id") and ("numeric id" in value or "exact name" in value): continue
+        if changes and value == "field and new value": continue
+        if value in changes and changes.get(value) not in (None, ""): continue
+        remaining.append(field)
+    plan["missing_fields"] = remaining
+    return plan
+
+
 def local_read_plan(prompt):
     """Select a read-only CRM query when the external planner is unavailable.
 
@@ -1051,15 +1177,21 @@ def planned_database_answer(prompt, context):
     social = social_reply(prompt, context)
     if social:
         return social
+    local_action = local_write_plan(prompt, context)
     plan = llm_json(PLANNER_SYSTEM_PROMPT, {
         "question": prompt,
         "conversation": context,
         "authorized_sources": allowed_sources(),
         "available_owners": available_owners(),
         "authorized_write_tools": [item["name"] for item in capability_payload(current_user()) if item["mode"] == "write"],
+        "authorized_write_tool_schemas": {name: {"allowed_fields": list(spec.allowed), "required_fields": list(spec.required)} for name, spec in TOOL_REGISTRY.items() if (not spec.admin_only or current_user().role == "admin") and has_permission(current_user(), spec.page, spec.action)},
     })
+    if local_action and (not isinstance(plan, dict) or str(plan.get("tool") or "").lower() not in TOOL_REGISTRY):
+        plan = local_action
+    elif local_action and isinstance(plan, dict) and str(plan.get("tool") or "").lower() == local_action["tool"]:
+        plan = _clean_action_missing({**local_action, **plan, "record_id": plan.get("record_id") or local_action.get("record_id"), "changes": {**local_action.get("changes", {}), **(plan.get("changes") or {})}})
     if not isinstance(plan, dict):
-        plan = local_read_plan(prompt)
+        plan = local_action or local_read_plan(prompt)
     if not isinstance(plan, dict):
         raise AIQueryClarification("Please provide the CRM record and change you want me to prepare.")
     used_local_planner = plan.get("planner") == "local-read-fallback"
@@ -1067,9 +1199,12 @@ def planned_database_answer(prompt, context):
     if tool in TOOL_REGISTRY:
         extracted = llm_json(ARGUMENT_SYSTEM_PROMPT, {
             "request": prompt, "conversation": context, "selected_tool": tool,
-            "initial_arguments": plan,
+            "initial_arguments": plan, "available_owners": available_owners(),
+            "allowed_fields": list(TOOL_REGISTRY[tool].allowed), "required_fields": list(TOOL_REGISTRY[tool].required),
         })
-        return proposal_answer(extracted if isinstance(extracted, dict) and extracted.get("tool") == tool else plan, None)
+        if isinstance(extracted, dict) and extracted.get("tool") == tool:
+            plan = _clean_action_missing({**plan, **extracted, "record_id": extracted.get("record_id") or plan.get("record_id"), "changes": {**(plan.get("changes") or {}), **(extracted.get("changes") or {})}})
+        return proposal_answer(plan, None)
     tool = READ_TOOL_ALIASES.get(tool, tool)
     if tool not in AGENT_TOOLS:
         fallback = local_read_plan(prompt)

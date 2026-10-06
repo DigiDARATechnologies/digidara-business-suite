@@ -95,12 +95,15 @@ export default function AIChat() {
   const [deleting, setDeleting] = useState(null);
   const [conversationBusy, setConversationBusy] = useState(false);
   const endRef = useRef(null);
+  const composerRef = useRef(null);
+  const navigationVersionRef = useRef(0);
+  const askControllerRef = useRef(null);
   const visibleSources = useMemo(() => capabilities.sources.map((source) => sourceNames[source] || source), [capabilities.sources]);
   const activeConversation = conversations.find((item) => item.id === activeId);
 
-  const loadConversations = (selectFirst = false) => api.get("/ai-chat/conversations").then(({ data }) => {
+  const loadConversations = (selectFirst = false, navigationVersion = navigationVersionRef.current) => api.get("/ai-chat/conversations").then(({ data }) => {
     setConversations(data);
-    if (selectFirst && data.length) setActiveId(data[0].id);
+    if (selectFirst && data.length && navigationVersionRef.current === navigationVersion) setActiveId(data[0].id);
     return data;
   });
 
@@ -114,13 +117,17 @@ export default function AIChat() {
   useEffect(() => {
     if (!activeId) {
       setMessages([]);
+      setLoadingChat(false);
       return;
     }
+    const navigationVersion = navigationVersionRef.current;
+    let cancelled = false;
     setLoadingChat(true);
     api.get("/ai-chat/history", { params: { conversation_id: activeId } })
-      .then(({ data }) => setMessages(data))
-      .catch(() => setToast({ type: "error", message: "Could not load this conversation" }))
-      .finally(() => setLoadingChat(false));
+      .then(({ data }) => { if (!cancelled && navigationVersionRef.current === navigationVersion) setMessages(data); })
+      .catch(() => { if (!cancelled && navigationVersionRef.current === navigationVersion) setToast({ type: "error", message: "Could not load this conversation" }); })
+      .finally(() => { if (!cancelled && navigationVersionRef.current === navigationVersion) setLoadingChat(false); });
+    return () => { cancelled = true; };
   }, [activeId]);
 
   useEffect(() => {
@@ -148,14 +155,25 @@ export default function AIChat() {
   }, [conversationMenu]);
 
   const newChat = () => {
+    navigationVersionRef.current += 1;
+    askControllerRef.current?.abort();
+    askControllerRef.current = null;
     setActiveId(null);
     setMessages([]);
     setPrompt("");
+    setAsking(false);
+    setLoadingChat(false);
     setHistoryOpen(false);
+    requestAnimationFrame(() => composerRef.current?.focus());
   };
 
   const openConversation = (id) => {
     setConversationMenu(null);
+    if (id === activeId) { setHistoryOpen(false); return; }
+    navigationVersionRef.current += 1;
+    askControllerRef.current?.abort();
+    askControllerRef.current = null;
+    setAsking(false);
     setActiveId(id);
     setHistoryOpen(false);
   };
@@ -202,14 +220,21 @@ export default function AIChat() {
     event?.preventDefault();
     const question = text.trim();
     if (!question || asking) return;
+    const navigationVersion = navigationVersionRef.current;
+    const controller = new AbortController();
+    askControllerRef.current = controller;
     setAsking(true);
-    api.post("/ai-chat/ask", { prompt: question, conversation_id: activeId }).then(({ data }) => {
+    api.post("/ai-chat/ask", { prompt: question, conversation_id: activeId }, { signal: controller.signal }).then(({ data }) => {
+      if (askControllerRef.current !== controller || navigationVersionRef.current !== navigationVersion) return;
       setMessages((items) => [...items, data]);
       setActiveId(data.conversation_id);
       setPrompt("");
       loadConversations();
-    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "AI Chat could not answer" }))
-      .finally(() => setAsking(false));
+    }).catch((error) => {
+      if (error.code !== "ERR_CANCELED" && askControllerRef.current === controller && navigationVersionRef.current === navigationVersion) setToast({ type: "error", message: error.response?.data?.message || "AI Chat could not answer" });
+    }).finally(() => {
+      if (askControllerRef.current === controller) { askControllerRef.current = null; setAsking(false); }
+    });
   };
 
   const onComposerKeyDown = (event) => {
@@ -295,7 +320,7 @@ export default function AIChat() {
 
       {can(user, "ai_chat", "ask") && <div className="ai-composer-dock">
         <form className="ai-chat-composer" onSubmit={ask}>
-          <textarea rows="1" maxLength="1000" value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={onComposerKeyDown} placeholder={user?.role === "admin" ? "Add a lead, create a task or ask about performance…" : "Ask about your CRM or request an action…"} aria-label="Message your CRM assistant" required />
+          <textarea ref={composerRef} rows="1" maxLength="1000" value={prompt} onChange={(event) => setPrompt(event.target.value)} onKeyDown={onComposerKeyDown} placeholder={user?.role === "admin" ? "Add a lead, create a task or ask about performance…" : "Ask about your CRM or request an action…"} aria-label="Message your CRM assistant" required />
           <Button disabled={asking || !prompt.trim()} aria-label="Send message">{asking ? <IconRobot size={19} /> : <IconArrowUp size={19} />}</Button>
         </form>
         <small><IconShieldCheck size={13} />AI actions follow your CRM permissions and may require confirmation. · Enter to send, Shift+Enter for a new line</small>

@@ -102,9 +102,9 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertIn("not supported", response.get_json()["response"].lower())
 
     @patch("routes.ai_copilot.llm_json")
-    def test_disallowed_lead_fields_are_filtered_out_of_the_proposed_change(self, llm_json_mock):
+    def test_editable_lead_fields_are_kept_and_system_fields_are_filtered(self, llm_json_mock):
         llm_json_mock.side_effect = lambda system_prompt, payload: (
-            {"tool": "lead_update", "record_id": self.lead.id, "changes": {"deal_value": 999999, "tag": "hot"}}
+            {"tool": "lead_update", "record_id": self.lead.id, "changes": {"deal_value": 999999, "tag": "hot", "ai_score": 100}}
             if "planning component" in system_prompt else None
         )
 
@@ -114,7 +114,23 @@ class AIWriteActionsTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         action = AIActionLog.query.one()
-        self.assertEqual(json.loads(action.payload), {"tag": "hot"})
+        self.assertEqual(json.loads(action.payload), {"deal_value": 999999, "tag": "hot"})
+
+    def test_local_planner_creates_lead_when_external_ai_is_unavailable(self):
+        response = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Add the lead Vinitha phone number is 7358237370 city is Chennai source is referral"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        action = AIActionLog.query.one()
+        self.assertEqual(action.tool, "lead_create")
+        self.assertEqual(json.loads(action.payload), {"name": "Vinitha", "phone": "7358237370", "source": "referral", "city": "Chennai"})
+        confirmed = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers)
+        self.assertEqual(confirmed.status_code, 200, confirmed.get_json())
+        lead = Lead.query.filter_by(name="Vinitha", tenant_id=1).one()
+        self.assertEqual(lead.phone, "7358237370")
 
     # --- confirm / cancel ---------------------------------------------------
 

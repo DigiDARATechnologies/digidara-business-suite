@@ -41,8 +41,8 @@ class ToolSpec:
 
 
 TOOL_REGISTRY = {
-    "lead_create": ToolSpec("leads", "create", "medium", "lead", ("name", "phone", "email", "company", "service", "lead_category", "course_name", "internship_name", "business_name", "business_requirement", "source", "tag", "notes", "assigned_to"), ("name", "phone")),
-    "lead_update": ToolSpec("leads", "update", "medium", "lead", ("name", "phone", "email", "company", "service", "lead_category", "course_name", "internship_name", "business_name", "business_requirement", "source", "tag", "status", "lost_reason", "lost_reason_detail", "notes", "expected_close_date")),
+    "lead_create": ToolSpec("leads", "create", "medium", "lead", ("name", "phone", "email", "company", "service", "lead_category", "qualification", "program_duration", "course_name", "internship_name", "business_name", "business_requirement", "source", "tag", "status", "deal_value", "probability", "expected_close_date", "lost_reason", "lost_reason_detail", "assigned_to", "notes", "city", "destination", "travel_date", "marketing_opt_in", "marketing_opt_in_source", "whatsapp_opt_in", "opted_out", "opted_out_reason"), ("name", "phone")),
+    "lead_update": ToolSpec("leads", "update", "medium", "lead", ("name", "phone", "email", "company", "service", "lead_category", "qualification", "program_duration", "course_name", "internship_name", "business_name", "business_requirement", "source", "tag", "status", "deal_value", "probability", "expected_close_date", "lost_reason", "lost_reason_detail", "assigned_to", "notes", "city", "destination", "travel_date", "marketing_opt_in", "marketing_opt_in_source", "whatsapp_opt_in", "opted_out", "opted_out_reason")),
     "lead_delete": ToolSpec("leads", "delete", "high", "lead", ()),
     "lead_assign": ToolSpec("leads", "assign", "medium", "lead", ("assigned_to",), ("assigned_to",)),
     "lead_classify": ToolSpec("leads", "classify", "low", "lead", ()),
@@ -50,8 +50,8 @@ TOOL_REGISTRY = {
     "customer_create": ToolSpec("customers", "create", "medium", "customer", ("lead_id",), ("lead_id",)),
     "customer_update": ToolSpec("customers", "update", "medium", "customer", ("name", "phone", "email", "company", "service", "value", "status", "assigned_to", "last_contact", "notes", "rating")),
     "customer_delete": ToolSpec("customers", "delete", "high", "customer", ()),
-    "task_create": ToolSpec("tasks", "create", "low", "task", ("title", "notes", "related_type", "related_id", "related_name", "assigned_to", "priority", "due_date", "reminder_at"), ("title",)),
-    "task_update": ToolSpec("tasks", "update", "low", "task", ("title", "notes", "related_type", "related_id", "related_name", "priority", "due_date", "reminder_at")),
+    "task_create": ToolSpec("tasks", "create", "low", "task", ("title", "notes", "related_type", "related_id", "related_name", "assigned_to", "priority", "status", "due_date", "reminder_at", "recurrence_rule", "dependency_task_id", "meeting_start", "meeting_end", "meeting_location"), ("title",)),
+    "task_update": ToolSpec("tasks", "update", "low", "task", ("title", "notes", "related_type", "related_id", "related_name", "assigned_to", "priority", "status", "due_date", "reminder_at", "recurrence_rule", "dependency_task_id", "meeting_start", "meeting_end", "meeting_location")),
     "task_assign": ToolSpec("tasks", "assign", "medium", "task", ("assigned_to",), ("assigned_to",)),
     "task_complete": ToolSpec("tasks", "complete", "medium", "task", ()),
     "task_delete": ToolSpec("tasks", "delete", "high", "task", ()),
@@ -98,8 +98,12 @@ def validate_proposal(tool, raw_changes, user):
     if not has_permission(user, spec.page, spec.action):
         raise PermissionError(f"You do not have permission to {spec.action} {spec.page}.")
     raw_changes = raw_changes or {}
-    if tool == "lead_update" and raw_changes.get("status") == "won":
+    if tool in {"lead_create", "lead_update"} and str(raw_changes.get("status") or "").lower() == "won":
         raise ToolError("Changing a lead to won through a general update is not supported. Use lead conversion instead.")
+    if "assigned_to" in raw_changes:
+        assignment_page = "leads" if tool.startswith("lead_") else "tasks" if tool.startswith("task_") else None
+        if assignment_page and not has_permission(user, assignment_page, "assign"):
+            raise PermissionError(f"You do not have permission to assign {assignment_page}.")
     changes = {key: value for key, value in raw_changes.items() if key in spec.allowed}
     missing = [key for key in spec.required if changes.get(key) in (None, "")]
     if missing:
@@ -137,22 +141,32 @@ def execute_action(action, user, tenant_id):
         return task
     if tool.startswith("task_"):
         task = _record(Task, tenant_id, record_id); _staff_scope(task, user)
+        old_assignee = task.assigned_to
         if tool == "task_delete": db.session.delete(task); return None
         if tool == "task_complete":
             if task.dependency_task and task.dependency_task.status != "done": raise ToolError(f"Complete dependency first: {task.dependency_task.title}")
             task.status, task.completed_at = "done", datetime.utcnow()
         else:
-            if tool == "task_assign": _ensure_user(int(changes["assigned_to"]), tenant_id)
+            if "assigned_to" in changes: _ensure_user(int(changes["assigned_to"]), tenant_id)
             _apply(task, changes); _task_dates(task, changes); _validate_task_relations(task, tenant_id)
+            if task.assigned_to and task.assigned_to != old_assignee:
+                from routes.tasks import notify_assignment
+                notify_assignment(task, user)
         return task
 
     if tool == "lead_create":
         lead = Lead(tenant_id=tenant_id, service=changes.get("service") or changes.get("course_name") or changes.get("internship_name") or changes.get("business_requirement") or "General enquiry")
         _apply(lead, changes); lead.assigned_to = int(changes.get("assigned_to") or user.id); _ensure_user(lead.assigned_to, tenant_id)
+        from routes.leads import normalize_consent, normalize_lead
+        normalize_lead(lead); normalize_consent(lead, changes, user.id)
+        for key in ("expected_close_date", "travel_date"):
+            if key in changes: setattr(lead, key, parse_date(changes[key]) if changes[key] else None)
         db.session.add(lead); db.session.flush(); return lead
     if tool.startswith("lead_"):
         lead = _record(Lead, tenant_id, record_id); _staff_scope(lead, user)
-        if tool == "lead_delete": db.session.delete(lead); return None
+        if tool == "lead_delete":
+            from routes.leads import delete_lead_records
+            delete_lead_records([lead]); return None
         if tool == "lead_assign": _ensure_user(int(changes["assigned_to"]), tenant_id)
         if tool == "lead_classify":
             from services.lead_scoring_service import score_and_apply_lead
@@ -167,7 +181,8 @@ def execute_action(action, user, tenant_id):
         previous_signature = lead_scoring_signature(lead)
         old_assignee = lead.assigned_to
         _apply(lead, changes); normalize_lead(lead); normalize_consent(lead, changes, user.id)
-        if "expected_close_date" in changes: lead.expected_close_date = parse_date(changes["expected_close_date"]) if changes["expected_close_date"] else None
+        for key in ("expected_close_date", "travel_date"):
+            if key in changes: setattr(lead, key, parse_date(changes[key]) if changes[key] else None)
         rescore_if_changed(lead, previous_signature)
         if tool == "lead_assign" and old_assignee != lead.assigned_to:
             from services.lead_assignment_service import send_lead_assignment_notification
@@ -224,7 +239,10 @@ def execute_action(action, user, tenant_id):
         db.session.add(rule); db.session.flush(); return rule
     if tool.startswith("workflow_"):
         rule = _record(WorkflowRule, tenant_id, record_id)
-        if tool == "workflow_delete": db.session.delete(rule); return None
+        if tool == "workflow_delete":
+            from models import WorkflowRuleRun
+            WorkflowRuleRun.query.filter_by(tenant_id=tenant_id, rule_id=rule.id).delete()
+            db.session.delete(rule); return None
         if tool == "workflow_enable": rule.is_active = 1
         elif tool == "workflow_disable": rule.is_active = 0
         else:
