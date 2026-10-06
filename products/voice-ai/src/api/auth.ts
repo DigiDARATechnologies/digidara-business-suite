@@ -31,3 +31,5 @@ export async function bootstrapAdmin(payload:AdminPayload){return (await api.pos
 export async function createWorkspace(payload:WorkspacePayload){return (await api.post("/auth/workspaces",payload)).data}
 export async function createAdmin(payload:AdminPayload){return (await api.post("/admin/users",payload)).data}
 export async function updateTenantName(name:string){return (await api.patch("/tenants/me",{name})).data as {tenant_name:string}}
+export async function requestPasswordReset(email:string){return (await api.post("/auth/forgot-password",{email})).data as {message:string}}
+export async function resetPassword(token:string,password:string){return (await api.post("/auth/reset-password",{token,password})).data as {message:string; email:string; workspace_slug:string}}

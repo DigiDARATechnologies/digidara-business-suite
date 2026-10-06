@@ -9,6 +9,7 @@ import { KnowledgeBase } from "./pages/KnowledgeBase";
 import { LeadManagement } from "./pages/LeadManagement";
 import { LeadScoring } from "./pages/LeadScoring";
 import { Login } from "./pages/Login";
+import { ForgotPassword, ResetPassword } from "./pages/PasswordReset";
 import { LandingPage } from "./pages/LandingPage";
 import { AdminOnboarding } from "./pages/AdminOnboarding";
 import { Playground } from "./pages/Playground";
@@ -24,6 +25,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/onboarding" element={<AdminOnboarding />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>

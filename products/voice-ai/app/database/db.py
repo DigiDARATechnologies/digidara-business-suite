@@ -92,6 +92,24 @@ def init_db():
             UNIQUE KEY uq_user_tenant_email (tenant_id,email)
         )
     """)
+    # Forgot password: one-time reset links (only a SHA-256 of the token is
+    # stored), and when the password last changed so older sign-in tokens stop
+    # working after a reset.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY,
+            user_id INT NOT NULL,
+            token_hash CHAR(64) NOT NULL,
+            expires_at DATETIME NOT NULL,
+            used_at DATETIME NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_password_reset_token (token_hash),
+            INDEX idx_password_reset_user (user_id)
+        )
+    """)
+    cursor.execute("SHOW COLUMNS FROM app_users LIKE 'password_changed_at'")
+    if not cursor.fetchone():
+        cursor.execute("ALTER TABLE app_users ADD COLUMN password_changed_at DATETIME NULL")
     # Canonical Business Suite membership model. Voice AI's auth still
     # resolves a user's active tenant from app_users.tenant_id unchanged;
     # this table makes multi-tenant membership representable later without

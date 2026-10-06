@@ -1,3 +1,4 @@
+import calendar
 import json
 import os
 import secrets
@@ -19,6 +20,8 @@ from app.services.auth_service import (
 )
 from app.services import workspace_service
 from app.services import signup_abuse_service
+from app.services import password_reset_service
+from app.services.email_service import email_configured
 
 router = APIRouter(tags=["Authentication"])
 
@@ -81,8 +84,13 @@ def _authenticated_user(authorization: str | None, db) -> dict:
         raise HTTPException(401, "Sign in to continue")
     try: claims = decode_token(authorization[7:])
     except Exception: raise HTTPException(401, "Session is invalid or expired")
-    cur=db.cursor(); cur.execute("SELECT u.id,u.tenant_id,u.email,u.full_name,u.role_code,u.is_active,o.name AS tenant_name,o.slug AS workspace_slug FROM app_users u JOIN tenants o ON o.id=u.tenant_id AND o.status='active' WHERE u.id=%s", (claims["sub"],)); user=cur.fetchone()
+    cur=db.cursor(); cur.execute("SELECT u.id,u.tenant_id,u.email,u.full_name,u.role_code,u.is_active,u.password_changed_at,o.name AS tenant_name,o.slug AS workspace_slug FROM app_users u JOIN tenants o ON o.id=u.tenant_id AND o.status='active' WHERE u.id=%s", (claims["sub"],)); user=cur.fetchone()
     if not user or not user["is_active"]: raise HTTPException(403, "Account access required")
+    # A password reset signs the user out everywhere: tokens issued before the
+    # change (stored in UTC) are no longer accepted.
+    changed_at = user.pop("password_changed_at", None)
+    if changed_at is not None and int(claims.get("iat") or 0) < calendar.timegm(changed_at.timetuple()):
+        raise HTTPException(401, "Session is invalid or expired")
     if int(claims.get("tenant_id") or 0) != int(user["tenant_id"]):
         raise HTTPException(401, "Session is invalid or expired")
     return user
@@ -185,6 +193,49 @@ def login(request: Request, data: LoginInput, db=Depends(get_db)):
             detail["attempts_remaining"] = exc.attempts_remaining
         raise HTTPException(401, detail)
     return {"token":issue_token(user),"user":{k:user[k] for k in ("id","tenant_id","tenant_name","workspace_slug","email","full_name","role_code")}}
+
+class ForgotPasswordInput(BaseModel):
+    email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=190)
+
+
+class ResetPasswordInput(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=10, max_length=128)
+
+
+_FORGOT_REPLY = {
+    "message": "If an account exists for that email, a reset link has been sent. "
+               "Check your inbox and spam folder; the link expires in 30 minutes."
+}
+
+
+@router.post("/auth/forgot-password")
+@limiter.limit("5/minute")
+def forgot_password(request: Request, data: ForgotPasswordInput, db=Depends(get_db)):
+    """Email a one-time reset link. The reply is the same whether or not the
+    email has an account, so this can't be used to discover accounts."""
+    # Checked before any account lookup, so the answer is the same for every email.
+    if not email_configured():
+        print("[PasswordReset] SMTP_HOST/SMTP_USER/SMTP_PASS not set; no reset email sent")
+        raise HTTPException(503, "Password reset email is not set up yet. Contact your administrator.")
+    try:
+        password_reset_service.request_reset(db, data.email)
+    except Exception as exc:  # never reveal which emails exist through errors
+        print(f"[PasswordReset] could not send reset email: {type(exc).__name__}: {exc}")
+    return _FORGOT_REPLY
+
+
+@router.post("/auth/reset-password")
+@limiter.limit("10/minute")
+def reset_password(request: Request, data: ResetPasswordInput, db=Depends(get_db)):
+    try:
+        result = password_reset_service.reset_password(db, data.token, data.password)
+    except password_reset_service.ResetTokenInvalid as exc:
+        raise HTTPException(400, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    return {"message": "Your password has been changed. Sign in with your new password.", **result}
+
 
 @router.post("/auth/google")
 @limiter.limit("20/minute")

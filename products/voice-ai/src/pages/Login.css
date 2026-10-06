@@ -14,3 +14,8 @@
 .google-signin-button{display:flex;justify-content:center;min-height:44px}
 .login-divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.login-divider:before,.login-divider:after{content:"";flex:1;height:1px;background:var(--line)}
 .onboarding-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+
+/* Forgot password link and reset confirmation */
+.login-forgot { background: none; border: 0; padding: 0; color: #4f46e5; font-weight: 600; cursor: pointer; }
+.login-forgot:hover { text-decoration: underline; }
+.login-success { margin: 0; padding: 12px 14px; border-radius: 10px; background: #ecfdf5; color: #065f46; font-size: 14px; }

@@ -190,7 +190,9 @@ def issue_token(user: dict) -> str:
     secret = os.getenv("JWT_SECRET", "")
     if len(secret) < 32: raise RuntimeError("JWT_SECRET must contain at least 32 characters")
     header = _b64(json.dumps({"alg":"HS256","typ":"JWT"}, separators=(",",":")).encode())
-    payload = _b64(json.dumps({"sub":user["id"],"email":user["email"],"role":user["role_code"],"tenant_id":user["tenant_id"],"exp":int(time.time())+28800}, separators=(",",":")).encode())
+    # iat lets a password reset invalidate every token issued before it.
+    now = int(time.time())
+    payload = _b64(json.dumps({"sub":user["id"],"email":user["email"],"role":user["role_code"],"tenant_id":user["tenant_id"],"iat":now,"exp":now+28800}, separators=(",",":")).encode())
     signature = _b64(hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest())
     return f"{header}.{payload}.{signature}"
 
