@@ -559,11 +559,17 @@ def init_db():
         """)
 
     # A server restart or missed provider callback must never leave a call live forever.
+    # Duration is the provider's billed talk time, never "time since the call
+    # was created" -- that turned a 0-60 s call into 3-4 hours on Usage & Billing.
     cursor.execute("""UPDATE call_logs SET status='failed', call_status='failed',
         failure_reason=COALESCE(failure_reason,'Recovered stale call after missing final callback'),
-        duration=GREATEST(COALESCE(duration,0), TIMESTAMPDIFF(SECOND,created_at,NOW()))
+        duration=COALESCE(provider_bill_duration_seconds, duration, 0)
         WHERE COALESCE(call_status,status) IN ('initiated','queued','ringing','in-progress','ongoing')
           AND created_at < NOW() - INTERVAL 2 HOUR""")
+    # Repair rows the old rule inflated (idempotent).
+    cursor.execute("""UPDATE call_logs SET duration=COALESCE(provider_bill_duration_seconds,0)
+        WHERE failure_reason='Recovered stale call after missing final callback'
+          AND duration > COALESCE(provider_bill_duration_seconds,0)""")
 
     cursor.execute("SHOW COLUMNS FROM conversations")
     conversation_columns = [col["Field"] for col in cursor.fetchall()]

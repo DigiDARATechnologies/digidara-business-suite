@@ -129,20 +129,63 @@ def estimate_openai_cost_usd(
     return total / ONE_MILLION
 
 
-def provider_cost_summary(openai_usd: Any, telephony_usd: Any) -> dict[str, float]:
+# Voice providers bill per character spoken. Defaults are list-price
+# estimates (ElevenLabs Creator: $22 / 100k credits, 1 credit per character);
+# set the env var to your plan's real rate.
+TTS_USD_PER_1K_CHARS = {
+    "elevenlabs": ("ELEVENLABS_USD_PER_1K_CHARS", "0.22"),
+    "sarvam": ("SARVAM_USD_PER_1K_CHARS", "0.02"),
+}
+
+
+def estimate_tts_cost_usd(provider: str, characters: Any) -> float:
+    env_name, default = TTS_USD_PER_1K_CHARS.get((provider or "").lower(), ("", "0"))
+    rate = _decimal_env(env_name, default) if env_name else Decimal(default)
+    return float(Decimal(str(characters or 0)) * rate / Decimal(1000))
+
+
+def backfill_tts_characters(db: Any) -> int:
+    """Older calls logged voice usage as "1 call". Re-count them from what the
+    AI said in the transcript (the text the voice provider spoke). Idempotent."""
+    cur = db.cursor()
+    cur.execute(
+        """SELECT u.id, u.provider, l.transcript FROM shared_service_usage u
+           JOIN call_logs l ON l.id = CAST(u.resource_id AS UNSIGNED) AND l.tenant_id = u.tenant_id
+           WHERE u.service='speech_synthesis' AND u.unit='call' AND u.resource_type='call_log'"""
+    )
+    rows = cur.fetchall()
+    for row in rows:
+        spoken = sum(
+            len(line.split(":", 1)[1].strip())
+            for line in (row.get("transcript") or "").splitlines()
+            if line.lower().startswith("assistant:")
+        )
+        cur.execute(
+            "UPDATE shared_service_usage SET quantity=%s, unit='character', estimated_cost_usd=%s WHERE id=%s",
+            (spoken, estimate_tts_cost_usd(row["provider"], spoken), row["id"]),
+        )
+    db.commit()
+    return len(rows)
+
+
+def provider_cost_summary(openai_usd: Any, telephony_usd: Any, voice_usd: Any = 0) -> dict[str, float]:
     """Present OpenAI and Plivo costs with independent INR conversion rates."""
     openai = Decimal(str(openai_usd or 0))
     telephony = Decimal(str(telephony_usd or 0))
     openai_rate = _decimal_env("USD_TO_INR_RATE", "96.16")
     plivo_rate = _decimal_env("PLIVO_USD_TO_INR_RATE", "80.00")
+    voice = Decimal(str(voice_usd or 0))
     openai_inr = openai * openai_rate
     plivo_inr = telephony * plivo_rate
+    voice_inr = voice * openai_rate
     return {
+        "voice_estimated_usd": float(voice),
+        "voice_estimated_inr": round(float(voice_inr), 2),
         "openai_estimated_usd": float(openai),
         "openai_estimated_inr": round(float(openai_inr), 2),
         "plivo_recorded_usd": float(telephony),
         "plivo_recorded_inr": round(float(plivo_inr), 2),
-        "total_estimated_inr": round(float(openai_inr + plivo_inr), 2),
+        "total_estimated_inr": round(float(openai_inr + plivo_inr + voice_inr), 2),
         "openai_usd_to_inr": float(openai_rate),
         "plivo_usd_to_inr": float(plivo_rate),
     }

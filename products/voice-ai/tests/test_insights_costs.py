@@ -17,7 +17,7 @@ class InsightsCostPresentationTests(unittest.TestCase):
             "openai_usd": Decimal("0.70316548"),
             "telephony_usd": Decimal("0.09"),
         }
-        cursor.fetchall.side_effect = [[{
+        cursor.fetchall.side_effect = [[], [{
             "id": 1,
             "name": "dhanush",
             "calls": 3,
@@ -40,7 +40,8 @@ class InsightsCostPresentationTests(unittest.TestCase):
         self.assertEqual(result["total_estimated_inr"], 74.82)
         self.assertEqual(result["total_inr"], 74.82)
         self.assertEqual(result["customers"][0]["total_estimated_inr"], 74.82)
-        self.assertEqual(cursor.execute.call_count, 3)
+        # totals, customers, shared services + voice totals and voice per call
+        self.assertEqual(cursor.execute.call_count, 5)
         self.assertEqual(result["shared_services"][0]["provider"], "openai")
 
 

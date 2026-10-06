@@ -65,12 +65,19 @@ def usage_summary(admin=Depends(current_admin), db=Depends(get_db)):
     """Provider-token credits and costs, grouped by the customer who consumed them."""
     cur = db.cursor()
     tenant_id = admin["tenant_id"]
+    voice = one(cur, """SELECT COALESCE(SUM(quantity),0) characters,COALESCE(SUM(estimated_cost_usd),0) usd
+        FROM shared_service_usage WHERE tenant_id=%s AND service='speech_synthesis' AND unit='character'""", (tenant_id,))
+    cur.execute("""SELECT CAST(u.resource_id AS UNSIGNED) call_id,SUM(u.estimated_cost_usd) usd
+        FROM shared_service_usage u WHERE u.tenant_id=%s AND u.service='speech_synthesis'
+          AND u.resource_type='call_log' GROUP BY call_id""", (tenant_id,))
+    voice_by_call = {row["call_id"]: row["usd"] or 0 for row in cur.fetchall()}
     totals = one(cur, """SELECT COUNT(*) calls,COALESCE(SUM(duration),0) seconds,
         COALESCE(SUM(input_audio_tokens+output_audio_tokens+input_text_tokens+output_text_tokens),0) tokens,
         COALESCE(SUM(estimated_openai_cost_usd),0) openai_usd,
         COALESCE(SUM(estimated_telephony_cost_usd),0) telephony_usd
         FROM call_logs WHERE tenant_id=%s""", (tenant_id,))
     cur.execute("""SELECT c.id,c.name,COUNT(l.id) calls,COALESCE(SUM(l.duration),0) seconds,
+        GROUP_CONCAT(l.id) call_ids,
         COALESCE(SUM(l.input_audio_tokens+l.output_audio_tokens+l.input_text_tokens+l.output_text_tokens),0) tokens,
         COALESCE(SUM(l.estimated_openai_cost_usd),0) openai_usd,
         COALESCE(SUM(l.estimated_telephony_cost_usd),0) telephony_usd
@@ -80,12 +87,14 @@ def usage_summary(admin=Depends(current_admin), db=Depends(get_db)):
         GROUP BY c.id,c.name ORDER BY openai_usd+telephony_usd DESC""", (tenant_id,))
     customers = cur.fetchall()
     for row in customers:
-        costs = provider_cost_summary(row.get("openai_usd"), row.get("telephony_usd"))
+        ids = [int(i) for i in str(row.pop("call_ids", None) or "").split(",") if i]
+        row["voice_usd"] = sum(float(voice_by_call.get(i, 0)) for i in ids)
+        costs = provider_cost_summary(row.get("openai_usd"), row.get("telephony_usd"), row["voice_usd"])
         row.update(costs)
         # Backward-compatible aliases for existing API consumers.
-        row["total_usd"] = costs["openai_estimated_usd"] + costs["plivo_recorded_usd"]
+        row["total_usd"] = costs["openai_estimated_usd"] + costs["plivo_recorded_usd"] + costs["voice_estimated_usd"]
         row["total_inr"] = costs["total_estimated_inr"]
-    total_costs = provider_cost_summary(totals.get("openai_usd"), totals.get("telephony_usd"))
+    total_costs = provider_cost_summary(totals.get("openai_usd"), totals.get("telephony_usd"), voice.get("usd"))
     cur.execute("""SELECT provider,service,COUNT(*) requests,COALESCE(SUM(quantity),0) quantity,
         COALESCE(SUM(estimated_cost_usd),0) estimated_cost_usd
         FROM shared_service_usage WHERE tenant_id=%s
@@ -95,7 +104,8 @@ def usage_summary(admin=Depends(current_admin), db=Depends(get_db)):
     return {
         **totals,
         **total_costs,
-        "total_usd": total_costs["openai_estimated_usd"] + total_costs["plivo_recorded_usd"],
+        "total_usd": total_costs["openai_estimated_usd"] + total_costs["plivo_recorded_usd"] + total_costs["voice_estimated_usd"],
+        "voice_characters": int(voice.get("characters") or 0),
         "total_inr": total_costs["total_estimated_inr"],
         "usd_to_inr": total_costs["openai_usd_to_inr"],
         "shared_services": shared_services,

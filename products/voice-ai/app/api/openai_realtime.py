@@ -85,6 +85,7 @@ from app.services.elevenlabs_tts_service import (
 from app.services.usage_cost_service import (
     COST_ESTIMATION_VERSION,
     estimate_openai_cost_usd,
+    estimate_tts_cost_usd,
 )
 from app.services.conversation_policy_service import (
     CONVERSATION_POLICY_PROFILE,
@@ -1129,6 +1130,8 @@ async def openai_realtime(
     # response.done, so the farewell hangup must wait for every queued
     # response to be synthesised and sent before timing the playback.
     tts_finalizes_pending = 0
+    # Characters sent to the external voice (ElevenLabs/Sarvam) -- what it bills on.
+    tts_characters = 0
     tts_queue_drained = asyncio.Event()
     tts_queue_drained.set()
 
@@ -1690,7 +1693,7 @@ async def openai_realtime(
                 further Tamil audio for no visible reason.
                 """
                 nonlocal sarvam_session, sarvam_session_response_id
-                nonlocal tts_finalizes_pending
+                nonlocal tts_finalizes_pending, tts_characters
                 while True:
                     item = await sarvam_speak_queue.get()
                     queue_wait_s = time.monotonic() - item.enqueued_at
@@ -1726,6 +1729,7 @@ async def openai_realtime(
                         )
                         continue
                     started_at = time.monotonic()
+                    tts_characters += len(item.text or "")
                     try:
                         session = await acquire_sarvam_session(
                             item.response_id, item.timing_item_id, item.playback_item_id,
@@ -3509,10 +3513,11 @@ async def openai_realtime(
                         cur.execute(
                             """INSERT INTO shared_service_usage
                                (tenant_id,provider,service,operation,quantity,unit,
-                                resource_type,resource_id,result)
-                               VALUES (%s,%s,'speech_synthesis','call',1,'call',
+                                estimated_cost_usd,resource_type,resource_id,result)
+                               VALUES (%s,%s,'speech_synthesis','call',%s,'character',%s,
                                        'call_log',%s,'success')""",
-                            (row["tenant_id"], tts_provider, str(row["id"])),
+                            (row["tenant_id"], tts_provider, tts_characters,
+                             estimate_tts_cost_usd(tts_provider, tts_characters), str(row["id"])),
                         )
                     db.commit()
             except Exception as exc:

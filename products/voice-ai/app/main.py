@@ -131,6 +131,18 @@ async def lifespan(app: FastAPI):
                 db.close()
         except Exception as e:
             print(f"[Startup] Tenant inbound application sync failed: {e}")
+        try:
+            from app.database.db import get_db_connection
+            from app.services.usage_cost_service import backfill_tts_characters
+            db = get_db_connection()
+            try:
+                fixed = backfill_tts_characters(db)
+                if fixed:
+                    print(f"[Startup] Voice usage re-counted in characters for {fixed} calls")
+            finally:
+                db.close()
+        except Exception as e:
+            print(f"[Startup] Voice usage backfill failed: {e}")
 
     threading.Thread(target=_sync_plivo_inbound_urls, daemon=True).start()
 
