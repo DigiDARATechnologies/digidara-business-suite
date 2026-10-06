@@ -107,6 +107,45 @@ def create_checkout(
             "This plan is not yet available for checkout (no Razorpay plan configured).",
         )
 
+    # One live subscription per workspace (QA 2026-10-06: the same plan could
+    # be bought again and again, and two plans could be "subscribed" at once).
+    cursor.execute(
+        "SELECT s.razorpay_subscription_id, s.plan_code, s.status, p.name AS plan_name "
+        "FROM subscriptions s LEFT JOIN plans p ON p.code=s.plan_code "
+        "WHERE s.tenant_id=%s AND s.status IN (" + ",".join(["%s"] * len(_LIVE_STATUSES)) + ") "
+        "ORDER BY s.id DESC LIMIT 1",
+        (admin["tenant_id"], *_LIVE_STATUSES),
+    )
+    live = cursor.fetchone()
+    if live:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"You're already subscribed to {live.get('plan_name') or live['plan_code']}. "
+            "Cancel it before choosing another plan.",
+        )
+    # An unpaid checkout for the same plan is reused instead of creating another;
+    # unpaid checkouts for other plans are cancelled so only one can complete.
+    cursor.execute(
+        "SELECT razorpay_subscription_id, plan_code FROM subscriptions "
+        "WHERE tenant_id=%s AND status='created' ORDER BY id DESC",
+        (admin["tenant_id"],),
+    )
+    for pending in cursor.fetchall() or []:
+        if pending["plan_code"] == body.plan_code:
+            return CheckoutOut(
+                razorpay_subscription_id=pending["razorpay_subscription_id"],
+                razorpay_key_id=razorpay_service.key_id(),
+                plan_code=body.plan_code,
+            )
+        try:
+            razorpay_service.cancel_subscription(pending["razorpay_subscription_id"], cancel_at_cycle_end=False)
+        except Exception as exc:  # best effort: it was never paid
+            print(f"[Billing] could not cancel unpaid checkout {pending['razorpay_subscription_id']}: {exc}")
+        cursor.execute(
+            "UPDATE subscriptions SET status='cancelled' WHERE razorpay_subscription_id=%s",
+            (pending["razorpay_subscription_id"],),
+        )
+
     cursor.execute(
         "SELECT razorpay_customer_id, name FROM tenants WHERE id=%s", (admin["tenant_id"],)
     )
@@ -163,14 +202,24 @@ def cancel_subscription(admin: dict = Depends(current_admin), db=Depends(get_db)
     return get_subscription(admin=admin, db=db)
 
 
-_TERMINAL_TO_ORG_STATUS = {
-    "activated": "active",
-    "charged": "active",
-    "completed": "cancelled",
-    "cancelled": "cancelled",
-    "halted": "past_due",
+# Razorpay subscription statuses -> what the workspace gets. "created" and
+# "authenticated" mean checkout was opened / the card was entered but nothing
+# has been charged: the workspace must not get the plan yet. QA 2026-10-06:
+# the old map used event names ("activated", "charged") that never match a
+# status, so every unknown status -- including "authenticated" -- fell back to
+# "active" and the plan was granted before any payment.
+_GRANTS_PLAN = {"active"}
+_UNPAID = {"created", "authenticated"}
+_ORG_STATUS = {
+    "active": "active",
     "pending": "past_due",
+    "halted": "past_due",
+    "paused": "paused",
+    "cancelled": "cancelled",
+    "completed": "cancelled",
+    "expired": "cancelled",
 }
+_LIVE_STATUSES = ("active", "authenticated", "pending", "halted")
 
 
 @router.post("/webhook", summary="Razorpay webhook receiver (signature-verified, not admin-gated)")
@@ -220,18 +269,30 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
             (razorpay_subscription_id,),
         )
         sub = cursor.fetchone()
-        if sub:
-            org_status = _TERMINAL_TO_ORG_STATUS.get(razorpay_status, sub.get("status") or "active")
+        if sub and razorpay_status in _GRANTS_PLAN:
+            # Paid: the workspace gets this plan, its call limit and period.
             cursor.execute(
                 "UPDATE tenants o "
                 "JOIN plans p ON p.code=%s "
-                "SET o.subscription_status=%s, o.plan_code=%s, o.monthly_call_limit=p.monthly_call_limit, "
+                "SET o.subscription_status='active', o.plan_code=%s, o.monthly_call_limit=p.monthly_call_limit, "
                 "    o.current_period_start=FROM_UNIXTIME(%s), o.current_period_end=FROM_UNIXTIME(%s) "
                 "WHERE o.id=%s",
                 (
-                    sub["plan_code"], org_status, sub["plan_code"],
+                    sub["plan_code"], sub["plan_code"],
                     entity.get("current_start"), entity.get("current_end"),
                     sub["tenant_id"],
+                ),
+            )
+        elif sub and razorpay_status in _ORG_STATUS and razorpay_status not in _UNPAID:
+            # Payment trouble or the end of a subscription only affects the
+            # workspace if it is the plan the workspace is actually on.
+            cursor.execute(
+                "UPDATE tenants SET subscription_status=%s WHERE id=%s AND plan_code=%s "
+                "AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.tenant_id=%s "
+                "AND s.status='active' AND s.razorpay_subscription_id<>%s)",
+                (
+                    _ORG_STATUS[razorpay_status], sub["tenant_id"], sub["plan_code"],
+                    sub["tenant_id"], razorpay_subscription_id,
                 ),
             )
 

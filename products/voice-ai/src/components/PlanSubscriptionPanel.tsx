@@ -47,7 +47,10 @@ export function PlanSubscriptionPanel() {
         theme: { color: "#0057c2" },
         handler: () => {
           toast.success("Payment received — your plan updates within a minute.");
+          // The plan is applied only when Razorpay confirms the payment (webhook),
+          // so check again for a short while instead of once.
           subscription.refetch();
+          [5000, 15000, 30000, 60000].forEach((delay) => setTimeout(() => subscription.refetch(), delay));
         },
         modal: {
           ondismiss: () => setCheckingOutPlan(null),
@@ -76,6 +79,8 @@ export function PlanSubscriptionPanel() {
 
   const activePlanCode = subscription.data?.plan_code;
   const status = subscription.data?.subscription_status;
+  // One live subscription per workspace: other plans can be chosen after cancelling.
+  const hasLivePlan = status === "active" || status === "past_due";
 
   return (
     <section className="panel">
@@ -106,9 +111,10 @@ export function PlanSubscriptionPanel() {
               ) : (
                 <Button
                   onClick={() => subscribe(plan.code)}
-                  disabled={checkingOutPlan === plan.code}
+                  disabled={checkingOutPlan === plan.code || hasLivePlan}
+                  title={hasLivePlan ? "Cancel your current plan before choosing another" : undefined}
                 >
-                  {checkingOutPlan === plan.code ? "Opening checkout…" : "Subscribe"}
+                  {checkingOutPlan === plan.code ? "Opening checkout…" : hasLivePlan ? "Cancel current plan to switch" : "Subscribe"}
                 </Button>
               )}
             </article>

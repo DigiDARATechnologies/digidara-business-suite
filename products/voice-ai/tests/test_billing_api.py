@@ -85,8 +85,10 @@ class CreateCheckoutTests(unittest.TestCase):
         db = MagicMock()
         cursor = MagicMock()
         db.cursor.return_value = cursor
+        cursor.fetchall.return_value = []  # no unpaid checkouts
         cursor.fetchone.side_effect = [
             {"razorpay_plan_id": "plan_abc"},
+            None,  # no live subscription
             {"razorpay_customer_id": None, "name": "Acme Corp"},
         ]
         with (
@@ -108,8 +110,10 @@ class CreateCheckoutTests(unittest.TestCase):
         db = MagicMock()
         cursor = MagicMock()
         db.cursor.return_value = cursor
+        cursor.fetchall.return_value = []  # no unpaid checkouts
         cursor.fetchone.side_effect = [
             {"razorpay_plan_id": "plan_abc"},
+            None,  # no live subscription
             {"razorpay_customer_id": "cust_existing", "name": "Acme Corp"},
         ]
         with (
@@ -129,8 +133,10 @@ class CreateCheckoutTests(unittest.TestCase):
         db = MagicMock()
         cursor = MagicMock()
         db.cursor.return_value = cursor
+        cursor.fetchall.return_value = []  # no unpaid checkouts
         cursor.fetchone.side_effect = [
             {"razorpay_plan_id": "plan_abc"},
+            None,  # no live subscription
             {"razorpay_customer_id": "cust_existing", "name": "Acme Corp"},
         ]
         with patch.object(
@@ -207,7 +213,7 @@ class WebhookTests(unittest.TestCase):
             "id": "evt_2",
             "event": "subscription.activated",
             "payload": {"subscription": {"entity": {
-                "id": "sub_1", "status": "activated",
+                "id": "sub_1", "status": "active",  # Razorpay subscription status (not the event name)
                 "current_start": 1700000000, "current_end": 1702592000,
             }}},
         }
