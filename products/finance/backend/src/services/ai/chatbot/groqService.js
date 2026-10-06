@@ -3,6 +3,8 @@ const DEFAULT_MODEL = 'llama-3.3-70b-versatile';
 const DEFAULT_TIMEOUT_MS = 25000; // Increased for tool calling
 const MAX_RETRIES = 1;
 
+const getApiKey = () => String(process.env.GROQ_API_KEY || '').trim();
+
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const getTimeout = () => {
@@ -10,7 +12,7 @@ const getTimeout = () => {
   return Number.isFinite(configured) ? Math.min(Math.max(configured, 3000), 30000) : DEFAULT_TIMEOUT_MS;
 };
 
-const requestCompletion = async ({ messages, tools, userId }) => {
+const requestCompletion = async ({ messages, tools, userId, apiKey }) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), getTimeout());
 
@@ -18,7 +20,7 @@ const requestCompletion = async ({ messages, tools, userId }) => {
     return await fetch(GROQ_API_URL, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${process.env.GROQ_API_KEY || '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'}`,
+        Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -37,16 +39,15 @@ const requestCompletion = async ({ messages, tools, userId }) => {
   }
 };
 
-const GROQ_API_KEY = process.env.GROQ_API_KEY || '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';
-
 export const getGroqAgentCompletion = async ({ messages, tools, userId }) => {
   if (String(process.env.GROQ_DISABLED || '').toLowerCase() === 'true') return null;
-  if (!GROQ_API_KEY) return null;
+  const apiKey = getApiKey();
+  if (!apiKey) return null;
 
   let response;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
     try {
-      response = await requestCompletion({ messages, tools, userId });
+      response = await requestCompletion({ messages, tools, userId, apiKey });
     } catch (error) {
       if (attempt < MAX_RETRIES && (error.name === 'AbortError' || error.cause?.code)) continue;
       throw error;
@@ -74,7 +75,7 @@ export const getGroqAgentCompletion = async ({ messages, tools, userId }) => {
 
 export const getGroqReply = async ({ message, intent, financeContext = null, knowledgeContext = null, userId }) => {
   if (String(process.env.GROQ_DISABLED || '').toLowerCase() === 'true') return null;
-  if (!GROQ_API_KEY) return null;
+  if (!getApiKey()) return null;
 
   const verifiedContext = {
     intent,

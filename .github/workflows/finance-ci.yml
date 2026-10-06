@@ -39,6 +39,9 @@ jobs:
         working-directory: products/finance/frontend
       - run: node --check src/server.js && node --input-type=module -e "import('./src/app.js')"
         working-directory: products/finance/backend
+      - name: Verify finance chatbot fallback
+        run: node --test tests/unit/ai/agentLoopFallback.test.js
+        working-directory: products/finance/backend
       - name: Validate compose configuration
         working-directory: products/finance
         env:

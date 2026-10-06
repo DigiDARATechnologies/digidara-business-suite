@@ -52,7 +52,18 @@ export const askChatbot = asyncHandler(async (req, res) => {
 
   // If it's a finance intent, we use the agent loop which has tools available
   if (isFinanceIntent(intent) || intent === 'finance_summary') {
-    const agentResult = await executeAgentLoop(message, history, req.user.tenantId, req.user?.id);
+    // Always prepare a verified database response first. The model can improve the
+    // presentation, but a disabled, unavailable, or empty provider must never make
+    // core finance questions unusable.
+    const financeContext = await buildFinanceContext({ intent, message }, req.user.tenantId);
+    const fallbackReply = buildFinanceFallbackReply(financeContext, message);
+    const agentResult = await executeAgentLoop(
+      message,
+      history,
+      req.user.tenantId,
+      req.user?.id,
+      fallbackReply,
+    );
     
     // Increment usage
     try {

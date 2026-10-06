@@ -20,7 +20,15 @@ Follow these strict rules:
 You MUST always return the final response as a JSON string matching one of the formats above. Do NOT wrap it in markdown code blocks.
 `;
 
-export const executeAgentLoop = async (userMessage, conversationHistory, tenantId, userId) => {
+export const executeAgentLoop = async (userMessage, conversationHistory, tenantId, userId, fallbackReply = '') => {
+  const safeFallback = String(fallbackReply || '').trim();
+  const fallbackResult = (reason) => ({
+    reply: safeFallback || 'The AI service is temporarily unavailable. Please try again shortly.',
+    type: 'text',
+    source: safeFallback ? 'live_database_fallback' : 'error',
+    fallbackUsed: true,
+    fallbackReason: reason,
+  });
   const messages = [
     { role: 'system', content: SYSTEM_PROMPT },
   ];
@@ -55,19 +63,11 @@ export const executeAgentLoop = async (userMessage, conversationHistory, tenantI
       });
     } catch (error) {
       console.error("[Agent Loop] LLM call failed:", error.message);
-      return {
-        reply: "I am having trouble connecting to the AI service right now.",
-        source: "error",
-        fallbackUsed: true
-      };
+      return fallbackResult('provider_error');
     }
     
     if (!completionMessage) {
-      return {
-        reply: "I could not generate a response.",
-        source: "error",
-        fallbackUsed: true
-      };
+      return fallbackResult('provider_unavailable');
     }
     
     // Add the assistant's message to the history
@@ -137,10 +137,5 @@ export const executeAgentLoop = async (userMessage, conversationHistory, tenantI
     }
   }
   
-  return {
-    reply: "I reached my thinking limit for this request. Could you simplify the question?",
-    type: "text",
-    source: "error",
-    fallbackUsed: true
-  };
+  return fallbackResult('iteration_limit');
 };
