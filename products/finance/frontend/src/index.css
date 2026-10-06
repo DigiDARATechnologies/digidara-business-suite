@@ -483,7 +483,7 @@
     display: none !important;
   }
   body.printing-ai-report > * {
-    display: block !important;
+    display: none !important;
   }
   body.printing-ai-report * {
     visibility: hidden !important;
@@ -494,18 +494,38 @@
   }
   body.printing-ai-report #ai-report-preview {
     display: block !important;
-    position: absolute;
-    inset: 0;
+    position: static !important;
     width: 100%;
     max-width: none;
     border: 0;
     border-radius: 0;
     box-shadow: none;
   }
+  body.printing-ai-report .formal-report-modal {
+    position: static !important;
+    display: block !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  body.printing-ai-report > .formal-report-modal {
+    display: block !important;
+  }
+  body.printing-ai-report .formal-report-modal > .flex-1 {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  body.printing-ai-report #ai-report-export-source {
+    display: none !important;
+  }
   body.printing-ai-report #ai-report-preview section,
   body.printing-ai-report #ai-report-preview footer {
-    break-inside: avoid;
-    page-break-inside: avoid;
+    break-inside: auto;
+    page-break-inside: auto;
   }
   body:not(.printing-ai-report) > * {
     display: none !important;
@@ -582,10 +602,8 @@ body.formal-report-open .chatbot-widget {
     font-size: 11px;
   }
 
-  .formal-report-document .report-section,
   .formal-report-document .management-decision-print,
-  .formal-report-document .report-metric,
-  .formal-report-document .report-footer {
+  .formal-report-document .report-metric {
     break-inside: avoid;
     page-break-inside: avoid;
   }
