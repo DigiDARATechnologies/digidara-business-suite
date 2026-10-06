@@ -37,6 +37,9 @@ class ChatRequest(BaseModel):
 
 
 PLAYGROUND_HISTORY_TURNS = 10
+# Above this, include only the best-matching knowledge for the message: the
+# whole base made Groq refuse the request (8k tokens/minute on its free tier).
+PLAYGROUND_FULL_KNOWLEDGE_MAX_CHARS = 12000
 
 
 def _playground_history(data: ChatRequest) -> list[dict]:
@@ -54,7 +57,8 @@ def _playground_prompt(db, tenant_id: int, campaign_id: int, prompt: str, langua
     lang = "ta" if language == "tamil" else "en"
     try:
         knowledge = get_full_knowledge(lang, tenant_id=tenant_id, db=db, campaign_id=campaign_id)
-        if knowledge is None:  # too large to include whole: best matches for this message
+        if knowledge is None or len(knowledge) > PLAYGROUND_FULL_KNOWLEDGE_MAX_CHARS:
+            # too large to include whole: best matches for this message
             knowledge = memory_kb_search(message, lang=lang, top_k=5, tenant_id=tenant_id, db=db, campaign_id=campaign_id)
     except Exception as exc:
         print(f"[Playground] knowledge unavailable: {type(exc).__name__}: {exc}")
@@ -312,10 +316,14 @@ def chat(
 
     language = _playground_language(data.language, prompt)
     prompt = _playground_prompt(db, admin["tenant_id"], campaign_id, prompt, language, data.message)
-    reply = generate_response(
-        _tamil_only_prompt(prompt) if language == "tamil" else prompt,
-        data.message, history=_playground_history(data), language=language,
-    )
+    try:
+        reply = generate_response(
+            _tamil_only_prompt(prompt) if language == "tamil" else prompt,
+            data.message, history=_playground_history(data), language=language,
+        )
+    except Exception as exc:
+        print(f"[Playground] reply failed: {type(exc).__name__}: {str(exc)[:200]}")
+        return {"error": "The AI provider could not answer just now. Please try again in a moment."}
     _record_chat_usage(db, admin["tenant_id"], "campaign_chat", str(campaign_id))
 
     return {
@@ -350,9 +358,13 @@ def chat_with_customer(
     save_conversation(db, customer_id, "user", data.message)
 
     # Generate response
-    reply = generate_response(
-        prompt, data.message, history=_playground_history(data), language=language,
-    )
+    try:
+        reply = generate_response(
+            prompt, data.message, history=_playground_history(data), language=language,
+        )
+    except Exception as exc:
+        print(f"[Playground] reply failed: {type(exc).__name__}: {str(exc)[:200]}")
+        return {"error": "The AI provider could not answer just now. Please try again in a moment."}
     _record_chat_usage(db, tenant_id, "customer_campaign_chat", str(campaign_id))
 
     # Save AI response to conversation history

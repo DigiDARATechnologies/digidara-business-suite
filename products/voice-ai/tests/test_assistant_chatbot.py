@@ -153,5 +153,31 @@ class PlaygroundTests(unittest.TestCase):
         self.assertEqual(full.call_args.kwargs["campaign_id"], 5)
 
 
+class PlaygroundNetworkErrorTests(unittest.TestCase):
+    """Playground showed "Network Error": Groq refused the request (413, over
+    its 8k tokens/minute) and the endpoint crashed with a 500."""
+
+    def test_large_knowledge_is_trimmed_to_best_matches(self):
+        big = "x" * (chat.PLAYGROUND_FULL_KNOWLEDGE_MAX_CHARS + 1)
+        with patch.object(chat, "get_full_knowledge", return_value=big),              patch.object(chat, "memory_kb_search", return_value="TOP MATCHES") as search,              patch.object(chat, "list_branches", return_value=[]):
+            prompt = chat._playground_prompt(MagicMock(), 42, 5, "P", "english", "fees?")
+        self.assertIn("TOP MATCHES", prompt)
+        self.assertNotIn(big, prompt)
+        self.assertEqual(search.call_args.kwargs["campaign_id"], 5)
+
+    def test_provider_failure_returns_a_message_not_a_crash(self):
+        with patch.object(chat, "get_campaign_prompt", return_value="P"),              patch.object(chat, "_playground_prompt", return_value="P"),              patch.object(chat, "generate_response", side_effect=RuntimeError("413")):
+            out = chat.chat(27, chat.ChatRequest(message="hi"), admin=ADMIN, db=MagicMock())
+        self.assertIn("error", out)
+
+    def test_groq_refusal_falls_back_to_openai(self):
+        from app.services import groq_service
+        failing = MagicMock()
+        failing.chat.completions.create.side_effect = RuntimeError("413 too large")
+        with patch.object(groq_service, "_is_mock", False), patch.object(groq_service, "client", failing),              patch.object(groq_service, "_build_grounded_system_prompt", return_value="S"),              patch.object(groq_service, "_chat_completion_via_openai", return_value="from openai") as openai:
+            self.assertEqual(groq_service.generate_response("P", "hi"), "from openai")
+        openai.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

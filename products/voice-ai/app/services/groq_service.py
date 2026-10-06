@@ -198,8 +198,14 @@ def generate_response(
             print(f"[Groq] OpenAI fallback failed, showing the simulation message: {type(exc).__name__}: {exc}")
             return "AI response simulation: Please configure GROQ_API_KEY."
     else:
-        response = client.chat.completions.create(model=FAST_MODEL, messages=messages)
-        reply = response.choices[0].message.content or ""
+        try:
+            response = client.chat.completions.create(model=FAST_MODEL, messages=messages)
+            reply = response.choices[0].message.content or ""
+        except Exception as exc:
+            # Groq's on-demand tier refuses requests over its tokens-per-minute
+            # limit (413/429); answer through OpenAI instead of failing.
+            print(f"[Groq] request failed, using OpenAI: {type(exc).__name__}: {str(exc)[:200]}")
+            reply = _chat_completion_via_openai(messages)
     return _strip_function_tags(reply).strip()
 
 
