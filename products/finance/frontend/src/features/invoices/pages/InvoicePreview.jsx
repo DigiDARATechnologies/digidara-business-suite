@@ -13,7 +13,6 @@ import {
   getInvoiceFinancials,
 } from "../../../utils/exportUtils";
 import { useToast } from "../../../context/ToastContext";
-import logoImg from "../../../assets/logos/DD logo.jpg";
 
 const money = (value) => Number(value || 0).toLocaleString("en-IN", {
   minimumFractionDigits: 2,
@@ -121,7 +120,7 @@ export default function InvoicePreview() {
         <div id="invoice-print-preview" className="min-h-[1120px] min-w-[740px] border border-neutral-700 text-[11px] leading-snug">
           <div className="grid min-h-[158px] grid-cols-[142px_1fr_186px] border-b border-neutral-700">
             <div className="flex items-center justify-center p-2">
-              <img src={logoImg} alt="DigiDARA logo" className="h-[136px] w-[136px] object-contain" />
+              {companyProfile.logoDataUrl ? <img src={companyProfile.logoDataUrl} alt={`${companyProfile.companyName || "Company"} logo`} className="h-[136px] w-[136px] object-contain" /> : null}
             </div>
             <div className="p-4">
               <h2 className="whitespace-nowrap text-[16px] font-black leading-tight">{companyProfile.companyName || companyProfile.name || "Finance Team"}</h2>

@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import CompanyProfile from '../../models/CompanyProfile.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
-const logoPath = path.join(root, 'frontend', 'src', 'assets', 'logos', 'DD logo.jpg');
 const signaturePath = path.join(root, 'frontend', 'public', 'assets', 'DD Signature.png');
 const clean = (value, fallback = '') => String(value ?? '').replace(/[\u2010-\u2015]/g, '-').trim() || fallback;
 const date = (value) => value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Not set';
@@ -16,6 +15,10 @@ const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 
 const belowHundred = (value) => value < 20 ? small[value] : `${tens[Math.floor(value / 10)]}${value % 10 ? ` ${small[value % 10]}` : ''}`;
 const belowThousand = (value) => `${Math.floor(value / 100) ? `${small[Math.floor(value / 100)]} Hundred` : ''}${Math.floor(value / 100) && value % 100 ? ' ' : ''}${value % 100 ? belowHundred(value % 100) : ''}`;
 const amountWords = (value) => { let remaining = Math.round(number(value)); if (!remaining) return 'Indian Rupee Zero Only'; const groups = [[10000000, 'Crore'], [100000, 'Lakh'], [1000, 'Thousand']]; const parts = []; for (const [divisor, label] of groups) { const group = Math.floor(remaining / divisor); if (group) parts.push(`${belowThousand(group)} ${label}`); remaining %= divisor; } if (remaining) parts.push(belowThousand(remaining)); return `Indian Rupee ${parts.join(' ')} Only`; };
+const logoBuffer = (dataUrl) => {
+  const match = String(dataUrl || '').match(/^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/);
+  return match ? Buffer.from(match[1], 'base64') : null;
+};
 
 export const buildPaidInvoicePdf = async (invoice) => {
   const savedCompany = await CompanyProfile.findOne({ where: { tenantId: invoice.tenantId } }).catch(() => null);
@@ -26,6 +29,7 @@ export const buildPaidInvoicePdf = async (invoice) => {
     phone: savedCompany?.phone || '',
     email: savedCompany?.email || '',
     website: savedCompany?.website || '',
+    logoDataUrl: savedCompany?.logoDataUrl || '',
   };
   const recipient = invoice.student || invoice.client; const recipientName = clean(recipient?.name || recipient?.clientName || invoice.clientName, 'Customer'); const recipientEmail = clean(recipient?.email || invoice.clientEmail);
   const items = invoice.items?.length ? invoice.items : [{ description: invoice.description || 'Invoice amount', quantity: 1, unitPrice: invoice.amount, lineSubtotal: invoice.subtotal || invoice.amount, taxRate: 0, taxAmount: 0 }];
@@ -37,8 +41,8 @@ export const buildPaidInvoicePdf = async (invoice) => {
     const left = 40; const right = 555; const width = 515; const border = '#525252';
     doc.rect(left, 45, width, 748).lineWidth(0.7).strokeColor(border).stroke();
     doc.rect(left, 45, width, 112).stroke();
-    const isDigiDARA = company.companyName?.toLowerCase().includes('digidara');
-    if (isDigiDARA && fs.existsSync(logoPath)) { try { doc.image(logoPath, 48, 50, { fit: [104, 100] }); } catch {} }
+    const savedLogo = logoBuffer(company.logoDataUrl);
+    if (savedLogo) { try { doc.image(savedLogo, 48, 50, { fit: [104, 100] }); } catch {} }
     doc.font('Helvetica-Bold').fontSize(11).fillColor('#111111').text(company.companyName, 174, 57, { width: 365 });
     doc.font('Helvetica').fontSize(7.2).text(company.address, 174, 76, { width: 250, lineGap: 2 });
     doc.text(`GSTIN: ${company.gst}\nContact: ${company.phone} | ${company.email}\n${company.website}`, 300, 98, { width: 239, align: 'right', lineGap: 2 });

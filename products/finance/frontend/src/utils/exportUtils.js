@@ -3,7 +3,6 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from '@e965/xlsx';
 import { saveAs } from 'file-saver';
 import html2canvas from 'html2canvas';
-import logoImg from '../assets/logos/DD logo.jpg';
 
 // html2canvas does not support CSS Color 4 oklch() values. The application
 // palette uses them in generated styles, so translate them to sRGB only while
@@ -293,7 +292,7 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const financials = getInvoiceFinancials(invoice);
-  const logoBase64 = await toBase64(logoImg, { format: 'image/jpeg' });
+  const logoBase64 = profile?.logoDataUrl || null;
   const signatureBase64 = await getCleanSignatureDataUrl();
   const left = 14;
   const top = 18;
@@ -317,9 +316,9 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
 
   doc.rect(left, top, width, 40);
   const companyName = profile.companyName || profile.name || 'Finance Team';
-  const isDigidara = companyName.toLowerCase().includes('digidara');
-  if (logoBase64 && isDigidara) {
-    doc.addImage(logoBase64, 'JPEG', left + 3, top + 1.5, 40, 37);
+  if (logoBase64) {
+    const logoFormat = String(logoBase64).startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    doc.addImage(logoBase64, logoFormat, left + 3, top + 1.5, 40, 37);
   } else {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(20);
@@ -472,7 +471,7 @@ export const exportInvoicePDF = async (invoice = {}, companyProfile = null) => {
 
   const signatureY = detailTop + 42;
   doc.line(totalsX, signatureY, right, signatureY);
-  if (signatureBase64 && isDigidara) {
+  if (signatureBase64 && companyName.toLowerCase().includes('digidara')) {
     doc.addImage(signatureBase64, 'PNG', totalsX + 18, signatureY + 8, 58, 21, undefined, 'FAST');
   } else {
     doc.setDrawColor(0, 0, 0);
