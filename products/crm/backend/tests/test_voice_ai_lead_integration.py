@@ -13,7 +13,7 @@ os.environ["JWT_SECRET_KEY"] = "test-voice-jwt-key-over-32-bytes!!"
 
 from app import create_app
 from extensions import db
-from models import Lead, Tenant
+from models import Lead, Tenant, TenantSyncSource
 
 API_KEY = "voice-api-key"
 SIGNING_SECRET = "voice-signing-secret"
@@ -42,6 +42,8 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         db.create_all()
         db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
         db.session.flush()
+        db.session.add(TenantSyncSource(crm_tenant_id=1, source_system="voice_ai", source_tenant_id="1"))
+        db.session.commit()
         self.client = self.app.test_client()
 
     def tearDown(self):

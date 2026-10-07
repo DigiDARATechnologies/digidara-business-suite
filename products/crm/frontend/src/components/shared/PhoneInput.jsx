@@ -85,7 +85,7 @@ export default function PhoneInput({ value, onChange, required = false, placehol
           update(event.target.value, local);
         }}
       >
-        {countries.map((country) => <option value={country.code} key={`${country.label}-${country.code}`}>{country.code} {country.label}</option>)}
+        {countries.map((country) => <option value={country.code} key={`${country.label}-${country.code}`}>{country.code}</option>)}
       </select>
       <input
         ref={inputRef}

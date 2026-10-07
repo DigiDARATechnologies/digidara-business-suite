@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck } from "@tabler/icons-react";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
@@ -19,7 +19,6 @@ import CustomFields, { CustomField } from "../components/shared/CustomFields.jsx
 import CustomFilters from "../components/shared/CustomFilters.jsx";
 import { defaultValues, fieldApplies, fieldDisplay, applicableValues } from "../utils/customFields.js";
 
-const defaultStatuses = ["new", "contacted", "qualified", "won", "lost", "closed", "not_interested"];
 const KANBAN_INITIAL_RECORDS = 10;
 const statusLabelsDefault = {
   new: "New",
@@ -94,8 +93,6 @@ const emptySmartFilters = {
   created_to: "",
 };
 const advancedFilterKeys = Object.keys(emptyAdvanced);
-const statusTabs = ["all", "open", "new", "contacted", "qualified", "won", "lost", "closed", "not_interested", "converted", "hot"];
-
 function formatLeadCreatedAt(value) {
   if (!value) return "Not available";
   // Backend timestamps are stored in UTC but serialized without a timezone.
@@ -165,7 +162,7 @@ export default function Leads() {
   const filterQueryKey = `${searchParams.toString()}|${view}`;
   const previousFilterQuery = useRef(filterQueryKey);
   const sources = activeSources(leadCustomization).map((item) => ({ value: item.key, label: item.label }));
-  const statuses = (leadCustomization.statuses || []).map((item) => item.key).filter((key) => defaultStatuses.includes(key));
+  const statuses = (leadCustomization.statuses || fallbackLeadCustomization.statuses).map((item) => item.key);
   const statusLabels = { ...statusLabelsDefault, ...labelMap(leadCustomization.statuses) };
   const configuredForms = leadCustomization.forms || fallbackLeadCustomization.forms;
   const categoryTabs = [
@@ -179,6 +176,16 @@ export default function Leads() {
       const url = URL.createObjectURL(data);
       const link = document.createElement("a"); link.href = url; link.download = "lead-import-template.csv"; link.click(); URL.revokeObjectURL(url);
     } catch (error) { setToast({ type: "error", message: "Could not download the import template" }); }
+  };
+  const openImport = () => {
+    const enabledForm = configuredForms.find((item) => item.enabled);
+    if (!enabledForm) {
+      setToast({ type: "error", message: "Enable at least one lead form in Settings before importing." });
+      return;
+    }
+    setImportFormKey(enabledForm.key);
+    setImportFile(null);
+    setImportOpen(true);
   };
   const importLeads = async (event) => {
     event.preventDefault();
@@ -435,7 +442,7 @@ export default function Leads() {
     setLeadSaving(true);
     const request = editing ? api.put(`/leads/${editing.id}`, payload()) : api.post("/leads", payload());
     request.then(() => {
-      setToast({ type: "success", message: editing ? "Lead updated" : "Lead added and acknowledgement queued" });
+      setToast({ type: "success", message: editing && form.status === "won" ? "Converted to customer and removed from Leads" : editing ? "Lead updated" : "Lead added and acknowledgement queued" });
       setFormOpen(false);
       load();
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Lead save failed" }))
@@ -515,9 +522,10 @@ export default function Leads() {
     if (status === "won") body.probability = 100;
     api.put(`/leads/${lead.id}`, body)
       .then(({ data }) => {
-        setLeads(leads.map((item) => item.id === data.id ? data : item));
-        setDrawer((old) => old?.id === data.id ? data : old);
-        setToast({ type: "success", message: `Moved to ${statusLabels[status]}` });
+        setLeads(status === "won" ? leads.filter((item) => item.id !== data.id) : leads.map((item) => item.id === data.id ? data : item));
+        setDrawer((old) => old?.id === data.id ? (status === "won" ? null : data) : old);
+        setToast({ type: "success", message: status === "won" ? "Converted to customer and removed from Leads" : `Moved to ${statusLabels[status]}` });
+        if (status === "won") load();
       })
       .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Pipeline update failed" }));
   };
@@ -679,7 +687,7 @@ export default function Leads() {
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
           <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sources.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}</select></label>
-          <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
+          <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.filter((status) => status.key !== "won").map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
           <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
           <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
           <div className="smart-filter-actions">
@@ -695,7 +703,7 @@ export default function Leads() {
       </section>
 
       <div className="lead-utility-actions">
-        {canCreateLead && <button type="button" onClick={() => { setImportFormKey(configuredForms.find((item) => item.enabled)?.key || ""); setImportOpen(true); }}>Import CSV</button>}
+        {canCreateLead && <button type="button" className="lead-import-action" onClick={openImport}><IconFileImport size={16} />Import CSV</button>}
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("voice-ai", "Voice AI")} disabled={syncingProduct === "voice-ai"}>{syncingProduct === "voice-ai" ? "Syncing..." : "Sync Voice AI"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("chatbot", "Web Chatbot")} disabled={syncingProduct === "chatbot"}>{syncingProduct === "chatbot" ? "Syncing..." : "Sync Chatbot"}</button>}
@@ -913,7 +921,7 @@ export default function Leads() {
       </Modal>
 
       <Toast toast={toast} />
-      <Modal open={importOpen} title="Import leads" onClose={() => !importBusy && setImportOpen(false)}><form className="form-grid" onSubmit={importLeads}><p className="wide">Choose a form, download its template and keep the field identifiers in the header. Dropdowns accept active option names or identifiers. Separate multiple choices with |. All imported leads start in New; importing sends no external messages.</p><label className="field"><span>Lead form</span><select value={importFormKey} onChange={(event) => setImportFormKey(event.target.value)}>{configuredForms.filter((item) => item.enabled).map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label><Button type="button" variant="secondary" onClick={downloadImportTemplate}>Download template</Button><label className="field wide"><span>CSV file (maximum 200 leads, 2 MB)</span><input type="file" accept=".csv,text/csv" required onChange={(event) => setImportFile(event.target.files?.[0] || null)} /></label><Button disabled={importBusy}>{importBusy ? "Importing…" : "Import leads"}</Button></form></Modal>
+      <Modal open={importOpen} title="Import leads" onClose={() => !importBusy && setImportOpen(false)}><form className="form-grid" onSubmit={importLeads}><p className="wide">Choose a form, download its template and keep the field identifiers in the header. Dropdowns accept active option names or identifiers. Separate multiple choices with |. All imported leads start in New; importing sends no external messages.</p><label className="field"><span>Lead form</span><select value={importFormKey} onChange={(event) => setImportFormKey(event.target.value)}>{configuredForms.filter((item) => item.enabled).map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label><Button type="button" variant="secondary" onClick={downloadImportTemplate} disabled={!importFormKey}>Download template</Button><label className="field wide"><span>CSV file (maximum 200 leads, 2 MB)</span><input type="file" accept=".csv,text/csv" required onChange={(event) => setImportFile(event.target.files?.[0] || null)} /></label><Button disabled={importBusy || !importFile || !importFormKey}>{importBusy ? "Importing…" : "Import leads"}</Button></form></Modal>
     </div>
   );
 }
@@ -924,7 +932,7 @@ function LeadForm({ form, set, save, saving, editing, onCancel, canConvert, canA
   const visibleForms = editing ? forms.filter((item) => item.key === selectedForm?.key) : forms.filter((item) => item.enabled);
   const sourceChoices = activeSources(customization).map((item) => ({ value: item.key, label: item.label }));
   const statusChoices = customization.statuses || fallbackLeadCustomization.statuses;
-  const fields = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type" && (editing || field.key !== "status"));
+  const fields = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type");
   const chooseForm = (next) => {
     if (editing) return;
     set("lead_form_key", next.key);
@@ -949,7 +957,7 @@ function LeadForm({ form, set, save, saving, editing, onCancel, canConvert, canA
       <div className="form-section wide">
         <h3>Lead information</h3>
         <div className="lead-form-grid">
-          {fields.map((field, index) => <Fragment key={field.key}>{field.section && field.section !== fields[index - 1]?.section && <h4 className="wide">{field.section}</h4>}<ConfiguredLeadField field={field} form={form} set={set} sources={sourceChoices} statuses={statusChoices} canConvert={canConvert} canAssign={canAssign} assignees={assignees} /></Fragment>)}
+          {fields.map((field, index) => <Fragment key={field.key}>{field.section && field.section !== fields[index - 1]?.section && <h4 className="wide">{field.section}</h4>}<ConfiguredLeadField field={field} form={form} set={set} sources={sourceChoices} statuses={statusChoices} canConvert={canConvert} canAssign={canAssign} assignees={assignees} editing={Boolean(editing)} /></Fragment>)}
           {(form.status || "new") === "lost" && <label className="field wide"><span>Why Lost *</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
           {(form.status || "new") === "lost" && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details *</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} required /></label>}
         </div>
@@ -980,11 +988,15 @@ function formLabel(lead, forms) {
   return forms.find((item) => item.key === lead.lead_form_key)?.name || forms.find((item) => item.kind === lead.lead_category)?.name || categories.find((item) => item.value === lead.lead_category)?.label || "Lead";
 }
 
-function ConfiguredLeadField({ field, form, set, sources, statuses, canConvert, canAssign, assignees }) {
+function ConfiguredLeadField({ field, form, set, sources, statuses, canConvert, canAssign, assignees, editing }) {
   if (field.key.startsWith("cf_")) return <CustomField field={field} value={form[field.key]} onChange={(value) => set(field.key, value)} />;
   const { key, label, required } = field;
   const common = { value: form[key] ?? "", onChange: (event) => set(key, event.target.value), required, placeholder: field.placeholder || "" };
   if (key === "source") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}>{sources.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>;
+  if (key === "status" && !editing) {
+    const initialStatus = statuses.find((item) => item.key === "new");
+    return <label className="field"><span>{label}{required ? " *" : ""}</span><select value="new" disabled aria-label={`${label}: ${initialStatus?.label || "New"}`}><option value="new">{initialStatus?.label || "New"}</option></select><small>Every new lead starts here. You can change the status after saving.</small></label>;
+  }
   if (key === "status") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}>{statuses.filter((item) => canConvert || item.key !== "won").map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>;
   if (key === "assigned_to") return canAssign ? <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">Unassigned</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label> : null;
   if (key === "tag") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">AI assigned after saving</option>{["hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>;
@@ -1046,7 +1058,7 @@ function statusFromSearch(searchParams) {
   if (searchParams.get("tag") === "hot" && searchParams.get("stage") === "open") return "hot";
   if (searchParams.get("stage") === "open") return "open";
   const status = searchParams.get("status");
-  return statusTabs.includes(status) ? status : "all";
+  return typeof status === "string" && /^[a-z0-9_]{1,30}$/.test(status) ? status : "all";
 }
 
 function advancedFromSearch(searchParams) {

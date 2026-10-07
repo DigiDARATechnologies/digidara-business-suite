@@ -72,6 +72,46 @@ class LeadCustomizationTestCase(unittest.TestCase):
         saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config).get_json()
         self.assertEqual(next(row for row in saved["statuses"] if row["key"] == "won")["label"], "Customer Confirmed")
 
+    def test_custom_pipeline_stage_is_saved_and_accepts_leads(self):
+        config = self.config(self.headers_a)
+        config["statuses"].insert(3, {"key": "proposal_sent", "label": "Proposal Sent"})
+        saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+        self.assertEqual(saved.status_code, 200, saved.get_json())
+        self.assertIn("proposal_sent", {row["key"] for row in saved.get_json()["statuses"]})
+
+        lead = Lead(
+            tenant_id=1, name="Pipeline Lead", phone="9000000191", email="pipeline@example.com",
+            city="CBE", notes="Proposal shared", service="Consulting", source="website", status="new",
+        )
+        db.session.add(lead)
+        db.session.commit()
+        moved = self.client.put(
+            f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "proposal_sent"},
+        )
+        self.assertEqual(moved.status_code, 200, moved.get_json())
+        self.assertEqual(moved.get_json()["status"], "proposal_sent")
+        pipeline = self.client.get("/api/leads/pipeline", headers=self.headers_a).get_json()
+        self.assertIn("proposal_sent", pipeline)
+        self.assertEqual([row["id"] for row in pipeline["proposal_sent"]], [lead.id])
+
+    def test_removing_pipeline_stage_moves_tenant_leads_to_new(self):
+        config = self.config(self.headers_a)
+        config["statuses"].append({"key": "demo_booked", "label": "Demo Booked"})
+        saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config).get_json()
+        tenant_lead = Lead(tenant_id=1, name="Tenant Lead", phone="9000000192", service="Demo", status="demo_booked")
+        other_lead = Lead(tenant_id=2, name="Other Lead", phone="9000000193", service="Demo", status="demo_booked")
+        db.session.add_all([tenant_lead, other_lead])
+        db.session.commit()
+
+        saved["statuses"] = [row for row in saved["statuses"] if row["key"] != "demo_booked"]
+        removed = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=saved)
+        self.assertEqual(removed.status_code, 200, removed.get_json())
+        db.session.refresh(tenant_lead)
+        db.session.refresh(other_lead)
+        self.assertEqual(tenant_lead.status, "new")
+        self.assertEqual(other_lead.status, "demo_booked")
+        self.assertNotIn("demo_booked", {row["key"] for row in removed.get_json()["statuses"]})
+
     def test_hidden_field_value_is_preserved_and_lead_type_is_separate(self):
         self.save_config_a()
         lead = Lead(tenant_id=1, name="Lead", phone="9000000000", email="lead@example.com", city="CBE", notes="Need a software project", service="Software", company="Original Co", source="website", status="new")
@@ -192,6 +232,10 @@ class LeadCustomizationTestCase(unittest.TestCase):
         response = self.client.put(f"/api/leads/{lead.id}", headers=self.headers_a, json={"status": "won"})
         self.assertEqual(response.status_code, 200)
         self.assertIsNotNone(Customer.query.filter_by(tenant_id=1, lead_id=lead.id).first())
+        listing = self.client.get("/api/leads/", headers=self.headers_a).get_json()
+        self.assertNotIn(lead.id, {item["id"] for item in listing["items"]})
+        overview = self.client.get("/api/leads/overview", headers=self.headers_a).get_json()
+        self.assertEqual(overview["statuses"].get("won", 0), 0)
 
     def product_form(self):
         config = self.config(self.headers_a)

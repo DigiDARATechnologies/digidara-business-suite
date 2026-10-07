@@ -107,6 +107,16 @@ def empty_whatsapp_sessions(error=None):
     return payload
 
 
+def legacy_bot_access_allowed():
+    """Fail closed because the legacy bot tables do not contain tenant IDs."""
+    owner_tenant_id = int(current_app.config.get("WHATSAPP_BOT_CRM_TENANT_ID") or 0)
+    return owner_tenant_id > 0 and current_tenant_id() == owner_tenant_id
+
+
+def legacy_bot_access_error():
+    return jsonify({"message": "WhatsApp bot data is not configured for this workspace."}), 403
+
+
 def bot_rows():
     conn = bot_db_connection()
     with conn:
@@ -153,6 +163,7 @@ def latest_user_message(row):
 
 
 def upsert_whatsapp_lead(row, actor_id):
+    from services.lead_identity_service import ensure_unique_lead_identity, find_lead_by_identity
     phone = row.get("phone")
     digits, without_country, with_country = normalize_phone(phone)
     normalized_phone = with_country or without_country or digits
@@ -162,7 +173,7 @@ def upsert_whatsapp_lead(row, actor_id):
     external_id = lead_external_id(phone)
     lead = Lead.query.filter_by(tenant_id=current_tenant_id(), source_system="whatsapp_bot", external_id=external_id).first()
     if not lead:
-        lead = Lead.query.filter_by(tenant_id=current_tenant_id(), phone=normalized_phone, source="whatsapp").first()
+        lead = find_lead_by_identity(current_tenant_id(), normalized_phone)
 
     is_new = lead is None
     if is_new:
@@ -196,6 +207,7 @@ def upsert_whatsapp_lead(row, actor_id):
     elif not lead.notes:
         lead.notes = "Imported from WhatsApp bot."
 
+    ensure_unique_lead_identity(lead)
     db.session.flush()
     rescore_if_changed(lead, previous_scoring_signature, force=is_new)
     db.session.add(ActivityLog(
@@ -317,6 +329,8 @@ def bulk_whatsapp():
 @bp.post("/sync-whatsapp-leads")
 @permission_required("leads", "create")
 def sync_whatsapp_leads():
+    if not legacy_bot_access_allowed():
+        return legacy_bot_access_error()
     try:
         rows = bot_rows()
     except Exception:
@@ -329,11 +343,16 @@ def sync_whatsapp_leads():
     items = []
     seen = set()
     for row in rows:
+        from services.lead_identity_service import DuplicateLeadError
         external_id = lead_external_id(row.get("phone"))
         if external_id in seen:
             continue
         seen.add(external_id)
-        lead, status = upsert_whatsapp_lead(row, actor.id if actor else None)
+        try:
+            with db.session.begin_nested():
+                lead, status = upsert_whatsapp_lead(row, actor.id if actor else None)
+        except DuplicateLeadError:
+            lead, status = None, "duplicate"
         if status == "created":
             created += 1
         elif status == "updated":
@@ -442,6 +461,8 @@ def create_summary():
 @bp.get("/whatsapp-sessions")
 @permission_required("communication", "view")
 def whatsapp_sessions():
+    if not legacy_bot_access_allowed():
+        return legacy_bot_access_error()
     try:
         rows = bot_rows()
     except Exception:
@@ -471,6 +492,8 @@ def whatsapp_sessions():
 @bp.get("/whatsapp-history/<path:phone>")
 @permission_required("communication", "view")
 def whatsapp_history(phone):
+    if not legacy_bot_access_allowed():
+        return legacy_bot_access_error()
     normalized, without_country, with_country = normalize_phone(phone)
     response = {
         "phone": normalized,

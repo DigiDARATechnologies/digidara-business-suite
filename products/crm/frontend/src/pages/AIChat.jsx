@@ -66,13 +66,14 @@ function ChatExchange({ item, onAction, actionBusy }) {
   const actionFinished = data?.pending_action?.status && data.pending_action.status !== "proposed";
   const notes = actionFinished ? (data?.notes || []).filter((note) => !/confirm|cancel to discard/i.test(note)) : (data?.notes || []);
   const responseText = actionFinished ? (data.pending_action.result_summary || item.response) : item.response;
+  const hasPrimaryResultBlock = actionFinished && data?.blocks?.some((block) => ["success", "error", "action_result"].includes(block.type));
   return <article className="ai-exchange">
     <div className="ai-user-message"><div className="ai-message-avatar">You</div><div className="ai-user-bubble">{item.prompt}</div></div>
     <div className="ai-assistant-message">
       <div className="ai-bot-avatar"><IconSparkles size={18} /></div>
       <div className="ai-assistant-content">
         <div className="ai-assistant-title"><strong>{data?.title || "CRM answer"}</strong><span><i />Live CRM data</span></div>
-        {!hasClarificationBlock && <p>{responseText}</p>}
+        {!hasClarificationBlock && !hasPrimaryResultBlock && <p>{responseText}</p>}
         {data?.blocks?.length ? <div className="ai-response-blocks">{data.blocks.filter((block) => block.type !== "text").map((block, index) => <ResponseBlock block={block} onAction={onAction} actionBusy={actionBusy} key={`${block.type}-${index}`} />)}</div> : <><div className="ai-answer-sections">{sections.map((section, sectionIndex) => <section key={`${section.title}-${sectionIndex}`}><h4>{section.title}</h4><ul className="ai-answer-points">{(section.points || []).map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul></section>)}</div><AnswerTable table={data?.table} /></>}
         {!!notes.length && <div className="ai-notes">{notes.map((note) => <span key={note}>{note}</span>)}</div>}
         <footer className="ai-message-meta"><span><IconDatabase size={14} />{sources.map((source) => sourceNames[source] || source).join(" · ")}</span><span><IconShieldCheck size={14} />{data?.scope || "Authorized records"}</span><time>{formatMessageTime(item.created_at)}</time></footer>

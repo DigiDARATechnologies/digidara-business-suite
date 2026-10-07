@@ -8,7 +8,7 @@ from models import CompanySettings
 
 
 MANDATORY_KEYS = {"name", "phone", "email", "source", "status", "city", "notes", "lead_type"}
-PROTECTED_STATUS_KEYS = ("new", "contacted", "qualified", "won", "lost", "closed", "not_interested")
+REQUIRED_STATUS_KEYS = ("new", "won", "lost")
 FORM_KINDS = {"course", "internship", "business", "generic"}
 
 FIELD_DEFINITIONS = [
@@ -537,14 +537,23 @@ def validate_config(payload, defaults=None):
     clean["sources"] = sources
 
     incoming_statuses = payload.get("statuses", defaults["statuses"])
-    by_key = {str(item.get("key")): item for item in incoming_statuses if isinstance(item, dict)}
-    order = [str(item.get("key")) for item in incoming_statuses if isinstance(item, dict)]
-    clean["statuses"] = []
-    for key in order + [key for key in PROTECTED_STATUS_KEYS if key not in order]:
-        if key not in PROTECTED_STATUS_KEYS or any(row["key"] == key for row in clean["statuses"]):
+    if not isinstance(incoming_statuses, list) or len(incoming_statuses) > 30:
+        raise ValueError("Pipeline supports up to 30 stages")
+    statuses, status_keys = [], set()
+    for position, item in enumerate(incoming_statuses):
+        if not isinstance(item, dict):
             continue
-        fallback = next(item["label"] for item in defaults["statuses"] if item["key"] == key)
-        clean["statuses"].append({"key": key, "label": _clean_label(by_key.get(key, {}).get("label"), fallback)})
+        key = _slug(item.get("key") or item.get("label"), f"stage_{position + 1}")[:30]
+        if not key or key in status_keys:
+            continue
+        status_keys.add(key)
+        statuses.append({"key": key, "label": _clean_label(item.get("label"), key.replace("_", " ").title(), 80)})
+    default_statuses = {item["key"]: item["label"] for item in default_config()["statuses"]}
+    for key in REQUIRED_STATUS_KEYS:
+        if key not in status_keys:
+            statuses.append({"key": key, "label": default_statuses[key]})
+            status_keys.add(key)
+    clean["statuses"] = statuses
     # Validate and normalize defaults before publishing, even for conditional fields.
     for group in forms + list(clean["entities"].values()):
         defaults_fields = [{**field, "required": False, "visible": True, "active": True, "condition": None} for field in group["fields"] if is_custom_key(field["key"])]
@@ -613,7 +622,8 @@ def validate_manual_lead(data, config, existing=None):
     if requested_source and requested_source not in active_sources and (not existing or requested_source != existing.source):
         raise ValueError("Choose an active Source")
     requested_status = data.get("status")
-    if requested_status and requested_status not in PROTECTED_STATUS_KEYS:
+    valid_statuses = {item["key"] for item in config["statuses"]}
+    if requested_status and requested_status not in valid_statuses:
         raise ValueError("Choose a valid Status")
     return form
 

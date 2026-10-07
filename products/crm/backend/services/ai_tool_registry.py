@@ -184,6 +184,9 @@ def execute_action(action, user, tenant_id):
         _apply(lead, changes); lead.assigned_to = int(changes.get("assigned_to") or user.id); _ensure_user(lead.assigned_to, tenant_id)
         from routes.leads import normalize_consent, normalize_lead
         normalize_lead(lead); normalize_consent(lead, changes, user.id)
+        if "phone" in changes or "email" in changes:
+            from services.lead_identity_service import ensure_unique_lead_identity
+            ensure_unique_lead_identity(lead)
         for key in ("expected_close_date", "travel_date"):
             if key in changes: setattr(lead, key, parse_date(changes[key]) if changes[key] else None)
         db.session.add(lead); db.session.flush(); return lead
@@ -211,6 +214,9 @@ def execute_action(action, user, tenant_id):
         previous_signature = lead_scoring_signature(lead)
         old_assignee = lead.assigned_to
         _apply(lead, changes); normalize_lead(lead); normalize_consent(lead, changes, user.id)
+        if "phone" in changes or "email" in changes:
+            from services.lead_identity_service import ensure_unique_lead_identity
+            ensure_unique_lead_identity(lead)
         for key in ("expected_close_date", "travel_date"):
             if key in changes: setattr(lead, key, parse_date(changes[key]) if changes[key] else None)
         rescore_if_changed(lead, previous_signature)
@@ -319,7 +325,7 @@ def execute_action(action, user, tenant_id):
             raise ToolError("WhatsApp consent is missing or this contact opted out.")
         from services.whatsapp_service import send_whatsapp
         message = str(changes["message"]).strip()
-        result = send_whatsapp(lead.phone, message)
+        result = send_whatsapp(lead.phone, message, tenant_id=tenant_id)
         status = "sent" if result.get("ok") else "skipped" if result.get("skipped") else "failed"
         db.session.add(MessageLog(tenant_id=tenant_id, recipient_type="lead", recipient_id=lead.id, recipient_name=lead.name, channel="WhatsApp", message_body=message, template_used="AI assistant", status=status))
         if not result.get("ok"): raise ToolError(result.get("error") or "WhatsApp delivery failed.")

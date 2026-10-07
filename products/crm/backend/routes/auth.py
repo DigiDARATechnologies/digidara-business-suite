@@ -37,6 +37,7 @@ from models import (
     Tenant,
     User,
     UserIdentity,
+    WhatsAppTemplateTrigger,
 )
 from permissions import permission_role, serialize_permissions
 from services.whatsapp_service import send_whatsapp_template
@@ -341,21 +342,25 @@ def otp_response(challenge):
 
 
 def send_login_otp(challenge, otp):
-    whatsapp = integration_config("whatsapp")
-    template_name = whatsapp.get("login_otp_template") or current_app.config["WHATSAPP_LOGIN_OTP_TEMPLATE_NAME"]
-    language = whatsapp.get("template_language") or current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
+    whatsapp = integration_config("whatsapp", tenant_id=challenge.tenant_id)
+    trigger = WhatsAppTemplateTrigger.query.filter_by(tenant_id=challenge.tenant_id, event_key="login_otp", enabled=True).first()
+    approved = trigger.template if trigger and trigger.template and trigger.template.status == "APPROVED" and trigger.template.category == "AUTHENTICATION" else None
+    template_name = approved.name if approved else whatsapp.get("login_otp_template") or current_app.config["WHATSAPP_LOGIN_OTP_TEMPLATE_NAME"]
+    language = approved.language if approved else whatsapp.get("template_language") or current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
     url_button_enabled = whatsapp.get(
         "login_otp_url_button",
         current_app.config.get("WHATSAPP_LOGIN_OTP_URL_BUTTON_ENABLED", True),
     )
     if isinstance(url_button_enabled, str):
         url_button_enabled = url_button_enabled.strip().lower() in {"1", "true", "yes", "on"}
+    kwargs = {"tenant_id": challenge.tenant_id} if approved else {}
     return send_whatsapp_template(
         whatsapp_recipient(challenge.user.phone),
         template_name,
         language,
         [otp],
         [otp] if url_button_enabled else None,
+        **kwargs,
     )
 
 

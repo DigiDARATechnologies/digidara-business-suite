@@ -11,6 +11,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { sentenceCase } from "../utils/text.js";
 import CustomFilters from "../components/shared/CustomFilters.jsx";
+import WhatsAppTemplateManager from "../components/settings/WhatsAppTemplateManager.jsx";
 
 const audienceCards = [
   ["all", "All Leads", "Every lead in your permitted scope"],
@@ -72,6 +73,7 @@ export default function Campaigns() {
   const [configuration, setConfiguration] = useState(null);
   const [toast, setToast] = useState(null);
   const [tenantFields, setTenantFields] = useState([]);
+  const [showTemplateCreator, setShowTemplateCreator] = useState(false);
   useEffect(() => { api.get("/settings/lead-customization").then(({ data }) => setTenantFields([...new Map((data.forms || []).flatMap((form) => form.fields).filter((field) => field.key.startsWith("cf_") && field.active !== false).map((field) => [field.key, field])).values()])).catch(() => {}); }, []);
 
   const audienceFilters = useMemo(() => ({ ...filters, classification: audienceType === "custom" ? "all" : audienceType }), [filters, audienceType]);
@@ -241,10 +243,12 @@ export default function Campaigns() {
         <footer><span>{audience.eligible_count} contacts can continue to template selection.</span><Button disabled={!audience.eligible_count} onClick={() => setStep(2)}>Continue <IconArrowRight size={17} /></Button></footer>
       </section>}
 
-      {step === 2 && <section className="wizard-panel"><header><div><span>STEP 2</span><h3>Choose an approved Meta template</h3></div>{can(user, "campaigns", "manage_templates") && <Button className="ghost" onClick={refreshTemplates} disabled={templatesLoading}><IconRefresh size={17} />{templatesLoading ? "Refreshing…" : "Refresh templates"}</Button>}</header>
+      {step === 2 && <section className="wizard-panel"><header><div><span>STEP 2</span><h3>Choose an approved Meta template</h3></div><div className="campaign-template-actions">{can(user, "campaigns", "manage_templates") && <Button className="ghost" onClick={() => setShowTemplateCreator((value) => !value)}><IconTemplate size={17} />{showTemplateCreator ? "Back to approved" : "Create new template"}</Button>}{can(user, "campaigns", "manage_templates") && <Button className="ghost" onClick={refreshTemplates} disabled={templatesLoading}><IconRefresh size={17} />{templatesLoading ? "Refreshing…" : "Refresh templates"}</Button>}</div></header>
+        {showTemplateCreator && <div className="campaign-template-creator"><WhatsAppTemplateManager compact onSubmitted={() => { loadTemplates(); setShowTemplateCreator(false); setToast({ type: "success", message: "Template submitted. It will become selectable after Meta approves it." }); }} /></div>}
+        {!showTemplateCreator && <>
         {!configuration?.configured && <div className="campaign-warning"><IconAlertTriangle size={18} />Configure the WhatsApp token and Phone Number ID in Settings or environment variables.</div>}
         <div className="template-workspace template-selection-only"><div className="template-library"><div className="template-filters"><input value={templateQuery} onChange={(event) => setTemplateQuery(event.target.value)} placeholder="Search name or message" /><select value={templateCategory} onChange={(event) => setTemplateCategory(event.target.value)}><option value="">All categories</option><option>MARKETING</option><option>UTILITY</option><option>AUTHENTICATION</option></select><select value={templateLanguage} onChange={(event) => setTemplateLanguage(event.target.value)}><option value="">All languages</option>{[...new Set(templates.map((item) => item.language))].map((value) => <option key={value}>{value}</option>)}</select><label><input type="checkbox" checked={imageOnly} onChange={(event) => setImageOnly(event.target.checked)} />Image only</label><div className="template-filter-summary"><span>{templatesLoading ? "Loading templates…" : `${filteredTemplates.length} of ${templates.length} approved templates`}</span>{templateFiltersActive && <button type="button" onClick={() => { setTemplateQuery(""); setTemplateCategory(""); setTemplateLanguage(""); setImageOnly(false); }}>Clear filters</button>}</div></div><div className="template-list">{templatesLoading ? <div className="campaign-empty">Loading approved templates…</div> : filteredTemplates.map((template) => <button className={selectedTemplate?.id === template.id ? "active" : ""} onClick={() => selectTemplate(template)} key={template.id}><div><IconTemplate size={18} /><strong>{template.name}</strong><Badge tone="teal">Approved</Badge></div><span>{template.category} · {template.language} · {template.header_type || "TEXT"}</span><p>{template.body_text || "No body preview"}</p></button>)}{!templatesLoading && !filteredTemplates.length && <div className="campaign-empty"><div><strong>No templates match the current filters.</strong><span>{templates.length ? "Clear the filters to view all approved Meta templates." : "Use Refresh templates after Meta approves a template."}</span>{templateFiltersActive && <Button className="ghost" onClick={() => { setTemplateQuery(""); setTemplateCategory(""); setTemplateLanguage(""); setImageOnly(false); }}>Clear filters</Button>}</div></div>}</div></div></div>
-        <footer><Button className="ghost" onClick={() => setStep(1)}><IconArrowLeft size={17} />Back</Button><Button disabled={!selectedTemplate} onClick={() => setStep(3)}>Continue <IconArrowRight size={17} /></Button></footer>
+        <footer><Button className="ghost" onClick={() => setStep(1)}><IconArrowLeft size={17} />Back</Button><Button disabled={!selectedTemplate} onClick={() => setStep(3)}>Continue <IconArrowRight size={17} /></Button></footer></>}
       </section>}
 
       {step === 3 && <section className="wizard-panel prepare-message"><header><div><span>STEP 3</span><h3>Prepare your WhatsApp message</h3></div><Badge tone="teal">{selectedTemplate?.name}</Badge></header>

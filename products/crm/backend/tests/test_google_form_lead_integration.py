@@ -14,7 +14,7 @@ os.environ["JWT_SECRET_KEY"] = "test-google-form-jwt-key-over-32-bytes"
 
 from app import create_app
 from extensions import db
-from models import Lead, Tenant, User
+from models import Lead, Tenant, TenantSyncSource, User
 
 
 class GoogleFormLeadIntegrationTestCase(unittest.TestCase):
@@ -42,6 +42,8 @@ class GoogleFormLeadIntegrationTestCase(unittest.TestCase):
         )
         self.admin.set_password("test-password")
         db.session.add(self.admin)
+        db.session.add(TenantSyncSource(crm_tenant_id=1, source_system="google_form", source_tenant_id="test-form-workspace"))
+        db.session.add(TenantSyncSource(crm_tenant_id=1, source_system="chatbot", source_tenant_id="test-form-workspace"))
         db.session.commit()
         self.client = self.app.test_client()
 
@@ -65,6 +67,7 @@ class GoogleFormLeadIntegrationTestCase(unittest.TestCase):
         }
 
     def post(self, payload):
+        payload = {"tenant_id": "test-form-workspace", **payload}
         body = json.dumps(payload, separators=(",", ":")).encode()
         return self.client.post(
             "/api/integrations/leads",

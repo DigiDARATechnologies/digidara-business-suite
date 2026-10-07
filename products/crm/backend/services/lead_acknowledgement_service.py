@@ -1,7 +1,8 @@
 from flask import current_app
 
 from extensions import db
-from models import MessageLog
+from models import CompanySettings, MessageLog
+from services.operational_template_service import send_operational_template
 from services.email_service import send_email
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
 
@@ -53,23 +54,27 @@ def send_lead_acknowledgement(lead, send_email_copy=True):
     template_name = current_app.config.get("WHATSAPP_LEAD_TEMPLATE_NAME")
     language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
     template_params = [lead.name, lead_interest(lead)]
-    whatsapp_result = send_whatsapp_template(lead.phone, template_name, language, template_params) if template_name else send_whatsapp(lead.phone, body)
-    if not whatsapp_result.get("ok") and not whatsapp_result.get("skipped"):
-        fallback = send_whatsapp(lead.phone, body)
-        if fallback.get("ok"):
-            whatsapp_result = fallback
-    db.session.add(MessageLog(
-        recipient_type="lead",
-        recipient_id=lead.id,
-        recipient_name=lead.name,
-        channel="WhatsApp",
-        message_body=body,
-        template_used=template_name or "Lead acknowledgement",
-        status=message_status(whatsapp_result),
-        tenant_id=lead.tenant_id,
-    ))
+    company = CompanySettings.query.filter_by(tenant_id=lead.tenant_id).first()
+    triggered = None if lead.opted_out else send_operational_template(
+        "lead_created", lead.tenant_id, lead.phone,
+        [lead.name, company.company_name if company else "our team", lead_interest(lead)],
+        "lead", lead.id, lead.name, f"lead:{lead.id}",
+    )
+    if triggered is None:
+        whatsapp_result = send_whatsapp_template(lead.phone, template_name, language, template_params, tenant_id=lead.tenant_id) if template_name else send_whatsapp(lead.phone, body, tenant_id=lead.tenant_id)
+        if not whatsapp_result.get("ok") and not whatsapp_result.get("skipped"):
+            fallback = send_whatsapp(lead.phone, body, tenant_id=lead.tenant_id)
+            if fallback.get("ok"):
+                whatsapp_result = fallback
+        db.session.add(MessageLog(
+            recipient_type="lead", recipient_id=lead.id, recipient_name=lead.name, channel="WhatsApp",
+            message_body=body, template_used=template_name or "Lead acknowledgement",
+            status=message_status(whatsapp_result), tenant_id=lead.tenant_id,
+        ))
+    else:
+        whatsapp_result = triggered
     if send_email_copy:
-        email_result = send_email(lead.email, subject, f"<p>{body}</p>")
+        email_result = send_email(lead.email, subject, f"<p>{body}</p>", tenant_id=lead.tenant_id)
         db.session.add(MessageLog(
             recipient_type="lead",
             recipient_id=lead.id,
@@ -88,9 +93,9 @@ def send_customer_conversion_welcome(customer, lead, send_email_copy=True):
     template_name = current_app.config.get("WHATSAPP_CUSTOMER_TEMPLATE_NAME")
     language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
     template_params = [customer.name, lead_interest(lead)]
-    whatsapp_result = send_whatsapp_template(customer.phone, template_name, language, template_params) if template_name else send_whatsapp(customer.phone, body)
+    whatsapp_result = send_whatsapp_template(customer.phone, template_name, language, template_params, tenant_id=customer.tenant_id) if template_name else send_whatsapp(customer.phone, body, tenant_id=customer.tenant_id)
     if not whatsapp_result.get("ok") and not whatsapp_result.get("skipped"):
-        fallback = send_whatsapp(customer.phone, body)
+        fallback = send_whatsapp(customer.phone, body, tenant_id=customer.tenant_id)
         if fallback.get("ok"):
             whatsapp_result = fallback
     db.session.add(MessageLog(
@@ -104,7 +109,7 @@ def send_customer_conversion_welcome(customer, lead, send_email_copy=True):
         tenant_id=customer.tenant_id,
     ))
     if send_email_copy:
-        email_result = send_email(customer.email, subject, f"<p>{body}</p>")
+        email_result = send_email(customer.email, subject, f"<p>{body}</p>", tenant_id=customer.tenant_id)
         db.session.add(MessageLog(
             recipient_type="customer",
             recipient_id=customer.id,

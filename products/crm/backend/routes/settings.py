@@ -4,9 +4,9 @@ import re
 import json
 from urllib.parse import urlparse
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from extensions import db
-from models import CompanySettings, RolePermission, Tenant, User
+from models import CompanySettings, Lead, RolePermission, Tenant, User
 from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
@@ -28,7 +28,7 @@ AI_FIELDS = [
 ]
 PUBLIC_FIELDS = COMPANY_FIELDS + OPTION_FIELDS + AI_FIELDS
 INTEGRATION_FIELDS = {
-    "whatsapp": ["whatsapp_business_account_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
+    "whatsapp": ["whatsapp_business_account_id", "whatsapp_app_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
     "gmail": ["gmail_address", "gmail_app_password"],
     "google_reviews": ["google_review_url", "google_review_place_id", "google_review_api_key"],
 }
@@ -62,6 +62,8 @@ def integration_payload(settings):
             "configured": bool(whatsapp_token and whatsapp_phone_number_id),
             "templates_configured": bool(whatsapp_token and whatsapp_config["waba_id"]),
             "phone_number_id": whatsapp_phone_number_id or "",
+            "business_account_id": whatsapp_config["waba_id"] or "",
+            "app_id": integration_config("whatsapp").get("app_id") or "",
             "secret_configured": bool(whatsapp_token),
         },
         "gmail": {
@@ -280,7 +282,7 @@ def update_integrations():
         value = str(data[field] or "").strip()
         if field in SECRET_FIELDS and not value:
             continue
-        if field == "whatsapp_business_account_id":
+        if field in {"whatsapp_business_account_id", "whatsapp_app_id"}:
             continue
         setattr(settings, field, value)
     if provider == "gmail" and settings.gmail_address and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", settings.gmail_address):
@@ -288,13 +290,17 @@ def update_integrations():
     if provider == "whatsapp":
         current = integration_config("whatsapp")
         waba_id = str(data.get("whatsapp_business_account_id") or "").strip()
+        app_id = str(data.get("whatsapp_app_id") or "").strip()
         if waba_id and not waba_id.isdigit():
             return jsonify({"message": "WhatsApp Business Account ID must contain numbers only"}), 400
+        if app_id and not app_id.isdigit():
+            return jsonify({"message": "Meta App ID must contain numbers only"}), 400
         save_integration_config("whatsapp", {
-            "api_url": current.get("api_url") or "https://graph.facebook.com/v19.0",
+            "api_url": current.get("api_url") or f"https://graph.facebook.com/{current_app.config.get('WHATSAPP_GRAPH_API_VERSION', 'v23.0')}",
             "sender_number": settings.whatsapp_phone_number_id,
             "api_key": str(data.get("whatsapp_api_token") or "").strip() or current.get("api_key"),
             "waba_id": waba_id or current.get("waba_id") or current.get("business_account_id"),
+            "app_id": app_id or current.get("app_id"),
             "app_secret": current.get("app_secret", ""),
             "verify_token": current.get("verify_token", ""),
             "template_namespace": current.get("template_namespace", ""),
@@ -366,8 +372,19 @@ def update_lead_customization():
     except (ValueError, TypeError, AttributeError) as exc:
         return jsonify({"message": str(exc)}), 400
     clean = sync_managed_options(clean, settings)
+    previous_statuses = {item["key"] for item in previous.get("statuses", [])}
+    current_statuses = {item["key"] for item in clean.get("statuses", [])}
+    removed_statuses = previous_statuses - current_statuses
+    reassigned = 0
+    if removed_statuses:
+        reassigned = Lead.query.filter(
+            Lead.tenant_id == current_tenant_id(), Lead.status.in_(removed_statuses),
+        ).update({Lead.status: "new"}, synchronize_session=False)
     settings.lead_customization_json = json.dumps(clean, separators=(",", ":"), ensure_ascii=False)
-    log_activity(current_user().id, "updated lead customization", "settings", settings.id, "Lead customization")
+    detail = "Lead customization"
+    if removed_statuses:
+        detail += f"; removed stages {', '.join(sorted(removed_statuses))}; moved {reassigned} leads to New"
+    log_activity(current_user().id, "updated lead customization", "settings", settings.id, detail)
     db.session.commit()
     return jsonify(clean)
 

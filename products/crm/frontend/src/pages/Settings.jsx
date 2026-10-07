@@ -7,6 +7,7 @@ import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import LeadCustomizationEditor from "../components/settings/LeadCustomizationEditor.jsx";
 import EntityFieldEditor from "../components/settings/CustomFieldEditor.jsx";
+import WhatsAppTemplateManager from "../components/settings/WhatsAppTemplateManager.jsx";
 import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
@@ -14,6 +15,7 @@ import { can } from "../permissions.js";
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
   ["integrations", "Company & Integrations", "Identity and delivery channels"],
+  ["whatsapp_templates", "WhatsApp Templates", "Create, submit and automate messages"],
   ["employee_setup", "Employee Setup", "Branches and departments"],
   ["options", "Lead Options", "Courses and business choices"],
   ["lead_customization", "Fields and Forms", "Configure your CRM from scratch"],
@@ -60,6 +62,8 @@ export default function Settings() {
       setEmployeeOptions(employeeSetup.data);
       setIntegrationDraft({
         whatsapp_phone_number_id: integrationStatus.data.whatsapp?.phone_number_id || "",
+        whatsapp_business_account_id: integrationStatus.data.whatsapp?.business_account_id || "",
+        whatsapp_app_id: integrationStatus.data.whatsapp?.app_id || "",
         whatsapp_api_token: "",
         gmail_address: integrationStatus.data.gmail?.address || "",
         gmail_app_password: "",
@@ -164,7 +168,7 @@ export default function Settings() {
 
   async function saveIntegration(provider) {
     const fields = {
-      whatsapp: ["whatsapp_phone_number_id", "whatsapp_api_token"],
+      whatsapp: ["whatsapp_business_account_id", "whatsapp_app_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
       gmail: ["gmail_address", "gmail_app_password"],
       google_reviews: ["google_review_url"],
     }[provider];
@@ -421,6 +425,8 @@ export default function Settings() {
 
           <div className="integration-grid">
             <IntegrationCard title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
+              <Field label="WhatsApp Business Account ID"><input value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
+              <Field label="Meta App ID"><input value={integrationDraft.whatsapp_app_id || ""} onChange={(e) => setIntegration("whatsapp_app_id", e.target.value.trim())} placeholder="Required only for sample images" /></Field>
               <Field label="Meta phone number ID"><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} />
             </IntegrationCard>
@@ -455,6 +461,8 @@ export default function Settings() {
         </Card>
       )}
 
+      {tab === "whatsapp_templates" && <Card><WhatsAppTemplateManager /></Card>}
+
       {tab === "employee_setup" && (
         <Card>
           <SettingsHead title="Employee Branches & Departments" description="Manage the choices shown when administrators create or edit employees. Every change is saved to this workspace's database." />
@@ -480,7 +488,7 @@ export default function Settings() {
       )}
 
       {tab === "lead_customization" && leadCustomization && (
-        <Card>
+        <Card className="lead-customization-card">
           <div className="segmented">{["leads", "customers", "tasks"].map((entity) => <button type="button" key={entity} className={fieldEntity === entity ? "active" : ""} onClick={() => setFieldEntity(entity)}>{entity[0].toUpperCase() + entity.slice(1)}</button>)}</div>
           {fieldEntity === "leads" ? <LeadCustomizationEditor
             value={leadCustomization}

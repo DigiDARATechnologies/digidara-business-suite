@@ -16,11 +16,11 @@ def configured_agency_id():
     return int(value) if value not in (None, "") else None
 
 
-def integration_record(provider, active_only=True):
+def integration_record(provider, active_only=True, tenant_id=None):
     definition = PROVIDERS.get(provider)
     if not definition:
         return None
-    query = Integration.query.filter_by(type=definition["type"], tenant_id=current_tenant_id())
+    query = Integration.query.filter_by(type=definition["type"], tenant_id=tenant_id or current_tenant_id())
     if active_only:
         query = query.filter_by(is_active=True)
     agency_id = configured_agency_id()
@@ -32,8 +32,8 @@ def integration_record(provider, active_only=True):
     return shared
 
 
-def integration_config(provider):
-    record = integration_record(provider)
+def integration_config(provider, tenant_id=None):
+    record = integration_record(provider, tenant_id=tenant_id)
     return dict(record.config or {}) if record else {}
 
 

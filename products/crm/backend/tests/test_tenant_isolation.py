@@ -4,6 +4,7 @@ import json
 import os
 import time
 import unittest
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -24,9 +25,10 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
 from models import (
-    Campaign, Course, Customer, Lead, Notification, SavedView, Task, Tenant, TenantSyncSource,
-    User, WorkflowRule, WorkflowRuleRun,
+    AIFollowUpHistory, Campaign, Course, Customer, Lead, Notification, SavedView, Task, Tenant,
+    TenantSyncSource, User, WorkflowRule, WorkflowRuleRun,
 )
+from routes.ai_followups import build_context, process_due_followups, template_for
 
 
 class TenantIsolationTestCase(unittest.TestCase):
@@ -306,7 +308,114 @@ class TenantIsolationTestCase(unittest.TestCase):
         matching = next(item["value"] for item in metrics if item["label"] == "Matching leads")
         self.assertEqual(matching, 1)  # only tenant A's one lead, never tenant B's
 
+    def test_ai_chat_customers_tool_is_tenant_scoped_even_for_admin(self):
+        with patch("routes.ai_copilot.llm_json") as llm_json:
+            llm_json.side_effect = [
+                {"tool": "customers", "query": "how many customers", "owner_requested": False, "owner_id": None},
+                {"answer": "", "insights": [], "actions": []},
+            ]
+            response = self.client.post("/api/ai-chat/ask", json={"prompt": "how many customers"}, headers=self.headers_a)
+        self.assertEqual(response.status_code, 200)
+        metrics = response.get_json()["structured"]["metrics"]
+        matching = next(item["value"] for item in metrics if item["label"] == "Matching customers")
+        self.assertEqual(matching, 1)
+
+    # --- WhatsApp and AI follow-up data must never cross workspaces --------
+
+    @patch("routes.communication.bot_db_connection")
+    @patch("routes.communication.bot_rows")
+    def test_legacy_whatsapp_database_is_blocked_for_non_owner_tenant(self, bot_rows, bot_connection):
+        self.app.config["WHATSAPP_BOT_CRM_TENANT_ID"] = 1
+        responses = [
+            self.client.post("/api/communication/sync-whatsapp-leads", headers=self.headers_b),
+            self.client.get("/api/communication/whatsapp-sessions", headers=self.headers_b),
+            self.client.get("/api/communication/whatsapp-history/919999999999", headers=self.headers_b),
+        ]
+        self.assertTrue(all(response.status_code == 403 for response in responses))
+        bot_rows.assert_not_called()
+        bot_connection.assert_not_called()
+
+    def test_ai_followup_context_and_history_are_tenant_scoped(self):
+        cross_tenant_task = Task(
+            title="Tenant B confidential task", status="pending", related_type="lead",
+            related_name=self.lead_a.name, tenant_id=2, assigned_to=self.admin_b.id,
+            created_by=self.admin_b.id,
+        )
+        own_history = AIFollowUpHistory(
+            lead_id=self.lead_a.id, status="sent", generated_message="Tenant A message",
+            idempotency_key="tenant-a-history", tenant_id=1,
+        )
+        cross_history = AIFollowUpHistory(
+            lead_id=self.lead_a.id, status="sent", generated_message="Tenant B confidential message",
+            idempotency_key="tenant-b-history", tenant_id=2,
+        )
+        db.session.add_all([cross_tenant_task, own_history, cross_history])
+        db.session.commit()
+
+        context = build_context(self.lead_a)
+        self.assertNotIn("Tenant B confidential", context)
+        response = self.client.get(f"/api/ai-followups/lead/{self.lead_a.id}", headers=self.headers_a)
+        self.assertEqual(response.status_code, 200)
+        messages = [row.get("generated_message") for row in response.get_json()["history"]]
+        self.assertIn("Tenant A message", messages)
+        self.assertNotIn("Tenant B confidential message", messages)
+
     # --- Phase 3: inbound sync tenant mapping + dedup -----------------------
+
+    def test_followup_scheduler_admin_run_cannot_process_other_tenant(self):
+        from models import CompanySettings
+        for lead in (self.lead_a, self.lead_b):
+            lead.ai_followup_enabled = True
+            lead.ai_next_followup_at = datetime.utcnow() - timedelta(minutes=1)
+        for settings in CompanySettings.query.all():
+            settings.ai_followups_enabled = False
+        self.app.config["AI_FOLLOWUP_TEST_MODE"] = False
+        db.session.commit()
+        process_due_followups(actor_id=self.admin_a.id)
+        db.session.commit()
+        self.assertFalse(self.lead_a.ai_followup_enabled)
+        self.assertTrue(self.lead_b.ai_followup_enabled)
+        self.assertEqual(AIFollowUpHistory.query.filter_by(tenant_id=2).count(), 0)
+
+    def test_followup_templates_and_provider_credentials_use_explicit_tenant(self):
+        from models import AIFollowUpTemplate
+        from services.email_service import email_credentials
+        from services.whatsapp_service import whatsapp_credentials
+        self.lead_b.tag = "hot"
+        db.session.add_all([
+            AIFollowUpTemplate(tenant_id=1, temperature="hot", sequence_step=1, template_body="A private template"),
+            AIFollowUpTemplate(tenant_id=2, temperature="hot", sequence_step=1, template_body="B private template"),
+        ])
+        db.session.commit()
+        self.app.config.update(WHATSAPP_ACCESS_TOKEN="global-secret", WHATSAPP_PHONE_NUMBER_ID="global-phone", SMTP_USER="global@example.com", SMTP_PASS="global-secret")
+        self.assertEqual(template_for(self.lead_b, 1).template_body, "B private template")
+        token, phone, _ = whatsapp_credentials(2)
+        self.assertEqual((token, phone), ("tenant-b-whatsapp-secret", "b-phone-id"))
+        self.assertEqual(email_credentials(2)[1:3], ("b@tenant-b.example", "tenant-b-gmail-secret"))
+        self._set_company_settings(2, whatsapp_api_token="", whatsapp_phone_number_id="", gmail_address="", gmail_app_password="")
+        self.assertFalse(whatsapp_credentials(2)[0])
+        self.assertFalse(whatsapp_credentials(2)[1])
+        self.assertFalse(email_credentials(2)[1])
+        self.assertFalse(email_credentials(2)[2])
+
+    def test_chatbot_conversations_and_actions_cannot_be_accessed_across_tenants(self):
+        from models import AIActionLog, AIInteraction
+        chat = AIInteraction(tenant_id=2, user_id=self.admin_b.id, conversation_id="private-b-chat", prompt="secret", response="private response")
+        action = AIActionLog(tenant_id=2, requested_by=self.admin_b.id, tool="lead_delete", target_type="lead", target_id=self.lead_b.id, payload="{}")
+        db.session.add_all([chat, action])
+        db.session.commit()
+        self.assertEqual(self.client.patch("/api/ai-chat/conversations/private-b-chat", json={"title": "stolen"}, headers=self.headers_a).status_code, 404)
+        self.assertEqual(self.client.delete("/api/ai-chat/conversations/private-b-chat", headers=self.headers_a).status_code, 404)
+        self.assertEqual(self.client.get(f"/api/ai-chat/actions/{action.id}", headers=self.headers_a).status_code, 404)
+        self.assertEqual(self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.headers_a).status_code, 404)
+        self.assertEqual(action.status, "proposed")
+        self.assertIsNotNone(db.session.get(Lead, self.lead_b.id))
+
+    @patch("routes.integrations.requests.post")
+    def test_outbound_sync_without_tenant_mapping_never_calls_shared_source(self, sender):
+        self.app.config.update(VOICE_AI_SYNC_URL="https://example.invalid/sync", VOICE_AI_SYNC_API_KEY="shared", VOICE_AI_SYNC_TENANT_ID="another-workspace")
+        self.assertEqual(self.client.post("/api/integrations/sync/voice-ai", headers=self.headers_b).status_code, 503)
+        sender.assert_not_called()
 
     def _post_synced_lead(self, phone, source_tenant_id, source_system="voice_ai"):
         body = json.dumps({
@@ -331,19 +440,23 @@ class TenantIsolationTestCase(unittest.TestCase):
         lead = Lead.query.filter_by(phone="9000009999").first()
         self.assertEqual(lead.tenant_id, 2)
 
-    def test_unmapped_source_tenant_falls_back_to_legacy_tenant(self):
+    def test_unmapped_source_tenant_is_rejected_instead_of_leaking_to_a_default_tenant(self):
         response = self._post_synced_lead("9000008888", "some-unmapped-voice-tenant")
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 200)
         lead = Lead.query.filter_by(phone="9000008888").first()
-        self.assertEqual(lead.tenant_id, 1)
+        self.assertIsNone(lead)
+        self.assertIn("not mapped", response.get_json()["skipped"][0]["reason"])
 
     def test_dedup_does_not_merge_two_tenants_leads_with_the_same_phone(self):
-        db.session.add(TenantSyncSource(crm_tenant_id=2, source_system="voice_ai", source_tenant_id="voice-tenant-99"))
+        db.session.add_all([
+            TenantSyncSource(crm_tenant_id=2, source_system="voice_ai", source_tenant_id="voice-tenant-99"),
+            TenantSyncSource(crm_tenant_id=1, source_system="voice_ai", source_tenant_id="voice-tenant-1"),
+        ])
         db.session.commit()
 
         same_phone = "9000007777"
         self._post_synced_lead(same_phone, "voice-tenant-99")  # -> tenant 2
-        self._post_synced_lead(same_phone, None)  # unmapped -> tenant 1 (legacy)
+        self._post_synced_lead(same_phone, "voice-tenant-1")  # explicitly mapped -> tenant 1
 
         leads = Lead.query.filter_by(phone=same_phone).all()
         self.assertEqual(len(leads), 2)

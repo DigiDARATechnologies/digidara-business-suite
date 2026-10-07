@@ -117,6 +117,12 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(json.loads(action.payload), {"deal_value": 999999, "tag": "hot"})
 
     def test_local_planner_creates_lead_when_external_ai_is_unavailable(self):
+        from models import CompanySettings
+        from services.lead_customization_service import fresh_config
+        configuration = fresh_config()
+        configuration["sources"].append({"key": "referral", "label": "Referral", "active": True})
+        db.session.add(CompanySettings(tenant_id=1, lead_customization_json=json.dumps(configuration)))
+        db.session.commit()
         response = self.client.post(
             "/api/ai-chat/ask",
             json={"prompt": "Add the lead Vinitha phone number is 7358237370 city is Chennai source is referral"},
@@ -124,6 +130,7 @@ class AIWriteActionsTestCase(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(AIActionLog.query.count(), 1, response.get_json())
         action = AIActionLog.query.one()
         self.assertEqual(action.tool, "lead_create")
         self.assertEqual(json.loads(action.payload), {
@@ -156,6 +163,40 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(self.client.post(f"/api/ai-chat/actions/{delete_action.id}/confirm", headers=self.admin_headers).status_code, 200)
         deleted_lead_id = delete_action.target_id
         self.assertIsNone(db.session.get(Lead, deleted_lead_id))
+
+    def test_natural_lead_delete_resolves_phone_without_exposing_internal_id(self):
+        self.lead.name = "Vini"
+        self.lead.phone = "7358237370"
+        db.session.commit()
+
+        proposed = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "i need to delete the name vini, phone number 7358237370 lead can u do that?"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(proposed.status_code, 200, proposed.get_json())
+        action = AIActionLog.query.one()
+        self.assertEqual(action.tool, "lead_delete")
+        self.assertEqual(action.target_id, self.lead.id)
+        self.assertEqual(action.summary, "Delete lead 'Vini'")
+        self.assertNotIn("numeric ID", proposed.get_json()["response"])
+
+    def test_natural_lead_rename_resolves_name_and_extracts_new_name(self):
+        self.lead.name = "Vinitha"
+        db.session.commit()
+
+        proposed = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "can u update the name lead in vinitha to vini"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(proposed.status_code, 200, proposed.get_json())
+        action = AIActionLog.query.one()
+        self.assertEqual(action.target_id, self.lead.id)
+        self.assertEqual(json.loads(action.payload), {"name": "Vini"})
+        self.assertEqual(action.summary, "Update lead 'Vinitha'")
 
     def test_completed_lead_rename_replaces_confirmation_message(self):
         self.lead.name = "Prem"

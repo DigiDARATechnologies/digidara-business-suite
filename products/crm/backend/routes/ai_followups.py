@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, has_request_context, jsonify, request
@@ -14,6 +15,7 @@ from services.email_service import send_email
 from services.followup_run_lock import followup_run_lock
 from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
+from services.operational_template_service import rendered_body, template_for_trigger
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
@@ -40,10 +42,11 @@ def scoped_history(user=None):
     return query if user.role == "admin" else query.filter(Lead.assigned_to == user.id)
 
 
-def settings_row():
-    row = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
+def settings_row(tenant_id=None):
+    tenant_id = tenant_id if tenant_id is not None else current_tenant_id()
+    row = CompanySettings.query.filter_by(tenant_id=tenant_id).first()
     if not row:
-        row = CompanySettings(tenant_id=current_tenant_id())
+        row = CompanySettings(tenant_id=tenant_id)
         db.session.add(row)
         db.session.flush()
     return row
@@ -58,12 +61,10 @@ def message_status(result):
 
 
 def build_context(lead):
-    messages = MessageLog.query.filter_by(recipient_type="lead", recipient_id=lead.id).order_by(MessageLog.sent_at.desc()).limit(10).all()
-    # Tenant filter first: the name match would otherwise pull in another
-    # tenant's tasks about someone with the same name.
-    tasks = Task.query.filter(Task.tenant_id == lead.tenant_id, (Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name))).order_by(Task.created_at.desc()).limit(8).all()
-    activity = ActivityLog.query.filter_by(entity_type="lead", entity_id=lead.id).order_by(ActivityLog.created_at.desc()).limit(8).all()
-    followups = AIFollowUpHistory.query.filter_by(lead_id=lead.id).order_by(AIFollowUpHistory.created_at.desc()).limit(8).all()
+    messages = MessageLog.query.filter_by(tenant_id=lead.tenant_id, recipient_type="lead", recipient_id=lead.id).order_by(MessageLog.sent_at.desc()).limit(10).all()
+    tasks = Task.query.filter((Task.tenant_id == lead.tenant_id) & (Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name))).order_by(Task.created_at.desc()).limit(8).all()
+    activity = ActivityLog.query.filter_by(tenant_id=lead.tenant_id, entity_type="lead", entity_id=lead.id).order_by(ActivityLog.created_at.desc()).limit(8).all()
+    followups = AIFollowUpHistory.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(AIFollowUpHistory.created_at.desc()).limit(8).all()
     return "\n".join([
         f"Notes: {lead.notes or '-'}",
         f"Customer-facing interest: {lead.service or '-'}",
@@ -81,12 +82,12 @@ def stop_reason(lead, settings):
 def skip_reason(lead):
     automated_templates = [value for value in {current_app.config.get("WHATSAPP_AI_FOLLOWUP_TEMPLATE_NAME"), current_app.config.get("WHATSAPP_LEAD_TEMPLATE_NAME"), "AI Follow-up", "AI Follow-up text fallback", "Lead acknowledgement"} if value]
     recent_manual = MessageLog.query.filter(
-        MessageLog.recipient_type == "lead", MessageLog.recipient_id == lead.id,
+        MessageLog.tenant_id == lead.tenant_id, MessageLog.recipient_type == "lead", MessageLog.recipient_id == lead.id,
         or_(MessageLog.template_used.is_(None), ~MessageLog.template_used.in_(automated_templates)),
     ).order_by(MessageLog.sent_at.desc()).first()
     if recent_manual and recent_manual.sent_at and recent_manual.sent_at >= datetime.utcnow() - timedelta(hours=24):
         return "Recent salesperson communication exists"
-    open_task = Task.query.filter(Task.tenant_id == lead.tenant_id, (Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name)) & (Task.status != "done")).first()
+    open_task = Task.query.filter((Task.tenant_id == lead.tenant_id) & (Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name)) & (Task.status != "done")).first()
     return f"Open task exists: {open_task.title}" if open_task else None
 
 
@@ -104,7 +105,7 @@ def template_for(lead, step):
 def create_history(lead, settings, status, delivery_status="pending", message=None, skip=None, scheduled_for=None, sequence_step=None, template=None, automation_mode="manual", key=None):
     moment = scheduled_for or lead.ai_next_followup_at or datetime.utcnow()
     key = key or f"{lead.id}:{moment.strftime('%Y%m%d%H%M%S%f')}:{status}"
-    existing = AIFollowUpHistory.query.filter_by(idempotency_key=key).first()
+    existing = AIFollowUpHistory.query.filter_by(tenant_id=lead.tenant_id, idempotency_key=key).first()
     if existing:
         return existing
     row = AIFollowUpHistory(
@@ -131,7 +132,7 @@ def generate_for_lead(lead, settings, automation_mode="manual", history=None):
     if template and not template.is_active:
         raise ValueError(f"Sequence message {step} is inactive")
     source_text = render_template(template.template_body, lead) if template else None
-    variation_index = max(step - 1, 0) if step else AIFollowUpHistory.query.filter_by(lead_id=lead.id).count()
+    variation_index = max(step - 1, 0) if step else AIFollowUpHistory.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).count()
     generate_kwargs = {"variation_index": variation_index}
     if source_text:
         generate_kwargs["template_body"] = source_text
@@ -149,7 +150,7 @@ def generate_for_lead(lead, settings, automation_mode="manual", history=None):
 
 def upsert_attempt_log(history, lead, channel, message, template_used, result):
     details = provider_details(result)
-    row = MessageLog.query.filter_by(followup_id=history.id, template_used=template_used).first()
+    row = MessageLog.query.filter_by(tenant_id=lead.tenant_id, followup_id=history.id, template_used=template_used).first()
     if not row:
         row = MessageLog(followup_id=history.id, recipient_type="lead", recipient_id=lead.id, tenant_id=lead.tenant_id)
         db.session.add(row)
@@ -167,8 +168,10 @@ def upsert_attempt_log(history, lead, channel, message, template_used, result):
 
 
 def send_history(history, body=None, actor_id=None):
-    lead = db.session.get(Lead, history.lead_id)
-    settings = settings_row()
+    lead = Lead.query.filter_by(id=history.lead_id, tenant_id=history.tenant_id).first()
+    if not lead:
+        raise ValueError("The follow-up lead is not available in this workspace")
+    settings = settings_row(history.tenant_id)
     reason = stop_reason(lead, settings)
     if reason:
         history.status = "cancelled"
@@ -184,22 +187,28 @@ def send_history(history, body=None, actor_id=None):
     channel = history.channel or channel_for(lead, settings)
     template_used = "AI Follow-up"
     if channel == "Email":
-        result = send_email(lead.email, "Follow-up from Digidara Technologies", f"<p>{message}</p>")
+        result = send_email(lead.email, "Follow-up from Digidara Technologies", f"<p>{message}</p>", tenant_id=lead.tenant_id)
         result["recipient_phone"] = lead.email
         upsert_attempt_log(history, lead, channel, message, template_used, result)
     else:
-        template_name = current_app.config.get("WHATSAPP_AI_FOLLOWUP_TEMPLATE_NAME")
+        operational = template_for_trigger("ai_followup", lead.tenant_id)
+        template_name = operational.name if operational else current_app.config.get("WHATSAPP_AI_FOLLOWUP_TEMPLATE_NAME")
         language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
         if template_name:
-            result = send_whatsapp_template(lead.phone, template_name, language, [lead.name, lead_interest(lead), message])
-            upsert_attempt_log(history, lead, channel, message, template_name, result)
+            language = operational.language if operational else language
+            parameter_count = max([int(value) for value in re.findall(r"{{\s*(\d+)\s*}}", operational.body_text or "")] or [3]) if operational else 3
+            parameter_values = [lead.name, lead_interest(lead), message][:parameter_count]
+            while len(parameter_values) < parameter_count: parameter_values.append(message)
+            result = send_whatsapp_template(lead.phone, template_name, language, parameter_values, tenant_id=lead.tenant_id)
+            sent_message = rendered_body(operational, parameter_values) if operational else message
+            upsert_attempt_log(history, lead, channel, sent_message, template_name, result)
             template_used = template_name
             if not result.get("ok") and not result.get("skipped"):
-                result = send_whatsapp(lead.phone, message)
+                result = send_whatsapp(lead.phone, message, tenant_id=lead.tenant_id)
                 template_used = "AI Follow-up text fallback"
                 upsert_attempt_log(history, lead, channel, message, template_used, result)
         else:
-            result = send_whatsapp(lead.phone, message)
+            result = send_whatsapp(lead.phone, message, tenant_id=lead.tenant_id)
             upsert_attempt_log(history, lead, channel, message, template_used, result)
     details = provider_details(result)
     status = message_status(result)
@@ -215,7 +224,7 @@ def send_history(history, body=None, actor_id=None):
     history.sent_at = datetime.utcnow()
     if status == "sent":
         lead.ai_last_followup_at = history.sent_at
-        lead.ai_followup_count = successful_sequence_count(lead.id, history.temperature_snapshot)
+        lead.ai_followup_count = successful_sequence_count(lead.id, history.temperature_snapshot, lead.tenant_id)
         lead.ai_engagement_score = min(100, int(lead.ai_engagement_score or 0) + 8)
         limit = effective_sequence_limit(settings, history.temperature_snapshot)
         if history.sequence_step and history.sequence_step >= limit:
@@ -225,16 +234,19 @@ def send_history(history, body=None, actor_id=None):
     else:
         schedule_next(lead, settings, history.sent_at)
     actor = current_user() if has_request_context() else None
-    log_activity(actor_id or (actor.id if actor else lead.assigned_to), f"ai_followup_{history.status}", "lead", lead.id, lead.name)
+    db.session.add(ActivityLog(
+        tenant_id=lead.tenant_id, user_id=actor_id or (actor.id if actor else lead.assigned_to),
+        action=f"ai_followup_{history.status}", entity_type="lead", entity_id=lead.id, entity_name=lead.name,
+    ))
     return history
 
 
 def lead_queue_row(lead, settings):
     reason = stop_reason(lead, settings)
     waiting = test_mode_enabled() and lead.ai_next_followup_at is None
-    last = AIFollowUpHistory.query.filter_by(lead_id=lead.id).order_by(AIFollowUpHistory.created_at.desc()).first()
+    last = AIFollowUpHistory.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(AIFollowUpHistory.created_at.desc()).first()
     temperature = (lead.tag or "warm").lower()
-    count = successful_sequence_count(lead.id, temperature if temperature in {"hot", "warm"} else None)
+    count = successful_sequence_count(lead.id, temperature if temperature in {"hot", "warm"} else None, lead.tenant_id)
     return {
         **lead.to_dict(), "normalized_phone": history_recipient(lead), "owner": lead.assigned_user.name if lead.assigned_user else "Unassigned",
         "successful_messages": count, "sequence_step": min(count + 1, SEQUENCE_LENGTH),
@@ -250,7 +262,7 @@ def lead_queue_row(lead, settings):
 @permission_required("ai_followups", "view")
 def lead_followups(lead_id):
     lead = visible_lead(lead_id)
-    rows = AIFollowUpHistory.query.filter_by(lead_id=lead.id).order_by(AIFollowUpHistory.created_at.asc()).all()
+    rows = AIFollowUpHistory.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(AIFollowUpHistory.created_at.asc()).all()
     return jsonify({"lead": lead_queue_row(lead, settings_row()), "history": [row.to_dict() for row in rows]})
 
 
@@ -269,7 +281,7 @@ def pause(lead_id):
 @permission_required("ai_followups", "generate")
 def resume(lead_id):
     lead = visible_lead(lead_id)
-    if (lead.status or "").lower() not in ACTIVE_STATUSES or Customer.query.filter_by(lead_id=lead.id).first():
+    if (lead.status or "").lower() not in ACTIVE_STATUSES or Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
         return jsonify({"message": "Converted or closed leads must be reopened before automation can resume."}), 409
     lead.ai_followup_enabled = True
     lead.ai_followup_paused_reason = None
@@ -436,16 +448,20 @@ def process_due_followups(limit=25, actor_id=None):
 
 
 def _process_due_followups_unlocked(limit, actor_id):
-    settings = settings_row()
     now = datetime.utcnow()
     query = Lead.query.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)
     actor = db.session.get(User, actor_id) if actor_id else None
+    if actor_id is not None and (actor is None or not actor.is_active):
+        raise ValueError("An active workspace user is required")
+    if actor:
+        query = query.filter(Lead.tenant_id == actor.tenant_id)
     if actor and actor.role != "admin":
         query = query.filter(Lead.assigned_to == actor.id)
     leads = query.order_by(Lead.ai_next_followup_at.asc()).with_for_update(skip_locked=True).limit(limit).all()
     result = {"sent": 0, "skipped": 0, "failed": 0, "generated": 0, "claimed": 0}
     for lead in leads:
         db.session.refresh(lead)
+        settings = settings_row(lead.tenant_id)
         reason = stop_reason(lead, settings)
         if reason:
             cancel_followups(lead, reason, actor_id, create_event=True)
@@ -465,7 +481,7 @@ def _process_due_followups_unlocked(limit, actor_id):
             result["skipped"] += 1
             continue
         key = f"lead:{lead.id}:{(lead.tag or 'warm').lower()}:step:{step}" if step else f"lead:{lead.id}:cold:{now.strftime('%Y%m%d%H%M')}"
-        history = AIFollowUpHistory.query.filter_by(idempotency_key=key).first()
+        history = AIFollowUpHistory.query.filter_by(tenant_id=lead.tenant_id, idempotency_key=key).first()
         if history and history.status in SUCCESS_STATUSES | {"pending", "generated"}:
             result["skipped"] += 1
             continue
@@ -485,8 +501,8 @@ def _process_due_followups_unlocked(limit, actor_id):
                 continue
         db.session.commit()
         result["claimed"] += 1
-        lead = db.session.get(Lead, lead.id)
-        history = db.session.get(AIFollowUpHistory, history.id)
+        lead = Lead.query.filter_by(id=lead.id, tenant_id=lead.tenant_id).first()
+        history = AIFollowUpHistory.query.filter_by(id=history.id, tenant_id=lead.tenant_id).first()
         if stop_reason(lead, settings):
             history.status = "cancelled"
             history.delivery_status = "cancelled"
@@ -496,8 +512,8 @@ def _process_due_followups_unlocked(limit, actor_id):
         generate_for_lead(lead, settings, "automatic", history)
         db.session.commit()
         result["generated"] += 1
-        lead = db.session.get(Lead, lead.id)
-        history = db.session.get(AIFollowUpHistory, history.id)
+        lead = Lead.query.filter_by(id=lead.id, tenant_id=lead.tenant_id).first()
+        history = AIFollowUpHistory.query.filter_by(id=history.id, tenant_id=lead.tenant_id).first()
         send_history(history, actor_id=actor_id)
         db.session.commit()
         result["sent" if history.status == "sent" else "failed" if history.status == "failed" else "skipped"] += 1

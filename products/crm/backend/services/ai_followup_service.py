@@ -68,8 +68,9 @@ def render_template(body, lead):
     return " ".join(text.split())
 
 
-def successful_sequence_count(lead_id, temperature=None):
+def successful_sequence_count(lead_id, temperature=None, tenant_id=None):
     query = AIFollowUpHistory.query.filter(
+        AIFollowUpHistory.tenant_id == (tenant_id if tenant_id is not None else current_tenant_id()),
         AIFollowUpHistory.lead_id == lead_id,
         AIFollowUpHistory.status.in_(SUCCESS_STATUSES),
         AIFollowUpHistory.sequence_step.isnot(None),
@@ -83,7 +84,7 @@ def next_sequence_step(lead):
     temperature = (lead.tag or "warm").lower()
     if temperature not in SEQUENCE_TEMPERATURES:
         return None
-    return min(successful_sequence_count(lead.id, temperature) + 1, SEQUENCE_LENGTH + 1)
+    return min(successful_sequence_count(lead.id, temperature, lead.tenant_id) + 1, SEQUENCE_LENGTH + 1)
 
 
 def effective_sequence_limit(settings, temperature):
@@ -115,7 +116,7 @@ def automation_stop_reason(lead, settings):
     limit = effective_sequence_limit(settings, temperature)
     if limit == 0:
         return "Outreach disabled by the configured safety limit"
-    count = successful_sequence_count(lead.id, temperature if temperature in SEQUENCE_TEMPERATURES else None)
+    count = successful_sequence_count(lead.id, temperature if temperature in SEQUENCE_TEMPERATURES else None, lead.tenant_id)
     if count >= limit:
         return "Sequence completed" if limit == SEQUENCE_LENGTH else f"Administrator safety limit reached ({limit})"
     return None

@@ -8,8 +8,8 @@ class TenantSyncSource(db.Model):
     payload landing on CRM's shared /api/integrations/leads endpoint (or
     an outbound "Sync X Leads" click) must say which of their tenants it
     means -- this table is that mapping, one row per (source_system,
-    external tenant). Unmapped/missing falls back to the legacy CRM
-    tenant -- see routes/integrations.py::resolve_crm_tenant."""
+    external tenant). Unmapped or missing source tenants are rejected;
+    no default CRM tenant is permitted."""
 
     __tablename__ = "tenant_sync_sources"
     __table_args__ = (

@@ -255,6 +255,19 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.assertIn("Raji", name_only["response"])
         self.assertNotIn("7358237370", name_only["response"])
 
+    def test_chat_lists_lead_ids_when_user_asks_where_to_find_them(self):
+        lead = Lead(name="Raji", phone="7358237370", service="Python Full Stack", status="new", tenant_id=1)
+        db.session.add(lead)
+        db.session.commit()
+
+        body = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "where can I find the lead id?"},
+            headers=self.headers,
+        ).get_json()
+
+        self.assertIn(f"#{lead.id} Raji", body["response"])
+
     def test_staff_chat_is_limited_to_own_profile_and_assigned_leads(self):
         staff = User(name="Current Staff", email="current.staff@example.com", role="staff", is_active=1, tenant_id=1)
         staff.set_password("Staff@1234")

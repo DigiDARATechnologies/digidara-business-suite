@@ -7,6 +7,7 @@ from flask import Blueprint, current_app, jsonify
 from extensions import db
 from models import ActivityLog, Lead
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
+from services.lead_identity_service import DuplicateLeadError, ensure_unique_lead_identity, find_lead_by_identity
 from .utils import current_tenant_id, current_user, permission_required
 
 bp = Blueprint("external_sources", __name__, url_prefix="/api/external-sources")
@@ -135,13 +136,14 @@ def upsert_website_lead(table_name, row, actor_id):
         return None, "missing_phone_or_email"
     lead = Lead.query.filter_by(tenant_id=current_tenant_id(), source_system=fields["source_system"], external_id=fields["external_id"]).first()
     if not lead:
-        lead = Lead.query.filter_by(tenant_id=current_tenant_id(), phone=fields["phone"], source=fields["source"]).first()
+        lead = find_lead_by_identity(current_tenant_id(), fields["phone"], fields.get("email"))
     is_new = lead is None
     if is_new:
         lead = Lead(tenant_id=current_tenant_id())
         db.session.add(lead)
     previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
     apply_lead_fields(lead, fields, actor_id)
+    ensure_unique_lead_identity(lead)
     db.session.flush()
     rescore_if_changed(lead, previous_scoring_signature, force=is_new)
     db.session.add(ActivityLog(
@@ -189,7 +191,11 @@ def sync_website_leads():
                         if external_id in seen:
                             continue
                         seen.add(external_id)
-                        lead, status = upsert_website_lead(table_name, row, actor.id if actor else None)
+                        try:
+                            with db.session.begin_nested():
+                                lead, status = upsert_website_lead(table_name, row, actor.id if actor else None)
+                        except DuplicateLeadError:
+                            lead, status = None, "duplicate"
                         if status == "created":
                             summary["created"] += 1
                             table_summary["created"] += 1

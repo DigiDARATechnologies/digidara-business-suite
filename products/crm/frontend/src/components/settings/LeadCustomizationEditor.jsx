@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconArrowDown, IconArrowUp, IconEye, IconGripVertical, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
+import { IconArrowDown, IconArrowUp, IconEye, IconGripVertical, IconLock, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
 import Badge from "../UI/Badge.jsx";
 import Button from "../UI/Button.jsx";
 import { AddCustomField, CustomFieldSettings } from "./CustomFieldEditor.jsx";
@@ -8,6 +8,7 @@ import CustomFields from "../shared/CustomFields.jsx";
 const mandatoryKeys = ["name", "phone", "email", "source", "status", "city", "notes", "lead_type"];
 const excludedBuilderKeys = new Set(["lead_category", "created_at"]);
 const settingsManagedOptionKeys = new Set(["course_name", "internship_name", "business_requirement"]);
+const protectedStageKeys = new Set(["new", "won", "lost"]);
 const fieldTypes = {
   email: "email", phone: "tel", notes: "textarea", specific_requirement: "textarea", lead_type: "readonly",
   source: "source", status: "status", assigned_to: "assignee", tag: "priority", quantity_seats: "number",
@@ -42,6 +43,11 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
   const [selectedKey, setSelectedKey] = useState(value?.forms?.[0]?.key || "");
   const [newFormName, setNewFormName] = useState("");
   const [sourceName, setSourceName] = useState("");
+  const [sourceError, setSourceError] = useState("");
+  const [stageName, setStageName] = useState("");
+  const [stageError, setStageError] = useState("");
+  const [addingStage, setAddingStage] = useState(false);
+  const [draggedStage, setDraggedStage] = useState(null);
   const [drag, setDrag] = useState(null);
   const [previewValues, setPreviewValues] = useState({});
   const protectedKeys = value?.business_neutral ? ["name", "phone"] : mandatoryKeys;
@@ -138,6 +144,11 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
   const addSource = async () => {
     const label = sourceName.trim();
     if (!label || saving) return;
+    if (value.sources.some((source) => source.label.trim().toLowerCase() === label.toLowerCase())) {
+      setSourceError("A source with this name already exists.");
+      return;
+    }
+    setSourceError("");
     const key = stableFormKey(label, value.sources);
     const next = { ...value, sources: [...value.sources, { key, label, active: true }] };
     onChange(next);
@@ -148,14 +159,56 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
       setSourceName(label);
     }
   };
+  const removeSource = async (index) => {
+    if (!canEdit || saving) return;
+    const source = value.sources[index];
+    if (value.sources.length <= 1) {
+      setSourceError("Keep at least one lead source.");
+      return;
+    }
+    if (source.active && !value.sources.some((item, itemIndex) => itemIndex !== index && item.active)) {
+      setSourceError("Activate another source before removing the last active source.");
+      return;
+    }
+    if (!window.confirm(`Remove ${source.label} from lead sources? Existing leads will keep their saved source.`)) return;
+    setSourceError("");
+    const next = { ...value, sources: value.sources.filter((_, itemIndex) => itemIndex !== index) };
+    onChange(next);
+    const saved = await onSave(next);
+    if (!saved) onChange(value);
+  };
+  const addStage = () => {
+    const label = stageName.trim();
+    if (!label || saving) return;
+    if (value.statuses.some((status) => status.label.trim().toLowerCase() === label.toLowerCase())) {
+      setStageError("A pipeline stage with this name already exists.");
+      return;
+    }
+    setStageError("");
+    const key = stableFormKey(label, value.statuses);
+    const next = { ...value, statuses: [...value.statuses, { key, label }] };
+    onChange(next);
+    setStageName("");
+    setAddingStage(false);
+  };
+  const removeStage = (index) => {
+    if (!canEdit || saving) return;
+    const stage = value.statuses[index];
+    if (protectedStageKeys.has(stage.key)) return;
+    if (!window.confirm(`Remove ${stage.label} from the pipeline? Leads currently in this stage will move to New.`)) return;
+    setStageError("");
+    const next = { ...value, statuses: value.statuses.filter((_, itemIndex) => itemIndex !== index) };
+    onChange(next);
+  };
+  const hasChanges = JSON.stringify(value) !== JSON.stringify(savedValue);
 
   return <div className="lead-customization-builder lead-form-builder">
     <div className="customization-toolbar">
-      <div><h3>Lead fields and forms</h3><p>Add the information your company needs. Existing records keep their saved data.</p></div>
+      <div><h3>{panel === "statuses" ? "Lead settings" : "Lead fields and forms"}</h3><p>{panel === "statuses" ? "Build a pipeline that matches your sales process." : "Add the information your company needs. Existing records keep their saved data."}</p></div>
       <div className="customization-actions">
         <Button type="button" variant="ghost" disabled={!canEdit || saving} onClick={() => onCancel(savedValue)}>Cancel</Button>
         <Button type="button" variant="ghost" disabled={!canEdit || saving} onClick={onRestore}><IconRestore size={17} />Restore All Defaults</Button>
-        <Button type="button" disabled={!canEdit || saving} onClick={() => onSave()}>{saving ? "Publishing..." : "Publish Lead Forms"}</Button>
+        <Button type="button" disabled={!canEdit || saving} onClick={() => onSave()}>{saving ? "Publishing..." : panel === "statuses" ? "Publish changes" : "Publish Lead Forms"}</Button>
       </div>
     </div>
     <div className="customization-tabs" role="tablist">
@@ -206,13 +259,56 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
     </div>}
 
     {panel === "table_columns" && <SimpleDragList rows={value.table_columns} canEdit={canEdit} onChange={(rows) => onChange({ ...value, table_columns: rows, forms: value.forms.map((form) => ({ ...form, fields: form.fields.map((field) => field.key.startsWith("cf_") ? { ...field, show_table: rows.find((column) => column.key === field.key)?.visible ?? field.show_table } : field) })) })} mode="columns" />}
-    {panel === "sources" && <div className="choice-editor"><div className="drag-instruction"><IconGripVertical size={19} /><span><strong>Order and name lead sources</strong><small>New sources are saved immediately. Publish after renaming, reordering or changing active choices.</small></span></div>{value.sources.map((source, index) => <div className="choice-row" key={source.key}><div className="drag-handle"><IconGripVertical size={18} /><span>{index + 1}</span></div><code>{source.key}</code><label className="choice-label"><span>Display name</span><input disabled={!canEdit} value={source.label} onChange={(event) => updateChoice("sources", index, { label: event.target.value })} /></label><label className="compact-check"><input disabled={!canEdit} type="checkbox" checked={source.active} onChange={(event) => updateChoice("sources", index, { active: event.target.checked })} />Active</label><MoveButtons index={index} length={value.sources.length} disabled={!canEdit} onMove={(offset) => moveChoice("sources", index, offset)} /></div>)}{canEdit && <div className="choice-add"><input value={sourceName} onChange={(event) => setSourceName(event.target.value)} placeholder="New source name" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addSource(); } }} /><Button type="button" disabled={saving} onClick={addSource}><IconPlus size={16} />{saving ? "Adding..." : "Add source"}</Button></div>}</div>}
-    {panel === "statuses" && <div className="choice-editor"><div className="protected-note"><strong>Automation-safe stages</strong><span>Won and Lost meanings remain protected for workflows, reports and conversions.</span></div>{value.statuses.map((status, index) => <div className="choice-row" key={status.key}><div className="drag-handle"><IconGripVertical size={18} /><span>{index + 1}</span></div><code>{status.key}</code><label className="choice-label"><span>Stage name</span><input disabled={!canEdit} value={status.label} onChange={(event) => updateChoice("statuses", index, { label: event.target.value })} /></label><div>{["won", "lost"].includes(status.key) && <Badge tone="amber">Protected</Badge>}</div><MoveButtons index={index} length={value.statuses.length} disabled={!canEdit} onMove={(offset) => moveChoice("statuses", index, offset)} /></div>)}</div>}
+    {panel === "sources" && <div className="choice-editor source-choice-editor"><div className="drag-instruction"><IconGripVertical size={19} /><span><strong>Manage lead sources</strong><small>Add, rename, reorder or remove the choices your team sees in lead forms.</small></span></div>{canEdit && <div className="choice-add source-choice-add"><div><span>Add a new source</span><input value={sourceName} onChange={(event) => { setSourceName(event.target.value); if (sourceError) setSourceError(""); }} placeholder="Example: Instagram" maxLength={80} aria-invalid={Boolean(sourceError)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addSource(); } }} />{sourceError && <small role="alert">{sourceError}</small>}</div><Button type="button" disabled={saving || !sourceName.trim()} onClick={addSource}><IconPlus size={16} />{saving ? "Saving..." : "Add source"}</Button></div>}{value.sources.map((source, index) => <div className="choice-row source-choice-row" key={source.key}><div className="drag-handle"><IconGripVertical size={18} /><span>{index + 1}</span></div><code title={source.key}>{source.key}</code><label className="choice-label"><span>Display name</span><input disabled={!canEdit} value={source.label} maxLength={80} onChange={(event) => updateChoice("sources", index, { label: event.target.value })} /></label><label className="compact-check"><input disabled={!canEdit} type="checkbox" checked={source.active} onChange={(event) => updateChoice("sources", index, { active: event.target.checked })} />Active</label><MoveButtons index={index} length={value.sources.length} disabled={!canEdit} onMove={(offset) => moveChoice("sources", index, offset)} /><button type="button" className="choice-delete" disabled={!canEdit || saving || value.sources.length <= 1} title={value.sources.length <= 1 ? "Keep at least one source" : `Remove ${source.label}`} aria-label={`Remove ${source.label}`} onClick={() => removeSource(index)}><IconTrash size={16} /></button></div>)}</div>}
+    {panel === "statuses" && <div className="pipeline-settings-grid">
+      <section className="pipeline-settings-panel" aria-label="Edit pipeline stages">
+        <header><h4>Your pipeline stages</h4><p>Drag to reorder. Click a name to edit.</p></header>
+        <div className="pipeline-stage-list">
+          {value.statuses.map((status, index) => <div className={`pipeline-stage-row${draggedStage === index ? " is-dragging" : ""}`} key={status.key}
+            onDragOver={(event) => { if (draggedStage !== null) event.preventDefault(); }}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (!canEdit || saving || draggedStage === null) return;
+              const rows = [...value.statuses];
+              const [stage] = rows.splice(draggedStage, 1);
+              rows.splice(index, 0, stage);
+              onChange({ ...value, statuses: rows });
+              setDraggedStage(null);
+            }}>
+            <span className="pipeline-stage-grip" draggable={canEdit && !saving}
+              onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", status.key); setDraggedStage(index); }}
+              onDragEnd={() => setDraggedStage(null)} title="Drag to reorder"><IconGripVertical size={18} /></span>
+            <span className="pipeline-stage-number">{index + 1}</span>
+            <div className="pipeline-stage-name"><input aria-label={`Stage ${index + 1} name`} disabled={!canEdit || saving} value={status.label} maxLength={80} onChange={(event) => updateChoice("statuses", index, { label: event.target.value })} />
+              {protectedStageKeys.has(status.key) && <span className="pipeline-protected"><IconLock size={13} />Protected</span>}
+            </div>
+            <MoveButtons index={index} length={value.statuses.length} disabled={!canEdit || saving} onMove={(offset) => moveChoice("statuses", index, offset)} />
+            {!protectedStageKeys.has(status.key) && <button type="button" className="pipeline-stage-remove" disabled={!canEdit || saving} title={`Remove ${status.label}`} aria-label={`Remove ${status.label}`} onClick={() => removeStage(index)}><IconTrash size={15} /></button>}
+          </div>)}
+        </div>
+        {canEdit && (addingStage ? <div className="pipeline-stage-add">
+          <input autoFocus aria-label="New stage name" value={stageName} onChange={(event) => { setStageName(event.target.value); setStageError(""); }} placeholder="Example: Proposal sent" maxLength={80} aria-invalid={Boolean(stageError)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addStage(); } if (event.key === "Escape") setAddingStage(false); }} />
+          <Button type="button" disabled={saving || !stageName.trim()} onClick={addStage}>Add</Button>
+          <Button type="button" variant="ghost" onClick={() => setAddingStage(false)}>Cancel</Button>
+          {stageError && <small role="alert">{stageError}</small>}
+        </div> : <button type="button" className="pipeline-add-button" disabled={saving} onClick={() => setAddingStage(true)}><IconPlus size={18} />Add stage</button>)}
+      </section>
+      <section className="pipeline-settings-panel pipeline-preview" aria-label="Live pipeline preview">
+        <header><h4>Live preview</h4><p>How stages appear to your team.</p></header>
+        <ol>{value.statuses.map((status) => <li key={status.key}><span>{status.label || "Untitled stage"}</span>{protectedStageKeys.has(status.key) && <span className="pipeline-protected"><IconLock size={13} />Protected</span>}</li>)}</ol>
+        <div className="pipeline-outcomes-note"><IconLock size={23} /><div><strong>Protected outcomes</strong><p>Won and Lost stay connected to reports and automations. New is the starting stage.</p></div></div>
+      </section>
+      <div className={`pipeline-publish-status${hasChanges ? " is-pending" : ""}`} role="status"><span className="pipeline-status-dot" /><strong>{hasChanges ? "Unpublished changes" : "All changes published"}</strong><span>{hasChanges ? "Your changes will be applied after publishing." : "Your team is using this pipeline."}</span></div>
+    </div>}
+    <div className="customization-footer-actions">
+      <span>{panel === "statuses" ? "Publish to update your team's pipeline." : "Finished editing? Publish to make these lead forms available to your team."}</span>
+      <Button type="button" disabled={!canEdit || saving} onClick={() => onSave()}>{saving ? "Publishing..." : panel === "statuses" ? "Publish changes" : "Publish Lead Forms"}</Button>
+    </div>
   </div>;
 }
 
 function MoveButtons({ index, length, disabled, onMove }) {
-  return <div className="order-buttons"><button type="button" disabled={disabled || index === 0} onClick={() => onMove(-1)}><IconArrowUp size={14} /></button><button type="button" disabled={disabled || index === length - 1} onClick={() => onMove(1)}><IconArrowDown size={14} /></button></div>;
+  return <div className="order-buttons"><button type="button" aria-label="Move up" disabled={disabled || index === 0} onClick={() => onMove(-1)}><IconArrowUp size={14} /></button><button type="button" aria-label="Move down" disabled={disabled || index === length - 1} onClick={() => onMove(1)}><IconArrowDown size={14} /></button></div>;
 }
 
 function SimpleDragList({ rows, canEdit, onChange }) {

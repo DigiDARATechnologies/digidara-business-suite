@@ -997,6 +997,16 @@ CREATE TABLE IF NOT EXISTS whatsapp_templates (
     body_text TEXT NULL,
     footer_text TEXT NULL,
     buttons JSON NULL,
+    source VARCHAR(40) NOT NULL DEFAULT 'meta',
+    blueprint_key VARCHAR(100) NULL,
+    waba_id VARCHAR(190) NULL,
+    rejection_reason TEXT NULL,
+    sample_values JSON NULL,
+    sample_media_handle TEXT NULL,
+    sample_media_filename VARCHAR(255) NULL,
+    is_campaign_eligible TINYINT(1) NOT NULL DEFAULT 1,
+    submitted_at DATETIME NULL,
+    created_by INT UNSIGNED NULL,
     last_synced_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1006,7 +1016,60 @@ CREATE TABLE IF NOT EXISTS whatsapp_templates (
     UNIQUE KEY uq_whatsapp_template_agency_meta (agency_id, meta_template_id),
     KEY idx_whatsapp_templates_agency (agency_id),
     KEY idx_whatsapp_templates_name (name),
-    KEY idx_whatsapp_templates_status (status)
+    KEY idx_whatsapp_templates_status (status),
+    KEY idx_whatsapp_templates_blueprint (blueprint_key),
+    KEY idx_whatsapp_templates_waba (waba_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS whatsapp_template_triggers (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
+    event_key VARCHAR(80) NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 0,
+    template_id INT UNSIGNED NULL,
+    variable_mapping JSON NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_whatsapp_trigger_tenant_event (tenant_id, event_key),
+    KEY idx_whatsapp_trigger_tenant (tenant_id),
+    KEY idx_whatsapp_trigger_template (template_id),
+    CONSTRAINT fk_whatsapp_trigger_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_whatsapp_trigger_template FOREIGN KEY (template_id) REFERENCES whatsapp_templates(id) ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS whatsapp_template_audit_events (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
+    template_id INT UNSIGNED NOT NULL,
+    event_type VARCHAR(80) NOT NULL,
+    from_status VARCHAR(40) NULL,
+    to_status VARCHAR(40) NULL,
+    detail JSON NULL,
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_whatsapp_template_audit_tenant (tenant_id),
+    KEY idx_whatsapp_template_audit_template (template_id),
+    CONSTRAINT fk_whatsapp_template_audit_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_whatsapp_template_audit_template FOREIGN KEY (template_id) REFERENCES whatsapp_templates(id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS whatsapp_template_media (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
+    template_id INT UNSIGNED NULL,
+    filename VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    meta_handle TEXT NOT NULL,
+    purpose VARCHAR(40) NOT NULL DEFAULT 'review_sample',
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_whatsapp_template_media_tenant (tenant_id),
+    KEY idx_whatsapp_template_media_template (template_id),
+    CONSTRAINT fk_whatsapp_template_media_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_whatsapp_template_media_template FOREIGN KEY (template_id) REFERENCES whatsapp_templates(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS message_events (

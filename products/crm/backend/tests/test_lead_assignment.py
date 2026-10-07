@@ -72,6 +72,25 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(inactive.status_code, 400)
         self.assertEqual(Lead.query.count(), 0)
 
+    def test_editing_lead_with_blank_dates_does_not_crash_during_autoflush(self):
+        lead = Lead(name="Date test", phone="9000010101", service="Course", tenant_id=1, assigned_to=self.staff.id)
+        db.session.add(lead)
+        db.session.commit()
+        response = self.client.put(f"/api/leads/{lead.id}", json={
+            "phone": lead.phone, "status": "closed", "notes": "Updated notes", "expected_close_date": "", "travel_date": "",
+        }, headers=self.admin_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.get_json()["expected_close_date"])
+
+    def test_invalid_lead_date_returns_validation_error_without_saving(self):
+        lead = Lead(name="Unchanged", phone="9000010101", service="Course", tenant_id=1, assigned_to=self.staff.id)
+        db.session.add(lead)
+        db.session.commit()
+        response = self.client.put(f"/api/leads/{lead.id}", json={"name": "Changed", "expected_close_date": "invalid"}, headers=self.admin_headers)
+        self.assertEqual(response.status_code, 400)
+        db.session.refresh(lead)
+        self.assertEqual(lead.name, "Unchanged")
+
     @patch("routes.leads.send_lead_acknowledgement")
     def test_admin_can_assign_a_new_lead_to_staff(self, acknowledgement):
         with patch("routes.leads.send_lead_assignment_notification") as assignment_notification:

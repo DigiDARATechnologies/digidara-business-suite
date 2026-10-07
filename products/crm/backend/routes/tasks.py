@@ -5,6 +5,7 @@ from models import Customer, Lead, MeetingInvite, MessageLog, Notification, Task
 from permissions import has_permission
 from services.email_service import send_email
 from services.notification_service import notify_user_and_admins
+from services.operational_template_service import send_operational_template
 from services.whatsapp_service import send_whatsapp
 from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
@@ -95,6 +96,12 @@ def notify_assignment(task, actor):
         "Task assigned to you" if assignee.role != "admin" else "Task assigned",
         body,
     )
+    if assignee.is_active and assignee.phone:
+        send_operational_template(
+            "task_assigned", task.tenant_id, assignee.phone,
+            [assignee.name, task.title, task.due_date.isoformat() if task.due_date else "No due date"],
+            "employee", assignee.id, assignee.name, f"task:{task.id}",
+        )
 
 
 def send_task_reminder(task):
@@ -187,18 +194,6 @@ def create_next_recurrence(task):
     db.session.flush()
     notify_assignment(next_task, current_user())
     return next_task
-    whatsapp_body = task_assignment_message(task, assignee, actor)
-    result = send_whatsapp(assignee.phone, whatsapp_body)
-    db.session.add(MessageLog(
-        recipient_type="employee",
-        recipient_id=assignee.id,
-        recipient_name=assignee.name,
-        channel="WhatsApp",
-        message_body=whatsapp_body,
-        template_used="Task assignment",
-        status=message_status(result),
-        tenant_id=task.tenant_id,
-    ))
 
 
 @bp.get("/")

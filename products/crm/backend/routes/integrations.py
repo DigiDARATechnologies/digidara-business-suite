@@ -14,6 +14,7 @@ from models import ActivityLog, Lead, TenantSyncSource, User
 from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, permission_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
+from services.lead_identity_service import DuplicateLeadError, ensure_unique_lead_identity, find_lead_by_identity
 
 bp = Blueprint("integrations", __name__, url_prefix="/api/integrations")
 
@@ -353,16 +354,15 @@ def resolve_crm_tenant(source_system, incoming_tenant_id):
     voice-ai and web-chatbot are themselves multi-tenant, so the tenant_id
     they send identifies one of THEIR tenants, not a CRM tenant directly --
     tenant_sync_sources is the mapping between the two. Unmapped or missing
-    falls back to the legacy CRM tenant, so every currently-configured
-    integration (none of which have a mapping row yet) keeps working
-    exactly as before this existed."""
+    source tenants must fail closed; silently assigning them to a default
+    workspace would leak one customer's records into another workspace."""
     if incoming_tenant_id:
         mapping = TenantSyncSource.query.filter_by(
             source_system=source_system, source_tenant_id=str(incoming_tenant_id),
         ).first()
         if mapping:
             return mapping.crm_tenant_id
-    return LEGACY_TENANT_ID
+    return None
 
 
 @bp.post("/leads")
@@ -391,6 +391,9 @@ def receive_lead():
         resolved_tenant_id = resolve_crm_tenant(
             fields["source_system"], row.get("tenant_id") if isinstance(row, dict) else None,
         )
+        if resolved_tenant_id is None:
+            skipped.append({"index": index, "reason": "Source tenant is not mapped to a CRM workspace"})
+            continue
 
         if fields["source_system"] == "google_form":
             admin = User.query.filter(
@@ -405,7 +408,11 @@ def receive_lead():
         if fields.get("external_id"):
             lead = Lead.query.filter_by(tenant_id=resolved_tenant_id, source_system=fields["source_system"], external_id=fields["external_id"]).first()
         if not lead:
-            lead = Lead.query.filter_by(tenant_id=resolved_tenant_id, phone=fields["phone"], source=fields["source"]).first()
+            try:
+                lead = find_lead_by_identity(resolved_tenant_id, fields["phone"], fields.get("email"))
+            except DuplicateLeadError as exc:
+                skipped.append({"index": index, "reason": str(exc)})
+                continue
 
         is_new = lead is None
         from services.lead_customization_service import apply_custom_values, config_for_tenant, form_for_key, validate_custom_values
@@ -432,6 +439,12 @@ def receive_lead():
         if selected_form and is_new:
             lead.lead_form_key = selected_form["key"]
         apply_custom_values(lead, custom_data)
+        try:
+            ensure_unique_lead_identity(lead)
+        except DuplicateLeadError as exc:
+            db.session.expunge(lead) if is_new else db.session.refresh(lead)
+            skipped.append({"index": index, "reason": str(exc)})
+            continue
         if (lead.marketing_opt_in or lead.whatsapp_opt_in) and not lead.marketing_opt_in_at:
             lead.marketing_opt_in_at = fields.get("external_created_at") or datetime.utcnow()
             lead.marketing_opt_in_source = fields["source_system"]
@@ -488,16 +501,16 @@ def _trigger_product_sync(product_label, url, api_key, tenant_id):
     return jsonify(response.json()), 200
 
 
-def outbound_sync_tenant(source_system, fallback):
+def outbound_sync_tenant(source_system, fallback=None):
     """The source product's own tenant id to sync THIS CRM tenant's leads
     from. Reads the same tenant_sync_sources mapping resolve_crm_tenant()
     uses for the inbound direction, just in reverse -- this CRM tenant's
-    own mapping row, if one has been provisioned, else the single global
-    env-var fallback every deployment has used until now."""
+    own mapping row. There is deliberately no global fallback because it can
+    request another tenant's source records."""
     mapping = TenantSyncSource.query.filter_by(
         crm_tenant_id=current_tenant_id(), source_system=source_system,
     ).first()
-    return mapping.source_tenant_id if mapping else fallback
+    return mapping.source_tenant_id if mapping else None
 
 
 @bp.post("/sync/voice-ai")
@@ -524,7 +537,7 @@ def call_lead_via_voice_ai(lead_id):
 
     cfg = current_app.config
     url, api_key = cfg["VOICE_AI_CALL_URL"], cfg["VOICE_AI_SYNC_API_KEY"]
-    tenant_id, campaign_id = cfg["VOICE_AI_SYNC_TENANT_ID"], cfg["VOICE_AI_CALL_CAMPAIGN_ID"]
+    tenant_id, campaign_id = outbound_sync_tenant("voice_ai"), cfg["VOICE_AI_CALL_CAMPAIGN_ID"]
     if not (url and api_key and tenant_id and campaign_id):
         return jsonify({"message": "Call via Voice AI is not configured."}), 503
 

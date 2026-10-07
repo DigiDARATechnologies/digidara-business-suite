@@ -25,6 +25,7 @@ from routes.settings import bp as settings_bp
 from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
+from routes.whatsapp_templates import bp as whatsapp_templates_bp
 from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
 from models import AuthSession, Role
 
@@ -46,6 +47,9 @@ MYSQL_REQUIRED_TABLES = {
     "campaigns",
     "campaign_recipients",
     "whatsapp_templates",
+    "whatsapp_template_triggers",
+    "whatsapp_template_audit_events",
+    "whatsapp_template_media",
     "message_events",
     "message_logs",
     "communication_summaries",
@@ -81,6 +85,7 @@ TENANT_OWNED_TABLES = [
     "saved_views", "courses", "batches", "students", "ai_interactions",
     "ai_action_logs", "workflow_rules", "workflow_rule_runs", "campaigns",
     "campaign_recipients", "whatsapp_templates", "message_events",
+    "whatsapp_template_triggers", "whatsapp_template_audit_events", "whatsapp_template_media",
     "message_logs", "communication_summaries", "activity_log",
     "notifications", "company_settings", "integrations",
     "user_identities", "oauth_login_transactions",
@@ -734,6 +739,7 @@ def create_app():
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
         workflows_bp, integrations_bp, external_sources_bp,
+        whatsapp_templates_bp,
     ]:
         app.register_blueprint(bp)
 

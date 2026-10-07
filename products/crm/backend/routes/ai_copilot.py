@@ -58,6 +58,9 @@ and order_direction. Never produce raw SQL.
 For greetings and courtesy, do not request CRM fields. For an ambiguous read such as "overall status",
 "status report", or "what should I know", select overview and answer with available authorized data;
 never ask which CRM area unless a write action truly requires a missing record or value.
+When a write identifies a record by name, phone number, email, or prior conversation reference, leave
+record_id null unless the user explicitly supplied a numeric CRM ID. The server resolves natural
+identifiers against authorized tenant records; never guess or derive a record ID from another number.
 Allowed read tools: lead_search, lead_get, customer_search, customer_get, task_search, campaign_search,
 workflow_search, employee_search, settings_get, plus analytical tools conversion, demand, followups,
 communications, notifications, records, overview. Allowed write tools are provided in authorized_write_tools.
@@ -77,9 +80,11 @@ NATURAL_RESPONSE_SYSTEM_PROMPT = """You turn verified CRM database results into 
 Match the requested tone: friendly is warm and conversational; professional is crisp and businesslike;
 concise is direct; neutral is plain and helpful. Answer the user's actual question first. Preserve every
 number, date, status, and named record from verified_answers. Never add facts, estimates, or claims that
-are not present. If the results show that not everyone completed their work, say so plainly and state
-what remains. Use the conversation memory only to resolve references, never as a source of current CRM
-facts. Return only JSON with keys answer and tone."""
+are not present. Sound like a capable, friendly CRM colleague rather than a database report generator.
+If the user asks how to do something, explain the exact next step using only the verified observation.
+Do not repeat the same sentence in multiple forms. If the results show that not everyone completed their
+work, say so plainly and state what remains. Use the conversation memory only to resolve references,
+never as a source of current CRM facts. Return only JSON with keys answer and tone."""
 
 ARGUMENT_SYSTEM_PROMPT = """Extract arguments for one already-selected Digidara CRM tool. Use only
 facts explicitly present in the request and conversation. Preserve every supplied editable field.
@@ -437,7 +442,9 @@ def social_reply(prompt, context):
         answer = greeting + "I can answer questions about your authorized leads, customers, tasks, communications, follow-ups, employees, campaigns, workflows, notifications, conversion and business performance."
     else:
         return None
-    observation = result(answer, "CRM assistant", [], intent="conversation", points=[answer], scope="No CRM records queried")
+    # The answer is already rendered as the assistant's main paragraph. Do not
+    # repeat it under a second "Key details" section.
+    observation = result(answer, "CRM assistant", [], intent="conversation", points=[], sections=[], scope="No CRM records queried")
     observation["structured"]["agent"] = {"mode": "friendly-conversation", "memory": "tenant-user-conversation"}
     observation["structured"]["blocks"] = response_blocks(answer, observation["structured"])
     return observation, "local-conversation"
@@ -446,6 +453,8 @@ def social_reply(prompt, context):
 def requested_contact_fields(prompt):
     prompt = normalized_prompt(prompt)
     fields = []
+    if re.search(r"\b(id|lead id|record id|identifier)\b", prompt):
+        fields.append("id")
     if re.search(r"\b(name|named|who)\b", prompt):
         fields.append("name")
     if re.search(r"\b(phone|phone number|mobile|mobile number|contact number)\b", prompt):
@@ -530,7 +539,7 @@ def lead_answer(prompt, owner_id=None, owner_name=None, owner_records=False):
         if requested_fields:
             points = []
             for row in detail_rows[:10]:
-                values = [row["name"]]
+                values = [f"#{row['id']} {row['name']}" if "id" in requested_fields else row["name"]]
                 if "phone" in requested_fields:
                     values.append(f"Phone: {row['phone']}")
                 if "email" in requested_fields:
@@ -1327,6 +1336,21 @@ def _command_record_id(model, label, prompt, context, name_field):
     searchable = normalized_prompt(prompt)
     if re.search(r"\b(it|this|that|same)\b", searchable) and context:
         searchable += " " + " ".join(normalized_prompt(item.get("question")) for item in context[-4:])
+    # Phone numbers are stronger identifiers than names and must be checked
+    # first. This also resolves duplicate names without asking for an internal
+    # numeric ID that ordinary users should not need to know.
+    if model in {Lead, Customer, User}:
+        prompt_digits = re.findall(r"\+?\d[\d ()-]{6,}\d", str(prompt or ""))
+        requested_numbers = {re.sub(r"\D", "", value) for value in prompt_digits}
+        phone_matches = [
+            row for row in rows
+            if re.sub(r"\D", "", str(getattr(row, "phone", "") or "")) in requested_numbers
+        ]
+        if len(phone_matches) == 1:
+            return phone_matches[0].id
+        if len(phone_matches) > 1:
+            raise AIQueryClarification(f"More than one {label} uses that phone number. Please include the exact name.")
+
     matches = []
     for row in rows:
         value = normalized_prompt(getattr(row, name_field, None))
@@ -1336,12 +1360,6 @@ def _command_record_id(model, label, prompt, context, name_field):
         return matches[0].id
     if len(matches) > 1:
         raise AIQueryClarification(f"More than one {label} matched. Please include its numeric ID.")
-    if model is Lead:
-        digits = re.sub(r"\D", "", str(prompt or ""))
-        if len(digits) >= 7:
-            phone_matches = [row for row in rows if re.sub(r"\D", "", str(row.phone or "")) in digits]
-            if len(phone_matches) == 1:
-                return phone_matches[0].id
     return None
 
 
@@ -1356,7 +1374,7 @@ def _lead_changes(prompt, creating=False):
             changes["name"] = name_match.group(1).strip(" ,.;:'\"").title()
     else:
         rename_match = re.search(
-            r"\b(?:update|change|rename)\s+(?:the\s+)?lead\s+name\s+.+?\s+to\s+(.+?)(?:[,;.]|$)",
+            r"\b(?:update|change|rename)\s+(?:the\s+)?(?:lead\s+name|name\s+(?:of\s+)?(?:the\s+)?lead(?:\s+(?:in|from|for))?)\s+.+?\s+to\s+(.+?)(?:[,;.]|$)",
             str(prompt or ""), re.IGNORECASE,
         )
         if rename_match:
@@ -1535,9 +1553,17 @@ def local_write_plan(prompt, context):
         if not changes.get("actions"): missing.append("workflow action")
     elif tool.endswith("_update") and not changes:
         missing.append("field and new value")
+    target = scoped_query(model).filter(model.id == record_id).first() if record_id else None
+    target_label = getattr(target, name_field, None) if target else None
+    if creating:
+        summary = f"Create {entity}" + (f" '{changes.get(name_field)}'" if changes.get(name_field) else "")
+    elif deleting:
+        summary = f"Delete {entity}" + (f" '{target_label}'" if target_label else "")
+    else:
+        summary = f"Update {entity}" + (f" '{target_label}'" if target_label else "")
     return {
         "tool": tool, "record_id": record_id, "changes": changes, "missing_fields": missing,
-        "summary": f"{tool.replace('_', ' ').title()}" + (f" for {name_field} #{record_id}" if record_id else ""),
+        "summary": summary,
         "tone": requested_tone(prompt), "planner": "local-write-fallback",
     }
 
@@ -1876,7 +1902,10 @@ def planned_database_answer(prompt, context, preplanned=None, finalize=True):
     elif local_action and isinstance(plan, dict) and str(plan.get("tool") or "").lower() == local_action["tool"]:
         plan = {
             **local_action, **plan,
-            "record_id": plan.get("record_id") or local_action.get("record_id"),
+            # A tenant-scoped server lookup is authoritative. Never allow a
+            # model-generated number to replace a record resolved from the
+            # user's exact name or phone number.
+            "record_id": local_action.get("record_id") or plan.get("record_id"),
             "changes": {**local_action.get("changes", {}), **(plan.get("changes") or {})},
         }
         plan = _clean_action_missing(plan)
@@ -1915,7 +1944,7 @@ def planned_database_answer(prompt, context, preplanned=None, finalize=True):
         if isinstance(extracted, dict) and extracted.get("tool") == tool:
             plan = {
                 **plan, **extracted,
-                "record_id": extracted.get("record_id") or plan.get("record_id"),
+                "record_id": (local_action or {}).get("record_id") or extracted.get("record_id") or plan.get("record_id"),
                 "changes": {**(plan.get("changes") or {}), **(extracted.get("changes") or {})},
             }
             plan = _clean_action_missing(plan)

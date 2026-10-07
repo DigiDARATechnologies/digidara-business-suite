@@ -20,7 +20,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import RolePermission, Tenant, User
+from models import RolePermission, Tenant, TenantSyncSource, User
 
 
 class CrmSyncTriggerTestCase(unittest.TestCase):
@@ -48,6 +48,10 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.admin.set_password("Password@123")
         self.staff.set_password("Password@123")
         db.session.add_all([self.admin, self.staff])
+        db.session.add_all([
+            TenantSyncSource(crm_tenant_id=1, source_system="voice_ai", source_tenant_id="7"),
+            TenantSyncSource(crm_tenant_id=1, source_system="chatbot", source_tenant_id="tenant-abc"),
+        ])
         db.session.commit()
 
         self.admin_headers = {"Authorization": f"Bearer {create_access_token(identity=str(self.admin.id))}"}

@@ -94,6 +94,9 @@ class Config:
     BOT_DB_USER = os.getenv("BOT_DB_USER", os.getenv("DB_USER", "root"))
     BOT_DB_PASSWORD = os.getenv("BOT_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
     BOT_DB_NAME = os.getenv("BOT_DB_NAME", "digidara_bot")
+    # The legacy WhatsApp bot database has no tenant column. Access must be
+    # explicitly assigned to exactly one CRM tenant; 0 keeps it disabled.
+    WHATSAPP_BOT_CRM_TENANT_ID = max(0, int(os.getenv("WHATSAPP_BOT_CRM_TENANT_ID", "0")))
     WEBSITE_DB_HOST = os.getenv("WEBSITE_DB_HOST", os.getenv("DB_HOST", "localhost"))
     WEBSITE_DB_PORT = int(os.getenv("WEBSITE_DB_PORT", os.getenv("DB_PORT", "3306")))
     WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", os.getenv("DB_USER", "root"))
@@ -167,6 +170,7 @@ class Config:
     WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID") or os.getenv("PHONE_NUMBER_ID", "")
     WHATSAPP_BUSINESS_ACCOUNT_ID = os.getenv("WHATSAPP_BUSINESS_ACCOUNT_ID", "")
     WHATSAPP_GRAPH_API_VERSION = os.getenv("WHATSAPP_GRAPH_API_VERSION", "v23.0")
+    WHATSAPP_APP_ID = os.getenv("WHATSAPP_APP_ID", "")
     WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")
     WHATSAPP_WEBHOOK_VERIFY_TOKEN = os.getenv("WHATSAPP_WEBHOOK_VERIFY_TOKEN") or os.getenv("VERIFY_TOKEN", "")
     CAMPAIGN_SEND_ENABLED = os.getenv("CAMPAIGN_SEND_ENABLED", "0") == "1"

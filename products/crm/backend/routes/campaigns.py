@@ -22,6 +22,7 @@ from services.whatsapp_service import (
     fetch_approved_templates, provider_message_id, safe_provider_response,
     send_whatsapp_template, upload_whatsapp_media, validate_whatsapp_credentials,
 )
+from services.whatsapp_template_status import process_template_status_webhook
 from .utils import csv_safe, current_tenant_id, current_user, log_activity, parse_datetime, permission_required
 
 bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
@@ -181,7 +182,7 @@ def export_audience():
 @bp.get("/templates")
 @permission_required("campaigns", "view")
 def templates():
-    query = WhatsAppTemplate.query.filter_by(tenant_id=current_tenant_id(), agency_id=configured_agency_id(), status="APPROVED")
+    query = WhatsAppTemplate.query.filter_by(tenant_id=current_tenant_id(), status="APPROVED", is_campaign_eligible=True).filter(WhatsAppTemplate.category != "AUTHENTICATION")
     if request.args.get("category"):
         query = query.filter_by(category=request.args["category"].upper())
     if request.args.get("language"):
@@ -285,11 +286,13 @@ def preview_campaign(campaign_id):
 def validate_campaign(campaign):
     errors = []
     template = WhatsAppTemplate.query.filter_by(
-        tenant_id=campaign.tenant_id, agency_id=campaign.agency_id, name=campaign.template_name,
+        tenant_id=campaign.tenant_id, name=campaign.template_name,
         language=campaign.template_language, status="APPROVED",
     ).first()
     if not template:
         errors.append("Select an approved Meta WhatsApp template")
+    elif not template.is_campaign_eligible or template.category == "AUTHENTICATION":
+        errors.append("Authentication and operational-only templates cannot be used in campaigns")
     else:
         # Meta's cached approved snapshot is authoritative; browser input may not alter it.
         campaign.template_category = template.category
@@ -544,4 +547,7 @@ def verify_internal_webhook():
 def webhook_events():
     if not verify_internal_webhook():
         return jsonify({"message": "Invalid webhook forward signature"}), 401
-    return jsonify(process_webhook_payload(request.get_json(silent=True) or {}))
+    payload = request.get_json(silent=True) or {}
+    result = process_webhook_payload(payload)
+    result["template_status_updates"] = process_template_status_webhook(payload)
+    return jsonify(result)

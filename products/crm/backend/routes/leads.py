@@ -18,10 +18,13 @@ from services.lead_customization_service import (
     apply_custom_values, config_for_tenant, customization_enabled, form_for_key, validate_manual_lead,
     apply_custom_filters,
 )
+from services.lead_identity_service import (
+    DuplicateLeadError, ensure_unique_lead_identity, normalize_email, normalize_phone,
+)
 from services.lost_reason_service import canonical_lost_reason, validate_lost_reason
 from services.whatsapp_service import send_whatsapp
 from services.workflow_service import run_lead_workflows
-from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, update_model
+from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
 bp = Blueprint("leads", __name__, url_prefix="/api/leads")
 ALLOWED = [
@@ -75,6 +78,7 @@ def import_leads():
         if not reader.fieldnames or len(reader.fieldnames) != len(set(reader.fieldnames)) or set(reader.fieldnames) - set(definitions):
             raise ValueError("Use the template's unique field identifiers as CSV headers")
         records = []
+        existing_leads = Lead.query.filter(Lead.tenant_id == current_tenant_id()).all()
         for line, row in enumerate(reader, 2):
             if len(records) >= 200:
                 raise ValueError("Import at most 200 records per file")
@@ -113,6 +117,7 @@ def import_leads():
                 else:
                     data["assigned_to"] = current_user().id
                 lead = normalize_lead(update_model(Lead(tenant_id=current_tenant_id()), data, ALLOWED))
+                ensure_unique_lead_identity(lead, existing_leads + records)
                 lead.lead_form_key = form["key"]
                 lead.service = lead.service or form["name"]
                 apply_custom_values(lead, data)
@@ -143,7 +148,14 @@ def newest_first(query):
     return query.order_by(Lead.created_at.desc(), Lead.id.desc())
 
 
+def active_leads():
+    """Leads still being worked; won records live in Customers instead."""
+    return scoped().filter(Lead.status != "won")
+
+
 def normalize_lead(lead):
+    lead.phone = str(lead.phone or "").strip()
+    lead.email = str(lead.email or "").strip().casefold() or None
     category = lead.lead_category or "course"
     lead.source = lead.source or "website"
     try:
@@ -173,6 +185,25 @@ def normalize_lead(lead):
         lead.service = lead.business_requirement or lead.service or "Business Enquiry"
         lead.company = lead.business_name or lead.company
     return lead
+
+
+def apply_lead_input(lead, data):
+    # Parse all dates before touching the ORM object. Workflow/consent queries
+    # can autoflush immediately, before the endpoint's final commit.
+    normalized = dict(data)
+    for key in ("expected_close_date", "travel_date"):
+        if key in normalized:
+            try:
+                normalized[key] = parse_date(normalized[key]) if normalized[key] else None
+            except (TypeError, ValueError, AttributeError):
+                raise ValueError(f"{key.replace('_', ' ').title()} must be a valid date (YYYY-MM-DD)")
+    for key in ("marketing_opt_in_at", "opted_out_at"):
+        if key in normalized:
+            try:
+                normalized[key] = parse_datetime(normalized[key]) if normalized[key] else None
+            except (TypeError, ValueError, AttributeError):
+                raise ValueError(f"{key.replace('_', ' ').title()} must be a valid date and time")
+    return normalize_lead(update_model(lead, normalized, ALLOWED))
 
 
 def normalize_consent(lead, data, actor_id=None):
@@ -338,7 +369,7 @@ def delete_lead_records(rows):
 @bp.get("/")
 @permission_required("leads", "view")
 def list_leads():
-    q = scoped()
+    q = active_leads()
     segment = request.args.get("segment")
     if segment == "academic":
         q = q.filter(Lead.lead_category.in_(["course", "internship"]))
@@ -401,7 +432,7 @@ def list_leads():
 @bp.get("/overview")
 @permission_required("leads", "view")
 def leads_overview():
-    q = scoped()
+    q = active_leads()
     category_counts = dict(q.with_entities(Lead.lead_category, func.count(Lead.id)).group_by(Lead.lead_category).all())
     status_counts = dict(q.with_entities(Lead.status, func.count(Lead.id)).group_by(Lead.status).all())
     course = int(category_counts.get("course", 0) or 0)
@@ -444,10 +475,12 @@ def assignees():
 @bp.get("/duplicates")
 @permission_required("leads", "view")
 def duplicates():
-    rows = scoped().all()
+    rows = active_leads().all()
     groups = {}
     for lead in rows:
-        for key in [f"phone:{lead.phone}", f"email:{lead.email}" if lead.email else None]:
+        phone = normalize_phone(lead.phone)
+        email = normalize_email(lead.email)
+        for key in [f"phone:{phone}" if phone else None, f"email:{email}" if email else None]:
             if key:
                 groups.setdefault(key.lower(), []).append(lead)
     result = []
@@ -571,7 +604,10 @@ def create_lead():
     else:
         assigned_staff = actor
         data["assigned_to"] = actor.id
-    lead = normalize_lead(update_model(Lead(tenant_id=current_tenant_id()), data, ALLOWED))
+    try:
+        lead = apply_lead_input(Lead(tenant_id=current_tenant_id()), data)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
     lead.lead_form_key = selected_form["key"] if selected_form else None
     apply_custom_values(lead, data)
     normalize_consent(lead, data, actor.id)
@@ -579,6 +615,12 @@ def create_lead():
         lead.expected_close_date = parse_date(data["expected_close_date"]) if data.get("expected_close_date") else None
     if "travel_date" in data:
         lead.travel_date = parse_date(data["travel_date"]) if data.get("travel_date") else None
+    if "phone" in data or "email" in data:
+        try:
+            ensure_unique_lead_identity(lead)
+        except DuplicateLeadError as exc:
+            db.session.rollback()
+            return jsonify({"message": str(exc)}), 409
     db.session.add(lead)
     db.session.flush()
     classify_and_apply_lead_type(lead)
@@ -660,7 +702,16 @@ def update(id):
             return jsonify({"message": str(exc)}), 400
     old_status = lead.status
     notes_changed = "notes" in data and str(data.get("notes") or "").strip() != str(lead.notes or "").strip()
-    normalize_lead(update_model(lead, data, ALLOWED))
+    try:
+        apply_lead_input(lead, data)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    if "phone" in data or "email" in data:
+        try:
+            ensure_unique_lead_identity(lead)
+        except DuplicateLeadError as exc:
+            db.session.rollback()
+            return jsonify({"message": str(exc)}), 409
     if selected_form:
         lead.lead_form_key = selected_form["key"]
     apply_custom_values(lead, data)
@@ -731,5 +782,6 @@ def score_all():
 @bp.get("/pipeline")
 @permission_required("leads", "view")
 def pipeline():
-    statuses = ["new", "contacted", "qualified", "won", "lost"]
-    return jsonify({s: [x.to_dict() for x in newest_first(scoped().filter_by(status=s)).all()] for s in statuses})
+    statuses = [item["key"] for item in config_for_tenant(current_tenant_id())["statuses"]]
+    query = active_leads()
+    return jsonify({s: [x.to_dict() for x in newest_first(query.filter_by(status=s)).all()] for s in statuses})

@@ -8,7 +8,7 @@ from .customer_note import CustomerNote
 from .task import Task
 from .campaign import Campaign
 from .campaign_recipient import CampaignRecipient
-from .whatsapp_template import WhatsAppTemplate
+from .whatsapp_template import WhatsAppTemplate, WhatsAppTemplateAudit, WhatsAppTemplateMedia, WhatsAppTemplateTrigger
 from .message_event import MessageEvent
 from .message_log import MessageLog
 from .communication_summary import CommunicationSummary
@@ -44,6 +44,9 @@ __all__ = [
     "Campaign",
     "CampaignRecipient",
     "WhatsAppTemplate",
+    "WhatsAppTemplateAudit",
+    "WhatsAppTemplateMedia",
+    "WhatsAppTemplateTrigger",
     "MessageEvent",
     "MessageLog",
     "CommunicationSummary",
