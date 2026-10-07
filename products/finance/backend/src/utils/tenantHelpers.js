@@ -6,8 +6,14 @@
  * Returns `null` if not found or tenant mismatch.
  */
 export const tenantFind = async (Model, id, tenantId, options = {}) => {
-  // Fetch the record, then ensure it belongs to the tenant if tenantId is provided.
-  const record = await Model.findOne({ where: { id }, ...options });
+  // Put identity and tenant predicates last so caller-supplied options cannot
+  // accidentally replace the tenant boundary or requested resource ID.
+  const where = {
+    ...(options.where || {}),
+    id,
+    ...(tenantId != null ? { tenantId } : {}),
+  };
+  const record = await Model.findOne({ ...options, where });
   if (record && tenantId != null && record.tenantId != null && Number(record.tenantId) !== Number(tenantId)) {
     return null;
   }
@@ -19,7 +25,7 @@ export const tenantFind = async (Model, id, tenantId, options = {}) => {
  * `extraWhere` can contain additional filtering criteria.
  */
 export const tenantFindAll = async (Model, tenantId, options = {}) =>
-  Model.findAll({ ...options, where: { tenantId, ...(options.where || {}) } });
+  Model.findAll({ ...options, where: { ...(options.where || {}), tenantId } });
 
 /**
  * Create a new record and explicitly set its tenantId.
