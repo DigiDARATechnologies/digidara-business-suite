@@ -7,7 +7,7 @@ The scripts in `deploy/` read only the required database values from the Finance
 Install the scripts on the production host with executable permissions:
 
 ```bash
-chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh
+chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh deploy/check-finance-health.sh
 ```
 
 Create a verified local backup:
@@ -37,6 +37,7 @@ Use a service account that can read the Finance `.env` and access Docker. Exampl
 ```cron
 15 2 * * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/backup-finance-mysql.sh >> /var/log/digidara-finance-backup.log 2>&1
 30 4 1 * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/verify-latest-finance-backup.sh >> /var/log/digidara-finance-backup-verify.log 2>&1
+*/10 * * * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/check-finance-health.sh >> /var/log/digidara-finance-health.log 2>&1
 ```
 
 Copy successful backups to encrypted off-server storage. Local Docker volumes and local disk alone do not provide disaster recovery.
@@ -49,3 +50,12 @@ Copy successful backups to encrypted off-server storage. Local Docker volumes an
 - Disk capacity: `df -h /`
 
 Alert on non-200 API health responses, unhealthy/restarting containers, backup/restore failures, and disk usage above the agreed threshold.
+
+`deploy/check-finance-health.sh` checks those conditions without changing production data. It exits non-zero on failure, so it can be used by an external uptime monitor or alerting service. Its defaults are a maximum root-disk usage of 85% and a maximum backup age of 30 hours; override them with `FINANCE_MAX_DISK_PERCENT` and `FINANCE_MAX_BACKUP_AGE_HOURS` when necessary.
+
+## Secrets and access
+
+- Store production credentials only in the server environment file and GitHub Environment secrets; never commit them or paste them into tickets, chat, or logs.
+- Rotate `DB_PASSWORD`, `JWT_SECRET`, SMTP credentials, AI-provider keys, and the default-admin password immediately if exposed.
+- After rotating a credential, update the server environment, deploy, verify `/api/health`, and confirm the affected workflow (login, email, or AI) before revoking the previous credential.
+- Restrict production deployment secrets to the Finance production environment and require review for changes to the deployment workflow.
