@@ -35,7 +35,7 @@ The restore-verification script never connects to the live Finance MySQL contain
 Use a service account that can read the Finance `.env` and access Docker. Example cron entries:
 
 ```cron
-15 2 * * * /path/to/products/finance/deploy/backup-finance-mysql.sh >> /var/log/digidara-finance-backup.log 2>&1
+15 2 * * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/backup-finance-mysql.sh >> /var/log/digidara-finance-backup.log 2>&1
 30 4 1 * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/verify-latest-finance-backup.sh >> /var/log/digidara-finance-backup-verify.log 2>&1
 ```
 
