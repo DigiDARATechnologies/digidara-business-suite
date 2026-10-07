@@ -59,7 +59,9 @@ def message_status(result):
 
 def build_context(lead):
     messages = MessageLog.query.filter_by(recipient_type="lead", recipient_id=lead.id).order_by(MessageLog.sent_at.desc()).limit(10).all()
-    tasks = Task.query.filter((Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name))).order_by(Task.created_at.desc()).limit(8).all()
+    # Tenant filter first: the name match would otherwise pull in another
+    # tenant's tasks about someone with the same name.
+    tasks = Task.query.filter(Task.tenant_id == lead.tenant_id, (Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name))).order_by(Task.created_at.desc()).limit(8).all()
     activity = ActivityLog.query.filter_by(entity_type="lead", entity_id=lead.id).order_by(ActivityLog.created_at.desc()).limit(8).all()
     followups = AIFollowUpHistory.query.filter_by(lead_id=lead.id).order_by(AIFollowUpHistory.created_at.desc()).limit(8).all()
     return "\n".join([
@@ -84,7 +86,7 @@ def skip_reason(lead):
     ).order_by(MessageLog.sent_at.desc()).first()
     if recent_manual and recent_manual.sent_at and recent_manual.sent_at >= datetime.utcnow() - timedelta(hours=24):
         return "Recent salesperson communication exists"
-    open_task = Task.query.filter((Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name)) & (Task.status != "done")).first()
+    open_task = Task.query.filter(Task.tenant_id == lead.tenant_id, (Task.related_type == "lead") & ((Task.related_id == lead.id) | (Task.related_name == lead.name)) & (Task.status != "done")).first()
     return f"Open task exists: {open_task.title}" if open_task else None
 
 
@@ -96,7 +98,7 @@ def template_for(lead, step):
     temperature = (lead.tag or "warm").lower()
     if temperature not in {"hot", "warm"} or not step:
         return None
-    return AIFollowUpTemplate.query.filter_by(temperature=temperature, sequence_step=step).first()
+    return AIFollowUpTemplate.query.filter_by(tenant_id=lead.tenant_id, temperature=temperature, sequence_step=step).first()
 
 
 def create_history(lead, settings, status, delivery_status="pending", message=None, skip=None, scheduled_for=None, sequence_step=None, template=None, automation_mode="manual", key=None):

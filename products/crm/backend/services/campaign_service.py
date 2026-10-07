@@ -9,7 +9,7 @@ from flask import current_app
 from sqlalchemy import and_, or_
 
 from extensions import db
-from models import ActivityLog, Campaign, CampaignRecipient, Lead, MessageEvent, MessageLog, User
+from models import ActivityLog, Campaign, CampaignRecipient, CompanySettings, Lead, MessageEvent, MessageLog, User
 from routes.utils import current_tenant_id
 from services.ai_followup_service import cancel_followups
 from services.integration_service import configured_agency_id
@@ -380,6 +380,23 @@ def store_event(raw, event_type, provider_id, recipient=None, timestamp=None):
     return event
 
 
+def recipient_for_reply_phone(phone, business_phone_number_id):
+    """Most recent campaign recipient for a reply that didn't quote a message.
+
+    Phone numbers are not unique across tenants. Limit the match to the
+    tenant(s) whose WhatsApp business number received the reply; if that
+    can't be told, only accept a match that is unambiguous across tenants."""
+    query = CampaignRecipient.query.filter_by(normalized_phone=phone)
+    owners = [row.tenant_id for row in CompanySettings.query.filter(
+        CompanySettings.whatsapp_phone_number_id == business_phone_number_id,
+    ).all()] if business_phone_number_id else []
+    if owners:
+        query = query.filter(CampaignRecipient.tenant_id.in_(owners))
+    elif query.with_entities(CampaignRecipient.tenant_id).distinct().count() > 1:
+        return None
+    return query.order_by(CampaignRecipient.accepted_at.desc(), CampaignRecipient.id.desc()).first()
+
+
 def process_webhook_payload(payload):
     processed = 0
     for entry in payload.get("entry", []):
@@ -409,7 +426,7 @@ def process_webhook_payload(payload):
                 context_id = str((message.get("context") or {}).get("id") or "")
                 recipient = CampaignRecipient.query.filter_by(provider_message_id=context_id).first() if context_id else None
                 if not recipient and phone:
-                    recipient = CampaignRecipient.query.filter_by(normalized_phone=phone).order_by(CampaignRecipient.accepted_at.desc(), CampaignRecipient.id.desc()).first()
+                    recipient = recipient_for_reply_phone(phone, str((value.get("metadata") or {}).get("phone_number_id") or ""))
                 if not recipient or not store_event(message, "reply", provider_id, recipient, event_time(message.get("timestamp"))):
                     continue
                 text = str((message.get("text") or {}).get("body") or "").strip()

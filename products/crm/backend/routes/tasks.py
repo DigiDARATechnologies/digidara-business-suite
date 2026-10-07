@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from flask import Blueprint, jsonify, request
 from extensions import db
-from models import MeetingInvite, MessageLog, Notification, Task, User
+from models import Customer, Lead, MeetingInvite, MessageLog, Notification, Task, User
 from permissions import has_permission
 from services.email_service import send_email
 from services.notification_service import notify_user_and_admins
@@ -15,6 +15,24 @@ ALLOWED = [
     "priority", "status", "recurrence_rule", "dependency_task_id", "meeting_location"
 ]
 RECURRENCE_DAYS = {"daily": 1, "weekly": 7}
+RELATED_MODELS = {"lead": Lead, "customer": Customer}
+
+
+def cross_tenant_reference(task):
+    """Error message when a task points at a user/record outside its tenant.
+
+    assigned_to, related_id and dependency_task_id come straight from the
+    request, and ids are guessable integers -- without this a task could be
+    assigned to (and notify) another tenant's user, or reference their data."""
+    tenant_id = task.tenant_id
+    if task.assigned_to and not User.query.filter_by(id=task.assigned_to, tenant_id=tenant_id).first():
+        return "Assignee not found"
+    model = RELATED_MODELS.get((task.related_type or "").lower())
+    if model and task.related_id and not model.query.filter_by(id=task.related_id, tenant_id=tenant_id).first():
+        return "Related record not found"
+    if task.dependency_task_id and not Task.query.filter_by(id=task.dependency_task_id, tenant_id=tenant_id).first():
+        return "Dependency task not found"
+    return None
 
 
 def scoped():
@@ -267,6 +285,9 @@ def create_task():
             setattr(task, key, parse_datetime(data[key]) if data.get(key) else None)
     if not task.assigned_to:
         task.assigned_to = user.id
+    error = cross_tenant_reference(task)
+    if error:
+        return jsonify({"message": error}), 400
     if task.recurrence_rule and task.due_date:
         delta = recurrence_delta(task.recurrence_rule)
         task.recurrence_next_due = task.due_date + delta if delta else None
@@ -292,6 +313,10 @@ def update(id):
     apply_custom_values(task, {"custom_fields": data["custom_fields"]})
     if not has_permission(current_user(), "tasks", "assign"):
         task.assigned_to = old_assigned_to
+    error = cross_tenant_reference(task)
+    if error:
+        db.session.rollback()
+        return jsonify({"message": error}), 400
     if "due_date" in data:
         task.due_date = parse_date(data["due_date"]) if data.get("due_date") else None
     for key in ("reminder_at", "meeting_start", "meeting_end"):
