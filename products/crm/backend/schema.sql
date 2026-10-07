@@ -30,22 +30,6 @@ DROP TABLE IF EXISTS program_enrollments;
 
 -- Create order is parent tables first.
 
-CREATE TABLE IF NOT EXISTS roles (
-    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    `key`       VARCHAR(30) NOT NULL,
-    label       VARCHAR(80) NOT NULL,
-    description VARCHAR(255) NULL,
-    is_system   TINYINT(1) NOT NULL DEFAULT 0,
-    is_active   TINYINT(1) NOT NULL DEFAULT 1,
-    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_roles_key (`key`),
-    KEY idx_roles_active_label (is_active, label),
-    CONSTRAINT chk_roles_system CHECK (is_system IN (0, 1)),
-    CONSTRAINT chk_roles_active CHECK (is_active IN (0, 1))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS tenants (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
     name       VARCHAR(190) NOT NULL,
@@ -56,6 +40,24 @@ CREATE TABLE IF NOT EXISTS tenants (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_tenants_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS roles (
+    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id   INT UNSIGNED NOT NULL DEFAULT 1,
+    `key`       VARCHAR(30) NOT NULL,
+    label       VARCHAR(80) NOT NULL,
+    description VARCHAR(255) NULL,
+    is_system   TINYINT(1) NOT NULL DEFAULT 0,
+    is_active   TINYINT(1) NOT NULL DEFAULT 1,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_roles_tenant_key (tenant_id, `key`),
+    CONSTRAINT fk_roles_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    KEY idx_roles_active_label (is_active, label),
+    CONSTRAINT chk_roles_system CHECK (is_system IN (0, 1)),
+    CONSTRAINT chk_roles_active CHECK (is_active IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Seed row so id=1 is a known, stable legacy tenant for any environment that runs this fresh-install script
@@ -213,6 +215,7 @@ CREATE TABLE IF NOT EXISTS oauth_signup_transactions (
 
 CREATE TABLE IF NOT EXISTS role_permissions (
     id        INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL DEFAULT 1,
     role      VARCHAR(30) NOT NULL,
     page_key  VARCHAR(80) NOT NULL,
     action    VARCHAR(80) NOT NULL,
@@ -221,11 +224,13 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     updated_at DATETIME NULL,
 
     PRIMARY KEY (id),
-    UNIQUE KEY uq_role_permissions_scope (role, page_key, action),
+    UNIQUE KEY uq_role_permissions_scope (tenant_id, role, page_key, action),
+    KEY idx_role_permissions_tenant (tenant_id),
     KEY idx_role_permissions_role (role),
     KEY idx_role_permissions_page (page_key),
     KEY idx_role_permissions_updated (role, updated_at),
-    CONSTRAINT chk_role_permissions_allowed CHECK (allowed IN (0, 1))
+    CONSTRAINT chk_role_permissions_allowed CHECK (allowed IN (0, 1)),
+    CONSTRAINT fk_role_permissions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leads (
@@ -1610,8 +1615,8 @@ CALL add_column_if_missing('ai_interactions', 'is_pinned', 'TINYINT(1) NOT NULL 
 
 -- Consolidate the retired AI Copilot permission key into the current AI Chat
 -- key without overwriting an already configured AI Chat permission.
-INSERT IGNORE INTO role_permissions (role, page_key, action, allowed, updated_by, updated_at)
-SELECT role, 'ai_chat', action, allowed, updated_by, updated_at
+INSERT IGNORE INTO role_permissions (tenant_id, role, page_key, action, allowed, updated_by, updated_at)
+SELECT tenant_id, role, 'ai_chat', action, allowed, updated_by, updated_at
 FROM role_permissions
 WHERE page_key = 'ai_copilot';
 

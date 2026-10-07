@@ -122,7 +122,7 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
 
     def test_revoked_lead_create_permission_blocks_product_sync_buttons_backend(self):
-        db.session.add(RolePermission(role="staff", page_key="leads", action="create", allowed=0))
+        db.session.add(RolePermission(tenant_id=1, role="staff", page_key="leads", action="create", allowed=0))
         db.session.commit()
         with patch("routes.integrations.requests.post") as mocked_post:
             voice = self.client.post("/api/integrations/sync/voice-ai", headers=self.staff_headers)

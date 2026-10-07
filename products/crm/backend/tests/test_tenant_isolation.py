@@ -477,6 +477,39 @@ class TenantIsolationTestCase(unittest.TestCase):
         sent_tenant_id = mock_post.call_args.kwargs["json"]["tenant_id"]
         self.assertEqual(sent_tenant_id, "mapped-outbound-tenant")
 
+    def test_customer_cannot_link_to_foreign_user_or_lead(self):
+        headers = self.headers_a
+        if callable(headers):
+            headers = headers()
+        for changes in ({"assigned_to": self.admin_b.id}, {"lead_id": self.lead_b.id}):
+            response = self.client.put(f"/api/customers/{self.customer_a.id}", headers=headers, json={**changes, "custom_fields": {}})
+            self.assertEqual(response.status_code, 400)
+        db.session.expire_all()
+        self.assertEqual(self.customer_a.lead_id, self.lead_a.id)
+        self.assertEqual(self.customer_a.assigned_to, self.admin_a.id)
+
+    def test_customer_corrupt_assignee_does_not_disclose_name(self):
+        self.customer_a.assigned_to = self.admin_b.id
+        db.session.commit()
+        response = self.client.get(f"/api/customers/{self.customer_a.id}", headers=self.headers_a)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.get_json()["assigned_name"])
+
+    def test_customer_corrupt_lead_does_not_disclose_interest(self):
+        extra = Lead(tenant_id=2, name="Private", phone="9000000099", service="SECRET TENANT B INTEREST", assigned_to=self.admin_b.id)
+        db.session.add(extra)
+        db.session.flush()
+        self.customer_a.lead_id = extra.id
+        db.session.commit()
+        response = self.client.get("/api/customers/", headers=self.headers_a)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("SECRET TENANT B INTEREST", response.get_data(as_text=True))
+
+    def test_customer_can_keep_own_references_and_be_unassigned(self):
+        response = self.client.put(f"/api/customers/{self.customer_a.id}", headers=self.headers_a, json={"lead_id": self.lead_a.id, "assigned_to": None, "custom_fields": {}})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.get_json()["assigned_to"])
+
 
 if __name__ == "__main__":
     unittest.main()

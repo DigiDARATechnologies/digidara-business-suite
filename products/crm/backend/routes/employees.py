@@ -43,7 +43,7 @@ def role_key(label):
 
 def role_for(value, active_only=True):
     key = permission_role(value)
-    query = Role.query.filter_by(key=key)
+    query = Role.query.filter_by(tenant_id=current_tenant_id(), key=key)
     if active_only:
         query = query.filter_by(is_active=1)
     return query.first()
@@ -62,7 +62,7 @@ def role_dict(role):
     aliases = [role.key] + (["employee"] if role.key == "staff" else [])
     data["user_count"] = User.query.filter(User.tenant_id == current_tenant_id(), User.role.in_(aliases)).count()
     data["active_user_count"] = User.query.filter(User.tenant_id == current_tenant_id(), User.role.in_(aliases), User.is_active == 1).count()
-    data["permissions"] = serialize_permissions(role.key)
+    data["permissions"] = serialize_permissions(role.key, current_tenant_id())
     return data
 
 
@@ -75,9 +75,9 @@ def save_role_permissions(key, permissions=None, template="staff"):
         page_actions = incoming.get(page_key) or {}
         view_allowed = key == "admin" or bool(page_actions.get("view", default_allowed(key, page_key, "view")))
         for action in page["actions"]:
-            row = RolePermission.query.filter_by(role=key, page_key=page_key, action=action).first()
+            row = RolePermission.query.filter_by(tenant_id=current_tenant_id(), role=key, page_key=page_key, action=action).first()
             if not row:
-                row = RolePermission(role=key, page_key=page_key, action=action)
+                row = RolePermission(tenant_id=current_tenant_id(), role=key, page_key=page_key, action=action)
                 db.session.add(row)
             requested = bool(page_actions.get(action, default_allowed(key, page_key, action)))
             row.allowed = 1 if key == "admin" or (view_allowed and requested) else 0
@@ -111,7 +111,7 @@ def delete_employee_records(user_id, tenant_id):
         {ActivityLog.entity_id: None, ActivityLog.entity_name: "Deleted employee", ActivityLog.meta: None},
         synchronize_session=False,
     )
-    RolePermission.query.filter_by(updated_by=user_id).update({RolePermission.updated_by: None}, synchronize_session=False)
+    RolePermission.query.filter_by(tenant_id=tenant_id, updated_by=user_id).update({RolePermission.updated_by: None}, synchronize_session=False)
 
     MessageLog.query.filter_by(tenant_id=tenant_id, recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
     CommunicationSummary.query.filter_by(tenant_id=tenant_id, recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
@@ -131,7 +131,7 @@ def list_employees():
 @bp.get("/roles")
 @permission_required("employees", "view")
 def list_roles():
-    roles = Role.query.order_by(Role.is_system.desc(), Role.is_active.desc(), Role.label).all()
+    roles = Role.query.filter_by(tenant_id=current_tenant_id()).order_by(Role.is_system.desc(), Role.is_active.desc(), Role.label).all()
     unique_roles = []
     seen_keys = set()
     for role in roles:
@@ -151,9 +151,9 @@ def create_role():
     key = role_key(label)
     if len(label) < 2 or not key:
         return jsonify({"message": "Enter a role name with at least two characters."}), 400
-    if key in {"admin", "staff", "employee"} or Role.query.filter_by(key=key).first():
+    if key in {"admin", "staff", "employee"} or Role.query.filter_by(tenant_id=current_tenant_id(), key=key).first():
         return jsonify({"message": "A role with this name already exists."}), 409
-    role = Role(key=key, label=label[:80], description=str(data.get("description") or "").strip()[:255], is_system=0, is_active=1)
+    role = Role(tenant_id=current_tenant_id(), key=key, label=label[:80], description=str(data.get("description") or "").strip()[:255], is_system=0, is_active=1)
     db.session.add(role)
     db.session.flush()
     save_role_permissions(key, data.get("permissions"), data.get("template") or "staff")
@@ -164,7 +164,7 @@ def create_role():
 @bp.put("/roles/<string:key>")
 @admin_required
 def update_role(key):
-    role = Role.query.filter_by(key=key).first_or_404()
+    role = Role.query.filter_by(tenant_id=current_tenant_id(), key=key).first_or_404()
     data = request.get_json() or {}
     if role.is_system and any(field in data for field in ("label", "description", "is_active")):
         return jsonify({"message": "System role identity cannot be changed."}), 400
@@ -187,17 +187,17 @@ def update_role(key):
 @admin_required
 def delete_role(key):
     normalized_key = role_key(key)
-    roles = Role.query.filter_by(key=normalized_key).all()
+    roles = Role.query.filter_by(tenant_id=current_tenant_id(), key=normalized_key).all()
     if not roles:
         return jsonify({"message": "Role not found."}), 404
     if normalized_key in {"admin", "staff", "employee"} or any(role.is_system for role in roles):
         return jsonify({"message": "Administrator and Staff are protected system roles and cannot be deleted."}), 400
 
     role_label = roles[0].label
-    reassigned_users = User.query.filter_by(role=normalized_key).update(
+    reassigned_users = User.query.filter_by(tenant_id=current_tenant_id(), role=normalized_key).update(
         {User.role: "staff"}, synchronize_session=False,
     )
-    RolePermission.query.filter_by(role=normalized_key).delete(synchronize_session=False)
+    RolePermission.query.filter_by(tenant_id=current_tenant_id(), role=normalized_key).delete(synchronize_session=False)
     for role in roles:
         db.session.delete(role)
     db.session.commit()

@@ -291,10 +291,10 @@ def auth_user(user):
         "logo_url": company.logo_url if company else None,
         "website": company.website if company else None,
     } if tenant else None
-    data["permission_role"] = permission_role(user.role)
-    role = Role.query.filter_by(key=data["permission_role"]).first()
+    data["permission_role"] = permission_role(user.role, user.tenant_id)
+    role = Role.query.filter_by(tenant_id=user.tenant_id, key=data["permission_role"]).first()
     data["role_label"] = role.label if role else ("Administrator" if data["permission_role"] == "admin" else "Staff")
-    data["permissions"] = serialize_permissions(user.role)
+    data["permissions"] = serialize_permissions(user.role, user.tenant_id)
     return data
 
 
@@ -539,6 +539,8 @@ def complete_google_signup(transaction, now):
     tenant = Tenant(name=transaction.organization_name, slug=slug, status="active")
     db.session.add(tenant)
     db.session.flush()
+    from services.tenant_role_service import ensure_system_roles
+    ensure_system_roles(tenant.id)
     user = User(
         tenant_id=tenant.id,
         name=display_name[:150],
@@ -638,6 +640,8 @@ def email_signup():
     tenant = Tenant(name=company_name, slug=slug, status="active")
     db.session.add(tenant)
     db.session.flush()
+    from services.tenant_role_service import ensure_system_roles
+    ensure_system_roles(tenant.id)
     user = User(
         tenant_id=tenant.id,
         name=full_name,

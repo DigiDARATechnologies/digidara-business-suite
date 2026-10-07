@@ -104,7 +104,7 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         other_tenant = Tenant(name="Other Tenant", slug="other-tenant", status="active")
         db.session.add_all([
             other_tenant,
-            Role(key="admin", label="Administrator", is_system=1, is_active=1),
+            Role(tenant_id=1, key="admin", label="Administrator", is_system=1, is_active=1),
         ])
         db.session.flush()
         existing = User(name="Existing User", email="existing@example.com", role="staff", tenant_id=other_tenant.id)
@@ -132,11 +132,11 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.assertEqual(1, User.query.filter_by(email="existing@example.com").count())
 
     def test_delete_custom_role_removes_database_records_and_reassigns_users(self):
-        role = Role(key="sales_manager", label="Sales Manager", is_system=0, is_active=1)
+        role = Role(tenant_id=1, key="sales_manager", label="Sales Manager", is_system=0, is_active=1)
         self.employee.role = role.key
         db.session.add_all([
             role,
-            RolePermission(role=role.key, page_key="leads", action="view", allowed=1),
+            RolePermission(tenant_id=1, role=role.key, page_key="leads", action="view", allowed=1),
         ])
         db.session.commit()
 
@@ -150,7 +150,7 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.assertEqual(db.session.get(User, self.employee.id).role, "staff")
 
     def test_system_role_cannot_be_deleted(self):
-        db.session.add(Role(key="admin", label="Administrator", is_system=1, is_active=1))
+        db.session.add(Role(tenant_id=1, key="admin", label="Administrator", is_system=1, is_active=1))
         db.session.commit()
 
         response = self.client.delete("/api/employees/roles/admin", headers=self.headers)

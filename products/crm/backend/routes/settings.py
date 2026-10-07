@@ -408,7 +408,7 @@ def restore_lead_customization():
 
 
 def permission_response():
-    rows = RolePermission.query.all()
+    rows = RolePermission.query.filter_by(tenant_id=current_tenant_id()).all()
     saved = {(item.role, item.page_key, item.action): bool(item.allowed) for item in rows}
     last_updates = {}
     for item in rows:
@@ -463,9 +463,9 @@ def save_role_permissions(role_key, pages):
         view_allowed = role_key == "admin" or bool(incoming.get("view", False))
         for action in page["actions"]:
             allowed = role_key == "admin" or (view_allowed and bool(incoming.get(action, False)))
-            item = RolePermission.query.filter_by(role=role_key, page_key=page_key, action=action).first()
+            item = RolePermission.query.filter_by(tenant_id=current_tenant_id(), role=role_key, page_key=page_key, action=action).first()
             if not item:
-                item = RolePermission(role=role_key, page_key=page_key, action=action)
+                item = RolePermission(tenant_id=current_tenant_id(), role=role_key, page_key=page_key, action=action)
                 db.session.add(item)
             item.allowed = int(allowed)
             item.updated_by = user.id

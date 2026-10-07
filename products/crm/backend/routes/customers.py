@@ -20,6 +20,25 @@ bp = Blueprint("customers", __name__, url_prefix="/api/customers")
 ALLOWED = ["lead_id", "name", "phone", "email", "company", "service", "value", "status", "assigned_to", "notes", "rating"]
 
 
+def validate_customer_references(data, tenant_id):
+    from models import User
+    for field, model in (("lead_id", Lead), ("assigned_to", User)):
+        if field not in data:
+            continue
+        value = data[field]
+        if field == "assigned_to" and value is None:
+            continue
+        if isinstance(value, bool):
+            return "Invalid customer relationship."
+        try:
+            record_id = int(value)
+        except (TypeError, ValueError):
+            return "Invalid customer relationship."
+        if str(record_id) != str(value) or not model.query.filter_by(id=record_id, tenant_id=tenant_id).first():
+            return "Customer relationships must belong to this workspace."
+    return None
+
+
 def message_status(result):
     if result.get("ok"):
         return "sent"
@@ -76,7 +95,7 @@ def apply_customer_filters(q):
 
 def customer_rows(rows):
     lead_ids = [row.lead_id for row in rows if row.lead_id]
-    leads = {lead.id: lead for lead in Lead.query.filter(Lead.id.in_(lead_ids)).all()} if lead_ids else {}
+    leads = {lead.id: lead for lead in Lead.query.filter(Lead.tenant_id == current_tenant_id(), Lead.id.in_(lead_ids)).all()} if lead_ids else {}
     return [row.to_dict() | {
         "lead_category": leads[row.lead_id].lead_category if row.lead_id in leads else None,
         "interest": lead_interest(leads.get(row.lead_id), row.service),
@@ -210,12 +229,15 @@ def export_customers():
 @permission_required("customers", "create")
 def create_customer():
     data = request.get_json() or {}
+    error = validate_customer_references(data, current_tenant_id())
+    if error:
+        return jsonify({"message": error}), 400
     if not data.get("lead_id"):
         return jsonify({"message": "Customers are created only when a lead status changes to won."}), 400
     lead = tenant_get_or_404(Lead, data["lead_id"])
     if lead.status != "won":
         return jsonify({"message": "Lead must be won before it can become a customer."}), 400
-    existing = Customer.query.filter_by(lead_id=lead.id).first()
+    existing = Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first()
     if existing:
         return jsonify(existing.to_dict()), 200
     data |= {k: getattr(lead, k) for k in ["name", "phone", "email", "company", "service", "assigned_to", "notes"]}
@@ -402,6 +424,9 @@ def download_document(id, document_id):
 def update(id):
     customer = scoped().filter_by(id=id).first_or_404()
     data = request.get_json() or {}
+    error = validate_customer_references(data, customer.tenant_id)
+    if error:
+        return jsonify({"message": error}), 400
     try:
         validate_custom_values(data, config_for_tenant(current_tenant_id()), "customers", existing=customer)
     except ValueError as exc:

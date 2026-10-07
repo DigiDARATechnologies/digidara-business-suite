@@ -242,7 +242,9 @@ def execute_action(action, user, tenant_id):
         from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
         validate_custom_values(changes, config_for_tenant(tenant_id), "customers", existing=customer)
         apply_custom_values(customer, {"custom_fields": changes["custom_fields"]})
-        if "assigned_to" in changes: _ensure_user(int(changes["assigned_to"]), tenant_id)
+        from routes.customers import validate_customer_references
+        reference_error = validate_customer_references(changes, tenant_id)
+        if reference_error: raise ToolError(reference_error)
         _apply(customer, changes)
         if "last_contact" in changes: customer.last_contact = parse_date(changes["last_contact"]) if changes["last_contact"] else None
         from routes.customers import normalize_rating
@@ -298,7 +300,7 @@ def execute_action(action, user, tenant_id):
         email = str(changes["email"]).strip().lower()
         if User.query.filter_by(tenant_id=tenant_id, email=email).first(): raise ToolError("An employee with that email already exists.")
         role_key = str(changes.get("role") or "staff").lower()
-        if role_key not in {"admin", "staff"} and not Role.query.filter_by(key=role_key, is_active=1).first(): raise ToolError("Choose an active CRM role.")
+        if role_key not in {"admin", "staff"} and not Role.query.filter_by(tenant_id=tenant_id, key=role_key, is_active=1).first(): raise ToolError("Choose an active CRM role.")
         employee = User(tenant_id=tenant_id, name=changes["name"], email=email, phone=changes.get("phone"), branch=changes.get("branch"), department=changes.get("department"), role=changes.get("role") or "staff", avatar_initials="".join(x[0] for x in changes["name"].split()[:2]).upper())
         temporary_password = secrets.token_urlsafe(12)
         employee.login_id = email.split("@")[0]; employee.set_password(temporary_password); db.session.add(employee); db.session.flush()

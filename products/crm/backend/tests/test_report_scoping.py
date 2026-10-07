@@ -40,8 +40,8 @@ class ReportScopingTestCase(unittest.TestCase):
         # Grant the staff role report visibility so the scoping logic itself is
         # exercised (by default the staff role cannot view reports at all).
         db.session.add_all([
-            RolePermission(role="staff", page_key="reports", action="view", allowed=1),
-            RolePermission(role="staff", page_key="reports", action="export", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="reports", action="view", allowed=1),
+            RolePermission(tenant_id=1, role="staff", page_key="reports", action="export", allowed=1),
         ])
         db.session.commit()
 
@@ -98,7 +98,7 @@ class ReportScopingTestCase(unittest.TestCase):
         denied = self.client.get("/api/customers/export", headers=self.staff_a_headers)
         self.assertEqual(denied.status_code, 403)
 
-        db.session.add(RolePermission(role="staff", page_key="customers", action="export", allowed=1))
+        db.session.add(RolePermission(tenant_id=1, role="staff", page_key="customers", action="export", allowed=1))
         self.customer_a.name = "=FORMULA()"
         db.session.commit()
         allowed = self.client.get("/api/customers/export", headers=self.staff_a_headers)

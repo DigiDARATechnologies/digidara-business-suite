@@ -1,4 +1,4 @@
-import os
+﻿import os
 import unittest
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -8,7 +8,7 @@ os.environ["JWT_SECRET_KEY"] = "test-public-signup-jwt-secret"
 
 from app import create_app
 from extensions import db
-from models import AuthSession, CompanySettings, Tenant, User
+from models import AuthSession, CompanySettings, Role, Tenant, User
 
 
 class PublicAccountSignupTestCase(unittest.TestCase):
@@ -59,6 +59,7 @@ class PublicAccountSignupTestCase(unittest.TestCase):
         self.assertEqual("2026-09-29", user.consent_version)
         self.assertEqual("Acme Technologies", settings.company_name)
         self.assertEqual(1, AuthSession.query.count())
+        self.assertEqual({"admin", "staff"}, {r.key for r in Role.query.filter_by(tenant_id=tenant.id).all()})
         self.assertIsNotNone(self.client.get_cookie("access_token_cookie", path="/api"))
 
     def test_rejects_mismatched_password_and_missing_consent(self):

@@ -75,10 +75,9 @@ def is_sqlite(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite")
 
 
-# Every table that carries a tenant_id column (all models except Role/
-# RolePermission, which stay tenant-agnostic -- see models/role.py,
-# models/role_permission.py and migrations/20260916_tenant_isolation.sql).
+# Every table that carries a tenant_id column.
 TENANT_OWNED_TABLES = [
+    "roles", "role_permissions",
     "users", "login_otp_challenges", "leads", "ai_followup_history",
     "ai_followup_templates", "ai_followup_prompt_logs", "customers",
     "customer_notes", "customer_documents", "tasks", "meeting_invites",
@@ -140,6 +139,13 @@ def validate_mysql_schema(app):
                 f"against database '{app.config['SQLALCHEMY_DATABASE_URI'].rsplit('/', 1)[-1]}' "
                 f"before starting the backend. Missing tables: {', '.join(missing)}"
             )
+        scoped = set(db.session.execute(text(
+            "SELECT TABLE_NAME FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('roles', 'role_permissions') "
+            "AND COLUMN_NAME = 'tenant_id'"
+        )).scalars().all())
+        if scoped != {"roles", "role_permissions"}:
+            raise RuntimeError("Tenant role migration is required before starting the CRM: run migrations/20260925_tenant_roles_permissions.sql")
 
 
 def remove_legacy_course_defaults():
@@ -625,45 +631,51 @@ def ensure_role_permissions(app):
             if name not in existing:
                 db.session.execute(text(f"ALTER TABLE role_permissions ADD COLUMN {name} {kind}"))
         db.session.commit()
-        for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
-            if not Role.query.filter_by(key=key).first():
-                db.session.add(Role(key=key, label=label, description=description, is_system=1, is_active=1))
+        from models import Tenant
+        if not is_sqlite(app):
+            db.session.execute(text("SELECT id FROM tenants ORDER BY id LIMIT 1 FOR UPDATE")).first()
+        tenant_ids = [tenant_id for (tenant_id,) in db.session.query(Tenant.id).all()]
+        for tenant_id in tenant_ids:
+            for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
+                if not Role.query.filter_by(tenant_id=tenant_id, key=key).first():
+                    db.session.add(Role(tenant_id=tenant_id, key=key, label=label, description=description, is_system=1, is_active=1))
         db.session.flush()
         if not is_sqlite(app):
             # Every web/worker process initializes the app independently. Lock a
             # stable seed row for this transaction so only one process computes
             # and inserts missing permissions at a time.
             db.session.execute(text("SELECT id FROM roles ORDER BY id LIMIT 1 FOR UPDATE")).first()
-        configured_roles = [{"key": role.key} for role in Role.query.filter(Role.is_active == 1).all()]
+        configured_roles = [{"key": role.key, "tenant_id": role.tenant_id} for role in Role.query.filter(Role.is_active == 1).all()]
         existing_permissions = {
             tuple(row)
-            for row in db.session.execute(text("SELECT role, page_key, action FROM role_permissions")).all()
+            for row in db.session.execute(text("SELECT tenant_id, role, page_key, action FROM role_permissions")).all()
         }
         insert_permission_sql = (
             "INSERT OR IGNORE INTO role_permissions "
-            "(role, page_key, action, allowed, updated_by, updated_at) "
-            "VALUES (:role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
+            "(tenant_id, role, page_key, action, allowed, updated_by, updated_at) "
+            "VALUES (:tenant_id, :role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
             if is_sqlite(app)
             else
             "INSERT IGNORE INTO role_permissions "
-            "(role, page_key, action, allowed, updated_by, updated_at) "
-            "VALUES (:role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
+            "(tenant_id, role, page_key, action, allowed, updated_by, updated_at) "
+            "VALUES (:tenant_id, :role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
         )
         for role in configured_roles:
             role_key = role["key"]
             for page in PERMISSION_PAGES:
                 for action in page["actions"]:
-                    permission_key = (role_key, page["key"], action)
+                    permission_key = (role["tenant_id"], role_key, page["key"], action)
                     if permission_key in existing_permissions:
                         continue
                     # App creation happens independently in every Gunicorn worker.
                     # The MySQL transaction lock above serializes missing inserts;
                     # SQLite's conflict clause keeps repeated local setup idempotent.
                     db.session.execute(text(insert_permission_sql), {
+                        "tenant_id": role["tenant_id"],
                         "role": role_key,
                         "page_key": page["key"],
                         "action": action,
-                        "allowed": 1 if default_allowed(role_key, page["key"], action) else 0,
+                        "allowed": 1 if default_allowed(role_key, page["key"], action, role["tenant_id"]) else 0,
                     })
                     existing_permissions.add(permission_key)
         db.session.commit()

@@ -29,7 +29,7 @@ class Customer(db.Model):
         payload = {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
-        } | {"assigned_name": self.assigned_user.name if self.assigned_user else None}
+        } | {"assigned_name": self.assigned_user.name if self.assigned_user and self.assigned_user.tenant_id == self.tenant_id else None}
         from services.lead_customization_service import custom_values
         payload["custom_fields"] = custom_values(self)
         payload.pop("custom_fields_json", None)
