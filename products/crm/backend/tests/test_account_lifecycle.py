@@ -79,3 +79,15 @@ class AccountLifecycleTest(unittest.TestCase):
   admin=User(tenant_id=1,name='Other admin',email='admin2@example.invalid',role='admin',is_active=1);admin.set_password('Password123!');db.session.add(admin);db.session.commit()
   headers={'Authorization':'Bearer '+create_access_token(identity=str(admin.id))}
   self.assertEqual(self.client.post(f'/api/employees/{self.user.id}/invitation/resend',headers=headers).status_code,409)
+
+ @patch('routes.auth.google_exchange_code')
+ def test_google_callback_cannot_finish_workspace_creation_after_signup_closed(self,exchange):
+  from models import OAuthSignupTransaction
+  from routes.auth import complete_google_signup
+  now=datetime.utcnow();transaction=OAuthSignupTransaction(id='issued-before-close',provider='google',state_hash='f'*64,nonce='test-nonce',organization_name='Paused',expires_at=now+timedelta(minutes=5))
+  db.session.add(transaction);db.session.commit()
+  self.app.config.update(CRM_SELF_SERVICE_SIGNUP_ENABLED=False,GOOGLE_TENANT_SIGNUP_ENABLED=True,GOOGLE_OIDC_ENABLED=True,GOOGLE_OIDC_CLIENT_ID='client',GOOGLE_OIDC_CLIENT_SECRET='secret',GOOGLE_OIDC_REDIRECT_URI='https://crm.example.invalid/api/auth/google/callback')
+  with self.app.test_request_context('/api/auth/google/callback?code=test-code'):
+   response=complete_google_signup(transaction,now)
+   self.assertEqual(response.status_code,302)
+  exchange.assert_not_called();self.assertEqual(Tenant.query.count(),2)

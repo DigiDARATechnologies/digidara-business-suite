@@ -510,7 +510,7 @@ def complete_google_signup(transaction, now):
         error = "google_cancelled" if request.args.get("error") == "access_denied" else "google_auth_failed"
         return no_store_redirect(frontend_signup_url(error))
     code = str(request.args.get("code") or "")
-    if not code or not current_app.config.get("GOOGLE_TENANT_SIGNUP_ENABLED") or not google_oidc_configured():
+    if not code or not current_app.config.get("CRM_SELF_SERVICE_SIGNUP_ENABLED", True) or not current_app.config.get("GOOGLE_TENANT_SIGNUP_ENABLED") or not google_oidc_configured():
         return no_store_redirect(frontend_signup_url("google_unavailable"))
 
     try:
