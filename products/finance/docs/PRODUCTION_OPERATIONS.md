@@ -7,7 +7,7 @@ The scripts in `deploy/` read only the required database values from the Finance
 Install the scripts on the production host with executable permissions:
 
 ```bash
-chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh deploy/check-finance-health.sh deploy/install-finance-operations-cron.sh deploy/audit-finance-production-env.sh
+chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh deploy/check-finance-health.sh deploy/install-finance-operations-cron.sh deploy/audit-finance-production-env.sh deploy/replicate-finance-backups-s3.sh
 ```
 
 Create a verified local backup:
@@ -42,6 +42,22 @@ FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql \
 It installs a daily 02:15 backup, a monthly 04:30 isolated restore verification, and a health check every 10 minutes. The schedule is stored at `/etc/cron.d/digidara-finance-backup`.
 
 Copy successful backups to encrypted off-server storage. Local Docker volumes and local disk alone do not provide disaster recovery.
+
+### Encrypted off-server replication
+
+`deploy/replicate-finance-backups-s3.sh` uploads backup archives and their SHA-256 checksums to an S3-compatible bucket without deleting remote objects. It requires server-side encryption (`AES256` by default) and supports AWS S3 or a compatible endpoint such as Backblaze B2.
+
+Keep storage credentials in the root user's AWS CLI profile (`/root/.aws/credentials`, mode `600`) or another protected server-side credential mechanism. Do **not** put storage credentials in the Finance `.env`, browser, repository, or GitHub workflow logs.
+
+After creating an encrypted bucket and configuring credentials, run:
+
+```bash
+FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql \
+FINANCE_S3_BUCKET=your-private-encrypted-bucket \
+/path/to/products/finance/deploy/replicate-finance-backups-s3.sh
+```
+
+For an S3-compatible provider, set `FINANCE_S3_ENDPOINT_URL` to its documented endpoint. After a successful manual replication, schedule it separately from the local backup job.
 
 ## Production health checks
 
