@@ -566,3 +566,79 @@ export const exportElementToPDF = async (elementId, fileName, title = 'Report') 
   }
   pdf.save(`${fileName}.pdf`);
 };
+
+export const exportFinanceManagementReportPDF = (report, periodLabel, fileName) => {
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 14;
+  const currency = (value) => `Rs. ${roundMoney(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const date = (value) => value ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Not set';
+  const addFooter = (page, total) => {
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(`DigiDARA Finance · ${periodLabel}`, margin, pageHeight - 7);
+    pdf.text(`Page ${page} of ${total}`, pageWidth - margin, pageHeight - 7, { align: 'right' });
+  };
+  const table = (head, body, startY) => {
+    autoTable(pdf, {
+      startY,
+      head: [head],
+      body,
+      margin: { left: margin, right: margin },
+      styles: { fontSize: 8, cellPadding: 2.5, textColor: [30, 41, 59] },
+      headStyles: { fillColor: [49, 22, 100], textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+    });
+    return pdf.lastAutoTable.finalY + 8;
+  };
+
+  pdf.setFillColor(49, 22, 100);
+  pdf.rect(0, 0, pageWidth, 28, 'F');
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFontSize(18);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Finance Management Report', margin, 13);
+  pdf.setFontSize(10);
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(periodLabel, margin, 20);
+
+  pdf.setTextColor(30, 41, 59);
+  pdf.setFontSize(11);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Executive Summary', margin, 38);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  const summary = pdf.splitTextToSize(report.managementVerdict || 'No management summary is available for this period.', pageWidth - (margin * 2));
+  pdf.text(summary, margin, 44);
+  let y = 44 + (summary.length * 4.5) + 6;
+
+  y = table(['Metric', 'Value'], [
+    ['Revenue', currency(report.revenue)],
+    ['Collected', currency(report.collected)],
+    ['Outstanding', currency(report.outstanding)],
+    ['Expenses', currency(report.expenses)],
+    ['Net Profit / Loss', currency(report.profit)],
+    ['Collection Rate', `${Number(report.collectionRate || 0).toFixed(1)}%`],
+    ['Invoices / Expenses', `${report.selectedMonthInvoices || 0} / ${report.selectedMonthExpenses || 0}`],
+  ], y);
+
+  pdf.setFontSize(11);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Receivable Watchlist', margin, y);
+  y = table(['Invoice', 'Recipient', 'Status', 'Due Date', 'Amount'], (report.receivableWatch || []).map((item) => [item.invoiceNumber, item.name, item.status, date(item.dueDate), currency(item.amount)]), y + 4);
+
+  pdf.setFontSize(11);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Expense Watchlist', margin, y);
+  y = table(['Date', 'Vendor', 'Category', 'Type', 'Amount'], (report.expenseWatch || []).map((item) => [date(item.date), item.vendor, item.category, item.type, currency(item.amount)]), y + 4);
+
+  pdf.setFontSize(11);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Top Clients', margin, y);
+  table(['Client', 'Billed Value'], (report.topClients || []).map((item) => [item.name, currency(item.amount)]), y + 4);
+
+  const pages = pdf.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) addFooter(page, pages);
+  pdf.save(`${fileName}.pdf`);
+};

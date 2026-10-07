@@ -12,7 +12,7 @@ import { getStudents } from "../../students/services/studentService";
 import { getClients } from "../../clients/services/clientService";
 import { getInvoices } from "../../invoices/services/invoiceService";
 import { getExpenses } from "../../expenses/services/expenseService";
-import { exportElementToPDF, exportMultipleToExcel, exportToCSV } from "../../../utils/exportUtils";
+import { exportFinanceManagementReportPDF, exportMultipleToExcel, exportToCSV } from "../../../utils/exportUtils";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -344,7 +344,7 @@ export default function Reports() {
     setExportingPdf(true);
     setExportMessage("");
     try {
-      await exportElementToPDF("reports-container", `Financial_Report_${selectedMonth}_${selectedYear}`, `Financial Report - ${selectedMonth} ${selectedYear}`);
+      exportFinanceManagementReportPDF(report, `${selectedMonth} ${selectedYear}`, `Financial_Report_${selectedMonth}_${selectedYear}`);
       setExportMessage("PDF downloaded successfully.");
     } catch (exportError) {
       setExportMessage(exportError.message || "The PDF report could not be created.");
