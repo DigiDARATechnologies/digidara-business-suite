@@ -2,7 +2,7 @@
 
 ## Backup and recovery
 
-The scripts in `deploy/` use the Finance production `.env` at runtime. Do not commit that file, backup files, checksums, or storage credentials.
+The scripts in `deploy/` read only the required database values from the Finance production `.env` at runtime; they never source or execute the file. Do not commit that file, backup files, checksums, or storage credentials.
 
 Install the scripts on the production host with executable permissions:
 

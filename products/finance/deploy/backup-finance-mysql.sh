@@ -15,11 +15,23 @@ if [[ ! -r "${env_file}" ]]; then
   exit 1
 fi
 
-# The production .env is operator-managed and must not be committed.
-set -a
-# shellcheck disable=SC1090
-source "${env_file}"
-set +a
+# Read only the database keys we need. A dotenv file is configuration, not a
+# shell script: sourcing it would execute values containing shell characters.
+read_dotenv_value() {
+  local key="$1"
+  local line value
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?${key}=" "${env_file}" | tail -n 1 || true)"
+  value="${line#*=}"
+  value="${value%$'\r'}"
+  if [[ "${value}" =~ ^\".*\"$ || "${value}" =~ ^\'.*\'$ ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  printf '%s' "${value}"
+}
+
+DB_NAME="${DB_NAME:-$(read_dotenv_value DB_NAME)}"
+DB_USER="${DB_USER:-$(read_dotenv_value DB_USER)}"
+DB_PASSWORD="${DB_PASSWORD:-$(read_dotenv_value DB_PASSWORD)}"
 
 : "${DB_NAME:?DB_NAME must be set in the Finance environment file}"
 : "${DB_PASSWORD:?DB_PASSWORD must be set in the Finance environment file}"
