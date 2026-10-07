@@ -17,55 +17,6 @@ const now = new Date();
 const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 const money = (value) => `Rs. ${Number(value || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const formalReportText = (report) => {
-  const s = report.sections || {};
-  const financialPosition = s.financialPosition || {};
-  const expenseAnalysis = s.expenseAnalysis || {};
-  const profitability = s.profitability || {};
-  const collectionAnalysis = s.collectionAnalysis || {};
-  const businessHealth = s.businessHealth || {};
-  const risks = Array.isArray(s.risks) ? s.risks : [];
-  const opportunities = Array.isArray(s.opportunities) ? s.opportunities : [];
-  const recommendations = Array.isArray(s.recommendations) ? s.recommendations : [];
-  const limitations = Array.isArray(report.dataLimitations) ? report.dataLimitations : [];
-  return [
-    `DigiDARA Verified Financial Management Report - ${report.period.label}`,
-    "Generated using verified ERP records.",
-    "",
-    "EXECUTIVE SUMMARY",
-    report.executiveSummary,
-    "",
-    "VERIFIED FINANCIAL POSITION",
-    `Billed: ${money(financialPosition.totalBilledAmount)}`,
-    `Collected: ${money(financialPosition.collectedRevenue)}`,
-    `Outstanding: ${money(financialPosition.outstandingAmount)}`,
-    `Expenses: ${money(expenseAnalysis.totalExpenses)}`,
-    `Net profit: ${money(profitability.netProfit)}`,
-    `Collection rate: ${collectionAnalysis.collectionRate ?? "N/A"}%`,
-    "",
-    "REVENUE AND EXPENSE ANALYSIS",
-    s.revenueAnalysis?.summary || "No revenue analysis available.",
-    expenseAnalysis.summary || "No expense analysis available.",
-    "",
-    "PROFITABILITY AND COLLECTIONS",
-    profitability.summary || "No profitability analysis available.",
-    collectionAnalysis.summary || "No collection analysis available.",
-    "",
-    "BUSINESS HEALTH",
-    `${businessHealth.score ?? "N/A"}/100 - ${businessHealth.status || "Not classified"}`,
-    "",
-    "MANAGEMENT DECISION",
-    ...(risks.length ? risks.map((item) => `Risk: ${item.title}`) : ["No threshold-based risk identified."]),
-    ...opportunities.map((item) => `Opportunity: ${item.title}`),
-    ...recommendations.map((item) => `Action: ${item.suggestedAction}`),
-    "",
-    "DATA LIMITATIONS",
-    ...limitations.map((item) => `- ${item}`),
-    "",
-    `Report ID: ${report.reportId}`,
-  ].join("\n");
-};
-
 const briefText = (report) => {
   const brief = buildManagementBrief(report);
   return [
@@ -270,7 +221,6 @@ export default function AIReportGenerator() {
   };
 
   const copySummary = () => copyText(briefText(report), "Management brief copied.");
-  const copyFormalReport = () => copyText(formalReportText(report), "Formal report copied.");
   const askAI = (prompt) => window.dispatchEvent(new CustomEvent("digidara:open-ai-assistant", { detail: { prompt } }));
 
   const exportPdf = async () => {
@@ -389,7 +339,7 @@ export default function AIReportGenerator() {
       )}
 
       {report && <div className="ai-report-export-source" aria-hidden="true"><AIReportPreview report={report} id="ai-report-export-source" /></div>}
-      <FormalReportModal open={formalOpen} report={report} onClose={closeFormal} onCopy={copyFormalReport} onDownload={exportPdf} onPrint={printReport} exporting={exporting} />
+      <FormalReportModal open={formalOpen} report={report} onClose={closeFormal} onDownload={exportPdf} onPrint={printReport} exporting={exporting} />
       <AIExplainabilityDrawer open={explanationOpen} onClose={closeExplanation} report={report} />
     </section>
   );

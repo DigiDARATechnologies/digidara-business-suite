@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { FiCopy, FiDownload, FiPrinter, FiX } from "react-icons/fi";
+import { FiDownload, FiPrinter, FiX } from "react-icons/fi";
 import AIReportPreview from "./AIReportPreview";
 
-export default function FormalReportModal({ open, report, onClose, onCopy, onDownload, onPrint, exporting }) {
+export default function FormalReportModal({ open, report, onClose, onDownload, onPrint, exporting }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
 
@@ -45,7 +45,6 @@ export default function FormalReportModal({ open, report, onClose, onCopy, onDow
           <h2 id="formal-report-title" className="mt-0.5 text-lg font-black text-slate-950">{report.period.label}</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={(event) => { event.preventDefault(); onCopy?.(); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-700"><FiCopy /> Copy report</button>
           <button type="button" onClick={onPrint} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-black text-slate-700"><FiPrinter /> Print</button>
           <button type="button" onClick={onDownload} disabled={exporting} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-violet-700 px-3 text-xs font-black text-white disabled:opacity-60"><FiDownload /> {exporting ? "Preparing PDF" : "Download PDF"}</button>
           <button ref={closeRef} type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:bg-slate-100" aria-label="Close formal report preview"><FiX size={20} /></button>
