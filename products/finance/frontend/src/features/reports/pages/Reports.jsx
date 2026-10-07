@@ -105,6 +105,8 @@ export default function Reports() {
   const [records, setRecords] = useState({ students: [], clients: [], invoices: [], expenses: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
 
   useEffect(() => {
     const fetchData = async () => {
@@ -337,8 +339,18 @@ export default function Reports() {
 
   const years = [String(now.getFullYear()), String(now.getFullYear() - 1), String(now.getFullYear() - 2)];
 
-  const handleExportPDF = () => {
-    exportElementToPDF("reports-container", `Financial_Report_${selectedMonth}_${selectedYear}`, `Financial Report - ${selectedMonth} ${selectedYear}`);
+  const handleExportPDF = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    setExportMessage("");
+    try {
+      await exportElementToPDF("reports-container", `Financial_Report_${selectedMonth}_${selectedYear}`, `Financial Report - ${selectedMonth} ${selectedYear}`);
+      setExportMessage("PDF downloaded successfully.");
+    } catch (exportError) {
+      setExportMessage(exportError.message || "The PDF report could not be created.");
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const handleExportExcel = () => {
@@ -424,6 +436,7 @@ export default function Reports() {
           {error}
         </div>
       )}
+      {exportMessage && <div className="rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm font-semibold text-violet-800" role="status">{exportMessage}</div>}
 
       <PageHeader
         tone="purple"
@@ -440,7 +453,7 @@ export default function Reports() {
                 {years.map((year) => <option key={year} value={year}>{year}</option>)}
               </select>
             </div>
-            <ActionButton variant="secondary" icon={FiDownload} onClick={handleExportPDF}>PDF</ActionButton>
+            <ActionButton variant="secondary" icon={FiDownload} onClick={handleExportPDF} disabled={exportingPdf}>{exportingPdf ? "Preparing PDF…" : "PDF"}</ActionButton>
             <ActionButton variant="secondary" icon={FiDownload} onClick={handleExportExcel}>Excel</ActionButton>
             <ActionButton icon={FiDownload} onClick={() => exportToCSV([
               { section: "Summary", metric: "Revenue", value: report.revenue },

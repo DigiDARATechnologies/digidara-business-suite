@@ -5,6 +5,66 @@ import { saveAs } from 'file-saver';
 import html2canvas from 'html2canvas';
 import logoImg from '../assets/logos/DD logo.jpg';
 
+// html2canvas does not support CSS Color 4 oklch() values. The application
+// palette uses them in generated styles, so translate them to sRGB only while
+// capturing a PDF.
+const clampColor = (value) => Math.min(1, Math.max(0, value));
+const linearToSrgb = (value) => {
+  const linear = clampColor(value);
+  return Math.round(255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * (linear ** (1 / 2.4)) - 0.055));
+};
+const parsePdfColorNumber = (value, percentageScale = 1) => {
+  const trimmed = String(value).trim();
+  return trimmed.endsWith('%') ? (Number.parseFloat(trimmed) / 100) * percentageScale : Number.parseFloat(trimmed);
+};
+const oklchToSrgb = (lightness, chroma, hue) => {
+  const angle = (hue * Math.PI) / 180;
+  const a = chroma * Math.cos(angle);
+  const b = chroma * Math.sin(angle);
+  const l = lightness + 0.3963377774 * a + 0.2158037573 * b;
+  const m = lightness - 0.1055613458 * a - 0.0638541728 * b;
+  const s = lightness - 0.0894841775 * a - 1.291485548 * b;
+  const l3 = l ** 3;
+  const m3 = m ** 3;
+  const s3 = s ** 3;
+  return `rgb(${linearToSrgb(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3)}, ${linearToSrgb(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3)}, ${linearToSrgb(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3)})`;
+};
+const sanitizePdfColors = (value) => String(value || '').replace(/oklch\(\s*([^\s]+)\s+([^\s]+)\s+([^\s]+)(?:\s*\/\s*[^)]+)?\s*\)/gi, (match, l, c, h) => {
+  const lightness = parsePdfColorNumber(l, 1);
+  const chroma = parsePdfColorNumber(c, 0.4);
+  const hue = parsePdfColorNumber(h, 360);
+  return [lightness, chroma, hue].every(Number.isFinite) ? oklchToSrgb(lightness, chroma, hue) : 'rgb(100, 116, 139)';
+});
+const sanitizePdfCapture = (clonedDocument) => {
+  clonedDocument.querySelectorAll('style').forEach((style) => { style.textContent = sanitizePdfColors(style.textContent); });
+  clonedDocument.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
+    try {
+      const cssText = [...(link.sheet?.cssRules || [])].map((rule) => rule.cssText).join('\n');
+      if (!cssText) return;
+      const style = clonedDocument.createElement('style');
+      style.textContent = sanitizePdfColors(cssText);
+      link.replaceWith(style);
+    } catch {
+      // Cross-origin stylesheets are not required for the report export.
+    }
+  });
+  clonedDocument.querySelectorAll('[style]').forEach((element) => {
+    element.setAttribute('style', sanitizePdfColors(element.getAttribute('style')));
+  });
+};
+const temporarilySanitizePdfStyles = () => {
+  const restores = [];
+  document.querySelectorAll('style').forEach((style) => {
+    const original = style.textContent;
+    const sanitized = sanitizePdfColors(original);
+    if (sanitized !== original) {
+      style.textContent = sanitized;
+      restores.push(() => { style.textContent = original; });
+    }
+  });
+  return () => restores.reverse().forEach((restore) => restore());
+};
+
 export const SIGNATURE_IMAGE_PATH = '/assets/DD Signature.png';
 
 export const COMPANY_PROFILE = {
@@ -462,8 +522,14 @@ export const exportToCSV = (data, fileName) => {
 
 export const exportElementToPDF = async (elementId, fileName, title = 'Report') => {
   const element = document.getElementById(elementId);
-  if (!element) return;
-  const canvas = await html2canvas(element, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+  if (!element) throw new Error('The report is not ready to export.');
+  const restoreStyles = temporarilySanitizePdfStyles();
+  let canvas;
+  try {
+    canvas = await html2canvas(element, { scale: 1.5, useCORS: true, backgroundColor: '#ffffff', logging: false, onclone: sanitizePdfCapture });
+  } finally {
+    restoreStyles();
+  }
   const pdf = new jsPDF('p', 'mm', 'a4');
   const pw = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
