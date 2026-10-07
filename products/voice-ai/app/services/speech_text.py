@@ -80,10 +80,61 @@ def speakable_links(text: str) -> str:
     return re.sub(r"[ 	]{2,}", " ", text)
 
 
+# Scripts the calls never use: other Indian scripts (Devanagari, Bengali,
+# Gurmukhi, Gujarati, Oriya, Telugu, Kannada, Malayalam, Sinhala), Arabic,
+# Cyrillic, Thai and CJK/Japanese/Korean. Tamil (U+0B80-0BFF) and Latin stay.
+_FOREIGN_SCRIPT_RE = re.compile(
+    "[Ѐ-ӿ؀-ۿऀ-୿ఀ-෿฀-๿"
+    "　-ヿ㐀-鿿가-힯豈-﫿＀-￯]+"
+)
+
+
+def strip_foreign_scripts(text: str) -> str:
+    """Drop words in scripts other than Tamil/English before they are spoken.
+
+    ClickUp (Harini): Tamil calls occasionally contained Chinese or Hindi
+    words -- the model's slip, which the Tamil voice then read out."""
+    if not text or not _FOREIGN_SCRIPT_RE.search(text):
+        return text
+    return re.sub(r"[ 	]{2,}", " ", _FOREIGN_SCRIPT_RE.sub(" ", text)).strip()
+
+
+# Spoken Tamil numbers for counts said with a Tamil unit (months, weeks...).
+_TAMIL_NUMBERS = {
+    1: "ஒரு", 2: "ரெண்டு", 3: "மூணு", 4: "நாலு", 5: "அஞ்சு", 6: "ஆறு",
+    7: "ஏழு", 8: "எட்டு", 9: "ஒன்பது", 10: "பத்து", 11: "பதினொரு", 12: "பன்னிரண்டு",
+}
+_ENGLISH_NUMBERS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+}
+_TAMIL_UNIT = r"(?:மாசம்|மாசங்கள்|மாதம்|மாதங்கள்|வாரம்|வாரங்கள்|நாள்|நாட்கள்|வருஷம்|வருடம்|மணி\s*நேரம்)"
+_NUMBER_BEFORE_TAMIL_UNIT_RE = re.compile(
+    r"\b(\d{1,2}|" + "|".join(_ENGLISH_NUMBERS) + r")\s+(?=" + _TAMIL_UNIT + ")",
+    re.IGNORECASE,
+)
+
+
+def _tamil_count(match: re.Match) -> str:
+    raw = match.group(1).lower()
+    number = int(raw) if raw.isdigit() else _ENGLISH_NUMBERS[raw]
+    return f"{_TAMIL_NUMBERS[number]} " if number in _TAMIL_NUMBERS else match.group(0)
+
+
+def tamil_counts(text: str) -> str:
+    """"3 மாசம்" / "three மாசம்" -> "மூணு மாசம்".
+
+    ClickUp (Janani): the Tamil voice said "three maasam" -- an English
+    number in front of a Tamil unit. Spoken Tamil uses a Tamil number there."""
+    return _NUMBER_BEFORE_TAMIL_UNIT_RE.sub(_tamil_count, text) if text else text
+
+
 def to_speakable(text: str) -> str:
     """Rewrite phone numbers, emails and links for speech."""
     if not text:
         return text
+    text = strip_foreign_scripts(text)
+    text = tamil_counts(text)
     text = _WHATSAPP_LINK_RE.sub("WhatsApp on the same number", text)
     text = _FORM_LINK_RE.sub("the registration form we can share with you", text)
     text = _EMAIL_RE.sub(lambda m: f"{m.group(1)} at {_say_domain(m.group(2))}", text)

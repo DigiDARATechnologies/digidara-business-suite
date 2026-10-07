@@ -235,11 +235,21 @@ def resolve_openai_api_key(db, tenant_id: Optional[int]) -> Optional[str]:
     return (stored or {}).get("api_key") or os.getenv("OPENAI_API_KEY")
 
 
+SHARED_CRM_TENANT_ID = 1  # DigiDARA's own workspace
+
+
 def resolve_crm_credentials(db, tenant_id: int) -> dict[str, str]:
     """CRM delivery is tenant-specific; shared env remains legacy fallback."""
     stored = get_credential(db, tenant_id, "crm")
     if _complete("crm", stored):
         return {field: stored[field].strip() for field in ("endpoint", "api_key", "signing_secret")}
+    # The shared CRM_INTEGRATION_* settings point at DigiDARA's own CRM, so only
+    # DigiDARA's workspace may use them. Other tenants without their own CRM
+    # settings were silently delivering their customers' leads into DigiDARA's
+    # CRM (7 Oct 2026 review: tenant 20 delivered, 14/21/22 queued). Their
+    # events now stay pending until they configure a CRM.
+    if tenant_id != SHARED_CRM_TENANT_ID:
+        return {"endpoint": "", "api_key": "", "signing_secret": ""}
     # Never combine a tenant's endpoint with the shared key/secret (that would send
     # the operator's credentials to a tenant-controlled URL): all three come from
     # the shared environment, or none do.

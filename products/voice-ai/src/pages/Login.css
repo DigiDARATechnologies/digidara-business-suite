@@ -19,3 +19,5 @@
 .login-forgot { background: none; border: 0; padding: 0; color: #4f46e5; font-weight: 600; cursor: pointer; }
 .login-forgot:hover { text-decoration: underline; }
 .login-success { margin: 0; padding: 12px 14px; border-radius: 10px; background: #ecfdf5; color: #065f46; font-size: 14px; }
+/* Edge/IE draw their own reveal (eye) and clear buttons inside password boxes; ours already has an eye toggle. */
+input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}

@@ -51,7 +51,11 @@ def tamil_register_instruction(transcript: str) -> str:
         "தெரியவில்லை), சொல்லுங்க (not சொல்லுங்கள்), சொல்றேன் (not பதில் தருகிறேன்), "
         # Call 236 (2026-10-05) still used these.
         "பக்கத்துல (not அருகில்), தமிழ்ல (not தமிழில்), ஆமா (not ஆமாம்); "
-        "drop தயவு செய்து."
+        "drop தயவு செய்து. "
+        # ClickUp (Janani, 6 Oct): "3 months" came out as "three maasam".
+        "Say a number with a Tamil unit in Tamil words, never an English number "
+        "before a Tamil word: மூணு மாசம் (not three maasam / 3 மாசம்), ஆறு மாசம், "
+        "ரெண்டு வாரம், ஒரு வருஷம். Keep English units fully English (3 months)."
     )
     if register == "tamil":
         return (

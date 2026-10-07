@@ -22,6 +22,7 @@ from typing import Optional
 
 import httpx
 from dotenv import load_dotenv
+from app.services.elevenlabs_tts_service import resolve_voice_speed
 
 load_dotenv(
     os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env")),
@@ -49,7 +50,8 @@ def _is_configured() -> bool:
 
 
 def _cache_key(text: str, voice_id: str) -> str:
-    return hashlib.sha1(f"{voice_id}::{text.strip()}".encode()).hexdigest()
+    # Speed is part of the key so changing ELEVENLABS_SPEED never replays old clips.
+    return hashlib.sha1(f"{voice_id}::{resolve_voice_speed()}::{text.strip()}".encode()).hexdigest()
 
 
 def _voice_id_for(language: str, explicit_voice_id: Optional[str]) -> str:
@@ -91,6 +93,7 @@ def _build_payload(text: str) -> dict:
             "similarity_boost": 0.75,
             "style": 0.0,
             "use_speaker_boost": True,
+            "speed": resolve_voice_speed(),
         },
     }
 

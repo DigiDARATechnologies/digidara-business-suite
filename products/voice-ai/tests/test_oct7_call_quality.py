@@ -1,0 +1,103 @@
+"""ClickUp Voice AI items, 7 Oct 2026:
+- Tamil voice too fast (Harini, Rubesh)
+- Chinese/Hindi words in Tamil replies (Harini)
+- "three maasam" instead of "moonu maasam" (Janani)
+- asked about one course, all six explained (Kiruthika)
+- Call History lines don't match what was heard (Harini, Rubesh)
+- other tenants' leads delivered into DigiDARA's CRM (security review)
+"""
+
+import inspect
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.api import openai_realtime
+from app.services import conversation_policy_service as policy
+from app.services import elevenlabs_service, elevenlabs_tts_service as tts
+from app.services import tenant_credentials_service as creds
+from app.services.speech_text import strip_foreign_scripts, tamil_counts, to_speakable
+from app.services.tamil_register import tamil_register_instruction
+
+
+class VoiceSpeedTests(unittest.TestCase):
+    def test_default_is_slower_than_provider_default_and_clamped(self):
+        with patch.dict("os.environ", {"ELEVENLABS_SPEED": ""}):
+            self.assertEqual(tts.resolve_voice_speed(), 0.9)
+        with patch.dict("os.environ", {"ELEVENLABS_SPEED": "3"}):
+            self.assertEqual(tts.resolve_voice_speed(), 1.2)
+        with patch.dict("os.environ", {"ELEVENLABS_SPEED": "abc"}):
+            self.assertEqual(tts.resolve_voice_speed(), 0.9)
+
+    def test_both_synthesis_paths_send_speed_and_cache_by_it(self):
+        self.assertIn('"speed": resolve_voice_speed()', inspect.getsource(tts))
+        self.assertIn("speed", elevenlabs_service._build_payload("hi")["voice_settings"])
+        with patch.dict("os.environ", {"ELEVENLABS_SPEED": "0.9"}):
+            slow = elevenlabs_service._cache_key("hi", "v")
+        with patch.dict("os.environ", {"ELEVENLABS_SPEED": "1.0"}):
+            normal = elevenlabs_service._cache_key("hi", "v")
+        self.assertNotEqual(slow, normal)
+
+
+class ForeignScriptTests(unittest.TestCase):
+    def test_chinese_and_hindi_are_removed_tamil_and_english_kept(self):
+        self.assertEqual(strip_foreign_scripts("இந்த course 你好 மூன்று मास மாதம் ok"), "இந்த course மூன்று மாதம் ok")
+        self.assertEqual(strip_foreign_scripts("plain English"), "plain English")
+
+    def test_every_tamil_reply_gets_the_script_rule(self):
+        source = inspect.getsource(openai_realtime)
+        self.assertIn('TAMIL_SCRIPT_ONLY_RULE if response_language == "tamil"', source)
+        self.assertIn("Never write Hindi, Chinese", openai_realtime.TAMIL_SCRIPT_ONLY_RULE)
+
+
+class TamilCountTests(unittest.TestCase):
+    def test_numbers_before_tamil_units_become_tamil_words(self):
+        self.assertEqual(tamil_counts("course 3 மாசம் தான்"), "course மூணு மாசம் தான்")
+        self.assertEqual(tamil_counts("three மாதம்"), "மூணு மாதம்")
+        self.assertEqual(tamil_counts("6 மாதங்கள் internship"), "ஆறு மாதங்கள் internship")
+
+    def test_english_units_and_phone_numbers_untouched(self):
+        self.assertEqual(tamil_counts("3 months"), "3 months")
+        self.assertIn("nine five zero zero", to_speakable("+91 95004 06945"))
+
+    def test_register_rule_tells_the_model_too(self):
+        self.assertIn("மூணு மாசம்", tamil_register_instruction("இந்த course எத்தனை மாசம்?"))
+
+
+class SingleCourseTests(unittest.TestCase):
+    def test_named_course_rule_in_turn_and_session_instructions(self):
+        source = inspect.getsource(policy)
+        self.assertIn("talk only about that", source)
+        self.assertIn("Asked about one course? Discuss only it.", policy.build_english_language_policy())
+        self.assertIn("மத்த courses list பண்ணாதே", source)
+
+
+class InterruptedTranscriptTests(unittest.TestCase):
+    def test_only_the_heard_part_is_kept(self):
+        text = "Python Full Stack course three months with projects and placement support"
+        heard = openai_realtime.interrupted_line_text(text, 0.3)
+        self.assertTrue(heard.endswith("…"))
+        self.assertTrue(text.startswith(heard[:-1]))
+        self.assertLess(len(heard), len(text))
+
+    def test_fully_played_or_unplayed(self):
+        self.assertEqual(openai_realtime.interrupted_line_text("hello there", 1.0), "hello there")
+        self.assertEqual(openai_realtime.interrupted_line_text("hello there", 0.0), "(interrupted before speaking)")
+
+    def test_trim_runs_at_barge_in_not_only_before_save(self):
+        source = inspect.getsource(openai_realtime)
+        self.assertEqual(source.count("trim_interrupted_transcript(current_response_id)"), 3)
+        self.assertIn("transcript_line_index[transcript_response_id]", source)
+
+
+class SharedCrmTests(unittest.TestCase):
+    ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
+           "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}
+
+    def test_other_tenants_never_use_digidaras_crm(self):
+        with patch.dict("os.environ", self.ENV), patch.object(creds, "get_credential", return_value=None):
+            self.assertEqual(creds.resolve_crm_credentials(MagicMock(), 20)["endpoint"], "")
+            self.assertEqual(creds.resolve_crm_credentials(MagicMock(), 1)["endpoint"], self.ENV["CRM_INTEGRATION_URL"])
+
+
+if __name__ == "__main__":
+    unittest.main()

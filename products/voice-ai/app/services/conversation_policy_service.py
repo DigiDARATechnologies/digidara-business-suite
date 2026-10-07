@@ -237,7 +237,7 @@ def build_tamil_language_policy() -> str:
 
 
 def build_english_language_policy() -> str:
-    return """Speak slowly and clearly in neutral, easy-to-understand Indian English. Use familiar everyday words, short sentences and a calm phone-call pace. Avoid idioms, jargon, elaborate vocabulary and a strong foreign accent. Answer in one sentence of about 8–20 spoken words by default. Add a second sentence only when essential, and keep the whole reply under about 28 words. Give the direct answer first, then stop unless one short follow-up question is genuinely needed. Never sound like a newsreader, call-centre script, advertisement, lecture, formal email, product brochure, IVR or legal document. Avoid repeated “sure”, “okay” and “certainly”. Stay in English despite unclear sounds or non-English transcript fragments. Switch to Tamil only when the customer explicitly asks to speak Tamil, without restarting the greeting."""
+    return """Speak slowly and clearly in neutral, easy-to-understand Indian English. Use familiar everyday words, short sentences and a calm phone-call pace. Avoid idioms, jargon, elaborate vocabulary and a strong foreign accent. Answer in one sentence of about 8–20 spoken words by default. Add a second sentence only when essential, and keep the whole reply under about 28 words. Give the direct answer first, then stop unless one short follow-up question is genuinely needed. Asked about one course? Discuss only it. Never sound like a newsreader, call-centre script, advertisement, lecture, formal email, product brochure, IVR or legal document. Avoid repeated “sure”, “okay” and “certainly”. Stay in English despite unclear sounds or non-English transcript fragments. Switch to Tamil only when the customer explicitly asks to speak Tamil, without restarting the greeting."""
 
 
 def build_initial_session_instructions(
@@ -638,7 +638,11 @@ def build_response_instruction(
         "வேற specific aspect (fees, duration, syllabus, enrollment, "
         "modules போன்றவை) பெயர் சொல்லி கேட்டா, அதே aspect-க்கே நேரடியா "
         "பதில் சொல்லு — நீ இப்போதான் சொன்ன previous topic-ஐ திரும்ப "
-        "explain பண்ணாதே."
+        "explain பண்ணாதே. "
+        # ClickUp (Kiruthika): asked only about Data Science, it described all 6.
+        "Customer ஒரு specific course அல்லது program பெயர் சொல்லி கேட்டா, அந்த "
+        "course பத்தி மட்டும் சொல்லு — மத்த courses list பண்ணாதே, explain "
+        "பண்ணாதே."
         if language == "tamil"
         else "Answer only the customer’s latest question. Prefer one short "
         "sentence; use a second sentence only if necessary. Ask at most one "
@@ -651,7 +655,9 @@ def build_response_instruction(
         "repeat instead. If the customer now names a different specific "
         "aspect (fees, duration, syllabus, enrollment, modules, etc.) than "
         "what you just discussed, answer that new aspect directly — do not "
-        "repeat or continue explaining the topic you just covered."
+        "repeat or continue explaining the topic you just covered. If the "
+        "customer names a specific course or program, talk only about that "
+        "one — do not list or describe the other courses."
     )
     parts = [base, f"Internal intent: {intent}. Do not say this label."]
     # Only a lead with a recorded enquiry has a topic to anchor to. Call 238

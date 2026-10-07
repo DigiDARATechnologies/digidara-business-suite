@@ -100,6 +100,21 @@ def resolve_elevenlabs_voice_id(language: str = "tamil") -> str:
     return (os.getenv("ELEVENLABS_TAMIL_VOICE_ID") or "").strip()
 
 
+DEFAULT_VOICE_SPEED = 0.9
+
+
+def resolve_voice_speed() -> float:
+    """Speaking rate for ElevenLabs (allowed 0.7-1.2, provider default 1.0).
+
+    Testers found Tamil at 1.0 too fast to follow on a phone line; 0.9 keeps
+    the flow natural but easier to understand. ELEVENLABS_SPEED overrides."""
+    try:
+        speed = float(os.getenv("ELEVENLABS_SPEED") or DEFAULT_VOICE_SPEED)
+    except ValueError:
+        speed = DEFAULT_VOICE_SPEED
+    return min(1.2, max(0.7, speed))
+
+
 def resolve_elevenlabs_model() -> str:
     return (os.getenv("ELEVENLABS_MODEL_ID") or DEFAULT_MODEL_ID).strip()
 
@@ -171,7 +186,7 @@ class ElevenLabsSpeechSession:
             # be a single space, per ElevenLabs' own documented protocol.
             await self._send({
                 "text": " ",
-                "voice_settings": {"stability": 0.5, "similarity_boost": 0.8},
+                "voice_settings": {"stability": 0.5, "similarity_boost": 0.8, "speed": resolve_voice_speed()},
             })
         except Exception as exc:
             raise ElevenLabsStreamingError(str(exc)) from exc

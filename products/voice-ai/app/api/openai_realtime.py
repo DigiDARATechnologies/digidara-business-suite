@@ -412,6 +412,26 @@ HANGUP_TRAILING_AUDIO_GRACE_SECONDS = 2.0
 FAREWELL_FIRST_AUDIO_GRACE_SECONDS = 6.0
 # Upper bound on waiting for queued farewell sentences to be synthesised.
 FAREWELL_TTS_DRAIN_MAX_SECONDS = 20.0
+def interrupted_line_text(spoken: str, played_fraction: float) -> str:
+    """The part of an interrupted reply the caller actually heard, ending in "…".
+
+    `played_fraction` is played/sent audio for the text sent to the voice so
+    far; the cut lands on a word boundary. Fully played text is returned as is."""
+    spoken = (spoken or "").strip()
+    if not spoken or played_fraction >= 0.97:
+        return spoken
+    keep = spoken[: int(len(spoken) * max(0.0, played_fraction))]
+    if " " in keep and not spoken[len(keep): len(keep) + 1].isspace():
+        keep = keep.rsplit(" ", 1)[0]
+    keep = keep.rstrip(" ,.;:-—")
+    return f"{keep}…" if keep else "(interrupted before speaking)"
+
+
+# ClickUp (Harini): Tamil replies occasionally slipped in Chinese/Hindi words.
+TAMIL_SCRIPT_ONLY_RULE = (
+    "\nUse only Tamil script, plus English for loanwords and names. Never write "
+    "Hindi, Chinese or any other language or script."
+)
 
 # OpenAI's response.done fires when text generation finishes, not when
 # ElevenLabs has actually finished synthesizing and streaming the audio for
@@ -906,7 +926,8 @@ async def openai_realtime(
         loaded and still said it had no course list or address. The session
         part comes first and is identical every turn, so it stays cached.
         """
-        return f"{instructions}\n\nFOR THIS REPLY:\n{reply_instruction}"
+        script_rule = TAMIL_SCRIPT_ONLY_RULE if response_language == "tamil" else ""
+        return f"{instructions}\n\nFOR THIS REPLY:\n{reply_instruction}{script_rule}"
     prompt_metrics = (
         initial_prompt_metrics(language, customer, campaign, memory, tenant_name, knowledge)
         if language == "tamil"
@@ -1016,6 +1037,12 @@ async def openai_realtime(
     false_turn_count = 0
     interrupted_item_ids: set[str] = set()
     interrupted_response_ids: set[str] = set()
+    # Call History must show what the caller heard. The reply text is ready
+    # (and saved) long before its audio finishes, so a barge-in afterwards
+    # left the full, never-spoken sentence in the transcript (ClickUp: Harini,
+    # Rubesh -- Tamil call history "words missing"/"not matched").
+    transcript_line_index: dict[str, int] = {}
+    tts_spoken_text: dict[str, list[str]] = {}
     # Call 236: Tamil-mode replies that came out in English are not spoken;
     # the turn is answered again in Tamil once, after response.done.
     wrong_language_response_ids: set[str] = set()
@@ -1326,6 +1353,20 @@ async def openai_realtime(
                     or call_lifecycle_state in ("ENDING", "ENDED")
                 )
 
+            def trim_interrupted_transcript(response_id: Optional[str]) -> None:
+                """Cut an interrupted reply's saved line to roughly what was played."""
+                index = transcript_line_index.pop(response_id or "", None)
+                if index is None or index >= len(transcript_lines):
+                    return
+                sent_ms = response_audio_sent_bytes // PCMU_BYTES_PER_MILLISECOND
+                played = min(1.0, response_audio_played_ms / sent_ms) if sent_ms else 0.0
+                full = transcript_lines[index].split(": ", 1)[-1]
+                spoken = " ".join(tts_spoken_text.get(response_id or "", [])) or full
+                heard = interrupted_line_text(spoken, played)
+                if heard != full:
+                    transcript_lines[index] = f"assistant: {heard}"
+                    schedule_persist()
+
             async def confirm_barge_in(item_id: str) -> None:
                 """Stop playback quickly after a short, credible caller-speech window."""
                 nonlocal response_item_id, response_audio_sent_bytes
@@ -1422,6 +1463,7 @@ async def openai_realtime(
                     }))
                 interrupted_item_ids.add(interrupted_item_id)
                 if current_response_id:
+                    trim_interrupted_transcript(current_response_id)
                     interrupted_response_ids.add(current_response_id)
                 provisional_interrupted_items.add(item_id)
                 interruption_count += 1
@@ -1730,6 +1772,7 @@ async def openai_realtime(
                         continue
                     started_at = time.monotonic()
                     tts_characters += len(item.text or "")
+                    tts_spoken_text.setdefault(item.response_id, []).append(item.text or "")
                     try:
                         session = await acquire_sarvam_session(
                             item.response_id, item.timing_item_id, item.playback_item_id,
@@ -2433,6 +2476,7 @@ async def openai_realtime(
                         }))
                     interrupted_item_ids.add(interrupted_item_id)
                     if current_response_id:
+                        trim_interrupted_transcript(current_response_id)
                         interrupted_response_ids.add(current_response_id)
                     interruption_count += 1
                     cancelled_response_count += 1
@@ -2709,6 +2753,7 @@ async def openai_realtime(
                                 if response_item_id:
                                     interrupted_item_ids.add(response_item_id)
                                 if current_response_id:
+                                    trim_interrupted_transcript(current_response_id)
                                     interrupted_response_ids.add(current_response_id)
                                 suppress_response_audio = True
                                 response_item_id = None
@@ -3084,6 +3129,8 @@ async def openai_realtime(
                             assistant_response_word_counts.append(word_count)
                             assistant_response_sentence_counts.append(sentence_count)
                             transcript_lines.append(f"assistant: {assistant_text}")
+                            if transcript_response_id:
+                                transcript_line_index[transcript_response_id] = len(transcript_lines) - 1
                             schedule_persist("assistant", assistant_text, event.get("event_id"))
                         if external_voice_tts_enabled():
                             remaining_text = sarvam_sentence_buffer.strip()

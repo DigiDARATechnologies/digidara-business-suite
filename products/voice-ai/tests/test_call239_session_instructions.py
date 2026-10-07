@@ -32,7 +32,7 @@ class SessionInstructionsReachEveryReplyTests(unittest.TestCase):
 
     def test_session_part_comes_first_so_it_stays_cached(self):
         self.assertIn(
-            'return f"{instructions}\\n\\nFOR THIS REPLY:\\n{reply_instruction}"',
+            'return f"{instructions}\\n\\nFOR THIS REPLY:\\n{reply_instruction}{script_rule}"',
             SOURCE,
         )
 
