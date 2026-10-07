@@ -85,8 +85,24 @@ class InterruptedTranscriptTests(unittest.TestCase):
 
     def test_trim_runs_at_barge_in_not_only_before_save(self):
         source = inspect.getsource(openai_realtime)
-        self.assertEqual(source.count("trim_interrupted_transcript(current_response_id)"), 3)
+        self.assertEqual(source.count("trim_interrupted_transcript(current_response_id or "), 3)
         self.assertIn("transcript_line_index[transcript_response_id]", source)
+
+
+class Call286Tests(unittest.TestCase):
+    """Outbound call 286: interrupted lines never trimmed; AI cut off by noise."""
+
+    def setUp(self):
+        self.source = inspect.getsource(openai_realtime)
+
+    def test_trim_uses_the_reply_still_playing(self):
+        self.assertEqual(self.source.count('trim_interrupted_transcript(current_response_id or playing_reply["response_id"])'), 3)
+        self.assertIn('playing_reply["response_id"] = transcript_response_id', self.source)
+        self.assertNotIn("if current_response_id:\n                    trim_interrupted_transcript", self.source)
+
+    def test_tamil_barge_in_needs_real_voice(self):
+        self.assertIn("300 if language == \"tamil\" else 100", self.source)
+        self.assertIn("8 if language == \"tamil\" else 2", self.source)
 
 
 class SharedCrmTests(unittest.TestCase):
