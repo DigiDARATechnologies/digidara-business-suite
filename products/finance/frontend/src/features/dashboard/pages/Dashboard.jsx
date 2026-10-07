@@ -27,6 +27,15 @@ const percentLabel = (value) => `${Number(value || 0).toLocaleString("en-IN", { 
 const asText = (value, fallback = "Not recorded") => String(value ?? "").trim() || fallback;
 const statusText = (value) => String(value || "").toLowerCase();
 const toDateValue = (value) => {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : new Date(value);
+  // Date-only API values must be parsed as local dates. new Date("YYYY-MM-DD")
+  // is UTC and can move a record into the previous/next period by timezone.
+  const dateOnly = typeof value === "string" && value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    const localDate = new Date(Number(year), Number(month) - 1, Number(day));
+    return Number.isNaN(localDate.getTime()) ? null : localDate;
+  }
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 };
@@ -126,6 +135,8 @@ export default function Dashboard() {
     if (movementMode === "month" && !effectiveFrom) {
       effectiveFrom = new Date(maxDate.getFullYear(), maxDate.getMonth() - 11, 1);
     }
+    if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) [effectiveFrom, effectiveTo] = [new Date(effectiveTo), new Date(effectiveFrom)];
+    if (effectiveFrom) effectiveFrom.setHours(0, 0, 0, 0);
     if (effectiveTo) effectiveTo.setHours(23, 59, 59, 999);
 
     const chartMode = movementMode === "year" ? "year" : "month";
@@ -385,6 +396,14 @@ export default function Dashboard() {
   }, [aiInsights?.health?.hasMeaningfulData, moneyMovementData]);
   const hasEnoughHistory = moneyMovementData.length > 0;
   const movementTitle = movementMode === "year" ? "Yearly money movement" : movementMode === "custom" ? "Selected-period money movement" : "Monthly money movement";
+  const changeMovementMode = (mode) => {
+    setMovementMode(mode);
+    // A period filter should not silently affect a later month/year view.
+    if (mode !== "custom") {
+      setMovementFrom("");
+      setMovementTo("");
+    }
+  };
   const movementActions = (
     <div className="flex flex-wrap items-end gap-2">
       <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
@@ -396,7 +415,7 @@ export default function Dashboard() {
           <button
             key={mode}
             type="button"
-            onClick={() => setMovementMode(mode)}
+            onClick={() => changeMovementMode(mode)}
             className={`min-h-8 rounded-lg px-3 text-xs font-black transition ${movementMode === mode ? "bg-white text-violet-800 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
           >
             {label}
