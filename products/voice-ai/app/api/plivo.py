@@ -132,6 +132,28 @@ def _tenant_id_for_correlation(db: Any, correlation_id: str | None) -> int | Non
     return int(row["tenant_id"]) if row and row.get("tenant_id") else None
 
 
+def _signing_tenant_hint(db: Any, form: dict[str, Any]) -> int | None:
+    """Which tenant's Plivo account signed a callback that carries no correlation_id.
+
+    Inbound calls use an application-level hangup/status URL with no query
+    string, so the signature was checked against the shared account and
+    failed (403) for a tenant's own number -- the call was never closed and
+    stayed "Live" forever (7 Oct 2026, calls 282/285). Only picks the key;
+    the signature itself is still verified."""
+    try:
+        for key in ("CallUUID", "RequestUUID"):
+            if form.get(key):
+                log = call_log_service.get_call_log_by_sid(db, str(form[key]))
+                if log and log.get("tenant_id"):
+                    return int(log["tenant_id"])
+        receptionist = receptionist_service.get_receptionist_by_number(db, form.get("To"))
+        if receptionist:
+            return int(receptionist["tenant_id"])
+    except Exception as exc:
+        print(f"[Plivo] signing tenant lookup failed: {type(exc).__name__}")
+    return None
+
+
 async def _signed_form(request: Request, db: Any = None, tenant_id: int | None = None) -> dict[str, Any]:
     form = (
         dict(await request.form())
@@ -147,6 +169,8 @@ async def _signed_form(request: Request, db: Any = None, tenant_id: int | None =
             _tenant_id_for_correlation(db, form.get("correlation_id") or request.query_params.get("correlation_id"))
             if db is not None else None
         )
+        if resolved_tenant_id is None and db is not None:
+            resolved_tenant_id = _signing_tenant_hint(db, form)
         provider = get_telephony_provider(db, resolved_tenant_id) if resolved_tenant_id else get_telephony_provider()
         valid = provider.validate_callback(
             method=request.method,
