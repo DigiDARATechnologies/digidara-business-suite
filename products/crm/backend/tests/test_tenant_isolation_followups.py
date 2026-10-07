@@ -11,7 +11,7 @@ from extensions import db
 from models import AIFollowUpTemplate, CampaignRecipient, Task, User
 from routes import ai_followups
 from routes.leads import assignable_staff
-from routes.utils import tenant_context
+from flask import g
 from services.campaign_service import recipient_for_reply_phone
 
 from tests import test_tenant_isolation as _iso
@@ -50,9 +50,11 @@ class AssignmentIsolationTests(TwoTenantCase):
         db.session.commit()
 
     def test_lead_cannot_be_assigned_to_another_tenants_user(self):
-        with self.app.test_request_context(), tenant_context(1):
+        with self.app.test_request_context():
+            g.tenant_id = 1
             self.assertIsNone(assignable_staff(self.staff_b.id))
-        with self.app.test_request_context(), tenant_context(2):
+        with self.app.test_request_context():
+            g.tenant_id = 2
             self.assertEqual(assignable_staff(self.staff_b.id).id, self.staff_b.id)
 
     def test_task_cannot_be_assigned_to_another_tenants_user(self):
