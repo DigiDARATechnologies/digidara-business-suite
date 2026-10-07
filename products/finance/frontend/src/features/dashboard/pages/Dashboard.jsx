@@ -8,7 +8,8 @@ import { getInvoices } from "../../invoices/services/invoiceService";
 import { getExpenses } from "../../expenses/services/expenseService";
 import { getSubscriptionAnalytics } from "../../subscriptions/services/subscriptionService";
 import { getStudentPaymentActivity } from "../../payments/services/paymentService";
-import { exportMultipleToExcel } from "../../../utils/exportUtils";
+import { getCompanyProfile } from "../../settings/services/settingsService";
+import { exportDashboardManagementWorkbook } from "../../../utils/exportUtils";
 import AIInsightsPanel from "../components/AIInsightsPanel";
 import ChartCard from "../../../components/ui/ChartCard";
 import StatusBadge from "../../../components/ui/StatusBadge";
@@ -269,27 +270,37 @@ export default function Dashboard() {
     };
   }, [state.expenses, state.invoices]);
 
-  const handleExport = () => {
+  const handleExport = async () => {
+    const companyProfile = await getCompanyProfile().catch(() => null);
+    const generatedAt = new Date();
+    const organizationName = asText(
+      companyProfile?.companyName || companyProfile?.legalName,
+      "DigiDARA Finance",
+    );
+    const reportPeriod = movementMode === "custom" && (movementFrom || movementTo)
+      ? `${movementFrom || "Earliest available"} to ${movementTo || "Latest available"}`
+      : movementMode === "year"
+        ? "Year-wise dashboard view"
+        : "Latest 12 months dashboard view";
     const metrics = dashboardMetrics || aiInsights?.metrics || {};
     const health = aiInsights?.health || {};
     const nextAction = aiInsights?.attentionItems?.[0] || aiInsights?.recommendedActions?.[0] || {};
     const dashboardSummary = [
-      { "Section": "AI headline", "Content": aiInsights?.brief?.headline || health.plainLanguageStatus || "Dashboard insights are still loading." },
-      { "Section": "Collected revenue", "Content": inr(metrics.collectedRevenue) },
-      { "Section": "Outstanding amount", "Content": inr(metrics.outstandingAmount) },
-      { "Section": "Recorded expenses", "Content": inr(metrics.totalExpenses) },
-      { "Section": "Net profit / loss", "Content": inr(metrics.netProfit) },
-      { "Section": "Collection rate", "Content": percentLabel(metrics.collectionRate) },
-      { "Section": "Profit margin", "Content": percentLabel(metrics.profitMargin) },
-      { "Section": "Business health", "Content": health.hasMeaningfulData === false ? "More data needed" : `${Number(health.score || 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} / 100 - ${asText(health.status)}` },
-      { "Section": "Main strength", "Content": `${asText(health.mainStrength?.title)} - ${asText(health.mainStrength?.value)}` },
-      { "Section": "Main concern", "Content": `${asText(health.mainConcern?.title)} - ${asText(health.mainConcern?.value)}` },
-      { "Section": "Next best action", "Content": `${asText(nextAction.title, "No immediate action")} - ${asText(nextAction.suggestedAction || nextAction.reason, "Continue monitoring current records.")}` },
-      { "Section": "Verified exposure", "Content": inr(metrics.outstandingAmount || Math.abs(metrics.netProfit || 0)) },
-      { "Section": "Active subscriptions", "Content": Number(subscriptionSummary?.activeCount || 0) },
-      { "Section": "Renewals in 30 days", "Content": Number(subscriptionSummary?.upcomingRenewals?.length || 0) },
-      { "Section": "Student collections", "Content": inr(studentCollectionTotal) },
-      { "Section": "Export generated at", "Content": new Date().toLocaleString("en-IN") },
+      { "Metric": "AI Headline", "Value": aiInsights?.brief?.headline || health.plainLanguageStatus || "Dashboard insights are still loading." },
+      { "Metric": "Collected Revenue", "Value": Number(metrics.collectedRevenue || 0) },
+      { "Metric": "Outstanding Amount", "Value": Number(metrics.outstandingAmount || 0) },
+      { "Metric": "Recorded Expenses", "Value": Number(metrics.totalExpenses || 0) },
+      { "Metric": "Net Profit / Loss", "Value": Number(metrics.netProfit || 0) },
+      { "Metric": "Collection Rate", "Value": Number(metrics.collectionRate || 0) / 100 },
+      { "Metric": "Profit Margin", "Value": Number(metrics.profitMargin || 0) / 100 },
+      { "Metric": "Business Health", "Value": health.hasMeaningfulData === false ? "More data needed" : `${Number(health.score || 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} / 100 - ${asText(health.status)}` },
+      { "Metric": "Main Strength", "Value": `${asText(health.mainStrength?.title)} - ${asText(health.mainStrength?.value)}` },
+      { "Metric": "Main Concern", "Value": `${asText(health.mainConcern?.title)} - ${asText(health.mainConcern?.value)}` },
+      { "Metric": "Next Best Action", "Value": `${asText(nextAction.title, "No immediate action")} - ${asText(nextAction.suggestedAction || nextAction.reason, "Continue monitoring current records.")}` },
+      { "Metric": "Verified Exposure", "Value": Number(metrics.outstandingAmount || Math.abs(metrics.netProfit || 0)) },
+      { "Metric": "Active Subscriptions", "Value": Number(subscriptionSummary?.activeCount || 0) },
+      { "Metric": "Renewals in 30 Days", "Value": Number(subscriptionSummary?.upcomingRenewals?.length || 0) },
+      { "Metric": "Student Collections", "Value": Number(studentCollectionTotal || 0) },
     ];
 
     const aiActions = [
@@ -322,7 +333,7 @@ export default function Dashboard() {
 
     const visibleRecentInvoices = recentInvoices.map((invoice) => ({
       "Invoice Number": asText(invoice.invoiceNumber),
-      "Issue Date": fullDateLabel(invoice.issueDate),
+      "Issue Date": toDateValue(invoice.issueDate),
       "Status": asText(invoice.paymentStatus),
       "Amount": Number(invoice.amount || 0),
       "Client / Student": asText(invoice.clientName || invoice.clientCompany || invoice.studentName),
@@ -330,7 +341,7 @@ export default function Dashboard() {
 
     const visibleLatestExpenses = latestExpenses.map((expense) => ({
       "Category": asText(expense.category),
-      "Expense Date": fullDateLabel(expense.expenseDate),
+      "Expense Date": toDateValue(expense.expenseDate),
       "Type": asText(expense.expenseType, "Expense"),
       "Amount": Number(expense.amount || 0),
       "Description": asText(expense.description, ""),
@@ -339,14 +350,14 @@ export default function Dashboard() {
     const subscriptionRenewals = (subscriptionSummary?.upcomingRenewals || []).map((subscription) => ({
       "Name": asText(subscription.name || subscription.subscriptionName),
       "Provider": asText(subscription.provider, ""),
-      "Renewal Date": fullDateLabel(subscription.nextRenewalDate || subscription.renewalDate),
+      "Renewal Date": toDateValue(subscription.nextRenewalDate || subscription.renewalDate),
       "Amount": Number(subscription.amount || subscription.cost || 0),
       "Status": asText(subscription.status),
     }));
 
     const studentCollectionRows = studentPayments.map((payment) => ({
       "Student": asText(payment.student?.name || payment.studentName, "Student"),
-      "Payment Date": fullDateLabel(payment.paymentDate),
+      "Payment Date": toDateValue(payment.paymentDate),
       "Method": asText(payment.paymentMethod),
       "Status": asText(payment.status),
       "Invoice Number": asText(payment.invoiceNumber, ""),
@@ -358,8 +369,8 @@ export default function Dashboard() {
       "Recipient Type": inv.recipientType === "student" ? "Student" : inv.recipientType === "client" ? "Customer" : "Unlinked",
       "Client Name": asText(inv.clientName || inv.clientCompany || inv.studentName),
       "Description": inv.items?.[0]?.description ? `${inv.items[0].description}${inv.items.length > 1 ? ` +${inv.items.length - 1} more` : ""}` : inv.description || "N/A",
-      "Issue Date": fullDateLabel(inv.issueDate),
-      "Due Date": fullDateLabel(inv.dueDate),
+      "Issue Date": toDateValue(inv.issueDate),
+      "Due Date": toDateValue(inv.dueDate),
       "Status": asText(inv.paymentStatus),
       "Currency": inv.currency || "INR",
       "Amount": Number(inv.amount) || 0,
@@ -367,24 +378,52 @@ export default function Dashboard() {
       "Balance Due": Number(inv.balanceDue ?? inv.amount) || 0,
     }));
 
-    const formatStudents = state.students.map(({ finance, courses, createdAt, updatedAt, studentId, ...rest }) => rest);
-    const formatClients = state.clients.map(({ finance, createdAt, updatedAt, ...rest }) => rest);
-    const formatExpenses = state.expenses.map(({ createdAt, updatedAt, ...rest }) => rest);
+    const formatStudents = state.students.map((student) => ({
+      "Student Name": asText(student.name),
+      "Email": asText(student.email, ""),
+      "Phone": asText(student.phone, ""),
+      "Course": asText(student.course, ""),
+      "Fee Amount": Number(student.fees || 0),
+      "Fee Due Date": toDateValue(student.feeDueDate),
+      "Status": asText(student.status),
+    }));
+    const formatClients = state.clients.map((client) => ({
+      "Client Name": asText(client.clientName || client.name),
+      "Company": asText(client.company, ""),
+      "Email": asText(client.email, ""),
+      "Phone": asText(client.phone, ""),
+      "Address": asText(client.address, ""),
+      "Agreed Value": Number(client.amount || 0),
+      "Status": asText(client.status),
+    }));
+    const formatExpenses = state.expenses.map((expense) => ({
+      "Category": asText(expense.category),
+      "Expense Type": asText(expense.expenseType),
+      "Description": asText(expense.description, ""),
+      "Expense Date": toDateValue(expense.expenseDate),
+      "Amount": Number(expense.amount || 0),
+      "Subscription": expense.isSubscription ? "Yes" : "No",
+      "Renewal / Expiry Date": toDateValue(expense.expiryDate),
+    }));
 
-    exportMultipleToExcel([
-      { sheetName: "Dashboard Summary", data: dashboardSummary },
-      { sheetName: "AI Actions", data: aiActions.length ? aiActions : [{ "Title": "No AI actions available" }] },
-      { sheetName: "Health Breakdown", data: healthBreakdown.length ? healthBreakdown : [{ "Component": "No health breakdown available" }] },
-      { sheetName: "Money Movement", data: monthlyMovement.length ? monthlyMovement : [{ "Period": "No money movement available" }] },
-      { sheetName: "Recent Invoices", data: visibleRecentInvoices.length ? visibleRecentInvoices : [{ "Invoice Number": "No recent invoices visible" }] },
-      { sheetName: "Latest Expenses", data: visibleLatestExpenses.length ? visibleLatestExpenses : [{ "Category": "No latest expenses visible" }] },
-      { sheetName: "Subscriptions", data: subscriptionRenewals.length ? subscriptionRenewals : [{ "Name": "No upcoming renewals visible" }] },
-      { sheetName: "Student Collections", data: studentCollectionRows.length ? studentCollectionRows : [{ "Student": "No student payments visible" }] },
-      { sheetName: "Invoices", data: formatInvoices },
-      { sheetName: "Students", data: formatStudents },
-      { sheetName: "Clients", data: formatClients },
-      { sheetName: "Expenses", data: formatExpenses },
-    ], "DigiDARA_Dashboard_Summary");
+    exportDashboardManagementWorkbook({
+      metadata: { organizationName, reportPeriod, generatedAt, currency: "INR" },
+      sheets: [
+        { sheetName: "Management Summary", title: "Finance Management Summary", data: dashboardSummary, summaryFormats: { "Collected Revenue": "currency", "Outstanding Amount": "currency", "Recorded Expenses": "currency", "Net Profit / Loss": "currency", "Collection Rate": "percentage", "Profit Margin": "percentage", "Verified Exposure": "currency", "Student Collections": "currency" } },
+        { sheetName: "AI Actions", title: "AI Actions", data: aiActions },
+        { sheetName: "Health Breakdown", title: "Business Health Breakdown", data: healthBreakdown },
+        { sheetName: "Money Movement", title: "Monthly Money Movement", data: monthlyMovement, currencyColumns: ["Collected Revenue", "Recorded Expenses", "Net Movement"] },
+        { sheetName: "Recent Invoices", title: "Recent Invoices", data: visibleRecentInvoices, currencyColumns: ["Amount"], dateColumns: ["Issue Date"] },
+        { sheetName: "Latest Expenses", title: "Latest Expenses", data: visibleLatestExpenses, currencyColumns: ["Amount"], dateColumns: ["Expense Date"] },
+        { sheetName: "Subscriptions", title: "Subscription Renewals", data: subscriptionRenewals, currencyColumns: ["Amount"], dateColumns: ["Renewal Date"] },
+        { sheetName: "Student Collections", title: "Student Collections", data: studentCollectionRows, currencyColumns: ["Amount"], dateColumns: ["Payment Date"] },
+        { sheetName: "Invoices", title: "Invoice Register", data: formatInvoices, currencyColumns: ["Amount", "Paid Amount", "Balance Due"], dateColumns: ["Issue Date", "Due Date"] },
+        { sheetName: "Students", title: "Student Register", data: formatStudents, currencyColumns: ["Fee Amount"], dateColumns: ["Fee Due Date"] },
+        { sheetName: "Clients", title: "Client Register", data: formatClients, currencyColumns: ["Agreed Value"] },
+        { sheetName: "Expenses", title: "Expense Register", data: formatExpenses, currencyColumns: ["Amount"], dateColumns: ["Expense Date", "Renewal / Expiry Date"] },
+      ],
+      fileName: "DigiDARA_Finance_Management_Report",
+    });
   };
 
   const chartCaption = useMemo(() => {

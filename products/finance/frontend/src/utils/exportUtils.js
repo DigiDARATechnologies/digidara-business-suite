@@ -524,6 +524,144 @@ export const exportMultipleToExcel = (sheets, fileName) => {
   );
 };
 
+const workbookBorder = {
+  top: { style: "thin", color: { rgb: "D9E2F3" } },
+  bottom: { style: "thin", color: { rgb: "D9E2F3" } },
+  left: { style: "thin", color: { rgb: "D9E2F3" } },
+  right: { style: "thin", color: { rgb: "D9E2F3" } },
+};
+
+const asWorkbookDate = (value) => {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const managementCellStyle = (type = "body") => {
+  if (type === "title") {
+    return {
+      font: { bold: true, color: { rgb: "FFFFFF" }, sz: 14 },
+      fill: { fgColor: { rgb: "32145E" } },
+      alignment: { horizontal: "left", vertical: "center" },
+    };
+  }
+
+  if (type === "header") {
+    return {
+      font: { bold: true, color: { rgb: "FFFFFF" } },
+      fill: { fgColor: { rgb: "4F6480" } },
+      alignment: { horizontal: "center", vertical: "center", wrapText: true },
+      border: workbookBorder,
+    };
+  }
+
+  return {
+    alignment: { vertical: "top", wrapText: true },
+    border: workbookBorder,
+  };
+};
+
+const cellAddress = (column, row) => XLSX.utils.encode_cell({ c: column, r: row });
+
+const calculateColumnWidth = (header, rows) => {
+  const contentWidth = rows.reduce((widest, row) => {
+    const value = row?.[header];
+    if (value instanceof Date) return Math.max(widest, 18);
+    return Math.max(widest, String(value ?? "").length);
+  }, String(header).length);
+  return { wch: Math.min(42, Math.max(14, contentWidth + 2)) };
+};
+
+/**
+ * Creates the formatted workbook used by the dashboard export.  It is kept
+ * separate from the generic export helpers so operational/raw-data exports
+ * retain their existing behaviour.
+ */
+export const exportDashboardManagementWorkbook = ({ metadata, sheets, fileName }) => {
+  const workbook = XLSX.utils.book_new();
+  const generatedAt = asWorkbookDate(metadata?.generatedAt) || new Date();
+  const organizationName = metadata?.organizationName || "DigiDARA Finance";
+  const currency = metadata?.currency || "INR";
+
+  sheets.forEach((sheetDefinition) => {
+    const sourceRows = Array.isArray(sheetDefinition.data) ? sheetDefinition.data : [];
+    const rows = sourceRows.length
+      ? sourceRows
+      : [{ Status: "No records available" }];
+    const headers = Object.keys(rows[0]);
+    const lastColumn = Math.max(headers.length - 1, 0);
+    const headerRow = 6;
+    const bodyStartRow = headerRow + 1;
+    const currencyColumns = new Set(sheetDefinition.currencyColumns || []);
+    const percentageColumns = new Set(sheetDefinition.percentageColumns || []);
+    const dateColumns = new Set(sheetDefinition.dateColumns || []);
+    const summaryFormats = sheetDefinition.summaryFormats || {};
+
+    const sheet = XLSX.utils.aoa_to_sheet([
+      [`${organizationName} — ${sheetDefinition.title || sheetDefinition.sheetName}`],
+      ["Organization Name", organizationName],
+      ["Report Period", metadata?.reportPeriod || "Dashboard snapshot"],
+      ["Generated Date/Time", generatedAt],
+      ["Currency", currency],
+      [],
+    ]);
+
+    XLSX.utils.sheet_add_json(sheet, rows, { origin: `A${headerRow + 1}`, skipHeader: false });
+    sheet["!merges"] = [XLSX.utils.decode_range(`A1:${XLSX.utils.encode_col(lastColumn)}1`)];
+    sheet["!cols"] = headers.map((header) => calculateColumnWidth(header, rows));
+    sheet["!rows"] = [{ hpt: 24 }];
+    sheet["!freeze"] = { xSplit: 0, ySplit: bodyStartRow, topLeftCell: `A${bodyStartRow + 1}`, activePane: "bottomLeft", state: "frozen" };
+    sheet["!autofilter"] = {
+      ref: `A${headerRow + 1}:${XLSX.utils.encode_col(lastColumn)}${bodyStartRow + rows.length}`,
+    };
+
+    sheet.A1.s = managementCellStyle("title");
+    sheet.B2.s = { font: { bold: true }, alignment: { wrapText: true } };
+    sheet.B3.s = { font: { bold: true }, alignment: { wrapText: true } };
+    sheet.B4.s = { font: { bold: true } };
+    sheet.B4.z = "dd-mmm-yyyy hh:mm";
+    sheet.B5.s = { font: { bold: true } };
+    ["A2", "A3", "A4", "A5"].forEach((address) => {
+      sheet[address].s = { font: { bold: true, color: { rgb: "4F6480" } } };
+    });
+
+    headers.forEach((header, column) => {
+      const address = cellAddress(column, headerRow);
+      if (sheet[address]) sheet[address].s = managementCellStyle("header");
+    });
+
+    rows.forEach((row, rowIndex) => {
+      headers.forEach((header, column) => {
+        const address = cellAddress(column, bodyStartRow + rowIndex);
+        const cell = sheet[address];
+        if (!cell) return;
+
+        cell.s = managementCellStyle();
+        const format = summaryFormats[row?.Metric];
+        if (currencyColumns.has(header) || format === "currency") {
+          cell.z = '[$₹-en-IN]#,##0.00;[Red]-[$₹-en-IN]#,##0.00';
+          cell.s.alignment = { horizontal: "right", vertical: "top" };
+        } else if (percentageColumns.has(header) || format === "percentage") {
+          cell.z = "0.0%";
+          cell.s.alignment = { horizontal: "right", vertical: "top" };
+        } else if (dateColumns.has(header) || format === "date") {
+          cell.z = "dd-mmm-yyyy";
+          cell.s.alignment = { horizontal: "center", vertical: "top" };
+        }
+      });
+    });
+
+    XLSX.utils.book_append_sheet(workbook, sheet, sheetDefinition.sheetName);
+  });
+
+  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array", cellStyles: true });
+  saveAs(
+    new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+    `${fileName}.xlsx`,
+  );
+};
+
 export const exportToCSV = (data, fileName) => {
   const csv = XLSX.utils.sheet_to_csv(XLSX.utils.json_to_sheet(data));
   saveAs(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${fileName}.csv`);
