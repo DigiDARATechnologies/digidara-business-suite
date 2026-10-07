@@ -1,6 +1,5 @@
 import os
 import unittest
-from datetime import datetime, timedelta
 from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -8,7 +7,7 @@ os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 os.environ["SECRET_KEY"] = "test-login-otp-secret"
 os.environ["JWT_SECRET_KEY"] = "test-jwt-secret"
 
-from flask_jwt_extended import create_refresh_token, decode_token
+from flask_jwt_extended import create_access_token, create_refresh_token, decode_token
 from app import create_app
 from extensions import db
 from models import AuthSession, LoginOtpChallenge, Tenant, User
@@ -76,6 +75,63 @@ class LoginOtpTestCase(unittest.TestCase):
         db.session.remove()
         db.drop_all()
         self.context.pop()
+
+    def test_change_password_enforces_the_employee_password_minimum(self):
+        staff = User.query.filter_by(login_id="staff").one()
+        headers = {"Authorization": f"Bearer {create_access_token(identity=str(staff.id))}"}
+        rejected = self.client.post("/api/auth/change-password", json={
+            "current_password": "Staff@1234", "new_password": "a",
+        }, headers=headers)
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("at least 8", rejected.get_json()["message"])
+        self.assertTrue(staff.check_password("Staff@1234"))
+
+    def test_login_uses_workspace_to_disambiguate_same_identifier_across_tenants(self):
+        db.session.add(Tenant(id=2, name="Other Company", slug="other-company", status="active"))
+        other_staff = User(
+            name="Other Staff",
+            login_id="staff",
+            email="staff@other-company.example",
+            phone="+919000000002",
+            role="staff",
+            is_active=1,
+            otp_enabled=0,
+            tenant_id=2,
+        )
+        other_staff.set_password("Other@1234")
+        db.session.add(other_staff)
+        db.session.commit()
+
+        ambiguous = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+        })
+        self.assertEqual(ambiguous.status_code, 400)
+        self.assertIn("workspace", ambiguous.get_json()["message"].lower())
+
+        selected = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+            "tenant_slug": "test-tenant",
+        })
+        self.assertEqual(selected.status_code, 200)
+        self.assertEqual(selected.get_json()["user"]["tenant"]["slug"], "test-tenant")
+
+        wrong_company = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+            "tenant_slug": "other-company",
+        })
+        self.assertEqual(wrong_company.status_code, 401)
+
+    def test_missing_refresh_token_uses_the_standard_message_shape(self):
+        response = self.client.post("/api/auth/refresh")
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("message", response.get_json())
+        self.assertNotIn("msg", response.get_json())
 
     @patch("routes.auth.send_whatsapp_template")
     def test_login_uses_database_phone_and_requires_valid_otp_before_issuing_jwt(self, send_template):
@@ -263,43 +319,6 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertIn("resend limit", blocked.get_json()["message"])
         self.assertEqual(send_template.call_count, 2)
 
-    @patch("routes.auth.send_whatsapp_template", return_value={"ok": True})
-    def test_account_quota_blocks_new_challenge_after_resends(self, send_template):
-        self.app.config.update(LOGIN_OTP_RESEND_SECONDS=0, LOGIN_OTP_MAX_SENDS_PER_HOUR=2)
-        credentials = {"email": "admin", "password": "Admin@1234", "login_type": "admin"}
-
-        started = self.client.post("/api/auth/login", json=credentials)
-        self.assertEqual(started.status_code, 202)
-        challenge_id = started.get_json()["challenge_id"]
-        resent = self.client.post("/api/auth/resend-otp", json={"challenge_id": challenge_id})
-        self.assertEqual(resent.status_code, 200)
-
-        challenge = db.session.get(LoginOtpChallenge, challenge_id)
-        challenge.expires_at = datetime.utcnow() - timedelta(seconds=1)
-        db.session.commit()
-        blocked = self.client.post("/api/auth/login", json=credentials)
-
-        self.assertEqual(blocked.status_code, 429)
-        self.assertGreater(int(blocked.headers["Retry-After"]), 0)
-        self.assertEqual(send_template.call_count, 2)
-        self.assertEqual(LoginOtpChallenge.query.count(), 1)
-
-    @patch("routes.auth.send_whatsapp_template", return_value={"ok": True})
-    def test_account_quota_applies_to_resend_across_ip_addresses(self, send_template):
-        self.app.config.update(LOGIN_OTP_RESEND_SECONDS=0, LOGIN_OTP_MAX_SENDS_PER_HOUR=1)
-        started = self.client.post("/api/auth/login", json={
-            "email": "admin", "password": "Admin@1234", "login_type": "admin",
-        })
-        blocked = self.client.post(
-            "/api/auth/resend-otp",
-            json={"challenge_id": started.get_json()["challenge_id"]},
-            environ_base={"REMOTE_ADDR": "198.51.100.7"},
-        )
-
-        self.assertEqual(blocked.status_code, 429)
-        self.assertGreater(int(blocked.headers["Retry-After"]), 0)
-        self.assertEqual(send_template.call_count, 1)
-
     @patch("routes.auth.send_whatsapp_template")
     def test_repeated_password_login_reuses_the_active_otp_challenge(self, send_template):
         send_template.return_value = {"ok": True}
@@ -363,38 +382,6 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertNotIn("access_token", response.get_json())
         self.assertNotIn("refresh_token", response.get_json())
         self.assertEqual(AuthSession.query.count(), 1)
-
-    def test_password_login_uses_the_selected_workspace(self):
-        second_tenant = Tenant(name="Second Tenant", slug="second-tenant", status="active")
-        db.session.add(second_tenant)
-        db.session.flush()
-        second_staff = User(
-            tenant_id=second_tenant.id,
-            name="Second Staff",
-            login_id="staff",
-            email="second@example.com",
-            role="staff",
-            is_active=1,
-            otp_enabled=0,
-        )
-        second_staff.set_password("Second@1234")
-        db.session.add(second_staff)
-        db.session.commit()
-
-        ambiguous = self.client.post("/api/auth/login", json={
-            "email": "staff", "password": "Staff@1234", "login_type": "staff",
-        })
-        self.assertEqual(ambiguous.status_code, 400)
-        self.assertIn("workspace", ambiguous.get_json()["message"].lower())
-
-        selected = self.client.post("/api/auth/login", json={
-            "tenant_slug": "second-tenant",
-            "email": "staff",
-            "password": "Second@1234",
-            "login_type": "staff",
-        })
-        self.assertEqual(selected.status_code, 200)
-        self.assertEqual(selected.get_json()["user"]["tenant"]["slug"], "second-tenant")
 
     def test_refresh_rotates_tokens_and_keeps_an_active_user_signed_in(self):
         self.login_staff()

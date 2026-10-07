@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from models import MessageLog, Task
-from services.ai_service import classify_lead
+from services.ai_service import classify_lead, classify_lead_type
 from services.ai_followup_schedule_service import schedule_next_followup, test_mode_enabled
 
 
@@ -50,6 +50,15 @@ def score_and_apply_lead(lead):
         lead.ai_next_followup_at is None or previous_tag != lead.tag
     ):
         schedule_next_followup(lead)
+    return result
+
+
+def classify_and_apply_lead_type(lead):
+    result = classify_lead_type(lead.notes)
+    lead.lead_type = result["lead_type"]
+    lead.lead_type_status = result["status"]
+    lead.lead_type_error = result["error"]
+    lead.lead_type_classified_at = datetime.utcnow() if result["status"] == "classified" else None
     return result
 
 

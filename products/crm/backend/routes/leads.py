@@ -13,13 +13,14 @@ from services.email_service import send_email
 from services.lead_acknowledgement_service import send_customer_conversion_welcome, send_lead_acknowledgement
 from services.lead_assignment_service import send_lead_assignment_notification
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed, score_and_apply_lead
+from services.lead_scoring_service import classify_and_apply_lead_type
+from services.lead_customization_service import (
+    apply_custom_values, config_for_tenant, customization_enabled, form_for_key, validate_manual_lead,
+    apply_custom_filters,
+)
 from services.lost_reason_service import canonical_lost_reason, validate_lost_reason
 from services.whatsapp_service import send_whatsapp
 from services.workflow_service import run_lead_workflows
-from validation_helpers import (
-    validate_allowed_value, validate_email, validate_field_length, validate_lead_name, 
-    validate_phone_with_normalize
-)
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, update_model
 
 bp = Blueprint("leads", __name__, url_prefix="/api/leads")
@@ -32,10 +33,103 @@ ALLOWED = [
     "marketing_opt_in_source", "whatsapp_opt_in", "opted_out", "opted_out_at",
     "opted_out_reason"
 ]
-SOURCES = {"website", "chatbot", "whatsapp", "email", "inperson"}
-STATUSES = {"new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"}
-CATEGORIES = {"course", "internship", "business"}
 IST_OFFSET = timedelta(hours=5, minutes=30)
+
+
+@bp.get("/import-template")
+@permission_required("leads", "create")
+def import_template():
+    import csv
+    import io
+    from flask import Response
+    config = config_for_tenant(current_tenant_id())
+    form = form_for_key(config, request.args.get("form_key"))
+    if not form:
+        return jsonify({"message": "Choose an enabled lead form"}), 400
+    fields = [field for field in form["fields"] if field.get("visible", True) and field.get("active", True) and field["key"] not in {"lead_type", "status"}]
+    output = io.StringIO()
+    csv.writer(output).writerow([field["key"] for field in fields])
+    return Response("\ufeff" + output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=lead-import-template.csv"})
+
+
+@bp.post("/import")
+@permission_required("leads", "create")
+def import_leads():
+    import csv
+    import io
+    import json
+    from services.lead_customization_service import is_custom_key
+    upload = request.files.get("file")
+    if not upload:
+        return jsonify({"message": "Upload a UTF-8 CSV file"}), 400
+    config = config_for_tenant(current_tenant_id())
+    form = form_for_key(config, request.form.get("form_key"))
+    if not form:
+        return jsonify({"message": "Choose an enabled lead form"}), 400
+    definitions = {field["key"]: field for field in form["fields"]}
+    try:
+        raw_csv = upload.read(2_000_001)
+        if len(raw_csv) > 2_000_000:
+            raise ValueError("CSV files must be at most 2 MB")
+        reader = csv.DictReader(io.StringIO(raw_csv.decode("utf-8-sig")))
+        if not reader.fieldnames or len(reader.fieldnames) != len(set(reader.fieldnames)) or set(reader.fieldnames) - set(definitions):
+            raise ValueError("Use the template's unique field identifiers as CSV headers")
+        records = []
+        for line, row in enumerate(reader, 2):
+            if len(records) >= 200:
+                raise ValueError("Import at most 200 records per file")
+            if None in row:
+                raise ValueError(f"Row {line}: too many columns")
+            data = {key: value for key, value in row.items() if value not in (None, "")}
+            for key, value in list(data.items()):
+                field = definitions[key]
+                if not is_custom_key(key):
+                    continue
+                if field["type"] == "checkbox":
+                    if value.casefold() not in {"true", "false", "yes", "no", "1", "0"}:
+                        raise ValueError(f"Row {line}: {field['label']} requires true/false")
+                    data[key] = value.casefold() in {"true", "yes", "1"}
+                elif field["type"] in {"select", "multiselect"}:
+                    choices = json.loads(value) if field["type"] == "multiselect" and value.startswith("[") else value.split("|") if field["type"] == "multiselect" else [value]
+                    if not isinstance(choices, list):
+                        raise ValueError(f"Row {line}: invalid list of choices")
+                    mapped = []
+                    for choice in choices:
+                        matches = [option["key"] for option in field["options"] if option["active"] and (str(choice) == option["key"] or str(choice).strip().casefold() == option["label"].casefold())]
+                        if len(matches) != 1:
+                            raise ValueError(f"Row {line}: choose a configured active option for {field['label']}")
+                        mapped.append(matches[0])
+                    data[key] = mapped if field["type"] == "multiselect" else mapped[0]
+            data.update(lead_form_key=form["key"], lead_category=form["kind"], status="new", source=data.get("source") or next(choice["key"] for choice in config["sources"] if choice["active"]))
+            if not has_permission(current_user(), "leads", "assign"):
+                data["assigned_to"] = current_user().id
+            try:
+                validate_manual_lead(data, config)
+                if has_permission(current_user(), "leads", "assign"):
+                    assignee = assignable_staff(data.get("assigned_to")) if data.get("assigned_to") else None
+                    if data.get("assigned_to") and not assignee:
+                        raise ValueError("Choose an active staff member in this tenant")
+                    data["assigned_to"] = assignee.id if assignee else None
+                else:
+                    data["assigned_to"] = current_user().id
+                lead = normalize_lead(update_model(Lead(tenant_id=current_tenant_id()), data, ALLOWED))
+                lead.lead_form_key = form["key"]
+                lead.service = lead.service or form["name"]
+                apply_custom_values(lead, data)
+                for key in ("travel_date", "expected_close_date"):
+                    if key in data:
+                        setattr(lead, key, parse_date(data[key]))
+                records.append(lead)
+            except (ValueError, TypeError) as exc:
+                raise ValueError(f"Row {line}: {exc}") from exc
+        if not records:
+            raise ValueError("The CSV file contains no records")
+    except (ValueError, TypeError, UnicodeDecodeError, csv.Error) as exc:
+        return jsonify({"message": str(exc)}), 400
+    db.session.add_all(records)
+    log_activity(current_user().id, "leads_imported", "lead", meta=f"{len(records)} records; form {form['key']}")
+    db.session.commit()
+    return jsonify({"created": len(records), "message": f"Imported {len(records)} leads in New stage. No external messages were sent."}), 201
 
 
 def scoped():
@@ -51,7 +145,7 @@ def newest_first(query):
 
 def normalize_lead(lead):
     category = lead.lead_category or "course"
-    lead.source = lead.source if lead.source in SOURCES else "website"
+    lead.source = lead.source or "website"
     try:
         lead.deal_value = max(0, int(lead.deal_value or 0))
     except (TypeError, ValueError):
@@ -73,21 +167,10 @@ def normalize_lead(lead):
         lead.lost_reason_detail = None
     if category == "course":
         lead.service = lead.course_name or lead.service or "Course Enquiry"
-        lead.program_duration = None
-        lead.company = None
-        lead.business_name = None
-        lead.business_requirement = None
     elif category == "internship":
         lead.service = lead.internship_name or lead.service or "Internship Enquiry"
-        lead.company = None
-        lead.business_name = None
-        lead.business_requirement = None
     elif category == "business":
         lead.service = lead.business_requirement or lead.service or "Business Enquiry"
-        lead.qualification = None
-        lead.program_duration = None
-        lead.course_name = None
-        lead.internship_name = None
         lead.company = lead.business_name or lead.company
     return lead
 
@@ -114,85 +197,6 @@ def normalize_consent(lead, data, actor_id=None):
     return lead
 
 
-def validate_lead_data(data, is_update=False):
-    """
-    Validate lead data before creation or update
-    Returns (is_valid, error_message, validated_data)
-    """
-    validated = {}
-    
-    # Validate name (required for new leads)
-    name = data.get("name", "")
-    is_valid, error, normalized = validate_lead_name(name)
-    if not is_valid and not is_update:
-        return False, error, None
-    if normalized:
-        validated["name"] = normalized
-    
-    # Validate and normalize phone (required for new leads)
-    phone = data.get("phone", "")
-    is_valid, error, normalized = validate_phone_with_normalize(phone)
-    if not is_valid and not is_update:
-        return False, error, None
-    if normalized:
-        validated["phone"] = normalized
-    
-    # Validate email (optional but must be valid if provided)
-    email = data.get("email", "")
-    if email:
-        is_valid, error = validate_email(email)
-        if not is_valid:
-            return False, error, None
-        validated["email"] = email.strip().lower()
-    
-    # Validate status (must be in allowed set)
-    status = data.get("status", "new")
-    is_valid, error = validate_allowed_value(status, STATUSES, "Status")
-    if not is_valid:
-        return False, error, None
-    validated["status"] = status
-    
-    # Validate source (must be in allowed set)
-    source = data.get("source", "website")
-    is_valid, error = validate_allowed_value(source, SOURCES, "Source")
-    if not is_valid:
-        return False, error, None
-    validated["source"] = source
-    
-    # Validate category (must be in allowed set)
-    category = data.get("lead_category", "course")
-    is_valid, error = validate_allowed_value(category, CATEGORIES, "Lead category")
-    if not is_valid:
-        return False, error, None
-    validated["lead_category"] = category
-    
-    # Validate company name length
-    company = data.get("company", "")
-    if company:
-        is_valid, error = validate_field_length(company, "Company", min_length=2, max_length=255)
-        if not is_valid:
-            return False, error, None
-        validated["company"] = company.strip()
-    
-    # Validate city length
-    city = data.get("city", "")
-    if city:
-        is_valid, error = validate_field_length(city, "City", min_length=2, max_length=100)
-        if not is_valid:
-            return False, error, None
-        validated["city"] = city.strip()
-    
-    # Validate notes length
-    notes = data.get("notes", "")
-    if notes:
-        is_valid, error = validate_field_length(notes, "Notes", min_length=0, max_length=5000)
-        if not is_valid:
-            return False, error, None
-        validated["notes"] = notes.strip()
-    
-    return True, "", validated
-
-
 def message_status(result):
     if result.get("ok"):
         return "sent"
@@ -208,6 +212,7 @@ def assignable_staff(assigned_to):
         return None
     return User.query.filter(
         User.id == user_id,
+        User.tenant_id == current_tenant_id(),
         User.is_active == 1,
         User.role != "admin",
     ).first()
@@ -231,9 +236,18 @@ def send_customer_welcome(customer, lead):
     send_customer_conversion_welcome(customer, lead)
 
 
-def convert_won_lead_to_customer(lead):
+def customer_conversion_data(lead, values=None):
+    from services.lead_customization_service import validate_custom_values
+    existing = Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first()
+    data = {"custom_fields": values or {}}
+    validate_custom_values(data, config_for_tenant(lead.tenant_id), "customers", existing=existing)
+    return data
+
+
+def convert_won_lead_to_customer(lead, values=None):
     if lead.status != "won":
         return None
+    custom_data = customer_conversion_data(lead, values)
     customer = Customer.query.filter_by(lead_id=lead.id).first()
     is_new = customer is None
     if not customer:
@@ -248,6 +262,7 @@ def convert_won_lead_to_customer(lead):
     customer.status = "active"
     customer.assigned_to = lead.assigned_to
     customer.notes = lead.notes
+    apply_custom_values(customer, custom_data)
     db.session.flush()
     cancel_followups(lead, "Lead converted to customer", current_user().id)
     if is_new:
@@ -329,6 +344,16 @@ def list_leads():
         q = q.filter(Lead.lead_category.in_(["course", "internship"]))
     elif segment == "project":
         q = q.filter(Lead.lead_category.in_(["business", "project"]))
+    form_key = request.args.get("form_key")
+    if form_key:
+        config = config_for_tenant(current_tenant_id())
+        form = form_for_key(config, form_key, include_disabled=True)
+        if not form:
+            return jsonify({"message": "Lead Form not found"}), 404
+        q = q.filter(
+            (Lead.lead_form_key == form_key) |
+            (Lead.lead_form_key.is_(None) & (Lead.lead_category == form["kind"]))
+        )
     if request.args.get("stage") == "open":
         q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
     for key in ("status", "tag", "assigned_to", "source", "lead_category"):
@@ -359,10 +384,10 @@ def list_leads():
     if request.args.get("created_to"):
         end_date = parse_date(request.args["created_to"]) + timedelta(days=1)
         q = q.filter(Lead.created_at < datetime.combine(end_date, time.min) - IST_OFFSET)
-    search = request.args.get("search")
-    if search:
-        like = f"%{search}%"
-        q = q.filter((Lead.name.ilike(like)) | (Lead.email.ilike(like)) | (Lead.phone.ilike(like)))
+    try:
+        q = apply_custom_filters(q, Lead, config_for_tenant(current_tenant_id()), "leads", request.args)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
     page = max(int(request.args.get("page", 1)), 1)
     per_page = min(max(int(request.args.get("per_page", 20)), 1), 200)
     items = newest_first(q).paginate(
@@ -382,12 +407,20 @@ def leads_overview():
     course = int(category_counts.get("course", 0) or 0)
     internship = int(category_counts.get("internship", 0) or 0)
     project = int(category_counts.get("business", 0) or 0) + int(category_counts.get("project", 0) or 0)
+    config = config_for_tenant(current_tenant_id())
+    form_counts = {}
+    for form in config.get("forms", []):
+        form_counts[form["key"]] = q.filter(
+            (Lead.lead_form_key == form["key"]) |
+            (Lead.lead_form_key.is_(None) & (Lead.lead_category == form["kind"]))
+        ).count()
     return jsonify({
         "total": q.count(),
         "course": course,
         "internship": internship,
         "academic": course + internship,
         "project": project,
+        "forms": form_counts,
         "statuses": {key: int(value or 0) for key, value in status_counts.items()},
     })
 
@@ -429,17 +462,19 @@ def duplicates():
 def export_leads():
     # Reuse the campaign audience stream so filters and authorization cannot drift.
     from routes.campaigns import filters_from_request, lead_export_response
-    return lead_export_response(filters_from_request(), "leads.csv")
+    return lead_export_response(filters_from_request(), "leads.csv", use_customization=True)
 
 
 @bp.post("/bulk")
-@permission_required("leads", "update")
+@permission_required("leads", "view")
 def bulk_update():
     data = request.get_json() or {}
     ids = data.get("ids") or []
     action = data.get("action")
     if not ids or action not in {"status", "tag", "assign", "delete"}:
         return jsonify({"message": "Valid ids and action are required"}), 400
+    if action in {"status", "tag"} and not has_permission(current_user(), "leads", "update"):
+        return jsonify({"message": "Lead update permission required"}), 403
     if action == "delete" and not has_permission(current_user(), "leads", "delete"):
         return jsonify({"message": "Lead deletion permission required"}), 403
     assignee = None
@@ -460,6 +495,16 @@ def bulk_update():
             return jsonify({"message": str(exc)}), 400
     q = scoped().filter(Lead.id.in_(ids))
     rows = q.all()
+    if action == "status":
+        try:
+            for lead in rows:
+                validate_manual_lead({"status": data.get("value")}, config_for_tenant(lead.tenant_id), existing=lead)
+                if data.get("value") == "won":
+                    if not has_permission(current_user(), "leads", "convert"):
+                        return jsonify({"message": "Lead conversion permission required"}), 403
+                    customer_conversion_data(lead)
+        except ValueError as exc:
+            return jsonify({"message": str(exc) + ". Edit the lead individually to supply required values."}), 400
     if action == "delete":
         deleted = delete_lead_records(rows)
         log_activity(current_user().id, "leads_bulk_deleted", "lead", None, f"{deleted} leads deleted")
@@ -490,31 +535,45 @@ def bulk_update():
 @permission_required("leads", "create")
 def create_lead():
     data = request.get_json() or {}
-    
-    # Validate lead data
-    is_valid, error, validated_data = validate_lead_data(data, is_update=False)
-    if not is_valid:
-        return jsonify({"message": error}), 400
-    
-    # Merge validated data with original data
-    data = {**data, **validated_data}
-    
+    # Every manually created lead starts in New. Status changes belong to the
+    # subsequent lead workflow, not the creation form.
+    data["status"] = "new"
+    config = config_for_tenant(current_tenant_id())
     try:
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
             data.get("status") or "new", data.get("lost_reason"), data.get("lost_reason_detail"),
         )
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
+    selected_form = None
+    if customization_enabled(current_tenant_id()) or data.get("lead_form_key"):
+        try:
+            selected_form = validate_manual_lead(data, config)
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
+    else:
+        selected_form = form_for_key(config, data.get("lead_form_key"), data.get("lead_category"))
+    if selected_form:
+        data["lead_category"] = selected_form["kind"]
+        if selected_form["kind"] == "generic" and not str(data.get("service") or "").strip():
+            data["service"] = selected_form["name"]
     actor = current_user()
     if has_permission(actor, "leads", "assign"):
-        assigned_staff = assignable_staff(data.get("assigned_to"))
-        if not assigned_staff:
+        assigned_staff = assignable_staff(data.get("assigned_to")) if data.get("assigned_to") else None
+        assignment_fields = (selected_form or {}).get("fields", config["form_fields"])
+        assignment_field = next((field for field in assignment_fields if field["key"] == "assigned_to"), {})
+        assignment_required = not customization_enabled(current_tenant_id()) or bool(assignment_field.get("required"))
+        if assignment_required and not assigned_staff:
             return jsonify({"message": "Assigned Staff is required. Select an active staff member."}), 400
-        data["assigned_to"] = assigned_staff.id
+        if data.get("assigned_to") and not assigned_staff:
+            return jsonify({"message": "Select an active staff member"}), 400
+        data["assigned_to"] = assigned_staff.id if assigned_staff else None
     else:
         assigned_staff = actor
         data["assigned_to"] = actor.id
     lead = normalize_lead(update_model(Lead(tenant_id=current_tenant_id()), data, ALLOWED))
+    lead.lead_form_key = selected_form["key"] if selected_form else None
+    apply_custom_values(lead, data)
     normalize_consent(lead, data, actor.id)
     if "expected_close_date" in data:
         lead.expected_close_date = parse_date(data["expected_close_date"]) if data.get("expected_close_date") else None
@@ -522,9 +581,11 @@ def create_lead():
         lead.travel_date = parse_date(data["travel_date"]) if data.get("travel_date") else None
     db.session.add(lead)
     db.session.flush()
+    classify_and_apply_lead_type(lead)
     score_and_apply_lead(lead)
     send_lead_acknowledgement(lead)
-    send_lead_assignment_notification(lead, assigned_staff)
+    if assigned_staff:
+        send_lead_assignment_notification(lead, assigned_staff)
     convert_won_lead_to_customer(lead)
     log_activity(current_user().id, "lead_created", "lead", lead.id, lead.name)
     db.session.commit()
@@ -560,15 +621,6 @@ def update(id):
     lead = scoped().filter_by(id=id).first_or_404()
     previous_scoring_signature = lead_scoring_signature(lead)
     data = request.get_json() or {}
-    
-    # Validate lead data (allow partial updates)
-    is_valid, error, validated_data = validate_lead_data(data, is_update=True)
-    if not is_valid:
-        return jsonify({"message": error}), 400
-    
-    # Merge validated data with original data
-    data = {**data, **validated_data}
-    
     try:
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
             data.get("status", lead.status),
@@ -577,6 +629,14 @@ def update(id):
         )
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
+    selected_form = None
+    if customization_enabled(current_tenant_id()) or data.get("lead_form_key") or lead.lead_form_key:
+        try:
+            selected_form = validate_manual_lead(data, config_for_tenant(current_tenant_id()), existing=lead)
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
+    if selected_form:
+        data["lead_category"] = selected_form["kind"]
     actor = current_user()
     previous_assignee_id = lead.assigned_to
     new_assignee = None
@@ -586,15 +646,26 @@ def update(id):
                 return jsonify({"message": "Lead assignment permission required"}), 403
             data["assigned_to"] = lead.assigned_to or actor.id
         else:
-            assignee = assignable_staff(data.get("assigned_to"))
-            if not assignee:
-                return jsonify({"message": "Assigned Staff is required. Select an active staff member."}), 400
-            data["assigned_to"] = assignee.id
+            assignee = assignable_staff(data.get("assigned_to")) if data.get("assigned_to") else None
+            if data.get("assigned_to") and not assignee:
+                return jsonify({"message": "Select an active staff member"}), 400
+            data["assigned_to"] = assignee.id if assignee else None
             new_assignee = assignee
     if data.get("status") == "won" and lead.status != "won" and not has_permission(current_user(), "leads", "convert"):
         return jsonify({"message": "Lead conversion permission required"}), 403
+    if data.get("status", lead.status) == "won":
+        try:
+            customer_conversion_data(lead, data.get("customer_custom_fields"))
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
     old_status = lead.status
+    notes_changed = "notes" in data and str(data.get("notes") or "").strip() != str(lead.notes or "").strip()
     normalize_lead(update_model(lead, data, ALLOWED))
+    if selected_form:
+        lead.lead_form_key = selected_form["key"]
+    apply_custom_values(lead, data)
+    if notes_changed:
+        classify_and_apply_lead_type(lead)
     normalize_consent(lead, data, actor.id)
     if lead.status in STOP_STATUSES and lead.status != "won":
         cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
@@ -606,9 +677,9 @@ def update(id):
         lead.travel_date = parse_date(data["travel_date"]) if data.get("travel_date") else None
     rescore_if_changed(lead, previous_scoring_signature)
     if old_status != "won" and lead.status == "won":
-        convert_won_lead_to_customer(lead)
+        convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
     elif lead.status == "won":
-        convert_won_lead_to_customer(lead)
+        convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
     run_lead_workflows(lead, old_status, lead.status, current_user())
     log_activity(current_user().id, "lead_updated", "lead", lead.id, lead.name)
     db.session.commit()
@@ -632,6 +703,16 @@ def classify(id):
     lead = scoped().filter_by(id=id).first_or_404()
     score_lead(lead)
     log_activity(current_user().id, "lead_classified", "lead", lead.id, lead.name)
+    db.session.commit()
+    return jsonify(lead.to_dict())
+
+
+@bp.post("/<int:id>/classify-type")
+@permission_required("leads", "classify")
+def classify_type(id):
+    lead = scoped().filter_by(id=id).first_or_404()
+    classify_and_apply_lead_type(lead)
+    log_activity(current_user().id, "lead_type_classified", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict())
 

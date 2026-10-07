@@ -54,13 +54,13 @@ export default function Calendar() {
     </div>
 
     <Card className="calendar-toolbar"><div className="toolbar-row">
-      <div className="tabs compact-tabs"><button className={mode === "day" ? "active" : ""} onClick={() => setMode("day")}>Day</button><button className={mode === "week" ? "active" : ""} onClick={() => setMode("week")}>Week</button></div>
-      <div className="calendar-nav"><button aria-label="Previous period" onClick={() => setAnchor(shift(anchor, mode === "week" ? -7 : -1))}><IconChevronLeft size={17} /></button><strong>{rangeLabel(range)}</strong><button aria-label="Next period" onClick={() => setAnchor(shift(anchor, mode === "week" ? 7 : 1))}><IconChevronRight size={17} /></button></div>
+      <div className="tabs compact-tabs calendar-view-tabs"><button className={mode === "day" ? "active" : ""} onClick={() => setMode("day")}>Day</button><button className={mode === "week" ? "active" : ""} onClick={() => setMode("week")}>Week</button><button className={mode === "month" ? "active" : ""} onClick={() => setMode("month")}>Month</button></div>
+      <div className="calendar-nav"><button aria-label="Previous period" onClick={() => setAnchor(shiftPeriod(anchor, mode, -1))}><IconChevronLeft size={17} /></button><strong>{displayRangeLabel(range, anchor, mode)}</strong><button aria-label="Next period" onClick={() => setAnchor(shiftPeriod(anchor, mode, 1))}><IconChevronRight size={17} /></button></div>
       <div className="calendar-toolbar-actions"><button className="ghost-action compact" onClick={goToday}>Today</button><div className="tabs compact-tabs"><button className={status === "open" ? "active" : ""} onClick={() => setStatus("open")}>Open</button><button className={status === "done" ? "active" : ""} onClick={() => setStatus("done")}>Completed</button><button className={status === "all" ? "active" : ""} onClick={() => setStatus("all")}>All</button></div></div>
     </div></Card>
 
     <div className={`calendar-grid ${mode}`}>
-      {range.map((day) => <section className={`calendar-day ${localDateKey(day) === today ? "today" : ""}`} key={localDateKey(day)}>
+      {range.map((day) => <section className={`calendar-day ${localDateKey(day) === today ? "today" : ""} ${mode === "month" && day.getMonth() !== anchor.getMonth() ? "outside-month" : ""}`} key={localDateKey(day)}>
         <header><span>{day.toLocaleDateString("en-IN", { weekday: "short" })}</span><strong>{day.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}</strong><small>{byDay(day).length} task{byDay(day).length === 1 ? "" : "s"}</small></header>
         <div className="calendar-stack">
           {byDay(day).map((task) => <article className={`calendar-item ${task.status} ${task.priority.toLowerCase()}`} key={task.id}>
@@ -80,8 +80,31 @@ export default function Calendar() {
 
 function startOfToday() { const value = new Date(); value.setHours(0, 0, 0, 0); return value; }
 function localDateKey(date) { const year = date.getFullYear(); const month = String(date.getMonth() + 1).padStart(2, "0"); const day = String(date.getDate()).padStart(2, "0"); return `${year}-${month}-${day}`; }
-function buildRange(anchor, mode) { if (mode === "day") return [new Date(anchor)]; const start = new Date(anchor); const mondayOffset = (start.getDay() + 6) % 7; start.setDate(start.getDate() - mondayOffset); return Array.from({ length: 7 }, (_, index) => shift(start, index)); }
+function buildRange(anchor, mode) {
+  if (mode === "day") return [new Date(anchor)];
+  if (mode === "week") {
+    const start = startOfWeek(anchor);
+    return Array.from({ length: 7 }, (_, index) => shift(start, index));
+  }
+  const monthStart = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+  const monthEnd = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0);
+  const start = startOfWeek(monthStart);
+  const end = shift(monthEnd, 6 - ((monthEnd.getDay() + 6) % 7));
+  const days = Math.round((end - start) / 86400000) + 1;
+  return Array.from({ length: days }, (_, index) => shift(start, index));
+}
+function startOfWeek(date) { const start = new Date(date); start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); return start; }
 function shift(date, days) { const next = new Date(date); next.setDate(next.getDate() + days); return next; }
+function shiftPeriod(date, mode, direction) {
+  if (mode === "month") {
+    const next = new Date(date);
+    next.setDate(1);
+    next.setMonth(next.getMonth() + direction);
+    return next;
+  }
+  return shift(date, direction * (mode === "week" ? 7 : 1));
+}
+function displayRangeLabel(range, anchor, mode) { return mode === "month" ? anchor.toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : rangeLabel(range); }
 function rangeLabel(range) { if (range.length === 1) return range[0].toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); return `${range[0].toLocaleDateString("en-IN", { day: "2-digit", month: "short" })} – ${range[range.length - 1].toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}`; }
 function formatDate(value) { const [year, month, day] = value.split("-").map(Number); return new Date(year, month - 1, day).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); }
 function priorityTone(priority) { return priority === "High" ? "red" : priority === "Low" ? "teal" : "amber"; }

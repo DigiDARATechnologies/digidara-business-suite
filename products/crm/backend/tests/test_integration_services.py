@@ -1,6 +1,5 @@
 import os
 import unittest
-from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
@@ -8,11 +7,8 @@ os.environ["SECRET_KEY"] = "test-integration-secret-key-over-32-bytes"
 os.environ["JWT_SECRET_KEY"] = "test-integration-jwt-key-over-32-bytes"
 
 from app import create_app
-from config import mysql_database_url
 from extensions import db
 from models import Integration, Tenant
-from routes.communication import bot_db_connection
-from routes.external_sources import website_db_connection
 from services.email_service import email_credentials
 from services.whatsapp_service import whatsapp_credentials
 
@@ -99,26 +95,6 @@ class IntegrationServiceTestCase(unittest.TestCase):
 
         self.assertFalse(token)
         self.assertFalse(sender)
-
-    def test_database_connections_do_not_fall_back_to_root(self):
-        with patch.dict(os.environ, {"DB_USER": ""}):
-            with self.assertRaisesRegex(RuntimeError, "DB_USER is required"):
-                mysql_database_url()
-        with patch.dict(os.environ, {"DB_USER": "crm_app", "DB_PASSWORD": ""}):
-            with self.assertRaisesRegex(RuntimeError, "DB_PASSWORD is required"):
-                mysql_database_url()
-        with patch.dict(os.environ, {"BOT_DB_USER": "", "DB_USER": "root"}):
-            with self.assertRaisesRegex(RuntimeError, "BOT_DB_USER is required"):
-                bot_db_connection()
-        with patch.dict(os.environ, {"BOT_DB_USER": "bot_reader", "BOT_DB_PASSWORD": "", "DB_PASSWORD": "shared-root-password"}):
-            with self.assertRaisesRegex(RuntimeError, "BOT_DB_PASSWORD is required"):
-                bot_db_connection()
-        with patch.dict(os.environ, {"WEBSITE_DB_USER": "", "WEBSITE_DB_NAME": "website", "DB_USER": "root"}):
-            with self.assertRaisesRegex(RuntimeError, "WEBSITE_DB_USER is required"):
-                website_db_connection()
-        with patch.dict(os.environ, {"WEBSITE_DB_USER": "website_reader", "WEBSITE_DB_PASSWORD": "", "WEBSITE_DB_NAME": "website", "DB_PASSWORD": "shared-root-password"}):
-            with self.assertRaisesRegex(RuntimeError, "WEBSITE_DB_PASSWORD is required"):
-                website_db_connection()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from extensions import db
 
 
@@ -9,6 +10,7 @@ class Task(db.Model):
     tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     title = db.Column(db.Text, nullable=False)
     notes = db.Column(db.Text)
+    custom_fields_json = db.Column(db.Text)
     related_type = db.Column(db.Text)
     related_id = db.Column(db.Integer)
     related_name = db.Column(db.Text)
@@ -35,7 +37,7 @@ class Task(db.Model):
     recurrence_parent = db.relationship("Task", remote_side=[id], foreign_keys=[recurrence_parent_id])
 
     def to_dict(self):
-        return {
+        payload = {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
         } | {
@@ -43,3 +45,7 @@ class Task(db.Model):
             "created_by_name": self.creator_user.name if self.creator_user else None,
             "dependency_title": self.dependency_task.title if self.dependency_task else None,
         }
+        from services.lead_customization_service import custom_values
+        payload["custom_fields"] = custom_values(self)
+        payload.pop("custom_fields_json", None)
+        return payload

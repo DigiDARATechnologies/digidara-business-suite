@@ -1,0 +1,102 @@
+/*
+ * CRM typography foundation
+ *
+ * Keep these selectors deliberately low-specificity. Feature styles may opt in
+ * to a denser scale without fighting global `!important` declarations.
+ */
+:root {
+  --type-xs: 0.75rem;
+  --type-sm: 0.875rem;
+  --type-md: 1rem;
+  --type-lg: clamp(1.125rem, 1.05rem + 0.25vw, 1.25rem);
+  --type-xl: clamp(1.375rem, 1.2rem + 0.55vw, 1.75rem);
+  --leading-tight: 1.25;
+  --leading-copy: 1.5;
+}
+
+:where(html, body, #root) {
+  font-family: 'Inter', sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: var(--leading-copy);
+}
+
+:where(#root *) {
+  font-family: inherit;
+}
+
+:where(pre, code, kbd, samp, pre *, code *) {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+:where(h1, h2, h3, h4, h5, h6, p) {
+  overflow-wrap: break-word;
+}
+
+:where(h1) {
+  font-size: var(--type-xl);
+  font-weight: 700;
+  line-height: var(--leading-tight);
+}
+
+:where(h2, h3, h4, h5, h6, [role="heading"]) {
+  font-size: var(--type-lg);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+:where(p, li, dd, input, textarea, select, option) {
+  font-size: var(--type-md);
+  line-height: var(--leading-copy);
+}
+
+:where(button, .btn, [role="button"], [role="tab"], [role="menuitem"], label, th) {
+  font-size: var(--type-sm);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+:where(td, nav, nav a, .sidebar a, dt) {
+  font-size: var(--type-sm);
+  line-height: 1.45;
+}
+
+:where(small, time, figcaption, [role="tooltip"]) {
+  font-size: var(--type-xs);
+  line-height: 1.45;
+}
+
+:where(strong, b) { font-weight: 700; }
+:where(input, textarea, select, button) { font-family: inherit; }
+::placeholder { font-family: 'Inter', sans-serif; font-size: inherit; font-weight: 400; }
+
+/* Long translated or user-authored copy must not stretch cards or controls. */
+:where(.card, .control-panel, .modal, .drawer, td, th, label, .btn, button) {
+  min-width: 0;
+}
+
+:where(.card, .control-panel, .modal, .drawer) :where(p, span, small, strong, b, em, a) {
+  overflow-wrap: anywhere;
+}
+
+:where(.btn, button) { white-space: normal; }
+.control-panel-head, .card-head, .report-card-head, .communication-card-head { flex-wrap: wrap; }
+.ai-user-bubble, .ai-assistant-content, .notify-item { overflow-wrap: anywhere; }
+.ai-chat-composer textarea { min-height: 44px; }
+
+/* Dashboard remains compact, while each component keeps its own hierarchy. */
+.control-dashboard { font-size: var(--type-sm); }
+.control-dashboard .dashboard-welcome h1 { font-size: clamp(1.35rem, 1.15rem + 0.6vw, 1.75rem); }
+.control-dashboard .business-breakdown-head h2 { font-size: clamp(1.125rem, 1.02rem + 0.3vw, 1.35rem); }
+.control-dashboard .health-copy h2 { font-size: clamp(1.05rem, 0.98rem + 0.2vw, 1.2rem); }
+.control-dashboard .control-kpi-value,
+.control-dashboard .health-score strong,
+.control-dashboard .welcome-summary strong,
+.control-dashboard .category-main-number strong {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  :root { --type-xl: 1.45rem; }
+  :where(p, li, dd, input, textarea, select, option) { font-size: 0.9375rem; }
+}

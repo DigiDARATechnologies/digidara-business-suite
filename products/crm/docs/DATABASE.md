@@ -29,12 +29,6 @@ Default database name: `digidara_crm12`
 - Additive schema changes should be added to `backend/schema.sql`.
 - Destructive schema changes require explicit approval.
 - New production migrations should include a rollback plan.
-- Web and worker boot never applies schema DDL. Apply versioned SQL migrations
-  with a backup before deployment, then run `python backend/prepare_database.py`
-  only as an explicit setup/upgrade step. This command also seeds missing role
-  permissions and AI follow-up defaults. Do not schedule it on each restart.
-- MySQL startup validates required tables and tenant-role columns; missing
-  migrations fail startup rather than being silently applied by the app.
 
 ## Global Search
 

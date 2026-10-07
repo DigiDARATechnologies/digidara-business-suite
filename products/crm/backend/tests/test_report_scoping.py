@@ -40,8 +40,8 @@ class ReportScopingTestCase(unittest.TestCase):
         # Grant the staff role report visibility so the scoping logic itself is
         # exercised (by default the staff role cannot view reports at all).
         db.session.add_all([
-            RolePermission(tenant_id=1, role="staff", page_key="reports", action="view", allowed=1),
-            RolePermission(tenant_id=1, role="staff", page_key="reports", action="export", allowed=1),
+            RolePermission(role="staff", page_key="reports", action="view", allowed=1),
+            RolePermission(role="staff", page_key="reports", action="export", allowed=1),
         ])
         db.session.commit()
 
@@ -93,6 +93,19 @@ class ReportScopingTestCase(unittest.TestCase):
         self.assertEqual(admin["total_leads"], 3)
         self.assertEqual(staff["total_leads"], 2)  # only A's leads
         self.assertEqual(staff["lost_leads"], 0)   # B's won lead is invisible to A
+
+    def test_customer_export_requires_explicit_export_permission_and_is_scoped(self):
+        denied = self.client.get("/api/customers/export", headers=self.staff_a_headers)
+        self.assertEqual(denied.status_code, 403)
+
+        db.session.add(RolePermission(role="staff", page_key="customers", action="export", allowed=1))
+        self.customer_a.name = "=FORMULA()"
+        db.session.commit()
+        allowed = self.client.get("/api/customers/export", headers=self.staff_a_headers)
+        body = allowed.get_data(as_text=True)
+        self.assertEqual(allowed.status_code, 200)
+        self.assertIn("'=FORMULA()", body)
+        self.assertNotIn("B Customer", body)
 
     def test_owner_report_scopes_leads_and_employee_rows(self):
         admin = self.client.get("/api/reports/owner-report", headers=self.admin_headers).get_json()

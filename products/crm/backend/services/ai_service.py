@@ -226,6 +226,39 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
         return fallback
 
 
+def classify_lead_type(notes):
+    """Classify the enquiry text without changing the original notes."""
+    text = str(notes or "").strip()
+    if not text:
+        return {"lead_type": "Unclassified", "status": "failed", "error": "Notes are empty"}
+    key = current_app.config.get("GROQ_API_KEY")
+    if not key:
+        return {"lead_type": "Unclassified", "status": "pending", "error": "AI classifier is not configured"}
+    try:
+        from groq import Groq
+        client = Groq(api_key=key)
+        model = current_app.config.get("GROQ_MODEL") or "openai/gpt-oss-120b"
+        prompt = (
+            "Classify this CRM enquiry into one short, useful lead type such as Course Enquiry, "
+            "Internship Enquiry, Software Project, Marketing Service, Product Enquiry, Partnership, "
+            "Support, or Other. Use only the enquiry text. Return only JSON with lead_type. "
+            f"Enquiry: {text[:6000]}"
+        )
+        chat = client.chat.completions.create(
+            model=model, messages=[{"role": "user", "content": prompt}], temperature=0.1,
+        )
+        content = chat.choices[0].message.content.strip()
+        match = re.search(r"\{.*\}", content, re.DOTALL)
+        data = json.loads(match.group(0) if match else content)
+        value = str(data.get("lead_type") or "").strip()[:120]
+        if not value:
+            raise ValueError("Classifier returned an empty lead type")
+        return {"lead_type": value, "status": "classified", "error": None}
+    except Exception as exc:
+        current_app.logger.warning("Lead type classification failed: %s", exc)
+        return {"lead_type": "Unclassified", "status": "failed", "error": "Classification failed; retry is available"}
+
+
 def summarize_communication(recipient, messages, channel="Mixed"):
     transcript = "\n".join([
         f"{m.sent_at.isoformat() if m.sent_at else ''} {m.channel} {m.status}: {m.message_body}"

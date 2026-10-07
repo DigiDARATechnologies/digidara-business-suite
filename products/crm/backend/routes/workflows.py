@@ -15,6 +15,28 @@ def encode_json(value, fallback):
 
 
 def normalize(rule, data):
+    from services.lead_customization_service import all_entity_fields, config_for_tenant, is_custom_key
+    config = config_for_tenant(rule.tenant_id)
+    fields = {field["key"]: field for field in all_entity_fields(config)}
+    conditions = data.get("conditions", rule.conditions) or {}
+    if isinstance(conditions, str):
+        conditions = json.loads(conditions)
+    for key, value in conditions.items():
+        if is_custom_key(key) and (key not in fields or not fields[key].get("active", True)):
+            raise ValueError("Workflow condition refers to an unavailable tenant field")
+        if key in fields and fields[key]["type"] in {"select", "multiselect"} and is_custom_key(key) and value not in {option["key"] for option in fields[key]["options"] if option["active"]}:
+            raise ValueError("Workflow condition requires an active dropdown option")
+    actions = data.get("actions", rule.actions) or []
+    if isinstance(actions, str):
+        actions = json.loads(actions)
+    for action in actions:
+        if action.get("type") == "set_custom_field":
+            field = fields.get(action.get("field"))
+            if not field or not is_custom_key(field["key"]) or not field.get("active", True):
+                raise ValueError("Workflow action refers to an unavailable tenant field")
+            from services.lead_customization_service import validate_custom_values
+            definitions = [{**field, "required": False, "condition": None, "visible": True}]
+            validate_custom_values({"custom_fields": {field["key"]: action.get("value")}}, {"forms": [{"enabled": True, "fields": definitions}]})
     update_model(rule, data, ALLOWED)
     rule.entity_type = rule.entity_type or "lead"
     rule.trigger_type = rule.trigger_type or "status_changed"
@@ -38,7 +60,10 @@ def create_rule():
     data = request.get_json() or {}
     if not data.get("name"):
         return jsonify({"message": "Rule name is required"}), 400
-    rule = normalize(WorkflowRule(created_by=current_user().id, tenant_id=current_tenant_id()), data)
+    try:
+        rule = normalize(WorkflowRule(created_by=current_user().id, tenant_id=current_tenant_id()), data)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return jsonify({"message": str(exc)}), 400
     db.session.add(rule)
     db.session.flush()
     log_activity(current_user().id, "workflow_rule_created", "workflow_rule", rule.id, rule.name)
@@ -51,7 +76,10 @@ def create_rule():
 def update_rule(id):
     rule = tenant_get_or_404(WorkflowRule, id)
     data = request.get_json() or {}
-    normalize(rule, data)
+    try:
+        normalize(rule, data)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return jsonify({"message": str(exc)}), 400
     log_activity(current_user().id, "workflow_rule_updated", "workflow_rule", rule.id, rule.name)
     db.session.commit()
     return jsonify(rule.to_dict())

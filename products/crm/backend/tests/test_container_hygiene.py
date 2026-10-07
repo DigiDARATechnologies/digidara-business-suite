@@ -30,7 +30,7 @@ class ContainerHygieneTestCase(unittest.TestCase):
         self.assertIn("no-new-privileges:true", compose)
         self.assertIn("cap_drop:", compose)
         self.assertIn("- ALL", compose)
-        self.assertIn('"8081:8080"', compose)
+        self.assertIn('"8080:8080"', compose)
 
 
 if __name__ == "__main__":

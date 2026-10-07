@@ -1,7 +1,7 @@
 export const pageActions = {
   dashboard: ["view"],
   leads: ["view", "create", "update", "delete", "assign", "convert", "classify"],
-  customers: ["view", "create", "update", "delete", "send_review", "sync_review"],
+  customers: ["view", "create", "update", "delete", "export", "send_review", "sync_review"],
   tasks: ["view", "create", "update", "delete", "assign", "complete"],
   notifications: ["view", "update"],
   calendar: ["view", "schedule"],

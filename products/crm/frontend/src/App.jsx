@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
 import { Component, Suspense, lazy } from "react";
 import Shell from "./components/Layout/Shell.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
@@ -14,10 +14,11 @@ const Customers = lazy(() => import("./pages/Customers.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Employees = lazy(() => import("./pages/Employees.jsx"));
 const Leads = lazy(() => import("./pages/Leads.jsx"));
-const Login = lazy(() => import("./pages/Login.jsx"));
-const Signup = lazy(() => import("./pages/Signup.jsx"));
+const Landing = lazy(() => import("./pages/Landing.jsx"));
+const Login = lazy(() => import("./pages/LoginRedesign.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
+const Signup = lazy(() => import("./pages/Signup.jsx"));
 const Tasks = lazy(() => import("./pages/Tasks.jsx"));
 const Workflows = lazy(() => import("./pages/Workflows.jsx"));
 const WhatsAppMessages = lazy(() => import("./pages/WhatsAppMessages.jsx"));
@@ -26,8 +27,14 @@ function PrivateRoute({ children, page }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="boot">Loading Digidara CRM...</div>;
   if (!user) return <Navigate to="/login" replace />;
-  if (page && !can(user, page)) return <Shell><div className="empty">403 - Permission required for this page.</div></Shell>;
+  if (page && !can(user, page)) return <Shell><div className="access-denied"><strong>Access denied</strong><span>You do not have permission to open this page.</span><Link to="/dashboard">Back to dashboard</Link></div></Shell>;
   return <Shell>{children}</Shell>;
+}
+
+function HomeRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="boot">Loading Digidara CRM...</div>;
+  return user ? <Navigate to="/dashboard" replace /> : <Landing />;
 }
 
 class AppErrorBoundary extends Component {
@@ -40,17 +47,22 @@ class AppErrorBoundary extends Component {
     return { error };
   }
 
+  componentDidCatch(error, info) {
+    console.error("Digidara CRM screen error", error, info);
+  }
+
   render() {
     if (this.state.error) {
       return (
         <div className="app-error">
           <div>
             <strong>Digidara CRM could not load this screen.</strong>
-            <span>Clear the browser cache or sign in again. The app is still running.</span>
-            <button onClick={() => {
+            <span>Your work and login are safe. Reload this screen to try again.</span>
+            <button onClick={() => location.reload()}>Reload screen</button>
+            <button className="secondary" onClick={() => {
               clearSession();
               location.href = "/login";
-            }}>Return to login</button>
+            }}>Sign in again</button>
           </div>
         </div>
       );
@@ -67,7 +79,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/t/:tenantSlug/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/" element={<Navigate to="/signup" replace />} />
+          <Route path="/" element={<HomeRoute />} />
           <Route path="/dashboard" element={<PrivateRoute page="dashboard"><Dashboard /></PrivateRoute>} />
           <Route path="/leads" element={<PrivateRoute page="leads"><Leads /></PrivateRoute>} />
           <Route path="/customers" element={<PrivateRoute page="customers"><Customers /></PrivateRoute>} />

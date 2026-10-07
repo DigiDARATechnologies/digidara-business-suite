@@ -10,7 +10,7 @@ from sqlalchemy import and_, or_
 
 from extensions import db
 from models import ActivityLog, Campaign, CampaignRecipient, Lead, MessageEvent, MessageLog, User
-from routes.utils import current_tenant_id, tenant_context
+from routes.utils import current_tenant_id
 from services.ai_followup_service import cancel_followups
 from services.integration_service import configured_agency_id
 from services.notification_service import notify_user_and_admins
@@ -76,10 +76,8 @@ def scoped_leads(user, filters=None):
             query = query.filter(Lead.created_at < datetime.fromisoformat(str(filters["created_to"])[:10]) + timedelta(days=1))
         except ValueError:
             query = query.filter(Lead.id == -1)
-    search = str(filters.get("search") or "").strip()
-    if search:
-        term = f"%{search}%"
-        query = query.filter(or_(Lead.name.ilike(term), Lead.phone.ilike(term), Lead.email.ilike(term), Lead.company.ilike(term), Lead.service.ilike(term)))
+    from services.lead_customization_service import apply_custom_filters, config_for_tenant
+    query = apply_custom_filters(query, Lead, config_for_tenant(current_tenant_id()), "leads", filters)
     if str(filters.get("phone_availability") or "").lower() == "missing":
         query = query.filter(or_(Lead.phone.is_(None), Lead.phone == ""))
     elif str(filters.get("phone_availability") or "").lower() == "available":
@@ -97,6 +95,10 @@ def scoped_leads(user, filters=None):
 
 
 def lead_value(lead, field):
+    if str(field).startswith("cf_"):
+        from services.lead_customization_service import all_entity_fields, config_for_tenant, custom_values, display_custom_value
+        definition = next((item for item in all_entity_fields(config_for_tenant(lead.tenant_id)) if item["key"] == field), None)
+        return display_custom_value(definition, custom_values(lead).get(field)) if definition else ""
     if field == "first_name":
         return (lead.name or "").split()[0] if lead.name else ""
     if field == "last_name":
@@ -171,7 +173,10 @@ def audience_analysis(user, filters=None, mapping=None, template_snapshot=None, 
             eligible.append({"lead": lead, "phone": phone, "rendered": rendered})
     def public(item):
         lead = item["lead"]
+        from services.lead_customization_service import all_entity_fields, config_for_tenant, is_custom_key
+        configured_values = {field["key"]: lead_value(lead, field["key"]) for field in all_entity_fields(config_for_tenant(lead.tenant_id)) if is_custom_key(field["key"]) and field.get("show_detail", True)}
         return {
+            **configured_values,
             "id": lead.id, "name": lead.name, "phone": lead.phone, "normalized_phone": item["phone"],
             "email": lead.email, "company": lead.company, "classification": lead.tag, "status": lead.status,
             "source": lead.source, "service": lead.service, "destination": lead.destination, "city": lead.city,
@@ -252,11 +257,10 @@ def send_recipient(recipient):
     db.session.commit()  # Claim before the network request to prevent double sends.
     values = recipient.rendered_variables or {}
     params = [values[key] for key in sorted(values, key=lambda value: int(value))]
-    with tenant_context(campaign.tenant_id):
-        result = send_whatsapp_template(
-            recipient.normalized_phone, campaign.template_name, campaign.template_language,
-            params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
-        )
+    result = send_whatsapp_template(
+        recipient.normalized_phone, campaign.template_name, campaign.template_language,
+        params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
+    )
     now = datetime.utcnow()
     recipient.provider_response = safe_provider_response(result)
     if result.get("ok") and provider_message_id(result):

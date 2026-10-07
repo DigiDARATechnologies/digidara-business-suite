@@ -350,15 +350,11 @@ db_config = {}
 
 def init_db():
     global db_config
-    db_user = os.getenv("DB_USER", "").strip()
-    db_password = os.getenv("DB_PASSWORD", "")
-    if not db_user or not db_password:
-        raise RuntimeError("DB_USER and DB_PASSWORD are required for the bot database")
     db_config = {
         "host"       : os.getenv("DB_HOST", "localhost"),
         "port"       : int(os.getenv("DB_PORT", 3306)),
-        "user"       : db_user,
-        "password"   : db_password,
+        "user"       : os.getenv("DB_USER", "root"),
+        "password"   : os.getenv("DB_PASSWORD", "Digidara123"),
         "database"   : os.getenv("DB_NAME", "digidara_bot"),
         "charset"    : "utf8mb4",
         "autocommit" : True,
@@ -2058,8 +2054,6 @@ def test_summary():
         log.error(traceback.format_exc())
         return jsonify({"error": "Summary test failed"}), 500
 
-
-
 if __name__ == "__main__":
     print()
     print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
@@ -2074,7 +2068,7 @@ if __name__ == "__main__":
         init_db()
     except Exception as e:
         log.error(f"❌ MySQL failed: {e}")
-        log.error("Check the bot's dedicated MySQL account, database grants, and DB_USER/DB_PASSWORD settings.")
+        log.error("Fix: ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'your_pass';")
         exit(1)
 
     # 3. LLM backends

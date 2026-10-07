@@ -12,6 +12,9 @@ import DataTable from "../components/shared/DataTable.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { sentenceCase } from "../utils/text.js";
 import { can } from "../permissions.js";
+import CustomFields from "../components/shared/CustomFields.jsx";
+import { fieldDisplay, applicableValues } from "../utils/customFields.js";
+import CustomFilters from "../components/shared/CustomFilters.jsx";
 
 const emptyOverview = { total: 0, active: 0, followup: 0, contact_overdue: 0, segments: {} };
 const segments = [
@@ -39,6 +42,12 @@ export default function Customers() {
   const [docForm, setDocForm] = useState({ file: null, description: "" });
   const [toast, setToast] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [configuration, setConfiguration] = useState(null);
+  const [customValues, setCustomValues] = useState({});
+  const customerFields = configuration?.entities?.customers?.fields || [];
+  const customFilterKey = JSON.stringify(Object.entries(filters).filter(([key]) => key.startsWith("cf_")));
+  useEffect(() => { api.get("/settings/lead-customization").then(({ data }) => setConfiguration(data)).catch(() => setToast({ type: "error", message: "Could not load customer fields" })); }, []);
+  useEffect(() => { setCustomValues((customer360?.customer || selected)?.custom_fields || {}); }, [customer360, selected]);
 
   const load = () => {
     setLoading(true);
@@ -53,7 +62,7 @@ export default function Customers() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [filters.search, filters.status, filters.attention, filters.segment, filters.page]);
+  useEffect(() => { load(); }, [filters.search, filters.status, filters.attention, filters.segment, filters.page, customFilterKey]);
 
   useEffect(() => {
     setFilters((old) => old.search === requestedSearch ? old : { ...old, search: requestedSearch, page: 1 });
@@ -90,7 +99,7 @@ export default function Customers() {
   const updateCustomer = (changes) => {
     api.put(`/customers/${current.id}`, changes)
       .then(() => { setToast({ type: "success", message: "Customer updated" }); reload360(); load(); })
-      .catch(() => setToast({ type: "error", message: "Customer update failed" }));
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Customer update failed" }));
   };
 
   const addNote = (event) => {
@@ -129,10 +138,11 @@ export default function Customers() {
 
   const cols = [
     { label: "Customer", key: "name", render: (row) => <div className="customer-name-cell"><strong>{row.name}</strong><small>{row.phone}{row.email ? ` · ${row.email}` : ""}</small></div> },
-    { label: "Business", key: "service", render: (row) => <><strong>{row.interest || row.service}</strong><small>{categoryLabel(row.lead_category)}</small></> },
+    ...(!configuration?.business_neutral ? [{ label: "Business", key: "service", render: (row) => <><strong>{row.interest || row.service}</strong><small>{categoryLabel(row.lead_category)}</small></> }] : []),
     { label: "Assigned Staff", key: "assigned_name", render: (row) => row.assigned_name || "Unassigned" },
     { label: "Last contact", key: "last_contact", render: (row) => row.last_contact ? formatDate(row.last_contact) : "Never" },
     { label: "Status", key: "status", render: (row) => <Badge tone={row.status === "active" ? "teal" : "amber"}>{row.status === "followup" ? "Follow-up" : row.status}</Badge> },
+    ...customerFields.filter((field) => field.active !== false && field.show_table).map((field) => ({ key: field.key, label: field.label, render: (row) => fieldDisplay(field, row.custom_fields?.[field.key]) })),
   ];
 
   return <div className="page customers-page">
@@ -145,13 +155,14 @@ export default function Customers() {
 
     <Card className="customer-toolbar">
       <div className="customer-segments">
-        {segments.map(([key, label]) => <button key={key} className={filters.segment === key ? "active" : ""} onClick={() => setFilter({ segment: key })}>{label}<small>{key === "all" ? overview.total : overview.segments?.[key] || 0}</small></button>)}
+        {(configuration?.business_neutral ? segments.slice(0, 1) : segments).map(([key, label]) => <button key={key} className={filters.segment === key ? "active" : ""} onClick={() => setFilter({ segment: key })}>{label}<small>{key === "all" ? overview.total : overview.segments?.[key] || 0}</small></button>)}
       </div>
       <form className="customer-search" onSubmit={(event) => { event.preventDefault(); setFilter({ page: 1 }); load(); }}>
         <IconSearch size={17} /><input aria-label="Search customers" placeholder="Search name, phone or email" value={filters.search} onChange={(event) => setFilters((old) => ({ ...old, search: event.target.value }))} />
         <Button>Search</Button>
         {can(user, "customers", "export") && <Button variant="secondary" type="button" disabled={exporting} onClick={exportCustomers}><IconDownload size={16} />{exporting ? "Exporting..." : "Export"}</Button>}
       </form>
+      <div className="form-grid"><CustomFilters fields={customerFields} values={filters} onChange={(key, value) => setFilter({ [key]: value })} /></div>
     </Card>
 
     <div className="desktop-customer-table"><DataTable columns={cols} data={items} loading={loading} onRow={setSelected} empty="No customers match this view." /></div>
@@ -178,6 +189,8 @@ export default function Customers() {
             <div className="next-action"><strong>Next action</strong><p>{customer360?.ai_summary?.next_action || "No pending action"}</p></div>
             {can(user, "customers", "update") && <div className="customer-update-grid"><label className="field"><span>Relationship status</span><select value={current.status} onChange={(event) => updateCustomer({ status: event.target.value })}><option value="active">Active</option><option value="followup">Follow-up needed</option><option value="inactive">Inactive</option></select></label><label className="field"><span>Last contacted</span><input type="date" value={current.last_contact || ""} onChange={(event) => updateCustomer({ last_contact: event.target.value })} /></label></div>}
             <p><strong>Relationship notes:</strong> {current.notes || "No relationship summary added."}</p>
+            <CustomFields fields={customerFields} values={current.custom_fields || {}} details />
+            {can(user, "customers", "update") && customerFields.some((field) => field.active !== false) && <form className="form-grid" onSubmit={(event) => { event.preventDefault(); updateCustomer({ custom_fields: applicableValues(customerFields, customValues) }); }}><CustomFields fields={customerFields} values={customValues} onChange={(key, value) => setCustomValues((old) => ({ ...old, [key]: value }))} /><Button>Save customer fields</Button></form>}
           </div>}
 
           {tab360 === "activity" && <div className="customer-section timeline-list">{(customer360?.timeline || []).map((item, index) => <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{formatDateTime(item.timestamp)}</span><p>{item.body || "-"}</p></div>)}{!customer360?.timeline?.length && <div className="empty compact-empty">No activity yet.</div>}</div>}

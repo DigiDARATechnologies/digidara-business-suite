@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from extensions import db
 
 
@@ -13,6 +14,7 @@ class Lead(db.Model):
     company = db.Column(db.Text)
     service = db.Column(db.Text, nullable=False)
     lead_category = db.Column(db.Text, default="course")
+    lead_form_key = db.Column(db.Text)
     qualification = db.Column(db.Text)
     program_duration = db.Column(db.Text)
     course_name = db.Column(db.Text)
@@ -29,6 +31,11 @@ class Lead(db.Model):
     lost_reason_detail = db.Column(db.Text)
     assigned_to = db.Column(db.Integer, db.ForeignKey("users.id"))
     notes = db.Column(db.Text)
+    lead_type = db.Column(db.Text, default="Unclassified")
+    lead_type_status = db.Column(db.Text, default="pending")
+    lead_type_error = db.Column(db.Text)
+    lead_type_classified_at = db.Column(db.DateTime)
+    custom_fields_json = db.Column(db.Text)
     ai_score = db.Column(db.Integer)
     ai_reason = db.Column(db.Text)
     ai_score_factors = db.Column(db.Text)
@@ -64,7 +71,15 @@ class Lead(db.Model):
     assigned_user = db.relationship("User", foreign_keys=[assigned_to])
 
     def to_dict(self):
-        return {
+        payload = {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
         } | {"assigned_name": self.assigned_user.name if self.assigned_user else None}
+        try:
+            custom = json.loads(self.custom_fields_json or "{}")
+            if isinstance(custom, dict):
+                payload.update(custom)
+        except (TypeError, json.JSONDecodeError):
+            pass
+        payload.pop("custom_fields_json", None)
+        return payload

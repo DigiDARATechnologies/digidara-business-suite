@@ -1,6 +1,7 @@
 import base64
 import binascii
 import re
+import json
 from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, request
@@ -10,6 +11,7 @@ from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
 from services.whatsapp_service import whatsapp_credentials, whatsapp_meta_config
+from services.lead_customization_service import config_for_tenant, default_config, fresh_config, preserve_definitions, sync_managed_options, validate_config
 from .utils import admin_required, current_tenant_id, current_user, login_required, log_activity, permission_required
 
 bp = Blueprint("settings", __name__, url_prefix="/api/settings")
@@ -32,6 +34,8 @@ INTEGRATION_FIELDS = {
 }
 SECRET_FIELDS = {"whatsapp_api_token", "gmail_app_password", "google_review_api_key"}
 DAY_KEYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+DEFAULT_EMPLOYEE_BRANCHES = ["Coimbatore", "Chennai", "Bengaluru", "Remote"]
+DEFAULT_EMPLOYEE_DEPARTMENTS = ["Sales", "Marketing", "Support", "Management", "Training", "Operations"]
 
 
 def row():
@@ -57,7 +61,6 @@ def integration_payload(settings):
         "whatsapp": {
             "configured": bool(whatsapp_token and whatsapp_phone_number_id),
             "templates_configured": bool(whatsapp_token and whatsapp_config["waba_id"]),
-            "business_account_id": whatsapp_config["waba_id"] or "",
             "phone_number_id": whatsapp_phone_number_id or "",
             "secret_configured": bool(whatsapp_token),
         },
@@ -76,7 +79,7 @@ def integration_payload(settings):
     }
 
 
-def clean_options(value, label):
+def clean_options(value, label, allow_empty=False):
     values = []
     seen = set()
     for raw in str(value or "").splitlines():
@@ -90,11 +93,45 @@ def clean_options(value, label):
             raise ValueError(f"{label} entries must be 190 characters or fewer")
         seen.add(key)
         values.append(item)
-    if not values:
+    if not values and not allow_empty:
         raise ValueError(f"Add at least one {label.lower()} option")
     if len(values) > 100:
         raise ValueError(f"{label} supports up to 100 options")
     return "\n".join(values)
+
+
+def employee_option_values(value, defaults):
+    values = [item.strip() for item in str(value or "").splitlines() if item.strip()]
+    return values or list(defaults)
+
+
+def clean_employee_options(value, label):
+    raw_values = value if isinstance(value, list) else str(value or "").splitlines()
+    values = []
+    seen = set()
+    for raw in raw_values:
+        item = str(raw or "").strip()
+        if not item:
+            continue
+        key = item.casefold()
+        if key in seen:
+            continue
+        if len(item) > 100:
+            raise ValueError(f"{label} names must be 100 characters or fewer")
+        seen.add(key)
+        values.append(item)
+    if not values:
+        raise ValueError(f"Keep at least one {label.lower()}")
+    if len(values) > 100:
+        raise ValueError(f"{label} supports up to 100 entries")
+    return values
+
+
+def employee_options_payload(settings):
+    return {
+        "branches": employee_option_values(settings.employee_branch_options, DEFAULT_EMPLOYEE_BRANCHES),
+        "departments": employee_option_values(settings.employee_department_options, DEFAULT_EMPLOYEE_DEPARTMENTS),
+    }
 
 
 def validate_company_update(data):
@@ -144,13 +181,13 @@ def validate_company_update(data):
         if logo.scheme not in {"http", "https"} or not logo.netloc:
             raise ValueError("Logo must be an uploaded image or a complete image URL")
     option_labels = {
-        "course_name_options": "Course",
-        "internship_name_options": "Internship",
-        "business_service_options": "Project service",
+        "course_name_options": ("Course", True),
+        "internship_name_options": ("Internship", False),
+        "business_service_options": ("Project service", False),
     }
-    for field, label in option_labels.items():
+    for field, (label, allow_empty) in option_labels.items():
         if field in data:
-            clean[field] = clean_options(data[field], label)
+            clean[field] = clean_options(data[field], label, allow_empty=allow_empty)
 
     integer_ranges = {
         "ai_followup_hot_interval_days": (1, 90),
@@ -208,7 +245,7 @@ def company():
 def update_company():
     try:
         clean = validate_company_update(request.get_json() or {})
-    except ValueError as exc:
+    except (ValueError, TypeError, AttributeError) as exc:
         return jsonify({"message": str(exc)}), 400
     settings = row()
     for key, value in clean.items():
@@ -281,11 +318,80 @@ def update_integrations():
 @login_required
 def lead_options():
     settings = row()
-    return jsonify({field: getattr(settings, field) for field in OPTION_FIELDS})
+    return jsonify({field: getattr(settings, field) for field in OPTION_FIELDS} | {
+        "lead_customization": config_for_tenant(current_tenant_id()),
+    })
+
+
+@bp.get("/employee-options")
+@login_required
+def employee_options():
+    return jsonify(employee_options_payload(row()))
+
+
+@bp.put("/employee-options")
+@permission_required("settings", "update")
+def update_employee_options():
+    data = request.get_json() or {}
+    settings = row()
+    try:
+        if "branches" in data:
+            settings.employee_branch_options = "\n".join(clean_employee_options(data["branches"], "Branch"))
+        if "departments" in data:
+            settings.employee_department_options = "\n".join(clean_employee_options(data["departments"], "Department"))
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    if "branches" not in data and "departments" not in data:
+        return jsonify({"message": "Provide branches or departments to update"}), 400
+    log_activity(current_user().id, "updated employee branches and departments", "settings", settings.id, "Employee setup")
+    db.session.commit()
+    return jsonify(employee_options_payload(settings))
+
+
+@bp.get("/lead-customization")
+@login_required
+def lead_customization():
+    return jsonify(config_for_tenant(current_tenant_id()))
+
+
+@bp.put("/lead-customization")
+@permission_required("settings", "update")
+def update_lead_customization():
+    settings = row()
+    if current_user().role != "admin":
+        return jsonify({"message": "Only tenant administrators may configure fields and forms"}), 403
+    try:
+        previous = config_for_tenant(current_tenant_id())
+        clean = preserve_definitions(validate_config(request.get_json() or {}, defaults=previous), previous)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return jsonify({"message": str(exc)}), 400
+    clean = sync_managed_options(clean, settings)
+    settings.lead_customization_json = json.dumps(clean, separators=(",", ":"), ensure_ascii=False)
+    log_activity(current_user().id, "updated lead customization", "settings", settings.id, "Lead customization")
+    db.session.commit()
+    return jsonify(clean)
+
+
+@bp.post("/lead-customization/restore")
+@permission_required("settings", "update")
+def restore_lead_customization():
+    settings = row()
+    if current_user().role != "admin":
+        return jsonify({"message": "Only tenant administrators may configure fields and forms"}), 403
+    if any(field.get("key", "").startswith("cf_") for form in config_for_tenant(current_tenant_id())["forms"] for field in form["fields"]) or any(config_for_tenant(current_tenant_id()).get("entities", {}).get(entity, {}).get("fields") for entity in ("customers", "tasks")):
+        return jsonify({"message": "Disable custom fields instead of restoring defaults; historical definitions must be preserved"}), 400
+    if config_for_tenant(current_tenant_id()).get("business_neutral"):
+        settings.lead_customization_json = json.dumps(fresh_config())
+        db.session.commit()
+        return jsonify(fresh_config())
+    settings.lead_customization_json = None
+    log_activity(current_user().id, "restored lead customization", "settings", settings.id, "Lead customization")
+    db.session.commit()
+    return jsonify(default_config(settings))
 
 
 def permission_response():
-    rows = RolePermission.query.filter_by(tenant_id=current_tenant_id()).all()
+    rows = RolePermission.query.all()
     saved = {(item.role, item.page_key, item.action): bool(item.allowed) for item in rows}
     last_updates = {}
     for item in rows:
@@ -323,7 +429,7 @@ def permission_response():
 
 
 @bp.get("/permissions")
-@admin_required
+@permission_required("settings", "manage")
 def get_permissions():
     return jsonify(permission_response())
 
@@ -340,16 +446,16 @@ def save_role_permissions(role_key, pages):
         view_allowed = role_key == "admin" or bool(incoming.get("view", False))
         for action in page["actions"]:
             allowed = role_key == "admin" or (view_allowed and bool(incoming.get(action, False)))
-            item = RolePermission.query.filter_by(tenant_id=current_tenant_id(), role=role_key, page_key=page_key, action=action).first()
+            item = RolePermission.query.filter_by(role=role_key, page_key=page_key, action=action).first()
             if not item:
-                item = RolePermission(tenant_id=current_tenant_id(), role=role_key, page_key=page_key, action=action)
+                item = RolePermission(role=role_key, page_key=page_key, action=action)
                 db.session.add(item)
             item.allowed = int(allowed)
             item.updated_by = user.id
 
 
 @bp.put("/permissions/<role_key>")
-@admin_required
+@permission_required("settings", "manage")
 def save_role_permission_set(role_key):
     data = request.get_json() or {}
     try:
@@ -363,7 +469,7 @@ def save_role_permission_set(role_key):
 
 
 @bp.put("/permissions")
-@admin_required
+@permission_required("settings", "manage")
 def save_permissions():
     data = request.get_json() or {}
     for role_key, pages in (data.get("permissions") or {}).items():

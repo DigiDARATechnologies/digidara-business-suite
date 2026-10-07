@@ -47,11 +47,13 @@ services:
     build:
       context: ./frontend
       target: prod
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:5002/api}
     restart: unless-stopped
     depends_on:
       - backend
     ports:
-      - "8081:8080"
+      - "8080:8080"
     networks:
       - crm-net
       - digidara-shared-net
@@ -73,8 +75,6 @@ services:
       - ./bot_knowledge.txt:/app/knowledge.txt
     ports:
       - "3002:3002"
-    stop_signal: SIGTERM
-    stop_grace_period: 15s
     networks:
       - crm-net
       - digidara-shared-net
@@ -95,7 +95,10 @@ services:
       DB_HOST: shared-mysql
       DB_PORT: "3306"
       DB_NAME: digidara_crm12
-    command: ["python", "run_followups.py"]
+    command:
+      - sh
+      - -c
+      - while true; do timeout -k 10s 1800s python run_followups.py --limit 50; result=$$?; if [ "$$result" -ne 0 ]; then echo "follow-up batch exited with status $$result" >&2; fi; sleep "$${FOLLOWUP_POLL_SECONDS:-300}"; done
     networks:
       - crm-net
       - digidara-shared-net
@@ -115,8 +118,6 @@ services:
       DB_PORT: "3306"
       DB_NAME: digidara_crm12
     command: ["python", "run_campaigns.py"]
-    stop_signal: SIGTERM
-    stop_grace_period: 30s
     networks:
       - crm-net
       - digidara-shared-net

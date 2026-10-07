@@ -19,18 +19,17 @@ def whatsapp_recipient(value):
 
 
 def whatsapp_credentials():
-    tenant_id = current_tenant_id()
-    settings = CompanySettings.query.filter_by(tenant_id=tenant_id).first()
+    settings = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     configured = integration_config("whatsapp")
     token = (
-        (current_app.config.get("WHATSAPP_ACCESS_TOKEN") if tenant_id == 1 else None)
-        or (current_app.config.get("WHATSAPP_TOKEN") if tenant_id == 1 else None)
+        current_app.config.get("WHATSAPP_ACCESS_TOKEN")
+        or current_app.config.get("WHATSAPP_TOKEN")
         or configured.get("api_key")
         or configured.get("access_token")
         or (settings.whatsapp_api_token if settings else "")
     )
     phone_number_id = (
-        (current_app.config.get("WHATSAPP_PHONE_NUMBER_ID") if tenant_id == 1 else None)
+        current_app.config.get("WHATSAPP_PHONE_NUMBER_ID")
         or configured.get("sender_number")
         or configured.get("phone_number_id")
         or (settings.whatsapp_phone_number_id if settings else "")
@@ -49,8 +48,8 @@ def whatsapp_meta_config():
         "phone_number_id": phone_number_id,
         "waba_id": configured.get("waba_id") or configured.get("business_account_id") or (current_app.config.get("WHATSAPP_BUSINESS_ACCOUNT_ID") if legacy_tenant else "") or "",
         "api_url": api_url,
-        "app_secret": (current_app.config.get("WHATSAPP_APP_SECRET") if legacy_tenant else None) or configured.get("app_secret") or "",
-        "verify_token": (current_app.config.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") if legacy_tenant else None) or configured.get("verify_token") or "",
+        "app_secret": current_app.config.get("WHATSAPP_APP_SECRET") or configured.get("app_secret") or "",
+        "verify_token": current_app.config.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN") or configured.get("verify_token") or "",
     }
 
 

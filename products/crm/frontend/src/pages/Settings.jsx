@@ -5,37 +5,49 @@ import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import LeadCustomizationEditor from "../components/settings/LeadCustomizationEditor.jsx";
+import EntityFieldEditor from "../components/settings/CustomFieldEditor.jsx";
+import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
   ["integrations", "Company & Integrations", "Identity and delivery channels"],
-  ["options", "Lead Options", "Course, internship and project lists"],
+  ["employee_setup", "Employee Setup", "Branches and departments"],
+  ["options", "Lead Options", "Courses and business choices"],
+  ["lead_customization", "Fields and Forms", "Configure your CRM from scratch"],
   ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards"],
   ["permissions", "Permissions", "Role-based page and action access"],
 ];
 
 export default function Settings() {
   const { user, updateTenantBranding } = useAuth();
-  const [tab, setTab] = useState("integrations");
+  const [tab, setTab] = useState(new URLSearchParams(window.location.search).get("tab") || "integrations");
+  const [fieldEntity, setFieldEntity] = useState("leads");
   const [form, setForm] = useState({});
   const [integrations, setIntegrations] = useState({});
   const [integrationDraft, setIntegrationDraft] = useState({});
   const [permissionConfig, setPermissionConfig] = useState({ roles: [], pages: [], permissions: {} });
   const [selectedRole, setSelectedRole] = useState("staff");
   const [newOption, setNewOption] = useState({ courses: "", internships: "", services: "" });
+  const [employeeOptions, setEmployeeOptions] = useState({ branches: [], departments: [] });
+  const [newEmployeeOption, setNewEmployeeOption] = useState({ branches: "", departments: "" });
   const [saving, setSaving] = useState("");
   const [toast, setToast] = useState(null);
   const mayUpdate = can(user, "settings", "update");
   const mayManage = can(user, "settings", "manage");
   const [workspaceCodeCopied, setWorkspaceCodeCopied] = useState(false);
+  const [leadCustomization, setLeadCustomization] = useState(null);
+  const [savedLeadCustomization, setSavedLeadCustomization] = useState(null);
 
   const load = async () => {
     try {
-      const requests = [api.get("/settings/company"), api.get("/settings/integrations")];
+      const requests = [api.get("/settings/company"), api.get("/settings/integrations"), api.get("/settings/lead-customization"), api.get("/settings/employee-options")];
       if (mayManage) requests.push(api.get("/settings/permissions"));
-      const [company, integrationStatus, permissions] = await Promise.all(requests);
+      const responses = await Promise.all(requests);
+      const [company, integrationStatus, customization, employeeSetup] = responses;
+      const permissions = mayManage ? responses[4] : null;
       setForm(company.data);
       updateTenantBranding({
         name: company.data.company_name,
@@ -43,8 +55,10 @@ export default function Settings() {
         website: company.data.website,
       });
       setIntegrations(integrationStatus.data);
+      setLeadCustomization(customization.data);
+      setSavedLeadCustomization(customization.data);
+      setEmployeeOptions(employeeSetup.data);
       setIntegrationDraft({
-        whatsapp_business_account_id: integrationStatus.data.whatsapp?.business_account_id || "",
         whatsapp_phone_number_id: integrationStatus.data.whatsapp?.phone_number_id || "",
         whatsapp_api_token: "",
         gmail_address: integrationStatus.data.gmail?.address || "",
@@ -80,7 +94,6 @@ export default function Settings() {
     }
     saveCompanyFields("company", ["company_name", "tagline", "website", "email", "phone", "city", "gst_number", "logo_url"], "Company profile saved");
   };
-  const saveOptions = () => saveCompanyFields("options", ["course_name_options", "internship_name_options", "business_service_options"], "Lead options saved");
   const saveAI = () => saveCompanyFields("ai", [
     "ai_followups_enabled", "ai_followup_hot_interval_days", "ai_followup_warm_interval_days",
     "ai_followup_cold_interval_days", "ai_followup_business_hours", "ai_followup_working_days",
@@ -151,7 +164,7 @@ export default function Settings() {
 
   async function saveIntegration(provider) {
     const fields = {
-      whatsapp: ["whatsapp_business_account_id", "whatsapp_phone_number_id", "whatsapp_api_token"],
+      whatsapp: ["whatsapp_phone_number_id", "whatsapp_api_token"],
       gmail: ["gmail_address", "gmail_app_password"],
       google_reviews: ["google_review_url"],
     }[provider];
@@ -175,6 +188,36 @@ export default function Settings() {
     }
   }
 
+  async function saveLeadCustomization(nextCustomization = leadCustomization) {
+    setSaving("lead_customization");
+    try {
+      const { data } = await api.put("/settings/lead-customization", { ...nextCustomization, setup_complete: true });
+      setLeadCustomization(data);
+      setSavedLeadCustomization(data);
+      setToast({ type: "success", message: "Lead customization saved" });
+      return data;
+    } catch (error) {
+      notifyError(error, "Lead customization save failed", setToast);
+      return null;
+    } finally {
+      setSaving("");
+    }
+  }
+
+  async function restoreLeadCustomization() {
+    setSaving("lead_customization");
+    try {
+      const { data } = await api.post("/settings/lead-customization/restore");
+      setLeadCustomization(data);
+      setSavedLeadCustomization(data);
+      setToast({ type: "success", message: "Default lead settings restored" });
+    } catch (error) {
+      notifyError(error, "Could not restore defaults", setToast);
+    } finally {
+      setSaving("");
+    }
+  }
+
   const courses = parseOptions(form.course_name_options);
   const internships = parseOptions(form.internship_name_options);
   const services = parseOptions(form.business_service_options);
@@ -183,7 +226,30 @@ export default function Settings() {
     internships: { title: "Internships", hint: "Practical training tracks", field: "internship_name_options", placeholder: "Example: UI/UX Internship", items: internships },
     services: { title: "Client Projects", hint: "Services available to business clients", field: "business_service_options", placeholder: "Example: Mobile App Development", items: services },
   };
-  const addOption = (key, event) => {
+  async function saveLeadOption(key, values, message) {
+    const config = optionConfig[key];
+    setSaving("options");
+    try {
+      const { data } = await api.put("/settings/company", { [config.field]: values.join("\n") });
+      setForm((old) => ({ ...old, [config.field]: data[config.field] }));
+      try {
+        const customization = await api.get("/settings/lead-customization");
+        setLeadCustomization(customization.data);
+        setSavedLeadCustomization(customization.data);
+      } catch {
+        // The option is already saved; the lead form fetches fresh settings when opened.
+      }
+      setToast({ type: "success", message });
+      return true;
+    } catch (error) {
+      notifyError(error, "Lead option could not be saved", setToast);
+      return false;
+    } finally {
+      setSaving("");
+    }
+  }
+
+  const addOption = async (key, event) => {
     event.preventDefault();
     const config = optionConfig[key];
     const value = newOption[key].trim();
@@ -192,17 +258,53 @@ export default function Settings() {
       setToast({ type: "error", message: "That option already exists" });
       return;
     }
-    set(config.field, [...config.items, value].join("\n"));
-    setNewOption((old) => ({ ...old, [key]: "" }));
+    const saved = await saveLeadOption(key, [...config.items, value], `${value} added`);
+    if (saved) setNewOption((old) => ({ ...old, [key]: "" }));
   };
-  const removeOption = (key, value) => {
+  const removeOption = async (key, value) => {
     const config = optionConfig[key];
-    if (config.items.length === 1) {
+    if (config.items.length === 1 && key !== "courses") {
       setToast({ type: "error", message: "Keep at least one option in each business line" });
       return;
     }
-    set(config.field, config.items.filter((item) => item !== value).join("\n"));
+    await saveLeadOption(key, config.items.filter((item) => item !== value), `${value} removed`);
   };
+
+  async function saveEmployeeOptions(key, values, message) {
+    setSaving(`employee_${key}`);
+    try {
+      const { data } = await api.put("/settings/employee-options", { [key]: values });
+      setEmployeeOptions(data);
+      setToast({ type: "success", message });
+      return true;
+    } catch (error) {
+      notifyError(error, "Employee setup could not be saved", setToast);
+      return false;
+    } finally {
+      setSaving("");
+    }
+  }
+
+  function addEmployeeOption(key, event) {
+    event.preventDefault();
+    const value = newEmployeeOption[key].trim();
+    if (!value) return;
+    if (employeeOptions[key].some((item) => item.toLowerCase() === value.toLowerCase())) {
+      setToast({ type: "error", message: `That ${key === "branches" ? "branch" : "department"} already exists` });
+      return;
+    }
+    saveEmployeeOptions(key, [...employeeOptions[key], value], `${value} added to employee setup`)
+      .then((saved) => { if (saved) setNewEmployeeOption((old) => ({ ...old, [key]: "" })); });
+  }
+
+  function removeEmployeeOption(key, value) {
+    if (employeeOptions[key].length === 1) {
+      setToast({ type: "error", message: `Keep at least one ${key === "branches" ? "branch" : "department"}` });
+      return;
+    }
+    if (!window.confirm(`Delete ${value} from the available ${key}? Existing employees will keep their saved value.`)) return;
+    saveEmployeeOptions(key, employeeOptions[key].filter((item) => item !== value), `${value} deleted from employee setup`);
+  }
 
   const selectedRoleInfo = permissionConfig.roles.find((role) => role.key === selectedRole);
   const rolePermissions = permissionConfig.permissions?.[selectedRole] || {};
@@ -267,7 +369,7 @@ export default function Settings() {
       </section>
 
       <nav className="settings-nav" aria-label="Settings sections">
-        {visibleTabs.map(([key, label, description]) => (
+        {visibleTabs.filter(([key]) => key !== "options" || !leadCustomization?.business_neutral).map(([key, label, description]) => (
           <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
             <strong>{label}</strong><span>{description}</span>
           </button>
@@ -303,7 +405,7 @@ export default function Settings() {
               </div>
               <Field label="Company name *"><input required maxLength={150} value={form.company_name || ""} onChange={(e) => set("company_name", e.target.value)} /></Field>
               <Field label="Company email *"><input required type="email" value={form.email || ""} onChange={(e) => set("email", e.target.value)} /></Field>
-              <Field label="Phone *"><input required type="tel" value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} /></Field>
+              <Field label="Phone *"><PhoneInput required value={form.phone || ""} onChange={(value) => set("phone", value)} /></Field>
               <Field label="Website *">
                 <div className="website-field">
                   <input required type="url" value={form.website || ""} onChange={(e) => set("website", e.target.value)} placeholder="https://example.com" />
@@ -321,7 +423,6 @@ export default function Settings() {
             <IntegrationCard title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
               <Field label="Meta phone number ID"><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} />
-              <Field label="WhatsApp Business Account ID (optional)"><input inputMode="numeric" value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.replace(/\D/g, ""))} placeholder="123456789012345" /><small>Needed only for approved WhatsApp template sync.</small></Field>
             </IntegrationCard>
             <IntegrationCard title="Gmail" description="Email follow-ups from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
               <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
@@ -336,21 +437,61 @@ export default function Settings() {
 
       {tab === "options" && (
         <Card>
-          <SettingsHead title="Lead Options" description="Keep only the choices your team actually sells. These lists feed lead forms and business reporting." action={mayUpdate && <Button disabled={saving === "options"} onClick={saveOptions}>{saving === "options" ? "Saving..." : "Save All Options"}</Button>} />
+          <SettingsHead title="Lead Options" description="Keep only the choices your team actually sells. Additions and removals save immediately and feed lead forms and business reporting." />
           <div className="lead-option-grid">
             {Object.entries(optionConfig).map(([key, config]) => (
               <section className="option-editor" key={key}>
                 <div className="option-editor-head"><div><h3>{config.title}</h3><p>{config.hint}</p></div><Badge tone="teal">{config.items.length}</Badge></div>
                 <form className="option-add" onSubmit={(event) => addOption(key, event)}>
-                  <input disabled={!mayUpdate} placeholder={config.placeholder} value={newOption[key]} onChange={(e) => setNewOption((old) => ({ ...old, [key]: e.target.value }))} />
-                  {mayUpdate && <Button>Add</Button>}
+                  <input disabled={!mayUpdate || saving === "options"} placeholder={config.placeholder} value={newOption[key]} onChange={(e) => setNewOption((old) => ({ ...old, [key]: e.target.value }))} />
+                  {mayUpdate && <Button disabled={saving === "options"}>{saving === "options" ? "Saving..." : "Add"}</Button>}
                 </form>
                 <div className="option-list">
-                  {config.items.map((item) => <div key={item}><span>{item}</span>{mayUpdate && <button type="button" aria-label={`Remove ${item}`} onClick={() => removeOption(key, item)}>×</button>}</div>)}
+                  {config.items.map((item) => <div key={item}><span>{item}</span>{mayUpdate && <button type="button" disabled={saving === "options"} aria-label={`Remove ${item}`} onClick={() => removeOption(key, item)}>×</button>}</div>)}
                 </div>
               </section>
             ))}
           </div>
+        </Card>
+      )}
+
+      {tab === "employee_setup" && (
+        <Card>
+          <SettingsHead title="Employee Branches & Departments" description="Manage the choices shown when administrators create or edit employees. Every change is saved to this workspace's database." />
+          <div className="employee-option-grid">
+            {[
+              ["branches", "Branches", "Office, location or remote-work choices", "Example: Madurai"],
+              ["departments", "Departments", "Teams used to organize CRM employees", "Example: Customer Success"],
+            ].map(([key, title, hint, placeholder]) => (
+              <section className="option-editor" key={key}>
+                <div className="option-editor-head"><div><h3>{title}</h3><p>{hint}</p></div><Badge tone="teal">{employeeOptions[key].length}</Badge></div>
+                <form className="option-add" onSubmit={(event) => addEmployeeOption(key, event)}>
+                  <input disabled={!mayUpdate || saving === `employee_${key}`} maxLength={100} placeholder={placeholder} value={newEmployeeOption[key]} onChange={(event) => setNewEmployeeOption((old) => ({ ...old, [key]: event.target.value }))} />
+                  {mayUpdate && <Button disabled={saving === `employee_${key}`}>{saving === `employee_${key}` ? "Saving..." : "Add"}</Button>}
+                </form>
+                <div className="option-list employee-option-list">
+                  {employeeOptions[key].map((item) => <div key={item}><span>{item}</span>{mayUpdate && <button type="button" aria-label={`Delete ${item}`} title={`Delete ${item}`} disabled={saving === `employee_${key}` || employeeOptions[key].length === 1} onClick={() => removeEmployeeOption(key, item)}><IconTrash size={15} /></button>}</div>)}
+                </div>
+                <small className="employee-option-note">Deleting a choice removes it from future employee forms. Existing employee records are not changed.</small>
+              </section>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {tab === "lead_customization" && leadCustomization && (
+        <Card>
+          <div className="segmented">{["leads", "customers", "tasks"].map((entity) => <button type="button" key={entity} className={fieldEntity === entity ? "active" : ""} onClick={() => setFieldEntity(entity)}>{entity[0].toUpperCase() + entity.slice(1)}</button>)}</div>
+          {fieldEntity === "leads" ? <LeadCustomizationEditor
+            value={leadCustomization}
+            savedValue={savedLeadCustomization}
+            onChange={setLeadCustomization}
+            onSave={saveLeadCustomization}
+            onCancel={(saved) => setLeadCustomization(structuredClone(saved))}
+            onRestore={restoreLeadCustomization}
+            saving={saving === "lead_customization"}
+            canEdit={mayUpdate && user.role === "admin"}
+          /> : <><div className="card-head"><h2>{fieldEntity === "customers" ? "Customer" : "Task"} fields</h2><Button disabled={!mayUpdate || user.role !== "admin" || Boolean(saving)} onClick={() => saveLeadCustomization()}>Publish fields</Button></div><EntityFieldEditor fields={leadCustomization.entities?.[fieldEntity]?.fields || []} disabled={!mayUpdate || user.role !== "admin"} onChange={(fields) => setLeadCustomization({ ...leadCustomization, entities: { ...leadCustomization.entities, [fieldEntity]: { fields } } })} /></>}
         </Card>
       )}
 

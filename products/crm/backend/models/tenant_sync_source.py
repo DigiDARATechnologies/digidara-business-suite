@@ -3,13 +3,13 @@ from extensions import db
 
 
 class TenantSyncSource(db.Model):
-    """Maps an external product tenant id to its CRM tenant. Lead sync
-    sources are themselves multi-tenant, so a
+    """Maps a voice-ai/web-chatbot tenant id to the CRM tenant its synced
+    leads belong to. Those products are themselves multi-tenant, so a
     payload landing on CRM's shared /api/integrations/leads endpoint (or
     an outbound "Sync X Leads" click) must say which of their tenants it
     means -- this table is that mapping, one row per (source_system,
-    external tenant). Lead sync retains its legacy fallback; People SSO
-    requires an explicit mapping and never falls back to tenant 1."""
+    external tenant). Unmapped/missing falls back to the legacy CRM
+    tenant -- see routes/integrations.py::resolve_crm_tenant."""
 
     __tablename__ = "tenant_sync_sources"
     __table_args__ = (

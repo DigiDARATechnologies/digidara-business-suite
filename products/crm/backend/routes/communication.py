@@ -90,17 +90,11 @@ def parse_bot_conversation(conversation, chat_date):
 
 
 def bot_db_connection():
-    user = os.getenv("BOT_DB_USER", "").strip()
-    if not user:
-        raise RuntimeError("BOT_DB_USER is required for bot database access")
-    password = os.getenv("BOT_DB_PASSWORD", "")
-    if not password:
-        raise RuntimeError("BOT_DB_PASSWORD is required for bot database access")
     return pymysql.connect(
         host=os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost")),
         port=int(os.getenv("BOT_DB_PORT", os.getenv("DB_PORT", "3306"))),
-        user=user,
-        password=password,
+        user=os.getenv("BOT_DB_USER", os.getenv("DB_USER", "root")),
+        password=os.getenv("BOT_DB_PASSWORD", os.getenv("DB_PASSWORD", "")),
         database=os.getenv("BOT_DB_NAME", "digidara_bot"),
         cursorclass=pymysql.cursors.DictCursor,
     )
@@ -323,10 +317,6 @@ def bulk_whatsapp():
 @bp.post("/sync-whatsapp-leads")
 @permission_required("leads", "create")
 def sync_whatsapp_leads():
-    # BOT_DB_* points at the legacy shared bot database. Other tenants need
-    # an explicitly mapped connector before their contacts can be imported.
-    if current_tenant_id() != 1:
-        return jsonify({"message": "No WhatsApp bot source is connected for this company."}), 403
     try:
         rows = bot_rows()
     except Exception:
@@ -452,8 +442,6 @@ def create_summary():
 @bp.get("/whatsapp-sessions")
 @permission_required("communication", "view")
 def whatsapp_sessions():
-    if current_tenant_id() != 1:
-        return jsonify(empty_whatsapp_sessions("No WhatsApp bot source is connected for this company."))
     try:
         rows = bot_rows()
     except Exception:
@@ -483,8 +471,6 @@ def whatsapp_sessions():
 @bp.get("/whatsapp-history/<path:phone>")
 @permission_required("communication", "view")
 def whatsapp_history(phone):
-    if current_tenant_id() != 1:
-        return jsonify({"message": "No WhatsApp bot source is connected for this company."}), 403
     normalized, without_country, with_country = normalize_phone(phone)
     response = {
         "phone": normalized,

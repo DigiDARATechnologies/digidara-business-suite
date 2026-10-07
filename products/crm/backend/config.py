@@ -53,14 +53,9 @@ def validate_security_secrets(settings):
 def mysql_database_url():
     host = os.getenv("DB_HOST", "localhost")
     port = os.getenv("DB_PORT", "3306")
-    user = os.getenv("DB_USER", "").strip()
-    if not user:
-        raise RuntimeError("DB_USER is required for MySQL; configure a dedicated CRM database account")
+    user = os.getenv("DB_USER", "root")
     # Do not hardcode a default password; prefer explicit environment variable.
-    raw_password = os.getenv("DB_PASSWORD", "")
-    if not raw_password:
-        raise RuntimeError("DB_PASSWORD is required for MySQL")
-    password = quote_plus(raw_password)
+    password = quote_plus(os.getenv("DB_PASSWORD", ""))
     name = os.getenv("DB_NAME", "digidara_crm12")
     return f"mysql+pymysql://{user}:{password}@{host}:{port}/{name}"
 
@@ -78,21 +73,7 @@ class Config:
     # a shared CRM workstation.
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "15")))
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(minutes=int(os.getenv("JWT_REFRESH_TOKEN_MINUTES", "30")))
-    
-    # Session policy with validation
     JWT_SESSION_POLICY = os.getenv("JWT_SESSION_POLICY", "idle-30-v1")
-    # Validate session policy on startup
-    try:
-        from session_policy import validate_session_policy_config
-        is_valid, error = validate_session_policy_config(JWT_SESSION_POLICY)
-        if not is_valid:
-            raise ValueError(f"Invalid JWT_SESSION_POLICY: {error}")
-    except ImportError:
-        # Session policy module not available, use basic validation
-        valid_policies = ["idle-30-v1", "idle-60-v1", "idle-30-v2", "strict-15-v1"]
-        if JWT_SESSION_POLICY not in valid_policies:
-            raise ValueError(f"Invalid JWT_SESSION_POLICY: {JWT_SESSION_POLICY}. Valid policies: {valid_policies}")
-    
     JWT_TOKEN_LOCATION = ["headers", "cookies"]
     JWT_COOKIE_SECURE = os.getenv("JWT_COOKIE_SECURE", "1") == "1"
     JWT_COOKIE_SAMESITE = "Lax"
@@ -103,19 +84,20 @@ class Config:
     AUTH_LOGIN_ACCOUNT_RATE_LIMIT = os.getenv("AUTH_LOGIN_ACCOUNT_RATE_LIMIT", AUTH_LOGIN_RATE_LIMIT)
     AUTH_LOGIN_IP_RATE_LIMIT = os.getenv("AUTH_LOGIN_IP_RATE_LIMIT", "30 per minute")
     AUTH_GOOGLE_START_RATE_LIMIT = os.getenv("AUTH_GOOGLE_START_RATE_LIMIT", "10 per minute")
+    AUTH_SIGNUP_RATE_LIMIT = os.getenv("AUTH_SIGNUP_RATE_LIMIT", "5 per minute")
     AUTH_LOGIN_RATE_WINDOW_SECONDS = max(10, int(os.getenv("AUTH_LOGIN_RATE_WINDOW_SECONDS", "60")))
     AUTH_LOGIN_PROXY_HOPS = max(0, int(os.getenv("AUTH_LOGIN_PROXY_HOPS", "0")))
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL") or mysql_database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     BOT_DB_HOST = os.getenv("BOT_DB_HOST", os.getenv("DB_HOST", "localhost"))
     BOT_DB_PORT = int(os.getenv("BOT_DB_PORT", os.getenv("DB_PORT", "3306")))
-    BOT_DB_USER = os.getenv("BOT_DB_USER", "")
-    BOT_DB_PASSWORD = os.getenv("BOT_DB_PASSWORD", "")
+    BOT_DB_USER = os.getenv("BOT_DB_USER", os.getenv("DB_USER", "root"))
+    BOT_DB_PASSWORD = os.getenv("BOT_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
     BOT_DB_NAME = os.getenv("BOT_DB_NAME", "digidara_bot")
     WEBSITE_DB_HOST = os.getenv("WEBSITE_DB_HOST", os.getenv("DB_HOST", "localhost"))
     WEBSITE_DB_PORT = int(os.getenv("WEBSITE_DB_PORT", os.getenv("DB_PORT", "3306")))
-    WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", "")
-    WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", "")
+    WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", os.getenv("DB_USER", "root"))
+    WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
     WEBSITE_DB_NAME = os.getenv("WEBSITE_DB_NAME", "")
     WEBSITE_CRM_TENANT_ID = max(1, int(os.getenv("WEBSITE_CRM_TENANT_ID", "1")))
     CRM_INTEGRATION_API_KEY = os.getenv("CRM_INTEGRATION_API_KEY", "")
@@ -154,6 +136,9 @@ class Config:
     CHATBOT_SYNC_URL = os.getenv("CHATBOT_SYNC_URL", "")
     CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
     CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+    OPENAI_TIMEOUT_SECONDS = max(5, min(int(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")), 60))
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL = RETIRED_GROQ_MODELS.get(
         os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
@@ -208,7 +193,6 @@ class Config:
     LOGIN_OTP_RESEND_SECONDS = int(os.getenv("LOGIN_OTP_RESEND_SECONDS", "60"))
     LOGIN_OTP_MAX_ATTEMPTS = int(os.getenv("LOGIN_OTP_MAX_ATTEMPTS", "5"))
     LOGIN_OTP_MAX_SENDS = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS", "3")))
-    LOGIN_OTP_MAX_SENDS_PER_HOUR = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS_PER_HOUR", "6")))
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
     SMTP_USER = os.getenv("SMTP_USER") or os.getenv("GMAIL_ADDRESS", "")

@@ -43,10 +43,17 @@ def exchange_code(config, code):
             },
             timeout=10,
         )
-        response.raise_for_status()
+    except requests.RequestException as exc:
+        raise GoogleOidcError(f"Google token endpoint could not be reached: {type(exc).__name__}") from exc
+    try:
         payload = response.json()
-    except (requests.RequestException, ValueError) as exc:
-        raise GoogleOidcError("Google token exchange failed") from exc
+    except ValueError as exc:
+        raise GoogleOidcError(f"Google token endpoint returned invalid JSON (HTTP {response.status_code})") from exc
+    if not response.ok:
+        error = str(payload.get("error") or "unknown_error")[:80]
+        description = str(payload.get("error_description") or "").replace("\n", " ")[:160]
+        detail = f": {description}" if description else ""
+        raise GoogleOidcError(f"Google token exchange failed (HTTP {response.status_code}, {error}{detail})")
     token = payload.get("id_token")
     if not token:
         raise GoogleOidcError("Google did not return an ID token")
@@ -61,7 +68,8 @@ def verify_id_token(config, encoded_token):
             config["GOOGLE_OIDC_CLIENT_ID"],
         )
     except (GoogleAuthError, ValueError, TypeError) as exc:
-        raise GoogleOidcError("Google ID token verification failed") from exc
+        reason = str(exc).replace("\n", " ")[:160]
+        raise GoogleOidcError(f"Google ID token verification failed: {reason or type(exc).__name__}") from exc
 
     issuer = claims.get("iss")
     if issuer not in {"https://accounts.google.com", "accounts.google.com"}:

@@ -42,9 +42,11 @@ function ResponseBlock({ block, onAction, actionBusy }) {
   if (["confirmation", "action_confirmation"].includes(block.type)) {
     const action = block.action || {};
     const finished = action.status && action.status !== "proposed";
+    if (finished) return null;
+    const permission = action.required_permission || (action.target_page && action.target_action ? `${action.target_page}.${action.target_action}` : null);
     return <div className={`ai-confirm-card ${action.risk_level || "medium"}`}>
-      <div><span><IconShieldCheck size={18} />{action.risk_level || "medium"} risk</span><strong>{action.summary || action.tool?.replaceAll("_", " ")}</strong><small>{action.target_type}{action.target_id ? ` #${action.target_id}` : ""} · Permission: {action.required_permission || `${action.target_page}.${action.target_action}`}</small>{action.before && <small>Existing: {Object.entries(action.changes || {}).map(([key]) => `${key}=${String(action.before?.[key] ?? "—")}`).join(", ")}</small>}<small>Proposed: {Object.entries(action.changes || {}).map(([key, value]) => `${key}=${String(value)}`).join(", ") || "Run action"}</small><small>{action.side_effects || "No change occurs until you confirm."}</small></div>
-      {finished ? <b className={`ai-action-status ${action.status}`}>{action.status}</b> : <div className="ai-confirm-actions"><button type="button" disabled={actionBusy === action.id} onClick={() => onAction(action.id, "cancel")}>Cancel</button><button type="button" disabled={actionBusy === action.id} onClick={() => onAction(action.id, "confirm")}><IconCheck size={16} />Confirm action</button></div>}
+      <div><span><IconShieldCheck size={18} />{action.risk_level || "medium"} risk</span><strong>{action.summary || action.tool?.replaceAll("_", " ")}</strong><small>{action.target_type}{action.target_id ? ` #${action.target_id}` : ""}{permission ? ` · Permission: ${permission}` : ""}</small>{action.before && <small>Existing: {Object.entries(action.changes || {}).map(([key]) => `${key}=${String(action.before?.[key] ?? "—")}`).join(", ")}</small>}<small>Proposed: {Object.entries(action.changes || {}).map(([key, value]) => `${key}=${String(value)}`).join(", ") || "Run action"}</small><small>{action.side_effects || "No change occurs until you confirm."}</small></div>
+      <div className="ai-confirm-actions"><button type="button" disabled={actionBusy === action.id} onClick={() => onAction(action.id, "cancel")}>Cancel</button><button type="button" disabled={actionBusy === action.id} onClick={() => onAction(action.id, "confirm")}><IconCheck size={16} />Confirm action</button></div>
     </div>;
   }
   if (["success", "error"].includes(block.type)) return <div className={`ai-action-result ${block.type}`}><IconCheck size={18} /><div><strong>{block.title}</strong><span>{block.message}</span>{block.href && <a href={block.href}>View record</a>}</div></div>;
@@ -61,15 +63,18 @@ function ChatExchange({ item, onAction, actionBusy }) {
   const hasClarificationBlock = data?.blocks?.some((block) => block.type === "clarification");
   const points = data?.points?.length ? data.points : (data?.metrics || []).map((metric) => `${metric.label}: ${metric.value}`);
   const sections = data?.sections?.length ? data.sections : (points.length ? [{ title: "Key details", points }] : []);
+  const actionFinished = data?.pending_action?.status && data.pending_action.status !== "proposed";
+  const notes = actionFinished ? (data?.notes || []).filter((note) => !/confirm|cancel to discard/i.test(note)) : (data?.notes || []);
+  const responseText = actionFinished ? (data.pending_action.result_summary || item.response) : item.response;
   return <article className="ai-exchange">
     <div className="ai-user-message"><div className="ai-message-avatar">You</div><div className="ai-user-bubble">{item.prompt}</div></div>
     <div className="ai-assistant-message">
       <div className="ai-bot-avatar"><IconSparkles size={18} /></div>
       <div className="ai-assistant-content">
         <div className="ai-assistant-title"><strong>{data?.title || "CRM answer"}</strong><span><i />Live CRM data</span></div>
-        {!hasClarificationBlock && <p>{item.response}</p>}
+        {!hasClarificationBlock && <p>{responseText}</p>}
         {data?.blocks?.length ? <div className="ai-response-blocks">{data.blocks.filter((block) => block.type !== "text").map((block, index) => <ResponseBlock block={block} onAction={onAction} actionBusy={actionBusy} key={`${block.type}-${index}`} />)}</div> : <><div className="ai-answer-sections">{sections.map((section, sectionIndex) => <section key={`${section.title}-${sectionIndex}`}><h4>{section.title}</h4><ul className="ai-answer-points">{(section.points || []).map((point, index) => <li key={`${point}-${index}`}>{point}</li>)}</ul></section>)}</div><AnswerTable table={data?.table} /></>}
-        {!!data?.notes?.length && <div className="ai-notes">{data.notes.map((note) => <span key={note}>{note}</span>)}</div>}
+        {!!notes.length && <div className="ai-notes">{notes.map((note) => <span key={note}>{note}</span>)}</div>}
         <footer className="ai-message-meta"><span><IconDatabase size={14} />{sources.map((source) => sourceNames[source] || source).join(" · ")}</span><span><IconShieldCheck size={14} />{data?.scope || "Authorized records"}</span><time>{formatMessageTime(item.created_at)}</time></footer>
       </div>
     </div>
@@ -79,6 +84,7 @@ function ChatExchange({ item, onAction, actionBusy }) {
 export default function AIChat() {
   const { user } = useAuth();
   const [prompt, setPrompt] = useState("");
+  const [pendingPrompt, setPendingPrompt] = useState("");
   const [conversations, setConversations] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -124,9 +130,15 @@ export default function AIChat() {
     let cancelled = false;
     setLoadingChat(true);
     api.get("/ai-chat/history", { params: { conversation_id: activeId } })
-      .then(({ data }) => { if (!cancelled && navigationVersionRef.current === navigationVersion) setMessages(data); })
-      .catch(() => { if (!cancelled && navigationVersionRef.current === navigationVersion) setToast({ type: "error", message: "Could not load this conversation" }); })
-      .finally(() => { if (!cancelled && navigationVersionRef.current === navigationVersion) setLoadingChat(false); });
+      .then(({ data }) => {
+        if (!cancelled && navigationVersionRef.current === navigationVersion) setMessages(data);
+      })
+      .catch(() => {
+        if (!cancelled && navigationVersionRef.current === navigationVersion) setToast({ type: "error", message: "Could not load this conversation" });
+      })
+      .finally(() => {
+        if (!cancelled && navigationVersionRef.current === navigationVersion) setLoadingChat(false);
+      });
     return () => { cancelled = true; };
   }, [activeId]);
 
@@ -161,6 +173,7 @@ export default function AIChat() {
     setActiveId(null);
     setMessages([]);
     setPrompt("");
+    setPendingPrompt("");
     setAsking(false);
     setLoadingChat(false);
     setHistoryOpen(false);
@@ -168,12 +181,17 @@ export default function AIChat() {
   };
 
   const openConversation = (id) => {
-    setConversationMenu(null);
-    if (id === activeId) { setHistoryOpen(false); return; }
+    if (id === activeId) {
+      setConversationMenu(null);
+      setHistoryOpen(false);
+      return;
+    }
     navigationVersionRef.current += 1;
     askControllerRef.current?.abort();
     askControllerRef.current = null;
     setAsking(false);
+    setPendingPrompt("");
+    setConversationMenu(null);
     setActiveId(id);
     setHistoryOpen(false);
   };
@@ -197,9 +215,11 @@ export default function AIChat() {
     api.delete(`/ai-chat/conversations/${encodeURIComponent(deleting.id)}`).then(({ data }) => {
       setConversations((items) => items.filter((item) => item.id !== deleting.id));
       if (activeId === deleting.id) {
+        navigationVersionRef.current += 1;
         setActiveId(null);
         setMessages([]);
         setPrompt("");
+        setPendingPrompt("");
       }
       setDeleting(null);
       setToast({ type: "success", message: data.message || "Conversation deleted." });
@@ -224,16 +244,25 @@ export default function AIChat() {
     const controller = new AbortController();
     askControllerRef.current = controller;
     setAsking(true);
-    api.post("/ai-chat/ask", { prompt: question, conversation_id: activeId }, { signal: controller.signal }).then(({ data }) => {
+    setPendingPrompt(question);
+    setPrompt("");
+    api.post("/ai-chat/ask", { prompt: question, conversation_id: activeId }, { signal: controller.signal, timeout: 60_000 }).then(({ data }) => {
       if (askControllerRef.current !== controller || navigationVersionRef.current !== navigationVersion) return;
       setMessages((items) => [...items, data]);
       setActiveId(data.conversation_id);
-      setPrompt("");
+      setPendingPrompt("");
       loadConversations();
     }).catch((error) => {
-      if (error.code !== "ERR_CANCELED" && askControllerRef.current === controller && navigationVersionRef.current === navigationVersion) setToast({ type: "error", message: error.response?.data?.message || "AI Chat could not answer" });
+      if (error.code !== "ERR_CANCELED" && askControllerRef.current === controller && navigationVersionRef.current === navigationVersion) {
+        setPendingPrompt("");
+        setPrompt((current) => current || question);
+        setToast({ type: "error", message: error.response?.data?.message || (error.code === "ECONNABORTED" ? "The CRM request took too long. No change was confirmed." : "The CRM service could not be reached.") });
+      }
     }).finally(() => {
-      if (askControllerRef.current === controller) { askControllerRef.current = null; setAsking(false); }
+      if (askControllerRef.current === controller) {
+        askControllerRef.current = null;
+        setAsking(false);
+      }
     });
   };
 
@@ -254,7 +283,8 @@ export default function AIChat() {
         const updatedAction = data.action || { ...pending, status: operation === "confirm" ? "executed" : "cancelled" };
         const resultBlock = { type: "action_result", status: updatedAction.status, title: updatedAction.status === "executed" ? "Action completed" : "Action cancelled", text: data.message };
         const responseBlocks = data.blocks?.length ? data.blocks : [resultBlock];
-        return { ...item, structured: { ...structured, pending_action: updatedAction, blocks: (structured.blocks || []).map((block) => ["confirmation", "action_confirmation"].includes(block.type) && block.action?.id === actionId ? { ...block, action: updatedAction } : block).concat(responseBlocks) } };
+        const remainingBlocks = (structured.blocks || []).filter((block) => !(["confirmation", "action_confirmation"].includes(block.type) && block.action?.id === actionId));
+        return { ...item, response: data.message || item.response, status: updatedAction.status, structured: { ...structured, title: updatedAction.status === "executed" ? "Action completed" : "Action cancelled", notes: [], pending_action: updatedAction, blocks: remainingBlocks.concat(responseBlocks) } };
       }));
       if (operation === "confirm") window.dispatchEvent(new CustomEvent("crm:data-changed", { detail: data.refresh || ["dashboard"] }));
       setToast({ type: "success", message: data.message });
@@ -303,7 +333,7 @@ export default function AIChat() {
       </header>
 
       <section className="ai-chat-scroll">
-        {!activeId && !messages.length && <div className="ai-chat-welcome">
+        {!activeId && !messages.length && !pendingPrompt && <div className="ai-chat-welcome">
           <div className="ai-welcome-orb"><IconSparkles size={28} /></div>
           <span>Secure CRM business assistant</span>
           <h1>{welcome?.greeting || `Hello, ${user?.name?.split(" ")[0] || "there"}`}</h1>
@@ -314,6 +344,7 @@ export default function AIChat() {
         </div>}
         {loadingChat && <div className="ai-chat-loading"><IconRobot size={24} /><span>Loading conversation…</span></div>}
         {!loadingChat && messages.map((item) => <ChatExchange item={item} onAction={handleAction} actionBusy={actionBusy} key={item.id} />)}
+        {pendingPrompt && <article className="ai-exchange ai-pending-exchange" aria-label="Sending message"><div className="ai-user-message"><div className="ai-message-avatar">You</div><div className="ai-user-bubble">{pendingPrompt}</div></div></article>}
         {asking && <div className="ai-thinking"><div className="ai-bot-avatar"><IconSparkles size={18} /></div><span /><span /><span /><small>{["Understanding your request…", "Checking permissions…", "Preparing your CRM response…", "Updating the conversation…"][thinkingStep]}</small></div>}
         <div ref={endRef} />
       </section>

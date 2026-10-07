@@ -29,17 +29,11 @@ def website_db_connection():
     database = os.getenv("WEBSITE_DB_NAME", "")
     if not database:
         raise RuntimeError("WEBSITE_DB_NAME is required")
-    user = os.getenv("WEBSITE_DB_USER", "").strip()
-    if not user:
-        raise RuntimeError("WEBSITE_DB_USER is required for website database access")
-    password = os.getenv("WEBSITE_DB_PASSWORD", "")
-    if not password:
-        raise RuntimeError("WEBSITE_DB_PASSWORD is required for website database access")
     return pymysql.connect(
         host=os.getenv("WEBSITE_DB_HOST", os.getenv("DB_HOST", "localhost")),
         port=int(os.getenv("WEBSITE_DB_PORT", os.getenv("DB_PORT", "3306"))),
-        user=user,
-        password=password,
+        user=os.getenv("WEBSITE_DB_USER", os.getenv("DB_USER", "root")),
+        password=os.getenv("WEBSITE_DB_PASSWORD", os.getenv("DB_PASSWORD", "")),
         database=database,
         cursorclass=pymysql.cursors.DictCursor,
     )

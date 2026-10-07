@@ -7,6 +7,7 @@ import Card from "../components/UI/Card.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const SOURCE_COLORS = ["#2374f5", "#19b979", "#8b5cf6", "#f5b51b", "#ef5a67"];
+const LEAD_TYPE_COLORS = ["#8b5cf6", "#2374f5", "#19b979", "#f5b51b", "#ef5a67", "#06b6d4"];
 const tooltipStyle = { background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 10, color: "var(--text)" };
 
 export default function Dashboard() {
@@ -82,7 +83,8 @@ export default function Dashboard() {
       <ControlKpi icon={IconAlertCircle} label="Lost Leads" value={owner.lost_leads || 0} delta={`${owner.loss_rate || 0}% loss rate`} description="Enquiries that did not convert" tone="red" to="/leads?status=lost" />
     </section>
 
-    <BusinessBreakdown data={owner.category_performance || []} isStaff={isStaff} />
+    {owner.business_neutral && !owner.setup_complete && !isStaff && <Card><h3>Customize your CRM</h3><p>Add fields, dropdown choices and forms for your company whenever you are ready. You can use the basic CRM immediately.</p><div className="row-actions"><Link className="btn" to="/settings?tab=lead_customization">Fields and Forms</Link><Link className="btn secondary" to="/leads">Skip setup and use basic CRM</Link></div></Card>}
+    {(!owner.business_neutral || owner.category_performance?.length > 0) && <BusinessBreakdown data={owner.category_performance || []} isStaff={isStaff} />}
 
     <section className="control-main-grid">
       <div className="control-main-column">
@@ -90,6 +92,10 @@ export default function Dashboard() {
           <Panel title="Sales Journey" subtitle="From enquiry to customer" icon={IconChartBar} action={<span>This month</span>}><SalesJourney data={owner.pipeline_snapshot || []} /></Panel>
           <Panel title="Lead Sources" subtitle="Where your leads come from" icon={IconChartBar} action={<span>This month</span>}><LeadSources data={owner.source_performance || []} total={total} /></Panel>
         </div>
+
+        <Panel title="AI Classified Lead Types" subtitle="Shown only after AI classification succeeds" icon={IconSparkles} badge={`${owner.classified_leads || 0} classified`}>
+          <LeadTypes data={owner.lead_type_breakdown || []} total={owner.classified_leads || 0} />
+        </Panel>
 
         <Panel title="Growth Overview" subtitle="Leads and conversions trend" icon={IconChartBar} action={<PeriodTabs value={trendMonths} onChange={setTrendMonths} />} className="growth-panel">
           <div className="growth-chart">
@@ -131,7 +137,8 @@ function HealthMetric({ icon: Icon, label, value, note, tone }) {
 }
 
 function ControlKpi({ icon: Icon, label, value, delta, description, tone, to }) {
-  return <Link className="control-kpi" to={to}><span className={`control-kpi-icon ${tone}`}><Icon size={25} /></span><div><small>{label}</small><strong>{value}</strong><em>{delta}</em><p>{description}</p></div><svg viewBox="0 0 92 30" aria-hidden="true"><path d="M2 25 C16 24 18 16 31 18 C44 20 47 11 60 13 C72 15 76 4 90 3" /></svg></Link>;
+  const displayedValue = value === null || value === undefined || value === "" ? 0 : value;
+  return <Link className="control-kpi" to={to}><span className={`control-kpi-icon ${tone}`}><Icon size={25} /></span><div><small>{label}</small><strong className="control-kpi-value">{displayedValue}</strong><em>{delta}</em><p>{description}</p></div><svg className="control-kpi-trend" viewBox="0 0 92 30" aria-hidden="true"><path d="M2 25 C16 24 18 16 31 18 C44 20 47 11 60 13 C72 15 76 4 90 3" /></svg></Link>;
 }
 
 function BusinessBreakdown({ data, isStaff }) {
@@ -140,7 +147,7 @@ function BusinessBreakdown({ data, isStaff }) {
     { key: "Internships", title: "Internship Business", icon: IconUsers, tone: "purple", filter: "lead_category=internship" },
     { key: "Client Projects", title: "Project Business", icon: IconBriefcase, tone: "amber", filter: "segment=project" },
   ];
-  const categories = definitions.map((definition) => {
+  const categories = data.some((row) => row.field_key) ? data.map((row) => ({ ...row, key: row.name, title: row.name, icon: IconBriefcase, tone: "blue", filter: `${row.field_key}=${encodeURIComponent(row.id)}` })) : definitions.map((definition) => {
     const row = data.find((item) => item.name === definition.key) || {};
     return { ...definition, total: row.total || 0, open: row.open || 0, won: row.won || 0, lost: row.lost || 0, conversion_rate: row.conversion_rate || 0 };
   });
@@ -160,13 +167,21 @@ function BusinessCategoryCard({ item }) {
 }
 
 function SalesJourney({ data }) {
-  const stages = ["new", "contacted", "qualified", "won"].map((key) => data.find((item) => item.key === key) || { key, name: key, value: 0, share: 0 });
+  const stages = data.filter((item) => item.key !== "lost");
   return <div className="sales-journey">{stages.map((stage, index) => <Link className={`journey-stage stage-${index + 1}`} to={`/leads?status=${stage.key}`} key={stage.key}><strong>{stage.value}</strong><span>{stage.name}</span><small>{stage.share}%</small></Link>)}</div>;
 }
 
 function LeadSources({ data, total }) {
-  const rows = data.slice(0, 4);
+  const rows = data;
   return <div className="lead-sources"><div className="source-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={rows} dataKey="leads" nameKey="name" innerRadius={42} outerRadius={62} paddingAngle={1}>{rows.map((row, index) => <Cell fill={SOURCE_COLORS[index % SOURCE_COLORS.length]} key={row.key} />)}</Pie><Tooltip contentStyle={tooltipStyle} /></PieChart></ResponsiveContainer><div><strong>{total}</strong><span>Total leads</span></div></div><div className="source-legend">{rows.map((row, index) => <Link to={`/leads?source=${encodeURIComponent(row.key)}`} key={row.key}><i style={{ background: SOURCE_COLORS[index % SOURCE_COLORS.length] }} /><span>{row.name}</span><strong>{Math.round((row.leads / Math.max(total, 1)) * 100)}%</strong></Link>)}{!rows.length && <small>No source data yet</small>}</div></div>;
+}
+
+function LeadTypes({ data, total }) {
+  if (!data.length) return <div className="empty-control">No leads have been classified by AI yet.</div>;
+  return <div className="lead-type-breakdown">
+    <div className="lead-type-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={data} dataKey="leads" nameKey="name" innerRadius={48} outerRadius={72} paddingAngle={2}>{data.map((row, index) => <Cell fill={LEAD_TYPE_COLORS[index % LEAD_TYPE_COLORS.length]} key={row.name} />)}</Pie><Tooltip contentStyle={tooltipStyle} /></PieChart></ResponsiveContainer><div><strong>{total}</strong><span>AI classified</span></div></div>
+    <div className="lead-type-list">{data.map((row, index) => <div key={row.name}><i style={{ background: LEAD_TYPE_COLORS[index % LEAD_TYPE_COLORS.length] }} /><span>{row.name}</span><strong>{row.leads}</strong><small>{Math.round((row.leads / Math.max(total, 1)) * 100)}%</small></div>)}</div>
+  </div>;
 }
 
 function PeriodTabs({ value, onChange }) {

@@ -11,17 +11,18 @@ from flask import Blueprint, Response, current_app, jsonify, request, stream_wit
 from werkzeug.utils import secure_filename
 
 from extensions import db
-from models import Campaign, CampaignRecipient, MessageLog, WhatsAppTemplate
+from models import Campaign, CampaignRecipient, Lead, MessageLog, WhatsAppTemplate
 from services.campaign_service import (
     audience_analysis, campaign_query, process_webhook_payload, refresh_campaign_counts,
     required_body_variables, scoped_leads, snapshot_campaign,
 )
 from services.integration_service import configured_agency_id
+from services.lead_customization_service import config_for_tenant, custom_values
 from services.whatsapp_service import (
     fetch_approved_templates, provider_message_id, safe_provider_response,
     send_whatsapp_template, upload_whatsapp_media, validate_whatsapp_credentials,
 )
-from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required
+from .utils import csv_safe, current_tenant_id, current_user, log_activity, parse_datetime, permission_required
 
 bp = Blueprint("campaigns", __name__, url_prefix="/api/campaigns")
 ALLOWED = {
@@ -46,6 +47,7 @@ def filters_from_request():
         except ValueError:
             nested = {}
     filters = dict(nested) if isinstance(nested, dict) else {}
+    filters.update({key: value for key, value in values.items() if key.startswith("cf_") and value not in (None, "")})
     for key in (
         "classification", "status", "source", "service", "destination", "city", "assigned_to",
         "branch", "created_from", "created_to", "search", "phone_availability", "marketing_consent", "opted_out",
@@ -119,15 +121,40 @@ def audience_preview():
 
 def csv_line(values):
     stream = io.StringIO()
-    csv.writer(stream).writerow(values)
+    csv.writer(stream).writerow([csv_safe(value) for value in values])
     return stream.getvalue()
 
 
-def lead_export_response(filters, filename="lead-audience.csv"):
+def lead_export_response(filters, filename="lead-audience.csv", use_customization=False):
+    from services.lead_customization_service import all_entity_fields, apply_custom_filters, display_custom_value
     query = scoped_leads(current_user(), filters)
+    config = config_for_tenant(current_tenant_id())
+    query = apply_custom_filters(query, Lead, config, "leads", {key: value for key, value in filters.items() if key.startswith("cf_")})
+    field_definitions = {field["key"]: field for field in all_entity_fields(config)}
+    export_columns = [row for row in (config or {}).get("table_columns", []) if row.get("visible")]
+    source_labels = {row["key"]: row["label"] for row in (config or {}).get("sources", [])}
+    status_labels = {row["key"]: row["label"] for row in (config or {}).get("statuses", [])}
+
+    def export_value(lead, key):
+        if key == "assigned_to":
+            return lead.assigned_user.name if lead.assigned_user else ""
+        if key == "source":
+            return source_labels.get(lead.source, lead.source)
+        if key == "status":
+            return status_labels.get(lead.status, lead.status)
+        if key == "created_at":
+            return lead.created_at.isoformat() if lead.created_at else ""
+        if key in custom_values(lead):
+            return display_custom_value(field_definitions.get(key), custom_values(lead).get(key))
+        return getattr(lead, key, "")
 
     @stream_with_context
     def rows():
+        if export_columns:
+            yield "\ufeff" + csv_line([row["label"] for row in export_columns])
+            for lead in query.yield_per(500):
+                yield csv_line([export_value(lead, row["key"]) for row in export_columns])
+            return
         yield "\ufeff" + csv_line([
             "Name", "Phone", "Email", "Company", "Classification", "Status", "Source", "Service",
             "Destination", "City", "Assigned Staff", "Branch", "Consent", "Opted Out", "Created Date",

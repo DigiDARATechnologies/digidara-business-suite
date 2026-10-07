@@ -10,6 +10,7 @@ import Toast from "../components/UI/Toast.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { sentenceCase } from "../utils/text.js";
+import { CustomField } from "../components/shared/CustomFields.jsx";
 
 const statuses = ["any", "new", "contacted", "qualified", "won", "lost", "converted", "closed", "not_interested"];
 const sources = ["", "website", "chatbot", "whatsapp", "email", "inperson"];
@@ -64,6 +65,7 @@ function runTone(status) {
 
 export default function Workflows() {
   const { user } = useAuth();
+  const mayManage = can(user, "workflows", "manage");
   const [rules, setRules] = useState([]);
   const [users, setUsers] = useState([]);
   const [runs, setRuns] = useState([]);
@@ -72,6 +74,8 @@ export default function Workflows() {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState(null);
+  const [configuration, setConfiguration] = useState(null);
+  const customFields = [...new Map((configuration?.forms || []).flatMap((item) => item.fields).filter((field) => field.key.startsWith("cf_") && field.active !== false).map((field) => [field.key, field])).values()];
 
   const selectedRule = useMemo(() => rules.find((rule) => rule.id === selected?.id), [rules, selected]);
 
@@ -100,21 +104,25 @@ export default function Workflows() {
   useEffect(() => {
     loadRules();
     loadUsers();
+    api.get("/settings/lead-customization").then(({ data }) => setConfiguration(data)).catch(() => setToast({ type: "error", message: "Could not load workflow fields" }));
   }, []);
 
   useEffect(() => { loadRuns(selected); }, [selected?.id]);
 
   const startCreate = () => {
+    if (!mayManage) return;
     setForm({ ...blankRule, actions: [{ type: "assign_to_user", user_id: users[0]?.id || "" }] });
     setOpen(true);
   };
 
   const startEdit = (rule) => {
+    if (!mayManage) return;
     setForm(hydrate(rule));
     setOpen(true);
   };
 
   const save = () => {
+    if (!mayManage) return;
     if (!form.name.trim()) {
       setToast({ type: "error", message: "Rule name is required" });
       return;
@@ -122,7 +130,7 @@ export default function Workflows() {
     setLoading(true);
     const payload = {
       ...form,
-      conditions: form.conditions?.source ? form.conditions : {},
+      conditions: Object.fromEntries(Object.entries(form.conditions || {}).filter(([, value]) => value !== "" && value != null)),
       actions: form.actions.filter((action) => action.type),
     };
     const request = form.id ? api.put(`/workflows/${form.id}`, payload) : api.post("/workflows/", payload);
@@ -139,6 +147,7 @@ export default function Workflows() {
   };
 
   const remove = (rule) => {
+    if (!mayManage) return;
     if (!confirm(`Delete workflow "${rule.name}"?`)) return;
     api.delete(`/workflows/${rule.id}`)
       .then(() => {
@@ -149,7 +158,7 @@ export default function Workflows() {
       .catch(() => setToast({ type: "error", message: "Could not delete workflow" }));
   };
 
-  const toggle = (rule) => api.post(`/workflows/${rule.id}/toggle`)
+  const toggle = (rule) => mayManage && api.post(`/workflows/${rule.id}/toggle`)
     .then(({ data }) => {
       setSelected(hydrate(data));
       loadRules();
@@ -178,11 +187,11 @@ export default function Workflows() {
     { key: "trigger", label: "Trigger", render: (row) => `Lead status -> ${row.trigger_config?.to_status || "any"}` },
     { key: "actions", label: "Actions", render: (row) => row.actions.map((action) => actionLabel(action, users)).join(", ") || "-" },
     { key: "is_active", label: "Active", render: (row) => <Badge tone={row.is_active ? "teal" : "red"}>{row.is_active ? "Active" : "Off"}</Badge> },
-    { key: "manage", label: "Manage", render: (row) => <div className="row-actions">
+    ...(mayManage ? [{ key: "manage", label: "Manage", render: (row) => <div className="row-actions">
       <button onClick={(event) => { event.stopPropagation(); toggle(row); }}>{row.is_active ? "Disable" : "Enable"}</button>
       <button onClick={(event) => { event.stopPropagation(); startEdit(row); }}><IconEdit size={16} /></button>
       <button onClick={(event) => { event.stopPropagation(); remove(row); }}><IconTrash size={16} /></button>
-    </div> },
+    </div> }] : []),
   ];
 
   return <div className="page workflows-page">
@@ -192,7 +201,7 @@ export default function Workflows() {
           <h2>Workflow automation</h2>
           <small>Rule-based lead automation for assignment, notifications and messages.</small>
         </div>
-        {can(user, "workflows", "manage") && <Button onClick={startCreate}><IconPlus size={16} /> New Rule</Button>}
+        {mayManage && <Button onClick={startCreate}><IconPlus size={16} /> New Rule</Button>}
       </div>
       <DataTable columns={columns} data={rules} empty="No workflow rules configured." onRow={setSelected} />
     </Card>
@@ -223,7 +232,8 @@ export default function Workflows() {
         <label className="field wide"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
         <label className="field wide"><span>Description</span><textarea rows="2" value={form.description || ""} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
         <label className="field"><span>When status changes to</span><select value={form.trigger_config?.to_status || "any"} onChange={(e) => setForm({ ...form, trigger_config: { to_status: e.target.value } })}>{statuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
-        <label className="field"><span>Only if the source is</span><select value={form.conditions?.source || ""} onChange={(e) => setForm({ ...form, conditions: e.target.value ? { source: e.target.value } : {} })}>{sources.map((source) => <option key={source || "any"} value={source}>{sentenceCase(source, "Any source")}</option>)}</select></label>
+        <label className="field"><span>Only if the source is</span><select value={form.conditions?.source || ""} onChange={(e) => setForm({ ...form, conditions: { ...form.conditions, source: e.target.value } })}><option value="">Any source</option>{(configuration?.sources || sources.filter(Boolean).map((key) => ({ key, label: sentenceCase(key), active: true }))).filter((item) => item.active).map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
+        {customFields.map((field) => <CustomField key={field.key} field={{ ...field, type: field.type === "multiselect" ? "select" : field.type, label: `Only if ${field.label}`, required: false }} value={form.conditions?.[field.key]} onChange={(value) => setForm({ ...form, conditions: { ...form.conditions, [field.key]: value } })} />)}
         <label className="field"><span>Active</span><select value={form.is_active ? "1" : "0"} onChange={(e) => setForm({ ...form, is_active: e.target.value === "1" })}><option value="1">Active</option><option value="0">Disabled</option></select></label>
         <div className="wide">
           <div className="card-head compact"><h3>Actions</h3><Button type="button" variant="secondary" onClick={addAction}>Add action</Button></div>
@@ -233,7 +243,9 @@ export default function Workflows() {
               <option value="create_notification">Create notification</option>
               <option value="send_whatsapp">Send WhatsApp</option>
               <option value="send_email">Send email</option>
+              <option value="set_custom_field">Update a custom field</option>
             </select></label>
+            {action.type === "set_custom_field" && <><label className="field"><span>Field</span><select value={action.field || ""} onChange={(e) => updateAction(index, { field: e.target.value, value: "" })}><option value="">Select field</option>{customFields.map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}</select></label>{customFields.find((field) => field.key === action.field) && <CustomField field={{ ...customFields.find((field) => field.key === action.field), required: false }} value={action.value} onChange={(value) => updateAction(index, { value })} />}</>}
             {action.type === "assign_to_user" && <label className="field"><span>User</span><select value={action.user_id || ""} onChange={(e) => updateAction(index, { user_id: e.target.value })}>{users.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
             {action.type === "create_notification" && <>
               <label className="field"><span>Target</span><select value={action.target || "assignee"} onChange={(e) => updateAction(index, { target: e.target.value })}><option value="assignee">Assignee</option><option value="specific_user">Specific user</option></select></label>

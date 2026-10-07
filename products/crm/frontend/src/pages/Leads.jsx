@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck } from "@tabler/icons-react";
 import api from "../api/client";
@@ -9,14 +9,19 @@ import Drawer from "../components/UI/Drawer.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import Modal from "../components/UI/Modal.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
+import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { lostReasonOptions } from "../constants/leadOptions.js";
 import { sentenceCase } from "../utils/text.js";
+import { activeSources, fallbackLeadCustomization, fieldValue, labelMap } from "../utils/leadCustomization.js";
+import CustomFields, { CustomField } from "../components/shared/CustomFields.jsx";
+import CustomFilters from "../components/shared/CustomFilters.jsx";
+import { defaultValues, fieldApplies, fieldDisplay, applicableValues } from "../utils/customFields.js";
 
-const statuses = ["new", "contacted", "qualified", "won", "lost", "closed"];
+const defaultStatuses = ["new", "contacted", "qualified", "won", "lost", "closed", "not_interested"];
 const KANBAN_INITIAL_RECORDS = 10;
-const statusLabels = {
+const statusLabelsDefault = {
   new: "New",
   contacted: "Contacted",
   qualified: "Qualified",
@@ -32,17 +37,8 @@ const categories = [
   { value: "business", label: "Client Project Lead" },
 ];
 const durations = ["2 weeks", "4 weeks"];
-const sources = [
-  { value: "website", label: "Website" },
-  { value: "chatbot", label: "Chatbot" },
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "email", label: "Email" },
-  { value: "inperson", label: "In Person" },
-];
-const defaultCourses = ["GenAI Course", "Python Full Stack", "AI Training"];
-const defaultInternships = ["AI Internship", "ML / Data Science", "Web Development Internship"];
-const defaultBusinessServices = ["AI Product Development", "Digital Marketing", "AI Consulting", "Website Development", "Software Development"];
 const emptyLead = {
+  lead_form_key: "course_enquiry",
   lead_category: "course",
   name: "",
   phone: "",
@@ -58,9 +54,22 @@ const emptyLead = {
   expected_close_date: "",
   lost_reason: "",
   lost_reason_detail: "",
+  status: "new",
   source: "website",
   assigned_to: "",
   notes: "",
+  city: "",
+  company: "",
+  lead_type: "Unclassified",
+  industry: "",
+  contact_role: "",
+  specific_requirement: "",
+  quantity_seats: "",
+  budget_range: "",
+  preferred_contact_method: "",
+  preferred_contact_time: "",
+  next_follow_up_date: "",
+  campaign_referral_detail: "",
   marketing_opt_in: false,
   whatsapp_opt_in: false,
   opted_out: false,
@@ -85,26 +94,7 @@ const emptySmartFilters = {
   created_to: "",
 };
 const advancedFilterKeys = Object.keys(emptyAdvanced);
-const categoryTabs = [
-  { value: "all", label: "All Leads" },
-  { value: "academic", label: "Academic" },
-  { value: "course", label: "Courses" },
-  { value: "internship", label: "Internships" },
-  { value: "project", label: "Projects" },
-];
 const statusTabs = ["all", "open", "new", "contacted", "qualified", "won", "lost", "closed", "not_interested", "converted", "hot"];
-const smartStatusOptions = [
-  { value: "", label: "All statuses" },
-  { value: "open", label: "Open leads" },
-  { value: "new", label: "New" },
-  { value: "contacted", label: "Contacted" },
-  { value: "qualified", label: "Qualified" },
-  { value: "won", label: "Won" },
-  { value: "lost", label: "Lost" },
-  { value: "closed", label: "Closed" },
-  { value: "not_interested", label: "Not Interested" },
-  { value: "converted", label: "Converted" },
-];
 
 function formatLeadCreatedAt(value) {
   if (!value) return "Not available";
@@ -123,12 +113,16 @@ export default function Leads() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [leads, setLeads] = useState([]);
-  const [overview, setOverview] = useState({ total: 0, course: 0, internship: 0, academic: 0, project: 0, statuses: {} });
+  const [overview, setOverview] = useState({ total: 0, forms: {}, statuses: {} });
   const [resultTotal, setResultTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
   const [syncingSources, setSyncingSources] = useState(false);
   const [syncingProduct, setSyncingProduct] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFormKey, setImportFormKey] = useState("");
+  const [importFile, setImportFile] = useState(null);
+  const [importBusy, setImportBusy] = useState(false);
   const [duplicates, setDuplicates] = useState([]);
   const [leadTimeline, setLeadTimeline] = useState([]);
   const [followupData, setFollowupData] = useState({ history: [] });
@@ -155,30 +149,60 @@ export default function Leads() {
   const [form, setForm] = useState(emptyLead);
   const [leadSaving, setLeadSaving] = useState(false);
   const leadSavingRef = useRef(false);
-  const [courseOptions, setCourseOptions] = useState(defaultCourses);
-  const [internshipOptions, setInternshipOptions] = useState(defaultInternships);
-  const [businessServices, setBusinessServices] = useState(defaultBusinessServices);
   const [assignees, setAssignees] = useState([]);
   const [toast, setToast] = useState(null);
+  const [leadCustomization, setLeadCustomization] = useState(fallbackLeadCustomization);
+  const canCreateLead = can(user, "leads", "create");
+  const canUpdateLead = can(user, "leads", "update");
+  const canDeleteLead = can(user, "leads", "delete");
   const canAssignLead = can(user, "leads", "assign");
-  const categoryFilter = categoryFromSearch(searchParams);
+  const canBulkLead = canUpdateLead || canAssignLead || canDeleteLead;
+  const categoryFilter = searchParams.get("form_key") || "all";
   const filter = statusFromSearch(searchParams);
   const perPage = view === "table" ? 20 : 200;
   const appliedAdvanced = advancedFromSearch(searchParams);
   const appliedFilterCount = advancedFilterKeys.filter((key) => appliedAdvanced[key]).length;
   const filterQueryKey = `${searchParams.toString()}|${view}`;
   const previousFilterQuery = useRef(filterQueryKey);
+  const sources = activeSources(leadCustomization).map((item) => ({ value: item.key, label: item.label }));
+  const statuses = (leadCustomization.statuses || []).map((item) => item.key).filter((key) => defaultStatuses.includes(key));
+  const statusLabels = { ...statusLabelsDefault, ...labelMap(leadCustomization.statuses) };
+  const configuredForms = leadCustomization.forms || fallbackLeadCustomization.forms;
+  const categoryTabs = [
+    { value: "all", label: "All Leads" },
+    ...configuredForms.filter((form) => form.enabled || Number(overview.forms?.[form.key] || 0) > 0).map((form) => ({ value: form.key, label: form.name, kind: form.kind })),
+  ];
+
+  const downloadImportTemplate = async () => {
+    try {
+      const { data } = await api.get("/leads/import-template", { params: { form_key: importFormKey }, responseType: "blob" });
+      const url = URL.createObjectURL(data);
+      const link = document.createElement("a"); link.href = url; link.download = "lead-import-template.csv"; link.click(); URL.revokeObjectURL(url);
+    } catch (error) { setToast({ type: "error", message: "Could not download the import template" }); }
+  };
+  const importLeads = async (event) => {
+    event.preventDefault();
+    if (!importFile || importBusy) return;
+    setImportBusy(true);
+    const data = new FormData(); data.append("file", importFile); data.append("form_key", importFormKey);
+    try {
+      const response = await api.post("/leads/import", data);
+      setToast({ type: "success", message: response.data.message }); setImportOpen(false); setImportFile(null); load();
+    } catch (error) { setToast({ type: "error", message: error.response?.data?.message || "Import failed" }); }
+    finally { setImportBusy(false); }
+  };
 
   const load = () => {
     const params = Object.fromEntries(Object.entries({
       ...appliedAdvanced,
+      ...Object.fromEntries([...searchParams].filter(([key]) => key.startsWith("cf_"))),
       search: searchParams.get("search") || "",
       source: searchParams.get("source") || "",
       status: searchParams.get("status") || "",
       assigned_to: searchParams.get("assigned_to") || "",
       segment: searchParams.get("segment") || "",
       stage: searchParams.get("stage") || "",
-      lead_category: searchParams.get("lead_category") || "",
+      form_key: searchParams.get("form_key") || "",
       lost_reason: searchParams.get("lost_reason") || "",
       created_from: searchParams.get("created_from") || "",
       created_to: searchParams.get("created_to") || "",
@@ -217,15 +241,9 @@ export default function Leads() {
   useEffect(() => {
     api.get("/settings/lead-options")
       .then(({ data }) => {
-        setCourseOptions(parseOptions(data.course_name_options, defaultCourses));
-        setInternshipOptions(parseOptions(data.internship_name_options, defaultInternships));
-        setBusinessServices(parseOptions(data.business_service_options, defaultBusinessServices));
+        if (data.lead_customization) setLeadCustomization(data.lead_customization);
       })
-      .catch(() => {
-        setCourseOptions(defaultCourses);
-        setInternshipOptions(defaultInternships);
-        setBusinessServices(defaultBusinessServices);
-      });
+      .catch(() => {});
     api.get("/saved-views", { params: { module: "leads" } })
       .then(({ data }) => {
         setSavedViews(data);
@@ -260,8 +278,8 @@ export default function Leads() {
     const next = new URLSearchParams(searchParams);
     next.delete("segment");
     next.delete("lead_category");
-    if (value === "academic" || value === "project") next.set("segment", value);
-    if (value === "course" || value === "internship") next.set("lead_category", value);
+    next.delete("form_key");
+    if (value !== "all") next.set("form_key", value);
     setSearchParams(next);
   };
 
@@ -330,15 +348,34 @@ export default function Leads() {
     setAdvancedOpen(true);
   };
 
-  const openAdd = () => {
+  const openAdd = async () => {
+    let currentCustomization = leadCustomization;
+    try {
+      const { data } = await api.get("/settings/lead-customization");
+      currentCustomization = data;
+      setLeadCustomization(data);
+    } catch {
+      setToast({ type: "error", message: "Could not refresh lead form settings. Using the last loaded choices." });
+    }
+    const currentForms = currentCustomization.forms || fallbackLeadCustomization.forms;
+    const currentSources = activeSources(currentCustomization);
+    const leadForm = currentForms.find((item) => item.enabled) || currentForms[0];
     setEditing(null);
-    setForm({ ...emptyLead, assigned_to: canAssignLead ? "" : String(user?.id || "") });
+    setForm({
+      ...emptyLead,
+      ...defaultValues(leadForm?.fields || []),
+      lead_form_key: leadForm?.key || "",
+      lead_category: leadForm?.kind || "generic",
+      source: currentSources.some((item) => item.key === emptyLead.source) ? emptyLead.source : currentSources[0]?.key || "",
+      assigned_to: canAssignLead ? "" : String(user?.id || ""),
+    });
     setFormOpen(true);
   };
 
   const openEdit = (lead) => {
+    const legacyForm = configuredForms.find((item) => item.kind === lead.lead_category);
     setEditing(lead);
-    setForm({ ...emptyLead, ...lead, assigned_to: String(lead.assigned_to || (canAssignLead ? "" : user?.id || "")) });
+    setForm({ ...emptyLead, ...lead, lead_form_key: lead.lead_form_key || legacyForm?.key || "", assigned_to: String(lead.assigned_to || (canAssignLead ? "" : user?.id || "")) });
     setDrawer(null);
     setFormOpen(true);
   };
@@ -354,6 +391,15 @@ export default function Leads() {
 
   const payload = () => {
     const data = { ...form };
+    if (data.customer_custom_fields) data.customer_custom_fields = applicableValues(leadCustomization.entities?.customers?.fields || [], data.customer_custom_fields);
+    const fields = configuredForms.find((item) => item.key === form.lead_form_key)?.fields || [];
+    Object.keys(data).filter((key) => key.startsWith("cf_")).forEach((key) => { const field = fields.find((item) => item.key === key); if (!field || !fieldApplies(field, data, fields)) delete data[key]; });
+    // Lead type is owned by the AI classifier and is never entered or changed
+    // from the Leads page.
+    delete data.lead_type;
+    delete data.lead_type_status;
+    delete data.lead_type_error;
+    delete data.lead_type_classified_at;
     data.deal_value = Number(data.deal_value || 0);
     data.probability = Number(data.probability || 0);
     data.assigned_to = data.assigned_to ? Number(data.assigned_to) : null;
@@ -363,25 +409,14 @@ export default function Leads() {
     }
     if (data.lead_category === "course") {
       data.service = data.course_name || "Course Enquiry";
-      data.program_duration = "";
-      data.internship_name = "";
-      data.business_name = "";
-      data.business_requirement = "";
     }
     if (data.lead_category === "internship") {
       data.service = data.internship_name || "Internship Enquiry";
       data.program_duration = data.program_duration || "2 weeks";
-      data.course_name = "";
-      data.business_name = "";
-      data.business_requirement = "";
     }
     if (data.lead_category === "business") {
       data.service = data.business_requirement || "Business Enquiry";
-      data.qualification = "";
-      data.program_duration = "";
-      data.course_name = "";
-      data.internship_name = "";
-      data.company = data.business_name;
+      data.company = data.business_name || data.company;
     }
     return data;
   };
@@ -389,6 +424,13 @@ export default function Leads() {
   const save = (e) => {
     e.preventDefault();
     if (leadSavingRef.current) return;
+    const selectedForm = configuredForms.find((item) => item.key === form.lead_form_key);
+    const required = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.required && field.key !== "lead_type");
+    const missing = required.find((field) => form[field.key] === null || form[field.key] === undefined || String(form[field.key]).trim() === "");
+    if (missing) {
+      setToast({ type: "error", message: `${missing.label} is required` });
+      return;
+    }
     leadSavingRef.current = true;
     setLeadSaving(true);
     const request = editing ? api.put(`/leads/${editing.id}`, payload()) : api.post("/leads", payload());
@@ -459,6 +501,11 @@ export default function Leads() {
 
   const moveLeadStatus = (lead, status) => {
     if (!can(user, "leads", "update") || lead.status === status) return;
+    if (status === "won" && leadCustomization.entities?.customers?.fields?.some((field) => field.active !== false && field.required)) {
+      openEdit({ ...lead, status: "won", customer_custom_fields: defaultValues(leadCustomization.entities.customers.fields) });
+      setToast({ type: "info", message: "Complete the customer fields before confirming this win." });
+      return;
+    }
     if (status === "lost") {
       openEdit({ ...lead, status: "lost", lost_reason: "", lost_reason_detail: "" });
       setToast({ type: "info", message: "Choose why this lead was lost before saving." });
@@ -599,72 +646,71 @@ export default function Leads() {
       });
   };
 
+  const configuredColumns = (leadCustomization.table_columns || []).filter((column) => column.visible && column.key !== "lead_type").map((column) => ({
+    label: column.label,
+    key: column.key,
+    render: (row) => renderLeadCell(row, column.key, sources, statusLabels, configuredForms),
+  }));
   const columns = [
-    { label: "", key: "select", render: (r) => <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={(e) => { e.stopPropagation(); toggleSelected(r.id); }} onClick={(e) => e.stopPropagation()} /> },
-    { label: "Lead", key: "name", render: (r) => <><strong>{r.name}</strong><small>{r.email || "No email"} - {r.phone}</small></> },
-    { label: "Category", key: "lead_category", render: (r) => <Badge tone={r.lead_category === "business" ? "teal" : r.lead_category === "internship" ? "amber" : "purple"}>{categoryLabel(r.lead_category)}</Badge> },
-    { label: "Interest", key: "service", render: (r) => interestName(r) },
-    { label: "Source", key: "source", render: (r) => sourceLabel(r.source, r.source_system) },
-    { label: "Assigned Staff", key: "assigned_name", render: (r) => r.assigned_name || "Unassigned" },
-    { label: "Date and Time", key: "created_at", render: (r) => <time dateTime={r.created_at}>{formatLeadCreatedAt(r.created_at)}</time> },
-    { label: "Priority", key: "tag", render: (r) => <Badge tone={r.tag === "hot" ? "red" : r.tag === "warm" ? "amber" : "purple"}>{r.tag}</Badge> },
-    { label: "Stage", key: "status", render: (r) => <Badge tone={r.status === "won" ? "teal" : r.status === "lost" ? "red" : "purple"}>{statusLabels[r.status] || r.status}</Badge> },
+    ...(canBulkLead ? [{ label: "", key: "select", render: (r) => <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={(e) => { e.stopPropagation(); toggleSelected(r.id); }} onClick={(e) => e.stopPropagation()} /> }] : []),
+    ...configuredColumns,
     { label: "Actions", key: "actions", render: (r) => <div className="row-actions icon-actions">
-      {can(user, "leads", "update") && <button title="Edit lead" onClick={(e) => { e.stopPropagation(); openEdit(r); }}><IconEdit size={16} /></button>}
+      {canUpdateLead && <button title="Edit lead" onClick={(e) => { e.stopPropagation(); openEdit(r); }}><IconEdit size={16} /></button>}
       {can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(e) => { e.stopPropagation(); openMessage(r, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}
       {can(user, "communication", "send") && <button title="Send Email" onClick={(e) => { e.stopPropagation(); openMessage(r, "Email"); }}><IconMail size={16} /></button>}
     </div> },
   ];
   const totalPages = Math.max(1, Math.ceil(resultTotal / perPage));
-  const categoryCount = (value) => value === "all" ? overview.total : overview[value] || 0;
+  const categoryCount = (value) => value === "all" ? overview.total : overview.forms?.[value] || 0;
 
   return (
     <div className="page leads-page">
       <section className="lead-workspace-head">
-        <div><span>Lead workspace</span><h2>Course, internship and project enquiries</h2><p>Move every enquiry from first contact to a clear outcome.</p></div>
+        <div><span>Lead workspace</span><h2>{leadCustomization.business_neutral ? "Leads and opportunities" : "Course, internship and project enquiries"}</h2><p>Move every enquiry from first contact to a clear outcome.</p></div>
         <div className="lead-workspace-total"><strong>{overview.total}</strong><span>Total leads</span></div>
-        {can(user, "leads", "create") && <Button onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
+        {canCreateLead && <Button onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
       </section>
 
       <nav className="lead-segment-tabs" aria-label="Lead category">
-        {categoryTabs.map((tab) => <button type="button" className={categoryFilter === tab.value ? "active" : ""} onClick={() => selectCategory(tab.value)} key={tab.value}>{categoryTabIcon(tab.value)}<span>{tab.label}</span><b>{categoryCount(tab.value)}</b></button>)}
+        {categoryTabs.map((tab) => <button type="button" className={categoryFilter === tab.value ? "active" : ""} onClick={() => selectCategory(tab.value)} key={tab.value}>{categoryTabIcon(tab.kind || tab.value)}<span>{tab.label}</span><b>{categoryCount(tab.value)}</b></button>)}
       </nav>
 
       <section className="lead-control-bar smart-lead-controls">
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
           <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sources.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}</select></label>
-          <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}>{smartStatusOptions.map((status) => <option value={status.value} key={status.value || "all"}>{status.label}</option>)}</select></label>
+          <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
           <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
           <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
           <div className="smart-filter-actions">
             <Button><IconSearch size={17} />Search</Button>
             <button type="button" className="smart-clear" onClick={clearSmartFilters}>Clear</button>
-            <div className="lead-view-actions">
-              <button type="button" className={view === "table" ? "active" : ""} onClick={() => setView("table")}><IconLayoutList size={16} />Table</button>
-              <button type="button" className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")}><IconColumns3 size={16} />Pipeline</button>
-              <button type="button" className={advancedOpen ? "active" : ""} onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
-            </div>
+          </div>
+          <div className="lead-view-actions">
+            <button type="button" className={view === "table" ? "active" : ""} onClick={() => setView("table")}><IconLayoutList size={16} />Table</button>
+            <button type="button" className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")}><IconColumns3 size={16} />Pipeline</button>
+            <button type="button" className={advancedOpen ? "active" : ""} onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
           </div>
         </form>
       </section>
 
       <div className="lead-utility-actions">
-        {user?.tenant_id === 1 && can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
+        {canCreateLead && <button type="button" onClick={() => { setImportFormKey(configuredForms.find((item) => item.enabled)?.key || ""); setImportOpen(true); }}>Import CSV</button>}
+        {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("voice-ai", "Voice AI")} disabled={syncingProduct === "voice-ai"}>{syncingProduct === "voice-ai" ? "Syncing..." : "Sync Voice AI"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("chatbot", "Web Chatbot")} disabled={syncingProduct === "chatbot"}>{syncingProduct === "chatbot" ? "Syncing..." : "Sync Chatbot"}</button>}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>
         {can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
 
-      {selectedCount > 0 && <Card className="lead-bulk-bar">
+      {canBulkLead && selectedCount > 0 && <Card className="lead-bulk-bar">
         <div className="lead-bulk-summary"><div><strong>{selectedCount} lead{selectedCount === 1 ? "" : "s"} selected</strong><span>Apply one action to this selection</span></div><button type="button" onClick={() => { setSelectedIds([]); setBulkLostOpen(false); }}>Clear</button></div>
         <div className="lead-bulk-controls">
-          <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (e.target.value === "lost") setBulkLostOpen(true); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>
-          {bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", "lost", e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
-          <select disabled={bulkBusy} aria-label="Change selected lead priority" onChange={(e) => e.target.value && bulk("tag", e.target.value)} defaultValue=""><option value="">Change priority</option>{["new", "hot", "warm", "cold"].map((x) => <option key={x}>{sentenceCase(x)}</option>)}</select>
+          {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead stage" onChange={(e) => { if (e.target.value === "lost") setBulkLostOpen(true); else if (e.target.value) bulk("status", e.target.value); e.target.value = ""; }} defaultValue=""><option value="">Change stage</option>{statuses.map((x) => <option key={x} value={x}>{statusLabels[x]}</option>)}</select>}
+          {canUpdateLead && bulkLostOpen && <select disabled={bulkBusy} aria-label="Why Lost category for selected leads" defaultValue="" onChange={(e) => e.target.value && bulk("status", "lost", e.target.value)}><option value="">Choose why lost</option>{lostReasonOptions.filter((reason) => reason !== "Other").map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select>}
+          {canUpdateLead && <select disabled={bulkBusy} aria-label="Change selected lead priority" onChange={(e) => e.target.value && bulk("tag", e.target.value)} defaultValue=""><option value="">Change priority</option>{["new", "hot", "warm", "cold"].map((x) => <option key={x}>{sentenceCase(x)}</option>)}</select>}
           {canAssignLead && <select disabled={bulkBusy} aria-label="Assign selected leads" onChange={(e) => e.target.value && bulk("assign", e.target.value)} defaultValue=""><option value="">Assign staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}</option>)}</select>}
-          {can(user, "leads", "delete") && <button type="button" className="lead-bulk-delete" disabled={bulkBusy} onClick={() => setBulkDeleteOpen(true)}><IconTrash size={17} />Delete</button>}
+          {canDeleteLead && <button type="button" className="lead-bulk-delete" disabled={bulkBusy} onClick={() => setBulkDeleteOpen(true)}><IconTrash size={17} />Delete</button>}
         </div>
       </Card>}
 
@@ -682,11 +728,12 @@ export default function Leads() {
           <label className="field"><span>Priority</span><select value={advanced.tag} onChange={(e) => setAdvancedField("tag", e.target.value)}><option value="">All priorities</option>{["new", "hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>
           <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
           <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
-          <label className="field"><span>Course, internship or service</span><input value={advanced.service} onChange={(e) => setAdvancedField("service", e.target.value)} placeholder="Any interest" /></label>
+          <label className="field"><span>Service or interest</span><input value={advanced.service} onChange={(e) => setAdvancedField("service", e.target.value)} placeholder="Any interest" /></label>
           <label className="field"><span>Minimum deal value</span><input type="number" min="0" value={advanced.min_value} onChange={(e) => setAdvancedField("min_value", e.target.value)} placeholder="No minimum" /></label>
           <label className="field"><span>Maximum deal value</span><input type="number" min="0" value={advanced.max_value} onChange={(e) => setAdvancedField("max_value", e.target.value)} placeholder="No maximum" /></label>
           <label className="field"><span>Expected close from</span><input type="date" value={advanced.expected_from} onChange={(e) => setAdvancedField("expected_from", e.target.value)} /></label>
           <label className="field"><span>Expected close to</span><input type="date" value={advanced.expected_to} onChange={(e) => setAdvancedField("expected_to", e.target.value)} /></label>
+          <CustomFilters fields={[...new Map(configuredForms.flatMap((item) => item.fields).map((field) => [field.key, field])).values()]} values={Object.fromEntries(searchParams)} onChange={(key, value) => { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }} />
         </div>
         <div className="filter-apply-row">
           <span>{appliedFilterCount ? `${appliedFilterCount} filter${appliedFilterCount === 1 ? "" : "s"} applied` : "No additional filters applied"}</span>
@@ -701,9 +748,17 @@ export default function Leads() {
 
       {view === "table" ? (
         <section className="lead-results">
-          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {smartStatusLabel(filter)}</span></div><small>Page {page} of {totalPages}</small></div>
+          <div className="lead-results-head"><div><strong>{resultTotal} matching lead{resultTotal === 1 ? "" : "s"}</strong><span>{categoryTabs.find((item) => item.value === categoryFilter)?.label || "All Leads"} · {filter === "all" ? "All statuses" : filter === "open" ? "Open leads" : (statusLabels[filter] || sentenceCase(filter))}</span></div><small>Page {page} of {totalPages}</small></div>
           <div className="desktop-lead-table"><DataTable columns={columns} data={leads} onRow={openLead} empty="No leads match these filters." /></div>
-          <div className="mobile-lead-list">{leads.map((lead) => <article className="mobile-lead-card" onClick={() => openLead(lead)} key={lead.id}><header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header><div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{categoryLabel(lead.lead_category)}</Badge><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></div><dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system)}</dd></div><div><dt>Assigned Staff</dt><dd>{lead.assigned_name || "Unassigned"}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl><footer><label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label><div className="row-actions icon-actions">{can(user, "leads", "update") && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer></article>)}{!leads.length && <div className="empty">No leads match these filters.</div>}</div>
+          <div className="mobile-lead-list">
+            {leads.map((lead) => <article className="mobile-lead-card" onClick={() => openLead(lead)} key={lead.id}>
+              <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header>
+              <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></div>
+              <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources)}</dd></div><div><dt>Assigned Staff</dt><dd>{lead.assigned_name || "Unassigned"}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
+              <footer>{canBulkLead && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions">{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
+            </article>)}
+            {!leads.length && <div className="empty">No leads match these filters.</div>}
+          </div>
           {totalPages > 1 && <div className="lead-pagination"><button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><span>{(page - 1) * perPage + 1}-{Math.min(page * perPage, resultTotal)} of {resultTotal}</span><button type="button" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)}>Next</button></div>}
         </section>
       ) : (
@@ -744,8 +799,9 @@ export default function Leads() {
                 <Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge>
               </div>
               <span>{interestName(lead)}</span>
-              <div className="pipeline-card-meta"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{categoryLabel(lead.lead_category)}</Badge><small>{sourceLabel(lead.source, lead.source_system)}</small></div>
+              <div className="pipeline-card-meta"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><small>{sourceLabel(lead.source, lead.source_system, sources)}</small></div>
               <small>{lead.phone} · {lead.assigned_name || "Unassigned"}</small>
+              {(configuredForms.find((item) => item.key === lead.lead_form_key)?.fields || []).filter((field) => field.key.startsWith("cf_") && field.show_detail !== false && lead[field.key] !== undefined).slice(0, 3).map((field) => <small className="kanban-custom-detail" key={field.key}>{field.label}: {fieldDisplay(field, lead[field.key])}</small>)}
               <small className="lead-created-time">Date and Time: <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></small>
               {lead.status === "lost" && <small>Reason: {lead.lost_reason || "Not specified"}</small>}
             </article>)}
@@ -764,8 +820,8 @@ export default function Leads() {
         </div>
       )}
 
-      <Drawer open={formOpen} title={editing ? "Edit Lead" : "Add Lead"} onClose={() => setFormOpen(false)}>
-        <LeadForm form={form} set={set} save={save} saving={leadSaving} editing={editing} onCancel={() => setFormOpen(false)} courseOptions={courseOptions} internshipOptions={internshipOptions} businessServices={businessServices} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} />
+      <Drawer open={formOpen && (editing ? canUpdateLead : canCreateLead)} title={editing ? "Edit Lead" : "Add Lead"} onClose={() => setFormOpen(false)} closeOnBackdrop={Boolean(editing)} closeOnEscape={Boolean(editing)}>
+        {(editing ? canUpdateLead : canCreateLead) && <LeadForm form={form} set={set} save={save} saving={leadSaving} editing={editing} onCancel={() => setFormOpen(false)} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} customization={leadCustomization} />}
       </Drawer>
 
       <Drawer open={messageOpen} title={`Send ${messageChannel}`} onClose={() => setMessageOpen(false)}>
@@ -788,13 +844,14 @@ export default function Leads() {
 
       <Drawer open={drawer} title={drawer?.name} onClose={() => setDrawer(null)}>
         {drawer && <div className="detail">
-          <Badge tone={drawer.lead_category === "business" ? "teal" : "purple"}>{categoryLabel(drawer.lead_category)}</Badge>
+          <Badge tone={drawer.lead_category === "business" ? "teal" : "purple"}>{formLabel(drawer, configuredForms)}</Badge>
           {drawer.opted_out && <Badge tone="red">Do Not Message</Badge>}
           <p><strong>Phone:</strong> {drawer.phone}</p>
           <p><strong>Gmail:</strong> {drawer.email || "-"}</p>
           <p><strong>Interest:</strong> {interestName(drawer)}</p>
-          <p><strong>Source:</strong> {sourceLabel(drawer.source, drawer.source_system)}</p>
+          <p><strong>Source:</strong> {sourceLabel(drawer.source, drawer.source_system, sources)}</p>
           <p><strong>Assigned Staff:</strong> {drawer.assigned_name || "Unassigned"}</p>
+          {configuredLeadDetails(drawer, configuredForms).map((field) => <p key={field.key}><strong>{field.label}:</strong> {field.value}</p>)}
           <p><strong>WhatsApp marketing consent:</strong> {drawer.marketing_opt_in || drawer.whatsapp_opt_in ? "Granted" : "Pending"}</p>
           {drawer.opted_out_at && <p><strong>Opted out:</strong> {formatLeadCreatedAt(drawer.opted_out_at)} · {drawer.opted_out_reason || "Customer request"}</p>}
           {drawer.status === "lost" && <p><strong>Why Lost:</strong> {drawer.lost_reason || "-"}</p>}
@@ -828,10 +885,10 @@ export default function Leads() {
             </div>
             <label className="field wide"><span>Generated Message Preview</span><textarea value={followupDraft} onChange={(e) => setFollowupDraft(e.target.value)} placeholder="Generate a message to preview and edit before sending." /></label>
             <div className="drawer-actions">
-              {can(user, "leads", "update") && <Button onClick={generateFollowup}>Regenerate Message</Button>}
-              {can(user, "communication", "send") && <Button onClick={sendFollowup} disabled={!followupDraft}>Send Now</Button>}
-              {can(user, "leads", "update") && (drawer.ai_followup_enabled ? <button className="danger-btn" onClick={pauseFollowup}>Pause Automation</button> : <Button onClick={resumeFollowup}>Resume Automation</Button>)}
-              {can(user, "leads", "update") && <button className="ghost-action" onClick={markManualFollowup}>Mark Manual Follow-up</button>}
+              {can(user, "ai_followups", "generate") && <Button onClick={generateFollowup}>Regenerate Message</Button>}
+              {can(user, "ai_followups", "send") && <Button onClick={sendFollowup} disabled={!followupDraft}>Send Now</Button>}
+              {can(user, "ai_followups", "generate") && (drawer.ai_followup_enabled ? <button className="danger-btn" onClick={pauseFollowup}>Pause Automation</button> : <Button onClick={resumeFollowup}>Resume Automation</Button>)}
+              {can(user, "ai_followups", "generate") && <button className="ghost-action" onClick={markManualFollowup}>Mark Manual Follow-up</button>}
             </div>
             {(followupData.history || []).slice(0, 6).map((item) => <div key={item.id}>
               <strong>{sentenceCase(item.status)} - {sentenceCase(item.delivery_status)}</strong>
@@ -856,59 +913,51 @@ export default function Leads() {
       </Modal>
 
       <Toast toast={toast} />
+      <Modal open={importOpen} title="Import leads" onClose={() => !importBusy && setImportOpen(false)}><form className="form-grid" onSubmit={importLeads}><p className="wide">Choose a form, download its template and keep the field identifiers in the header. Dropdowns accept active option names or identifiers. Separate multiple choices with |. All imported leads start in New; importing sends no external messages.</p><label className="field"><span>Lead form</span><select value={importFormKey} onChange={(event) => setImportFormKey(event.target.value)}>{configuredForms.filter((item) => item.enabled).map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label><Button type="button" variant="secondary" onClick={downloadImportTemplate}>Download template</Button><label className="field wide"><span>CSV file (maximum 200 leads, 2 MB)</span><input type="file" accept=".csv,text/csv" required onChange={(event) => setImportFile(event.target.files?.[0] || null)} /></label><Button disabled={importBusy}>{importBusy ? "Importing…" : "Import leads"}</Button></form></Modal>
     </div>
   );
 }
 
-function LeadForm({ form, set, save, saving, editing, onCancel, courseOptions, internshipOptions, businessServices, canConvert, canAssign, assignees }) {
-  const isBusiness = form.lead_category === "business";
-  const visibleCategories = editing ? categories.filter((item) => item.value === form.lead_category) : categories;
+function LeadForm({ form, set, save, saving, editing, onCancel, canConvert, canAssign, assignees, customization }) {
+  const forms = customization.forms || fallbackLeadCustomization.forms;
+  const selectedForm = forms.find((item) => item.key === form.lead_form_key) || forms.find((item) => item.kind === form.lead_category) || forms[0];
+  const visibleForms = editing ? forms.filter((item) => item.key === selectedForm?.key) : forms.filter((item) => item.enabled);
+  const sourceChoices = activeSources(customization).map((item) => ({ value: item.key, label: item.label }));
+  const statusChoices = customization.statuses || fallbackLeadCustomization.statuses;
+  const fields = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type" && (editing || field.key !== "status"));
+  const chooseForm = (next) => {
+    if (editing) return;
+    set("lead_form_key", next.key);
+    set("lead_category", next.kind);
+  };
   return (
     <form className="lead-form" onSubmit={save}>
       <div className="lead-form-banner">
-        <div className="lead-form-icon">{iconFor(form.lead_category)}</div>
+        <div className="lead-form-icon">{iconFor(selectedForm?.kind)}</div>
         <div>
           <strong>{editing ? "Update Lead Profile" : "Create New Lead"}</strong>
           <span>Capture accurate details and notes. AI assigns the hot, warm or cold priority after saving.</span>
         </div>
       </div>
 
-      <div className="category-picker">
-        {visibleCategories.map((item) => <button type="button" className={form.lead_category === item.value ? "active" : ""} key={item.value} onClick={() => !editing && set("lead_category", item.value)}>{iconFor(item.value)}<span>{item.label}</span></button>)}
+      <div className="category-picker lead-form-picker">
+        {visibleForms.map((item) => <button type="button" className={selectedForm?.key === item.key ? "active" : ""} key={item.key} onClick={() => chooseForm(item)}>{iconFor(item.kind)}<span>{item.name}</span></button>)}
       </div>
 
+      {selectedForm?.description && <p className="lead-form-description">{selectedForm.description}</p>}
+
       <div className="form-section wide">
-        <h3>Contact information</h3>
+        <h3>Lead information</h3>
         <div className="lead-form-grid">
-          <label className="field"><span>Name</span><input value={form.name || ""} onChange={(e) => set("name", e.target.value)} required /></label>
-          <label className="field"><span>Phone Number</span><input value={form.phone || ""} onChange={(e) => set("phone", e.target.value)} required /></label>
-          <label className="field wide"><span>Gmail</span><input type="email" value={form.email || ""} onChange={(e) => set("email", e.target.value)} /></label>
+          {fields.map((field, index) => <Fragment key={field.key}>{field.section && field.section !== fields[index - 1]?.section && <h4 className="wide">{field.section}</h4>}<ConfiguredLeadField field={field} form={form} set={set} sources={sourceChoices} statuses={statusChoices} canConvert={canConvert} canAssign={canAssign} assignees={assignees} /></Fragment>)}
+          {(form.status || "new") === "lost" && <label className="field wide"><span>Why Lost *</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
+          {(form.status || "new") === "lost" && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details *</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} required /></label>}
         </div>
       </div>
 
       <div className="form-section wide">
-        <h3>{isBusiness ? "Client Project Details" : "Course / Internship Details"}</h3>
+        <h3>Communication consent</h3>
         <div className="lead-form-grid">
-          {!isBusiness && <label className="field"><span>Qualification</span><input value={form.qualification || ""} onChange={(e) => set("qualification", e.target.value)} required /></label>}
-          {form.lead_category === "internship" && <label className="field"><span>Internship Duration</span><select value={form.program_duration || "2 weeks"} onChange={(e) => set("program_duration", e.target.value)}>{durations.map((x) => <option key={x}>{x}</option>)}</select></label>}
-          {form.lead_category === "course" && <label className="field wide"><span>Course Name</span><select value={form.course_name || ""} onChange={(e) => set("course_name", e.target.value)} required><option value="">Select course</option>{courseOptions.map((course) => <option value={course} key={course}>{course}</option>)}</select></label>}
-          {form.lead_category === "internship" && <label className="field wide"><span>Internship Name</span><select value={form.internship_name || ""} onChange={(e) => set("internship_name", e.target.value)} required><option value="">Select internship</option>{internshipOptions.map((internship) => <option value={internship} key={internship}>{internship}</option>)}</select></label>}
-          {isBusiness && <label className="field wide"><span>Client / Company Name</span><input value={form.business_name || ""} onChange={(e) => set("business_name", e.target.value)} required /></label>}
-          {isBusiness && <label className="field wide"><span>Services</span><select value={form.business_requirement || ""} onChange={(e) => set("business_requirement", e.target.value)} required><option value="">Select service</option>{businessServices.map((service) => <option value={service} key={service}>{service}</option>)}</select></label>}
-          {isBusiness && <label className="field"><span>Destination</span><input value={form.destination || ""} onChange={(e) => set("destination", e.target.value)} placeholder="Where the service will be delivered" /></label>}
-          <label className="field"><span>{isBusiness ? "Expected Service Date" : "Preferred Start Date"}</span><input type="date" value={form.travel_date || ""} onChange={(e) => set("travel_date", e.target.value)} /></label>
-        </div>
-      </div>
-
-      <div className="form-section wide">
-        <h3>Lead stage</h3>
-        <div className="lead-form-grid">
-          <label className="field"><span>Status</span><select value={form.status || "new"} onChange={(e) => set("status", e.target.value)}><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option>{canConvert && <option value="won">Won</option>}<option value="lost">Lost</option><option value="closed">Closed</option><option value="not_interested">Not Interested</option></select></label>
-          <label className="field"><span>Source</span><select value={form.source || "website"} onChange={(e) => set("source", e.target.value)}>{sources.map((x) => <option value={x.value} key={x.value}>{x.label}</option>)}</select></label>
-          {canAssign && <label className="field"><span>Assigned Staff</span><select value={form.assigned_to || ""} onChange={(e) => set("assigned_to", e.target.value)} required><option value="">Select staff member</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label>}
-          {(form.status || "new") === "lost" && <label className="field wide"><span>Why Lost</span><select value={form.lost_reason || ""} onChange={(e) => { set("lost_reason", e.target.value); if (e.target.value !== "Other") set("lost_reason_detail", ""); }} required><option value="">Choose a loss category</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>}
-          {(form.status || "new") === "lost" && form.lost_reason === "Other" && <label className="field wide"><span>Why Lost Details</span><textarea value={form.lost_reason_detail || ""} onChange={(e) => set("lost_reason_detail", e.target.value)} placeholder="Briefly explain why this lead was lost" required /></label>}
-          <label className="field wide"><span>Notes</span><textarea value={form.notes || ""} onChange={(e) => set("notes", e.target.value)} /></label>
           <div className="lead-consent-options wide">
             <label className="lead-consent-option"><input type="checkbox" checked={Boolean(form.marketing_opt_in)} onChange={(e) => set("marketing_opt_in", e.target.checked)} /><span>Marketing consent recorded</span></label>
             <label className="lead-consent-option"><input type="checkbox" checked={Boolean(form.whatsapp_opt_in)} onChange={(e) => set("whatsapp_opt_in", e.target.checked)} /><span>WhatsApp opt-in recorded</span></label>
@@ -917,16 +966,72 @@ function LeadForm({ form, set, save, saving, editing, onCancel, courseOptions, i
         </div>
       </div>
 
+      {editing && form.status === "won" && customization.entities?.customers?.fields?.length > 0 && <div className="form-section wide"><h3>Customer information</h3><div className="lead-form-grid"><CustomFields fields={customization.entities.customers.fields} values={form.customer_custom_fields || defaultValues(customization.entities.customers.fields)} onChange={(key, value) => set("customer_custom_fields", { ...defaultValues(customization.entities.customers.fields), ...form.customer_custom_fields, [key]: value })} /></div></div>}
+
       <div className="composer-actions wide">
         <button type="button" className="ghost-action" onClick={onCancel} disabled={saving}>Cancel</button>
-        <Button disabled={saving}>{saving ? (editing ? "Updating Lead..." : "Adding Lead...") : (editing ? "Update Lead" : "Add Lead and Send Message")}</Button>
+        <Button disabled={saving}>{saving ? (editing ? "Updating Lead..." : "Adding Lead...") : (editing ? "Update Lead" : form.whatsapp_opt_in ? "Add Lead and Send Message" : "Add Lead")}</Button>
       </div>
     </form>
   );
 }
 
-function categoryLabel(value) {
-  return categories.find((x) => x.value === value)?.label || "Course Lead";
+function formLabel(lead, forms) {
+  return forms.find((item) => item.key === lead.lead_form_key)?.name || forms.find((item) => item.kind === lead.lead_category)?.name || categories.find((item) => item.value === lead.lead_category)?.label || "Lead";
+}
+
+function ConfiguredLeadField({ field, form, set, sources, statuses, canConvert, canAssign, assignees }) {
+  if (field.key.startsWith("cf_")) return <CustomField field={field} value={form[field.key]} onChange={(value) => set(field.key, value)} />;
+  const { key, label, required } = field;
+  const common = { value: form[key] ?? "", onChange: (event) => set(key, event.target.value), required, placeholder: field.placeholder || "" };
+  if (key === "source") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}>{sources.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>;
+  if (key === "status") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}>{statuses.filter((item) => canConvert || item.key !== "won").map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>;
+  if (key === "assigned_to") return canAssign ? <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">Unassigned</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label> : null;
+  if (key === "tag") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">AI assigned after saving</option>{["hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>;
+  if (field.type === "select") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">{field.placeholder || "Select option"}</option>{(field.options || []).map((option) => <option value={option} key={option}>{option}</option>)}</select></label>;
+  if (["notes", "specific_requirement"].includes(key)) return <label className="field wide"><span>{label}{required ? " *" : ""}</span><textarea {...common} /></label>;
+  if (["expected_close_date", "next_follow_up_date"].includes(key)) return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="date" {...common} /></label>;
+  if (key === "preferred_contact_time") return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="time" {...common} /></label>;
+  if (key === "preferred_contact_method") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">Select method</option><option>Phone</option><option>WhatsApp</option><option>Email</option><option>In Person</option></select></label>;
+  if (["deal_value", "quantity_seats"].includes(key)) return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="number" min="0" {...common} /></label>;
+  if (key === "email") return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="email" {...common} /></label>;
+  if (key === "phone") return <label className="field"><span>{label}{required ? " *" : ""}</span><PhoneInput value={form[key] ?? ""} onChange={(value) => set(key, value)} required={required} placeholder={field.placeholder || "98765 43210"} /></label>;
+  return <label className="field"><span>{label}{required ? " *" : ""}</span><input {...common} /></label>;
+}
+
+function renderLeadCell(lead, key, sources, statusLabels, forms) {
+  if (key === "name") return <><strong>{lead.name}</strong><small>{lead.email || "No email"} - {lead.phone}</small></>;
+  if (key === "lead_category") return <Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, forms)}</Badge>;
+  if (key === "service") return interestName(lead);
+  if (key === "source") return sourceLabel(lead.source, lead.source_system, sources);
+  if (key === "status") return <Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || sentenceCase(lead.status)}</Badge>;
+  if (key === "tag") return <Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag || "-"}</Badge>;
+  if (key === "created_at") return <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time>;
+  const value = fieldValue(lead, key);
+  const definition = forms.flatMap((form) => form.fields).find((field) => field.key === key);
+  return fieldDisplay(definition, value);
+}
+
+function configuredLeadDetails(lead, forms) {
+  const form = forms.find((item) => item.key === lead.lead_form_key) || forms.find((item) => item.kind === lead.lead_category);
+  const alreadyShown = new Set([
+    "name", "phone", "email", "source", "assigned_to", "status", "notes", "lead_type",
+    "course_name", "internship_name", "business_requirement", "service",
+  ]);
+  if (lead.lead_category !== "business") alreadyShown.add("qualification");
+  if (lead.lead_category === "internship") alreadyShown.add("program_duration");
+  if (lead.lead_category === "business") {
+    alreadyShown.add("business_name");
+    alreadyShown.add("company");
+  }
+  return (form?.fields || []).filter((field) => {
+    const value = fieldValue(lead, field.key);
+    return (field.key.startsWith("cf_") ? field.show_detail !== false : field.visible) && !alreadyShown.has(field.key) && value !== null && value !== undefined && value !== "";
+  }).map((field) => ({
+    key: field.key,
+    label: field.label,
+    value: fieldDisplay(field, fieldValue(lead, field.key)),
+  }));
 }
 
 function categoryFromSearch(searchParams) {
@@ -959,10 +1064,6 @@ function smartFiltersFromSearch(searchParams) {
   };
 }
 
-function smartStatusLabel(value) {
-  return smartStatusOptions.find((option) => option.value === (value === "all" ? "" : value))?.label || sentenceCase(value);
-}
-
 function categoryTabIcon(value) {
   if (value === "project") return <IconBriefcase size={19} />;
   if (value === "internship") return <IconUserCheck size={19} />;
@@ -970,17 +1071,9 @@ function categoryTabIcon(value) {
   return <IconLayoutList size={19} />;
 }
 
-function sourceLabel(value, sourceSystem) {
+function sourceLabel(value, sourceSystem, choices = fallbackLeadCustomization.sources.map((item) => ({ value: item.key, label: item.label }))) {
   if (sourceSystem === "google_form") return "Google Form";
-  return sources.find((item) => item.value === value)?.label || "Unknown";
-}
-
-function parseOptions(value, fallback) {
-  const items = String(value || "")
-    .split(/\r?\n/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-  return items.length ? items : fallback;
+  return choices.find((item) => item.value === value)?.label || sentenceCase(value || "Unknown");
 }
 
 function interestName(lead) {

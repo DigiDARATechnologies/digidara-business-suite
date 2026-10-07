@@ -76,6 +76,19 @@ TOOL_REGISTRY = {
 
 READ_TOOLS = ("lead_search", "lead_get", "customer_search", "customer_get", "task_search", "campaign_search", "workflow_search", "employee_search", "settings_get")
 
+# Keep the existing guarded tools; add a validated nested custom-values object.
+from dataclasses import replace
+for _tool in ("lead_create", "lead_update", "customer_update", "task_create", "task_update"):
+    TOOL_REGISTRY[_tool] = replace(TOOL_REGISTRY[_tool], allowed=TOOL_REGISTRY[_tool].allowed + ("custom_fields", "lead_form_key") if _tool.startswith("lead_") else TOOL_REGISTRY[_tool].allowed + ("custom_fields",))
+TOOL_REGISTRY["lead_convert_to_customer"] = replace(TOOL_REGISTRY["lead_convert_to_customer"], allowed=("custom_fields",))
+TOOL_REGISTRY["customer_create"] = replace(TOOL_REGISTRY["customer_create"], allowed=("lead_id", "custom_fields"))
+
+
+def tenant_field_catalog(tenant_id):
+    from services.lead_customization_service import config_for_tenant
+    config = config_for_tenant(tenant_id)
+    return {"business_neutral": config.get("business_neutral", False), "lead_forms": config["forms"], "entities": config.get("entities", {}), "sources": config["sources"], "stages": config["statuses"], "instruction": "Use only configured field identifiers and active option identifiers inside custom_fields. Never invent fields or choices. Ask for missing applicable required values. Preserve archived values; do not select disabled options."}
+
 
 def capability_payload(user):
     tools = []
@@ -129,7 +142,10 @@ def execute_action(action, user, tenant_id):
     tool, record_id = action.tool, action.target_id
 
     if tool == "task_create" or tool == "meeting_schedule":
+        from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
+        validate_custom_values(changes, config_for_tenant(tenant_id), "tasks")
         task = Task(tenant_id=tenant_id, created_by=user.id)
+        apply_custom_values(task, {"custom_fields": changes["custom_fields"]})
         _apply(task, changes)
         task.assigned_to = int(changes.get("assigned_to") or user.id)
         _ensure_user(task.assigned_to, tenant_id)
@@ -147,6 +163,9 @@ def execute_action(action, user, tenant_id):
             if task.dependency_task and task.dependency_task.status != "done": raise ToolError(f"Complete dependency first: {task.dependency_task.title}")
             task.status, task.completed_at = "done", datetime.utcnow()
         else:
+            from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
+            validate_custom_values(changes, config_for_tenant(tenant_id), "tasks", existing=task)
+            apply_custom_values(task, {"custom_fields": changes["custom_fields"]})
             if "assigned_to" in changes: _ensure_user(int(changes["assigned_to"]), tenant_id)
             _apply(task, changes); _task_dates(task, changes); _validate_task_relations(task, tenant_id)
             if task.assigned_to and task.assigned_to != old_assignee:
@@ -155,7 +174,13 @@ def execute_action(action, user, tenant_id):
         return task
 
     if tool == "lead_create":
+        from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_manual_lead
+        config = config_for_tenant(tenant_id)
+        form = validate_manual_lead(changes, config)
+        changes["lead_form_key"] = form["key"]
+        changes["lead_category"] = form["kind"]
         lead = Lead(tenant_id=tenant_id, service=changes.get("service") or changes.get("course_name") or changes.get("internship_name") or changes.get("business_requirement") or "General enquiry")
+        apply_custom_values(lead, changes)
         _apply(lead, changes); lead.assigned_to = int(changes.get("assigned_to") or user.id); _ensure_user(lead.assigned_to, tenant_id)
         from routes.leads import normalize_consent, normalize_lead
         normalize_lead(lead); normalize_consent(lead, changes, user.id)
@@ -172,12 +197,17 @@ def execute_action(action, user, tenant_id):
             from services.lead_scoring_service import score_and_apply_lead
             score_and_apply_lead(lead); return lead
         if tool == "lead_convert_to_customer":
+            from routes.leads import customer_conversion_data
+            customer_conversion_data(lead, changes.get("custom_fields"))
             lead.status, lead.probability = "won", 100
             from routes.leads import convert_won_lead_to_customer
-            customer = convert_won_lead_to_customer(lead)
+            customer = convert_won_lead_to_customer(lead, changes.get("custom_fields"))
             db.session.flush(); return customer
         from routes.leads import normalize_consent, normalize_lead
         from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
+        from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_manual_lead
+        validate_manual_lead(changes, config_for_tenant(tenant_id), existing=lead)
+        apply_custom_values(lead, changes)
         previous_signature = lead_scoring_signature(lead)
         old_assignee = lead.assigned_to
         _apply(lead, changes); normalize_lead(lead); normalize_consent(lead, changes, user.id)
@@ -193,13 +223,19 @@ def execute_action(action, user, tenant_id):
         lead = _record(Lead, tenant_id, int(changes["lead_id"])); _staff_scope(lead, user)
         if lead.status != "won": raise ToolError("The lead must be won before creating a customer.")
         customer = Customer.query.filter_by(tenant_id=tenant_id, lead_id=lead.id).first()
+        from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
+        validate_custom_values(changes, config_for_tenant(tenant_id), "customers", existing=customer)
         if not customer:
             customer = Customer(tenant_id=tenant_id, lead_id=lead.id, name=lead.name, phone=lead.phone, email=lead.email, company=lead.company, service=lead.service, value=lead.deal_value or 0, assigned_to=lead.assigned_to, notes=lead.notes)
             db.session.add(customer); db.session.flush()
+        apply_custom_values(customer, {"custom_fields": changes["custom_fields"]})
         return customer
     if tool.startswith("customer_"):
         customer = _record(Customer, tenant_id, record_id); _staff_scope(customer, user)
         if tool == "customer_delete": db.session.delete(customer); return None
+        from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
+        validate_custom_values(changes, config_for_tenant(tenant_id), "customers", existing=customer)
+        apply_custom_values(customer, {"custom_fields": changes["custom_fields"]})
         if "assigned_to" in changes: _ensure_user(int(changes["assigned_to"]), tenant_id)
         _apply(customer, changes)
         if "last_contact" in changes: customer.last_contact = parse_date(changes["last_contact"]) if changes["last_contact"] else None
@@ -236,6 +272,8 @@ def execute_action(action, user, tenant_id):
 
     if tool == "workflow_create":
         rule = WorkflowRule(tenant_id=tenant_id, created_by=user.id, name=changes["name"], entity_type=changes.get("entity_type") or "lead", trigger_type=changes.get("trigger_type") or "status_changed", actions=_json(changes.get("actions") or []), trigger_config=_json(changes.get("trigger_config") or {}), conditions=_json(changes.get("conditions") or {}), is_active=1 if changes.get("is_active", True) else 0)
+        from routes.workflows import normalize
+        normalize(rule, changes)
         db.session.add(rule); db.session.flush(); return rule
     if tool.startswith("workflow_"):
         rule = _record(WorkflowRule, tenant_id, record_id)
@@ -246,16 +284,15 @@ def execute_action(action, user, tenant_id):
         if tool == "workflow_enable": rule.is_active = 1
         elif tool == "workflow_disable": rule.is_active = 0
         else:
-            _apply(rule, changes)
-            for key in ("actions", "trigger_config", "conditions"):
-                if key in changes: setattr(rule, key, _json(changes[key]))
+            from routes.workflows import normalize
+            normalize(rule, changes)
         return rule
 
     if tool == "employee_create":
         email = str(changes["email"]).strip().lower()
         if User.query.filter_by(tenant_id=tenant_id, email=email).first(): raise ToolError("An employee with that email already exists.")
         role_key = str(changes.get("role") or "staff").lower()
-        if role_key not in {"admin", "staff"} and not Role.query.filter_by(tenant_id=tenant_id, key=role_key, is_active=1).first(): raise ToolError("Choose an active CRM role.")
+        if role_key not in {"admin", "staff"} and not Role.query.filter_by(key=role_key, is_active=1).first(): raise ToolError("Choose an active CRM role.")
         employee = User(tenant_id=tenant_id, name=changes["name"], email=email, phone=changes.get("phone"), branch=changes.get("branch"), department=changes.get("department"), role=changes.get("role") or "staff", avatar_initials="".join(x[0] for x in changes["name"].split()[:2]).upper())
         temporary_password = secrets.token_urlsafe(12)
         employee.login_id = email.split("@")[0]; employee.set_password(temporary_password); db.session.add(employee); db.session.flush()
@@ -292,7 +329,7 @@ def execute_action(action, user, tenant_id):
 
 def _apply(row, changes):
     for key, value in changes.items():
-        if key != "password": setattr(row, key, value)
+        if key not in {"password", "custom_fields"}: setattr(row, key, value)
 
 
 def _task_dates(task, changes):

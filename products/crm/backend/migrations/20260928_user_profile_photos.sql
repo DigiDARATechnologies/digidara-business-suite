@@ -25,11 +25,4 @@ DELIMITER ;
 
 CALL add_column_if_missing('users', 'avatar_url', 'MEDIUMTEXT NULL AFTER `avatar_color`');
 
--- Keep customer export aligned with the tenant role permission matrix.
-INSERT IGNORE INTO role_permissions (tenant_id, role, page_key, action, allowed)
-SELECT id, 'admin', 'customers', 'export', 1 FROM tenants;
-
-INSERT IGNORE INTO role_permissions (tenant_id, role, page_key, action, allowed)
-SELECT id, 'staff', 'customers', 'export', 0 FROM tenants;
-
 DROP PROCEDURE IF EXISTS add_column_if_missing;

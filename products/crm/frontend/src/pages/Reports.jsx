@@ -6,12 +6,15 @@ import api from "../api/client";
 import Card from "../components/UI/Card.jsx";
 import KpiCard from "../components/UI/KpiCard.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
+import { can } from "../permissions.js";
 
 const periods = [{ key: "30", label: "30 days" }, { key: "90", label: "90 days" }, { key: "180", label: "6 months" }, { key: "365", label: "12 months" }, { key: "all", label: "All time" }];
 const emptyReport = { period: {}, summary: {}, categories: [], sources: [], loss_reasons: [], trend: [], aging: [], employees: [], actions: [], pipeline: [], conversion_insights: {} };
 const tooltipStyle = { background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: 10, color: "var(--text)" };
 
 export default function Reports() {
+  const { user } = useAuth();
   const [period, setPeriod] = useState("90");
   const [data, setData] = useState(emptyReport);
   const [loading, setLoading] = useState(true);
@@ -46,7 +49,7 @@ export default function Reports() {
   return <div className="page reports-page">
     <section className="report-owner-intro">
       <div><span>Business operating report</span><h2>Growth quality and execution health</h2><p>Understand which business lines and sources convert, why enquiries are lost and where the team needs intervention—without revenue noise.</p></div>
-      <button className="btn primary report-export" disabled={exporting} onClick={download}><IconDownload size={18} /> {exporting ? "Preparing..." : "Export this view"}</button>
+      {can(user, "reports", "export") && <button className="btn primary report-export" disabled={exporting} onClick={download}><IconDownload size={18} /> {exporting ? "Preparing..." : "Export this view"}</button>}
     </section>
 
     <section className="report-toolbar" aria-label="Report period">
@@ -69,9 +72,9 @@ export default function Reports() {
     <div className="report-section-heading"><div><span>Performance</span><h2>Demand and conversion movement</h2></div><p>Wins and losses use the current outcome of leads created in the selected period.</p></div>
     <div className="report-chart-grid">
       <Card className="report-chart-card"><h3>Lead movement</h3><p>Monthly acquisition with the wins and losses recorded in each month.</p><ResponsiveContainer width="100%" height={300}><LineChart data={data.trend} margin={{ top: 10, right: 12, left: -18, bottom: 2 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--border)" }} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 11 }} tickLine={false} axisLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 12 }} /><Line type="monotone" dataKey="leads" name="Leads added" stroke="var(--primary)" strokeWidth={3} /><Line type="monotone" dataKey="won" name="Won" stroke="var(--teal)" strokeWidth={3} /><Line type="monotone" dataKey="lost" name="Lost" stroke="var(--red)" strokeWidth={3} /></LineChart></ResponsiveContainer></Card>
-      <Card className="report-chart-card"><h3>Business-line performance</h3><p>Compare course, internship and client-project outcomes.</p><ResponsiveContainer width="100%" height={300}><BarChart data={data.categories} margin={{ top: 10, right: 8, left: -18, bottom: 2 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--border)" }} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 11 }} tickLine={false} axisLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="leads" name="Leads" fill="var(--primary)" radius={[5, 5, 0, 0]} /><Bar dataKey="won" name="Won" fill="var(--teal)" radius={[5, 5, 0, 0]} /><Bar dataKey="lost" name="Lost" fill="var(--red)" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></Card>
+      {data.categories.length > 0 && <Card className="report-chart-card"><h3>Category performance</h3><p>Compare outcomes using your configured business categories.</p><ResponsiveContainer width="100%" height={300}><BarChart data={data.categories} margin={{ top: 10, right: 8, left: -18, bottom: 2 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tick={{ fill: "var(--text2)", fontSize: 11 }} tickLine={false} axisLine={{ stroke: "var(--border)" }} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 11 }} tickLine={false} axisLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="leads" name="Leads" fill="var(--primary)" radius={[5, 5, 0, 0]} /><Bar dataKey="won" name="Won" fill="var(--teal)" radius={[5, 5, 0, 0]} /><Bar dataKey="lost" name="Lost" fill="var(--red)" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></Card>}
     </div>
-    <BusinessLineCards rows={data.categories} />
+    {data.categories.length > 0 && <BusinessLineCards rows={data.categories} />}
 
     <div className="report-section-heading"><div><span>Sales conversion</span><h2>How the team converts assigned leads</h2></div><p>Compare salesperson outcomes, conversion speed and follow-up discipline—not activity volume alone.</p></div>
     <ConversionIntelligence insights={data.conversion_insights} />

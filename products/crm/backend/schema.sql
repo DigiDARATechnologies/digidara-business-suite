@@ -4,21 +4,21 @@
 -- Run this full file in MySQL Workbench to create the database
 -- used by the Flask + React CRM application.
 --
--- Database/schema name: digidara_crm12
+-- Database/schema name: digidara_crm13
 --
 -- Backend .env format:
 -- DB_HOST=localhost
 -- DB_PORT=3306
--- DB_USER=crm_app (create a dedicated account with only CRM schema privileges)
+-- DB_USER=root
 -- DB_PASSWORD=YOUR_MYSQL_PASSWORD
--- DB_NAME=digidara_crm12
+-- DB_NAME=digidara_crm13
 -- ============================================================
 
-CREATE DATABASE IF NOT EXISTS digidara_crm12
+CREATE DATABASE IF NOT EXISTS digidara_crm13
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 
-USE digidara_crm12;
+USE digidara_crm13;
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
@@ -30,6 +30,22 @@ DROP TABLE IF EXISTS program_enrollments;
 
 -- Create order is parent tables first.
 
+CREATE TABLE IF NOT EXISTS roles (
+    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `key`       VARCHAR(30) NOT NULL,
+    label       VARCHAR(80) NOT NULL,
+    description VARCHAR(255) NULL,
+    is_system   TINYINT(1) NOT NULL DEFAULT 0,
+    is_active   TINYINT(1) NOT NULL DEFAULT 1,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_roles_key (`key`),
+    KEY idx_roles_active_label (is_active, label),
+    CONSTRAINT chk_roles_system CHECK (is_system IN (0, 1)),
+    CONSTRAINT chk_roles_active CHECK (is_active IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS tenants (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
     name       VARCHAR(190) NOT NULL,
@@ -40,24 +56,6 @@ CREATE TABLE IF NOT EXISTS tenants (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_tenants_slug (slug)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS roles (
-    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    tenant_id   INT UNSIGNED NOT NULL DEFAULT 1,
-    `key`       VARCHAR(30) NOT NULL,
-    label       VARCHAR(80) NOT NULL,
-    description VARCHAR(255) NULL,
-    is_system   TINYINT(1) NOT NULL DEFAULT 0,
-    is_active   TINYINT(1) NOT NULL DEFAULT 1,
-    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_roles_tenant_key (tenant_id, `key`),
-    CONSTRAINT fk_roles_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE,
-    KEY idx_roles_active_label (is_active, label),
-    CONSTRAINT chk_roles_system CHECK (is_system IN (0, 1)),
-    CONSTRAINT chk_roles_active CHECK (is_active IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Seed row so id=1 is a known, stable legacy tenant for any environment that runs this fresh-install script
@@ -82,12 +80,16 @@ CREATE TABLE IF NOT EXISTS users (
     last_login      DATETIME NULL,
     otp_secret      VARCHAR(255) NULL,
     otp_enabled     TINYINT(1) NOT NULL DEFAULT 1,
+    signup_method   VARCHAR(30) NOT NULL DEFAULT 'admin_created',
+    terms_accepted_at DATETIME(6) NULL,
+    privacy_accepted_at DATETIME(6) NULL,
+    consent_version VARCHAR(30) NULL,
 
     PRIMARY KEY (id),
     KEY idx_users_tenant (tenant_id),
     CONSTRAINT fk_users_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
     UNIQUE KEY uq_users_tenant_login_id (tenant_id, login_id),
-    UNIQUE KEY uq_users_tenant_email (tenant_id, email),
+    UNIQUE KEY uq_users_email (email),
     KEY idx_users_role (role),
     KEY idx_users_active (is_active),
     CONSTRAINT chk_users_is_active CHECK (is_active IN (0, 1)),
@@ -166,7 +168,7 @@ CREATE TABLE IF NOT EXISTS user_identities (
     last_login_at    DATETIME NULL,
 
     PRIMARY KEY (id),
-    UNIQUE KEY uq_user_identities_provider_subject_tenant (provider, issuer, provider_subject, tenant_id),
+    UNIQUE KEY uq_user_identities_provider_subject (provider, issuer, provider_subject),
     UNIQUE KEY uq_user_identities_tenant_user_provider (tenant_id, user_id, provider),
     KEY idx_user_identities_tenant_email (tenant_id, provider_email),
     CONSTRAINT fk_user_identities_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
@@ -176,7 +178,7 @@ CREATE TABLE IF NOT EXISTS user_identities (
 
 CREATE TABLE IF NOT EXISTS oauth_login_transactions (
     id          VARCHAR(36) NOT NULL,
-    tenant_id   INT UNSIGNED NOT NULL,
+    tenant_id   INT UNSIGNED NULL,
     provider    VARCHAR(30) NOT NULL,
     state_hash  CHAR(64) NOT NULL,
     nonce       VARCHAR(128) NOT NULL,
@@ -192,34 +194,25 @@ CREATE TABLE IF NOT EXISTS oauth_login_transactions (
     CONSTRAINT fk_oauth_login_transactions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS google_signup_transactions (
-    id           VARCHAR(36) NOT NULL,
-    state_hash   CHAR(64) NOT NULL,
-    nonce        VARCHAR(128) NOT NULL,
-    company_name VARCHAR(120) NOT NULL,
-    expires_at   DATETIME(6) NOT NULL,
-    consumed_at  DATETIME(6) NULL,
-    created_at   DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_google_signup_transactions_state (state_hash),
-    KEY idx_google_signup_transactions_expires (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS oauth_signup_transactions (
+    id                VARCHAR(36) NOT NULL,
+    provider          VARCHAR(30) NOT NULL,
+    state_hash        CHAR(64) NOT NULL,
+    nonce             VARCHAR(128) NOT NULL,
+    organization_name VARCHAR(150) NOT NULL,
+    consent_version   VARCHAR(30) NOT NULL DEFAULT '2026-09-29',
+    consent_accepted_at DATETIME(6) NOT NULL,
+    expires_at        DATETIME(6) NOT NULL,
+    consumed_at       DATETIME(6) NULL,
+    created_at        DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 
-CREATE TABLE IF NOT EXISTS google_signup_owners (
-    id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    provider_subject VARCHAR(255) NOT NULL,
-    tenant_id        INT UNSIGNED NOT NULL,
-    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uq_google_signup_owners_subject (provider_subject),
-    UNIQUE KEY uq_google_signup_owners_tenant (tenant_id),
-    CONSTRAINT fk_google_signup_owners_tenant FOREIGN KEY (tenant_id)
-        REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT
+    UNIQUE KEY uq_oauth_signup_transactions_state (state_hash),
+    KEY idx_oauth_signup_transactions_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS role_permissions (
     id        INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    tenant_id INT UNSIGNED NOT NULL DEFAULT 1,
     role      VARCHAR(30) NOT NULL,
     page_key  VARCHAR(80) NOT NULL,
     action    VARCHAR(80) NOT NULL,
@@ -228,13 +221,11 @@ CREATE TABLE IF NOT EXISTS role_permissions (
     updated_at DATETIME NULL,
 
     PRIMARY KEY (id),
-    UNIQUE KEY uq_role_permissions_scope (tenant_id, role, page_key, action),
-    KEY idx_role_permissions_tenant (tenant_id),
+    UNIQUE KEY uq_role_permissions_scope (role, page_key, action),
     KEY idx_role_permissions_role (role),
     KEY idx_role_permissions_page (page_key),
     KEY idx_role_permissions_updated (role, updated_at),
-    CONSTRAINT chk_role_permissions_allowed CHECK (allowed IN (0, 1)),
-    CONSTRAINT fk_role_permissions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
+    CONSTRAINT chk_role_permissions_allowed CHECK (allowed IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS leads (
@@ -246,6 +237,7 @@ CREATE TABLE IF NOT EXISTS leads (
     company              VARCHAR(190) NULL,
     service              VARCHAR(190) NOT NULL,
     lead_category        VARCHAR(30) NOT NULL DEFAULT 'course',
+    lead_form_key        VARCHAR(40) NULL,
     qualification        VARCHAR(190) NULL,
     program_duration     VARCHAR(50) NULL,
     course_name          VARCHAR(190) NULL,
@@ -262,6 +254,11 @@ CREATE TABLE IF NOT EXISTS leads (
     lost_reason_detail   TEXT NULL,
     assigned_to          INT UNSIGNED NULL,
     notes                TEXT NULL,
+    lead_type            VARCHAR(120) NOT NULL DEFAULT 'Unclassified',
+    lead_type_status     VARCHAR(30) NOT NULL DEFAULT 'pending',
+    lead_type_error      VARCHAR(255) NULL,
+    lead_type_classified_at DATETIME NULL,
+    custom_fields_json   LONGTEXT NULL,
     ai_score             INT NULL,
     ai_reason            TEXT NULL,
     ai_score_factors     TEXT NULL,
@@ -316,8 +313,7 @@ CREATE TABLE IF NOT EXISTS leads (
     CONSTRAINT fk_leads_assigned_to
         FOREIGN KEY (assigned_to) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE SET NULL,
-    CONSTRAINT chk_leads_category CHECK (lead_category IN ('course', 'internship', 'business')),
-    CONSTRAINT chk_leads_source CHECK (source IN ('website', 'chatbot', 'whatsapp', 'email', 'inperson')),
+    CONSTRAINT chk_leads_category CHECK (lead_category IN ('course', 'internship', 'business', 'generic')),
     CONSTRAINT chk_leads_tag CHECK (tag IN ('new', 'hot', 'warm', 'cold')),
     CONSTRAINT chk_leads_status CHECK (status IN ('new', 'contacted', 'qualified', 'won', 'lost', 'converted', 'closed', 'not_interested')),
     CONSTRAINT chk_leads_deal_value CHECK (deal_value >= 0),
@@ -1167,6 +1163,9 @@ CREATE TABLE IF NOT EXISTS company_settings (
     course_name_options        TEXT NULL,
     internship_name_options    TEXT NULL,
     business_service_options   TEXT NULL,
+    employee_branch_options    TEXT NULL,
+    employee_department_options TEXT NULL,
+    lead_customization_json    LONGTEXT NULL,
     ai_followups_enabled       TINYINT(1) NOT NULL DEFAULT 0,
     ai_followup_hot_interval_days INT NOT NULL DEFAULT 2,
     ai_followup_warm_interval_days INT NOT NULL DEFAULT 4,
@@ -1383,6 +1382,17 @@ CALL add_column_if_missing('company_settings', 'gmail_app_password', 'VARCHAR(25
 CALL add_column_if_missing('company_settings', 'course_name_options', 'TEXT NULL');
 CALL add_column_if_missing('company_settings', 'internship_name_options', 'TEXT NULL');
 CALL add_column_if_missing('company_settings', 'business_service_options', 'TEXT NULL');
+CALL add_column_if_missing('company_settings', 'employee_branch_options', 'TEXT NULL');
+CALL add_column_if_missing('company_settings', 'employee_department_options', 'TEXT NULL');
+CALL add_column_if_missing('company_settings', 'lead_customization_json', 'LONGTEXT NULL');
+CALL add_column_if_missing('leads', 'lead_type', 'VARCHAR(120) NOT NULL DEFAULT ''Unclassified''');
+CALL add_column_if_missing('leads', 'lead_type_status', 'VARCHAR(30) NOT NULL DEFAULT ''pending''');
+CALL add_column_if_missing('leads', 'lead_type_error', 'VARCHAR(255) NULL');
+CALL add_column_if_missing('leads', 'lead_type_classified_at', 'DATETIME NULL');
+CALL add_column_if_missing('leads', 'custom_fields_json', 'LONGTEXT NULL');
+CALL add_column_if_missing('customers', 'custom_fields_json', 'LONGTEXT NULL');
+CALL add_column_if_missing('tasks', 'custom_fields_json', 'LONGTEXT NULL');
+CALL add_column_if_missing('leads', 'lead_form_key', 'VARCHAR(40) NULL');
 CALL add_column_if_missing('company_settings', 'ai_followups_enabled', 'TINYINT(1) NOT NULL DEFAULT 0');
 CALL add_column_if_missing('company_settings', 'ai_followup_hot_interval_days', 'INT NOT NULL DEFAULT 2');
 CALL add_column_if_missing('company_settings', 'ai_followup_warm_interval_days', 'INT NOT NULL DEFAULT 4');
@@ -1400,6 +1410,12 @@ CALL add_column_if_missing('users', 'phone', 'VARCHAR(40) NULL');
 CALL add_column_if_missing('users', 'otp_secret', 'VARCHAR(255) NULL');
 CALL add_column_if_missing('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('users', 'avatar_url', 'MEDIUMTEXT NULL');
+CALL add_column_if_missing('users', 'signup_method', 'VARCHAR(30) NOT NULL DEFAULT ''admin_created''');
+CALL add_column_if_missing('users', 'terms_accepted_at', 'DATETIME(6) NULL');
+CALL add_column_if_missing('users', 'privacy_accepted_at', 'DATETIME(6) NULL');
+CALL add_column_if_missing('users', 'consent_version', 'VARCHAR(30) NULL');
+CALL add_column_if_missing('oauth_signup_transactions', 'consent_version', 'VARCHAR(30) NOT NULL DEFAULT ''2026-09-29''');
+CALL add_column_if_missing('oauth_signup_transactions', 'consent_accepted_at', 'DATETIME(6) NULL');
 CALL modify_column_if_exists('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('login_otp_challenges', 'send_attempts', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0');
 CALL add_column_if_missing('login_otp_challenges', 'delivery_status', 'VARCHAR(20) NOT NULL DEFAULT ''pending''');
@@ -1411,6 +1427,8 @@ CALL add_index_if_missing(
 );
 CALL drop_check_if_exists('users', 'chk_users_role');
 CALL drop_check_if_exists('role_permissions', 'chk_role_permissions_role');
+-- Lead Sources are tenant-defined stable keys; do not restrict them globally.
+CALL drop_check_if_exists('leads', 'chk_leads_source');
 CALL add_column_if_missing('role_permissions', 'updated_by', 'INT UNSIGNED NULL');
 CALL add_column_if_missing('role_permissions', 'updated_at', 'DATETIME NULL');
 CALL add_index_if_missing(
@@ -1529,8 +1547,8 @@ CALL add_column_if_missing('ai_interactions', 'is_pinned', 'TINYINT(1) NOT NULL 
 
 -- Consolidate the retired AI Copilot permission key into the current AI Chat
 -- key without overwriting an already configured AI Chat permission.
-INSERT IGNORE INTO role_permissions (tenant_id, role, page_key, action, allowed, updated_by, updated_at)
-SELECT tenant_id, role, 'ai_chat', action, allowed, updated_by, updated_at
+INSERT IGNORE INTO role_permissions (role, page_key, action, allowed, updated_by, updated_at)
+SELECT role, 'ai_chat', action, allowed, updated_by, updated_at
 FROM role_permissions
 WHERE page_key = 'ai_copilot';
 
@@ -1629,11 +1647,6 @@ WHERE id = 1
   AND (google_review_url IS NULL OR google_review_url = '' OR google_review_url = 'https://g.page/r/example');
 
 UPDATE company_settings
-SET course_name_options = 'GenAI Course\nPython Full Stack\nAI Training'
-WHERE id = 1
-  AND (course_name_options IS NULL OR course_name_options = '');
-
-UPDATE company_settings
 SET internship_name_options = 'AI Internship\nML / Data Science\nWeb Development Internship'
 WHERE id = 1
   AND (internship_name_options IS NULL OR internship_name_options = '');
@@ -1642,6 +1655,14 @@ UPDATE company_settings
 SET business_service_options = 'AI Product Development\nDigital Marketing\nAI Consulting\nWebsite Development\nSoftware Development'
 WHERE id = 1
   AND (business_service_options IS NULL OR business_service_options = '');
+
+UPDATE company_settings
+SET employee_branch_options = 'Coimbatore\nChennai\nBengaluru\nRemote'
+WHERE employee_branch_options IS NULL OR employee_branch_options = '';
+
+UPDATE company_settings
+SET employee_department_options = 'Sales\nMarketing\nSupport\nManagement\nTraining\nOperations'
+WHERE employee_department_options IS NULL OR employee_department_options = '';
 
 UPDATE leads
 SET program_duration = NULL
@@ -1803,7 +1824,9 @@ INSERT INTO company_settings
         gmail_app_password,
         course_name_options,
         internship_name_options,
-        business_service_options
+        business_service_options,
+        employee_branch_options,
+        employee_department_options
     )
 VALUES
     (
@@ -1820,9 +1843,11 @@ VALUES
         '1234567890',
         'info@digidaratechnologies.com',
         '',
-        'GenAI Course\nPython Full Stack\nAI Training',
+        '',
         'AI Internship\nML / Data Science\nWeb Development Internship',
-        'AI Product Development\nDigital Marketing\nAI Consulting\nWebsite Development\nSoftware Development'
+        'AI Product Development\nDigital Marketing\nAI Consulting\nWebsite Development\nSoftware Development',
+        'Coimbatore\nChennai\nBengaluru\nRemote',
+        'Sales\nMarketing\nSupport\nManagement\nTraining\nOperations'
     )
 ON DUPLICATE KEY UPDATE
     tagline = VALUES(tagline),
@@ -1830,7 +1855,6 @@ ON DUPLICATE KEY UPDATE
     phone = VALUES(phone),
     gst_number = VALUES(gst_number),
     google_review_url = VALUES(google_review_url),
-    course_name_options = VALUES(course_name_options),
     internship_name_options = VALUES(internship_name_options),
     business_service_options = VALUES(business_service_options);
 
@@ -1899,7 +1923,7 @@ WHERE agency_id = 2 AND type = 'whatsapp';
 
 -- Quick check after running:
 -- SHOW DATABASES;
--- USE digidara_crm12;
+-- USE digidara_crm13;
 -- SHOW TABLES;
 -- SELECT id, name, email, role FROM users;
  

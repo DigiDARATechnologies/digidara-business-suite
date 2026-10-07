@@ -7,13 +7,10 @@ from extensions import db
 class User(db.Model):
     __tablename__ = "users"
     __table_args__ = (
-        # Phase 2: uniqueness is per-tenant, not global -- two different
-        # tenants may each have their own user with the same email/login_id.
-        # (Login-flow disambiguation for that case is an explicit, documented
-        # forward-looking gap -- see migrations/20260917_tenant_query_scoping.sql
-        # -- not needed until a second real tenant with overlapping emails is
-        # provisioned.)
-        db.UniqueConstraint("tenant_id", "email", name="uq_users_tenant_email"),
+        # A person may have exactly one CRM account. Roles belong to that
+        # account and must be changed in-place instead of creating another
+        # user in a different workspace.
+        db.UniqueConstraint("email", name="uq_users_email"),
         db.UniqueConstraint("tenant_id", "login_id", name="uq_users_tenant_login_id"),
     )
 
@@ -35,6 +32,10 @@ class User(db.Model):
     last_login = db.Column(db.DateTime)
     otp_secret = db.Column(db.Text)
     otp_enabled = db.Column(db.Integer, default=1)
+    signup_method = db.Column(db.String(30), nullable=False, default="admin_created")
+    terms_accepted_at = db.Column(db.DateTime)
+    privacy_accepted_at = db.Column(db.DateTime)
+    consent_version = db.Column(db.String(30))
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password, method="pbkdf2:sha256")
@@ -59,4 +60,5 @@ class User(db.Model):
             "is_active": bool(self.is_active),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "last_login": self.last_login.isoformat() if self.last_login else None,
+            "signup_method": self.signup_method,
         }

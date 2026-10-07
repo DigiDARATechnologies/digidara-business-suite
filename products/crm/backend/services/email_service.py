@@ -9,12 +9,11 @@ from services.integration_service import integration_config
 
 
 def email_credentials():
-    tenant_id = current_tenant_id()
-    settings = CompanySettings.query.filter_by(tenant_id=tenant_id).first()
+    settings = CompanySettings.query.filter_by(tenant_id=current_tenant_id()).first()
     configured = integration_config("gmail")
     host = current_app.config.get("SMTP_HOST") or configured.get("smtp_host") or "smtp.gmail.com"
-    user = (current_app.config.get("SMTP_USER") if tenant_id == 1 else None) or configured.get("from_email") or (settings.gmail_address if settings else "")
-    password = (current_app.config.get("SMTP_PASS") if tenant_id == 1 else None) or configured.get("app_password") or (settings.gmail_app_password if settings else "")
+    user = current_app.config.get("SMTP_USER") or configured.get("from_email") or (settings.gmail_address if settings else "")
+    password = current_app.config.get("SMTP_PASS") or configured.get("app_password") or (settings.gmail_app_password if settings else "")
     try:
         port = int(configured.get("smtp_port") or current_app.config.get("SMTP_PORT", 587))
     except (TypeError, ValueError):

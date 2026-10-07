@@ -13,7 +13,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import AIActionLog, Lead, RolePermission, Task, Tenant, User
+from models import AIActionLog, Lead, RolePermission, Task, Tenant, User, WorkflowRule
 
 
 class AIWriteActionsTestCase(unittest.TestCase):
@@ -126,11 +126,113 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         action = AIActionLog.query.one()
         self.assertEqual(action.tool, "lead_create")
-        self.assertEqual(json.loads(action.payload), {"name": "Vinitha", "phone": "7358237370", "source": "referral", "city": "Chennai"})
+        self.assertEqual(json.loads(action.payload), {
+            "name": "Vinitha", "phone": "7358237370", "source": "referral", "city": "Chennai",
+        })
         confirmed = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers)
-        self.assertEqual(confirmed.status_code, 200, confirmed.get_json())
+        self.assertEqual(confirmed.status_code, 200)
         lead = Lead.query.filter_by(name="Vinitha", tenant_id=1).one()
         self.assertEqual(lead.phone, "7358237370")
+        self.assertEqual(lead.city, "Chennai")
+
+    def test_local_planner_updates_and_deletes_lead_by_exact_name(self):
+        update = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Update lead Prospective Client city to Bengaluru deal value to 50000"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(update.status_code, 200)
+        action = AIActionLog.query.one()
+        self.assertEqual(json.loads(action.payload), {"city": "Bengaluru", "deal_value": 50000})
+        confirmed = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers)
+        self.assertEqual(confirmed.status_code, 200, confirmed.get_json())
+        self.assertEqual(db.session.get(Lead, self.lead.id).city, "Bengaluru")
+
+        deleted = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Delete lead Prospective Client"}, headers=self.admin_headers,
+        )
+        delete_action = AIActionLog.query.filter_by(tool="lead_delete").one()
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(self.client.post(f"/api/ai-chat/actions/{delete_action.id}/confirm", headers=self.admin_headers).status_code, 200)
+        deleted_lead_id = delete_action.target_id
+        self.assertIsNone(db.session.get(Lead, deleted_lead_id))
+
+    def test_completed_lead_rename_replaces_confirmation_message(self):
+        self.lead.name = "Prem"
+        db.session.commit()
+
+        proposed = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "can u update the lead name prem to won"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(proposed.status_code, 200)
+        action = AIActionLog.query.one()
+        self.assertEqual(json.loads(action.payload), {"name": "Won"})
+
+        confirmed = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers)
+        self.assertEqual(confirmed.status_code, 200, confirmed.get_json())
+        self.assertEqual(db.session.get(Lead, self.lead.id).name, "Won")
+
+        history = self.client.get(
+            "/api/ai-chat/history",
+            query_string={"conversation_id": proposed.get_json()["conversation_id"]},
+            headers=self.admin_headers,
+        ).get_json()
+        completed = history[0]
+        self.assertEqual(completed["status"], "executed")
+        self.assertEqual(completed["structured"]["notes"], [])
+        self.assertNotIn("action_confirmation", {block["type"] for block in completed["blocks"]})
+        self.assertIn("success", {block["type"] for block in completed["blocks"]})
+
+    def test_local_planner_creates_and_edits_task_for_named_staff(self):
+        proposed = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Create task Call Vinitha for Staff priority is high due tomorrow"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(proposed.status_code, 200)
+        action = AIActionLog.query.one()
+        changes = json.loads(action.payload)
+        self.assertEqual(changes["title"], "Call Vinitha")
+        self.assertEqual(changes["assigned_to"], self.staff.id)
+        self.assertEqual(changes["priority"], "High")
+        confirmed = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers)
+        self.assertEqual(confirmed.status_code, 200, confirmed.get_json())
+        task = Task.query.filter_by(title="Call Vinitha", tenant_id=1).one()
+        self.assertEqual(task.assigned_to, self.staff.id)
+
+        edited = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": f"Update task id {task.id} priority to low status to in_progress"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(edited.status_code, 200)
+        edit_action = AIActionLog.query.filter_by(tool="task_update", target_id=task.id).one()
+        self.assertEqual(self.client.post(f"/api/ai-chat/actions/{edit_action.id}/confirm", headers=self.admin_headers).status_code, 200)
+        self.assertEqual(db.session.get(Task, task.id).priority, "Low")
+        self.assertEqual(db.session.get(Task, task.id).status, "in_progress")
+
+    def test_local_planner_creates_and_disables_workflow(self):
+        proposed = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Create workflow Qualified lead assignment when lead status changes to qualified assign to Staff"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(proposed.status_code, 200)
+        action = AIActionLog.query.one()
+        self.assertEqual(action.tool, "workflow_create")
+        self.assertEqual(self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.admin_headers).status_code, 200)
+        workflow = WorkflowRule.query.filter_by(name="Qualified lead assignment", tenant_id=1).one()
+        self.assertTrue(workflow.is_active)
+
+        disabled = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Disable workflow Qualified lead assignment"}, headers=self.admin_headers,
+        )
+        self.assertEqual(disabled.status_code, 200)
+        disable_action = AIActionLog.query.filter_by(tool="workflow_disable", target_id=workflow.id).one()
+        self.assertEqual(self.client.post(f"/api/ai-chat/actions/{disable_action.id}/confirm", headers=self.admin_headers).status_code, 200)
+        self.assertFalse(db.session.get(WorkflowRule, workflow.id).is_active)
 
     # --- confirm / cancel ---------------------------------------------------
 
@@ -149,7 +251,7 @@ class AIWriteActionsTestCase(unittest.TestCase):
 
     def test_confirm_is_denied_when_permission_was_revoked_after_proposal(self):
         action = self.make_pending_action("task_update", "task", self.task.id, {"priority": "High"}, self.staff.id)
-        db.session.add(RolePermission(tenant_id=1, role="staff", page_key="tasks", action="update", allowed=0))
+        db.session.add(RolePermission(role="staff", page_key="tasks", action="update", allowed=0))
         db.session.commit()
 
         response = self.client.post(f"/api/ai-chat/actions/{action.id}/confirm", headers=self.staff_headers)

@@ -10,17 +10,27 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import ProfileAvatar from "../components/Layout/ProfileAvatar.jsx";
 import { readProfileImage } from "../utils/profileImage.js";
+import PhoneInput from "../components/shared/PhoneInput.jsx";
 
-const emptyEmployee = { name: "", phone: "", email: "", password: "", confirm_password: "", branch: "Coimbatore", department: "sales", role: "staff" };
+const emptyEmployee = { name: "", phone: "", email: "", password: "", confirm_password: "", branch: "", department: "", role: "staff" };
 const emptyRole = { key: "", label: "", description: "", template: "staff", permissions: {} };
-const departments = ["sales", "marketing", "support", "management", "training", "operations"];
-const branches = ["Coimbatore", "Chennai", "Bengaluru", "Remote"];
+
+function uniqueRoles(roles = []) {
+  const seen = new Set();
+  return roles.filter((role) => {
+    const identity = String(role.key || role.label || "").trim().toLowerCase();
+    if (!identity || seen.has(identity)) return false;
+    seen.add(identity);
+    return true;
+  });
+}
 
 export default function Employees() {
   const { user, updateCurrentUser } = useAuth();
   const [tab, setTab] = useState("team");
   const [items, setItems] = useState([]);
   const [roleData, setRoleData] = useState({ roles: [], pages: [] });
+  const [employeeOptions, setEmployeeOptions] = useState({ branches: [], departments: [] });
   const [form, setForm] = useState(emptyEmployee);
   const [roleForm, setRoleForm] = useState(emptyRole);
   const [editing, setEditing] = useState(null);
@@ -31,10 +41,17 @@ export default function Employees() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
 
-  const load = () => Promise.all([api.get("/employees"), api.get("/employees/roles")]).then(([employees, roles]) => {
+  const load = () => Promise.all([api.get("/employees"), api.get("/employees/roles"), api.get("/settings/employee-options")]).then(([employees, roles, options]) => {
+    const normalizedRoles = uniqueRoles(roles.data.roles);
     setItems(employees.data);
-    setRoleData(roles.data);
-    setForm((current) => ({ ...current, role: roles.data.roles.find((role) => role.key === current.role && role.is_active)?.key || roles.data.roles.find((role) => role.key === "staff")?.key || "staff" }));
+    setRoleData({ ...roles.data, roles: normalizedRoles });
+    setEmployeeOptions(options.data);
+    setForm((current) => ({
+      ...current,
+      role: normalizedRoles.find((role) => role.key === current.role && role.is_active)?.key || normalizedRoles.find((role) => role.key === "staff")?.key || "staff",
+      branch: options.data.branches.includes(current.branch) ? current.branch : options.data.branches[0] || "",
+      department: options.data.departments.includes(current.department) ? current.department : options.data.departments[0] || "",
+    }));
   });
   useEffect(() => { load().catch(() => setToast({ type: "error", message: "Could not load CRM users and roles." })); }, []);
 
@@ -52,7 +69,7 @@ export default function Employees() {
     api.post("/employees", form).then(({ data }) => {
       setCreatedLoginId(data.login_id || "");
       setToast({ type: "success", message: `${data.name} can now sign in with ${data.login_id}.` });
-      setForm({ ...emptyEmployee, role: activeRoles.find((role) => role.key === "staff")?.key || activeRoles[0]?.key || "staff" });
+      setForm({ ...emptyEmployee, branch: employeeOptions.branches[0] || "", department: employeeOptions.departments[0] || "", role: activeRoles.find((role) => role.key === "staff")?.key || activeRoles[0]?.key || "staff" });
       setTab("team");
       return load();
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Employee could not be added." }))
@@ -113,6 +130,19 @@ export default function Employees() {
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Role could not be saved." }))
       .finally(() => setSaving(false));
   };
+  const deleteRole = (role) => {
+    const assigned = Number(role.user_count || 0);
+    const reassignment = assigned ? ` ${assigned} assigned employee${assigned === 1 ? "" : "s"} will be moved to Staff.` : "";
+    if (!window.confirm(`Permanently delete the ${role.label} role from the database?${reassignment} This cannot be undone.`)) return;
+    api.delete(`/employees/roles/${role.key}`).then(({ data }) => {
+      setToast({ type: "success", message: data?.message || "Role permanently deleted." });
+      if (roleForm.key === role.key) {
+        setShowRoleForm(false);
+        setRoleForm(emptyRole);
+      }
+      return load();
+    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Role could not be deleted." }));
+  };
 
   return <div className="page employees-page">
     <section className="employee-access-intro"><div><span>CRM access management</span><h2>People, roles and permissions</h2><p>Control who can sign in, what each role can see and who owns daily CRM execution.</p></div><div className="employee-access-count"><strong>{summary.active}</strong><span>Active CRM users</span></div></section>
@@ -122,10 +152,10 @@ export default function Employees() {
     {createdLoginId && <div className="notice employee-login-id"><strong>Login ID created</strong><span>{createdLoginId}</span><button onClick={() => setCreatedLoginId("")}>Dismiss</button></div>}
 
     {tab === "team" && <TeamGrid items={items} canEdit={can(user, "employees", "update")} canDelete={can(user, "employees", "delete")} currentUserId={user?.id} onEdit={setEditing} onDelete={deleteEmployee} />}
-    {tab === "add employee" && can(user, "employees", "create") && <Card className="employee-create-card"><div className="employee-form-head"><div className="employee-form-icon"><IconUserPlus /></div><div><span>New CRM user</span><h2>Create employee access</h2><p>The employee receives a unique login ID and the permissions assigned to the selected role.</p></div></div><EmployeeForm form={form} setForm={setForm} roles={assignableRoles} showPassword={showPassword} setShowPassword={setShowPassword} showConfirm={showConfirm} setShowConfirm={setShowConfirm} onSubmit={saveEmployee} saving={saving} /></Card>}
-    {tab === "roles" && isAdministrator && <RolesWorkspace roles={roleData.roles} onCreate={() => startRole()} onConfigure={startRole} />}
+    {tab === "add employee" && can(user, "employees", "create") && <Card className="employee-create-card"><div className="employee-form-head"><div className="employee-form-icon"><IconUserPlus /></div><div><span>New CRM user</span><h2>Create employee access</h2><p>The employee receives a unique login ID and the permissions assigned to the selected role.</p></div></div><EmployeeForm form={form} setForm={setForm} roles={assignableRoles} branches={employeeOptions.branches} departments={employeeOptions.departments} showPassword={showPassword} setShowPassword={setShowPassword} showConfirm={showConfirm} setShowConfirm={setShowConfirm} onSubmit={saveEmployee} saving={saving} /></Card>}
+    {tab === "roles" && isAdministrator && <RolesWorkspace roles={roleData.roles} onCreate={() => startRole()} onConfigure={startRole} onDelete={deleteRole} />}
 
-    <Modal open={Boolean(editing)} title="Edit CRM user" onClose={() => setEditing(null)}>{editing && <form className="employee-edit-form" onSubmit={saveEdit}><div className="employee-edit-person"><ProfileAvatar user={editing} className="big" /><div><strong>{editing.name}</strong><span>{editing.login_id} · {editing.email}</span></div><div className="employee-photo-actions"><label className="btn ghost"><IconCamera size={16} />{editing.avatar_url ? "Change photo" : "Upload photo"}<input className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={selectEmployeePhoto} /></label>{editing.avatar_url && <button className="danger-btn" type="button" onClick={() => setEditing({ ...editing, avatar_url: null })}>Remove</button>}</div></div><label className="field"><span>Name</span><input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} required /></label><label className="field"><span>Phone</span><input value={editing.phone || ""} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} required /></label><label className="field"><span>Role</span><select disabled={editingSelf || !isAdministrator} value={editing.role_key} onChange={(e) => setEditing({ ...editing, role: e.target.value, role_key: e.target.value })}>{activeRoles.map((role) => <option value={role.key} key={role.key}>{role.label}</option>)}</select>{(editingSelf || !isAdministrator) && <small>{editingSelf ? "Your own role is protected." : "Only an administrator can change roles."}</small>}</label><label className="field"><span>Department</span><select value={editing.department || "sales"} onChange={(e) => setEditing({ ...editing, department: e.target.value })}>{departments.map((value) => <option key={value}>{value}</option>)}</select></label><label className="field"><span>Branch</span><select value={editing.branch || "Coimbatore"} onChange={(e) => setEditing({ ...editing, branch: e.target.value })}>{branches.map((value) => <option key={value}>{value}</option>)}</select></label><label className="employee-active-control"><input type="checkbox" disabled={editingSelf} checked={Boolean(editing.is_active)} onChange={(e) => setEditing({ ...editing, is_active: e.target.checked })} /><span><strong>CRM access active</strong><small>{editingSelf ? "Your own access is protected." : "Inactive users cannot sign in."}</small></span></label><div className="employee-modal-actions"><Button variant="ghost" type="button" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving..." : "Save user"}</Button></div></form>}</Modal>
+    <Modal open={Boolean(editing)} title="Edit CRM user" onClose={() => setEditing(null)}>{editing && <form className="employee-edit-form" onSubmit={saveEdit}><div className="employee-edit-person"><ProfileAvatar user={editing} className="big" /><div><strong>{editing.name}</strong><span>{editing.login_id} · {editing.email}</span></div><div className="employee-photo-actions"><label className="btn ghost"><IconCamera size={16} />{editing.avatar_url ? "Change photo" : "Upload photo"}<input className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={selectEmployeePhoto} /></label>{editing.avatar_url && <button className="danger-btn" type="button" onClick={() => setEditing({ ...editing, avatar_url: null })}>Remove</button>}</div></div><label className="field"><span>Name</span><input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} required /></label><label className="field"><span>Phone</span><PhoneInput value={editing.phone || ""} onChange={(phone) => setEditing({ ...editing, phone })} required /></label><label className="field"><span>Role</span><select disabled={editingSelf || !isAdministrator} value={editing.role_key} onChange={(e) => setEditing({ ...editing, role: e.target.value, role_key: e.target.value })}>{activeRoles.map((role) => <option value={role.key} key={role.key}>{role.label}</option>)}</select>{(editingSelf || !isAdministrator) && <small>{editingSelf ? "Your own role is protected." : "Only an administrator can change roles."}</small>}</label><label className="field"><span>Department</span><select value={editing.department || employeeOptions.departments[0] || ""} onChange={(e) => setEditing({ ...editing, department: e.target.value })}>{withCurrentOption(employeeOptions.departments, editing.department).map((value) => <option key={value}>{value}</option>)}</select></label><label className="field"><span>Branch</span><select value={editing.branch || employeeOptions.branches[0] || ""} onChange={(e) => setEditing({ ...editing, branch: e.target.value })}>{withCurrentOption(employeeOptions.branches, editing.branch).map((value) => <option key={value}>{value}</option>)}</select></label><label className="employee-active-control"><input type="checkbox" disabled={editingSelf} checked={Boolean(editing.is_active)} onChange={(e) => setEditing({ ...editing, is_active: e.target.checked })} /><span><strong>CRM access active</strong><small>{editingSelf ? "Your own access is protected." : "Inactive users cannot sign in."}</small></span></label><div className="employee-modal-actions"><Button variant="ghost" type="button" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={saving}>{saving ? "Saving..." : "Save user"}</Button></div></form>}</Modal>
 
     <Modal open={showRoleForm} title={roleForm.key ? `Configure ${roleForm.label}` : "Create CRM role"} onClose={() => setShowRoleForm(false)}><RoleForm form={roleForm} pages={roleData.pages} roles={roleData.roles} setForm={setRoleForm} setPermission={setRolePermission} applyTemplate={applyTemplate} onSubmit={saveRole} onClose={() => setShowRoleForm(false)} saving={saving} /></Modal>
     <Toast toast={toast} />
@@ -136,13 +166,18 @@ function TeamGrid({ items, canEdit, canDelete, currentUserId, onEdit, onDelete }
   return <div className="employee-grid access-grid">{items.map((employee) => <Card className={`employee-access-card ${employee.is_active ? "" : "inactive"}`} key={employee.id}><header><ProfileAvatar user={employee} className="big" /><div><strong>{employee.name}</strong><span>{employee.login_id}</span></div><Badge tone={employee.is_active ? "teal" : "red"}>{employee.is_active ? "Active" : "Inactive"}</Badge></header><div className="employee-role-line"><IconShield size={16} /><strong>{employee.role_label}</strong><span>{employee.department || "No department"}</span></div><dl><div><dt>Email</dt><dd>{employee.email}</dd></div><div><dt>Phone</dt><dd>{employee.phone || "—"}</dd></div><div><dt>Branch</dt><dd>{employee.branch || "—"}</dd></div><div><dt>Last login</dt><dd>{employee.last_login ? new Date(employee.last_login).toLocaleDateString() : "Never"}</dd></div></dl>{(canEdit || canDelete) && <footer>{canEdit && <button className="btn ghost" onClick={() => onEdit({ ...employee, role: employee.role_key })}><IconEdit size={16} /> Edit access</button>}{canDelete && <button className="danger-btn" disabled={employee.id === currentUserId} title={employee.id === currentUserId ? "You cannot delete your own account." : "Permanently delete employee"} onClick={() => onDelete(employee)}><IconTrash size={16} /> Delete</button>}</footer>}</Card>)}{!items.length && <div className="empty">No CRM users have been added.</div>}</div>;
 }
 
-function EmployeeForm({ form, setForm, roles, showPassword, setShowPassword, showConfirm, setShowConfirm, onSubmit, saving }) {
+function EmployeeForm({ form, setForm, roles, branches, departments, showPassword, setShowPassword, showConfirm, setShowConfirm, onSubmit, saving }) {
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  return <form className="employee-access-form" onSubmit={onSubmit}><label className="field"><span>Full name*</span><input value={form.name} onChange={(e) => set("name", e.target.value)} required /></label><label className="field"><span>Phone number*</span><input value={form.phone} onChange={(e) => set("phone", e.target.value)} required /></label><label className="field"><span>Email address*</span><input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} required /></label><label className="field"><span>CRM role*</span><select value={form.role} onChange={(e) => set("role", e.target.value)} required>{roles.map((role) => <option value={role.key} key={role.key}>{role.label}</option>)}</select><small>Role controls every page and action this employee may use.</small></label><label className="field"><span>Department*</span><select value={form.department} onChange={(e) => set("department", e.target.value)}>{departments.map((value) => <option key={value}>{value}</option>)}</select></label><label className="field"><span>Branch*</span><select value={form.branch} onChange={(e) => set("branch", e.target.value)}>{branches.map((value) => <option key={value}>{value}</option>)}</select></label><label className="field password-field"><span>Password*</span><input type={showPassword ? "text" : "password"} minLength={8} value={form.password} onChange={(e) => set("password", e.target.value)} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></label><label className="field password-field"><span>Confirm password*</span><input type={showConfirm ? "text" : "password"} minLength={8} value={form.confirm_password} onChange={(e) => set("confirm_password", e.target.value)} required /><button type="button" onClick={() => setShowConfirm((value) => !value)}>{showConfirm ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></label><div className="employee-create-action"><Button disabled={saving}>{saving ? "Creating access..." : "Create employee access"}</Button></div></form>;
+  return <form className="employee-access-form" onSubmit={onSubmit}><label className="field"><span>Full name*</span><input value={form.name} onChange={(e) => set("name", e.target.value)} required /></label><label className="field"><span>Phone number*</span><PhoneInput value={form.phone} onChange={(value) => set("phone", value)} required /></label><label className="field"><span>Email address*</span><input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} required /></label><label className="field"><span>CRM role*</span><select value={form.role} onChange={(e) => set("role", e.target.value)} required>{roles.map((role) => <option value={role.key} key={role.key}>{role.label}</option>)}</select><small>Role controls every page and action this employee may use.</small></label><label className="field"><span>Department*</span><select value={form.department} onChange={(e) => set("department", e.target.value)} required>{departments.map((value) => <option key={value}>{value}</option>)}</select></label><label className="field"><span>Branch*</span><select value={form.branch} onChange={(e) => set("branch", e.target.value)} required>{branches.map((value) => <option key={value}>{value}</option>)}</select></label><label className="field password-field"><span>Password*</span><input type={showPassword ? "text" : "password"} minLength={8} value={form.password} onChange={(e) => set("password", e.target.value)} required /><button type="button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></label><label className="field password-field"><span>Confirm password*</span><input type={showConfirm ? "text" : "password"} minLength={8} value={form.confirm_password} onChange={(e) => set("confirm_password", e.target.value)} required /><button type="button" onClick={() => setShowConfirm((value) => !value)}>{showConfirm ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></label><div className="employee-create-action"><Button disabled={saving}>{saving ? "Creating access..." : "Create employee access"}</Button></div></form>;
 }
 
-function RolesWorkspace({ roles, onCreate, onConfigure }) {
-  return <><div className="role-workspace-head"><div><span>Role library</span><h2>Reusable CRM access roles</h2><p>Create a role once, configure its permissions, then assign it to any employee.</p></div><Button onClick={onCreate}>+ New role</Button></div><div className="role-card-grid">{roles.map((role) => <Card className={`role-card ${role.is_active ? "" : "inactive"}`} key={role.key}><header><div className="role-icon"><IconShield /></div><Badge tone={role.is_system ? "teal" : role.is_active ? "purple" : "red"}>{role.is_system ? "System" : role.is_active ? "Custom" : "Inactive"}</Badge></header><h3>{role.label}</h3><p>{role.description || "Custom CRM access role"}</p><div className="role-users"><strong>{role.active_user_count}</strong><span>Active users · {role.user_count} total</span></div><small>{countAllowed(role.permissions)} allowed activities</small><button className="btn ghost" onClick={() => onConfigure(role)}>Configure permissions</button></Card>)}</div></>;
+function withCurrentOption(options, current) {
+  if (!current || options.some((value) => value.toLowerCase() === String(current).toLowerCase())) return options;
+  return [current, ...options];
+}
+
+function RolesWorkspace({ roles, onCreate, onConfigure, onDelete }) {
+  return <><div className="role-workspace-head"><div><span>Role library</span><h2>Reusable CRM access roles</h2><p>Create a role once, configure its permissions, then assign it to any employee.</p></div><Button onClick={onCreate}>+ New role</Button></div><div className="role-card-grid">{roles.map((role) => <Card className={`role-card ${role.is_active ? "" : "inactive"}`} key={role.key}><header><div className="role-icon"><IconShield /></div><Badge tone={role.is_system ? "teal" : role.is_active ? "purple" : "red"}>{role.is_system ? "System" : role.is_active ? "Custom" : "Inactive"}</Badge></header><h3>{role.label}</h3><p>{role.description || "Custom CRM access role"}</p><div className="role-users"><strong>{role.active_user_count}</strong><span>Active users · {role.user_count} total</span></div><small>{countAllowed(role.permissions)} allowed activities</small><div className="role-card-actions"><button className="btn ghost" onClick={() => onConfigure(role)}>Configure permissions</button>{!role.is_system && <button className="danger-btn" onClick={() => onDelete(role)}>Delete role</button>}</div></Card>)}</div></>;
 }
 
 function RoleForm({ form, pages, roles, setForm, setPermission, applyTemplate, onSubmit, onClose, saving }) {

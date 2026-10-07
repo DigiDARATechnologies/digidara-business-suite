@@ -6,7 +6,6 @@ from pathlib import Path
 os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 import pymysql
 from app import create_app
-from prepare_database import prepare_database
 from extensions import db
 from models import ActivityLog, Batch, Campaign, CompanySettings, Course, Customer, Lead, Notification, Student, Task, User
 from routes.utils import current_tenant_id
@@ -52,7 +51,7 @@ def run_schema_sql():
     connection = pymysql.connect(
         host=os.getenv("DB_HOST", "localhost"),
         port=int(os.getenv("DB_PORT", "3306")),
-        user=os.environ["DB_USER"],
+        user=os.getenv("DB_USER", "root"),
         password=os.getenv("DB_PASSWORD", ""),
         charset="utf8mb4",
         autocommit=True,
@@ -157,7 +156,7 @@ def ensure_company_settings():
     settings.google_review_api_key = settings.google_review_api_key or ""
     settings.whatsapp_phone_number_id = settings.whatsapp_phone_number_id or "1234567890"
     settings.gmail_address = settings.gmail_address or "info@digidaratechnologies.com"
-    settings.course_name_options = "GenAI Course\nPython Full Stack\nAI Training"
+    settings.course_name_options = ""
     settings.internship_name_options = "AI Internship\nML / Data Science\nWeb Development Internship"
     settings.business_service_options = "AI Product Development\nDigital Marketing\nAI Consulting\nWebsite Development\nSoftware Development"
     return settings
@@ -280,8 +279,6 @@ if __name__ == "__main__":
             raise SystemExit(1)
         run_schema_sql()
         app = create_app()
-
-    prepare_database(app)
 
     with app.app_context():
         admin = ensure_initial_admin()

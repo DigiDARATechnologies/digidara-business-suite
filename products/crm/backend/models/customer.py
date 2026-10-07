@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from extensions import db
 
 
@@ -18,13 +19,18 @@ class Customer(db.Model):
     assigned_to = db.Column(db.Integer, db.ForeignKey("users.id"))
     last_contact = db.Column(db.Date)
     notes = db.Column(db.Text)
+    custom_fields_json = db.Column(db.Text)
     rating = db.Column(db.Integer)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     assigned_user = db.relationship("User", foreign_keys=[assigned_to])
 
     def to_dict(self):
-        return {
+        payload = {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
         } | {"assigned_name": self.assigned_user.name if self.assigned_user else None}
+        from services.lead_customization_service import custom_values
+        payload["custom_fields"] = custom_values(self)
+        payload.pop("custom_fields_json", None)
+        return payload

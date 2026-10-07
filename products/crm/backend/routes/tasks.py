@@ -6,7 +6,7 @@ from permissions import has_permission
 from services.email_service import send_email
 from services.notification_service import notify_user_and_admins
 from services.whatsapp_service import send_whatsapp
-from validation_helpers import validate_title
+from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
 bp = Blueprint("tasks", __name__, url_prefix="/api/tasks")
@@ -145,6 +145,7 @@ def create_next_recurrence(task):
     next_task = Task(
         title=task.title,
         notes=task.notes,
+        custom_fields_json=task.custom_fields_json,
         related_type=task.related_type,
         related_id=task.related_id,
         related_name=task.related_name,
@@ -186,6 +187,11 @@ def create_next_recurrence(task):
 @permission_required("tasks", "view")
 def list_tasks():
     q = scoped()
+    from services.lead_customization_service import apply_custom_filters
+    try:
+        q = apply_custom_filters(q, Task, config_for_tenant(current_tenant_id()), "tasks", request.args)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
     for key in ("status", "assigned_to", "priority"):
         if request.args.get(key):
             q = q.filter(getattr(Task, key) == request.args[key])
@@ -245,15 +251,13 @@ def assignees():
 @permission_required("tasks", "create")
 def create_task():
     data = request.get_json() or {}
+    try:
+        validate_custom_values(data, config_for_tenant(current_tenant_id()), "tasks")
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
     user = current_user()
-    
-    # Validate title
-    title = data.get("title", "")
-    is_valid, error = validate_title(title, "Task title")
-    if not is_valid:
-        return jsonify({"message": error}), 400
-    
     task = update_model(Task(created_by=user.id, tenant_id=user.tenant_id), data, ALLOWED)
+    apply_custom_values(task, {"custom_fields": data["custom_fields"]})
     if not has_permission(user, "tasks", "assign"):
         task.assigned_to = user.id
     if data.get("due_date"):
@@ -279,8 +283,13 @@ def create_task():
 def update(id):
     task = scoped().filter_by(id=id).first_or_404()
     data = request.get_json() or {}
+    try:
+        validate_custom_values(data, config_for_tenant(current_tenant_id()), "tasks", existing=task)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
     old_assigned_to = task.assigned_to
     update_model(task, data, ALLOWED)
+    apply_custom_values(task, {"custom_fields": data["custom_fields"]})
     if not has_permission(current_user(), "tasks", "assign"):
         task.assigned_to = old_assigned_to
     if "due_date" in data:

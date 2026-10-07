@@ -24,9 +24,12 @@ class CompanySettings(db.Model):
     whatsapp_phone_number_id = db.Column(db.Text)
     gmail_address = db.Column(db.Text)
     gmail_app_password = db.Column(db.Text)
-    course_name_options = db.Column(db.Text, default="GenAI Course\nPython Full Stack\nAI Training")
+    course_name_options = db.Column(db.Text, default="")
     internship_name_options = db.Column(db.Text, default="AI Internship\nML / Data Science\nWeb Development Internship")
     business_service_options = db.Column(db.Text, default="AI Product Development\nDigital Marketing\nAI Consulting\nWebsite Development\nSoftware Development")
+    employee_branch_options = db.Column(db.Text, default="Coimbatore\nChennai\nBengaluru\nRemote")
+    employee_department_options = db.Column(db.Text, default="Sales\nMarketing\nSupport\nManagement\nTraining\nOperations")
+    lead_customization_json = db.Column(db.Text)
     ai_followups_enabled = db.Column(db.Boolean, default=False)
     ai_followup_hot_interval_days = db.Column(db.Integer, default=2)
     ai_followup_warm_interval_days = db.Column(db.Integer, default=4)
@@ -40,11 +43,7 @@ class CompanySettings(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     def to_dict(self):
-        # This serializer is used by non-admin screens. Never expose saved
-        # integration credentials through a general settings response.
-        secret_fields = {"google_review_api_key", "whatsapp_api_token", "gmail_app_password"}
         return {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
-            if c.name not in secret_fields
         }

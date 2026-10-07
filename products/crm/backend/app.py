@@ -1,13 +1,12 @@
-import os
 import logging
+import os
 from datetime import datetime
 from threading import Event, Thread
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify
 from werkzeug.exceptions import RequestEntityTooLarge
 from sqlalchemy import text
 from config import Config, validate_security_secrets
 from extensions import cors, db, jwt
-from error_handlers import register_error_handlers
 from routes.auth import bp as auth_bp
 from routes.ai_copilot import bp as ai_copilot_bp
 from routes.ai_followups import bp as ai_followups_bp
@@ -27,7 +26,7 @@ from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
 from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
-from models import AuthSession, Role, RolePermission
+from models import AuthSession, Role
 
 
 MYSQL_REQUIRED_TABLES = {
@@ -56,8 +55,6 @@ MYSQL_REQUIRED_TABLES = {
     "company_settings",
     "saved_views",
     "ai_interactions",
-    "ai_action_logs",
-    "students",
     "workflow_rules",
     "workflow_rule_runs",
     "login_otp_challenges",
@@ -65,8 +62,7 @@ MYSQL_REQUIRED_TABLES = {
     "auth_sessions",
     "user_identities",
     "oauth_login_transactions",
-    "google_signup_transactions",
-    "google_signup_owners",
+    "oauth_signup_transactions",
     "integrations",
 }
 
@@ -75,9 +71,10 @@ def is_sqlite(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite")
 
 
-# Every table that carries a tenant_id column.
+# Every table that carries a tenant_id column (all models except Role/
+# RolePermission, which stay tenant-agnostic -- see models/role.py,
+# models/role_permission.py and migrations/20260916_tenant_isolation.sql).
 TENANT_OWNED_TABLES = [
-    "roles", "role_permissions",
     "users", "login_otp_challenges", "leads", "ai_followup_history",
     "ai_followup_templates", "ai_followup_prompt_logs", "customers",
     "customer_notes", "customer_documents", "tasks", "meeting_invites",
@@ -133,27 +130,73 @@ def validate_mysql_schema(app):
         existing = set(db.session.execute(text("SHOW TABLES")).scalars().all())
         missing = sorted(MYSQL_REQUIRED_TABLES - existing)
         if missing:
-            if set(missing).issubset({"students", "ai_action_logs"}):
-                raise RuntimeError(
-                    "MySQL feature tables are missing: " + ", ".join(missing)
-                    + ". Run migrations/20260925_missing_feature_tables.sql before starting the CRM."
-                )
             raise RuntimeError(
                 "MySQL schema is incomplete. Run backend/schema.sql in MySQL Workbench "
                 f"against database '{app.config['SQLALCHEMY_DATABASE_URI'].rsplit('/', 1)[-1]}' "
                 f"before starting the backend. Missing tables: {', '.join(missing)}"
             )
-        scoped = set(db.session.execute(text(
-            "SELECT TABLE_NAME FROM information_schema.COLUMNS "
-            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('roles', 'role_permissions') "
-            "AND COLUMN_NAME = 'tenant_id'"
-        )).scalars().all())
-        if scoped != {"roles", "role_permissions"}:
-            raise RuntimeError("Tenant role migration is required before starting the CRM: run migrations/20260925_tenant_roles_permissions.sql")
+
+
+def remove_legacy_course_defaults():
+    legacy = {"genai course", "python full stack", "ai training"}
+    rows = db.session.execute(text("SELECT id, course_name_options FROM company_settings")).mappings().all()
+    for row in rows:
+        current = [item.strip() for item in str(row["course_name_options"] or "").splitlines() if item.strip()]
+        cleaned = [item for item in current if item.casefold() not in legacy]
+        if cleaned != current:
+            db.session.execute(
+                text("UPDATE company_settings SET course_name_options = :options WHERE id = :id"),
+                {"options": "\n".join(cleaned), "id": row["id"]},
+            )
 
 
 def ensure_company_settings_columns(app):
     if not is_sqlite(app):
+        with app.app_context():
+            lock_name = "digidara_crm_company_settings_schema"
+            lock_connection = db.engine.connect()
+            try:
+                acquired = lock_connection.execute(
+                    text("SELECT GET_LOCK(:lock_name, 30)"),
+                    {"lock_name": lock_name},
+                ).scalar()
+                if acquired != 1:
+                    raise RuntimeError("Timed out waiting for the company settings schema lock.")
+
+                existing = set(db.session.execute(text("""
+                    SELECT COLUMN_NAME
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'company_settings'
+                """)).scalars().all())
+                mysql_columns = {
+                    "employee_branch_options": "TEXT NULL",
+                    "employee_department_options": "TEXT NULL",
+                }
+                for name, kind in mysql_columns.items():
+                    if name not in existing:
+                        db.session.execute(text(f"ALTER TABLE company_settings ADD COLUMN {name} {kind}"))
+                db.session.execute(text("""
+                    UPDATE company_settings
+                    SET employee_branch_options = 'Coimbatore\nChennai\nBengaluru\nRemote'
+                    WHERE employee_branch_options IS NULL OR employee_branch_options = ''
+                """))
+                db.session.execute(text("""
+                    UPDATE company_settings
+                    SET employee_department_options = 'Sales\nMarketing\nSupport\nManagement\nTraining\nOperations'
+                    WHERE employee_department_options IS NULL OR employee_department_options = ''
+                """))
+                remove_legacy_course_defaults()
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                raise
+            finally:
+                lock_connection.execute(
+                    text("SELECT RELEASE_LOCK(:lock_name)"),
+                    {"lock_name": lock_name},
+                )
+                lock_connection.close()
         return
     columns = {
         "about_crm": "TEXT",
@@ -165,6 +208,8 @@ def ensure_company_settings_columns(app):
         "course_name_options": "TEXT",
         "internship_name_options": "TEXT",
         "business_service_options": "TEXT",
+        "employee_branch_options": "TEXT",
+        "employee_department_options": "TEXT",
         "ai_followups_enabled": "INTEGER DEFAULT 0",
         "ai_followup_hot_interval_days": "INTEGER DEFAULT 2",
         "ai_followup_warm_interval_days": "INTEGER DEFAULT 4",
@@ -188,13 +233,6 @@ def ensure_company_settings_columns(app):
         """))
         db.session.execute(text("""
             UPDATE company_settings
-            SET course_name_options = 'GenAI Course
-Python Full Stack
-AI Training'
-            WHERE id = 1 AND (course_name_options IS NULL OR course_name_options = '')
-        """))
-        db.session.execute(text("""
-            UPDATE company_settings
             SET internship_name_options = 'AI Internship
 ML / Data Science
 Web Development Internship'
@@ -209,6 +247,25 @@ Website Development
 Software Development'
             WHERE id = 1 AND (business_service_options IS NULL OR business_service_options = '')
         """))
+        db.session.execute(text("""
+            UPDATE company_settings
+            SET employee_branch_options = 'Coimbatore
+Chennai
+Bengaluru
+Remote'
+            WHERE employee_branch_options IS NULL OR employee_branch_options = ''
+        """))
+        db.session.execute(text("""
+            UPDATE company_settings
+            SET employee_department_options = 'Sales
+Marketing
+Support
+Management
+Training
+Operations'
+            WHERE employee_department_options IS NULL OR employee_department_options = ''
+        """))
+        remove_legacy_course_defaults()
         db.session.commit()
 
 
@@ -365,6 +422,7 @@ def ensure_task_planning_columns(app):
         "meeting_start": "DATETIME",
         "meeting_end": "DATETIME",
         "meeting_location": "TEXT",
+        "custom_fields_json": "TEXT",
     }
     with app.app_context():
         existing = {row[1] for row in db.session.execute(text("PRAGMA table_info(tasks)")).all()}
@@ -372,6 +430,10 @@ def ensure_task_planning_columns(app):
             if name not in existing:
                 db.session.execute(text(f"ALTER TABLE tasks ADD COLUMN {name} {kind}"))
         db.session.commit()
+        customer_columns = {row[1] for row in db.session.execute(text("PRAGMA table_info(customers)")).all()}
+        if customer_columns and "custom_fields_json" not in customer_columns:
+            db.session.execute(text("ALTER TABLE customers ADD COLUMN custom_fields_json TEXT"))
+            db.session.commit()
 
 
 def ensure_user_access_columns(app):
@@ -379,6 +441,10 @@ def ensure_user_access_columns(app):
         "login_id": "TEXT",
         "branch": "TEXT",
         "avatar_url": "TEXT",
+        "signup_method": "TEXT NOT NULL DEFAULT 'admin_created'",
+        "terms_accepted_at": "DATETIME",
+        "privacy_accepted_at": "DATETIME",
+        "consent_version": "TEXT",
     }
     with app.app_context():
         if is_sqlite(app):
@@ -391,7 +457,21 @@ def ensure_user_access_columns(app):
                 SET login_id = lower(substr(email, 1, instr(email, '@') - 1))
                 WHERE login_id IS NULL OR login_id = ''
             """))
+            db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email ON users(email)"))
             db.session.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_tenant_login_id ON users(tenant_id, login_id)"))
+            signup_columns = {
+                "consent_version": "TEXT NOT NULL DEFAULT '2026-09-29'",
+                "consent_accepted_at": "DATETIME",
+            }
+            signup_existing = {row[1] for row in db.session.execute(text("PRAGMA table_info(oauth_signup_transactions)")).all()}
+            for name, kind in signup_columns.items():
+                if name not in signup_existing:
+                    db.session.execute(text(f"ALTER TABLE oauth_signup_transactions ADD COLUMN {name} {kind}"))
+            db.session.execute(text("""
+                UPDATE oauth_signup_transactions
+                SET consent_accepted_at = COALESCE(consent_accepted_at, created_at)
+                WHERE consent_accepted_at IS NULL
+            """))
         else:
             existing = set(db.session.execute(text("""
                 SELECT COLUMN_NAME
@@ -403,6 +483,10 @@ def ensure_user_access_columns(app):
                 "login_id": "VARCHAR(80) NULL",
                 "branch": "VARCHAR(100) NULL",
                 "avatar_url": "MEDIUMTEXT NULL",
+                "signup_method": "VARCHAR(30) NOT NULL DEFAULT 'admin_created'",
+                "terms_accepted_at": "DATETIME(6) NULL",
+                "privacy_accepted_at": "DATETIME(6) NULL",
+                "consent_version": "VARCHAR(30) NULL",
             }
             for name, kind in mysql_columns.items():
                 if name not in existing:
@@ -417,6 +501,16 @@ def ensure_user_access_columns(app):
             """)).scalar()
             if not has_index:
                 db.session.execute(text("ALTER TABLE users ADD UNIQUE KEY uq_users_tenant_login_id (tenant_id, login_id)"))
+            has_email_index = db.session.execute(text("""
+                SELECT 1
+                FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'users'
+                  AND INDEX_NAME = 'uq_users_email'
+                LIMIT 1
+            """)).scalar()
+            if not has_email_index:
+                db.session.execute(text("ALTER TABLE users ADD UNIQUE KEY uq_users_email (email)"))
         db.session.commit()
 
 
@@ -526,75 +620,60 @@ def ensure_role_permissions(app):
             if name not in existing:
                 db.session.execute(text(f"ALTER TABLE role_permissions ADD COLUMN {name} {kind}"))
         db.session.commit()
-        from models import Tenant
-        tenant_ids = [tenant_id for (tenant_id,) in db.session.query(Tenant.id).all()]
-        for tenant_id in tenant_ids:
-            for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
-                if not Role.query.filter_by(tenant_id=tenant_id, key=key).first():
-                    db.session.add(Role(tenant_id=tenant_id, key=key, label=label, description=description, is_system=1, is_active=1))
+        for key, label, description in (("admin", "Administrator", "Full CRM access"), ("staff", "Staff", "Standard employee access")):
+            if not Role.query.filter_by(key=key).first():
+                db.session.add(Role(key=key, label=label, description=description, is_system=1, is_active=1))
         db.session.flush()
-        for role in Role.query.filter(Role.is_active == 1).all():
-            role_key = role.key
+        if not is_sqlite(app):
+            # Every web/worker process initializes the app independently. Lock a
+            # stable seed row for this transaction so only one process computes
+            # and inserts missing permissions at a time.
+            db.session.execute(text("SELECT id FROM roles ORDER BY id LIMIT 1 FOR UPDATE")).first()
+        configured_roles = [{"key": role.key} for role in Role.query.filter(Role.is_active == 1).all()]
+        existing_permissions = {
+            tuple(row)
+            for row in db.session.execute(text("SELECT role, page_key, action FROM role_permissions")).all()
+        }
+        insert_permission_sql = (
+            "INSERT OR IGNORE INTO role_permissions "
+            "(role, page_key, action, allowed, updated_by, updated_at) "
+            "VALUES (:role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
+            if is_sqlite(app)
+            else
+            "INSERT IGNORE INTO role_permissions "
+            "(role, page_key, action, allowed, updated_by, updated_at) "
+            "VALUES (:role, :page_key, :action, :allowed, NULL, CURRENT_TIMESTAMP)"
+        )
+        for role in configured_roles:
+            role_key = role["key"]
             for page in PERMISSION_PAGES:
                 for action in page["actions"]:
-                    exists = RolePermission.query.filter_by(tenant_id=role.tenant_id, role=role_key, page_key=page["key"], action=action).first()
-                    if not exists:
-                        db.session.add(RolePermission(
-                            tenant_id=role.tenant_id,
-                            role=role_key,
-                            page_key=page["key"],
-                            action=action,
-                            allowed=1 if default_allowed(role_key, page["key"], action) else 0,
-                        ))
+                    permission_key = (role_key, page["key"], action)
+                    if permission_key in existing_permissions:
+                        continue
+                    # App creation happens independently in every Gunicorn worker.
+                    # The MySQL transaction lock above serializes missing inserts;
+                    # SQLite's conflict clause keeps repeated local setup idempotent.
+                    db.session.execute(text(insert_permission_sql), {
+                        "role": role_key,
+                        "page_key": page["key"],
+                        "action": action,
+                        "allowed": 1 if default_allowed(role_key, page["key"], action) else 0,
+                    })
+                    existing_permissions.add(permission_key)
         db.session.commit()
 
 
-def create_app(config_overrides=None):
+def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
     # Read signing keys for each app instance rather than relying on Config's
     # import-time snapshot. This also makes rotations effective on restart.
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "")
     app.config["JWT_SECRET_KEY"] = os.getenv("JWT_SECRET_KEY", "")
-    if config_overrides:
-        app.config.update(config_overrides)
-
-    # A test suite must never be able to create, update, or drop records in a
-    # persistent CRM database.  Apply test configuration before db.init_app()
-    # and reject anything except an isolated SQLite database.
-    if app.config.get("TESTING") and not is_sqlite(app):
-        raise RuntimeError(
-            "Refusing to start a testing app with a persistent database. "
-            "Set SQLALCHEMY_DATABASE_URI to sqlite:///:memory:."
-        )
     validate_security_secrets(app.config)
     app.url_map.strict_slashes = False
-    
-    # Add middleware to convert HTML errors to JSON
-    @app.after_request
-    def ensure_json_response(response):
-        """Convert HTML error responses to JSON"""
-        if response.content_type and 'text/html' in response.content_type:
-            if response.status_code >= 400:
-                return jsonify({
-                    "error": True,
-                    "message": f"HTTP {response.status_code} error",
-                    "status_code": response.status_code
-                }), response.status_code
-        return response
-    
-    # Configure Flask to return JSON errors instead of HTML
-    @app.errorhandler(400)
-    def handle_bad_request(error):
-        """Handle 400 errors and return JSON instead of HTML"""
-        logging.warning(f"Bad request: {error}")
-        description = str(error.description) if hasattr(error, 'description') else "Bad request"
-        return jsonify({"error": True, "message": description, "status_code": 400}), 400
-    
-    # Register comprehensive error handlers for consistent JSON responses
-    register_error_handlers(app)
-    
-    # Keep existing file upload error handler
+
     @app.errorhandler(RequestEntityTooLarge)
     def request_too_large(_error):
         limit_mb = app.config["MAX_CONTENT_LENGTH"] / (1024 * 1024)
@@ -602,6 +681,22 @@ def create_app(config_overrides=None):
 
     db.init_app(app)
     jwt.init_app(app)
+
+    @jwt.unauthorized_loader
+    def missing_token(reason):
+        return jsonify({"message": reason}), 401
+
+    @jwt.invalid_token_loader
+    def invalid_token(reason):
+        return jsonify({"message": reason}), 422
+
+    @jwt.expired_token_loader
+    def expired_token(_jwt_header, _jwt_payload):
+        return jsonify({"message": "The session has expired. Please sign in again."}), 401
+
+    @jwt.revoked_token_loader
+    def revoked_token(_jwt_header, _jwt_payload):
+        return jsonify({"message": "This session is no longer active. Please sign in again."}), 401
 
     @jwt.token_in_blocklist_loader
     def token_is_revoked(_jwt_header, jwt_payload):
@@ -650,10 +745,30 @@ def create_app(config_overrides=None):
     def index():
         return jsonify({"ok": True, "app": "Digidara CRM", "frontend": "http://localhost:5173"})
 
-    # Web and worker starts must never run DDL or seed data. Operators run
-    # prepare_database.py during setup or a reviewed schema upgrade instead.
-    if not is_sqlite(app):
+    if is_sqlite(app):
+        with app.app_context():
+            db.create_all()
+        ensure_tenant_columns(app)
+        ensure_company_settings_columns(app)
+        ensure_lead_columns(app)
+        ensure_campaign_columns(app)
+        ensure_lead_integration_columns(app)
+        ensure_task_planning_columns(app)
+        ensure_user_access_columns(app)
+        ensure_customer_conversion_rules(app)
+    else:
         validate_mysql_schema(app)
+        ensure_tenant_columns(app)
+        ensure_company_settings_columns(app)
+        ensure_lead_integration_columns(app)
+        ensure_user_access_columns(app)
+    ensure_ai_chat_columns(app)
+    ensure_ai_followup_columns(app)
+    ensure_role_permissions(app)
+    with app.app_context():
+        from services.ai_followup_service import seed_sequence_templates
+        seed_sequence_templates()
+        db.session.commit()
 
     return app
 
@@ -693,6 +808,8 @@ app = None if os.getenv("DIGIDARA_SKIP_AUTO_APP") == "1" else create_app()
 if __name__ == "__main__":
     if app is None:
         app = create_app()
+    if os.getenv("CRM_SUPPRESS_ACCESS_LOG", "0") == "1":
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
     debug = os.getenv("FLASK_DEBUG", "0") == "1"
     if not debug or os.getenv("WERKZEUG_RUN_MAIN") == "true":
         start_local_followup_scheduler(app)

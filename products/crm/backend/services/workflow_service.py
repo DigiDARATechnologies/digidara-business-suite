@@ -42,12 +42,14 @@ def trigger_matches(rule, old_status, new_status):
 
 def conditions_match(lead, conditions):
     for field, expected in (conditions or {}).items():
-        actual = getattr(lead, field, None)
+        actual = lead.to_dict().get(field)
         if isinstance(expected, str) and expected.startswith("contains:"):
             needle = expected.split(":", 1)[1].lower()
             if needle not in str(actual or "").lower():
                 return False
-        elif str(actual or "") != str(expected):
+        elif isinstance(actual, list) and expected not in actual:
+            return False
+        elif not isinstance(actual, list) and str(actual if actual is not None else "") != str(expected):
             return False
     return True
 
@@ -63,6 +65,12 @@ def notification_user(action, lead):
 
 def execute_action(action, lead, actor_user):
     action_type = action.get("type")
+    if action_type == "set_custom_field":
+        from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_manual_lead
+        data = {"custom_fields": {action.get("field"): action.get("value")}}
+        validate_manual_lead(data, config_for_tenant(lead.tenant_id), existing=lead)
+        apply_custom_values(lead, data)
+        return "Custom field updated"
     if action_type == "assign_to_user":
         user = User.query.filter_by(id=action.get("user_id"), tenant_id=lead.tenant_id).first()
         if not user or not user.is_active:

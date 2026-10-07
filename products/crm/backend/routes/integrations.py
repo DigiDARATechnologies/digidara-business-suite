@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import ActivityLog, Lead, TenantSyncSource, User
-from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, tenant_get_or_404
+from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, permission_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 
@@ -408,11 +408,30 @@ def receive_lead():
             lead = Lead.query.filter_by(tenant_id=resolved_tenant_id, phone=fields["phone"], source=fields["source"]).first()
 
         is_new = lead is None
+        from services.lead_customization_service import apply_custom_values, config_for_tenant, form_for_key, validate_custom_values
+        configuration = config_for_tenant(resolved_tenant_id)
+        custom_data = {"custom_fields": row.get("custom_fields", {}) if isinstance(row, dict) else {}}
+        selected_form = form_for_key(configuration, (row.get("lead_form_key") if isinstance(row, dict) else None) or (lead.lead_form_key if lead else None), include_disabled=lead is not None)
+        if configuration.get("business_neutral") and is_new:
+            fields["lead_category"] = "generic"
+            fields["service"] = (row.get("service") if isinstance(row, dict) else None) or "General enquiry"
+            for key in ("course_name", "internship_name", "business_requirement", "qualification", "program_duration"):
+                fields[key] = None
+        try:
+            # Partial external leads retain the existing essential-contact behavior;
+            # supplied custom values and applicable custom requirements are validated.
+            validate_custom_values(custom_data, configuration, existing=lead, form=selected_form)
+        except ValueError as exc:
+            skipped.append({"index": index, "reason": str(exc)})
+            continue
         if is_new:
             lead = Lead(tenant_id=resolved_tenant_id)
             db.session.add(lead)
         previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
         apply_lead_fields(lead, fields)
+        if selected_form and is_new:
+            lead.lead_form_key = selected_form["key"]
+        apply_custom_values(lead, custom_data)
         if (lead.marketing_opt_in or lead.whatsapp_opt_in) and not lead.marketing_opt_in_at:
             lead.marketing_opt_in_at = fields.get("external_created_at") or datetime.utcnow()
             lead.marketing_opt_in_source = fields["source_system"]
@@ -473,16 +492,16 @@ def outbound_sync_tenant(source_system, fallback):
     """The source product's own tenant id to sync THIS CRM tenant's leads
     from. Reads the same tenant_sync_sources mapping resolve_crm_tenant()
     uses for the inbound direction, just in reverse -- this CRM tenant's
-    own mapping row, if one has been provisioned. The single global env-var
-    fallback belongs only to the legacy CRM tenant."""
+    own mapping row, if one has been provisioned, else the single global
+    env-var fallback every deployment has used until now."""
     mapping = TenantSyncSource.query.filter_by(
         crm_tenant_id=current_tenant_id(), source_system=source_system,
     ).first()
-    return mapping.source_tenant_id if mapping else (fallback if current_tenant_id() == LEGACY_TENANT_ID else None)
+    return mapping.source_tenant_id if mapping else fallback
 
 
 @bp.post("/sync/voice-ai")
-@login_required
+@permission_required("leads", "create")
 def sync_voice_ai():
     """"Sync Voice AI Leads" button: trigger Voice AI to deliver its
     pending CRM events now."""
@@ -492,17 +511,13 @@ def sync_voice_ai():
 
 
 @bp.post("/leads/<int:lead_id>/call")
-@login_required
+@permission_required("communication", "send")
 def call_lead_via_voice_ai(lead_id):
     """"Call via Voice AI" button on a lead: places a real outbound call
     right now, through Voice AI's telephony pipeline (do-not-call
     suppression, subscription/quota checks, and call-duration limits are all
     enforced on Voice AI's side, same as any other call there)."""
     lead = tenant_get_or_404(Lead, lead_id)
-    # The configured campaign is a deployment-wide legacy campaign, not a
-    # tenant-scoped setting. Never place a new tenant's call through it.
-    if current_tenant_id() != LEGACY_TENANT_ID:
-        return jsonify({"message": "Voice AI calling is not configured for this company."}), 503
     phone = (lead.phone or "").strip()
     if not phone:
         return jsonify({"message": "This lead has no phone number."}), 400
@@ -535,7 +550,7 @@ def call_lead_via_voice_ai(lead_id):
 
 
 @bp.post("/sync/chatbot")
-@login_required
+@permission_required("leads", "create")
 def sync_chatbot():
     """"Sync Chatbot Leads" button: trigger the website chatbot to deliver
     its pending CRM events now."""
