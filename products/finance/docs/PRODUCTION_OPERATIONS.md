@@ -7,7 +7,7 @@ The scripts in `deploy/` read only the required database values from the Finance
 Install the scripts on the production host with executable permissions:
 
 ```bash
-chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh deploy/check-finance-health.sh
+chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh deploy/check-finance-health.sh deploy/install-finance-operations-cron.sh
 ```
 
 Create a verified local backup:
@@ -32,13 +32,14 @@ The restore-verification script never connects to the live Finance MySQL contain
 
 ## Schedule
 
-Use a service account that can read the Finance `.env` and access Docker. Example cron entries:
+Install the Finance-owned system cron file as root. This does not modify aaPanel's existing crontab:
 
-```cron
-15 2 * * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/backup-finance-mysql.sh >> /var/log/digidara-finance-backup.log 2>&1
-30 4 1 * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/verify-latest-finance-backup.sh >> /var/log/digidara-finance-backup-verify.log 2>&1
-*/10 * * * * FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql /path/to/products/finance/deploy/check-finance-health.sh >> /var/log/digidara-finance-health.log 2>&1
+```bash
+FINANCE_BACKUP_DIR=/srv/backups/digidara-finance/mysql \
+/path/to/products/finance/deploy/install-finance-operations-cron.sh
 ```
+
+It installs a daily 02:15 backup, a monthly 04:30 isolated restore verification, and a health check every 10 minutes. The schedule is stored at `/etc/cron.d/digidara-finance-backup`.
 
 Copy successful backups to encrypted off-server storage. Local Docker volumes and local disk alone do not provide disaster recovery.
 
