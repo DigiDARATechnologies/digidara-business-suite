@@ -17,10 +17,7 @@ const parsePdfColorNumber = (value, percentageScale = 1) => {
   const trimmed = String(value).trim();
   return trimmed.endsWith('%') ? (Number.parseFloat(trimmed) / 100) * percentageScale : Number.parseFloat(trimmed);
 };
-const oklchToSrgb = (lightness, chroma, hue) => {
-  const angle = (hue * Math.PI) / 180;
-  const a = chroma * Math.cos(angle);
-  const b = chroma * Math.sin(angle);
+const oklabToSrgb = (lightness, a, b) => {
   const l = lightness + 0.3963377774 * a + 0.2158037573 * b;
   const m = lightness - 0.1055613458 * a - 0.0638541728 * b;
   const s = lightness - 0.0894841775 * a - 1.291485548 * b;
@@ -29,12 +26,24 @@ const oklchToSrgb = (lightness, chroma, hue) => {
   const s3 = s ** 3;
   return `rgb(${linearToSrgb(4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3)}, ${linearToSrgb(-1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3)}, ${linearToSrgb(-0.0041960863 * l3 - 0.7034186147 * m3 + 1.707614701 * s3)})`;
 };
-const sanitizePdfColors = (value) => String(value || '').replace(/oklch\(\s*([^\s]+)\s+([^\s]+)\s+([^\s]+)(?:\s*\/\s*[^)]+)?\s*\)/gi, (match, l, c, h) => {
-  const lightness = parsePdfColorNumber(l, 1);
-  const chroma = parsePdfColorNumber(c, 0.4);
-  const hue = parsePdfColorNumber(h, 360);
-  return [lightness, chroma, hue].every(Number.isFinite) ? oklchToSrgb(lightness, chroma, hue) : 'rgb(100, 116, 139)';
-});
+const oklchToSrgb = (lightness, chroma, hue) => {
+  const angle = (hue * Math.PI) / 180;
+  return oklabToSrgb(lightness, chroma * Math.cos(angle), chroma * Math.sin(angle));
+};
+const fallbackPdfColor = 'rgb(100, 116, 139)';
+const sanitizePdfColors = (value) => String(value || '')
+  .replace(/oklch\(\s*([^\s]+)\s+([^\s]+)\s+([^\s]+)(?:\s*\/\s*[^)]+)?\s*\)/gi, (match, l, c, h) => {
+    const lightness = parsePdfColorNumber(l, 1);
+    const chroma = parsePdfColorNumber(c, 0.4);
+    const hue = parsePdfColorNumber(h, 360);
+    return [lightness, chroma, hue].every(Number.isFinite) ? oklchToSrgb(lightness, chroma, hue) : fallbackPdfColor;
+  })
+  .replace(/oklab\(\s*([^\s]+)\s+([^\s]+)\s+([^\s]+)(?:\s*\/\s*[^)]+)?\s*\)/gi, (match, l, a, b) => {
+    const lightness = parsePdfColorNumber(l, 1);
+    const aValue = parsePdfColorNumber(a, 0.4);
+    const bValue = parsePdfColorNumber(b, 0.4);
+    return [lightness, aValue, bValue].every(Number.isFinite) ? oklabToSrgb(lightness, aValue, bValue) : fallbackPdfColor;
+  });
 const sanitizePdfCapture = (clonedDocument) => {
   clonedDocument.querySelectorAll('style').forEach((style) => { style.textContent = sanitizePdfColors(style.textContent); });
   clonedDocument.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
