@@ -155,7 +155,7 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
             "whatsapp_api_token": "test-token",
         })
         self.assertEqual(saved.status_code, 200)
-        self.assertNotIn("business_account_id", saved.get_json()["whatsapp"])
+        self.assertEqual(saved.get_json()["whatsapp"]["business_account_id"], "123456789012345")
         get.return_value.ok = True
         get.return_value.status_code = 200
         get.return_value.content = b"{}"
@@ -182,7 +182,7 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         refresh = self.client.post("/api/campaigns/templates/refresh", headers=headers)
 
         self.assertEqual(settings.status_code, 200)
-        self.assertNotIn("business_account_id", settings.get_json()["whatsapp"])
+        self.assertEqual(settings.get_json()["whatsapp"]["business_account_id"], "")
         self.assertEqual(refresh.status_code, 400)
         self.assertEqual(refresh.get_json()["error_code"], "missing_waba_id")
         get.assert_not_called()

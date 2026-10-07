@@ -30,7 +30,7 @@ class LeadOrderingTestCase(unittest.TestCase):
         db.session.add(user)
         db.session.flush()
 
-        now = datetime.utcnow()
+        now = datetime(2026, 10, 7, 9, 0)
         self.older = Lead(
             name="Older lead",
             phone="1000000001",

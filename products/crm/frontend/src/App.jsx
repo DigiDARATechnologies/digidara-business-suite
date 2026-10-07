@@ -18,6 +18,8 @@ const Landing = lazy(() => import("./pages/Landing.jsx"));
 const Login = lazy(() => import("./pages/LoginRedesign.jsx"));
 const Reports = lazy(() => import("./pages/Reports.jsx"));
 const Settings = lazy(() => import("./pages/Settings.jsx"));
+const AccountPage = lazy(() => import('./pages/AccountPage.jsx'));
+const PublicInfo = lazy(() => import('./pages/PublicInfo.jsx'));
 const Signup = lazy(() => import("./pages/Signup.jsx"));
 const Tasks = lazy(() => import("./pages/Tasks.jsx"));
 const Workflows = lazy(() => import("./pages/Workflows.jsx"));
@@ -27,6 +29,7 @@ function PrivateRoute({ children, page }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="boot">Loading Digidara CRM...</div>;
   if (!user) return <Navigate to="/login" replace />;
+  if (user.email_verification_required && !user.email_verified_at) return <Navigate to="/account/verify" replace />;
   if (page && !can(user, page)) return <Shell><div className="access-denied"><strong>Access denied</strong><span>You do not have permission to open this page.</span><Link to="/dashboard">Back to dashboard</Link></div></Shell>;
   return <Shell>{children}</Shell>;
 }
@@ -78,6 +81,11 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/t/:tenantSlug/login" element={<Login />} />
+          <Route path="/forgot-password" element={<AccountPage kind="forgot" />} />
+          <Route path="/account/:mode" element={<AccountPage />} />
+          <Route path="/terms" element={<PublicInfo kind="terms" />} />
+          <Route path="/privacy" element={<PublicInfo kind="privacy" />} />
+          <Route path="/support" element={<PublicInfo kind="support" />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/" element={<HomeRoute />} />
           <Route path="/dashboard" element={<PrivateRoute page="dashboard"><Dashboard /></PrivateRoute>} />

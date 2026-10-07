@@ -8,6 +8,7 @@ from sqlalchemy import text
 from config import Config, validate_security_secrets
 from extensions import cors, db, jwt
 from routes.auth import bp as auth_bp
+from routes.account import bp as account_bp
 from routes.ai_copilot import bp as ai_copilot_bp
 from routes.ai_followups import bp as ai_followups_bp
 from routes.ai_followups import process_due_followups
@@ -31,6 +32,7 @@ from models import AuthSession, Role
 
 
 MYSQL_REQUIRED_TABLES = {
+    "account_tokens",
     "tenants",
     "tenant_sync_sources",
     "users",
@@ -747,7 +749,7 @@ def create_app():
     )
 
     for bp in [
-        auth_bp, leads_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
+        auth_bp, account_bp, leads_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
         workflows_bp, integrations_bp, external_sources_bp,

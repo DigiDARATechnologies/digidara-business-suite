@@ -75,3 +75,5 @@ __all__ = [
     "OAuthLoginTransaction",
     "OAuthSignupTransaction",
 ]
+
+from .account_token import AccountToken

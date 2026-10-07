@@ -4778,3 +4778,13 @@ input[type="radio"]:focus {
 .pipeline-publish-status.is-pending .pipeline-status-dot { background: #e9aa24; }
 @media (max-width: 1150px) { .pipeline-settings-grid { grid-template-columns: minmax(0, 1fr); } .pipeline-preview ol { width: 100%; } }
 @media (max-width: 600px) { .pipeline-stage-row { gap: 4px; padding: 6px 4px; } .pipeline-stage-number { flex-basis: 22px; } .pipeline-stage-name .pipeline-protected { font-size: 0; padding: 4px; } .pipeline-protected svg { width: 13px; } .pipeline-publish-status { flex-wrap: wrap; gap: 8px; } }
+.account-public { max-width: 620px; margin: 40px auto; padding: 28px; background: var(--surface, #fff); border: 1px solid var(--border, #ddd); border-radius: 16px; color: var(--text, #17243a); }
+.account-public h1,.account-public h2 { margin: 20px 0; }
+.account-public p { line-height: 1.65; margin: 16px 0; }
+.account-public form { display: grid; gap: 18px; margin: 24px 0; }
+.account-public label { display: grid; gap: 8px; }
+.account-public input,.account-public select { padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; color: inherit; background: transparent; }
+.account-public button { padding: 12px 18px; background: #36217d; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+.account-public button:disabled { opacity: .6; cursor: default; }
+.account-public nav { margin-top: 24px; }
+.account-public a { color: #6045ad; text-decoration: underline; }

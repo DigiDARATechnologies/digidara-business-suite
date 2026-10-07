@@ -111,6 +111,8 @@ def delete_employee_records(user_id, tenant_id):
         {ActivityLog.entity_id: None, ActivityLog.entity_name: "Deleted employee", ActivityLog.meta: None},
         synchronize_session=False,
     )
+    from models import AccountToken
+    AccountToken.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
     RolePermission.query.filter_by(tenant_id=tenant_id, updated_by=user_id).update({RolePermission.updated_by: None}, synchronize_session=False)
 
     MessageLog.query.filter_by(tenant_id=tenant_id, recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)

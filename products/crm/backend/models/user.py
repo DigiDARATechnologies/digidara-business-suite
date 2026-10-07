@@ -32,6 +32,8 @@ class User(db.Model):
     last_login = db.Column(db.DateTime)
     otp_secret = db.Column(db.Text)
     otp_enabled = db.Column(db.Integer, default=1)
+    email_verified_at = db.Column(db.DateTime)
+    email_verification_required = db.Column(db.Boolean, nullable=False, default=False)
     signup_method = db.Column(db.String(30), nullable=False, default="admin_created")
     terms_accepted_at = db.Column(db.DateTime)
     privacy_accepted_at = db.Column(db.DateTime)
@@ -61,4 +63,6 @@ class User(db.Model):
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "last_login": self.last_login.isoformat() if self.last_login else None,
             "signup_method": self.signup_method,
+            "email_verified_at": self.email_verified_at.isoformat() if self.email_verified_at else None,
+            "email_verification_required": bool(self.email_verification_required),
         }

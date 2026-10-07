@@ -425,13 +425,13 @@ def google_status():
 @bp.get("/google/signup/status")
 def google_signup_status():
     return jsonify({
-        "enabled": bool(current_app.config.get("GOOGLE_TENANT_SIGNUP_ENABLED") and google_oidc_configured()),
+        "enabled": bool(current_app.config.get("CRM_SELF_SERVICE_SIGNUP_ENABLED", True) and current_app.config.get("GOOGLE_TENANT_SIGNUP_ENABLED") and google_oidc_configured()),
     })
 
 
 @bp.post("/google/signup/start")
 def google_signup_start():
-    if not current_app.config.get("GOOGLE_TENANT_SIGNUP_ENABLED") or not google_oidc_configured():
+    if not current_app.config.get("CRM_SELF_SERVICE_SIGNUP_ENABLED", True) or not current_app.config.get("GOOGLE_TENANT_SIGNUP_ENABLED") or not google_oidc_configured():
         return jsonify({"message": "Google workspace signup is not available."}), 503
 
     data = request.get_json(silent=True) or {}
@@ -549,6 +549,7 @@ def complete_google_signup(transaction, now):
         is_active=1,
         otp_enabled=0,
         signup_method="google",
+        email_verified_at=now,
         terms_accepted_at=transaction.consent_accepted_at,
         privacy_accepted_at=transaction.consent_accepted_at,
         consent_version=transaction.consent_version,
@@ -599,6 +600,8 @@ def complete_google_signup(transaction, now):
 
 @bp.post("/signup")
 def email_signup():
+    if not current_app.config.get("CRM_SELF_SERVICE_SIGNUP_ENABLED", True):
+        return jsonify({"message": "Workspace signup is not open yet. Please contact support."}), 503
     data = request.get_json(silent=True) or {}
     company_name = organization_name(data.get("organization_name"))
     full_name = organization_name(data.get("full_name"))
@@ -652,6 +655,7 @@ def email_signup():
         is_active=1,
         otp_enabled=1,
         signup_method="email",
+        email_verification_required=True,
         terms_accepted_at=now,
         privacy_accepted_at=now,
         consent_version=SIGNUP_CONSENT_VERSION,
@@ -682,6 +686,8 @@ def email_signup():
         db.session.rollback()
         return jsonify({"message": "An account already exists for this email. Sign in instead or ask your administrator to change your role."}), 409
 
+    from routes.account import notify
+    notify(user, "verify", 1440)
     current_app.logger.info("Email tenant signup succeeded tenant_id=%s user_id=%s", tenant.id, user.id)
     response = authenticated_response(payload)
     response.status_code = 201
@@ -882,6 +888,9 @@ def login():
         or not user.is_active
     ):
         return jsonify({"message": "Invalid credentials"}), 401
+
+    if user.email_verification_required and not user.email_verified_at:
+        return jsonify({"message": "Verify your email before signing in.", "code": "email_verification_required"}), 403
 
     is_admin = user.role == "admin"
     if login_type == "admin" and not is_admin:

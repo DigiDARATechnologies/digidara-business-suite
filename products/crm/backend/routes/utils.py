@@ -3,7 +3,7 @@ import binascii
 import re
 from datetime import date, datetime
 from functools import wraps
-from flask import abort, g, has_app_context, jsonify
+from flask import abort, g, has_app_context, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from extensions import db
 from models import ActivityLog, Tenant, User
@@ -114,6 +114,12 @@ def _load_tenant_context(user):
     return True
 
 
+def verification_error(user):
+    if user.email_verification_required and not user.email_verified_at and request.path != "/api/auth/me":
+        return jsonify({"message": "Verify your email to continue.", "code": "email_verification_required"}), 403
+    return None
+
+
 def login_required(fn):
     @wraps(fn)
     @jwt_required()
@@ -121,6 +127,8 @@ def login_required(fn):
         user = current_user()
         if not user or not user.is_active or not _load_tenant_context(user):
             return jsonify({"message": "Unauthorized"}), 401
+        error = verification_error(user)
+        if error: return error
         return fn(*args, **kwargs)
     return wrapper
 
@@ -134,6 +142,8 @@ def admin_required(fn):
             return jsonify({"message": "Unauthorized"}), 401
         if user.role != "admin":
             return jsonify({"message": "Admin access required"}), 403
+        error = verification_error(user)
+        if error: return error
         return fn(*args, **kwargs)
     return wrapper
 
@@ -146,6 +156,8 @@ def permission_required(page_key, action="view"):
             user = current_user()
             if not user or not user.is_active or not _load_tenant_context(user):
                 return jsonify({"message": "Unauthorized"}), 401
+            error = verification_error(user)
+            if error: return error
             if not has_permission(user, page_key, action):
                 return jsonify({"message": "Permission denied"}), 403
             return fn(*args, **kwargs)

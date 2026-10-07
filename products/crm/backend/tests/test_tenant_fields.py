@@ -38,7 +38,8 @@ class TenantFieldsTests(unittest.TestCase):
         return response.get_json()
 
     def create(self, values=None, headers=None):
-        return self.client.post("/api/leads", headers=headers or self.headers_a, json={"name": "Example", "phone": "9876543210", "lead_form_key": "lead", "custom_fields": values or {}})
+        self._phone_counter = getattr(self, "_phone_counter", 0) + 1
+        return self.client.post("/api/leads", headers=headers or self.headers_a, json={"name": "Example", "phone": str(9876543200 + self._phone_counter), "lead_form_key": "lead", "custom_fields": values or {}})
 
     def test_new_signup_and_basic_fields(self):
         fields = self.config(self.headers_a)["forms"][0]["fields"]

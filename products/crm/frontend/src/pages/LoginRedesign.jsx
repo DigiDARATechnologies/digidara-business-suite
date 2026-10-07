@@ -160,7 +160,7 @@ export default function LoginRedesign() {
           <label>Password<div className="password-input login-input-wrap"><IconLock size={19} /><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>
           <Button disabled={loading}>{loading ? "Sending OTP..." : <><span>Continue securely</span><IconArrowRight size={18} /></>}</Button><div className="signup-prompt">New company? <Link to="/signup">Create a workspace</Link></div>
         </>}
-      </form></section>
+      <Link to="/forgot-password">Forgot password?</Link> · <Link to="/account/verify">Verify email</Link> · <Link to="/support">Support</Link></form></section>
     </main><Toast toast={toast} />
   </div>;
 }

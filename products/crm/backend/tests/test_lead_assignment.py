@@ -308,6 +308,7 @@ class LeadAssignmentTestCase(unittest.TestCase):
             "status": "success",
             "error": None,
         }
+        db.session.add(CompanySettings(tenant_id=1, ai_followups_enabled=True))
         lead = Lead(
             name="Notes Lead", phone="9000000055", service="AI Course",
             notes="Asked for course fees", assigned_to=self.staff.id, tenant_id=1,

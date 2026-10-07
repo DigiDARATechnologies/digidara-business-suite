@@ -197,6 +197,15 @@ class Config:
     LOGIN_OTP_RESEND_SECONDS = int(os.getenv("LOGIN_OTP_RESEND_SECONDS", "60"))
     LOGIN_OTP_MAX_ATTEMPTS = int(os.getenv("LOGIN_OTP_MAX_ATTEMPTS", "5"))
     LOGIN_OTP_MAX_SENDS = max(1, int(os.getenv("LOGIN_OTP_MAX_SENDS", "3")))
+    CRM_ACCOUNT_SMTP_HOST = os.getenv("CRM_ACCOUNT_SMTP_HOST", "")
+    CRM_ACCOUNT_SMTP_PORT = os.getenv("CRM_ACCOUNT_SMTP_PORT", "")
+    CRM_ACCOUNT_SMTP_USER = os.getenv("CRM_ACCOUNT_SMTP_USER", "")
+    CRM_ACCOUNT_SMTP_PASS = os.getenv("CRM_ACCOUNT_SMTP_PASS", "")
+    CRM_ACCOUNT_SMTP_FROM_EMAIL = os.getenv("CRM_ACCOUNT_SMTP_FROM_EMAIL", "")
+    CRM_SELF_SERVICE_SIGNUP_ENABLED = os.getenv("CRM_SELF_SERVICE_SIGNUP_ENABLED", "1") == "1"
+    SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "")
+    CRM_SUPPORT_EMAIL = os.getenv("CRM_SUPPORT_EMAIL", "")
+    CRM_POLICIES_APPROVED = os.getenv("CRM_POLICIES_APPROVED", "0") == "1"
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
     SMTP_USER = os.getenv("SMTP_USER") or os.getenv("GMAIL_ADDRESS", "")

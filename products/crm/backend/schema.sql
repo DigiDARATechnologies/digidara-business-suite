@@ -82,6 +82,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_login      DATETIME NULL,
     otp_secret      VARCHAR(255) NULL,
     otp_enabled     TINYINT(1) NOT NULL DEFAULT 1,
+    email_verified_at DATETIME NULL,
+    email_verification_required TINYINT(1) NOT NULL DEFAULT 0,
     signup_method   VARCHAR(30) NOT NULL DEFAULT 'admin_created',
     terms_accepted_at DATETIME(6) NULL,
     privacy_accepted_at DATETIME(6) NULL,
@@ -446,6 +448,7 @@ CREATE TABLE IF NOT EXISTS customers (
     last_contact DATE NULL,
     notes        TEXT NULL,
     rating       TINYINT UNSIGNED NULL,
+    custom_fields_json LONGTEXT NULL,
     created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -470,6 +473,7 @@ CREATE TABLE IF NOT EXISTS customers (
 CREATE TABLE IF NOT EXISTS tasks (
     id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
     tenant_id    INT UNSIGNED NOT NULL,
+    custom_fields_json LONGTEXT NULL,
     title        VARCHAR(255) NOT NULL,
     notes        TEXT NULL,
     related_type VARCHAR(50) NULL,
@@ -1478,6 +1482,8 @@ CALL add_column_if_missing('users', 'phone', 'VARCHAR(40) NULL');
 CALL add_column_if_missing('users', 'otp_secret', 'VARCHAR(255) NULL');
 CALL add_column_if_missing('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('users', 'avatar_url', 'MEDIUMTEXT NULL');
+CALL add_column_if_missing('users', 'email_verified_at', 'DATETIME NULL');
+CALL add_column_if_missing('users', 'email_verification_required', 'TINYINT(1) NOT NULL DEFAULT 0');
 CALL add_column_if_missing('users', 'signup_method', 'VARCHAR(30) NOT NULL DEFAULT ''admin_created''');
 CALL add_column_if_missing('users', 'terms_accepted_at', 'DATETIME(6) NULL');
 CALL add_column_if_missing('users', 'privacy_accepted_at', 'DATETIME(6) NULL');
@@ -1995,3 +2001,21 @@ WHERE agency_id = 2 AND type = 'whatsapp';
 -- SHOW TABLES;
 -- SELECT id, name, email, role FROM users;
  
+
+CREATE TABLE IF NOT EXISTS account_tokens (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id INT UNSIGNED NOT NULL,
+    user_id INT UNSIGNED NOT NULL,
+    token_hash VARCHAR(64) NOT NULL,
+    email_hash VARCHAR(64) NOT NULL,
+    purpose VARCHAR(20) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    consumed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_account_tokens_hash (token_hash),
+    KEY idx_account_tokens_tenant (tenant_id),
+    KEY idx_account_tokens_user (user_id),
+    CONSTRAINT fk_account_tokens_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id),
+    CONSTRAINT fk_account_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

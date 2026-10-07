@@ -46,6 +46,8 @@ function PipelineArtwork() {
 }
 
 export default function Signup() {
+  const [signupOpen, setSignupOpen] = useState(null);
+  useEffect(() => { api.get("/public/support").then(({data}) => setSignupOpen(data.signup_open !== false)).catch(() => setSignupOpen(false)); }, []);
   const [theme, setTheme] = useState(() => localStorage.getItem("crm_theme") || "light");
   const [form, setForm] = useState({ organization_name: "", full_name: "", email: "", phone: "", password: "", password_confirmation: "", accepted_terms: false });
   const [googleEnabled, setGoogleEnabled] = useState(false);
@@ -90,13 +92,15 @@ export default function Signup() {
     setBusy("email");
     try {
       await api.post("/auth/signup", form);
-      window.location.assign("/dashboard");
+      window.location.assign("/account/verify");
     } catch (error) {
       setToast({ type: "error", message: error.response?.data?.message || "Unable to create your workspace." });
       setBusy("");
     }
   }
 
+  if (signupOpen === null) return <div className="boot">Loading signup...</div>;
+  if (!signupOpen) return <main className="account-public"><h1>Workspace signup is not open yet</h1><p>Please contact support for workspace access.</p><Link to="/support">Contact support</Link> · <Link to="/login">Sign in</Link></main>;
   return <div className="signup-page-v2">
     <button className="signup-theme-toggle" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={`Use ${theme === "dark" ? "light" : "dark"} theme`}>{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}</button>
     <section className="signup-showcase">
@@ -121,7 +125,7 @@ export default function Signup() {
           <label className="signup-company-field"><span>Password</span><div><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setField("password", event.target.value)} minLength={8} maxLength={128} placeholder="Create a strong password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
           <label className="signup-company-field"><span>Re-enter password</span><div><input type={showConfirmation ? "text" : "password"} autoComplete="new-password" value={form.password_confirmation} onChange={(event) => setField("password_confirmation", event.target.value)} minLength={8} maxLength={128} placeholder="Re-enter your password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowConfirmation((value) => !value)} aria-label={showConfirmation ? "Hide password confirmation" : "Show password confirmation"}>{showConfirmation ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
         </div>
-        <label className="signup-consent"><input type="checkbox" checked={form.accepted_terms} onChange={(event) => setField("accepted_terms", event.target.checked)} required /><span>I have read and agree to the DigiDARA <b>Terms of Service</b> and <b>Privacy Policy</b>, and consent to the collection and use of my account data.</span></label>
+        <label className="signup-consent"><input type="checkbox" checked={form.accepted_terms} onChange={(event) => setField("accepted_terms", event.target.checked)} required /><span>I have read and agree to the DigiDARA <Link to="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</Link> and <Link to="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>, and consent to the collection and use of my account data.</span></label>
         <button className="signup-google-button" type="submit" disabled={Boolean(busy) || !form.accepted_terms}><span>{busy === "email" ? "Creating workspace..." : "Create account"}</span><IconArrowRight size={19} /></button>
         <div className="signup-safe-note"><IconShieldCheck size={16} /><span>Your company data stays isolated in its own workspace. Invite staff only when you are ready.</span></div>
         <div className="signup-login-link"><span>Already have a workspace?</span><Link to="/login">Log in <IconArrowRight size={15} /></Link></div>
