@@ -204,7 +204,12 @@ jobs:
         run: |
           /usr/local/bin/ci-resource-snapshot.sh || true
           echo "## Finance deploy" >> "$GITHUB_STEP_SUMMARY"; echo "- SHA: ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
-          curl -fsS http://127.0.0.1:18090/api/health >/dev/null && echo "- Smoke test: passed" >> "$GITHUB_STEP_SUMMARY" || echo "- Smoke test: failed" >> "$GITHUB_STEP_SUMMARY"
+          frontend_port=$(docker port digidara-finance-frontend 80/tcp 2>/dev/null | awk -F: 'NR==1 {print $NF}')
+          if [ -n "$frontend_port" ] && curl -fsS "http://127.0.0.1:${frontend_port}/api/health" >/dev/null; then
+            echo "- Smoke test: passed (port ${frontend_port})" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- Smoke test: failed (published frontend port: ${frontend_port:-unavailable})" >> "$GITHUB_STEP_SUMMARY"
+          fi
           free -m | awk '/^Mem:/ {print "- Available RAM after: " $7 " MB"}' >> "$GITHUB_STEP_SUMMARY"; df -h / | awk 'NR==2 {print "- Disk after: " $3 " used, " $4 " free"}' >> "$GITHUB_STEP_SUMMARY"
           docker system df --format '{{.Type}} {{.Size}}' | awk '$1=="Build" && $2=="Cache" {print "- Build cache: " $3}' >> "$GITHUB_STEP_SUMMARY"
       - name: Clean job resources
