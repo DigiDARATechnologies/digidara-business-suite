@@ -105,6 +105,27 @@ class Call286Tests(unittest.TestCase):
         self.assertIn("8 if language == \"tamil\" else 2", self.source)
 
 
+class Call287Tests(unittest.TestCase):
+    """Outbound call 287: answers opened with the duration; 'AI' heard as 'ஏய்'."""
+
+    def test_number_first_only_when_asked(self):
+        source = inspect.getsource(policy)
+        self.assertNotIn("Give a verified number, fee, date, duration or timing first.", source)
+        self.assertIn("If asked for a number, fee, date, duration or timing, give it first.", source)
+
+    def test_spelled_ai_is_restored_only_before_course_words(self):
+        from app.services.tamil_register import normalize_ai_mentions
+        self.assertEqual(normalize_ai_mentions("எனக்கு ஏய் ஸ்கில்ஸ் கத்துக்கணும்"), "எனக்கு AI ஸ்கில்ஸ் கத்துக்கணும்")
+        self.assertEqual(normalize_ai_mentions("ஏய் கோர்ஸ் பற்றி"), "AI கோர்ஸ் பற்றி")
+        self.assertEqual(normalize_ai_mentions("ஏஐ எம்எல் கோர்ஸ்"), "AI எம்எல் கோர்ஸ்")
+        self.assertEqual(normalize_ai_mentions("ஏய், சொல்லு"), "ஏய், சொல்லு")
+
+    def test_tamil_turn_gets_the_ai_hint(self):
+        source = inspect.getsource(openai_realtime)
+        self.assertIn('text = normalize_ai_mentions((event.get("transcript") or "").strip())', source)
+        self.assertIn("The caller said \\\"AI\\\" (artificial intelligence)", source)
+
+
 class SharedCrmTests(unittest.TestCase):
     ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
            "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}

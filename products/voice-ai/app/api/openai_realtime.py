@@ -72,7 +72,7 @@ from app.services.plivo_stream import (
 )
 from app.services.telephony import get_telephony_provider
 from app.services.tenant_credentials_service import resolve_openai_api_key
-from app.services.tamil_register import tamil_register_instruction
+from app.services.tamil_register import normalize_ai_mentions, tamil_register_instruction
 from app.services.sarvam_tts_service import (
     SarvamSpeechSession,
     extract_complete_sentences,
@@ -277,6 +277,11 @@ def _validated_turn_instruction(
     )
     if language == "tamil":
         instruction += "\n" + tamil_register_instruction(transcript)
+        if re.search(r"\bAI\b", transcript or ""):
+            instruction += (
+                "\nThe caller said \"AI\" (artificial intelligence): answer about AI "
+                "courses/skills, not the topic you discussed before."
+            )
     # Every turn, not just the session start: a model that drifts languages
     # (call 205) is pulled back each time instead of being told once.
     instruction += "\n" + build_turn_language_directive(
@@ -2825,7 +2830,7 @@ async def openai_realtime(
                         usage_totals["transcription_output_text"] += int(
                             transcription_usage.get("output_tokens") or 0
                         )
-                        text = (event.get("transcript") or "").strip()
+                        text = normalize_ai_mentions((event.get("transcript") or "").strip())
                         input_item_id = event.get("item_id") or ""
                         if input_item_id:
                             timing_for(input_item_id)["transcript_available_ms"] = turn_clock_ms()

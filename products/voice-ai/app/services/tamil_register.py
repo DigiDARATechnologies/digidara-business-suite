@@ -12,6 +12,23 @@ _TAMIL_CHAR_RE = re.compile(r"[\u0b80-\u0bff]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 
 
+# Tamil STT writes the spoken letters "AI" as ஏய் (which alone means "hey")
+# or ஏஐ. Call 287: "ஏய் ஸ்கில்ஸ்", "ஏய் கோர்ஸ்" three times, and the agent kept
+# answering Python Full Stack. Rewritten only before a course/skill word.
+_AI_SPELLED_RE = re.compile(
+    r"(?:ஏ\s?ஐ|ஏஐ|ஏய்|ஏயை|ஏயி)(?=\s*(?:கோர்ஸ்|கோசர்|course|ஸ்கில்|skill|எம்\s?எல்|ml\b|"
+    r"மெஷின்|machine|இன்டர்ன்ஷிப்|இன்டென்சிப்|internship|சிஸ்டம்|system|ஏஜென்ட்|agent|"
+    r"டூல்|tool|சம்ம?ந்த|related|பத்தி|பற்றி|சார்ந்த|ப்ரோக்ராம்|program|ட்ரெயினிங்|training|"
+    r"இன்ஜினியர்|engineer|டெவலப்|develop))",
+    re.IGNORECASE,
+)
+
+
+def normalize_ai_mentions(text: str) -> str:
+    """"ஏய் கோர்ஸ்" -> "AI கோர்ஸ்"; "ஏய், சொல்லு" is left alone."""
+    return _AI_SPELLED_RE.sub("AI", text) if text else text
+
+
 def detect_tamil_register(transcript: str) -> TamilRegister:
     """Classify the transcript conservatively for response-style mirroring."""
     text = (transcript or "").strip()
