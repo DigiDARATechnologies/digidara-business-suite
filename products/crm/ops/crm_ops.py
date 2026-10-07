@@ -100,7 +100,10 @@ def drill(folder,image,migration=None):
   with tarfile.open(folder/'documents.tar.gz') as tar:tar.extractall(docs,filter='data')
   if not all((docs/key).is_file() for key in manifest['document_keys']):raise RuntimeError('Restored customer documents are missing.')
   if not all(hashlib.sha256((docs/key).read_bytes()).hexdigest()==digest for key,digest in manifest.get('document_hashes',{}).items()):raise RuntimeError('Restored document hashes differ.')
-  run(['docker','run','-d','--name',backend,'--network',network,'--memory','512m','--cpus','1','-e','DB_HOST=mysql','-e','DB_USER=root','-e','DB_PASSWORD='+password,'-e','DB_NAME=digidara_crm12','-e','SECRET_KEY='+secrets.token_urlsafe(32),'-e','JWT_SECRET_KEY='+secrets.token_urlsafe(32),image])
+  os.chown(docs,10001,10001);os.chmod(docs,0o700)
+  for restored_file in docs.rglob('*'):
+   os.chown(restored_file,10001,10001);os.chmod(restored_file,0o700 if restored_file.is_dir() else 0o600)
+  run(['docker','run','-d','--name',backend,'--network',network,'--memory','512m','--cpus','1','-v',str(docs)+':/app/customer_documents:ro','-e','DB_HOST=mysql','-e','DB_USER=root','-e','DB_PASSWORD='+password,'-e','DB_NAME=digidara_crm12','-e','SECRET_KEY='+secrets.token_urlsafe(32),'-e','JWT_SECRET_KEY='+secrets.token_urlsafe(32),image])
   healthy=False
   for i in range(25):
    try:
@@ -108,7 +111,10 @@ def drill(folder,image,migration=None):
     if out.strip()=='True':healthy=True;break
    except Exception:time.sleep(2)
   if not healthy:raise RuntimeError('Restored backend image did not pass health.')
-  result={'database_restored':True,'table_counts_match':True,'documents_restored':len(manifest['document_keys']),'backend_image_health':True,'image':image,'network_external_access':False}
+  expected=manifest.get('document_hashes',{})
+  probe="from flask import Flask;from services.customer_document_storage import read_document;import hashlib;app=Flask('doc-probe');app.config['CUSTOMER_DOCUMENT_DIR']='/app/customer_documents';ctx=app.app_context();ctx.push();expected="+repr(expected)+";print(all(hashlib.sha256(read_document(key)).hexdigest()==digest for key,digest in expected.items()))"
+  if run(['docker','exec',backend,'python','-c',probe]).strip()!='True':raise RuntimeError('Backend cannot read restored document bytes.')
+  result={'database_restored':True,'backend_document_read_verified':True,'table_counts_match':True,'documents_restored':len(manifest['document_keys']),'backend_image_health':True,'image':image,'network_external_access':False}
   (folder/('drill-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S')+'.json')).write_text(json.dumps(result,indent=2));print(json.dumps(result))
  finally:
   for container in [backend,db_name]:subprocess.run(['docker','rm','-f',container],capture_output=True)
