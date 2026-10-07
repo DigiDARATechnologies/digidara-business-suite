@@ -106,7 +106,7 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
     }
   });
 
-  await t.test('5. Duplicate email registration is rejected with 400 Bad Request', async () => {
+  await t.test('5. Duplicate email registration returns a clear conflict message', async () => {
     const originalUserFindOne = User.findOne;
     User.findOne = async () => ({ id: 10, email: 'existing@example.com' });
 
@@ -123,9 +123,9 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
           })
         });
 
-        assert.equal(response.status, 400);
+        assert.equal(response.status, 409);
         const body = await response.json();
-        assert.match(body.message, /Registration failed/i);
+        assert.match(body.message, /account already exists for this email/i);
       });
     } finally {
       User.findOne = originalUserFindOne;

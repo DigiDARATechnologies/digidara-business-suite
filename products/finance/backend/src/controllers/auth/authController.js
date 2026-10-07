@@ -72,7 +72,9 @@ export const registerUser = asyncHandler(async (req, res) => {
   validateRegistration({ username, email, password, organizationName });
 
   const userExists = await User.findOne({ where: { email } });
-  if (userExists) throw httpError('Registration failed. Please check your details.', 400);
+  if (userExists) {
+    throw httpError('An account already exists for this email address. Please sign in or use a different email.', 409);
+  }
 
   let baseSlug = organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'org';
   let slug = baseSlug;

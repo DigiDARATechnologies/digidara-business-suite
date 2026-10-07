@@ -279,9 +279,10 @@ export default function Register() {
             </p>
 
             {formError && (
-              <p className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700" role="alert" aria-live="polite">
-                {formError}
-              </p>
+              <div className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700" role="alert" aria-live="polite">
+                <p>{formError}</p>
+                {formError.includes('already exists for this email') && <Link to="/login" className="mt-2 inline-block font-black text-[var(--purple-700)] underline underline-offset-2">Go to Login</Link>}
+              </div>
             )}
 
             {/* Primary Button */}
