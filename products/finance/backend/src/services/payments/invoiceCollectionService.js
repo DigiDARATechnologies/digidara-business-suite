@@ -28,7 +28,23 @@ export const buildReminderMessage = ({ invoice, balanceDue, evaluation, companyP
   const html = buildBrandedReminderEmail({ companyProfile, badge, badgeTone: evaluation.reminderType === 'INVOICE_DUE_SOON' ? 'green' : evaluation.reminderType === 'INVOICE_DUE_TODAY' ? 'amber' : 'rose', heading: title, greeting: `Hi ${client},`, body: message, details: [{ label: 'Invoice number', value: invoice.invoiceNumber }, { label: 'Outstanding amount', value: amount }, { label: 'Due date', value: invoice.dueDate }, { label: 'Payment status', value: invoice.paymentStatus }] });
   return { title, message, html, notificationType: partial ? 'INVOICE_PARTIALLY_PAID' : evaluation.reminderType };
 };
-const responsibleUser = async (invoice) => invoice.creator?.status === USER_STATUSES.ACTIVE ? invoice.creator : (invoice.createdBy ? await User.findOne({ where: { id: invoice.createdBy, status: USER_STATUSES.ACTIVE } }) : null) || User.findOne({ where: { role: USER_ROLES.ADMIN, status: USER_STATUSES.ACTIVE }, order: [['id', 'ASC']] });
+const notificationRecipients = async (invoice) => {
+  const recipients = [];
+  // Preserve the creator as a recipient when they are still active, but scope
+  // the lookup to the invoice tenant to prevent cross-organization delivery.
+  const creator = invoice.creator?.status === USER_STATUSES.ACTIVE && Number(invoice.creator.tenantId) === Number(invoice.tenantId)
+    ? invoice.creator
+    : (invoice.createdBy ? await User.findOne({ where: { id: invoice.createdBy, tenantId: invoice.tenantId, status: USER_STATUSES.ACTIVE } }) : null);
+  if (creator) recipients.push(creator);
+
+  // An overdue receivable is an organization finance event. Notify every
+  // active administrator in that organization, not an arbitrary global admin.
+  const admins = await User.findAll({ where: { tenantId: invoice.tenantId, role: USER_ROLES.ADMIN, status: USER_STATUSES.ACTIVE }, order: [['id', 'ASC']] });
+  admins.forEach((admin) => {
+    if (!recipients.some((recipient) => Number(recipient.id) === Number(admin.id))) recipients.push(admin);
+  });
+  return recipients;
+};
 export const runInvoiceCollectionAgent = async (triggeredBy = 'agent', auditContext = null, options = {}) => {
   const configuration = await getReminderConfiguration(); const today = options.today || todayDateOnly();
   if (!configuration.invoiceRemindersEnabled) return { totalEvaluated: 0, sentCount: 0, failedCount: 0, skippedCount: 0, details: [{ reason: 'reminders_disabled' }] };
@@ -48,7 +64,15 @@ export const runInvoiceCollectionAgent = async (triggeredBy = 'agent', auditCont
     const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
     const companyProfile = await CompanyProfile.findOne({ where: { tenantId: invoice.tenantId } }).catch(() => null);
     const content = buildReminderMessage({ invoice, balanceDue: position.balanceDue, evaluation, companyProfile }); const channels = {};
-    if (configuration.internalNotificationEnabled) { const owner = await responsibleUser(invoice); channels.internal = owner ? await sendInAppNotification({ userId: owner.id, type: content.notificationType, title: content.title, message: content.message, entityType: 'Invoice', entityId: invoice.id, scheduledDate: today }) : { status: 'skipped', reason: 'no_responsible_user' }; }
+    if (configuration.internalNotificationEnabled) {
+      const recipients = await notificationRecipients(invoice);
+      const outcomes = await Promise.all(recipients.map((recipient) => sendInAppNotification({ userId: recipient.id, type: content.notificationType, title: content.title, message: content.message, entityType: 'Invoice', entityId: invoice.id, scheduledDate: today })));
+      channels.internal = outcomes.some((outcome) => outcome.status === 'sent')
+        ? { status: 'sent', recipients: recipients.map((recipient) => recipient.id), outcomes }
+        : outcomes.some((outcome) => outcome.status === 'failed')
+          ? { status: 'failed', recipients: recipients.map((recipient) => recipient.id), outcomes }
+          : { status: 'skipped', reason: recipients.length ? 'already_notified' : 'no_tenant_notification_recipient', outcomes };
+    }
     if (configuration.customerEmailEnabled) { const email = invoice.clientEmail || invoice.client?.email || invoice.student?.email; channels.customerEmail = await sendEmailNotification({ destination: email, type: evaluation.reminderType, title: content.title, message: content.message, html: content.html, entityType: 'Invoice', entityId: invoice.id, scheduledDate: today }); if (!['duplicate', 'skipped'].includes(channels.customerEmail.status)) await PaymentReminder.create({ invoiceId: invoice.id, recipientEmail: email, recipientName: customerName(invoice), tier: evaluation.reminderType === 'INVOICE_DUE_SOON' ? 'upcoming' : evaluation.daysOverdue <= 7 ? 'polite' : evaluation.daysOverdue <= 20 ? 'firm' : 'final_notice', daysOverdue: evaluation.daysOverdue, sentAt: new Date(), status: channels.customerEmail.status === 'sent' ? 'sent' : 'failed', errorMessage: channels.customerEmail.error || null, sentBy: triggeredBy }); }
     const statuses = Object.values(channels).map(({ status }) => status); if (statuses.includes('sent')) results.sentCount++; else if (statuses.includes('failed')) results.failedCount++; else results.skippedCount++;
     results.details.push({ invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, reminderType: evaluation.reminderType, channels });
