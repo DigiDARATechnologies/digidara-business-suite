@@ -9,7 +9,7 @@ import { getExpenses } from "../../expenses/services/expenseService";
 import { getSubscriptionAnalytics } from "../../subscriptions/services/subscriptionService";
 import { getStudentPaymentActivity } from "../../payments/services/paymentService";
 import { getCompanyProfile } from "../../settings/services/settingsService";
-import { exportDashboardManagementWorkbook } from "../../../utils/exportUtils";
+import { exportManagementWorkbook } from "../../../utils/exportUtils";
 import AIInsightsPanel from "../components/AIInsightsPanel";
 import ChartCard from "../../../components/ui/ChartCard";
 import StatusBadge from "../../../components/ui/StatusBadge";
@@ -406,7 +406,7 @@ export default function Dashboard() {
       "Renewal / Expiry Date": toDateValue(expense.expiryDate),
     }));
 
-    exportDashboardManagementWorkbook({
+    exportManagementWorkbook({
       metadata: { organizationName, reportPeriod, generatedAt, currency: "INR" },
       sheets: [
         { sheetName: "Management Summary", title: "Finance Management Summary", data: dashboardSummary, summaryFormats: { "Collected Revenue": "currency", "Outstanding Amount": "currency", "Recorded Expenses": "currency", "Net Profit / Loss": "currency", "Collection Rate": "percentage", "Profit Margin": "percentage", "Verified Exposure": "currency", "Student Collections": "currency" } },

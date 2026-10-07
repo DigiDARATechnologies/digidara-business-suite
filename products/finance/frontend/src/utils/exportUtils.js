@@ -578,7 +578,7 @@ const calculateColumnWidth = (header, rows) => {
  * separate from the generic export helpers so operational/raw-data exports
  * retain their existing behaviour.
  */
-export const exportDashboardManagementWorkbook = ({ metadata, sheets, fileName }) => {
+export const exportManagementWorkbook = ({ metadata, sheets, fileName }) => {
   const workbook = XLSX.utils.book_new();
   const generatedAt = asWorkbookDate(metadata?.generatedAt) || new Date();
   const organizationName = metadata?.organizationName || "DigiDARA Finance";

@@ -12,7 +12,8 @@ import { getStudents } from "../../students/services/studentService";
 import { getClients } from "../../clients/services/clientService";
 import { getInvoices } from "../../invoices/services/invoiceService";
 import { getExpenses } from "../../expenses/services/expenseService";
-import { exportFinanceManagementReportPDF, exportMultipleToExcel, exportToCSV } from "../../../utils/exportUtils";
+import { getCompanyProfile } from "../../settings/services/settingsService";
+import { exportFinanceManagementReportPDF, exportManagementWorkbook, exportToCSV } from "../../../utils/exportUtils";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -353,78 +354,88 @@ export default function Reports() {
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const companyProfile = await getCompanyProfile().catch(() => null);
+    const organizationName = companyProfile?.companyName || companyProfile?.legalName || "DigiDARA Finance";
     const summary = [
-      { Metric: "Report Period", Value: `${selectedMonth} ${selectedYear}` },
       { Metric: "Revenue", Value: report.revenue },
       { Metric: "Collected", Value: report.collected },
       { Metric: "Outstanding", Value: report.outstanding },
       { Metric: "Expenses", Value: report.expenses },
       { Metric: "Net Profit/Loss", Value: report.profit },
-      { Metric: "Collection Rate", Value: pct(report.collectionRate) },
+      { Metric: "Collection Rate", Value: report.collectionRate / 100 },
       { Metric: "Invoices In Period", Value: report.selectedMonthInvoices },
       { Metric: "Expenses In Period", Value: report.selectedMonthExpenses },
     ];
-    exportMultipleToExcel([
-      { sheetName: "Executive Summary", data: summary },
-      { sheetName: "Existing Year Movement", data: report.chartData },
-      { sheetName: "Saved Invoices", data: report.periodInvoices.map((invoice) => ({
-        Date: invoice.reportDate?.toLocaleDateString("en-IN") || "",
+    exportManagementWorkbook({
+      metadata: {
+        organizationName,
+        reportPeriod: `${selectedMonth} ${selectedYear}`,
+        generatedAt: new Date(),
+        currency: "INR",
+      },
+      sheets: [
+      { sheetName: "Executive Summary", title: "Financial Report Executive Summary", data: summary, summaryFormats: { Revenue: "currency", Collected: "currency", Outstanding: "currency", Expenses: "currency", "Net Profit/Loss": "currency", "Collection Rate": "percentage" } },
+      { sheetName: "Year Movement", title: "Revenue, Expense and Profit Movement", data: report.chartData.map(({ month, revenue, expenses, profit }) => ({ Month: month, Revenue: revenue, Expenses: expenses, "Net Profit / Loss": profit })), currencyColumns: ["Revenue", "Expenses", "Net Profit / Loss"] },
+      { sheetName: "Invoices", title: "Saved Invoices", data: report.periodInvoices.map((invoice) => ({
+        Date: getValidDate(invoice.reportDate),
         Number: invoice.invoiceNumber || invoice.number || invoice.id,
         Recipient: invoiceDisplayName(invoice),
         Type: isStudentInvoice(invoice) ? "Student" : "Client",
         Status: invoice.paymentStatus || "Unpaid",
         Amount: invoiceValue(invoice),
-      })) },
-      { sheetName: "Saved Expenses", data: report.periodExpenses.map((expense) => ({
-        Date: expense.reportDate?.toLocaleDateString("en-IN") || "",
+      })), currencyColumns: ["Amount"], dateColumns: ["Date"] },
+      { sheetName: "Expenses", title: "Saved Expenses", data: report.periodExpenses.map((expense) => ({
+        Date: getValidDate(expense.reportDate),
         Category: expense.category || "Uncategorized",
         Type: expense.expenseType || "Unassigned",
         Vendor: expense.vendorName || expense.vendor || expense.description || "Expense record",
         Amount: expenseValue(expense),
-      })) },
-      { sheetName: "Collection", data: report.collectionData },
-      { sheetName: "Spend Control", data: report.expenseCategories.map((row) => ({
+      })), currencyColumns: ["Amount"], dateColumns: ["Date"] },
+      { sheetName: "Collection", title: "Collection Position", data: report.collectionData.map(({ name, value }) => ({ Category: name, Amount: value })), currencyColumns: ["Amount"] },
+      { sheetName: "Spend Control", title: "Spend Control", data: report.expenseCategories.map((row) => ({
         Category: row.name,
         Amount: row.amount,
         Records: row.count,
-        "Expense Share": pct(row.share),
-      })) },
-      { sheetName: "Invoice Portfolio", data: report.invoiceSourceRows.map((row) => ({
+        "Expense Share": row.share / 100,
+      })), currencyColumns: ["Amount"], percentageColumns: ["Expense Share"] },
+      { sheetName: "Invoice Portfolio", title: "Invoice Portfolio", data: report.invoiceSourceRows.map((row) => ({
         Source: row.name,
         Amount: row.amount,
         Invoices: row.count,
         Collected: row.collected,
         Outstanding: row.outstanding,
-        "Revenue Share": pct(row.share),
-        "Collection Rate": pct(row.collectionRate),
-      })) },
-      { sheetName: "Receivable Watchlist", data: report.receivableWatch.map((row) => ({
+        "Revenue Share": row.share / 100,
+        "Collection Rate": row.collectionRate / 100,
+      })), currencyColumns: ["Amount", "Collected", "Outstanding"], percentageColumns: ["Revenue Share", "Collection Rate"] },
+      { sheetName: "Receivable Watchlist", title: "Receivable Watchlist", data: report.receivableWatch.map((row) => ({
         Invoice: row.invoiceNumber,
         Recipient: row.name,
         Status: row.status,
-        "Due Date": dateLabel(row.dueDate),
+        "Due Date": getValidDate(row.dueDate),
         Urgency: row.days === null ? "Due date missing" : row.days < 0 ? `${Math.abs(row.days)} days overdue` : row.days === 0 ? "Due today" : `${row.days} days left`,
         Amount: row.amount,
-      })) },
-      { sheetName: "Expense Watchlist", data: report.expenseWatch.map((row) => ({
-        Date: dateLabel(row.date),
+      })), currencyColumns: ["Amount"], dateColumns: ["Due Date"] },
+      { sheetName: "Expense Watchlist", title: "Expense Watchlist", data: report.expenseWatch.map((row) => ({
+        Date: getValidDate(row.date),
         Vendor: row.vendor,
         Category: row.category,
         Type: row.type,
         Amount: row.amount,
-      })) },
-      { sheetName: "Evidence Ledger", data: report.evidenceRows.map((row) => ({
-        Date: dateLabel(row.date),
+      })), currencyColumns: ["Amount"], dateColumns: ["Date"] },
+      { sheetName: "Evidence Ledger", title: "Evidence Ledger", data: report.evidenceRows.map((row) => ({
+        Date: getValidDate(row.date),
         Type: row.type,
         Party: row.party,
         Detail: row.detail,
         Amount: row.amount,
-      })) },
-      { sheetName: "Top Clients", data: report.topClients },
-      { sheetName: "Top Students", data: report.topStudents },
-      { sheetName: "Invoice Status", data: report.invoiceStatus },
-    ], `Financial_Report_${selectedMonth}_${selectedYear}`);
+      })), currencyColumns: ["Amount"], dateColumns: ["Date"] },
+      { sheetName: "Top Clients", title: "Top Clients", data: report.topClients.map(({ name, amount }) => ({ Client: name, Amount: amount })), currencyColumns: ["Amount"] },
+      { sheetName: "Top Students", title: "Top Students", data: report.topStudents.map(({ name, amount }) => ({ Student: name, Amount: amount })), currencyColumns: ["Amount"] },
+      { sheetName: "Invoice Status", title: "Invoice Status", data: report.invoiceStatus.map(({ name, value }) => ({ Status: name, Invoices: value })) },
+      ],
+      fileName: `Financial_Report_${selectedMonth}_${selectedYear}`,
+    });
   };
 
   if (loading) return <LoadingState text="Compiling reports..." />;
