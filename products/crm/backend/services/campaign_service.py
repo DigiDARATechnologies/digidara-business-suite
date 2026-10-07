@@ -251,6 +251,14 @@ def send_recipient(recipient):
     campaign = recipient.campaign
     if recipient.provider_message_id or recipient.status not in {"queued", "retry"}:
         return False
+    if (recipient.tenant_id != campaign.tenant_id
+            or (recipient.lead is not None and recipient.lead.tenant_id != campaign.tenant_id)
+            or (recipient.customer is not None and recipient.customer.tenant_id != campaign.tenant_id)):
+        recipient.status = "failed"
+        recipient.error_code = "tenant_mismatch"
+        recipient.error_message = "Campaign recipient relationships must belong to the campaign workspace."
+        db.session.commit()
+        return False
     now = datetime.utcnow()
     recipient.status = "sending"
     recipient.sending_at = now
@@ -260,6 +268,7 @@ def send_recipient(recipient):
     result = send_whatsapp_template(
         recipient.normalized_phone, campaign.template_name, campaign.template_language,
         params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
+        tenant_id=campaign.tenant_id,
     )
     now = datetime.utcnow()
     recipient.provider_response = safe_provider_response(result)
