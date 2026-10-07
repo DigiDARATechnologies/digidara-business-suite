@@ -7,7 +7,7 @@ The scripts in `deploy/` read only the required database values from the Finance
 Install the scripts on the production host with executable permissions:
 
 ```bash
-chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh deploy/check-finance-health.sh deploy/install-finance-operations-cron.sh
+chmod 750 deploy/backup-finance-mysql.sh deploy/verify-finance-backup.sh deploy/verify-latest-finance-backup.sh deploy/check-finance-health.sh deploy/install-finance-operations-cron.sh deploy/audit-finance-production-env.sh
 ```
 
 Create a verified local backup:
@@ -60,3 +60,11 @@ Alert on non-200 API health responses, unhealthy/restarting containers, backup/r
 - Rotate `DB_PASSWORD`, `JWT_SECRET`, SMTP credentials, AI-provider keys, and the default-admin password immediately if exposed.
 - After rotating a credential, update the server environment, deploy, verify `/api/health`, and confirm the affected workflow (login, email, or AI) before revoking the previous credential.
 - Restrict production deployment secrets to the Finance production environment and require review for changes to the deployment workflow.
+
+Run the non-printing production environment audit before and after secret rotation:
+
+```bash
+/path/to/products/finance/deploy/audit-finance-production-env.sh
+```
+
+The audit checks environment-file permissions, production HTTPS and CORS configuration, minimum secret lengths, and complete SMTP configuration. It does not source the dotenv file or print credentials.
