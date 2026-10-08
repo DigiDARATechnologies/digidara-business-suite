@@ -124,7 +124,7 @@
 .login-redesign .preview-stage { position: absolute; z-index: 3; left: clamp(42px, 6vw, 96px); right: 30px; top: 285px; height: 500px; }
 .login-redesign .product-preview { position: absolute; overflow: hidden; border: 1px solid rgba(137, 166, 255, .8); border-radius: 19px; background: #f7f9ff; box-shadow: 0 28px 50px rgba(2, 7, 31, .42), inset 0 0 0 7px rgba(63, 84, 173, .17); color: #101b48; }
 .login-redesign .chat-preview { left: 0; top: 22px; width: 465px; height: 356px; transform: rotate(-2.7deg); animation: previewFloat 6s ease-in-out infinite; }
-.login-redesign .followup-preview { z-index: 4; left: 49%; top: 211px; width: 466px; height: 300px; transform: rotate(5.7deg); animation: previewFloatFollow 7s ease-in-out infinite; }
+.login-redesign .followup-preview { z-index: 4; left: 55%; top: 145px; width: 466px; height: 300px; transform: rotate(4.8deg); animation: previewFloatFollow 7s ease-in-out infinite; will-change: transform; }
 .login-redesign .preview-browser { height: 23px; display: flex; align-items: center; gap: 5px; padding: 0 11px; background: #26346b; }
 .login-redesign .preview-browser > i { width: 7px; height: 7px; border-radius: 50%; background: #ff6659; }
 .login-redesign .preview-browser > i:nth-child(2) { background: #ffd04e; }
@@ -173,7 +173,7 @@
 .login-redesign .preview-feature small { color: #e3e7f8; font-size: 12px; line-height: 1.35; }
 .login-redesign .chat-label, .login-redesign .followup-label { position: absolute; padding: 10px 19px 10px 10px; border: 1px solid #f3c53b; border-radius: 999px; background: rgba(10, 15, 65, .76); backdrop-filter: blur(8px); box-shadow: 0 12px 30px rgba(0, 0, 0, .2); }
 .login-redesign .chat-label { left: 44%; top: 15px; }
-.login-redesign .followup-label { right: 24px; top: 132px; max-width: 260px; }
+.login-redesign .followup-label { right: 24px; top: 68px; max-width: 260px; animation: followupBadgeFloat 4.8s ease-in-out infinite; will-change: transform; }
 .login-redesign .chat-label > i, .login-redesign .followup-label > i { width: 46px; height: 46px; }
 .login-redesign .chat-label strong, .login-redesign .followup-label strong { font-size: 16px; }
 .login-redesign .chat-label small, .login-redesign .followup-label small { font-size: 12px; }
@@ -267,7 +267,8 @@
 
 @keyframes loginPulse { 0%, 100% { transform: scale(.85); opacity: .8; } 50% { transform: scale(1.2); opacity: 1; } }
 @keyframes previewFloat { 0%, 100% { transform: rotate(-2.7deg) translateY(0); } 50% { transform: rotate(-2deg) translateY(-8px); } }
-@keyframes previewFloatFollow { 0%, 100% { transform: rotate(5.7deg) translateY(0); } 50% { transform: rotate(5deg) translateY(8px); } }
+@keyframes previewFloatFollow { 0%, 100% { transform: rotate(4.8deg) translate3d(0, 0, 0); } 50% { transform: rotate(4deg) translate3d(8px, -12px, 0); } }
+@keyframes followupBadgeFloat { 0%, 100% { transform: translate3d(0, 0, 0); filter: drop-shadow(0 8px 18px rgba(4, 9, 43, .18)); } 50% { transform: translate3d(0, -8px, 0); filter: drop-shadow(0 12px 25px rgba(252, 190, 49, .25)); } }
 @keyframes cardArrive { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
 
 /* Keep the complete action area visible in laptop-height desktop browsers. */
@@ -363,5 +364,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-redesign .orbit-light, .login-redesign .product-preview, .login-redesign .login-card { animation: none; }
+  .login-redesign .orbit-light, .login-redesign .product-preview, .login-redesign .followup-label, .login-redesign .login-card { animation: none; }
 }
