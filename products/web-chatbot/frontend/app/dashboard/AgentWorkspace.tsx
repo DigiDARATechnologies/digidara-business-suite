@@ -12,11 +12,13 @@ import {
   updateAgent,
   uploadAgentAvatar,
 } from "../../lib/agents";
-import { sendTestChatMessage } from "../../lib/chat";
+import { ChatChannel, SimulatedToolCall, sendTestChatMessage } from "../../lib/chat";
 import {
-  deleteKnowledgeSource,
   KnowledgeSource,
+  deleteKnowledgeSource,
   listKnowledgeSources,
+  reindexKnowledge,
+  setKnowledgeShared,
   uploadKnowledgeFile,
   uploadKnowledgeText,
 } from "../../lib/knowledge";
@@ -32,7 +34,9 @@ import {
   disconnectMessenger,
   getMessengerConnection,
   launchMessengerLogin,
+  listMessengerPages,
   MessengerConnection as MessengerConnectionType,
+  MessengerPages,
 } from "../../lib/messenger";
 import {
   connectInstagram,
@@ -43,8 +47,9 @@ import {
   InstagramConnection as InstagramConnectionType,
 } from "../../lib/instagram";
 import { Button, Card, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
+import { buildEmbedSnippet } from "../../lib/embed";
 
-type ChatBubble = { sender: "visitor" | "agent"; text: string };
+type ChatBubble = { sender: "visitor" | "agent"; text: string; tools?: SimulatedToolCall[] };
 type StepId = "settings" | "knowledge" | "branding" | "leads" | "chat" | "embed" | "whatsapp" | "messenger" | "instagram" | "finish";
 
 const WEBSITE_STEPS: { id: StepId; label: string }[] = [
@@ -88,6 +93,11 @@ const OTHER_CHANNEL_STEPS: { id: StepId; label: string }[] = [
   { id: "finish", label: "Finish" },
 ];
 
+/** How many setup steps an agent on this channel has (shown on its card). */
+export function setupStepCount(channel: string): number {
+  return channel === "website" ? WEBSITE_STEPS.length : 5;
+}
+
 export default function AgentWorkspace({
   token,
   agent,
@@ -95,6 +105,7 @@ export default function AgentWorkspace({
   onMessageSent,
   onAgentUpdated,
   onFinish,
+  editing = false,
 }: {
   token: string;
   agent: Agent;
@@ -102,6 +113,9 @@ export default function AgentWorkspace({
   onMessageSent?: () => void;
   onAgentUpdated?: (updated: Agent) => void;
   onFinish?: () => void;
+  /** True once the agent has been fully set up: every step is then freely
+   *  clickable (edit mode) instead of unlocking one at a time. */
+  editing?: boolean;
 }) {
   const steps =
     agent.channel === "website" ? WEBSITE_STEPS
@@ -110,14 +124,15 @@ export default function AgentWorkspace({
     : agent.channel === "instagram" ? INSTAGRAM_STEPS
     : OTHER_CHANNEL_STEPS;
   const [stepIndex, setStepIndex] = useState(0);
-  const [maxStep, setMaxStep] = useState(0);
+  const [maxStep, setMaxStep] = useState(editing ? steps.length - 1 : 0);
   const [direction, setDirection] = useState<"forward" | "backward">("forward");
 
   // Start a fresh run of the wizard whenever a different agent is opened.
   useEffect(() => {
     setStepIndex(0);
-    setMaxStep(0);
-  }, [agent.id]);
+    setMaxStep(editing ? steps.length - 1 : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent.id, editing]);
 
   function goTo(index: number) {
     if (index < 0 || index > steps.length - 1 || index > maxStep) return;
@@ -160,7 +175,7 @@ export default function AgentWorkspace({
         </Button>
         {isLast ? (
           <Button onClick={() => onFinish?.()}>
-            {agent.channel === "website" || agent.channel === "whatsapp" || agent.channel === "messenger" || agent.channel === "instagram" ? "Done — back to agents" : "Finish"}
+            {editing ? "Done" : "Finish setup"}
           </Button>
         ) : (
           <Button onClick={goNext}>Next →</Button>
@@ -464,6 +479,7 @@ function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
   const [pageId, setPageId] = useState("");
   const [pageName, setPageName] = useState("");
   const [accessToken, setAccessToken] = useState("");
+  const [pageChoices, setPageChoices] = useState<MessengerPages | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -475,9 +491,25 @@ function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
   async function handleLogin() {
     setError(null); setConnecting(true);
     try {
-      const result = await launchMessengerLogin();
-      setConnection(await connectMessenger(token, agent.id, { code: result.code, page_id: result.pageId }));
+      const { code } = await launchMessengerLogin();
+      const choices = await listMessengerPages(token, agent.id, code);
+      // One Page is the common case -- connect it without an extra click.
+      if (choices.pages.length === 1) await connectPage(choices, choices.pages[0].id);
+      else setPageChoices(choices);
     } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
+    finally { setConnecting(false); }
+  }
+
+  async function connectPage(choices: MessengerPages, pageId: string) {
+    setConnection(await connectMessenger(token, agent.id, { selection_token: choices.selection_token, page_id: pageId }));
+    setPageChoices(null);
+  }
+
+  async function handlePickPage(pageId: string) {
+    if (!pageChoices) return;
+    setError(null); setConnecting(true);
+    try { await connectPage(pageChoices, pageId); }
+    catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
     finally { setConnecting(false); }
   }
 
@@ -510,10 +542,27 @@ function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
             <div><p className="text-sm font-semibold text-emerald-800">Connected</p><p className="text-sm text-emerald-700">{connection.page_name || connection.page_id}</p></div>
             <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
           </div>
+        ) : pageChoices ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm font-semibold text-slate-700">Which Facebook Page should this agent reply on?</p>
+            {pageChoices.pages.map((page) => (
+              <button
+                key={page.id}
+                type="button"
+                disabled={connecting}
+                onClick={() => handlePickPage(page.id)}
+                className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-left hover:border-indigo-400 hover:bg-indigo-50/50 disabled:opacity-60"
+              >
+                <span className="text-sm font-medium text-slate-800">{page.name || page.id}</span>
+                <span className="text-xs font-semibold text-indigo-600">Connect</span>
+              </button>
+            ))}
+            <button type="button" onClick={() => setPageChoices(null)} className="self-start text-xs font-semibold text-slate-500 underline">Cancel</button>
+          </div>
         ) : <>
           <div className="flex flex-col gap-2">
             <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Messenger"}</Button>
-            <p className="text-xs text-slate-400">Opens Facebook Login and connects a Page you manage.</p>
+            <p className="text-xs text-slate-400">Log in with Facebook and choose the Page you manage.</p>
           </div>
           <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test Page token</button>
           {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
@@ -638,8 +687,11 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
   const [loading, setLoading] = useState(true);
   const [pastedText, setPastedText] = useState("");
   const [sourceName, setSourceName] = useState("");
+  const [shareAll, setShareAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [reindexing, setReindexing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   function refresh() {
@@ -652,12 +704,21 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
 
   useEffect(refresh, [token, agent.id]);
 
+  function announce(result: { source_name: string; chunks_created: number; replaced: boolean }) {
+    setNotice(
+      result.replaced
+        ? `"${result.source_name}" was replaced with the new version (${result.chunks_created} sections).`
+        : `"${result.source_name}" added (${result.chunks_created} sections).`,
+    );
+  }
+
   async function handlePasteSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setUploading(true);
     try {
-      await uploadKnowledgeText(token, agent.id, pastedText, sourceName);
+      announce(await uploadKnowledgeText(token, agent.id, pastedText, sourceName, shareAll));
       setPastedText("");
       setSourceName("");
       refresh();
@@ -672,9 +733,10 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
     const file = e.target.files?.[0];
     if (!file) return;
     setError(null);
+    setNotice(null);
     setUploading(true);
     try {
-      await uploadKnowledgeFile(token, agent.id, file);
+      announce(await uploadKnowledgeFile(token, agent.id, file, shareAll));
       refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
@@ -686,6 +748,7 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
 
   async function handleDelete(name: string) {
     setError(null);
+    setNotice(null);
     try {
       await deleteKnowledgeSource(token, agent.id, name);
       refresh();
@@ -693,6 +756,34 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
       setError(err instanceof Error ? err.message : "Delete failed");
     }
   }
+
+  async function handleToggleShared(s: KnowledgeSource) {
+    setError(null);
+    setNotice(null);
+    try {
+      await setKnowledgeShared(token, agent.id, s.source_name, !s.is_shared);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update sharing");
+    }
+  }
+
+  async function handleReindex() {
+    setError(null);
+    setNotice(null);
+    setReindexing(true);
+    try {
+      const done = await reindexKnowledge(token, agent.id);
+      setNotice(`Reindexed ${Object.keys(done).length} source${Object.keys(done).length === 1 ? "" : "s"} with the latest settings.`);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reindex failed");
+    } finally {
+      setReindexing(false);
+    }
+  }
+
+  const ownedCount = sources.filter((s) => s.owned).length;
 
   return (
     <Card className="flex flex-col overflow-hidden">
@@ -707,6 +798,21 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
       />
 
       <div className="flex flex-col gap-4 p-5">
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
+          <input
+            type="checkbox"
+            checked={shareAll}
+            onChange={(e) => setShareAll(e.target.checked)}
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <span className="text-sm">
+            <span className="font-semibold text-slate-800">Use for all channels</span>
+            <span className="block text-xs text-slate-500">
+              Share what you add next with your Website, WhatsApp, Instagram and Messenger agents, so you upload it once.
+            </span>
+          </span>
+        </label>
+
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -721,7 +827,7 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
             />
           </svg>
           <span className="text-sm font-medium text-slate-600">Upload a PDF or .txt file</span>
-          <span className="text-xs text-slate-400">Click to browse</span>
+          <span className="text-xs text-slate-400">Click to browse. Uploading a file with the same name replaces the old version.</span>
         </button>
         <input
           ref={fileInputRef}
@@ -757,9 +863,23 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
         </form>
 
         <FieldError>{error}</FieldError>
+        {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
 
         <div>
-          <Label className="mb-2">Uploaded sources</Label>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <Label className="!mb-0">Sources this agent uses</Label>
+            {ownedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleReindex}
+                disabled={reindexing}
+                title="Re-split and re-index everything with the latest settings"
+                className="text-xs font-medium text-indigo-600 transition hover:text-indigo-700 disabled:opacity-50"
+              >
+                {reindexing ? "Reindexing..." : "Reindex"}
+              </button>
+            )}
+          </div>
           {loading ? (
             <div className="flex items-center gap-2 text-sm text-slate-400">
               <Spinner className="h-3.5 w-3.5" /> Loading...
@@ -769,26 +889,44 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
           ) : (
             <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100">
               {sources.map((s) => (
-                <li key={s.source_name} className="flex items-center justify-between gap-3 bg-slate-50/50 px-3 py-2 text-sm">
-                  <span className="truncate text-slate-700">
+                <li key={`${s.origin_channel ?? "own"}-${s.source_name}`} className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/50 px-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1 truncate text-slate-700">
                     {s.source_name}{" "}
                     <span className="text-slate-400">
-                      ({s.chunk_count} chunk{s.chunk_count === 1 ? "" : "s"})
+                      ({s.chunk_count} section{s.chunk_count === 1 ? "" : "s"})
                     </span>
+                    {!s.owned && (
+                      <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-600">
+                        Shared from {s.origin_channel}
+                      </span>
+                    )}
                   </span>
-                  <button
-                    onClick={() => handleDelete(s.source_name)}
-                    className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
-                    aria-label={`Remove ${s.source_name}`}
-                  >
-                    <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                      <path
-                        fillRule="evenodd"
-                        d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.808a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </button>
+                  {s.owned && (
+                    <>
+                      <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-slate-500">
+                        <input
+                          type="checkbox"
+                          checked={s.is_shared}
+                          onChange={() => handleToggleShared(s)}
+                          className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        Use for all channels
+                      </label>
+                      <button
+                        onClick={() => handleDelete(s.source_name)}
+                        className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                        aria-label={`Remove ${s.source_name}`}
+                      >
+                        <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                          <path
+                            fillRule="evenodd"
+                            d="M8.75 1A2.75 2.75 0 006 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 10.23 1.482l.149-.022.841 10.518A2.75 2.75 0 007.596 19h4.808a2.75 2.75 0 002.742-2.53l.841-10.52.149.023a.75.75 0 00.23-1.482A41.03 41.03 0 0014 4.193V3.75A2.75 2.75 0 0011.25 1h-2.5zM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4zM8.58 7.72a.75.75 0 00-1.5.06l.3 7.5a.75.75 0 101.5-.06l-.3-7.5zm4.34.06a.75.75 0 10-1.5-.06l-.3 7.5a.75.75 0 101.5.06l.3-7.5z"
+                            clipRule="evenodd"
+                          />
+                        </svg>
+                      </button>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
@@ -799,6 +937,13 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
   );
 }
 
+const TEST_CHANNELS: { id: ChatChannel; label: string }[] = [
+  { id: "website", label: "Website" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "instagram", label: "Instagram" },
+  { id: "messenger", label: "Messenger" },
+];
+
 function TestChatPanel({
   token,
   agent,
@@ -808,34 +953,50 @@ function TestChatPanel({
   agent: Agent;
   onMessageSent?: () => void;
 }) {
-  const [visitorId] = useState(() => `test-${crypto.randomUUID()}`);
-  const [messages, setMessages] = useState<ChatBubble[]>([]);
+  // The same engine answers on every channel, so the owner can try each channel's style
+  // and behaviour here. Lead saving and human handoff are simulated (nothing is stored or emailed).
+  const [channel, setChannel] = useState<ChatChannel>(agent.channel as ChatChannel);
+  const [session, setSession] = useState(() => crypto.randomUUID());
+  const [threads, setThreads] = useState<Record<string, ChatBubble[]>>({});
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messages = threads[channel] ?? [];
+  const visitorId = `test-${channel}-${session}`;
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, sending]);
+  }, [messages, sending, channel]);
+
+  function push(forChannel: ChatChannel, bubble: ChatBubble) {
+    setThreads((prev) => ({ ...prev, [forChannel]: [...(prev[forChannel] ?? []), bubble] }));
+  }
 
   async function handleSend(e: FormEvent) {
     e.preventDefault();
     const text = input.trim();
     if (!text) return;
+    const sendChannel = channel;
     setError(null);
     setInput("");
-    setMessages((prev) => [...prev, { sender: "visitor", text }]);
+    push(sendChannel, { sender: "visitor", text });
     setSending(true);
     try {
-      const res = await sendTestChatMessage(token, agent.id, visitorId, text);
-      setMessages((prev) => [...prev, { sender: "agent", text: res.reply }]);
+      const res = await sendTestChatMessage(token, agent.id, visitorId, text, sendChannel);
+      push(sendChannel, { sender: "agent", text: res.reply, tools: res.tool_calls ?? undefined });
       onMessageSent?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to get a reply");
     } finally {
       setSending(false);
     }
+  }
+
+  function handleNewChat() {
+    setThreads({});
+    setSession(crypto.randomUUID());
+    setError(null);
   }
 
   return (
@@ -851,17 +1012,40 @@ function TestChatPanel({
           </svg>
         }
         title={`Test chat with ${agent.name}`}
-        subtitle="Try it out before connecting a real channel."
+        subtitle="Try it out as if you were a customer on any channel."
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Channel to simulate">
+          <span className="mr-1 text-xs font-medium text-slate-400">Simulate</span>
+          {TEST_CHANNELS.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="tab"
+              aria-selected={channel === c.id}
+              onClick={() => setChannel(c.id)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                channel === c.id ? "bg-indigo-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={handleNewChat} className="text-xs font-medium text-indigo-600 transition hover:text-indigo-700">
+          New chat
+        </button>
+      </div>
 
       <div ref={scrollRef} className="thin-scrollbar flex h-80 flex-col gap-3 overflow-y-auto p-5">
         {messages.length === 0 && (
           <p className="m-auto text-center text-sm text-slate-400">Say hello to start the conversation.</p>
         )}
         {messages.map((m, i) => (
-          <div key={i} className={`flex ${m.sender === "visitor" ? "justify-end" : "justify-start"}`}>
+          <div key={i} className={`flex flex-col gap-1 ${m.sender === "visitor" ? "items-end" : "items-start"}`}>
             <div
-              className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${
+              className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${
                 m.sender === "visitor"
                   ? "rounded-br-sm bg-indigo-600 text-white"
                   : "rounded-bl-sm bg-slate-100 text-slate-800"
@@ -869,6 +1053,19 @@ function TestChatPanel({
             >
               {m.text}
             </div>
+            {m.tools && m.tools.length > 0 && (
+              <div className="flex max-w-[80%] flex-wrap gap-1.5">
+                {m.tools.map((t, j) => (
+                  <span
+                    key={j}
+                    title={JSON.stringify(t.arguments)}
+                    className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700"
+                  >
+                    {t.name === "save_lead" ? "Lead would be saved" : t.name === "request_human_agent" ? "Human handoff would be requested" : t.name} · simulated
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         ))}
         {sending && (
@@ -916,21 +1113,7 @@ function EmbedPanel({
 }) {
   const [copied, setCopied] = useState(false);
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-  const widgetSrc =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/widget.js`
-      : "/widget.js";
-
-  const colorAttr = agent.brand_color ? `\n  data-color="${agent.brand_color}"` : "";
-  const welcomeAttr = agent.welcome_message
-    ? `\n  data-welcome="${agent.welcome_message.replace(/"/g, "&quot;")}"`
-    : "";
-
-  const snippet =
-    widgetKey
-      ? `<script\n  src="${widgetSrc}"\n  data-agent-id="${agent.id}"\n  data-widget-key="${widgetKey}"\n  data-api-url="${apiUrl}"\n  data-bot-name="${agent.name}"${colorAttr}${welcomeAttr}\n  async\n></script>`
-      : "Loading…";
+  const snippet = buildEmbedSnippet(agent, widgetKey);
 
   function handleCopy() {
     if (!widgetKey) return;
@@ -1313,8 +1496,9 @@ function BrandingPanel({
           <div>
             <Label>Quick questions (up to 5)</Label>
             <p className="mb-2 text-xs text-slate-400">
-              Shown as clickable suggestion chips before the visitor sends their first message. &quot;Purpose&quot;
-              is an internal note only — visitors never see it and it&apos;s never sent to the AI.
+              Shown as clickable suggestion chips before the visitor sends their first message. Leave this empty and
+              suggestions are generated automatically from your knowledge. &quot;Purpose&quot; is an internal note only —
+              visitors never see it and it&apos;s never sent to the AI.
             </p>
             <div className="flex flex-col gap-2">
               {quickQuestions.map((q, i) => (
@@ -1471,8 +1655,8 @@ function BrandingPanel({
                       }`}
                     >
                       <div
-                        className="flex h-8 w-8 items-center justify-center rounded-lg"
-                        style={{ backgroundColor: isSelected ? brandColor : "#f1f5f9", color: isSelected ? "#fff" : "#64748b" }}
+                        className={`flex h-8 w-8 items-center justify-center rounded-lg ${isSelected ? "text-white" : "bg-slate-100 text-slate-500"}`}
+                        style={isSelected ? { backgroundColor: brandColor } : undefined}
                       >
                         {p.render("h-4 w-4")}
                       </div>
@@ -1659,95 +1843,6 @@ const FIELD_TYPES: { value: LeadFieldType; label: string; placeholder: string }[
   { value: "number", label: "Number", placeholder: "0" },
 ];
 
-function LeadFormPreview({
-  fields,
-  brandColor,
-  botName,
-  avatarSrc,
-  avatarPreset,
-}: {
-  fields: LeadCaptureField[];
-  brandColor: string;
-  botName: string;
-  avatarSrc: string | null;
-  avatarPreset: string | null;
-}) {
-  const initialLetter = (botName.trim() || "A")[0].toUpperCase();
-  const activePreset = PRESET_ICONS.find((p) => p.id === avatarPreset);
-  const visibleFields = fields.filter((f) => f.mode !== "hidden");
-  const allHidden = visibleFields.length === 0;
-
-  const fieldStyle =
-    "w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-400 mb-1.5";
-
-  return (
-    <div className="relative w-full max-w-[320px] overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xl">
-      {/* Header */}
-      <div
-        className="flex items-center gap-2.5 px-4 py-3 text-white transition-colors duration-200"
-        style={{ backgroundColor: brandColor }}
-      >
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/25 text-xs font-bold text-white shadow-inner">
-          {avatarSrc ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={avatarSrc} alt="Avatar" className="h-full w-full object-cover" />
-          ) : activePreset ? (
-            activePreset.render("h-4 w-4 text-white")
-          ) : (
-            initialLetter
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-xs font-semibold leading-tight">{botName || "Assistant"}</div>
-          <div className="text-[10px] text-white/80">Online &middot; AI-Powered</div>
-        </div>
-        <div className="rounded p-1 text-white/80">
-          <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-          </svg>
-        </div>
-      </div>
-
-      {/* Conversational preview — matches how the widget actually asks now */}
-      <div className="flex flex-col p-4">
-        {allHidden ? (
-          <p className="py-4 text-center text-[11px] text-slate-400">
-            All fields hidden — the widget never asks for details.
-          </p>
-        ) : (
-          <>
-            <p className="mb-3 text-[11px] text-slate-500">
-              Asked conversationally, one at a time, right after the visitor&apos;s first message:
-            </p>
-            <div className="flex flex-col gap-1.5">
-              {visibleFields.map((f, i) => (
-                <div key={f.key} className="flex items-center gap-2">
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[9px] font-semibold text-slate-500">
-                    {i + 1}
-                  </span>
-                  <div className={`${fieldStyle} mb-0 flex-1 truncate`}>
-                    {FIELD_TYPES.find((t) => t.value === f.type)?.placeholder ?? "Answer"}
-                    <span className="text-slate-300"> — {f.label || "Untitled"}</span>
-                  </div>
-                  {f.mode === "optional" && (
-                    <span className="shrink-0 text-[9px] font-medium text-slate-400">optional</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Footer */}
-      <div className="flex items-center justify-center gap-1 bg-slate-50 py-1 text-center text-[9px] text-slate-400">
-        <img src="/dilogo.png" alt="Digidara" className="h-2.5 w-2.5 rounded-full object-contain" />
-        Powered by Digidara
-      </div>
-    </div>
-  );
-}
-
 function makeFieldKey(): string {
   try {
     return crypto.randomUUID();
@@ -1880,8 +1975,6 @@ function LeadCapturePanel({
     setError(null);
   }, [agent.id, agent.lead_capture_fields]);
 
-  const activeBrandColor = agent.brand_color || "#4f46e5";
-  const activeAvatarSrc = agent.avatar_url || null;
 
   function updateField(key: string, patch: Partial<LeadCaptureField>) {
     setFields((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
@@ -1931,10 +2024,10 @@ function LeadCapturePanel({
           </svg>
         }
         title="Lead capture settings"
-        subtitle="Define any custom fields you want. Asked conversationally after the visitor's first message — never before."
+        subtitle="The details your assistant should collect from interested visitors. It asks naturally, one at a time, only when someone shows interest — never as a form."
       />
 
-      <div className={`grid grid-cols-1 gap-8 p-6 ${agent.channel === "website" ? "lg:grid-cols-2" : ""}`}>
+      <div className="grid grid-cols-1 gap-8 p-6">
         {/* Left: field configuration */}
         <form onSubmit={handleSave} className="flex flex-col gap-4">
           <div className="flex flex-col gap-3">
@@ -1996,7 +2089,7 @@ function LeadCapturePanel({
           </Button>
 
           <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
-            <strong>Tip:</strong> Remove every field to skip lead capture entirely — visitors go straight to chat.
+            <strong>How it works:</strong> the assistant answers first, then asks for these details in the flow of the conversation (on WhatsApp it already knows the phone number). Remove every field if you don&apos;t want it to ask for contact details.
           </div>
 
           <FieldError>{error}</FieldError>
@@ -2016,28 +2109,6 @@ function LeadCapturePanel({
           </div>
         </form>
 
-        {/* Right: live widget preview — only meaningful for the website channel,
-            which is the only one with an embeddable chat widget. WhatsApp/
-            Messenger/Instagram collect these fields via natural conversation
-            in the platform's own DM interface, not a widget. */}
-        {agent.channel === "website" && (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-6">
-            <div className="mb-3 flex w-full max-w-[320px] items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Widget Preview</span>
-              <span className="flex items-center gap-1 text-[11px] text-emerald-600">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Real-time
-              </span>
-            </div>
-            <LeadFormPreview
-              fields={fields}
-              brandColor={activeBrandColor}
-              botName={agent.name}
-              avatarSrc={activeAvatarSrc}
-              avatarPreset={agent.avatar_preset}
-            />
-          </div>
-        )}
       </div>
     </Card>
   );

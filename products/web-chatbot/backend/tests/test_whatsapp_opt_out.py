@@ -22,13 +22,21 @@ def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
     return "DATETIME"
 
 
-from ai_client import ChatReply, ChatUsage
+from channel_runtime import answer_jobs_now
+from fakes import completion
 from crypto_utils import encrypt_token
 from database import Base
 from models import Agent, Conversation, Message, Tenant, WhatsAppConnection, WhatsAppOptOut
-from routers.whatsapp import _handle_inbound_message
+from routers.whatsapp import _handle_inbound_message as _record_inbound
 
-_FAKE_REPLY = ChatReply(text="agent reply", usage=ChatUsage(input_tokens=1, output_tokens=1))
+_FAKE_REPLY = completion("agent reply", tokens=(1, 1))
+
+
+def _handle_inbound_message(db, phone_number_id, message):
+    """Record the inbound message, then answer it right away (no debounce)."""
+    job = _record_inbound(db, phone_number_id, message)
+    if job is not None:
+        answer_jobs_now([job], db)
 
 
 class WhatsAppOptOutTests(unittest.TestCase):
@@ -57,7 +65,7 @@ class WhatsAppOptOutTests(unittest.TestCase):
 
     def test_stop_keyword_records_opt_out_and_sends_no_ai_reply(self):
         with patch("routers.whatsapp.send_whatsapp_text") as send, \
-                patch("routers.whatsapp.generate_reply") as generate:
+                patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "STOP"))
 
         generate.assert_not_called()
@@ -71,7 +79,7 @@ class WhatsAppOptOutTests(unittest.TestCase):
         self.assertIsNotNone(opt_out)
 
     def test_opt_out_is_case_insensitive_and_whitespace_tolerant(self):
-        with patch("routers.whatsapp.send_whatsapp_text"), patch("routers.whatsapp.generate_reply") as generate:
+        with patch("routers.whatsapp.send_whatsapp_text"), patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "  Unsubscribe  "))
         generate.assert_not_called()
         self.assertTrue(
@@ -87,7 +95,7 @@ class WhatsAppOptOutTests(unittest.TestCase):
         """Only an exact keyword message opts out -- not any message that
         happens to contain the word (e.g. 'please stop calling me')."""
         with patch("routers.whatsapp.send_whatsapp_text"), \
-                patch("routers.whatsapp.generate_reply", return_value=_FAKE_REPLY) as generate:
+                patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "please stop calling me"))
         generate.assert_called_once()
         self.assertIsNone(
@@ -98,12 +106,32 @@ class WhatsAppOptOutTests(unittest.TestCase):
             )
         )
 
+    def test_cancel_is_a_normal_message_answered_by_the_ai_not_an_opt_out(self):
+        """'cancel' / 'cancel my booking' / 'end' / 'quit' are things customers say; only
+        stop / unsubscribe / stopall opt out."""
+        for text in ("cancel", "Cancel my booking", "end", "quit"):
+            with patch("routers.whatsapp.send_whatsapp_text") as send, \
+                    patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
+                _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", text))
+            generate.assert_called_once()
+            send.assert_called_once()
+            self.assertEqual("agent reply", send.call_args.kwargs["text"])
+        self.assertIsNone(
+            self.db.scalar(select(WhatsAppOptOut).where(WhatsAppOptOut.tenant_id == self.tenant.id))
+        )
+
+    def test_stopall_opts_out(self):
+        with patch("routers.whatsapp.send_whatsapp_text"), patch("ai_engine.llm_complete") as generate:
+            _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "STOPALL"))
+        generate.assert_not_called()
+        self.assertIsNotNone(self.db.scalar(select(WhatsAppOptOut).where(WhatsAppOptOut.tenant_id == self.tenant.id)))
+
     def test_opted_out_visitor_receives_no_further_messages(self):
         self.db.add(WhatsAppOptOut(tenant_id=self.tenant.id, visitor_number="visitor-1"))
         self.db.commit()
 
         with patch("routers.whatsapp.send_whatsapp_text") as send, \
-                patch("routers.whatsapp.generate_reply") as generate:
+                patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "hello again"))
 
         generate.assert_not_called()
@@ -119,7 +147,7 @@ class WhatsAppOptOutTests(unittest.TestCase):
         self.db.commit()
 
         with patch("routers.whatsapp.send_whatsapp_text") as send, \
-                patch("routers.whatsapp.generate_reply") as generate:
+                patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "START"))
 
         generate.assert_not_called()
@@ -134,12 +162,12 @@ class WhatsAppOptOutTests(unittest.TestCase):
         )
 
     def test_normal_message_after_opting_back_in_gets_an_ai_reply_again(self):
-        with patch("routers.whatsapp.send_whatsapp_text"), patch("routers.whatsapp.generate_reply"):
+        with patch("routers.whatsapp.send_whatsapp_text"), patch("ai_engine.llm_complete", return_value=_FAKE_REPLY):
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "STOP"))
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "START"))
 
         with patch("routers.whatsapp.send_whatsapp_text") as send, \
-                patch("routers.whatsapp.generate_reply", return_value=_FAKE_REPLY) as generate:
+                patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "hi there"))
 
         generate.assert_called_once()
@@ -161,11 +189,11 @@ class WhatsAppOptOutTests(unittest.TestCase):
         self.db.add(other_connection)
         self.db.commit()
 
-        with patch("routers.whatsapp.send_whatsapp_text"), patch("routers.whatsapp.generate_reply"):
+        with patch("routers.whatsapp.send_whatsapp_text"), patch("ai_engine.llm_complete", return_value=_FAKE_REPLY):
             _handle_inbound_message(self.db, "phone-a", self._message("phone-a", "visitor-1", "STOP"))
 
         with patch("routers.whatsapp.send_whatsapp_text") as send, \
-                patch("routers.whatsapp.generate_reply", return_value=_FAKE_REPLY) as generate:
+                patch("ai_engine.llm_complete", return_value=_FAKE_REPLY) as generate:
             _handle_inbound_message(self.db, "phone-b", self._message("phone-b", "visitor-1", "hello"))
 
         generate.assert_called_once()

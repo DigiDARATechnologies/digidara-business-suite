@@ -2,12 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { Agent, AgentChannel, TONES, createAgent, listAgents } from "../../lib/agents";
+import { Agent, AgentChannel, TONES, createAgent, listAgents, updateAgent } from "../../lib/agents";
+import { buildEmbedSnippet } from "../../lib/embed";
 import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
 import { Lead, listLeads, updateLead } from "../../lib/leads";
 import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
 import { Button, Card, ChannelBadge, ChannelIcon, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
-import AgentWorkspace from "./AgentWorkspace";
+import { fetchBilling, formatCompact } from "../../lib/billing";
+import { ThemeToggle } from "../../components/ThemeToggle";
+import AgentWorkspace, { setupStepCount } from "./AgentWorkspace";
+import BillingView from "./BillingView";
+import OverviewView from "./OverviewView";
 
 /* ─── Constants ─────────────────────────────────────────────────── */
 
@@ -41,7 +46,9 @@ export default function DashboardPage() {
   const [leads, setLeads]               = useState<Lead[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
-  const [view, setView] = useState<"channels" | "leads">("channels");
+  const [view, setView] = useState<"overview" | "channels" | "leads" | "billing">("overview");
+  const [balance, setBalance] = useState<number | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   // Sidebar is a fixed 256px column -- on narrow viewports it has to become an
   // off-canvas drawer instead of always-visible, or the content column next to
   // it never fits (see "horizontal overflow at 390px" bug).
@@ -49,6 +56,8 @@ export default function DashboardPage() {
 
   function refreshUsage(t: string) {
     fetchUsageSummary(t).then(setUsage).catch(() => {});
+    fetchBilling(t).then((b) => setBalance(b.balance_tokens)).catch(() => {});
+    setRefreshKey((k) => k + 1);
   }
 
   function refreshLeads(t: string) {
@@ -78,7 +87,38 @@ export default function DashboardPage() {
   }, [router]);
 
   function handleLogout() { clearSession(); router.push("/login"); }
-  function handleCreated(agent: Agent) { setAgents(p => [...p, agent]); setShowForm(false); setSelectedAgentId(agent.id); }
+  // A new agent just appears as a card; setup opens only when the user asks for it.
+  function handleCreated(agent: Agent) { setAgents(p => [...p, agent]); setShowForm(false); }
+
+  // Last setup step: remember on the server that this agent is set up, so its
+  // card switches from "Set up agent" to "Edit" on every device.
+  async function handleFinish(agent: Agent) {
+    setSelectedAgentId(null);
+    if (agent.setup_completed || !token) return;
+    try {
+      const updated = await updateAgent(token, agent.id, { setup_completed: true });
+      setAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
+    } catch {
+      /* the card just keeps offering "Set up agent"; nothing is lost */
+    }
+  }
+
+  const [copiedAgentId, setCopiedAgentId] = useState<string | null>(null);
+  function copyEmbed(agent: Agent) {
+    const key = tenant?.widget_key ?? null;
+    if (!key) return;
+    navigator.clipboard.writeText(buildEmbedSnippet(agent, key)).then(() => {
+      setCopiedAgentId(agent.id);
+      setTimeout(() => setCopiedAgentId(null), 2000);
+    });
+  }
+
+  // Bring the workspace into view when a card is opened.
+  useEffect(() => {
+    if (!selectedAgentId) return;
+    const t = setTimeout(() => document.getElementById("agent-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    return () => clearTimeout(t);
+  }, [selectedAgentId]);
 
   const selectedAgent = agents.find(a => a.id === selectedAgentId) ?? null;
   const activeChannelMeta = CHANNELS.find(c => c.value === activeChannel)!;
@@ -88,13 +128,13 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#080818]">
+      <div className="flex min-h-screen items-center justify-center bg-canvas">
         <div className="flex flex-col items-center gap-4">
           <div className="relative flex h-16 w-16 items-center justify-center">
             <div className="absolute inset-0 animate-ping rounded-full bg-blue-500/20" />
             <img src="/dilogo.png" alt="Digidara" className="relative h-14 w-14 rounded-full object-contain shadow-xl shadow-blue-500/25" />
           </div>
-          <p className="text-sm text-slate-400">Loading your workspace…</p>
+          <p className="text-sm text-fg-3">Loading your workspace…</p>
         </div>
       </div>
     );
@@ -105,8 +145,8 @@ export default function DashboardPage() {
 
       {/* ── Ambient background ── */}
       <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute left-72 top-0 h-[500px] w-[700px] rounded-full bg-indigo-200/40 blur-[120px]" />
-        <div className="absolute right-0 top-[40%] h-[300px] w-[400px] rounded-full bg-fuchsia-200/30 blur-[100px]" />
+        <div className="absolute left-72 top-0 h-[500px] w-[700px] rounded-full bg-indigo-200/40 blur-[120px] dark:bg-indigo-600/20" />
+        <div className="absolute right-0 top-[40%] h-[300px] w-[400px] rounded-full bg-fuchsia-200/30 blur-[100px] dark:bg-fuchsia-600/15" />
       </div>
 
       {/* ── Mobile backdrop (closes the drawer on tap) ── */}
@@ -138,7 +178,29 @@ export default function DashboardPage() {
 
         {/* Nav */}
         <div className="flex-1 overflow-y-auto p-3">
-          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/25">
+          <nav className="mb-4 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => { setView("overview"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
+              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
+                view === "overview"
+                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
+                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V9m6 10V5m6 14v-7m4 7H2" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-xs font-semibold ${view === "overview" ? "text-white" : ""}`}>Overview</span>
+                <span className="block truncate text-[10px] text-white/55">Performance at a glance</span>
+              </span>
+            </button>
+          </nav>
+
+          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/50">
             CRM
           </p>
           <nav className="mb-4 flex flex-col gap-1">
@@ -158,17 +220,17 @@ export default function DashboardPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-xs font-semibold ${view === "leads" ? "text-white" : ""}`}>Leads</span>
-                <span className="block truncate text-[10px] text-white/30">All captured contacts</span>
+                <span className="block truncate text-[10px] text-white/55">All captured contacts</span>
               </span>
               <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                view === "leads" ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/30"
+                view === "leads" ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"
               }`}>
                 {leads.length}
               </span>
             </button>
           </nav>
 
-          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/25">
+          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/50">
             Automation Tools
           </p>
           <nav className="flex flex-col gap-1">
@@ -191,16 +253,46 @@ export default function DashboardPage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate text-xs font-semibold ${active ? "text-white" : ""}`}>{item.label}</span>
-                    <span className="block truncate text-[10px] text-white/30">{item.detail}</span>
+                    <span className="block truncate text-[10px] text-white/55">{item.detail}</span>
                   </span>
                   <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    active ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/30"
+                    active ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"
                   }`}>
                     {count}
                   </span>
                 </button>
               );
             })}
+          </nav>
+
+          <p className="mb-2 mt-4 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/50">
+            Account
+          </p>
+          <nav className="flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => { setView("billing"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
+              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
+                view === "billing"
+                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
+                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2zm3 8h3" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-xs font-semibold ${view === "billing" ? "text-white" : ""}`}>Billing &amp; usage</span>
+                <span className="block truncate text-[10px] text-white/55">Credits and tokens per agent</span>
+              </span>
+              {balance !== null && (
+                <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${balance <= 0 ? "bg-red-500/20 text-red-300" : view === "billing" ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"}`}>
+                  {balance <= 0 ? "0" : formatCompact(balance)}
+                </span>
+              )}
+            </button>
           </nav>
         </div>
 
@@ -210,11 +302,11 @@ export default function DashboardPage() {
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-xs font-bold text-white">
               {user?.email?.charAt(0).toUpperCase() ?? "U"}
             </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-white/40">{user?.email}</span>
+            <span className="min-w-0 flex-1 truncate text-xs text-white/60">{user?.email}</span>
             <button
               onClick={handleLogout}
               title="Log out"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/30 transition hover:bg-white/10 hover:text-white/70"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white/55 transition hover:bg-white/10 hover:text-white/70"
             >
               <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
@@ -245,25 +337,47 @@ export default function DashboardPage() {
                 <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z" />
                 </svg>
+              ) : view === "overview" || view === "billing" ? (
+                <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d={view === "overview" ? "M4 19V9m6 10V5m6 14v-7m4 7H2" : "M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2zm3 8h3"} />
+                </svg>
               ) : (
                 <ChannelIcon channel={activeChannel} className="h-7 w-7 drop-shadow-md" />
               )}
             </span>
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-slate-900">{view === "leads" ? "Leads" : activeChannelMeta.label}</p>
-              <p className="truncate text-[10px] text-slate-400">{view === "leads" ? "All captured contacts across channels" : "Automation workspace"}</p>
+              <p className="truncate text-sm font-bold text-slate-900">
+                {view === "leads" ? "Leads" : view === "overview" ? "Overview" : view === "billing" ? "Billing & usage" : activeChannelMeta.label}
+              </p>
+              <p className="truncate text-[10px] text-slate-400">
+                {view === "leads"
+                  ? "All captured contacts across channels"
+                  : view === "overview"
+                    ? "How your agents are performing"
+                    : view === "billing"
+                      ? "Token credits, top-ups and usage per agent"
+                      : "Automation workspace"}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            {usage && (
-              <div className="hidden items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 sm:flex">
-                <svg className="h-3.5 w-3.5 text-indigo-500" viewBox="0 0 20 20" fill="currentColor">
+            <ThemeToggle />
+            {balance !== null && (
+              <button
+                type="button"
+                onClick={() => { setView("billing"); setSelectedAgentId(null); setShowForm(false); }}
+                title="Token credit balance — click to manage billing"
+                className={`hidden items-center gap-2 rounded-xl border px-3 py-1.5 transition sm:flex ${
+                  balance <= 0 ? "border-red-200 bg-red-50 hover:bg-red-100" : "border-indigo-200 bg-indigo-50 hover:bg-indigo-100"
+                }`}
+              >
+                <svg className={`h-3.5 w-3.5 ${balance <= 0 ? "text-red-500" : "text-indigo-500"}`} viewBox="0 0 20 20" fill="currentColor">
                   <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm.75 4a.75.75 0 00-1.5 0v3.25H6a.75.75 0 000 1.5h3.25V14a.75.75 0 001.5 0v-3.25H14a.75.75 0 000-1.5h-3.25V6z" />
                 </svg>
-                <span className="text-xs font-semibold text-indigo-600">
-                  {formatTokens(usage.total_tokens_this_month)} tokens
+                <span className={`text-xs font-semibold ${balance <= 0 ? "text-red-600" : "text-indigo-600"}`}>
+                  {balance <= 0 ? "Out of credits" : `${formatCompact(balance)} tokens left`}
                 </span>
-              </div>
+              </button>
             )}
             {view === "channels" && !showForm && !activeChannelHasAgent && (
               <button
@@ -281,13 +395,14 @@ export default function DashboardPage() {
 
         {/* Scrollable content */}
         <main className="relative z-10 flex flex-1 flex-col gap-5 p-6">
-          {view === "leads" ? (
+          {view === "overview" ? (
+            <OverviewView token={token} email={user?.email} refreshKey={refreshKey} onOpenBilling={() => setView("billing")} />
+          ) : view === "billing" ? (
+            <BillingView token={token} email={user?.email} onBalanceChange={() => token && refreshUsage(token)} />
+          ) : view === "leads" ? (
             <LeadsPage token={token} leads={leads} loading={loadingLeads} onRefresh={() => token && refreshLeads(token)} />
           ) : (
           <>
-          {/* Welcome panel */}
-          <WelcomePanel agents={agents} onCreateAgent={() => { setShowForm(true); setSelectedAgentId(null); }} />
-
           {/* Hero banner */}
           <div className={`relative overflow-hidden rounded-3xl border ${activeChannelMeta.border} bg-white p-6 shadow-sm`}>
             <div aria-hidden className={`absolute -right-10 -top-10 h-40 w-40 rounded-full bg-gradient-to-br ${activeChannelMeta.gradient} opacity-20 blur-3xl`} />
@@ -395,10 +510,13 @@ export default function DashboardPage() {
                           const isSelected = selectedAgentId === agent.id;
                           const tokens = usage?.agents.find(a => a.agent_id === agent.id)?.tokens_this_month ?? 0;
                           return (
-                            <button
+                            <div
                               key={agent.id}
+                              role="button"
+                              tabIndex={0}
                               onClick={() => setSelectedAgentId(isSelected ? null : agent.id)}
-                              className={`group flex flex-col gap-4 rounded-2xl border p-5 text-left transition-all duration-200 hover:-translate-y-0.5 ${
+                              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedAgentId(isSelected ? null : agent.id); } }}
+                              className={`group flex cursor-pointer flex-col gap-4 rounded-2xl border p-5 text-left transition-all duration-200 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500/30 ${
                                 isSelected
                                   ? "border-indigo-300 bg-indigo-50/60 shadow-md shadow-indigo-500/10"
                                   : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 shadow-sm"
@@ -411,21 +529,51 @@ export default function DashboardPage() {
                                 >
                                   {agent.name.charAt(0).toUpperCase()}
                                 </span>
-                                <span className={`text-[10px] font-semibold uppercase tracking-wider ${isSelected ? "text-indigo-600" : "text-slate-400 group-hover:text-slate-600"}`}>
-                                  {isSelected ? "● Open" : "Manage →"}
-                                </span>
+                                {agent.setup_completed ? (
+                                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                                    ● Ready
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                                    Setup required
+                                  </span>
+                                )}
                               </div>
                               <div>
                                 <p className="font-semibold text-slate-900">{agent.name}</p>
                                 <p className="text-xs text-slate-500">{agent.tone}</p>
+                                <p className="mt-2 text-xs leading-5 text-slate-600">
+                                  {agent.setup_completed
+                                    ? "Setup is complete. Open the editor any time to update its instructions, knowledge or branding."
+                                    : `Finish ${setupStepCount(agent.channel)} quick steps — instructions, knowledge and a test chat — to start answering customers.`}
+                                </p>
                               </div>
-                              <div className="mt-auto flex items-center gap-2 border-t border-slate-100 pt-3">
-                                <svg className="h-3 w-3 text-indigo-500" viewBox="0 0 20 20" fill="currentColor">
-                                  <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm.75 4a.75.75 0 00-1.5 0v3.25H6a.75.75 0 000 1.5h3.25V14a.75.75 0 001.5 0v-3.25H14a.75.75 0 000-1.5h-3.25V6z" />
-                                </svg>
-                                <span className="text-[10px] text-slate-400">{formatTokens(tokens)} tokens this month</span>
+                              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                                <button
+                                  type="button"
+                                  onClick={e => { e.stopPropagation(); setSelectedAgentId(isSelected ? null : agent.id); }}
+                                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                                    isSelected
+                                      ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                                      : "bg-gradient-to-r from-indigo-500 to-fuchsia-600 text-white shadow-md shadow-indigo-500/25 hover:-translate-y-px"
+                                  }`}
+                                >
+                                  {isSelected ? "Close" : agent.setup_completed ? "Edit" : "Set up agent →"}
+                                </button>
+                                {agent.channel === "website" && (
+                                  <button
+                                    type="button"
+                                    disabled={!tenant?.widget_key}
+                                    onClick={e => { e.stopPropagation(); copyEmbed(agent); }}
+                                    title="Copy the script tag to paste into your website"
+                                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    {copiedAgentId === agent.id ? "✓ Copied" : "Copy embed code"}
+                                  </button>
+                                )}
+                                <span className="ml-auto text-[10px] text-slate-400">{formatTokens(tokens)} tokens this month</span>
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>
@@ -438,15 +586,18 @@ export default function DashboardPage() {
 
           {/* Agent workspace */}
           {selectedAgent && token && (
+            <div id="agent-workspace" className="scroll-mt-24">
             <AgentWorkspace
               key={selectedAgent.id}
+              editing={selectedAgent.setup_completed}
               token={token}
               agent={selectedAgent}
               widgetKey={tenant?.widget_key ?? null}
               onMessageSent={() => refreshUsage(token)}
               onAgentUpdated={updated => setAgents(prev => prev.map(a => a.id === updated.id ? updated : a))}
-              onFinish={() => setSelectedAgentId(null)}
+              onFinish={() => handleFinish(selectedAgent)}
             />
+            </div>
           )}
           </>
           )}
@@ -741,128 +892,5 @@ function CreateAgentForm({ token, channel, onCreated, onCancel }: {
         </div>
       </form>
     </Card>
-  );
-}
-
-/* ─── Welcome / Onboarding Panel ───────────────────────────────── */
-
-const QUICK_ACTIONS = [
-  { icon: "🤖", title: "Create an Agent",  desc: "Build your first AI assistant.",          color: "from-indigo-500 to-violet-600",  border: "border-indigo-500/20", action: "create" },
-  { icon: "📚", title: "Add Knowledge",    desc: "Teach it your products and FAQs.",        color: "from-emerald-500 to-teal-600",   border: "border-emerald-500/20", action: "knowledge" },
-  { icon: "💬", title: "Preview Chat",     desc: "Test replies before going live.",          color: "from-fuchsia-500 to-pink-600",   border: "border-fuchsia-500/20", action: "preview" },
-  { icon: "🚀", title: "Go Live",          desc: "Paste your embed code and launch.",        color: "from-amber-500 to-orange-600",   border: "border-amber-500/20", action: "embed" },
-];
-
-const CHECKLIST = [
-  { id: "agent",     label: "Create your first AI agent",      hint: "Pick a channel, set tone and rules." },
-  { id: "knowledge", label: "Add knowledge to your agent",     hint: "Paste FAQ text or upload a PDF." },
-  { id: "preview",   label: "Test your agent in preview chat", hint: "Make sure replies sound right." },
-  { id: "embed",     label: "Copy embed code and go live",     hint: "Paste one script tag on your website." },
-];
-
-function WelcomePanel({ agents, onCreateAgent }: { agents: Agent[]; onCreateAgent: () => void }) {
-  const [dismissed, setDismissed] = useState(false);
-
-  const checklistState: Record<string, boolean> = {
-    agent: agents.length > 0,
-    knowledge: false,
-    preview: false,
-    embed: false,
-  };
-  const doneCount = Object.values(checklistState).filter(Boolean).length;
-
-  if (dismissed) return null;
-
-  return (
-    <div className="animate-fade-in-up overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-      {/* Top gradient strip */}
-      <div className="h-1 w-full bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-amber-500" />
-
-      <div className="p-6">
-        {/* Header */}
-        <div className="mb-6 flex items-start justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-2xl">👋</span>
-              <h2 className="text-lg font-black text-slate-900">Welcome to Digidara!</h2>
-            </div>
-            <p className="mt-1 text-sm text-slate-400">Get your AI automation up and running in minutes.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setDismissed(true)}
-            aria-label="Dismiss welcome panel"
-            className="rounded-xl border border-slate-200 bg-white p-2 text-slate-400 transition hover:bg-slate-50 hover:text-slate-600"
-          >
-            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-              <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-            </svg>
-          </button>
-        </div>
-
-        {/* Quick actions */}
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {QUICK_ACTIONS.map(qa => (
-            <button
-              key={qa.action} type="button"
-              onClick={qa.action === "create" ? onCreateAgent : undefined}
-              className={`group flex flex-col gap-3 rounded-2xl border ${qa.border} bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md`}
-            >
-              <span className={`flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br ${qa.color} text-xl shadow-lg`}>
-                {qa.icon}
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">{qa.title}</p>
-                <p className="text-[11px] leading-5 text-slate-400">{qa.desc}</p>
-              </div>
-            </button>
-          ))}
-        </div>
-
-        {/* Checklist */}
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Getting started</p>
-            <span className="text-[10px] text-slate-400">{doneCount} / {CHECKLIST.length} complete</span>
-          </div>
-          <div className="flex flex-col gap-2">
-            {CHECKLIST.map((item, i) => {
-              const done = checklistState[item.id] ?? false;
-              return (
-                <div key={item.id} className={`flex items-start gap-3 rounded-xl px-3 py-2.5 transition ${done ? "bg-emerald-50" : "bg-white"}`}>
-                  <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold transition ${
-                    done ? "border-emerald-500 bg-emerald-500 text-white" : "border-slate-300 text-slate-400"
-                  }`}>
-                    {done ? (
-                      <svg className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
-                        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                      </svg>
-                    ) : i + 1}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className={`text-sm font-medium ${done ? "text-emerald-600 line-through decoration-emerald-400" : "text-slate-700"}`}>{item.label}</p>
-                    <p className="text-[11px] text-slate-400">{item.hint}</p>
-                  </div>
-                  {!done && (
-                    <span className="ml-auto shrink-0 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-600">
-                      To do
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {/* Progress bar */}
-          <div className="mt-4">
-            <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all duration-700"
-                style={{ width: `${(doneCount / CHECKLIST.length) * 100}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }

@@ -3,22 +3,20 @@ import hmac
 import logging
 import os
 
-import openai
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from ai_client import generate_reply
+from ai_engine import get_or_create_conversation
 from auth import AuthenticatedUser, current_user
+from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from crm_outbox_service import enqueue_lead
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
-from models import Agent, Lead, Message, Tenant, TokenUsage, WhatsAppConnection, WhatsAppOptOut
+from models import Agent, Lead, Message, Tenant, WhatsAppConnection, WhatsAppOptOut
+from prompt_builder import VisitorProfile
 from routers.agents import _get_owned_agent
-from routers.chat import (
-    _build_system_prompt, _get_or_create_conversation, _load_history, _missing_required_lead_fields,
-    _retrieve_knowledge, _update_lead_intelligence,
-)
 from schemas import WhatsAppConnectRequest, WhatsAppConnectionOut
 from webhook_idempotency import claim_webhook_event
 from whatsapp_client import (
@@ -33,11 +31,12 @@ logger = logging.getLogger("digidara.whatsapp")
 
 router = APIRouter(tags=["whatsapp"])
 
-# Standard SMS/WhatsApp opt-out/opt-in keywords (matched case-insensitively,
+# Standard WhatsApp opt-out/opt-in keywords (matched case-insensitively,
 # whole-message only -- "please stop calling me" should not trigger this).
 # WhatsApp Business policy requires honoring an opt-out until the visitor
-# explicitly opts back in.
-_OPT_OUT_KEYWORDS = {"stop", "unsubscribe", "cancel", "end", "quit"}
+# explicitly opts back in. Deliberately NOT "cancel" / "end" / "quit": those are
+# ordinary things a customer says ("cancel my booking") and must reach the AI.
+_OPT_OUT_KEYWORDS = {"stop", "unsubscribe", "stopall"}
 _OPT_IN_KEYWORDS = {"start", "unstop", "subscribe"}
 _OPT_OUT_CONFIRMATION = (
     "You've been unsubscribed and won't receive further messages here. "
@@ -205,7 +204,7 @@ def _verify_meta_signature(raw_body: bytes, signature_header: str | None) -> boo
 
 
 @router.post("/webhooks/whatsapp", status_code=status.HTTP_200_OK)
-async def receive_webhook(request: Request, db: Session = Depends(get_db)) -> dict:
+async def receive_webhook(request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     raw_body = await request.body()
     if not _verify_meta_signature(raw_body, request.headers.get("X-Hub-Signature-256")):
         logger.warning("Rejected WhatsApp webhook call with invalid/missing signature.")
@@ -213,30 +212,52 @@ async def receive_webhook(request: Request, db: Session = Depends(get_db)) -> di
 
     payload = await request.json()
 
-    # Meta expects a fast 200 regardless of what we do with the payload —
+    # Meta expects a fast 200 regardless of what we do with the payload --
     # any non-2xx response makes it retry the same delivery on a backoff
     # schedule, so processing errors are caught and logged, never raised.
+    # Only the fast, deterministic part runs here; the AI reply is produced
+    # after the response (channel_runtime.run_reply_jobs).
     try:
-        _process_webhook_payload(payload, db)
+        jobs = await run_in_threadpool(_process_webhook_payload, payload, db)
     except Exception:
         logger.exception("Error processing WhatsApp webhook payload")
+        jobs = []
+    if jobs:
+        background_tasks.add_task(run_reply_jobs, jobs)
     return {"status": "ok"}
 
 
-def _process_webhook_payload(payload: dict, db: Session) -> None:
+def _process_webhook_payload(payload: dict, db: Session) -> list[ReplyJob]:
+    """Records inbound messages and handles compliance keywords; returns the
+    reply jobs to run afterwards (see channel_runtime)."""
+    jobs: list[ReplyJob] = []
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
             phone_number_id = value.get("metadata", {}).get("phone_number_id")
             if not phone_number_id:
                 continue
+            names = {
+                c.get("wa_id"): (c.get("profile") or {}).get("name")
+                for c in value.get("contacts", [])
+                if c.get("wa_id")
+            }
             for message in value.get("messages", []):
                 # Meta's per-message id (wamid) is unique per WhatsApp account --
                 # claim it before processing so a retried delivery of the same
                 # message is a no-op instead of a second AI reply/lead/charge.
                 if not claim_webhook_event(db, "whatsapp", message.get("id", "")):
                     continue
-                _handle_inbound_message(db, phone_number_id, message)
+                job = _handle_inbound_message(db, phone_number_id, message, names.get(message.get("from")))
+                if job is not None:
+                    jobs.append(job)
+    return jobs
+
+
+def _process_and_reply(payload: dict, db: Session) -> list[str | None]:
+    """Process a payload and answer immediately (no debounce, same session):
+    what the background task does, for tests and the eval harness."""
+    return answer_jobs_now(_process_webhook_payload(payload, db), db)
 
 
 def _send_fixed_reply(
@@ -264,16 +285,31 @@ def _send_fixed_reply(
         logger.error("Failed to send WhatsApp opt-out/opt-in confirmation for tenant %s: %s", tenant_id, exc)
 
 
-def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) -> None:
-    if message.get("type") != "text":
-        # Non-text message types (image, audio, location, ...) aren't
-        # handled yet — silently ignored rather than erroring.
-        return
+def _message_text(message: dict) -> str | None:
+    """The text of an inbound message, or a marker for an attachment we can't
+    read (so the AI can answer naturally instead of the customer being ignored).
+    None for events that are not customer messages (reactions, system notices)."""
+    kind = message.get("type", "")
+    if kind == "text":
+        return (message.get("text") or {}).get("body", "").strip() or None
+    if kind == "interactive":
+        interactive = message.get("interactive") or {}
+        reply = interactive.get("button_reply") or interactive.get("list_reply") or {}
+        return (reply.get("title") or "").strip() or None
+    if kind == "button":
+        return (message.get("button") or {}).get("text", "").strip() or None
+    if kind in ("reaction", "system", "ephemeral", "request_welcome", "unknown"):
+        return None
+    return non_text_marker(kind)
 
+
+def _handle_inbound_message(
+    db: Session, phone_number_id: str, message: dict, profile_name: str | None = None
+) -> ReplyJob | None:
     visitor_number = message.get("from")
-    text = (message.get("text") or {}).get("body", "").strip()
+    text = _message_text(message)
     if not visitor_number or not text:
-        return
+        return None
 
     # This lookup is the entire tenant-isolation boundary: phone_number_id is
     # unique per WhatsAppConnection row, so whichever agent/tenant owns it is
@@ -283,23 +319,24 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
     )
     if connection is None:
         logger.warning("Received WhatsApp message for unknown phone_number_id=%s", phone_number_id)
-        return
+        return None
 
     agent = db.scalar(
         select(Agent).where(Agent.id == connection.agent_id, Agent.tenant_id == connection.tenant_id)
     )
     if agent is None:
         logger.error("WhatsApp connection %s references a missing agent", connection.id)
-        return
+        return None
 
     tenant_id = connection.tenant_id
-    conversation = _get_or_create_conversation(db, tenant_id, agent, visitor_number, "whatsapp")
+    conversation = get_or_create_conversation(db, tenant_id, agent, visitor_number, "whatsapp")
 
     db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=text))
     db.flush()
 
     lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
     if lead is None:
+        # The sender's phone number is already known on WhatsApp.
         lead = Lead(
             tenant_id=tenant_id,
             conversation_id=conversation.id,
@@ -316,19 +353,22 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
             except Exception:
                 logger.exception("CRM outbox enqueue failed for WhatsApp lead in conversation %s", conversation.id)
 
+    # WhatsApp Business policy: honour the standard opt-out keywords. Only the
+    # EXACT messages below count ("cancel my booking" or "cancel" is a normal
+    # customer message and is answered by the AI).
     normalized_text = text.strip().lower()
     if normalized_text in _OPT_OUT_KEYWORDS:
         if not _is_opted_out(db, tenant_id, visitor_number):
             db.add(WhatsAppOptOut(tenant_id=tenant_id, visitor_number=visitor_number))
         _send_fixed_reply(db, tenant_id, conversation.id, phone_number_id, connection, visitor_number, _OPT_OUT_CONFIRMATION)
-        return
+        return None
 
     if normalized_text in _OPT_IN_KEYWORDS:
         db.query(WhatsAppOptOut).filter(
             WhatsAppOptOut.tenant_id == tenant_id, WhatsAppOptOut.visitor_number == visitor_number
         ).delete()
         _send_fixed_reply(db, tenant_id, conversation.id, phone_number_id, connection, visitor_number, _OPT_IN_CONFIRMATION)
-        return
+        return None
 
     if _is_opted_out(db, tenant_id, visitor_number):
         # This visitor has opted out and has not sent an opt-in keyword --
@@ -336,53 +376,32 @@ def _handle_inbound_message(db: Session, phone_number_id: str, message: dict) ->
         # not even an AI reply. The inbound message/lead above are still
         # recorded for the business's own records; only outbound stops.
         db.commit()
-        return
+        return None
 
-    _update_lead_intelligence(db, agent, lead, conversation.id)
-
-    # No human handoff on WhatsApp by design (product decision) -- the AI
-    # keeps answering rather than claiming to escalate to a person.
-
-    # Same retrieval + system-prompt + generation path the website widget
-    # uses — one AI "brain" behind every channel.
-    missing_lead_fields = _missing_required_lead_fields(agent, lead)
-    knowledge_chunks = [] if missing_lead_fields else _retrieve_knowledge(db, agent, text)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks, missing_lead_fields)
-    history = _load_history(db, conversation.id)
-
-    try:
-        reply = generate_reply(system_prompt=system_prompt, history=history)
-    except (
-        openai.RateLimitError,
-        openai.AuthenticationError,
-        openai.NotFoundError,
-        RuntimeError,
-        openai.APIConnectionError,
-        openai.APIStatusError,
-    ) as exc:
-        logger.error("AI reply failed for WhatsApp message (agent %s): %s", agent.id, exc)
-        db.commit()  # keep the inbound message + lead even though the reply failed
-        return
-
-    db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="agent", text=reply.text))
-    db.add(
-        TokenUsage(
+    db.commit()
+    return arm_job(
+        ReplyJob(
+            channel="whatsapp",
+            conversation_id=conversation.id,
             tenant_id=tenant_id,
             agent_id=agent.id,
-            conversation_id=conversation.id,
-            provider="openai",
-            input_tokens=reply.usage.input_tokens,
-            output_tokens=reply.usage.output_tokens,
+            visitor_id=visitor_number,
+            connection_id=connection.id,
+            profile=VisitorProfile(name=profile_name, phone=visitor_number),
         )
     )
-    db.commit()
 
-    try:
-        send_whatsapp_text(
-            phone_number_id=phone_number_id,
-            access_token=decrypt_token(connection.access_token),
-            to=visitor_number,
-            text=reply.text,
-        )
-    except (WhatsAppAPIError, EncryptionNotConfigured) as exc:
-        logger.error("Failed to send WhatsApp reply for agent %s: %s", agent.id, exc)
+
+def _send_whatsapp(db: Session, job: ReplyJob, text: str) -> None:
+    connection = db.get(WhatsAppConnection, job.connection_id)
+    if connection is None or connection.tenant_id != job.tenant_id:
+        raise WhatsAppAPIError(f"WhatsApp connection {job.connection_id} no longer exists")
+    send_whatsapp_text(
+        phone_number_id=connection.phone_number_id,
+        access_token=decrypt_token(connection.access_token),
+        to=job.visitor_id,
+        text=text,
+    )
+
+
+register_channel("whatsapp", _send_whatsapp)

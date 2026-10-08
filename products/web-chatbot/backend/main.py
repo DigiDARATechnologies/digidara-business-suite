@@ -13,6 +13,7 @@ from starlette.responses import Response
 
 from routers.agents import router as agents_router
 from routers.auth import router as auth_router
+from routers.billing import router as billing_router
 from routers.google_auth import router as google_auth_router
 from routers.chat import router as chat_router
 from routers.crm_credentials import router as crm_credentials_router
@@ -20,6 +21,7 @@ from routers.instagram import router as instagram_router
 from routers.knowledge import router as knowledge_router
 from routers.leads import router as leads_router
 from routers.messenger import router as messenger_router
+from routers.overview import router as overview_router
 from routers.usage import router as usage_router
 from routers.whatsapp import router as whatsapp_router
 from routers.widget import router as widget_router
@@ -52,7 +54,7 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
         norm_origin = origin.strip().rstrip("/")
         path = request.url.path.rstrip("/")
         is_widget_path = (
-            path in ("/api/chat", "/api/chat/history")
+            path in ("/api/chat", "/api/chat/history", "/api/chat/stream")
             or path.startswith("/api/widget")
             or path.startswith("/api/leads")
         )
@@ -118,6 +120,8 @@ app.include_router(chat_router)
 app.include_router(leads_router)
 app.include_router(crm_credentials_router)
 app.include_router(usage_router)
+app.include_router(billing_router)
+app.include_router(overview_router)
 app.include_router(whatsapp_router)
 app.include_router(messenger_router)
 app.include_router(instagram_router)

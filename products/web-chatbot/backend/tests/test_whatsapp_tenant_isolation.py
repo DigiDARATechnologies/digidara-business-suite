@@ -21,13 +21,13 @@ def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
     return "DATETIME"
 
 
-from ai_client import ChatReply, ChatUsage
+from fakes import completion
 from crypto_utils import encrypt_token
 from database import Base
 from models import Agent, Conversation, Lead, Message, Tenant, WhatsAppConnection
-from routers.whatsapp import _process_webhook_payload
+from routers.whatsapp import _process_and_reply as _process_webhook_payload
 
-_FAKE_REPLY = ChatReply(text="agent reply", usage=ChatUsage(input_tokens=1, output_tokens=1))
+_FAKE_REPLY = completion("agent reply", tokens=(1, 1))
 
 
 class WhatsAppTenantIsolationTest(unittest.TestCase):
@@ -70,7 +70,7 @@ class WhatsAppTenantIsolationTest(unittest.TestCase):
                 }
 
             with patch("routers.whatsapp.send_whatsapp_text") as send, \
-                    patch("routers.whatsapp.generate_reply", return_value=_FAKE_REPLY):
+                    patch("ai_engine.llm_complete", return_value=_FAKE_REPLY):
                 _process_webhook_payload(_webhook("phone-a", "visitor-a"), db)
                 _process_webhook_payload(_webhook("phone-b", "visitor-b"), db)
 

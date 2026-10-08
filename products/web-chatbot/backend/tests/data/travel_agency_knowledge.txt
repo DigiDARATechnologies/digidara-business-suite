@@ -1,0 +1,204 @@
+SUNRISE HOLIDAYS - KNOWLEDGE BASE (SAMPLE / TEST DATA)
+
+Note: All names, prices and policies below are fictional and for testing only.
+Replace with your real business details before going live.
+
+1. COMPANY OVERVIEW
+
+Company name: Sunrise Holidays
+Type: Holiday package company (domestic and international)
+Founded: 2015
+Specialities: Honeymoon trips, family holidays, group tours, solo trips, corporate getaways
+Head office: Chennai, Tamil Nadu, India
+Support hours: Monday to Saturday, 9:30 AM to 7:00 PM IST (closed Sundays and national holidays)
+Support phone: +91 98765 43210
+Support email: support@sunriseholidays.example
+Website: www.sunriseholidays.example
+Languages supported: English, Tamil, Hindi
+
+2. HOW BOOKING WORKS
+
+Step 1: Customer shares destination, travel dates, number of travelers (adults and children), and budget.
+Step 2: Our travel consultant sends a customized itinerary and quote within 24 hours.
+Step 3: Customer confirms the itinerary and pays a booking advance.
+Step 4: We confirm hotels, transfers, flights and activities, and send vouchers.
+Step 5: Final payment is due 15 days before departure (domestic) or 30 days before departure (international).
+Step 6: Customer receives final documents 3 days before departure.
+
+Booking advance:
+- Domestic packages: 25% of the package cost
+- International packages: 40% of the package cost
+
+Payment methods: UPI, credit/debit card, net banking, bank transfer (NEFT/IMPS).
+EMI: Available on international packages above Rs. 50,000 through partner banks (3, 6 or 9 months). Subject to bank approval.
+
+3. DOMESTIC PACKAGES (prices are per person, twin sharing, INR)
+
+3.1 GOA BEACH ESCAPE - 4 Nights / 5 Days
+Starting price: Rs. 14,500 per person
+Best season: October to March
+Includes: 4 nights in a 3-star beach resort, daily breakfast, airport/railway transfers, North and South Goa sightseeing, one sunset cruise.
+Excludes: Flights/train tickets, lunch and dinner, water sports, personal expenses.
+Upgrade: 4-star resort adds Rs. 4,000 per person. 5-star adds Rs. 9,000 per person.
+
+3.2 KERALA BACKWATERS & HILLS - 5 Nights / 6 Days
+Starting price: Rs. 18,900 per person
+Best season: September to March
+Route: Cochin (1N) - Munnar (2N) - Thekkady (1N) - Alleppey (1N)
+Includes: Hotels, daily breakfast and dinner, private cab for the entire trip, one-night houseboat stay in Alleppey with all meals, Periyar boat ride.
+Excludes: Flights/train tickets, entry fees, Kathakali show tickets, personal expenses.
+
+3.3 ANDAMAN ISLAND HOPPER - 5 Nights / 6 Days
+Starting price: Rs. 27,500 per person
+Best season: November to May
+Route: Port Blair (2N) - Havelock (2N) - Neil Island (1N)
+Includes: Hotels, daily breakfast, inter-island ferry tickets, Radhanagar Beach visit, Cellular Jail light and sound show, airport transfers.
+Excludes: Flights to Port Blair, scuba diving and water sports, lunch and dinner.
+Note: Ferry schedules depend on weather and may change at short notice.
+
+3.4 MANALI & SHIMLA HILL ESCAPE - 6 Nights / 7 Days
+Starting price: Rs. 21,000 per person
+Best season: March to June, and December to February for snow
+Includes: Hotels, daily breakfast and dinner, Volvo transfer from Delhi, local sightseeing by cab, Solang Valley visit.
+Excludes: Rohtang Pass permit and snow activities (extra), personal expenses.
+Note: Rohtang Pass is closed in winter and during bad weather.
+
+3.5 RAJASTHAN ROYAL TOUR - 6 Nights / 7 Days
+Starting price: Rs. 24,500 per person
+Best season: October to March
+Route: Jaipur (2N) - Jodhpur (2N) - Udaipur (2N)
+Includes: Heritage-style hotels, daily breakfast, private AC cab, sightseeing with monument entry for Amber Fort, Mehrangarh Fort and City Palace.
+Excludes: Flights/train tickets, camel safari, lunch and dinner.
+
+4. INTERNATIONAL PACKAGES (prices are per person, twin sharing, INR)
+
+4.1 BALI HONEYMOON SPECIAL - 5 Nights / 6 Days
+Starting price: Rs. 49,900 per person (flights from India not included)
+Best season: April to October
+Includes: 3 nights in Ubud villa and 2 nights in Seminyak beach hotel, daily breakfast, private airport transfers, Kintamani volcano tour, candlelight dinner on the beach, couple spa session (60 min), Uluwatu temple and Kecak dance.
+Excludes: International flights, visa on arrival fee, lunch and dinner, water sports.
+Visa: Indian passport holders can get Visa on Arrival (about IDR 500,000, approx. Rs. 2,800). Passport must be valid for 6 months.
+
+4.2 THAILAND - BANGKOK & PATTAYA - 5 Nights / 6 Days
+Starting price: Rs. 32,500 per person (flights not included)
+Best season: November to February
+Includes: Hotels (2N Bangkok, 3N Pattaya), daily breakfast, airport transfers, Coral Island tour with lunch, Safari World, Alcazar Show.
+Excludes: International flights, lunch and dinner (except Coral Island lunch), personal expenses.
+Visa: Thailand has offered visa-free entry for Indian passport holders at certain times; rules change often. Always confirm the current rule before booking.
+
+4.3 DUBAI CITY & DESERT - 4 Nights / 5 Days
+Starting price: Rs. 44,000 per person (flights not included)
+Best season: November to March
+Includes: 4-star hotel, daily breakfast, airport transfers, Dubai city tour, desert safari with BBQ dinner, Burj Khalifa (124th floor) tickets, Dhow cruise dinner.
+Excludes: International flights, UAE visa (approx. Rs. 7,500 to Rs. 9,500 depending on type), lunch.
+
+4.4 SINGAPORE & MALAYSIA - 6 Nights / 7 Days
+Starting price: Rs. 58,000 per person (flights not included)
+Best season: February to October
+Includes: Hotels (3N Singapore, 3N Kuala Lumpur), daily breakfast, Singapore Sentosa day pass with Universal Studios ticket, Gardens by the Bay, Petronas Twin Towers visit, Genting Highlands day trip.
+Excludes: International flights, visas, lunch and dinner.
+
+4.5 MALDIVES LUXURY ESCAPE - 3 Nights / 4 Days
+Starting price: Rs. 72,000 per person (flights not included)
+Best season: November to April
+Includes: Overwater villa or beach villa (depends on option), all meals (full board), speedboat transfers, sunset fishing trip, snorkeling session.
+Excludes: International flights, spa, diving, alcohol.
+Visa: Free 30-day visa on arrival for Indian passport holders.
+
+5. ADD-ONS AVAILABLE
+
+Travel insurance (domestic): Rs. 350 to Rs. 800 per person depending on trip length.
+Travel insurance (international): Rs. 900 to Rs. 2,500 per person depending on destination and age. Covers medical emergencies, trip cancellation, baggage loss and flight delay.
+Visa assistance: Rs. 1,500 service fee per applicant (visa government fee is extra).
+Airport lounge access: Rs. 1,200 per person per visit.
+Forex card and currency exchange: Available through our partner.
+Candlelight dinner (any destination): Starting Rs. 4,500 per couple.
+Couple photoshoot (Bali, Maldives, Goa): Starting Rs. 6,500 per couple.
+Private cab upgrade (instead of shared transfers): Price depends on destination, quoted on request.
+SIM card / eSIM for international trips: Rs. 600 to Rs. 1,500 depending on data plan.
+
+6. CHILD, INFANT AND GROUP POLICIES
+
+Infant (below 2 years): Free on hotel stay without extra bed. Flight and meals charged separately as per airline/hotel.
+Child (2 to 5 years): 25% of the adult package price, without extra bed.
+Child (6 to 11 years): 75% of adult package price with extra bed, 60% without extra bed.
+Above 12 years: Charged as adult.
+Single traveler: Single supplement of 30% to 50% extra applies.
+Groups of 10 or more: Special group discount of 5% to 10%. Contact a human agent for group quotes.
+
+7. CANCELLATION AND REFUND POLICY
+
+Domestic packages:
+- 30 days or more before departure: 90% refund of amount paid
+- 15 to 29 days before departure: 50% refund
+- 7 to 14 days before departure: 25% refund
+- Less than 7 days before departure: No refund
+
+International packages:
+- 45 days or more before departure: 85% refund of amount paid
+- 30 to 44 days before departure: 50% refund
+- 15 to 29 days before departure: 25% refund
+- Less than 15 days before departure: No refund
+
+Important notes:
+- Flight tickets, visa fees and non-refundable hotel bookings follow airline, embassy and hotel rules, and may not be refundable.
+- Refunds are processed within 7 to 10 working days to the original payment method.
+- Date change: One free date change is allowed up to 30 days before departure, subject to availability and price difference.
+- If we cancel a trip due to weather or an unavoidable reason, the customer can choose a full refund or free rescheduling.
+- Refund requests and complaints must be handled by a human agent. The AI assistant cannot approve refunds.
+
+8. DOCUMENTS REQUIRED
+
+Domestic: Valid government photo ID (Aadhaar, Passport, Driving License, Voter ID) for every traveler. For children, a birth certificate or school ID.
+International: Passport valid for at least 6 months from the date of return, passport-size photos (white background), address proof, bank statements for visa (if required), and a return flight booking.
+
+9. FREQUENTLY ASKED QUESTIONS
+
+Q: Are flights included in the packages?
+A: Domestic packages do not include flights or trains unless mentioned. International packages listed here do not include international flights. We can arrange flights at an additional cost and quote them with the package.
+
+Q: Are meals included?
+A: It depends on the package. Most packages include breakfast. Kerala, Manali & Shimla and Maldives include dinner or all meals as mentioned in the package details.
+
+Q: Can I customize a package?
+A: Yes. All packages can be customized: hotel category, number of nights, activities and meals. Share your preferences and a consultant will prepare a quote.
+
+Q: Can I pay in installments?
+A: Yes. You can pay the advance now and the balance before the final payment date. EMI is available for international packages above Rs. 50,000.
+
+Q: Is travel insurance mandatory?
+A: It is not mandatory for domestic trips, but strongly recommended. For some countries it is required for visa. We recommend it for all international trips.
+
+Q: Is it safe to travel with kids or senior citizens?
+A: Yes. We choose hotels and routes accordingly and can add wheelchair assistance, ground-floor rooms and slower-paced itineraries. Please tell us the ages of all travelers.
+
+Q: Do you offer honeymoon packages?
+A: Yes. Bali, Maldives, Kerala, Andaman and Goa are our most popular honeymoon destinations. Honeymoon packages include a complimentary cake and flower bed decoration at selected hotels.
+
+Q: What is the best time to visit Goa?
+A: October to March has the best weather. June to September is the monsoon season with lower prices but many beach activities and shacks are closed.
+
+Q: What is the best time to visit Bali?
+A: April to October is the dry season and the best time. November to March is the rainy season, with fewer crowds and lower prices.
+
+Q: Do you provide a tour guide?
+A: Group tours include a tour manager. For private tours, guides are optional and available at extra cost on request.
+
+Q: What if my flight is delayed or cancelled?
+A: Contact our 24x7 emergency support number shared in your travel voucher. We will help rebook transfers and hotel check-in. Airline compensation depends on the airline policy and your travel insurance.
+
+Q: Do you offer packages for corporate groups?
+A: Yes, for groups of 15 or more. Please ask for a human agent to prepare a corporate proposal.
+
+10. WHEN TO CONNECT TO A HUMAN AGENT
+
+Connect the visitor with a human agent when:
+- The visitor is ready to book or make a payment.
+- The visitor asks about a refund, cancellation or complaint.
+- The visitor wants a group quote (10+ people) or corporate trip.
+- The visitor has an urgent issue during an ongoing trip.
+- The visitor asks something not found in this knowledge base.
+
+Human agent contact: +91 98765 43210 (Mon-Sat, 9:30 AM to 7:00 PM IST) or support@sunriseholidays.example
+
+END OF KNOWLEDGE BASE

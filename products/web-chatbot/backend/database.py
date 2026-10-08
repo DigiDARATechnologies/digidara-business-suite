@@ -9,7 +9,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 # env.py imports this module directly without going through the app entrypoint.
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL = os.environ.get("DATABASE_URL", ""    )
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL must be set before starting the API.")
 

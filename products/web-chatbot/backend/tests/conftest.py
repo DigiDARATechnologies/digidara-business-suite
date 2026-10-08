@@ -17,6 +17,17 @@ from pathlib import Path
 _db_dir = tempfile.mkdtemp(prefix="digidara-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_db_dir, 'test.db').as_posix()}"
 os.environ.setdefault("WHATSAPP_TOKEN_ENCRYPTION_KEY", "u62tJnSSkMvGZPkM8wAZqHm2vKkCBIbOLBuZxjD9Wm0=")
+# Hermetic tuning values: a developer's local backend/.env (loaded later by database.py,
+# which never overrides variables that are already set) must not change test results.
+for _name, _value in {
+    "MAX_HISTORY_MESSAGES": "16",
+    "TOP_K_CHUNKS": "6",
+    "MIN_RELEVANCE_SCORE": "0.22",
+    "KB_FULL_CONTEXT_MAX_TOKENS": "6000",
+    "MAX_RESPONSE_TOKENS": "700",
+    "REPLY_DEBOUNCE_SECONDS": "0",
+}.items():
+    os.environ[_name] = _value
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from database import Base, engine  # noqa: E402

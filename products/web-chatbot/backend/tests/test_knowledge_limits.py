@@ -127,10 +127,10 @@ class KnowledgeUploadLimitTests(unittest.TestCase):
     def test_tenant_wide_chunk_cap_blocks_further_uploads(self):
         with patch("routers.knowledge.embed_texts", side_effect=_fake_embed_texts), \
                 patch.object(knowledge_module, "MAX_CHUNKS_PER_TENANT", 1):
-            first = self._upload(data={"text": "First short knowledge snippet for this agent."})
+            first = self._upload(data={"text": "First short knowledge snippet for this agent.", "source_name": "first.txt"})
             self.assertEqual(first.status_code, 201)
 
-            second = self._upload(data={"text": "Second short knowledge snippet for this agent."})
+            second = self._upload(data={"text": "Second short knowledge snippet for this agent.", "source_name": "second.txt"})
         self.assertEqual(second.status_code, 400)
         self.assertIn("limit", second.json()["detail"])
 

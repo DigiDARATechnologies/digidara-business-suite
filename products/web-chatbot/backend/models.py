@@ -1,10 +1,12 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
+from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from billing_plans import TRIAL_TOKENS
 from database import Base
 
 
@@ -24,6 +26,12 @@ class Tenant(Base):
     plan: Mapped[str] = mapped_column(String(50), nullable=False, default="free")
     # Safe to expose in a widget script; never use the internal tenant id publicly.
     widget_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, default=lambda: uuid.uuid4().hex)
+    # Prepaid AI credit, in tokens (input + output). Every AI call decrements
+    # it (billing_service.record_usage); at <= 0 the agents stop replying.
+    # New tenants start with the free trial grant.
+    token_balance: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=TRIAL_TOKENS, server_default=str(TRIAL_TOKENS)
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
     users: Mapped[list["User"]] = relationship(back_populates="tenant")
@@ -76,6 +84,16 @@ class Agent(Base):
     # "required"}, ...]. NULL falls back to schemas.DEFAULT_LEAD_CAPTURE_FIELDS
     # (the classic Name/Email/Phone set) everywhere it's consumed.
     lead_capture_fields: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    # False until the owner finishes the dashboard's setup steps once. Drives
+    # the agent card ("Set up agent" vs "Edit"); it never gates the agent's
+    # behaviour, and agents that existed before this flag are marked True.
+    setup_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    # Starter questions generated once from the agent's knowledge (used by the
+    # widget only when the owner hasn't written their own quick_questions).
+    # `generated_quick_questions_key` fingerprints the knowledge they were made
+    # from, so they are regenerated when the knowledge changes.
+    generated_quick_questions: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    generated_quick_questions_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Up to 5 suggested-question chips shown in the widget before the visitor
     # sends a message: [{"question": "...", "purpose": "..."}]. `purpose` is
     # an internal-only note, never shown to visitors or sent to the AI.
@@ -102,6 +120,31 @@ class KnowledgeChunk(Base):
     # embedding, so a stale model here silently drops that chunk from RAG
     # results instead of corrupting the similarity search.
     embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Position of this chunk inside its source document, so "full context"
+    # mode can feed the whole document to the model in its original order.
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # True = every agent of the tenant may use this chunk (a "use for all
+    # channels" source), not just the agent it was uploaded to. Always still
+    # scoped by tenant_id.
+    is_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+
+
+class KnowledgeSource(Base):
+    """The original text of an uploaded knowledge source. Chunks are derived
+    data; keeping the source lets us re-chunk/re-embed (reindex) after the
+    chunking rules or the embedding model change, without asking the owner to
+    upload the file again."""
+
+    __tablename__ = "knowledge_sources"
+    __table_args__ = (UniqueConstraint("agent_id", "source_name", name="uq_knowledge_sources_agent_name"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, index=True)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    text: Mapped[str] = mapped_column(Text().with_variant(LONGTEXT(), "mysql"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 
 class Conversation(Base):
@@ -113,6 +156,11 @@ class Conversation(Base):
     channel: Mapped[str] = mapped_column(String(50), nullable=False, default="widget")
     visitor_id: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    # Set when the AI called the request_human_agent tool. For website/WhatsApp
+    # this only flags the conversation; Messenger/Instagram also pause the AI
+    # (lead.stage == "Contacted") until the owner takes over.
+    handoff_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    handoff_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Message(Base):
@@ -129,6 +177,9 @@ class Message(Base):
     # chat history, and a plain DATETIME can tie multiple messages to the
     # same second under real request latency.
     created_at: Mapped[datetime] = mapped_column(MySQLDateTime(fsp=6), nullable=False, default=utcnow)
+    # Ids of the knowledge chunks that were put in front of the model for this
+    # reply (agent messages only) -- groundwork for a "show sources" view.
+    retrieved_chunk_ids: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
 
 
 class TokenUsage(Base):
@@ -142,6 +193,30 @@ class TokenUsage(Base):
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class BillingTransaction(Base):
+    """One prepaid credit purchase. Created as 'created' when the Razorpay
+    order is opened; flipped to 'paid' exactly once (signature-verified
+    checkout callback or webhook, whichever arrives first) and only then
+    credited to tenants.token_balance. `tokens` and `amount_paise` are fixed
+    server-side from the pack at order time -- never taken from the client.
+    """
+
+    __tablename__ = "billing_transactions"
+    __table_args__ = (CheckConstraint("status IN ('created', 'paid', 'failed')", name="ck_billing_tx_status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    pack_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="created")
+    razorpay_order_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    razorpay_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class PasswordResetToken(Base):

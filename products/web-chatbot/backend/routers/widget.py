@@ -35,5 +35,9 @@ def get_widget_config(
         avatar_preset=agent.avatar_preset,
         avatar_url=agent.avatar_url,
         lead_capture_fields=agent.lead_capture_fields or DEFAULT_LEAD_CAPTURE_FIELDS,
-        quick_questions=agent.quick_questions,
+        # The owner's own questions win; otherwise the starter questions generated
+        # from the knowledge (see knowledge_ingest.refresh_starter_questions).
+        quick_questions=agent.quick_questions
+        or [{"question": q, "purpose": ""} for q in (agent.generated_quick_questions or [])]
+        or None,
     )

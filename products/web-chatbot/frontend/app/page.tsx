@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { fetchCurrentUser, readSessionCookie } from "../lib/auth";
 import { buttonClasses, Logo, ChannelIcon } from "../components/ui";
+import { ThemeToggle } from "../components/ThemeToggle";
 
 /* ─── Data ─────────────────────────────────────────────────────── */
 
@@ -115,7 +116,7 @@ export default function HomePage() {
   if (!checked) return null;
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden bg-[#080818]">
+    <div className="tn-dark relative flex min-h-screen flex-col overflow-hidden bg-[#080818]">
 
       {/* ── Ambient background ────────────────────── */}
       <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -146,6 +147,7 @@ export default function HomePage() {
             <a href="#how" className="text-sm text-slate-400 transition hover:text-white">How it works</a>
           </nav>
           <div className="flex items-center gap-3">
+            <ThemeToggle />
             <Link href="/login" className="text-sm font-medium text-slate-300 transition hover:text-white">
               Log in
             </Link>
@@ -228,7 +230,7 @@ export default function HomePage() {
           <div className="absolute -inset-4 rounded-3xl bg-gradient-to-r from-indigo-600/20 via-violet-600/20 to-fuchsia-600/20 blur-2xl" />
           <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-white/5 p-1 shadow-2xl backdrop-blur-md">
             {/* Mock dashboard UI */}
-            <div className="overflow-hidden rounded-2xl bg-[#0f1023]">
+            <div className="keep-dark overflow-hidden rounded-2xl bg-[#0f1023]">
               {/* Top bar */}
               <div className="flex items-center gap-3 border-b border-white/5 px-5 py-3">
                 <div className="flex gap-1.5">
@@ -330,7 +332,7 @@ export default function HomePage() {
               <div className={`absolute inset-0 bg-gradient-to-br ${ch.gradient} opacity-0 transition-opacity duration-300 group-hover:opacity-5`} />
               {/* Coming soon badge */}
               {!ch.live && (
-                <span className="absolute right-4 top-4 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white/40">
+                <span className="absolute right-4 top-4 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white/60">
                   Soon
                 </span>
               )}
@@ -443,7 +445,7 @@ export default function HomePage() {
       {/* ── Final CTA ────────────────────────────── */}
       <section className="relative z-10 mx-auto w-full max-w-5xl px-6 pb-24">
         <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-indigo-600/20 via-violet-600/20 to-fuchsia-600/20 p-1 backdrop-blur-sm">
-          <div className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-indigo-950 to-[#1a0a35] px-10 py-16 text-center">
+          <div className="keep-dark relative overflow-hidden rounded-[22px] bg-gradient-to-br from-indigo-950 to-[#1a0a35] px-10 py-16 text-center">
             <div aria-hidden className="absolute left-1/2 top-0 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-500/20 blur-3xl" />
             <div aria-hidden className="absolute bottom-0 right-0 h-48 w-48 translate-x-1/4 translate-y-1/4 rounded-full bg-fuchsia-500/20 blur-3xl" />
             <span className="relative mb-4 inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-400/10 px-4 py-1.5 text-xs font-semibold text-indigo-300">

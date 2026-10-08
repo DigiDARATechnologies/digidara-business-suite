@@ -20,9 +20,10 @@ def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
 
 
 from crypto_utils import encrypt_token
+from fakes import completion
 from database import Base
 from models import Agent, Conversation, Lead, MessengerConnection, Message, Tenant
-from routers.messenger import _process_webhook_payload
+from routers.messenger import _process_and_reply as _process_webhook_payload
 
 
 class MessengerTenantIsolationTest(unittest.TestCase):
@@ -46,7 +47,7 @@ class MessengerTenantIsolationTest(unittest.TestCase):
             ])
             db.commit()
 
-            with patch("routers.messenger.send_messenger_text") as send:
+            with patch("routers.messenger.send_messenger_text") as send, patch("ai_engine.llm_complete", return_value=completion("hello there", tokens=(1, 1))):
                 _process_webhook_payload({"entry": [{"id": "page-a", "messaging": [{"sender": {"id": "visitor-a"}, "message": {"text": "agent"}}]}]}, db)
                 _process_webhook_payload({"entry": [{"id": "page-b", "messaging": [{"sender": {"id": "visitor-b"}, "message": {"text": "agent"}}]}]}, db)
 
@@ -57,7 +58,7 @@ class MessengerTenantIsolationTest(unittest.TestCase):
             )
             leads = list(db.scalars(select(Lead).order_by(Lead.tenant_id)))
             self.assertEqual({(lead.tenant_id, lead.channel, lead.stage) for lead in leads}, {
-                (tenant_a.id, "messenger", "Contacted"), (tenant_b.id, "messenger", "Contacted")
+                (tenant_a.id, "messenger", "New"), (tenant_b.id, "messenger", "New")
             })
             messages = list(db.scalars(select(Message)))
             self.assertTrue(all(message.tenant_id in {tenant_a.id, tenant_b.id} for message in messages))

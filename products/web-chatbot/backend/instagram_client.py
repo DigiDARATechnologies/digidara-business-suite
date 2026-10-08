@@ -91,6 +91,18 @@ def fetch_ig_username(ig_account_id: str, access_token: str) -> str | None:
     return username
 
 
+def fetch_ig_user_name(igsid: str, access_token: str) -> str | None:
+    """The sender's profile name or username (best effort; None when unavailable)."""
+    try:
+        response = httpx.get(f"{IG_GRAPH_BASE}/{igsid}", params={"fields": "name,username", "access_token": access_token}, timeout=5.0)
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    body = response.json()
+    return body.get("name") or body.get("username")
+
+
 def subscribe_ig_account(ig_account_id: str, access_token: str) -> None:
     response = httpx.post(
         f"{IG_GRAPH_BASE}/{ig_account_id}/subscribed_apps",

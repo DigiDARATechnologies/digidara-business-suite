@@ -62,6 +62,7 @@ export type Agent = {
   lead_capture_fields: LeadCaptureField[] | null;
   quick_questions: QuickQuestion[] | null;
   allowed_domains: string[] | null;
+  setup_completed: boolean;
 };
 
 export type AgentInput = {

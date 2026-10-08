@@ -23,6 +23,15 @@ def _app_credentials() -> tuple[str, str]:
 def exchange_code_for_page_token(
     code: str, page_id: str, redirect_uri: str | None = None
 ) -> tuple[str, str | None]:
+    pages = list_managed_pages(exchange_code_for_user_token(code, redirect_uri))
+    page = next((item for item in pages if str(item.get("id")) == page_id), None)
+    if not page or not page.get("access_token"):
+        raise MessengerAPIError("The selected Facebook Page is unavailable to this account.")
+    return page["access_token"], page.get("name")
+
+
+def exchange_code_for_user_token(code: str, redirect_uri: str | None = None) -> str:
+    """Facebook Login code -> long-lived user token."""
     app_id, app_secret = _app_credentials()
     params = {"client_id": app_id, "client_secret": app_secret, "code": code}
     if redirect_uri:
@@ -49,18 +58,21 @@ def exchange_code_for_page_token(
     if response.status_code != 200:
         raise MessengerAPIError(f"Long-lived token exchange failed: {response.text}")
     user_token = response.json().get("access_token")
+    if not user_token:
+        raise MessengerAPIError("Meta did not return a long-lived access token.")
+    return user_token
 
+
+def list_managed_pages(user_token: str) -> list[dict]:
+    """Pages the user granted to this app, each with id, name and a Page access token."""
     response = httpx.get(
         f"{GRAPH_BASE}/me/accounts",
-        params={"fields": "id,name,access_token", "access_token": user_token},
+        params={"fields": "id,name,access_token", "limit": 100, "access_token": user_token},
         timeout=_TIMEOUT,
     )
     if response.status_code != 200:
         raise MessengerAPIError(f"Could not load Facebook Pages: {response.text}")
-    page = next((item for item in response.json().get("data", []) if str(item.get("id")) == page_id), None)
-    if not page or not page.get("access_token"):
-        raise MessengerAPIError("The selected Facebook Page is unavailable to this account.")
-    return page["access_token"], page.get("name")
+    return [item for item in response.json().get("data", []) if item.get("id") and item.get("access_token")]
 
 
 def fetch_page_name(page_id: str, page_access_token: str) -> str | None:
@@ -71,6 +83,15 @@ def fetch_page_name(page_id: str, page_access_token: str) -> str | None:
     if response.status_code != 200:
         return None
     return response.json().get("name")
+
+
+def fetch_user_name(psid: str, page_access_token: str) -> str | None:
+    """The sender's profile name (best effort; None when Meta won't say)."""
+    try:
+        response = httpx.get(f"{GRAPH_BASE}/{psid}", params={"fields": "name", "access_token": page_access_token}, timeout=5.0)
+    except httpx.HTTPError:
+        return None
+    return response.json().get("name") if response.status_code == 200 else None
 
 
 def subscribe_page(page_id: str, page_access_token: str) -> None:

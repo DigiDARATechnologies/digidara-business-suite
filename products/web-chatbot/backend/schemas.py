@@ -141,6 +141,7 @@ class AgentUpdate(BaseModel):
     lead_capture_fields: list[LeadCaptureField] | None = None
     quick_questions: list[QuickQuestion] | None = None
     allowed_domains: list[str] | None = None
+    setup_completed: bool | None = None
 
     @field_validator("allowed_domains")
     @classmethod
@@ -196,6 +197,7 @@ class AgentOut(BaseModel):
     lead_capture_fields: list[LeadCaptureField] | None
     quick_questions: list[QuickQuestion] | None
     allowed_domains: list[str] | None
+    setup_completed: bool = False
 
 
 class ChatRequest(BaseModel):
@@ -206,11 +208,23 @@ class ChatRequest(BaseModel):
     # tenant_id). Authenticated dashboard "test chat" calls omit it and use
     # the caller's own tenant instead.
     widget_key: str | None = None
+    # Dashboard "Test chat" only: which channel to simulate (prompt style, lead
+    # behaviour). Ignored for public widget calls, which always use the agent's own channel.
+    simulate_channel: Literal["website", "whatsapp", "instagram", "messenger"] | None = None
+
+
+class ToolCallOut(BaseModel):
+    name: str
+    arguments: dict
+    result: dict
 
 
 class ChatResponse(BaseModel):
     conversation_id: str
     reply: str
+    # Only populated for dashboard test chats (simulated tool calls + how knowledge was used).
+    tool_calls: list[ToolCallOut] | None = None
+    knowledge_mode: str | None = None
 
 
 class ChatHistoryMessage(BaseModel):
@@ -378,17 +392,36 @@ class WhatsAppConnectionOut(BaseModel):
 class MessengerConnectRequest(BaseModel):
     code: str | None = None
     access_token: str | None = None
+    # From POST /messenger/pages: the customer picked page_id from that list.
+    selection_token: str | None = None
     page_id: str = Field(min_length=1, max_length=64)
     page_name: str | None = Field(default=None, max_length=255)
     redirect_uri: str | None = None
 
     @model_validator(mode="after")
     def check_exactly_one_credential(self) -> "MessengerConnectRequest":
-        if not self.code and not self.access_token:
-            raise ValueError("Provide either 'code' (Facebook Login) or 'access_token' (manual/test).")
-        if self.code and self.access_token:
-            raise ValueError("Provide only one of 'code' or 'access_token', not both.")
+        provided = [value for value in (self.code, self.access_token, self.selection_token) if value]
+        if len(provided) != 1:
+            raise ValueError(
+                "Provide exactly one of 'selection_token' (Page picker), 'code' (Facebook Login) "
+                "or 'access_token' (manual/test)."
+            )
         return self
+
+
+class MessengerPagesRequest(BaseModel):
+    code: str = Field(min_length=1)
+    redirect_uri: str | None = None
+
+
+class MessengerPageOption(BaseModel):
+    id: str
+    name: str | None = None
+
+
+class MessengerPagesOut(BaseModel):
+    selection_token: str
+    pages: list[MessengerPageOption]
 
 
 class MessengerConnectionOut(BaseModel):

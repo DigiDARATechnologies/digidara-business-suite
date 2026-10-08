@@ -4,13 +4,14 @@ import os
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 import openai
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from auth import AuthenticatedUser, current_user
 from database import get_db
-from embeddings import EMBEDDING_MODEL, EmbeddingsNotConfigured, embed_texts
-from models import KnowledgeChunk
+from embeddings import EmbeddingsNotConfigured, embed_texts
+from knowledge_ingest import refresh_starter_questions, reindex_agent, replace_source
+from models import Agent, KnowledgeChunk, KnowledgeSource
 from pdf_extract import PdfExtractionError, extract_pdf_text
 from routers.agents import _get_owned_agent
 from text_chunking import chunk_text
@@ -35,11 +36,26 @@ MAX_CHUNKS_PER_TENANT = int(os.environ.get("KNOWLEDGE_MAX_CHUNKS_PER_TENANT", 20
 class KnowledgeSourceOut(BaseModel):
     source_name: str
     chunk_count: int
+    # True = every channel's agent of this business can use it.
+    is_shared: bool = False
+    # False for a shared source that belongs to another channel's agent
+    # (listed so the owner can see what this agent inherits; managed from there).
+    owned: bool = True
+    origin_channel: str | None = None
 
 
 class KnowledgeUploadOut(BaseModel):
     source_name: str
     chunks_created: int
+    replaced: bool = False
+
+
+class KnowledgeSharedUpdate(BaseModel):
+    is_shared: bool
+
+
+class ReindexOut(BaseModel):
+    sources: dict[str, int]
 
 
 def _read_upload_bounded(file: UploadFile, max_bytes: int) -> bytes:
@@ -98,11 +114,30 @@ def list_knowledge_sources(
 ) -> list[KnowledgeSourceOut]:
     agent = _get_owned_agent(db, user, agent_id)
     rows = db.execute(
-        select(KnowledgeChunk.source_name, func.count(KnowledgeChunk.id))
-        .where(KnowledgeChunk.agent_id == agent.id, KnowledgeChunk.tenant_id == user.tenant_id)
-        .group_by(KnowledgeChunk.source_name)
+        select(
+            KnowledgeChunk.source_name,
+            func.count(KnowledgeChunk.id),
+            func.max(KnowledgeChunk.is_shared),
+            KnowledgeChunk.agent_id,
+            Agent.channel,
+        )
+        .join(Agent, Agent.id == KnowledgeChunk.agent_id)
+        .where(
+            KnowledgeChunk.tenant_id == user.tenant_id,
+            or_(KnowledgeChunk.agent_id == agent.id, KnowledgeChunk.is_shared.is_(True)),
+        )
+        .group_by(KnowledgeChunk.source_name, KnowledgeChunk.agent_id, Agent.channel)
     ).all()
-    return [KnowledgeSourceOut(source_name=name, chunk_count=count) for name, count in rows]
+    return [
+        KnowledgeSourceOut(
+            source_name=name,
+            chunk_count=count,
+            is_shared=bool(shared),
+            owned=owner_id == agent.id,
+            origin_channel=channel if owner_id != agent.id else None,
+        )
+        for name, count, shared, owner_id, channel in rows
+    ]
 
 
 @router.post("", response_model=KnowledgeUploadOut, status_code=status.HTTP_201_CREATED)
@@ -111,6 +146,7 @@ def upload_knowledge(
     file: UploadFile | None = File(default=None),
     text: str | None = Form(default=None),
     source_name: str | None = Form(default=None),
+    is_shared: bool = Form(default=False),
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(current_user),
 ) -> KnowledgeUploadOut:
@@ -131,10 +167,19 @@ def upload_knowledge(
             ),
         )
 
+    # Re-uploading the same source name replaces it, so its current chunks
+    # don't count against the tenant's budget.
+    replaced_count = db.scalar(
+        select(func.count(KnowledgeChunk.id)).where(
+            KnowledgeChunk.agent_id == agent.id,
+            KnowledgeChunk.tenant_id == user.tenant_id,
+            KnowledgeChunk.source_name == resolved_source_name,
+        )
+    ) or 0
     existing_count = db.scalar(
         select(func.count(KnowledgeChunk.id)).where(KnowledgeChunk.tenant_id == user.tenant_id)
     ) or 0
-    if existing_count + len(chunks) > MAX_CHUNKS_PER_TENANT:
+    if existing_count - replaced_count + len(chunks) > MAX_CHUNKS_PER_TENANT:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -166,20 +211,65 @@ def upload_knowledge(
             detail="Could not generate embeddings right now. Try again shortly.",
         ) from exc
 
-    for chunk, vector in zip(chunks, vectors):
-        db.add(
-            KnowledgeChunk(
-                agent_id=agent.id,
-                tenant_id=user.tenant_id,
-                source_name=resolved_source_name,
-                text=chunk,
-                embedding=vector,
-                embedding_model=EMBEDDING_MODEL,
+    replace_source(db, agent, resolved_source_name, extracted, chunks, vectors, is_shared=is_shared)
+    db.commit()
+    refresh_starter_questions(db, agent)
+
+    return KnowledgeUploadOut(source_name=resolved_source_name, chunks_created=len(chunks), replaced=replaced_count > 0)
+
+
+@router.post("/reindex", response_model=ReindexOut)
+def reindex_knowledge(
+    agent_id: str,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> ReindexOut:
+    """Re-chunk and re-embed every source of this agent from its stored text
+    (use after a chunking/embedding-model change)."""
+    agent = _get_owned_agent(db, user, agent_id)
+    try:
+        return ReindexOut(sources=reindex_agent(db, agent))
+    except EmbeddingsNotConfigured as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Reindex failed for agent %s: %s", agent.id, exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reindex right now. Try again shortly.") from exc
+
+
+@router.patch("/{source_name}", response_model=KnowledgeSourceOut)
+def set_source_shared(
+    agent_id: str,
+    source_name: str,
+    body: KnowledgeSharedUpdate,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> KnowledgeSourceOut:
+    """Toggle "Use for all channels": a shared source is visible to every
+    agent of this tenant (never to other tenants)."""
+    agent = _get_owned_agent(db, user, agent_id)
+    chunks = list(
+        db.scalars(
+            select(KnowledgeChunk).where(
+                KnowledgeChunk.agent_id == agent.id,
+                KnowledgeChunk.tenant_id == user.tenant_id,
+                KnowledgeChunk.source_name == source_name,
             )
         )
+    )
+    if not chunks:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge source not found")
+    for chunk in chunks:
+        chunk.is_shared = body.is_shared
+    source = db.scalar(
+        select(KnowledgeSource).where(KnowledgeSource.agent_id == agent.id, KnowledgeSource.source_name == source_name)
+    )
+    if source is not None:
+        source.is_shared = body.is_shared
     db.commit()
-
-    return KnowledgeUploadOut(source_name=resolved_source_name, chunks_created=len(chunks))
+    # Every agent of the tenant may now have different knowledge.
+    for other in db.scalars(select(Agent).where(Agent.tenant_id == user.tenant_id)):
+        refresh_starter_questions(db, other)
+    return KnowledgeSourceOut(source_name=source_name, chunk_count=len(chunks), is_shared=body.is_shared, owned=True)
 
 
 @router.delete("/{source_name}", status_code=status.HTTP_204_NO_CONTENT)
@@ -195,4 +285,10 @@ def delete_knowledge_source(
         KnowledgeChunk.tenant_id == user.tenant_id,
         KnowledgeChunk.source_name == source_name,
     ).delete()
+    db.query(KnowledgeSource).filter(
+        KnowledgeSource.agent_id == agent.id,
+        KnowledgeSource.tenant_id == user.tenant_id,
+        KnowledgeSource.source_name == source_name,
+    ).delete()
     db.commit()
+    refresh_starter_questions(db, agent)

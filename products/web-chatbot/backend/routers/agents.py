@@ -73,6 +73,8 @@ def update_agent(
 ) -> Agent:
     agent = _get_owned_agent(db, user, agent_id)
     for field, value in body.model_dump(exclude_unset=True).items():
+        if field == "setup_completed" and value is None:
+            continue  # NOT NULL flag: an explicit null means "leave as is"
         setattr(agent, field, value)
     db.commit()
     db.refresh(agent)

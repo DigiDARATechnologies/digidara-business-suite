@@ -1,7 +1,9 @@
 import { META_APP_ID } from "./whatsapp";
 
 export type MessengerConnection = { connected: boolean; page_id: string | null; page_name: string | null; connected_at: string | null };
-export type MessengerConnectInput = { page_id: string; page_name?: string; code?: string; access_token?: string; redirect_uri?: string };
+export type MessengerConnectInput = { page_id: string; page_name?: string; code?: string; access_token?: string; selection_token?: string; redirect_uri?: string };
+export type MessengerPageOption = { id: string; name: string | null };
+export type MessengerPages = { selection_token: string; pages: MessengerPageOption[] };
 
 export const PUBLIC_APP_BASE_URL =
   process.env.NEXT_PUBLIC_APP_BASE_URL ||
@@ -50,11 +52,16 @@ export async function getMessengerConnection(token: string, agentId: string): Pr
   return res.json();
 }
 export async function connectMessenger(token: string, agentId: string, input: MessengerConnectInput): Promise<MessengerConnection> {
-  const payload: MessengerConnectInput = {
-    ...input,
-    redirect_uri: input.redirect_uri || (input.code ? getOAuthRedirectUri() : undefined),
-  };
+  // Codes from the JS SDK popup are exchanged without a redirect_uri (same as WhatsApp);
+  // only a caller that ran a redirect-based login passes one explicitly.
+  const payload: MessengerConnectInput = { ...input };
   const res = await fetch(apiUrl(`/api/agents/${agentId}/messenger/connect`), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) });
+  if (!res.ok) throw new Error(await detail(res));
+  return res.json();
+}
+// Step 1 of self-serve connect: Facebook Login code -> the Pages this customer manages.
+export async function listMessengerPages(token: string, agentId: string, code: string): Promise<MessengerPages> {
+  const res = await fetch(apiUrl(`/api/agents/${agentId}/messenger/pages`), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ code }) });
   if (!res.ok) throw new Error(await detail(res));
   return res.json();
 }
@@ -63,7 +70,7 @@ export async function disconnectMessenger(token: string, agentId: string): Promi
   if (!res.ok) throw new Error(await detail(res));
 }
 
-export type MessengerLoginResult = { code: string; pageId: string };
+export type MessengerLoginResult = { code: string };
 export async function launchMessengerLogin(): Promise<MessengerLoginResult> {
   if (typeof window === "undefined") throw new Error("Not running in a browser.");
   if (!window.FB) {
@@ -77,14 +84,11 @@ export async function launchMessengerLogin(): Promise<MessengerLoginResult> {
     window.FB!.login((response) => {
       const code = response.authResponse?.code;
       if (!code) return reject(new Error("Facebook Login was cancelled."));
-      const pageId = window.prompt("Enter the Facebook Page ID you want to connect:")?.trim();
-      if (!pageId) return reject(new Error("A Facebook Page ID is required."));
-      resolve({ code, pageId });
+      resolve({ code });
     }, {
       config_id: process.env.NEXT_PUBLIC_MESSENGER_CONFIG_ID,
       response_type: "code",
       override_default_response_type: true,
-      redirect_uri: getOAuthRedirectUri(),
     });
   });
 }

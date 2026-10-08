@@ -1,16 +1,50 @@
+"""Thin OpenAI wrapper used by the AI engine.
+
+Everything that talks to the chat model goes through `chat_completion` /
+`stream_chat_completion`, so models, temperature and error handling live in
+one place (and tests only need to patch those two functions).
+"""
+from __future__ import annotations
+
 import json
+import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Iterator
 
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
-# This app runs entirely on OpenAI for chat replies (embeddings are OpenAI-only
-# too — see embeddings.py). Override the model via CHAT_MODEL if needed.
-DEFAULT_CHAT_MODEL = "gpt-4o-mini"
+logger = logging.getLogger("digidara.ai")
 
-# Default ceiling on response tokens to prevent unbounded output while leaving
-# sufficient budget for conversational answers and model reasoning tokens.
-DEFAULT_MAX_RESPONSE_TOKENS = int(os.environ.get("MAX_RESPONSE_TOKENS", 600))
+# Stronger than gpt-4o-mini at following a long system prompt and at calling
+# tools, still inexpensive. Override with CHAT_MODEL.
+DEFAULT_CHAT_MODEL = "gpt-4.1-mini"
+# Small, fast model for the helper calls (query rewrite, starter questions).
+DEFAULT_HELPER_MODEL = "gpt-4.1-nano"
+DEFAULT_TEMPERATURE = 0.3
+DEFAULT_MAX_RESPONSE_TOKENS = 700
+
+
+def chat_model() -> str:
+    return os.environ.get("CHAT_MODEL") or DEFAULT_CHAT_MODEL
+
+
+def helper_model() -> str:
+    return os.environ.get("REWRITE_MODEL") or DEFAULT_HELPER_MODEL
+
+
+def chat_temperature() -> float:
+    try:
+        return float(os.environ.get("CHAT_TEMPERATURE") or DEFAULT_TEMPERATURE)
+    except ValueError:
+        return DEFAULT_TEMPERATURE
+
+
+def max_response_tokens() -> int:
+    try:
+        return int(os.environ.get("MAX_RESPONSE_TOKENS") or DEFAULT_MAX_RESPONSE_TOKENS)
+    except ValueError:
+        return DEFAULT_MAX_RESPONSE_TOKENS
 
 
 @dataclass(frozen=True)
@@ -25,6 +59,21 @@ class ChatReply:
     usage: ChatUsage
 
 
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict
+
+
+@dataclass
+class Completion:
+    text: str
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: ChatUsage = ChatUsage(0, 0)
+    model: str = ""
+
+
 _client: OpenAI | None = None
 
 
@@ -34,119 +83,157 @@ def _get_client() -> OpenAI:
         api_key = os.environ.get("OPENAI_API_KEY")
         if not api_key:
             raise RuntimeError("OPENAI_API_KEY must be configured to use the chat assistant.")
-        _client = OpenAI(api_key=api_key)
+        _client = OpenAI(api_key=api_key, timeout=60.0, max_retries=2)
     return _client
 
 
-def generate_reply(
+def _usage_of(usage) -> ChatUsage:
+    if not usage:
+        return ChatUsage(0, 0)
+    return ChatUsage(int(usage.prompt_tokens or 0), int(usage.completion_tokens or 0))
+
+
+def _parse_arguments(raw: str | None) -> dict:
+    try:
+        value = json.loads(raw or "{}")
+        return value if isinstance(value, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _request_kwargs(model: str, messages: list[dict], tools: list[dict] | None, temperature: float | None, max_tokens: int | None) -> dict:
+    kwargs: dict = {"model": model, "messages": messages, "max_completion_tokens": max_tokens or max_response_tokens()}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+    if tools:
+        kwargs["tools"] = tools
+    return kwargs
+
+
+def _create(kwargs: dict, *, stream: bool = False):
+    """chat.completions.create with graceful fallback for models that reject a
+    parameter (e.g. reasoning models do not accept `temperature`)."""
+    client = _get_client()
+    kwargs = dict(kwargs)
+    if stream:
+        kwargs["stream"] = True
+        kwargs["stream_options"] = {"include_usage": True}
+    for _ in range(3):
+        try:
+            return client.chat.completions.create(**kwargs)
+        except BadRequestError as exc:
+            message = str(exc).lower()
+            if "temperature" in message and "temperature" in kwargs:
+                kwargs.pop("temperature")
+            elif "max_completion_tokens" in message and "max_completion_tokens" in kwargs:
+                kwargs["max_tokens"] = kwargs.pop("max_completion_tokens")
+            else:
+                raise
+    return client.chat.completions.create(**kwargs)
+
+
+def chat_completion(
+    messages: list[dict],
     *,
-    system_prompt: str,
-    history: list[dict[str, str]],
+    tools: list[dict] | None = None,
+    temperature: float | None = None,
     max_tokens: int | None = None,
-) -> ChatReply:
-    """Send the conversation to OpenAI and return the assistant's reply text
-    plus token usage.
+    model: str | None = None,
+) -> Completion:
+    model = model or chat_model()
+    temp = chat_temperature() if temperature is None else temperature
+    response = _create(_request_kwargs(model, messages, tools, temp, max_tokens))
+    message = response.choices[0].message
+    calls = [
+        ToolCall(id=tc.id, name=tc.function.name, arguments=_parse_arguments(tc.function.arguments))
+        for tc in (message.tool_calls or [])
+    ]
+    return Completion(text=(message.content or "").strip(), tool_calls=calls, usage=_usage_of(response.usage), model=model)
 
-    `history` must start with a user-role message and alternate roles.
-    `max_tokens` caps the completion output (defaults to DEFAULT_MAX_RESPONSE_TOKENS).
-    """
-    client = _get_client()
-    # `or` handles empty-but-present env vars properly
-    model = os.environ.get("CHAT_MODEL") or DEFAULT_CHAT_MODEL
-    effective_max_tokens = max_tokens if max_tokens is not None else DEFAULT_MAX_RESPONSE_TOKENS
 
-    response = client.chat.completions.create(
-        model=model,
-        max_tokens=effective_max_tokens,
-        messages=[{"role": "system", "content": system_prompt}, *history],
+def stream_chat_completion(
+    messages: list[dict],
+    *,
+    tools: list[dict] | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    model: str | None = None,
+) -> Iterator[tuple[str, object]]:
+    """Yields ("delta", text) for each streamed text piece and finally
+    ("done", Completion) carrying the full text, any tool calls and usage."""
+    model = model or chat_model()
+    temp = chat_temperature() if temperature is None else temperature
+    stream = _create(_request_kwargs(model, messages, tools, temp, max_tokens), stream=True)
+    text_parts: list[str] = []
+    partial_calls: dict[int, dict] = {}
+    usage = ChatUsage(0, 0)
+    for chunk in stream:
+        if getattr(chunk, "usage", None):
+            usage = _usage_of(chunk.usage)
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        if delta.content:
+            text_parts.append(delta.content)
+            yield "delta", delta.content
+        for tc in delta.tool_calls or []:
+            slot = partial_calls.setdefault(tc.index, {"id": "", "name": "", "args": ""})
+            if tc.id:
+                slot["id"] = tc.id
+            if tc.function and tc.function.name:
+                slot["name"] += tc.function.name
+            if tc.function and tc.function.arguments:
+                slot["args"] += tc.function.arguments
+    calls = [
+        ToolCall(id=s["id"] or f"call_{i}", name=s["name"], arguments=_parse_arguments(s["args"]))
+        for i, s in sorted(partial_calls.items())
+    ]
+    yield "done", Completion(text="".join(text_parts).strip(), tool_calls=calls, usage=usage, model=model)
+
+
+# --------------------------------------------------------------------------
+# Helper calls
+# --------------------------------------------------------------------------
+
+_REWRITE_SYSTEM = (
+    "You rewrite a visitor's latest chat message into ONE standalone search query for a business's "
+    "knowledge base. Use the recent conversation only to resolve references like 'it', 'that', 'and "
+    "domestic?'. If the latest message starts a NEW topic, ignore the earlier topic completely. Keep the "
+    "visitor's key nouns, numbers and place names. If the message is in another language or romanized "
+    "(e.g. Tamil/Hindi in English letters), write the query in English. Output only the query, no quotes, "
+    "no explanation, at most 40 words."
+)
+
+
+def rewrite_query(recent: list[dict], message: str) -> tuple[str, ChatUsage]:
+    """Turn the latest message (+ last few turns) into one standalone query."""
+    lines = [f"{'Visitor' if m['role'] == 'user' else 'Assistant'}: {m['content'][:400]}" for m in recent]
+    prompt = "Recent conversation:\n" + ("\n".join(lines) if lines else "(none)") + f"\n\nLatest visitor message: {message}"
+    result = chat_completion(
+        [{"role": "system", "content": _REWRITE_SYSTEM}, {"role": "user", "content": prompt}],
+        temperature=0,
+        max_tokens=80,
+        model=helper_model(),
     )
-    text = (response.choices[0].message.content or "").strip()
-    usage = response.usage
-    return ChatReply(
-        text=text,
-        usage=ChatUsage(
-            input_tokens=usage.prompt_tokens if usage else 0,
-            output_tokens=usage.completion_tokens if usage else 0,
-        ),
+    return result.text.strip().strip('"'), result.usage
+
+
+def generate_starter_questions(knowledge_excerpt: str) -> tuple[list[str], ChatUsage]:
+    """3-4 short questions a visitor would plausibly ask, based on the knowledge."""
+    system = (
+        "You write starter questions for a website chat widget. Based ONLY on the business information "
+        "given, write 4 short, natural questions a first-time visitor would likely ask (max 8 words "
+        "each, different topics, no numbering). Respond with JSON: {\"questions\": [\"...\", ...]}."
     )
-
-
-_VALID_LEAD_SCORES = {"Hot", "Warm", "Cold"}
-
-
-@dataclass(frozen=True)
-class LeadIntel:
-    # Newly-volunteered values for the agent's configured lead-capture
-    # fields (key -> value), found by reading the conversation so far.
-    fields: dict[str, str]
-    score: str | None
-    reason: str | None
-
-
-def extract_lead_intelligence(
-    *, agent_fields: list[dict], known_fields: dict[str, str], transcript: str,
-) -> LeadIntel:
-    """One cheap completion that both (1) pulls out any contact/qualifying
-    details the visitor has volunteered in free-text conversation (no
-    pre-chat form exists on WhatsApp/Messenger/Instagram, unlike the website
-    widget), and (2) classifies purchase intent as Hot/Warm/Cold. Combined
-    into one call to keep the extra cost to one short completion per
-    inbound message, instead of two.
-    """
-    client = _get_client()
-    model = os.environ.get("CHAT_MODEL") or DEFAULT_CHAT_MODEL
-
-    field_desc = "\n".join(
-        f"- {f['key']} ({f.get('type', 'text')}): {f.get('label', f['key'])}" for f in agent_fields
-    ) or "(none configured)"
-    known_desc = "\n".join(f"- {k}: {v}" for k, v in known_fields.items()) or "(none yet)"
-
-    prompt = (
-        "You analyze a business's customer conversation to (1) extract contact/qualifying "
-        "details the visitor has volunteered, and (2) classify their purchase intent.\n\n"
-        f"Fields this business wants to capture:\n{field_desc}\n\n"
-        "Already known about this visitor (do not contradict these unless the visitor clearly "
-        f"corrects them):\n{known_desc}\n\n"
-        "Extraction rules -- follow strictly:\n"
-        "- Only extract a value from a message that is actually ANSWERING that field, never from "
-        "a question the visitor asked or an unrelated remark. If the visitor asked a question "
-        "instead of answering (e.g. the bot asked for their address and they asked something "
-        "else), return null for that field -- do not store the question as the answer.\n"
-        "- A \"name\" field's value must look like a person's name (contains letters), never a "
-        "bare phone number or other digits-only text.\n"
-        "- An \"email\" field's value must look like a real email address (user@domain.tld), "
-        "with the domain itself containing letters, not just the TLD (e.g. \"987654321@23.com\" "
-        "is NOT a valid email -- the domain \"23\" has no letters).\n"
-        "- A \"phone\" field's value must be a plausible phone number (mostly digits, optionally "
-        "with +, spaces, dashes, or parentheses), never letters or a name.\n\n"
-        "Purchase-intent rubric:\n"
-        "- Hot: clear buying intent — asking about price/booking/availability with urgency, "
-        "saying they want to proceed, or explicitly asking to be contacted.\n"
-        "- Warm: engaged and asking relevant questions, but no urgency or commitment yet.\n"
-        "- Cold: casual browsing, small talk, or questions unrelated to buying.\n\n"
-        "Respond ONLY with JSON of this exact shape:\n"
-        '{"fields": {"<key>": "<value found in the conversation, or null if not mentioned>"}, '
-        '"lead_score": "Hot" | "Warm" | "Cold", "reason": "<one short sentence>"}'
-    )
-
-    response = client.chat.completions.create(
-        model=model,
-        max_tokens=300,
-        response_format={"type": "json_object"},
-        messages=[
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": f"Conversation transcript:\n{transcript}"},
-        ],
+    result = chat_completion(
+        [{"role": "system", "content": system}, {"role": "user", "content": knowledge_excerpt[:6000]}],
+        temperature=0.4,
+        max_tokens=200,
+        model=helper_model(),
     )
     try:
-        data = json.loads(response.choices[0].message.content or "{}")
-    except json.JSONDecodeError:
-        return LeadIntel(fields={}, score=None, reason=None)
-
-    raw_fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
-    fields = {k: str(v).strip() for k, v in raw_fields.items() if v}
-    score = data.get("lead_score")
-    if score not in _VALID_LEAD_SCORES:
-        score = None
-    reason = data.get("reason")
-    return LeadIntel(fields=fields, score=score, reason=reason if isinstance(reason, str) else None)
+        data = json.loads(result.text[result.text.index("{") : result.text.rindex("}") + 1])
+        questions = [str(q).strip() for q in data.get("questions", []) if str(q).strip()]
+    except (ValueError, json.JSONDecodeError):
+        questions = []
+    return questions[:5], result.usage

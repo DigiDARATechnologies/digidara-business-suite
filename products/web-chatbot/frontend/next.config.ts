@@ -17,13 +17,15 @@ const CSP = [
   "default-src 'self'",
   // connect.facebook.net serves Meta's JS SDK, used by the WhatsApp/Messenger
   // Embedded Signup flow on the dashboard (see lib/whatsapp.ts, lib/messenger.ts).
-  "script-src 'self' 'unsafe-inline' https://connect.facebook.net",
+  // checkout.razorpay.com serves Razorpay Checkout (Billing top-ups, see lib/billing.ts).
+  "script-src 'self' 'unsafe-inline' https://connect.facebook.net https://checkout.razorpay.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https://*.razorpay.com",
   "font-src 'self' data:",
-  `connect-src 'self' ${API_ORIGIN} https://graph.facebook.com https://*.facebook.com`,
+  `connect-src 'self' ${API_ORIGIN} https://graph.facebook.com https://*.facebook.com https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com`,
+  "frame-src https://api.razorpay.com https://checkout.razorpay.com",
   "base-uri 'self'",
-  "form-action 'self'",
+  "form-action 'self' https://api.razorpay.com",
   "frame-ancestors 'none'",
 ].join("; ");
 

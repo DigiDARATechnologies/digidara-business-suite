@@ -12,14 +12,19 @@
  *     data-color="#4f46e5"
  *     data-position="right"
  *     data-welcome="Hi! How can I help you today?"
- *     data-quick-questions="What can you help with?|What are your hours?|How do I get started?"
+ *     data-quick-questions="What can you help with?|What are your hours?"
  *     data-width="360"
  *     data-height="520"
  *     async
  *   ></script>
  *
  * All data-* attributes except agent-id and widget-key are optional.
- * The widget will also automatically fetch the latest branding set in your dashboard.
+ * The widget also fetches the latest branding set in your dashboard. Starter questions come from the
+ * dashboard (your own, or ones generated from your knowledge); none are shown if there are none.
+ *
+ * The assistant replies as a real AI: the first message goes straight to the chat API (no scripted
+ * form). Replies stream in as they are written; if streaming is unavailable the widget falls back to
+ * the normal one-shot endpoint.
  */
 (function () {
   "use strict";
@@ -48,21 +53,7 @@
     return;
   }
 
-  var DEFAULT_QUICK_QUESTIONS = [
-    "What can you help me with?",
-    "What are your business hours?",
-    "How do I get started?"
-  ];
-
-  /* --- Lead-capture field configuration (overridden by /config fetch) --- */
-  // Each field: { key, label, type: "text"|"email"|"phone"|"number", mode: "required"|"optional"|"hidden" }
-  var leadCaptureFields = [
-    { key: "name",  label: "Name",  type: "text",  mode: "required" },
-    { key: "email", label: "Email", type: "email", mode: "required" },
-    { key: "phone", label: "Phone", type: "phone", mode: "required" }
-  ];
-
-  /* --- Preset Icons ---------------------------------------------------- */
+    /* --- Preset Icons ---------------------------------------------------- */
   var PRESET_SVGS = {
     chat:  '<svg viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 2c-4.418 0-8 2.91-8 6.5 0 1.75.87 3.34 2.28 4.5-.09.72-.32 1.68-.98 2.6a.5.5 0 00.54.77c1.35-.34 2.4-.94 3.1-1.42.65.15 1.34.23 2.06.23 4.418 0 8-2.91 8-6.5S14.418 2 10 2z" clip-rule="evenodd"/></svg>',
     star:  '<svg viewBox="0 0 20 20" fill="currentColor"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>',
@@ -75,9 +66,9 @@
   /* --- Visitor session ------------------------------------------------- */
   // Kept in localStorage (not sessionStorage) so the conversation survives
   // page reloads and closed tabs; it expires after SESSION_TTL_MS without
-  // activity, at which point the visitor starts a fresh conversation.
+  // activity, at which point the visitor starts a fresh conversation. "New chat"
+  // simply issues a new id.
   var STORAGE_KEY      = "dg_visitor_" + agentId;
-  var LEAD_DONE_KEY    = "dg_lead_done_" + agentId;
   var SESSION_TTL_MS   = 24 * 60 * 60 * 1000;
 
   function newVisitorId() {
@@ -95,20 +86,10 @@
       saveSession(saved.id);
       return saved.id;
     }
-    // Expired or first visit: the lead-done flag belongs to the old
-    // conversation, so the new one must ask again.
-    try { localStorage.removeItem(LEAD_DONE_KEY); } catch (e) { /* ignore */ }
     var id = newVisitorId();
     saveSession(id);
     return id;
   })();
-
-  function leadAlreadyDone() {
-    try { return !!localStorage.getItem(LEAD_DONE_KEY); } catch (e) { return false; }
-  }
-  function markLeadDone() {
-    try { localStorage.setItem(LEAD_DONE_KEY, "1"); } catch (e) { /* ignore */ }
-  }
 
   /* --- Colour helpers -------------------------------------------------- */
   function hexToRgb(hex) {
@@ -141,17 +122,20 @@
       "#dg-title{font-size:14px;font-weight:600;color:#fff;line-height:1.3}",
       "#dg-subtitle{display:flex;align-items:center;font-size:11px;color:rgba(255,255,255,.85)}",
       ".dg-status-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#4ade80;margin-right:5px;box-shadow:0 0 0 2px rgba(74,222,128,.3)}",
-      "#dg-close{margin-left:auto;background:none;border:none;cursor:pointer;padding:4px;line-height:0;border-radius:6px;transition:background .15s}",
-      "#dg-close:hover{background:rgba(255,255,255,.2)}",
-      "#dg-close svg{width:16px;height:16px;fill:#fff}",
+      "#dg-header-actions{margin-left:auto;display:flex;align-items:center;gap:2px}",
+      ".dg-icon-btn{background:none;border:none;cursor:pointer;padding:5px;line-height:0;border-radius:6px;transition:background .15s}",
+      ".dg-icon-btn:hover{background:rgba(255,255,255,.2)}",
+      ".dg-icon-btn svg{width:16px;height:16px;fill:#fff}",
       /* Chat messages area */
       "#dg-messages{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:8px;min-height:0;scroll-behavior:smooth}",
       ".dg-msg{max-width:82%;line-height:1.5;padding:9px 13px;font-size:13.5px;word-break:break-word}",
       ".dg-msg.bot{background:#f1f5f9;color:#1e293b;border-radius:16px 16px 16px 4px;align-self:flex-start}",
       ".dg-msg.bot strong{font-weight:700}",
-      ".dg-msg.bot ul{margin:4px 0;padding-left:18px}",
+      ".dg-msg.bot em{font-style:italic}",
+      ".dg-msg.bot ul,.dg-msg.bot ol{margin:4px 0;padding-left:20px}",
       ".dg-msg.bot li{margin:2px 0}",
-      ".dg-msg.user{background:" + themeColor + ";color:#fff;border-radius:16px 16px 4px 16px;align-self:flex-end}",
+      ".dg-msg.bot a{color:" + themeColor + ";text-decoration:underline;word-break:break-all}",
+      ".dg-msg.user{background:" + themeColor + ";color:#fff;border-radius:16px 16px 4px 16px;align-self:flex-end;white-space:pre-wrap}",
       ".dg-msg.err{background:#fef2f2;color:#dc2626;border-radius:12px;align-self:center;font-size:12.5px;padding:8px 12px;text-align:center}",
       ".dg-empty{font-size:13px;color:#94a3b8;text-align:center;margin:auto;padding:20px}",
       "#dg-typing{display:none;align-self:flex-start;align-items:center;gap:4px;background:#f1f5f9;border-radius:16px 16px 16px 4px;padding:10px 14px}",
@@ -195,26 +179,47 @@
       .replace(/"/g, "&quot;");
   }
 
-  /** Minimal markdown -> HTML for bot replies: **bold** and "- " bullet lists. */
+  /* Inline markdown on ALREADY-ESCAPED text: [label](http://..), bare http(s) links,
+     **bold**, *italic* / _italic_. Only http/https URLs ever become links. */
+  function inlineMd(escaped) {
+    var holes = [];
+    function hold(html) { holes.push(html); return "\u0000" + (holes.length - 1) + "\u0000"; }
+    function link(url, label) {
+      return hold('<a href="' + url + '" target="_blank" rel="noopener noreferrer nofollow">' + label + "</a>");
+    }
+    var out = escaped.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, function (m, label, url) { return link(url, label); });
+    out = out.replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, function (m, pre, url) { return pre + link(url, url); });
+    out = out.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
+    out = out.replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])/g, "$1<em>$2</em>");
+    out = out.replace(/(^|[^\w_])_([^_\s][^_\n]*?)_(?![\w_])/g, "$1<em>$2</em>");
+    return out.replace(/\u0000(\d+)\u0000/g, function (m, i) { return holes[Number(i)]; });
+  }
+
+  /** Markdown -> HTML for bot replies: paragraphs, - / * bullets, 1. numbered lists,
+   *  **bold**, *italic*, headings (as bold lines) and safe http(s) links. */
   function renderBotHtml(text) {
-    var escaped = _esc(text);
-    var lines = escaped.split(/\r?\n/);
+    var lines = _esc(text).split(/\r?\n/);
     var html = "";
-    var inList = false;
+    var list = null; // "ul" | "ol"
+    function closeList() { if (list) { html += "</" + list + ">"; list = null; } }
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
-      var isBullet = /^\s*[-*]\s+/.test(line);
-      if (isBullet) {
-        if (!inList) { html += "<ul>"; inList = true; }
-        html += "<li>" + line.replace(/^\s*[-*]\s+/, "") + "</li>";
-      } else {
-        if (inList) { html += "</ul>"; inList = false; }
-        if (line.trim() === "") continue;
-        html += (html ? "<br/>" : "") + line;
+      var bullet = /^\s*[-*•]\s+(.*)$/.exec(line);
+      var numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      if (bullet || numbered) {
+        var kind = numbered ? "ol" : "ul";
+        if (list !== kind) { closeList(); html += "<" + kind + ">"; list = kind; }
+        html += "<li>" + inlineMd((numbered || bullet)[1]) + "</li>";
+        continue;
       }
+      closeList();
+      if (line.trim() === "") continue;
+      var heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
+      var body = heading ? "<strong>" + inlineMd(heading[1]) + "</strong>" : inlineMd(line);
+      html += (html && !/<\/(ul|ol)>$/.test(html) ? "<br/>" : "") + body;
     }
-    if (inList) html += "</ul>";
-    return html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    closeList();
+    return html;
   }
 
   function renderAvatarHtml(customImg, presetName, nameStr) {
@@ -251,7 +256,10 @@
       '<div id="dg-header">' +
         '<div id="dg-avatar">' + renderAvatarHtml(avatarUrl, avatarPreset, botName) + '</div>' +
         '<div><div id="dg-title">' + _esc(botName) + '</div><div id="dg-subtitle"><span class="dg-status-dot"></span>Online &middot; AI-Powered</div></div>' +
-        '<button id="dg-close" aria-label="Close chat"><svg viewBox="0 0 20 20"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"/></svg></button>' +
+        '<div id="dg-header-actions">' +
+          '<button id="dg-new" class="dg-icon-btn" aria-label="Start a new chat" title="New chat"><svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 01-9.201 2.466l-.312-.311h2.433a.75.75 0 000-1.5H3.989a.75.75 0 00-.75.75v4.242a.75.75 0 001.5 0v-2.43l.31.31a7 7 0 0011.712-3.138.75.75 0 00-1.449-.39zm1.23-3.723a.75.75 0 00.219-.53V2.929a.75.75 0 00-1.5 0V5.36l-.31-.31A7 7 0 003.239 8.188a.75.75 0 101.448.389A5.5 5.5 0 0113.89 6.11l.311.31h-2.432a.75.75 0 000 1.5h4.243a.75.75 0 00.53-.219z" clip-rule="evenodd"/></svg></button>' +
+          '<button id="dg-close" class="dg-icon-btn" aria-label="Close chat"><svg viewBox="0 0 20 20"><path d="M6.28 5.22a.75.75 0 00-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 101.06 1.06L10 11.06l3.72 3.72a.75.75 0 101.06-1.06L11.06 10l3.72-3.72a.75.75 0 00-1.06-1.06L10 8.94 6.28 5.22z"/></svg></button>' +
+        '</div>' +
       '</div>' +
       '<div id="dg-messages">' +
         welcomeHtml +
@@ -275,6 +283,7 @@
   var bubbleContent  = document.getElementById("dg-bubble-content");
   var win            = document.getElementById("dg-window");
   var closeBtn       = document.getElementById("dg-close");
+  var newChatBtn     = document.getElementById("dg-new");
   var messages       = document.getElementById("dg-messages");
   var typing         = document.getElementById("dg-typing");
   var form           = document.getElementById("dg-form");
@@ -287,185 +296,8 @@
   var qqListEl       = document.getElementById("dg-qq-list");
   var isOpen         = false;
   var userHasSent    = false;
-
-  /* --- Conversational lead-capture state -------------------------------- */
-  var leadPhase           = false;
-  var pendingFields        = [];   // filtered leadCaptureFields, mode != "hidden"
-  var pendingIndex         = 0;
-  var collectedLead        = {};   // { [field.key]: value }
-  var pendingOriginalMessage = null; // the visitor's message that triggered lead capture
-  var quickQuestionsList   = null;
-
-  function leadFormRequired() {
-    if (leadAlreadyDone()) return false;
-    return leadCaptureFields.some(function (f) { return f.mode !== "hidden"; });
-  }
-
-  function buildPendingFields() {
-    return leadCaptureFields.filter(function (f) { return f.mode !== "hidden"; });
-  }
-
-  function fieldInputMode(field) {
-    // "inputmode" only hints the mobile keyboard layout -- unlike an
-    // <input type="number">, it never blocks any character, so it can't
-    // swallow the "skip" keyword on optional fields.
-    if (field.type === "email") return "email";
-    if (field.type === "phone") return "tel";
-    return "text";
-  }
-
-  function fieldPromptText(field, index, total) {
-    var label = field.label.toLowerCase();
-    if (total === 1) return "Could you share your " + label + "?";
-    if (index === 0) return "First, what's your " + label + "?";
-    if (index === total - 1) return "And lastly, what's your " + label + "?";
-    return "Thanks! What's your " + label + "?";
-  }
-
-  function startLeadCapture() {
-    pendingFields = buildPendingFields();
-    pendingIndex = 0;
-    collectedLead = {};
-    if (pendingFields.length === 0) {
-      finishLeadCapture();
-      return;
-    }
-    leadPhase = true;
-    showQuickQuestions(false);
-    askNextField();
-  }
-
-  function askNextField() {
-    var field = pendingFields[pendingIndex];
-    var mode = field.mode;
-    var promptText = fieldPromptText(field, pendingIndex, pendingFields.length) +
-      (mode === "optional" ? " (optional — you can type \"skip\")" : "");
-    setTimeout(function () {
-      appendMessage(promptText, "bot");
-      input.placeholder = "Enter your " + field.label.toLowerCase() + "...";
-      input.setAttribute("inputmode", fieldInputMode(field));
-      input.focus();
-    }, 260);
-  }
-
-  // Mirrors backend/lead_validation.py -- kept in sync rather than shared,
-  // since this runs in the browser and that runs server-side. The server
-  // re-validates independently; this is the fast, friendly first line so a
-  // visitor gets an immediate re-prompt instead of a silently dropped lead.
-  //
-  // The lookahead requires the domain label right after "@" (up to the
-  // first dot) to contain a letter, not just the TLD -- otherwise
-  // "987654321@23.com" passes as "valid" despite an all-digit domain no
-  // real business would have.
-  function isValidEmail(value) {
-    return /^[^@\s]+@(?=[^.\s@]*[A-Za-z])[^@\s]+\.[A-Za-z]{2,}$/.test(value);
-  }
-
-  function normalizePhone(value) {
-    var cleaned = value.replace(/[\s\-().]/g, "");
-    return /^\+?\d{7,15}$/.test(cleaned) ? cleaned : null;
-  }
-
-  // A person's name should contain at least one letter -- catches a phone
-  // number or other digits mistakenly typed into a "name" field.
-  function isValidName(value) {
-    return /[A-Za-z]/.test(value);
-  }
-
-  var QUESTION_WORDS = ["what", "why", "how", "when", "where", "who", "which", "can", "could", "do", "does", "is", "are", "will", "would"];
-  // Whether an answer looks like the visitor asking something instead of
-  // answering -- e.g. a question sent while the bot is waiting for an
-  // address should be re-prompted, not silently stored as the address.
-  function looksLikeQuestion(value) {
-    var trimmed = value.trim();
-    if (/\?$/.test(trimmed)) return true;
-    var firstWord = (trimmed.split(" ")[0] || "").toLowerCase().replace(/[?.,!]+$/, "");
-    return QUESTION_WORDS.indexOf(firstWord) !== -1;
-  }
-
-  function handleLeadAnswer(rawText) {
-    var field = pendingFields[pendingIndex];
-    var trimmed = rawText.trim();
-    var lower = trimmed.toLowerCase();
-    var skipped = field.mode === "optional" && (lower === "skip" || lower === "no" || lower === "none" || lower === "n/a");
-    appendMessage(rawText, "user");
-
-    function reprompt(message) {
-      setTimeout(function () {
-        appendMessage(message, "bot");
-        input.focus();
-      }, 260);
-    }
-
-    if (!skipped) {
-      if (field.type === "email" && !isValidEmail(trimmed)) {
-        reprompt("That doesn't look like a valid email address. Could you try again?");
-        return;
-      }
-      if (field.type === "phone") {
-        var normalizedPhone = normalizePhone(trimmed);
-        if (normalizedPhone === null) {
-          reprompt("That doesn't look like a valid phone number. Could you try again?");
-          return;
-        }
-        collectedLead[field.key] = normalizedPhone;
-      } else {
-        if (looksLikeQuestion(trimmed)) {
-          reprompt("Happy to help with that in just a moment! First, could you share your " + field.label.toLowerCase() + "?");
-          return;
-        }
-        if (field.key === "name" || field.label.toLowerCase().indexOf("name") !== -1) {
-          if (!isValidName(trimmed)) {
-            reprompt("That doesn't look like a valid " + field.label.toLowerCase() + ". Could you try again?");
-            return;
-          }
-        }
-        collectedLead[field.key] = trimmed;
-      }
-    }
-    pendingIndex++;
-    if (pendingIndex < pendingFields.length) {
-      askNextField();
-    } else {
-      submitLeadAndFinish();
-    }
-  }
-
-  function submitLeadAndFinish() {
-    setLoading(true);
-    var payload = { agent_id: agentId, widget_key: widgetKey, visitor_id: visitorId, answers: collectedLead };
-
-    fetch(apiBase + "/api/leads/capture", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    })
-      .then(function (res) { if (!res.ok) throw new Error("lead capture failed"); return res.json(); })
-      .then(function () { markLeadDone(); })
-      .catch(function () { /* don't block chat on a lead-save failure */ })
-      .finally(function () {
-        setLoading(false);
-        finishLeadCapture();
-      });
-  }
-
-  function finishLeadCapture() {
-    leadPhase = false;
-    input.placeholder = "Type a message...";
-    input.setAttribute("inputmode", "text");
-
-    if (pendingOriginalMessage) {
-      var msg = pendingOriginalMessage;
-      pendingOriginalMessage = null;
-      setTimeout(function () { performChatRequest(msg); }, 260);
-    } else {
-      setTimeout(function () {
-        appendMessage("Thanks! How can I help you today?", "bot");
-        showQuickQuestions(true);
-        input.focus();
-      }, 260);
-    }
-  }
+  var quickQuestionsList = null;
+  var activeRequest  = null; // AbortController of the in-flight reply
 
   /* --- Quick questions --------------------------------------------------- */
   function renderQuickQuestions(list) {
@@ -479,17 +311,17 @@
         btn.className = "dg-qq-btn";
         btn.innerHTML = "<span>" + _esc(question) + "</span><svg viewBox=\"0 0 20 20\" fill=\"currentColor\"><path fill-rule=\"evenodd\" d=\"M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z\" clip-rule=\"evenodd\"/></svg>";
         btn.addEventListener("click", function () {
-          if (leadPhase) return;
           input.value = question;
           form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
         });
         qqListEl.appendChild(btn);
       })(quickQuestionsList[i]);
     }
+    if (isOpen) showQuickQuestions(true);
   }
 
   function showQuickQuestions(show) {
-    if (show && !leadPhase && !userHasSent && quickQuestionsList && quickQuestionsList.length) {
+    if (show && !userHasSent && quickQuestionsList && quickQuestionsList.length) {
       quickQuestionsEl.style.display = "";
       scrollToBottom();
     } else {
@@ -497,10 +329,12 @@
     }
   }
 
+  // Starter questions: only the owner's data-quick-questions attribute here; the dashboard
+  // (owner-written or generated from the knowledge) is applied after /config loads.
   renderQuickQuestions(
     quickQuestionsAttr
       ? quickQuestionsAttr.split("|").map(function (s) { return s.trim(); }).filter(Boolean)
-      : DEFAULT_QUICK_QUESTIONS
+      : []
   );
 
   /* --- Helpers --------------------------------------------------------- */
@@ -523,6 +357,14 @@
     messages.insertBefore(div, typing);
     scrollToBottom();
     return div;
+  }
+
+  function showError(text) {
+    var errDiv = document.createElement("div");
+    errDiv.className = "dg-msg err";
+    errDiv.textContent = text || "Could not reach the assistant. Please try again.";
+    messages.insertBefore(errDiv, typing);
+    scrollToBottom();
   }
 
   function setTyping(visible) {
@@ -573,11 +415,7 @@
       }
       welcomeEl.textContent = welcome;
     }
-    // Update lead-capture field configuration from live dashboard settings.
-    if (cfg.lead_capture_fields && cfg.lead_capture_fields.length) {
-      leadCaptureFields = cfg.lead_capture_fields;
-    }
-    // Quick questions from the dashboard override the data-attribute/default list.
+    // Starter questions from the dashboard (owner-written, or generated from the knowledge).
     if (cfg.quick_questions && cfg.quick_questions.length) {
       renderQuickQuestions(cfg.quick_questions.map(function (q) {
         return typeof q === "string" ? q : q.question;
@@ -603,23 +441,26 @@
     .catch(function () { /* fallback to data-* values */ });
 
   /* Redraw a returning visitor's conversation (see SESSION_TTL_MS) */
-  fetch(
-    apiBase + "/api/chat/history?agent_id=" + encodeURIComponent(agentId) +
-    "&widget_key=" + encodeURIComponent(widgetKey) +
-    "&visitor_id=" + encodeURIComponent(visitorId)
-  )
-    .then(function (res) { return res.ok ? res.json() : null; })
-    .then(function (data) {
-      // If the visitor already sent something before this arrived, their
-      // new exchange is on screen -- don't splice older messages around it.
-      if (!data || !data.messages || !data.messages.length || userHasSent) return;
-      for (var i = 0; i < data.messages.length; i++) {
-        appendMessage(data.messages[i].text, data.messages[i].sender === "visitor" ? "user" : "bot");
-      }
-      userHasSent = true;
-      showQuickQuestions(false);
-    })
-    .catch(function () { /* no history is fine -- start fresh */ });
+  function loadHistory(forVisitorId) {
+    fetch(
+      apiBase + "/api/chat/history?agent_id=" + encodeURIComponent(agentId) +
+      "&widget_key=" + encodeURIComponent(widgetKey) +
+      "&visitor_id=" + encodeURIComponent(forVisitorId)
+    )
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        // If the visitor already sent something before this arrived, their
+        // new exchange is on screen -- don't splice older messages around it.
+        if (forVisitorId !== visitorId || !data || !data.messages || !data.messages.length || userHasSent) return;
+        for (var i = 0; i < data.messages.length; i++) {
+          appendMessage(data.messages[i].text, data.messages[i].sender === "visitor" ? "user" : "bot");
+        }
+        userHasSent = true;
+        showQuickQuestions(false);
+      })
+      .catch(function () { /* no history is fine -- start fresh */ });
+  }
+  loadHistory(visitorId);
 
   /* --- Open / close ---------------------------------------------------- */
   function openWidget() {
@@ -628,10 +469,6 @@
     bubble.setAttribute("aria-expanded", "true");
     bubbleContent.style.display = "none";
     iconClose.style.display = "";
-
-    // The widget always opens straight into the greeting + quick questions —
-    // lead capture only kicks in once the visitor actually engages (see the
-    // form submit handler below), never as a gate before they've done anything.
     showQuickQuestions(true);
     setTimeout(function () { input.focus(); }, 220);
     scrollToBottom();
@@ -649,40 +486,165 @@
   closeBtn.addEventListener("click", closeWidget);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen) closeWidget(); });
 
+  /* --- New chat ---------------------------------------------------------- */
+  function startNewChat() {
+    if (activeRequest) { try { activeRequest.abort(); } catch (e) { /* ignore */ } activeRequest = null; }
+    visitorId = newVisitorId();
+    saveSession(visitorId);
+    userHasSent = false;
+    var nodes = messages.querySelectorAll(".dg-msg, .dg-empty");
+    for (var i = 0; i < nodes.length; i++) nodes[i].remove();
+    if (welcome) {
+      var w = document.createElement("div");
+      w.className = "dg-msg bot";
+      w.id = "dg-welcome";
+      w.textContent = welcome;
+      messages.insertBefore(w, typing);
+    } else {
+      var empty = document.createElement("p");
+      empty.className = "dg-empty";
+      empty.textContent = "Say hello to start the conversation.";
+      messages.insertBefore(empty, typing);
+    }
+    setLoading(false);
+    showQuickQuestions(true);
+    input.focus();
+  }
+  newChatBtn.addEventListener("click", startNewChat);
+
   /* --- Send ------------------------------------------------------------ */
-  function performChatRequest(text) {
-    setLoading(true);
-    fetch(apiBase + "/api/chat", {
+  function requestBody(text) {
+    return JSON.stringify({ agent_id: agentId, widget_key: widgetKey, visitor_id: visitorId, message: text });
+  }
+
+  function errorFrom(res) {
+    return res.json().catch(function () { return {}; }).then(function (body) {
+      var err = new Error(body.detail || "Something went wrong (HTTP " + res.status + ")");
+      err.status = res.status;
+      err.userMessage = typeof body.detail === "string" && res.status !== 404 && res.status !== 500 ? body.detail : null;
+      throw err;
+    });
+  }
+
+  /** One-shot reply (also the fallback when streaming is unavailable). */
+  function plainReply(text, controller) {
+    return fetch(apiBase + "/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        agent_id:   agentId,
-        widget_key: widgetKey,
-        visitor_id: visitorId,
-        message:    text
-      })
+      body: requestBody(text),
+      signal: controller.signal
     })
-      .then(function (res) {
-        if (!res.ok) {
-          return res.json().catch(function () { return {}; }).then(function (body) {
-            throw new Error(body.detail || "Something went wrong (HTTP " + res.status + ")");
-          });
-        }
-        return res.json();
-      })
+      .then(function (res) { return res.ok ? res.json() : errorFrom(res); })
       .then(function (data) {
-        appendMessage(data.reply || "...", "bot");
+        setTyping(false);
+        if (data.reply) appendMessage(data.reply, "bot");
         saveSession(visitorId);
+      });
+  }
+
+  /** Streamed reply over Server-Sent Events: text appears as it is written. */
+  function streamReply(text, controller) {
+    if (!window.ReadableStream || !window.TextDecoder) {
+      var unsupported = new Error("streaming unsupported");
+      unsupported.fallback = true;
+      return Promise.reject(unsupported);
+    }
+    return fetch(apiBase + "/api/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
+      body: requestBody(text),
+      signal: controller.signal
+    }).then(function (res) {
+      if (!res.ok || !res.body) {
+        // Stream route missing/blocked (old backend, proxy): use the normal endpoint instead.
+        if (!res.ok && res.status >= 400 && res.status < 500 && res.status !== 404 && res.status !== 405) return errorFrom(res);
+        var e = new Error("stream unavailable");
+        e.fallback = true;
+        throw e;
+      }
+      var reader = res.body.getReader();
+      var decoder = new TextDecoder("utf-8");
+      var buffer = "";
+      var raw = "";
+      var botEl = null;
+      var finished = false;
+
+      function paint() {
+        if (!botEl) {
+          setTyping(false);
+          botEl = appendMessage("", "bot");
+        }
+        botEl.innerHTML = renderBotHtml(raw);
+        scrollToBottom();
+      }
+
+      function handle(evt) {
+        if (evt.type === "delta") {
+          raw += evt.text || "";
+          paint();
+        } else if (evt.type === "reset") {
+          raw = "";
+          if (botEl) { botEl.remove(); botEl = null; setTyping(true); }
+        } else if (evt.type === "done") {
+          finished = true;
+          raw = evt.reply || raw;
+          if (raw) paint();
+          saveSession(visitorId);
+        } else if (evt.type === "error") {
+          finished = true;
+          var err = new Error(evt.detail || "The assistant had a problem replying.");
+          err.userMessage = evt.detail || null;
+          throw err;
+        }
+      }
+
+      function pump() {
+        return reader.read().then(function (chunk) {
+          if (chunk.done) {
+            if (!finished && !raw) {
+              var broke = new Error("stream ended early");
+              broke.fallback = true;
+              throw broke;
+            }
+            return;
+          }
+          buffer += decoder.decode(chunk.value, { stream: true });
+          var parts = buffer.split("\n\n");
+          buffer = parts.pop();
+          for (var i = 0; i < parts.length; i++) {
+            var line = parts[i].replace(/^data: ?/, "");
+            if (!line) continue;
+            var evt;
+            try { evt = JSON.parse(line); } catch (parseError) { continue; }
+            handle(evt);
+          }
+          return pump();
+        });
+      }
+      return pump();
+    });
+  }
+
+  function performChatRequest(text) {
+    setLoading(true);
+    var controller = typeof AbortController === "function" ? new AbortController() : { signal: undefined, abort: function () {} };
+    activeRequest = controller;
+    var staleChat = function () { return activeRequest !== controller; };
+
+    streamReply(text, controller)
+      .catch(function (err) {
+        if (err && err.fallback && !staleChat()) return plainReply(text, controller);
+        throw err;
       })
       .catch(function (err) {
-        var errDiv = document.createElement("div");
-        errDiv.className = "dg-msg err";
-        errDiv.textContent = "Could not reach the assistant. Please try again.";
-        messages.insertBefore(errDiv, typing);
-        scrollToBottom();
-        console.error("[Digidara Widget]", err.message || err);
+        if (staleChat() || (err && err.name === "AbortError")) return; // the visitor started a new chat
+        console.error("[Digidara Widget]", err && err.message ? err.message : err);
+        setTyping(false);
+        showError(err && err.userMessage ? err.userMessage : "Could not reach the assistant. Please try again.");
       })
-      .finally(function () {
+      .then(function () {
+        if (staleChat()) return;
+        activeRequest = null;
         setLoading(false);
         input.focus();
       });
@@ -695,24 +657,11 @@
     input.value = "";
     input.style.height = "auto";
 
-    if (leadPhase) {
-      handleLeadAnswer(text);
-      return;
-    }
-
     userHasSent = true;
     showQuickQuestions(false);
     appendMessage(text, "user");
-
-    // First real interaction of the session: if lead capture is configured
-    // and not done yet, gather it now — then automatically answer this
-    // original message once it's complete (see finishLeadCapture above).
-    if (leadFormRequired()) {
-      pendingOriginalMessage = text;
-      startLeadCapture();
-      return;
-    }
-
+    // The message goes straight to the AI -- no scripted form. The assistant itself asks for
+    // contact details when it is natural to, and the business receives them as a lead.
     performChatRequest(text);
   });
 

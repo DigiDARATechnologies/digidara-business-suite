@@ -1,5 +1,6 @@
 import { ReactNode } from "react";
 import { Card, Logo } from "./ui";
+import { ThemeToggle } from "./ThemeToggle";
 
 const HIGHLIGHTS = [
   { title: "Set up an AI agent in minutes", desc: "Give it a name, tone, and rules — no code required." },
@@ -54,9 +55,10 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
 
       {/* Right: form panel */}
       <div className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-12">
+        <ThemeToggle className="absolute right-4 top-4 z-10" />
         <div
           aria-hidden
-          className="pointer-events-none absolute left-1/2 top-[-12rem] h-[28rem] w-[42rem] -translate-x-1/2 rounded-full bg-indigo-200/40 blur-3xl lg:hidden"
+          className="pointer-events-none absolute left-1/2 top-[-12rem] h-[28rem] w-[42rem] -translate-x-1/2 rounded-full bg-indigo-200/40 blur-3xl dark:bg-indigo-600/20 lg:hidden"
         />
         <div className="relative flex w-full max-w-sm flex-col gap-6 animate-fade-in-up">
           <div className="flex justify-center lg:hidden">

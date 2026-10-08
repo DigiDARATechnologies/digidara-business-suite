@@ -19,17 +19,17 @@ def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
     return "DATETIME"
 
 
-from ai_client import ChatReply, ChatUsage
+from fakes import completion
 from crypto_utils import encrypt_token
 from database import Base
 from models import (
     Agent, InstagramConnection, Lead, Message, MessengerConnection, Tenant, TokenUsage, WhatsAppConnection,
 )
-from routers.instagram import _process_webhook_payload as instagram_process_webhook_payload
-from routers.messenger import _process_webhook_payload as messenger_process_webhook_payload
-from routers.whatsapp import _process_webhook_payload as whatsapp_process_webhook_payload
+from routers.instagram import _process_and_reply as instagram_process_webhook_payload
+from routers.messenger import _process_and_reply as messenger_process_webhook_payload
+from routers.whatsapp import _process_and_reply as whatsapp_process_webhook_payload
 
-_FAKE_REPLY = ChatReply(text="agent reply", usage=ChatUsage(input_tokens=1, output_tokens=1))
+_FAKE_REPLY = completion("agent reply", tokens=(1, 1))
 
 
 class WebhookIdempotencyTest(unittest.TestCase):
@@ -72,7 +72,7 @@ class WebhookIdempotencyTest(unittest.TestCase):
             }
 
             with patch("routers.whatsapp.send_whatsapp_text") as send, \
-                    patch("routers.whatsapp.generate_reply", return_value=_FAKE_REPLY):
+                    patch("ai_engine.llm_complete", return_value=_FAKE_REPLY):
                 whatsapp_process_webhook_payload(payload, db)
                 whatsapp_process_webhook_payload(payload, db)  # Meta redelivery
 
@@ -105,7 +105,7 @@ class WebhookIdempotencyTest(unittest.TestCase):
             }
 
             with patch("routers.messenger.send_messenger_text") as send, \
-                    patch("routers.messenger.generate_reply", return_value=_FAKE_REPLY):
+                    patch("ai_engine.llm_complete", return_value=_FAKE_REPLY):
                 messenger_process_webhook_payload(payload, db)
                 messenger_process_webhook_payload(payload, db)  # Meta redelivery
 
@@ -137,7 +137,7 @@ class WebhookIdempotencyTest(unittest.TestCase):
             }
 
             with patch("routers.instagram.send_instagram_text") as send, \
-                    patch("routers.instagram.generate_reply", return_value=_FAKE_REPLY):
+                    patch("ai_engine.llm_complete", return_value=_FAKE_REPLY):
                 instagram_process_webhook_payload(payload, db)
                 instagram_process_webhook_payload(payload, db)  # Meta redelivery
 

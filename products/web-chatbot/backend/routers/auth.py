@@ -1,15 +1,18 @@
 import logging
+import os
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from auth import AuthenticatedUser, create_access_token, current_user
 from database import get_db
+from email_client import EmailNotConfigured, send_email
 from models import PasswordResetToken, Tenant, User
 from rate_limit import enforce_forgot_password_limits, enforce_login_limits, enforce_reset_password_limits, enforce_signup_limits
 from schemas import TenantOut
@@ -125,6 +128,28 @@ def get_tenant(user: AuthenticatedUser = Depends(current_user), db: Session = De
     return TenantOut.model_validate(tenant)
 
 
+def _send_reset_email(to: str, raw_token: str) -> None:
+    """Best effort: failures are logged, never raised, so the endpoint's
+    response can't reveal whether the account exists or the mail went out."""
+    base_url = os.environ.get("PUBLIC_APP_BASE_URL", "http://localhost:3000").strip().rstrip("/")
+    link = f"{base_url}/reset-password?token={quote(raw_token)}"
+    try:
+        send_email(
+            to=to,
+            subject="Reset your Digidara password",
+            body=(
+                "We received a request to reset the password for your Digidara account.\n\n"
+                f"Set a new password here (valid for {RESET_TOKEN_TTL_MINUTES} minutes):\n{link}\n\n"
+                "If you didn't request this, you can safely ignore this email -- "
+                "your password won't change."
+            ),
+        )
+    except EmailNotConfigured:
+        logger.error("Password reset email not sent: GMAIL_SMTP_USER / GMAIL_SMTP_APP_PASSWORD are not configured.")
+    except Exception:
+        logger.exception("Failed to send password reset email")
+
+
 def _check_forgot_password_rate_limit(request: Request, body: ForgotPasswordRequest) -> None:
     enforce_forgot_password_limits(request, body.email.lower())
 
@@ -132,6 +157,7 @@ def _check_forgot_password_rate_limit(request: Request, body: ForgotPasswordRequ
 @router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
 def forgot_password(
     body: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     _rate_limit: None = Depends(_check_forgot_password_rate_limit),
 ) -> dict[str, str]:
@@ -147,15 +173,10 @@ def forgot_password(
             )
         )
         db.commit()
-        # No email provider is wired up yet to actually deliver this token to
-        # the requester -- logging it (with or without the email) is not an
-        # acceptable stand-in delivery channel: anyone who can read the logs
-        # could use it to reset the account's password during its TTL.
-        # Password reset is effectively non-functional until a real email
-        # provider is integrated (separate, larger piece of work). This logs
-        # only the internal user id -- never the raw token or the email --
-        # so reset activity is still visible to an operator without leaking
-        # any secret or PII.
+        # Sent after the response so a slow SMTP call neither delays the
+        # request nor makes "account exists" distinguishable by latency.
+        background_tasks.add_task(_send_reset_email, user.email, raw_token)
+        # Only the internal user id is logged -- never the raw token or email.
         logger.info("Password reset requested for user_id=%s", user.id)
 
     # Always return the same response so this endpoint can't be used to

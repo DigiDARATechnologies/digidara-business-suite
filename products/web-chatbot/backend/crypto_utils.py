@@ -38,6 +38,20 @@ def encrypt_token(raw: str) -> str:
     return _get_fernet().encrypt(raw.encode()).decode()
 
 
+def encrypt_short_lived(raw: str) -> str:
+    """Encrypt a value that is only handed back to the browser briefly
+    (e.g. a Page-picker list); pair with decrypt_short_lived(ttl)."""
+    return encrypt_token(raw)
+
+
+def decrypt_short_lived(encrypted: str, ttl_seconds: int) -> str | None:
+    """None when the value is expired, tampered with, or from another key."""
+    try:
+        return _get_fernet().decrypt(encrypted.encode(), ttl=ttl_seconds).decode()
+    except InvalidToken:
+        return None
+
+
 def decrypt_token(encrypted: str) -> str:
     try:
         return _get_fernet().decrypt(encrypted.encode()).decode()

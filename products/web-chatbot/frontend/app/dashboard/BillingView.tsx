@@ -1,0 +1,320 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { ChannelIcon, Spinner } from "../../components/ui";
+import { EmptyNote, Glass, Panel, RangeSelect, Ring } from "../../components/dashboard/charts";
+import {
+  BillingInfo,
+  buyPack,
+  fetchBilling,
+  fetchTransactions,
+  formatCompact,
+  formatInr,
+  Pack,
+  Transaction,
+} from "../../lib/billing";
+import { fetchOverview, Overview } from "../../lib/overview";
+
+function perMillion(pack: Pack): string {
+  return formatInr(Math.round((pack.amount_paise / pack.tokens) * 1_000_000));
+}
+
+const PACK_PERKS = ["Never expires", "All channels & agents", "Instant top-up"];
+
+export default function BillingView({
+  token,
+  email,
+  onBalanceChange,
+}: {
+  token: string | null;
+  email: string | undefined;
+  onBalanceChange: () => void;
+}) {
+  const [billing, setBilling] = useState<BillingInfo | null>(null);
+  const [txs, setTxs] = useState<Transaction[]>([]);
+  const [usage, setUsage] = useState<Overview | null>(null);
+  const [days, setDays] = useState(30);
+  const [buying, setBuying] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    if (!token) return;
+    Promise.all([fetchBilling(token), fetchTransactions(token)])
+      .then(([b, t]) => {
+        setBilling(b);
+        setTxs(t);
+      })
+      .catch((e) => setLoadError(e instanceof Error ? e.message : "Failed to load billing"));
+  }, [token]);
+
+  useEffect(reload, [reload]);
+  useEffect(() => {
+    if (!token) return;
+    fetchOverview(token, days).then(setUsage).catch(() => {});
+  }, [token, days]);
+
+  async function handleBuy(pack: Pack) {
+    if (!token) return;
+    setBuying(pack.id);
+    setNotice(null);
+    try {
+      const paid = await buyPack(token, pack, email);
+      if (paid) {
+        setNotice({ ok: true, text: `Payment received — ${formatCompact(pack.tokens)} tokens added to your balance.` });
+        reload();
+        onBalanceChange();
+      }
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : "Payment failed" });
+    } finally {
+      setBuying(null);
+    }
+  }
+
+  if (loadError) return <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">{loadError}</p>;
+  if (!billing) {
+    return (
+      <div className="flex flex-1 items-center justify-center py-24 text-indigo-500 dark:text-indigo-300">
+        <Spinner className="h-6 w-6" />
+      </div>
+    );
+  }
+
+  const balance = billing.balance_tokens;
+  const out = balance <= 0;
+  const totalUsed = usage?.tokens_used ?? 0;
+  const pct = balance + totalUsed > 0 ? (Math.max(0, balance) / (Math.max(0, balance) + totalUsed)) * 100 : 100;
+  // Rough "what does this buy" figure, from the account's own average (or a
+  // typical ~1,500-token reply when there's no history yet).
+  const perReply = usage && usage.avg_tokens_per_reply > 0 ? usage.avg_tokens_per_reply : 1500;
+
+  return (
+    <div className="flex flex-col gap-5">
+      {notice && (
+        <div
+          role="status"
+          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
+            notice.ok ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+          }`}
+        >
+          {notice.ok ? "✓ " : "✕ "}
+          {notice.text}
+        </div>
+      )}
+
+      {/* ── Balance hero ── */}
+      <Glass className={`p-6 sm:p-8 ${out ? "border-rose-500/30 bg-rose-500/10" : "hero-surface"}`}>
+        <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-fuchsia-500/20 blur-[90px] dark:bg-fuchsia-500/25" />
+        <div className="relative flex flex-col items-start gap-6 sm:flex-row sm:items-center">
+          <Ring percent={pct} size={132}>
+            <span className="text-2xl font-black tabular-nums text-fg">{Math.round(pct)}%</span>
+            <span className="text-[10px] text-fg-3">remaining</span>
+          </Ring>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">Token credit balance</p>
+            <p className={`mt-1 text-4xl font-black tabular-nums tracking-tight sm:text-5xl ${out ? "text-rose-600 dark:text-rose-300" : "text-fg"}`}>
+              {Math.max(0, balance).toLocaleString()}
+              <span className="ml-2 text-base font-semibold text-fg-3">tokens</span>
+            </p>
+            <p className="mt-2 max-w-xl text-sm text-fg-2">
+              {out
+                ? "You're out of credits, so your agents aren't replying. Leads are still captured. Add credits below to resume instantly."
+                : usage?.days_of_credit_left != null
+                  ? `At your ${days}-day average this lasts about ${usage.days_of_credit_left} more day${usage.days_of_credit_left === 1 ? "" : "s"} — roughly ${Math.floor(balance / perReply).toLocaleString()} AI replies.`
+                  : `New accounts start with ${billing.trial_tokens.toLocaleString()} free tokens. Credits never expire — pay only for what you use.`}
+            </p>
+          </div>
+        </div>
+      </Glass>
+
+      {/* ── Packs ── */}
+      <div>
+        <div className="mb-4">
+          <h3 className="text-base font-bold text-fg">Add credits</h3>
+          <p className="text-xs text-fg-3">One-time top-ups. No subscription, no lock-in.</p>
+        </div>
+        {!billing.razorpay_configured && (
+          <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+            Online payments aren&apos;t enabled on this server yet (Razorpay keys missing), so purchases are disabled.
+          </p>
+        )}
+        <div className="grid gap-5 pt-3 sm:grid-cols-3">
+          {billing.packs.map((p) => (
+            <div
+              key={p.id}
+              className={`relative flex flex-col rounded-2xl p-[1px] ${
+                p.popular ? "bg-gradient-to-b from-indigo-400 via-fuchsia-500 to-indigo-500 shadow-[0_0_40px_-8px_rgba(168,85,247,0.55)]" : "bg-line"
+              }`}
+            >
+              {p.popular && (
+                <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow-lg">
+                  Most popular
+                </span>
+              )}
+              <div className="flex flex-1 flex-col rounded-[15px] bg-pack p-6">
+                <p className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">{p.label}</p>
+                <p className="mt-3 text-4xl font-black tracking-tight text-fg">{formatInr(p.amount_paise)}</p>
+                <p className="mt-1 text-sm font-semibold text-fg-2">{p.tokens.toLocaleString()} tokens</p>
+                <p className="text-xs text-fg-3">
+                  ≈ {Math.floor(p.tokens / perReply).toLocaleString()} AI replies · {perMillion(p)} / 1M
+                </p>
+                <ul className="my-5 flex flex-col gap-2 text-xs text-fg-2">
+                  {PACK_PERKS.map((perk) => (
+                    <li key={perk} className="flex items-center gap-2">
+                      <svg className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" viewBox="0 0 20 20" fill="currentColor">
+                        <path fillRule="evenodd" d="M16.7 5.3a1 1 0 010 1.4l-7.5 7.5a1 1 0 01-1.4 0L3.3 9.7a1 1 0 111.4-1.4l3.8 3.8 6.8-6.8a1 1 0 011.4 0z" clipRule="evenodd" />
+                      </svg>
+                      {perk}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  disabled={!billing.razorpay_configured || buying !== null}
+                  onClick={() => handleBuy(p)}
+                  className={`mt-auto inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                    p.popular
+                      ? "bg-gradient-to-r from-indigo-500 to-fuchsia-600 text-white shadow-lg shadow-indigo-500/30 hover:-translate-y-px hover:shadow-indigo-500/50"
+                      : "bg-fg text-canvas hover:opacity-90"
+                  }`}
+                >
+                  {buying === p.id && <Spinner />}
+                  {buying === p.id ? "Opening payment…" : "Buy credits"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 flex items-center justify-center gap-2 text-[11px] text-fg-3">
+          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4" />
+          </svg>
+          Secure payments by Razorpay — UPI, cards, netbanking and wallets
+        </p>
+      </div>
+
+      {/* ── Per-agent usage ── */}
+      <Panel
+        title="Token usage by agent"
+        subtitle="Input = instructions, knowledge and history sent to the AI. Output = what it writes back."
+        action={<RangeSelect value={days} onChange={setDays} />}
+      >
+        {!usage || usage.agents.length === 0 ? (
+          <EmptyNote>No agents yet</EmptyNote>
+        ) : (
+          <>
+            <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                ["Total tokens", usage.tokens_used.toLocaleString()],
+                ["AI replies", usage.ai_replies.toLocaleString()],
+                ["Avg per reply", usage.avg_tokens_per_reply.toLocaleString()],
+                ["Input / output", `${formatCompact(usage.input_tokens)} / ${formatCompact(usage.output_tokens)}`],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-xl border border-line bg-hover px-4 py-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-fg-3">{label}</p>
+                  <p className="mt-1 text-lg font-black tabular-nums text-fg">{value}</p>
+                </div>
+              ))}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="text-[10px] uppercase tracking-wider text-fg-3">
+                  <tr>
+                    <th className="pb-3 font-semibold">Agent</th>
+                    <th className="pb-3 text-right font-semibold">Replies</th>
+                    <th className="pb-3 text-right font-semibold">Input</th>
+                    <th className="pb-3 text-right font-semibold">Output</th>
+                    <th className="pb-3 text-right font-semibold">Avg / reply</th>
+                    <th className="w-44 pb-3 pl-5 font-semibold">Share of usage</th>
+                    <th className="pb-3 text-right font-semibold">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {usage.agents.map((a) => {
+                    const share = totalUsed ? (a.total_tokens / totalUsed) * 100 : 0;
+                    return (
+                      <tr key={a.agent_id} className="transition hover:bg-hover">
+                        <td className="py-3">
+                          <span className="flex items-center gap-3 font-semibold text-fg">
+                            <ChannelIcon channel={a.channel} className="h-5 w-5 shrink-0" />
+                            <span>
+                              {a.agent_name}
+                              <span className="block text-[11px] font-normal capitalize text-fg-3">{a.channel}</span>
+                            </span>
+                          </span>
+                        </td>
+                        <td className="py-3 text-right tabular-nums text-fg-2">{a.ai_replies.toLocaleString()}</td>
+                        <td className="py-3 text-right tabular-nums text-fg-2">{a.input_tokens.toLocaleString()}</td>
+                        <td className="py-3 text-right tabular-nums text-fg-2">{a.output_tokens.toLocaleString()}</td>
+                        <td className="py-3 text-right tabular-nums text-fg-2">
+                          {a.ai_replies ? Math.round(a.total_tokens / a.ai_replies).toLocaleString() : "—"}
+                        </td>
+                        <td className="py-3 pl-5">
+                          <span className="flex items-center gap-2">
+                            <span className="h-2 flex-1 overflow-hidden rounded-full bg-track">
+                              <span
+                                className="block h-full rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500"
+                                style={{ width: `${share}%` }}
+                              />
+                            </span>
+                            <span className="w-9 text-right text-xs tabular-nums text-fg-3">{Math.round(share)}%</span>
+                          </span>
+                        </td>
+                        <td className="py-3 text-right font-bold tabular-nums text-fg">{a.total_tokens.toLocaleString()}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Panel>
+
+      {/* ── History ── */}
+      <Panel title="Purchase history">
+        {txs.length === 0 ? (
+          <EmptyNote>No purchases yet</EmptyNote>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-left text-sm">
+              <thead className="text-[10px] uppercase tracking-wider text-fg-3">
+                <tr>
+                  <th className="pb-3 font-semibold">Date</th>
+                  <th className="pb-3 font-semibold">Pack</th>
+                  <th className="pb-3 text-right font-semibold">Tokens</th>
+                  <th className="pb-3 text-right font-semibold">Amount</th>
+                  <th className="pb-3 text-right font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {txs.map((t) => (
+                  <tr key={t.id} className="transition hover:bg-hover">
+                    <td className="py-3 text-fg-3">{new Date(t.created_at + "Z").toLocaleString()}</td>
+                    <td className="py-3 font-semibold capitalize text-fg">{t.pack_id}</td>
+                    <td className="py-3 text-right tabular-nums text-fg-2">{t.tokens.toLocaleString()}</td>
+                    <td className="py-3 text-right tabular-nums text-fg-2">{formatInr(t.amount_paise)}</td>
+                    <td className="py-3 text-right">
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ring-inset ${
+                          t.status === "paid"
+                            ? "bg-emerald-500/15 text-emerald-800 ring-emerald-500/30 dark:text-emerald-300 dark:ring-emerald-400/30"
+                            : t.status === "failed"
+                              ? "bg-rose-500/15 text-rose-700 ring-rose-500/30 dark:text-rose-300 dark:ring-rose-400/30"
+                              : "bg-track text-fg-3 ring-line"
+                        }`}
+                      >
+                        {t.status === "created" ? "not completed" : t.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}

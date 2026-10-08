@@ -3,25 +3,21 @@ import hmac
 import logging
 import os
 
-import openai
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from ai_client import generate_reply
+from ai_engine import get_or_create_conversation
 from auth import AuthenticatedUser, current_user
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
-from handoff import HANDOFF_REPLY, notify_handoff, requests_handoff
+from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from instagram_client import (
-    InstagramAPIError, exchange_code_for_ig_token, fetch_ig_username, send_instagram_text, subscribe_ig_account,
+    InstagramAPIError, exchange_code_for_ig_token, fetch_ig_user_name, fetch_ig_username, send_instagram_text, subscribe_ig_account,
 )
-from models import Agent, InstagramConnection, Lead, Message, TokenUsage
+from models import Agent, InstagramConnection, Lead, Message
 from routers.agents import _get_owned_agent
-from routers.chat import (
-    _build_system_prompt, _get_or_create_conversation, _load_history, _missing_required_lead_fields,
-    _retrieve_knowledge, _update_lead_intelligence,
-)
 from schemas import InstagramConnectRequest, InstagramConnectionOut
 from webhook_idempotency import claim_webhook_event
 
@@ -132,101 +128,113 @@ def verify_webhook(
 
 
 @router.post("/webhooks/instagram", status_code=status.HTTP_200_OK)
-async def receive_webhook(request: Request, db: Session = Depends(get_db)) -> dict:
+async def receive_webhook(request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     raw_body = await request.body()
     if not _verify_instagram_signature(raw_body, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
     payload = await request.json()
+    # Acknowledge fast; the AI reply is produced after the response (channel_runtime).
     try:
-        _process_webhook_payload(payload, db)
+        jobs = await run_in_threadpool(_process_webhook_payload, payload, db)
     except Exception:
         logger.exception("Error processing Instagram webhook payload")
+        jobs = []
+    if jobs:
+        background_tasks.add_task(run_reply_jobs, jobs)
     return {"status": "ok"}
 
 
-def _process_webhook_payload(payload: dict, db: Session) -> None:
+def _inbound_text(message: dict) -> str | None:
+    text = (message.get("text") or "").strip()
+    if text:
+        return text
+    attachments = message.get("attachments") or []
+    if attachments:
+        return non_text_marker(str(attachments[0].get("type", "")))
+    return None
+
+
+def _process_webhook_payload(payload: dict, db: Session) -> list[ReplyJob]:
+    jobs: list[ReplyJob] = []
     for entry in payload.get("entry", []):
         ig_account_id = str(entry.get("id", ""))
         if not ig_account_id:
             continue
         for event in entry.get("messaging", []):
             message = event.get("message", {})
-            # Ignore delivery/read events, echoes of our own sends, and attachments.
-            if message.get("is_echo") or not message.get("text"):
+            # Ignore delivery/read events and echoes of our own sends.
+            if message.get("is_echo"):
+                continue
+            text = _inbound_text(message)
+            if not text:
                 continue
             # Meta's per-message id (mid) is unique per IG account -- claim it
             # before processing so a retried delivery is a no-op instead of a
             # second AI reply/lead/charge.
             if not claim_webhook_event(db, "instagram", message.get("mid", "")):
                 continue
-            _handle_inbound_message(db, ig_account_id, str(event.get("sender", {}).get("id", "")), message["text"].strip())
+            job = _handle_inbound_message(db, ig_account_id, str(event.get("sender", {}).get("id", "")), text)
+            if job is not None:
+                jobs.append(job)
+    return jobs
 
 
-def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, text: str) -> None:
+def _process_and_reply(payload: dict, db: Session) -> list[str | None]:
+    """Process a payload and answer immediately (no debounce, same session):
+    what the background task does, for tests and the eval harness."""
+    return answer_jobs_now(_process_webhook_payload(payload, db), db)
+
+
+def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, text: str) -> ReplyJob | None:
     if not visitor_id or not text:
-        return
+        return None
     connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_account_id == ig_account_id))
     if connection is None:
         logger.warning("Received Instagram message for unknown ig_account_id=%s", ig_account_id)
-        return
+        return None
     agent = db.scalar(select(Agent).where(Agent.id == connection.agent_id, Agent.tenant_id == connection.tenant_id))
     if agent is None:
         logger.error("Instagram connection %s references a missing agent", connection.id)
-        return
+        return None
 
     tenant_id = connection.tenant_id
-    conversation = _get_or_create_conversation(db, tenant_id, agent, visitor_id, "instagram")
+    conversation = get_or_create_conversation(db, tenant_id, agent, visitor_id, "instagram")
     db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=text))
     db.flush()
     lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
     if lead is None:
         lead = Lead(tenant_id=tenant_id, conversation_id=conversation.id, channel="instagram", stage="New")
         db.add(lead)
-        db.flush()
     else:
         lead.channel = "instagram"
-    if lead.stage != "Contacted":
-        _update_lead_intelligence(db, agent, lead, conversation.id)
-
-    # Meta requires channels to hand off to a human on request; same trigger as Messenger.
-    requested_handoff = requests_handoff(text)
-    if requested_handoff:
-        lead.stage = "Contacted"
-        db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="agent", text=HANDOFF_REPLY))
-        db.commit()
-        _send_reply(connection, visitor_id, HANDOFF_REPLY, agent.id)
-        notify_handoff(db, tenant_id=tenant_id, agent_name=agent.name, channel="instagram", visitor_message=text)
-        return
-    # Contacted is the durable handoff flag: do not let AI resume on later messages.
-    if lead.stage == "Contacted":
-        db.commit()
-        return
-
-    missing_lead_fields = _missing_required_lead_fields(agent, lead)
-    knowledge_chunks = [] if missing_lead_fields else _retrieve_knowledge(db, agent, text)
-    system_prompt = _build_system_prompt(agent, knowledge_chunks, missing_lead_fields)
-    history = _load_history(db, conversation.id)
-    try:
-        reply = generate_reply(system_prompt=system_prompt, history=history)
-    except (openai.RateLimitError, openai.AuthenticationError, openai.NotFoundError, RuntimeError,
-            openai.APIConnectionError, openai.APIStatusError) as exc:
-        logger.error("AI reply failed for Instagram message (agent %s): %s", agent.id, exc)
-        db.commit()
-        return
-    db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="agent", text=reply.text))
-    db.add(TokenUsage(
-        tenant_id=tenant_id, agent_id=agent.id, conversation_id=conversation.id, provider="openai",
-        input_tokens=reply.usage.input_tokens, output_tokens=reply.usage.output_tokens,
-    ))
     db.commit()
-    _send_reply(connection, visitor_id, reply.text, agent.id)
-
-
-def _send_reply(connection: InstagramConnection, visitor_id: str, text: str, agent_id: str) -> None:
-    try:
-        send_instagram_text(
-            access_token=decrypt_token(connection.access_token), ig_account_id=connection.ig_account_id,
-            recipient_id=visitor_id, text=text,
+    return arm_job(
+        ReplyJob(
+            channel="instagram",
+            conversation_id=conversation.id,
+            tenant_id=tenant_id,
+            agent_id=agent.id,
+            visitor_id=visitor_id,
+            connection_id=connection.id,
         )
-    except (InstagramAPIError, EncryptionNotConfigured) as exc:
-        logger.error("Failed to send Instagram reply for agent %s: %s", agent_id, exc)
+    )
+
+
+def _send_instagram(db: Session, job: ReplyJob, text: str) -> None:
+    connection = db.get(InstagramConnection, job.connection_id)
+    if connection is None or connection.tenant_id != job.tenant_id:
+        raise InstagramAPIError(f"Instagram connection {job.connection_id} no longer exists")
+    send_instagram_text(
+        access_token=decrypt_token(connection.access_token), ig_account_id=connection.ig_account_id,
+        recipient_id=job.visitor_id, text=text,
+    )
+
+
+def _profile_name(db: Session, job: ReplyJob) -> str | None:
+    connection = db.get(InstagramConnection, job.connection_id)
+    if connection is None:
+        return None
+    return fetch_ig_user_name(job.visitor_id, decrypt_token(connection.access_token))
+
+
+register_channel("instagram", _send_instagram, _profile_name)

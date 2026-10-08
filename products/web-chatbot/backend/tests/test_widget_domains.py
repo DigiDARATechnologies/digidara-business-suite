@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import routers.chat as chat_module
-from ai_client import ChatReply, ChatUsage
+from fakes import completion
 from database import SessionLocal
 from main import app
 from models import Agent, Conversation, CrmOutboxEvent, Lead, Message, PasswordResetToken, Tenant, TokenUsage, User
@@ -120,9 +120,7 @@ class WidgetDomainEnforcementTests(unittest.TestCase):
         )
 
     def _chat(self, origin):
-        with patch.object(chat_module, "_update_lead_intelligence"), \
-                patch.object(chat_module, "_retrieve_knowledge", return_value=[]), \
-                patch.object(chat_module, "generate_reply", return_value=ChatReply(text="hi", usage=ChatUsage(input_tokens=1, output_tokens=1))) as reply:
+        with patch("ai_engine.llm_complete", return_value=completion("hi", tokens=(1, 1))) as reply:
             resp = self.client.post(
                 "/api/chat",
                 json={"agent_id": self.agent_id, "widget_key": self.widget_key, "visitor_id": "v-test", "message": "hello"},
@@ -185,8 +183,7 @@ class WidgetDomainEnforcementTests(unittest.TestCase):
         self.assertEqual(self._config(self.ALLOWED).status_code, 403)
 
     def test_dashboard_test_chat_ignores_origin(self):
-        with patch.object(chat_module, "_retrieve_knowledge", return_value=[]), \
-                patch.object(chat_module, "generate_reply", return_value=ChatReply(text="hi", usage=ChatUsage(input_tokens=1, output_tokens=1))):
+        with patch("ai_engine.llm_complete", return_value=completion("hi", tokens=(1, 1))):
             resp = self.client.post(
                 "/api/chat",
                 json={"agent_id": self.agent_id, "visitor_id": "dash", "message": "hello"},
