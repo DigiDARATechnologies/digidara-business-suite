@@ -179,7 +179,9 @@ def _session_tools(appointments_enabled: bool) -> list[dict]:
                         "description": (
                             "customer_do_not_call only if the customer "
                             "explicitly asked to not be called again or to "
-                            "be removed from the list."
+                            "be removed from the list. customer_not_interested "
+                            "only after you already offered an alternative "
+                            "and they declined again."
                         ),
                     },
                 },
@@ -430,6 +432,18 @@ def interrupted_line_text(spoken: str, played_fraction: float) -> str:
         keep = keep.rsplit(" ", 1)[0]
     keep = keep.rstrip(" ,.;:-—")
     return f"{keep}…" if keep else "(interrupted before speaking)"
+
+
+# First "no / not interested" in a call: offer a choice instead of ending (8 Oct
+# 2026, user request -- every tenant). A second decline, a goodbye or an explicit
+# "don't call me" still ends the call.
+RETENTION_INSTRUCTION = (
+    "The caller just declined. Do NOT end the call or say goodbye yet. In one or two "
+    "short sentences: acknowledge politely, then offer one or two concrete alternatives "
+    "from this business's own offerings in the knowledge above (another relevant "
+    "course/product/plan, sending the details on WhatsApp, or a callback at a better "
+    "time) and ask which they would prefer. If they decline again, thank them and end."
+)
 
 
 # ClickUp (Harini): Tamil replies occasionally slipped in Chinese/Hindi words.
@@ -1094,6 +1108,10 @@ async def openai_realtime(
     stop_intent_count = 0
     callback_intent_count = 0
     end_call_intent_count = 0
+    # declines: how many "not interested" turns; pending_text: the turn whose reply
+    # must carry RETENTION_INSTRUCTION; veto_used: the model's own first
+    # not-interested end_call was already turned into an offer.
+    retention = {"declines": 0, "pending_text": None, "veto_used": False}
     cancelled_response_count = 0
     assistant_response_word_counts: list[int] = []
     assistant_response_sentence_counts: list[int] = []
@@ -1331,6 +1349,16 @@ async def openai_realtime(
                         "[OpenAI Realtime] graceful provider hangup failed | "
                         f"call={call_sid} error={type(exc).__name__}"
                     )
+
+            def offer_alternatives_first(text: str) -> bool:
+                """True (once per call) when this decline should get an offer, not a goodbye."""
+                if is_do_not_call_intent(text):
+                    return False
+                retention["declines"] += 1
+                if retention["declines"] == 1:
+                    retention["pending_text"] = text
+                    return True
+                return False
 
             def schedule_graceful_customer_hangup() -> None:
                 if graceful_hangup_started:
@@ -2177,6 +2205,7 @@ async def openai_realtime(
                             f"{time.monotonic() - response_latency_started_at:.3f}s "
                             "ASR+validation+knowledge done; response.create sent"
                         )
+                    offering = bool(retention["pending_text"]) and retention["pending_text"] == transcript
                     turn_instruction_text = _validated_turn_instruction(
                         transcript,
                         response_language,
@@ -2184,10 +2213,14 @@ async def openai_realtime(
                         turn_knowledge=turn_knowledge,
                         ending=is_end_call_intent(
                             transcript, response_language
-                        ),
+                        ) and not offering,
                         customer=customer,
                         allowed_languages=allowed_languages,
                     )
+                    if offering:
+                        retention["pending_text"] = None
+                        retention["veto_used"] = True  # the offer is being made now
+                        turn_instruction_text += "\n" + RETENTION_INSTRUCTION
                     retry_context["instruction"] = turn_instruction_text
                     await openai_ws.send(json.dumps({
                         "type": "response.create",
@@ -2416,6 +2449,8 @@ async def openai_realtime(
                             (call_sid,),
                         )
                         db.commit()
+                elif latest_intent == "not_interested" and offer_alternatives_first(text):
+                    pass  # reply offers alternatives (RETENTION_INSTRUCTION) instead of ending
                 elif latest_intent in {"end_call", "not_interested"}:
                     end_call_intent_count += 1
                     customer_requested_end = True
@@ -2844,7 +2879,9 @@ async def openai_realtime(
                                     schedule_persist(
                                         "user", text, event.get("event_id")
                                     )
-                                    if latest_intent in {"end_call", "not_interested"}:
+                                    if latest_intent == "not_interested" and offer_alternatives_first(text):
+                                        pass  # model replies; its own end_call is vetoed once below
+                                    elif latest_intent in {"end_call", "not_interested"}:
                                         end_call_intent_count += 1
                                         customer_requested_end = True
                                         if call_sid:
@@ -2972,6 +3009,26 @@ async def openai_realtime(
                                 (line[6:] for line in reversed(transcript_lines) if line.startswith("user: ")),
                                 "",
                             )
+                            if (
+                                call_id and reason == "customer_not_interested"
+                                and not retention["veto_used"] and retention["declines"] <= 1
+                                and not is_do_not_call_intent(caller_last_words)
+                            ):
+                                retention["veto_used"] = True
+                                print(
+                                    "[OpenAI Realtime] first not-interested end turned into an offer | "
+                                    f"latest_user={caller_last_words!r} call={call_sid}"
+                                )
+                                await openai_ws.send(json.dumps({"type": "conversation.item.create", "item": {
+                                    "type": "function_call_output", "call_id": call_id,
+                                    "output": json.dumps({"ok": False, "ended": False,
+                                                          "reason": "offer alternatives before ending"}),
+                                }}))
+                                await openai_ws.send(json.dumps({"type": "response.create", "response": {
+                                    "output_modalities": response_output_modalities(response_language),
+                                    "instructions": with_session_instructions(RETENTION_INSTRUCTION),
+                                }}))
+                                continue
                             if call_id and should_block_end_call(caller_last_words, reason, response_language):
                                 # Call 230: "ஹலோ" (checking the line) was taken as not-interested
                                 # and the call was cut. Keep the call open and let the model answer.

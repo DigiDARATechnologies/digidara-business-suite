@@ -185,6 +185,35 @@ class Call300Tests(unittest.TestCase):
         self.assertIn("dot com", spoken)
 
 
+class FirstDeclineOffersAlternativesTests(unittest.TestCase):
+    """8 Oct 2026: a first "no / not interested" must offer a choice, for every tenant."""
+
+    def setUp(self):
+        self.source = inspect.getsource(openai_realtime)
+
+    def test_instruction_is_generic_for_all_tenants(self):
+        rule = openai_realtime.RETENTION_INSTRUCTION
+        self.assertIn("Do NOT end the call", rule)
+        self.assertIn("this business's own offerings", rule)
+        self.assertNotIn("DigiDARA", rule)
+
+    def test_first_decline_skips_the_farewell_in_both_paths(self):
+        self.assertEqual(self.source.count('latest_intent == "not_interested" and offer_alternatives_first(text)'), 2)
+        self.assertIn('ending=is_end_call_intent(\n                            transcript, response_language\n                        ) and not offering', self.source)
+        self.assertIn('turn_instruction_text += "\\n" + RETENTION_INSTRUCTION', self.source)
+
+    def test_only_the_first_decline_and_never_for_do_not_call(self):
+        helper = self.source[self.source.index("def offer_alternatives_first"):]
+        helper = helper[: helper.index("def schedule_graceful_customer_hangup")]
+        self.assertIn("if is_do_not_call_intent(text):\n                    return False", helper)
+        self.assertIn('if retention["declines"] == 1:', helper)
+
+    def test_models_first_not_interested_end_becomes_the_offer(self):
+        self.assertIn('call_id and reason == "customer_not_interested"', self.source)
+        self.assertIn('"reason": "offer alternatives before ending"', self.source)
+        self.assertIn("only after you already offered an alternative", self.source)
+
+
 class SharedCrmTests(unittest.TestCase):
     ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
            "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}
