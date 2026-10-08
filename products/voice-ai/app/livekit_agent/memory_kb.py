@@ -155,7 +155,38 @@ _GENERAL_TA_EXPANSIONS = {
 # "offer" / "என்ன offer பண்ணறாங்க" means "what do you offer", but as a plain
 # keyword it matched the contact text ("...WhatsApp share offer பண்ணவும்")
 # instead of the business's services (call 202).
+# Tamil speech-to-text writes English words in Tamil script ("ஆபீஸ் அட்ரஸ்"),
+# which never matched an English knowledge base. Call 300 (8 Oct 2026): the
+# office address was in 13 chunks and Agentic AI in 80, yet "ஆபீஸ் அட்ரஸ்"
+# and "ஏஜென்டிக் கோர்ஸ் மாடுல்ஸ்" found website boilerplate instead, so the
+# agent said it had no address/modules. Keys are matched as substrings.
+_ADDRESS_TERMS = "address office location floor tower near bus stand branch visit முகவரி"
+_MODULE_TERMS = "modules syllabus topics curriculum week covers learn tools projects"
 _GENERAL_TA_EXPANSIONS.update({
+    "அட்ரஸ்": _ADDRESS_TERMS, "அட்ரெஸ்": _ADDRESS_TERMS, "முகவரி": _ADDRESS_TERMS,
+    "ஆபீஸ்": _ADDRESS_TERMS, "ஆஃபீஸ்": _ADDRESS_TERMS, "ஆபிஸ்": _ADDRESS_TERMS, "office": _ADDRESS_TERMS,
+    "லொகேஷன்": _ADDRESS_TERMS, "லோகேஷன்": _ADDRESS_TERMS, "எங்க இருக்கீங்க": _ADDRESS_TERMS,
+    "விசிட்": _ADDRESS_TERMS, "பிராஞ்ச்": _ADDRESS_TERMS, "ப்ராஞ்ச்": _ADDRESS_TERMS,
+    "மாடுல்": _MODULE_TERMS, "மாட்யூல்": _MODULE_TERMS, "மாடியூல்": _MODULE_TERMS, "மாடுயூல்": _MODULE_TERMS,
+    "module": _MODULE_TERMS, "சிலபஸ்": _MODULE_TERMS, "சில்லபஸ்": _MODULE_TERMS, "சிலேபஸ்": _MODULE_TERMS,
+    "டாபிக்": _MODULE_TERMS, "டாப்பிக்": _MODULE_TERMS, "கவர் பண்ண": _MODULE_TERMS, "கவர்ப்பண்ண": _MODULE_TERMS,
+    "என்ன கத்துக்": _MODULE_TERMS, "கற்றுக்": _MODULE_TERMS,
+    "ஏஜென்டிக்": "agentic ai agents langgraph langchain autogen crewai", "ஏஜன்டிக்": "agentic ai agents langgraph langchain autogen crewai",
+    "ஜெனரேட்டிவ்": "generative ai genai llm", "ஜென் ஏஐ": "generative ai genai llm",
+    "மெஷின் லேர்னிங்": "machine learning ml", "எம்எல்": "machine learning ml",
+    "டேட்டா சயின்ஸ்": "data science", "டேட்டா சைன்ஸ்": "data science", "டேட்டா சாயின்ஸ்": "data science",
+    "டேட்டா அனலிட்டிக்ஸ்": "data analytics", "டேட்டா அனலிடிக்ஸ்": "data analytics",
+    "ஃபுல் ஸ்டாக்": "full stack", "புல் ஸ்டாக்": "full stack", "ஃபுல்ஸ்டாக்": "full stack",
+    "ஃபீஸ்": "fees fee price cost pricing கட்டணம்", "பீஸ்": "fees fee price cost pricing கட்டணம்",
+    "டியூரேஷன்": "duration months weeks காலம்", "டூரேஷன்": "duration months weeks காலம்",
+    "பேட்ச்": "batch timing schedule date", "டைமிங்": "timing batch schedule",
+    "சர்டிபிகேட்": "certificate certification", "சான்றிதழ்": "certificate certification",
+    "பிளேஸ்மென்ட்": "placement career job interview", "ப்ளேஸ்மென்ட்": "placement career job interview",
+    "இன்டர்ன்ஷிப்": "internship", "இன்டென்சிப்": "internship", "இண்டர்ன்ஷிப்": "internship",
+    "ப்ராஜெக்ட்": "project projects consulting", "பிராஜெக்ட்": "project projects consulting",
+    "கான்டாக்ட்": "contact phone number email whatsapp", "நம்பர்": "contact phone number whatsapp",
+    "ஆன்லைன்": "online mode hybrid", "ஆஃப்லைன்": "offline mode classroom hybrid",
+    "பிஸ்னஸ்": "business services consulting", "பிசினஸ்": "business services consulting",
     "offer": "offer offers சலுகை services products plans details",
     "offers": "offer offers சலுகை services products plans details",
     "ஆஃபர்": "offer offers சலுகை services products plans details",

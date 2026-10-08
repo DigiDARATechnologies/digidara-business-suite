@@ -165,6 +165,26 @@ class Call299Tests(unittest.TestCase):
             self.assertFalse(policy.should_block_end_call(text, "customer_goodbye", "tamil"), text)
 
 
+class Call300Tests(unittest.TestCase):
+    """Call 300: Tamil-script questions missed facts that were in the knowledge base;
+    an email with a stray space was read out as gibberish."""
+
+    def test_tamil_script_loanwords_expand_to_english_search_terms(self):
+        from app.livekit_agent import memory_kb
+        q = memory_kb._expand_query("ஆபீஸ் அட்ரஸ் சொல்ல முடியுமா?", "ta", 42, None)
+        self.assertIn("address", q)
+        self.assertIn("floor", q)
+        q = memory_kb._expand_query("என்னென்ன மாடுல்ஸ் கவர்ப்பண்ணுவாங்க, ஏஜென்டிக் AI கோர்ஸ்ல", "ta", 42, None)
+        for word in ("modules", "syllabus", "agentic", "langgraph"):
+            self.assertIn(word, q)
+        self.assertIn("duration", memory_kb._expand_query("டேட்டா சயின்ஸ் டியூரேஷன்?", "ta", 42, None))
+
+    def test_email_with_stray_space_is_spoken_as_an_email(self):
+        spoken = to_speakable("support@digidaratechnologies. com-க்கு mail செய்யலாம்")
+        self.assertIn("support at", spoken)
+        self.assertIn("dot com", spoken)
+
+
 class SharedCrmTests(unittest.TestCase):
     ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
            "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}

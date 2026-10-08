@@ -142,12 +142,18 @@ def spoken_company_suffix(text: str) -> str:
     return _LTD_RE.sub(lambda m: {"pvt": "Private", "ltd": "Limited", "llp": "L L P"}[m.group(0).rstrip(".").lower()], text)
 
 
+# Call 300: the model wrote "support@digidaratechnologies. com" (a space after the
+# dot), so it was not recognised as an email and was read out as gibberish.
+_BROKEN_EMAIL_RE = re.compile(r"(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)\.\s+(com|in|org|net|co|io|ai)\b", re.IGNORECASE)
+
+
 def to_speakable(text: str) -> str:
     """Rewrite phone numbers, emails and links for speech."""
     if not text:
         return text
     text = strip_foreign_scripts(text)
     text = spoken_company_suffix(text)
+    text = _BROKEN_EMAIL_RE.sub(r"\1.\2", text)
     text = tamil_counts(text)
     text = _WHATSAPP_LINK_RE.sub("WhatsApp on the same number", text)
     text = _FORM_LINK_RE.sub("the registration form we can share with you", text)
