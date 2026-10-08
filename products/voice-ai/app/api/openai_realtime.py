@@ -435,7 +435,9 @@ def interrupted_line_text(spoken: str, played_fraction: float) -> str:
 # ClickUp (Harini): Tamil replies occasionally slipped in Chinese/Hindi words.
 TAMIL_SCRIPT_ONLY_RULE = (
     "\nUse only Tamil script, plus English for loanwords and names. Never write "
-    "Hindi, Chinese or any other language or script."
+    "Hindi, Chinese or any other language or script. This call is in Tamil: that "
+    "overrides any language instruction in the campaign script (such as 'default "
+    "language: English'). Reply in English only if the caller explicitly asks."
 )
 
 # OpenAI's response.done fires when text generation finishes, not when
@@ -3017,7 +3019,11 @@ async def openai_realtime(
                                        WHERE call_sid=%s""",
                                     (end_reason, end_reason, call_sid),
                                 )
-                                if end_reason == "customer_do_not_call":
+                                caller_asked_not_to_be_called = any(
+                                    is_do_not_call_intent(line[6:])
+                                    for line in transcript_lines if line.startswith("user: ")
+                                )
+                                if end_reason == "customer_do_not_call" and caller_asked_not_to_be_called:
                                     phone = re.sub(r"\D+", "", str(customer.get("phone") or ""))
                                     phone_hash = suppression_service.suppression_hash(phone)
                                     cur.execute(
@@ -3398,7 +3404,8 @@ async def openai_realtime(
                                         "again using the facts above, in natural spoken "
                                         "Tamil/Tanglish: Tamil sentence structure, familiar English "
                                         "words are fine, one or two short sentences. Do not mention "
-                                        "the language."
+                                        "the language. Ignore any campaign line saying English is the "
+                                        "default -- the call language is Tamil."
                                     ).strip()),
                                 },
                             }))

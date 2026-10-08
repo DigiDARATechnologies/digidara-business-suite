@@ -394,6 +394,12 @@ def should_block_end_call(latest_user_text: str, reason: str, language: str = "e
     the model's judgment, as before.
     """
     value = _normalise(latest_user_text)
+    # Call 296 (8 Oct 2026): the caller said "இல்லை, பேசலாம்" ("no problem,
+    # let's talk"), STT heard garbage, and the model ended as do-not-call --
+    # blocking the lead and suppressing the number. That outcome needs the
+    # caller's own words asking not to be called.
+    if reason == "customer_do_not_call" and not is_do_not_call_intent(latest_user_text):
+        return True
     if not value or is_end_call_intent(latest_user_text, language):
         return False
     if value in _PRESENCE_CHECKS:
@@ -410,12 +416,19 @@ def is_not_interested_intent(text: str) -> bool:
     )
 
 
+_DO_NOT_CALL_PHRASES = (
+    "do not call again", "don't call again", "do not call me", "don't call me",
+    "stop calling", "never call", "remove my number", "delete my number",
+    "call பண்ணாதீங்க", "கால் பண்ணாதீங்க", "call பண்ணாதே", "கால் பண்ணாதே",
+    "call பண்ண வேண்டாம்", "கால் பண்ண வேண்டாம்", "call பண்ண வேணாம்", "கால் பண்ண வேணாம்",
+    "கூப்பிடாதீங்க", "கூப்பிட வேண்டாம்",
+    "number remove", "நம்பர் remove", "நம்பர் ரிமூவ்", "number-ஐ remove",
+)
+
+
 def is_do_not_call_intent(text: str) -> bool:
     value = _normalise(text)
-    return any(phrase in value for phrase in (
-        "do not call again", "don't call again", "remove my number",
-        "இனிமேல் call பண்ணாதீங்க", "என் number remove பண்ணுங்க",
-    ))
+    return any(phrase in value for phrase in _DO_NOT_CALL_PHRASES)
 
 
 def is_callback_intent(text: str) -> bool:

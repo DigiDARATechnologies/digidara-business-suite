@@ -126,6 +126,32 @@ class Call287Tests(unittest.TestCase):
         self.assertIn("The caller said \\\"AI\\\" (artificial intelligence)", source)
 
 
+class Tenant42CallsTests(unittest.TestCase):
+    """8 Oct 2026, calls 295-298 in the boss's workspace."""
+
+    def test_do_not_call_needs_the_callers_own_words(self):
+        self.assertTrue(policy.should_block_end_call("இலையுப்பைசனா", "customer_do_not_call", "tamil"))
+        self.assertTrue(policy.should_block_end_call("இல்லை", "customer_do_not_call", "tamil"))
+        self.assertFalse(policy.should_block_end_call("இனிமே கால் பண்ணாதீங்க", "customer_do_not_call", "tamil"))
+        self.assertFalse(policy.should_block_end_call("please don't call me again", "customer_do_not_call", "english"))
+        self.assertFalse(policy.should_block_end_call("சரி bye", "customer_goodbye", "tamil"))
+
+    def test_number_is_suppressed_only_when_the_caller_asked(self):
+        source = inspect.getsource(openai_realtime)
+        self.assertIn('if end_reason == "customer_do_not_call" and caller_asked_not_to_be_called:', source)
+
+    def test_call_language_beats_campaign_default_language(self):
+        self.assertIn("overrides any language instruction in the campaign script", openai_realtime.TAMIL_SCRIPT_ONLY_RULE)
+        self.assertIn("Ignore any campaign line saying English is the", inspect.getsource(openai_realtime))
+
+    def test_company_suffix_spoken_in_full(self):
+        from app.services.speech_text import spoken_company_suffix
+        self.assertEqual(spoken_company_suffix("DigiDARA Technologies Pvt.ltd நிறுவனத்தின்"),
+                         "DigiDARA Technologies Private Limited நிறுவனத்தின்")
+        self.assertEqual(spoken_company_suffix("Acme Pvt. Ltd. calling"), "Acme Private Limited calling")
+        self.assertIn("Private Limited", to_speakable("DigiDARA Technologies Pvt.ltd"))
+
+
 class SharedCrmTests(unittest.TestCase):
     ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
            "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}

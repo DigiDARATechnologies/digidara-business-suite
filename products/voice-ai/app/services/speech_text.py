@@ -129,11 +129,25 @@ def tamil_counts(text: str) -> str:
     return _NUMBER_BEFORE_TAMIL_UNIT_RE.sub(_tamil_count, text) if text else text
 
 
+# Calls 295-298: "DigiDARA Technologies Pvt.ltd" was read out as "பப்லிக் எல்டிடி".
+_COMPANY_SUFFIX_RE = re.compile(r"\b(?:Pvt\.?\s*Ltd|Pvt\.?\s*Limited|Private\s*Ltd)\.?(?=$|[\s,.;:!?)])", re.IGNORECASE)
+_LTD_RE = re.compile(r"\b(?:Pvt|Ltd|LLP)\b\.?", re.IGNORECASE)
+
+
+def spoken_company_suffix(text: str) -> str:
+    """"Pvt.ltd" / "Pvt. Ltd." / "Pvt Ltd" -> "Private Limited" (and bare Pvt/Ltd/LLP)."""
+    if not text:
+        return text
+    text = _COMPANY_SUFFIX_RE.sub("Private Limited", text)
+    return _LTD_RE.sub(lambda m: {"pvt": "Private", "ltd": "Limited", "llp": "L L P"}[m.group(0).rstrip(".").lower()], text)
+
+
 def to_speakable(text: str) -> str:
     """Rewrite phone numbers, emails and links for speech."""
     if not text:
         return text
     text = strip_foreign_scripts(text)
+    text = spoken_company_suffix(text)
     text = tamil_counts(text)
     text = _WHATSAPP_LINK_RE.sub("WhatsApp on the same number", text)
     text = _FORM_LINK_RE.sub("the registration form we can share with you", text)
