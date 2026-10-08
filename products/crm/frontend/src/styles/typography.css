@@ -96,6 +96,51 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Match every authenticated workspace page to the compact Leads hierarchy.
+ * Shell deliberately omits this class on /settings so its established editor
+ * typography and control density remain untouched.
+ */
+.content.lead-font-scale :where(h1, h2) {
+  font-size: 21px;
+  line-height: 1.25;
+}
+
+.content.lead-font-scale :where(.card, .modal, .drawer) h2 {
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.content.lead-font-scale :where(h3) {
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.content.lead-font-scale :where(h4, h5, h6) {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.content.lead-font-scale :where(p, li, dd, input, textarea, select, option) {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.content.lead-font-scale :where(button, .btn, [role="button"], [role="tab"], [role="menuitem"], label) {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.content.lead-font-scale :where(th, small, time, figcaption, [role="tooltip"]) {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.content.lead-font-scale :where(td) {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 @media (max-width: 640px) {
   :root { --type-xl: 1.45rem; }
   :where(p, li, dd, input, textarea, select, option) { font-size: 0.9375rem; }
