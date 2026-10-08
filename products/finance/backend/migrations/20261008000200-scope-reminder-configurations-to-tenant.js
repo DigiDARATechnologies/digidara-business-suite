@@ -26,15 +26,23 @@ const copyLegacyConfigurationToTenants = async (queryInterface, table, columns, 
   for (const tenant of tenants) {
     const [existing] = await queryInterface.sequelize.query(`SELECT id FROM ${table} WHERE tenantId = :tenantId AND scope = 'tenant' LIMIT 1`, { replacements: { tenantId: tenant.id } });
     if (existing.length) continue;
+    const copiedSettings = Object.fromEntries(Object.keys(defaults).map((key) => {
+      const value = legacy?.[key] ?? defaults[key];
+      return [key, value && typeof value === 'object' ? JSON.stringify(value) : value];
+    }));
     const values = {
       tenantId: tenant.id,
       scope: 'tenant',
-      ...defaults,
-      ...(legacy ? Object.fromEntries(Object.entries(legacy).filter(([key]) => columns[key] && !['id', 'tenantId', 'scope', 'createdAt', 'updatedAt'].includes(key))) : {}),
+      ...copiedSettings,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    await queryInterface.bulkInsert(table, [values]);
+    const fields = Object.keys(values).filter((key) => columns[key]);
+    const quotedFields = fields.map((field) => `\`${field}\``).join(', ');
+    const placeholders = fields.map((field) => `:${field}`).join(', ');
+    await queryInterface.sequelize.query(`INSERT INTO \`${table}\` (${quotedFields}) VALUES (${placeholders})`, {
+      replacements: Object.fromEntries(fields.map((field) => [field, values[field]])),
+    });
   }
   await queryInterface.bulkDelete(table, { scope: 'global' });
 };
