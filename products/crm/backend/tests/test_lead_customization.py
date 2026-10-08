@@ -1,3 +1,4 @@
+import io
 import os
 import unittest
 
@@ -11,6 +12,7 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
 from models import Customer, Lead, Tenant, User
+from routes.leads import csv_active_option_key, csv_template_header, validate_csv_headers
 
 
 class LeadCustomizationTestCase(unittest.TestCase):
@@ -136,6 +138,128 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         sources = response.get_json()["lead_customization"]["sources"]
         self.assertIn("referral_partner", {row["key"] for row in sources if row["active"]})
+
+    def test_csv_source_accepts_active_label_or_identifier(self):
+        options = [
+            {"key": "website", "label": "Website", "active": True},
+            {"key": "referral_partner", "label": "Referral Partner", "active": True},
+        ]
+        self.assertEqual(csv_active_option_key("Website", options, 2, "Source"), "website")
+        self.assertEqual(csv_active_option_key("referral_partner", options, 2, "Source"), "referral_partner")
+
+    def test_csv_import_converts_source_label_to_stable_key(self):
+        staff = User(name="Import Owner", email="owner@example.com", role="staff", is_active=1, tenant_id=1)
+        staff.set_password("Staff@1234")
+        db.session.add(staff)
+        db.session.commit()
+        csv_data = (
+            "name,phone,email,source,city,notes,assigned_to,qualification,course_name\n"
+            f"CSV Lead,9000000199,csv@example.com,Website,CBE,Interested,{staff.id},Graduate,Python\n"
+        )
+
+        response = self.client.post(
+            "/api/leads/import",
+            headers=self.headers_a,
+            data={"form_key": "course_enquiry", "file": (io.BytesIO(csv_data.encode("utf-8")), "leads.csv")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 201, response.get_json())
+        imported = Lead.query.filter_by(tenant_id=1, email="csv@example.com").one()
+        self.assertEqual(imported.source, "website")
+
+    def test_csv_source_error_names_row_column_value_and_valid_options(self):
+        options = [
+            {"key": "website", "label": "Website", "active": True},
+            {"key": "old_source", "label": "Old Source", "active": False},
+        ]
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Row 2, column 'Source': \"Old Source\" is not an active option.*Website \(website\)",
+        ):
+            csv_active_option_key("Old Source", options, 2, "Source")
+
+    def test_csv_headers_normalize_bom_and_whitespace(self):
+        form = {"name": "Course", "fields": [
+            {"key": "name", "label": "Name", "required": True, "visible": True, "active": True},
+            {"key": "phone", "label": "Phone Number", "required": True, "visible": True, "active": True},
+        ]}
+        definitions = {field["key"]: field for field in form["fields"]}
+        self.assertEqual(
+            validate_csv_headers(["\ufeffname ", " phone"], definitions, form),
+            ["name", "phone"],
+        )
+
+    def test_csv_headers_accept_downloaded_readable_headers_and_unique_labels(self):
+        form = {"name": "Course", "fields": [
+            {"key": "name", "label": "Name", "required": True, "visible": True, "active": True},
+            {"key": "cf_course", "label": "Courses", "required": False, "visible": True, "active": True},
+        ]}
+        definitions = {field["key"]: field for field in form["fields"]}
+        self.assertEqual(
+            validate_csv_headers(["Name [name]", "Courses [cf_course]"], definitions, form),
+            ["name", "cf_course"],
+        )
+        self.assertEqual(validate_csv_headers(["Name", "Courses"], definitions, form), ["name", "cf_course"])
+
+    def test_csv_template_download_uses_readable_headers_and_form_filename(self):
+        response = self.client.get(
+            "/api/leads/import-template",
+            headers=self.headers_a,
+            query_string={"form_key": "course_enquiry"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Content-Disposition"], "attachment; filename=course_enquiry-lead-import-template.csv")
+        first_line = response.data.decode("utf-8-sig").splitlines()[0]
+        self.assertIn(csv_template_header({"key": "name", "label": "Name", "required": True}), first_line)
+        self.assertIn("Assigned Staff * [assigned_to]", first_line)
+        self.assertNotIn(",,", first_line)
+
+    def test_csv_template_uses_only_the_exact_selected_enabled_form(self):
+        saved = self.client.put(
+            "/api/settings/lead-customization",
+            headers=self.headers_a,
+            json=self.product_form(),
+        )
+        self.assertEqual(saved.status_code, 200, saved.get_json())
+
+        course = self.client.get(
+            "/api/leads/import-template",
+            headers=self.headers_a,
+            query_string={"form_key": "course_enquiry"},
+        )
+        product = self.client.get(
+            "/api/leads/import-template",
+            headers=self.headers_a,
+            query_string={"form_key": "product_enquiry"},
+        )
+        unknown = self.client.get(
+            "/api/leads/import-template",
+            headers=self.headers_a,
+            query_string={"form_key": "missing_form"},
+        )
+
+        self.assertEqual(course.status_code, 200)
+        self.assertEqual(product.status_code, 200)
+        self.assertEqual(unknown.status_code, 400)
+        course_header = course.data.decode("utf-8-sig").splitlines()[0]
+        product_header = product.data.decode("utf-8-sig").splitlines()[0]
+        self.assertIn("Qualification * [qualification]", course_header)
+        self.assertNotIn("Company / Organization [company]", course_header)
+        self.assertIn("Company / Organization [company]", product_header)
+        self.assertNotIn("Qualification * [qualification]", product_header)
+
+    def test_csv_header_error_lists_unsupported_and_allowed_fields(self):
+        form = {"name": "course", "fields": [
+            {"key": "name", "label": "Name", "required": True, "visible": True, "active": True},
+            {"key": "phone", "label": "Phone Number", "required": True, "visible": True, "active": True},
+        ]}
+        definitions = {field["key"]: field for field in form["fields"]}
+        with self.assertRaisesRegex(
+            ValueError,
+            r"Unsupported CSV header\(s\).*course_name.*Name \* \[name\].*Phone Number \* \[phone\]",
+        ):
+            validate_csv_headers(["name", "phone", "course_name"], definitions, form)
 
     def test_managed_lead_options_replace_saved_customization_snapshots(self):
         config = self.config(self.headers_a)

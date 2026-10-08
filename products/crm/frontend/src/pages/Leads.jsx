@@ -120,6 +120,7 @@ export default function Leads() {
   const [importFormKey, setImportFormKey] = useState("");
   const [importFile, setImportFile] = useState(null);
   const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
   const [duplicates, setDuplicates] = useState([]);
   const [leadTimeline, setLeadTimeline] = useState([]);
   const [followupData, setFollowupData] = useState({ history: [] });
@@ -165,6 +166,7 @@ export default function Leads() {
   const statuses = (leadCustomization.statuses || fallbackLeadCustomization.statuses).map((item) => item.key);
   const statusLabels = { ...statusLabelsDefault, ...labelMap(leadCustomization.statuses) };
   const configuredForms = leadCustomization.forms || fallbackLeadCustomization.forms;
+  const selectedImportForm = configuredForms.find((item) => item.key === importFormKey);
   const categoryTabs = [
     { value: "all", label: "All Leads" },
     ...configuredForms.filter((form) => form.enabled || Number(overview.forms?.[form.key] || 0) > 0).map((form) => ({ value: form.key, label: form.name, kind: form.kind })),
@@ -174,7 +176,7 @@ export default function Leads() {
     try {
       const { data } = await api.get("/leads/import-template", { params: { form_key: importFormKey }, responseType: "blob" });
       const url = URL.createObjectURL(data);
-      const link = document.createElement("a"); link.href = url; link.download = "lead-import-template.csv"; link.click(); URL.revokeObjectURL(url);
+      const link = document.createElement("a"); link.href = url; link.download = `${importFormKey}-lead-import-template.csv`; link.click(); URL.revokeObjectURL(url);
     } catch (error) { setToast({ type: "error", message: "Could not download the import template" }); }
   };
   const openImport = () => {
@@ -185,17 +187,23 @@ export default function Leads() {
     }
     setImportFormKey(enabledForm.key);
     setImportFile(null);
+    setImportError("");
     setImportOpen(true);
   };
   const importLeads = async (event) => {
     event.preventDefault();
     if (!importFile || importBusy) return;
     setImportBusy(true);
+    setImportError("");
     const data = new FormData(); data.append("file", importFile); data.append("form_key", importFormKey);
     try {
       const response = await api.post("/leads/import", data);
       setToast({ type: "success", message: response.data.message }); setImportOpen(false); setImportFile(null); load();
-    } catch (error) { setToast({ type: "error", message: error.response?.data?.message || "Import failed" }); }
+    } catch (error) {
+      const message = error.response?.data?.message || "The CSV could not be imported. Check that it uses the downloaded template and try again.";
+      setImportError(message);
+      setToast({ type: "error", message });
+    }
     finally { setImportBusy(false); }
   };
 
@@ -921,7 +929,7 @@ export default function Leads() {
       </Modal>
 
       <Toast toast={toast} />
-      <Modal open={importOpen} title="Import leads" onClose={() => !importBusy && setImportOpen(false)}><form className="form-grid" onSubmit={importLeads}><p className="wide">Choose a form, download its template and keep the field identifiers in the header. Dropdowns accept active option names or identifiers. Separate multiple choices with |. All imported leads start in New; importing sends no external messages.</p><label className="field"><span>Lead form</span><select value={importFormKey} onChange={(event) => setImportFormKey(event.target.value)}>{configuredForms.filter((item) => item.enabled).map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label><Button type="button" variant="secondary" onClick={downloadImportTemplate} disabled={!importFormKey}>Download template</Button><label className="field wide"><span>CSV file (maximum 200 leads, 2 MB)</span><input type="file" accept=".csv,text/csv" required onChange={(event) => setImportFile(event.target.files?.[0] || null)} /></label><Button disabled={importBusy || !importFile || !importFormKey}>{importBusy ? "Importing…" : "Import leads"}</Button></form></Modal>
+      <Modal open={importOpen} title="Import leads" onClose={() => !importBusy && setImportOpen(false)}><form className="form-grid" onSubmit={importLeads}><p className="wide">Choose a form and download its matching CSV template. Keep the first row unchanged, fill one lead per row, then upload the completed file while the same form is selected. Required columns are marked *. Headers include the field identifier in brackets. Dropdowns accept active option names or identifiers; separate multiple choices with |. All imported leads start in New and no external messages are sent.</p><label className="field"><span>Lead form</span><select value={importFormKey} onChange={(event) => { setImportFormKey(event.target.value); setImportFile(null); setImportError(""); }}>{configuredForms.filter((item) => item.enabled).map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label><Button type="button" variant="secondary" onClick={downloadImportTemplate} disabled={!importFormKey}>Download {selectedImportForm?.name || "form"} template</Button><label className="field wide"><span>Completed CSV file (maximum 200 leads, 2 MB)</span><input key={importFormKey} type="file" accept=".csv,text/csv" required onChange={(event) => { setImportFile(event.target.files?.[0] || null); setImportError(""); }} /></label>{importError && <div className="import-validation-error wide" role="alert"><strong>Correct the CSV and try again</strong><span>{importError}</span></div>}<Button disabled={importBusy || !importFile || !importFormKey}>{importBusy ? "Importing…" : "Import leads"}</Button></form></Modal>
     </div>
   );
 }

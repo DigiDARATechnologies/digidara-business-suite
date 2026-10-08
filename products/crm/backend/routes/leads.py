@@ -39,6 +39,107 @@ ALLOWED = [
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
+def csv_active_option_key(value, options, row_number, field_label):
+    """Resolve an import value by active option key or label with an actionable error."""
+    raw_value = str(value or "").strip()
+    active_options = [option for option in options if option.get("active")]
+    matches = [
+        option["key"] for option in active_options
+        if raw_value == str(option["key"])
+        or raw_value.casefold() == str(option.get("label") or "").strip().casefold()
+    ]
+    if len(matches) == 1:
+        return matches[0]
+
+    valid_values = ", ".join(
+        f"{option.get('label') or option['key']} ({option['key']})"
+        for option in active_options
+    )
+    if len(matches) > 1:
+        problem = f'"{raw_value}" matches more than one active option'
+    else:
+        problem = f'"{raw_value}" is not an active option'
+    raise ValueError(
+        f"Row {row_number}, column '{field_label}': {problem}. "
+        f"Use one of: {valid_values or 'no active options are configured'}"
+    )
+
+
+def csv_template_header(field):
+    """Return a readable header while preserving the field's stable identifier."""
+    required = " *" if field.get("required") else ""
+    return f"{field['label']}{required} [{field['key']}]"
+
+
+def csv_import_form(config, form_key):
+    """Require the exact enabled form selected by the user; never fall back."""
+    requested = str(form_key or "").strip()
+    if not requested:
+        return None
+    return next(
+        (form for form in config.get("forms", []) if form.get("key") == requested and form.get("enabled")),
+        None,
+    )
+
+
+def csv_header_key(value, definitions):
+    """Resolve identifier, downloaded label [identifier], or a unique field label."""
+    raw_value = str(value or "").replace("\ufeff", "").strip()
+    if raw_value in definitions:
+        return raw_value
+
+    if raw_value.endswith("]") and "[" in raw_value:
+        candidate = raw_value.rsplit("[", 1)[1][:-1].strip()
+        if candidate in definitions:
+            return candidate
+
+    label_matches = [
+        key for key, field in definitions.items()
+        if raw_value.casefold() == str(field.get("label") or "").strip().casefold()
+    ]
+    return label_matches[0] if len(label_matches) == 1 else raw_value
+
+
+def validate_csv_headers(fieldnames, definitions, form):
+    """Normalize harmless CSV header characters and report exact mismatches."""
+    if not fieldnames:
+        raise ValueError("The CSV header row is missing. Download a fresh template and keep its first row.")
+
+    raw_headers = [str(name or "").replace("\ufeff", "").strip() for name in fieldnames]
+    blank_columns = [str(position + 1) for position, name in enumerate(raw_headers) if not name]
+    if blank_columns:
+        raise ValueError(f"CSV header column(s) {', '.join(blank_columns)} are blank. Remove empty columns or download a fresh template.")
+
+    headers = [csv_header_key(name, definitions) for name in raw_headers]
+    duplicates = sorted({name for name in headers if headers.count(name) > 1})
+    if duplicates:
+        raise ValueError(f"Duplicate CSV header(s): {', '.join(duplicates)}. Keep each template column only once.")
+
+    unknown = sorted(set(headers) - set(definitions))
+    allowed = ", ".join(
+        csv_template_header(field)
+        for field in form["fields"]
+        if field.get("visible", True) and field.get("active", True)
+        and field["key"] not in {"lead_type", "status"}
+    )
+    if unknown:
+        raise ValueError(
+            f"Unsupported CSV header(s) for the selected '{form['name']}' form: {', '.join(unknown)}. "
+            f"Allowed headers: {allowed}"
+        )
+
+    missing = [
+        field["key"] for field in form["fields"]
+        if field.get("visible", True) and field.get("active", True) and field.get("required")
+        and field["key"] not in {"lead_type", "status"} and field["key"] not in headers
+    ]
+    if missing:
+        raise ValueError(
+            f"Missing required CSV header(s): {', '.join(missing)}. Allowed headers: {allowed}"
+        )
+    return headers
+
+
 @bp.get("/import-template")
 @permission_required("leads", "create")
 def import_template():
@@ -46,13 +147,14 @@ def import_template():
     import io
     from flask import Response
     config = config_for_tenant(current_tenant_id())
-    form = form_for_key(config, request.args.get("form_key"))
+    form = csv_import_form(config, request.args.get("form_key"))
     if not form:
-        return jsonify({"message": "Choose an enabled lead form"}), 400
+        return jsonify({"message": "Choose an enabled lead form before downloading its template"}), 400
     fields = [field for field in form["fields"] if field.get("visible", True) and field.get("active", True) and field["key"] not in {"lead_type", "status"}]
     output = io.StringIO()
-    csv.writer(output).writerow([field["key"] for field in fields])
-    return Response("\ufeff" + output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=lead-import-template.csv"})
+    csv.writer(output).writerow([csv_template_header(field) for field in fields])
+    filename = f"{form['key']}-lead-import-template.csv"
+    return Response("\ufeff" + output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
 @bp.post("/import")
@@ -66,17 +168,16 @@ def import_leads():
     if not upload:
         return jsonify({"message": "Upload a UTF-8 CSV file"}), 400
     config = config_for_tenant(current_tenant_id())
-    form = form_for_key(config, request.form.get("form_key"))
+    form = csv_import_form(config, request.form.get("form_key"))
     if not form:
-        return jsonify({"message": "Choose an enabled lead form"}), 400
+        return jsonify({"message": "Choose the same enabled lead form used to download this CSV template"}), 400
     definitions = {field["key"]: field for field in form["fields"]}
     try:
         raw_csv = upload.read(2_000_001)
         if len(raw_csv) > 2_000_000:
             raise ValueError("CSV files must be at most 2 MB")
         reader = csv.DictReader(io.StringIO(raw_csv.decode("utf-8-sig")))
-        if not reader.fieldnames or len(reader.fieldnames) != len(set(reader.fieldnames)) or set(reader.fieldnames) - set(definitions):
-            raise ValueError("Use the template's unique field identifiers as CSV headers")
+        reader.fieldnames = validate_csv_headers(reader.fieldnames, definitions, form)
         records = []
         existing_leads = Lead.query.filter(Lead.tenant_id == current_tenant_id()).all()
         for line, row in enumerate(reader, 2):
@@ -96,14 +197,11 @@ def import_leads():
                 elif field["type"] in {"select", "multiselect"}:
                     choices = json.loads(value) if field["type"] == "multiselect" and value.startswith("[") else value.split("|") if field["type"] == "multiselect" else [value]
                     if not isinstance(choices, list):
-                        raise ValueError(f"Row {line}: invalid list of choices")
-                    mapped = []
-                    for choice in choices:
-                        matches = [option["key"] for option in field["options"] if option["active"] and (str(choice) == option["key"] or str(choice).strip().casefold() == option["label"].casefold())]
-                        if len(matches) != 1:
-                            raise ValueError(f"Row {line}: choose a configured active option for {field['label']}")
-                        mapped.append(matches[0])
+                        raise ValueError(f"Row {line}, column '{field['label']}': enter choices separated by |")
+                    mapped = [csv_active_option_key(choice, field["options"], line, field["label"]) for choice in choices]
                     data[key] = mapped if field["type"] == "multiselect" else mapped[0]
+            if data.get("source"):
+                data["source"] = csv_active_option_key(data["source"], config["sources"], line, "Source")
             data.update(lead_form_key=form["key"], lead_category=form["kind"], status="new", source=data.get("source") or next(choice["key"] for choice in config["sources"] if choice["active"]))
             if not has_permission(current_user(), "leads", "assign"):
                 data["assigned_to"] = current_user().id

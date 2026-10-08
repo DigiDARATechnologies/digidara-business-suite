@@ -3172,6 +3172,9 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
   cursor: pointer;
 }
 .lead-utility-actions .lead-import-action:hover { border-color: var(--primary-dark); background: color-mix(in srgb, var(--primary) 16%, var(--surface-raised)); color: var(--primary-dark); }
+.import-validation-error { display:grid; gap:4px; padding:11px 13px; border:1px solid #efb0b6; border-radius:9px; background:#fff1f2; color:#a72a38; font-size:12px; line-height:1.45; }
+.import-validation-error strong { font-size:13px; }
+.import-validation-error span { overflow-wrap:anywhere; }
 
 .lead-bulk-bar { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:13px 15px; border-color:color-mix(in srgb,var(--primary) 32%,var(--border)); background:linear-gradient(135deg,var(--primary-light),var(--surface-raised)); }
 .lead-bulk-summary { min-width:190px; display:flex; align-items:center; gap:12px; }
