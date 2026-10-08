@@ -124,7 +124,7 @@ def drill(folder,image,migration=None):
  return result
 
 if __name__=='__main__':
- parser=argparse.ArgumentParser();parser.add_argument('mode',choices=['health','backup','drill']);parser.add_argument('--url',default='https://crm.digidaraaiagents.com/api/health');parser.add_argument('--dry-run-alert',action='store_true');parser.add_argument('--backup');parser.add_argument('--image',default='crm-test-backend');parser.add_argument('--migration');args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('mode',choices=['health','backup','drill']);parser.add_argument('--url',default='https://crm.digidaraaibusiness.com/api/health');parser.add_argument('--dry-run-alert',action='store_true');parser.add_argument('--backup');parser.add_argument('--image',default='crm-test-backend');parser.add_argument('--migration');args=parser.parse_args()
  try:
   if args.mode=='health':success=health(args.url,args.dry_run_alert)
   elif args.mode=='backup':backup();success=True
