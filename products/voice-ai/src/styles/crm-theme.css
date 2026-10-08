@@ -1,0 +1,177 @@
+/* ============================================================================
+   CRM theme for Voice AI (8 Oct 2026) -- visual only, loaded last.
+   Matches the DigiDARA CRM "indigo + brushed gold" design system in both
+   light and dark mode. Deleting this file (and its import in main.tsx)
+   restores the previous blue Voice AI look. No markup depends on it.
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- tokens */
+:root {
+  /* CRM light palette */
+  --brand-from: #3a258f;
+  --brand-to: #21154d;
+  --accent: #352286;
+  --accent-strong: #21154d;
+  --accent-soft: #eee9ff;
+  --ink: #101828;
+  --muted: #66778a;
+  --surface: #ffffff;
+  --surface-2: #fbf9f5;
+  --page: #f8f5ef;
+  --line: #e5ded2;
+  --success: #32815d;
+  --gold: #c9a24a;
+  --shadow: 0 8px 24px rgba(50, 36, 82, .065);
+  --shadow-hover: 0 14px 30px rgba(50, 36, 82, .13);
+  --radius-lg: 16px;
+  --radius-md: 12px;
+
+  --c-blue: #352286;   --c-blue-soft: #eee9ff;
+  --c-violet: #5b45c6; --c-violet-soft: #f2effa;
+  --c-teal: #0f8d7f;   --c-teal-soft: #e2f7f4;
+  --c-amber: #a87918;  --c-amber-soft: #fbf0d5;
+  --c-rose: #bd3048;   --c-rose-soft: #ffe7ec;
+  --c-sky: #0f8d7f;    --c-sky-soft: #e2f7f4;
+
+  --crm-sidebar-from: #171249;
+  --crm-sidebar-to: #0c0a2d;
+}
+
+:root[data-theme="dark"] {
+  /* CRM dark palette */
+  --brand-from: #6e2fd2;
+  --brand-to: #33208c;
+  --accent: #a85cff;
+  --accent-strong: #f0dcff;
+  --accent-soft: #2d195c;
+  --ink: #fff8e7;
+  --muted: #c4bad4;
+  --surface: #12102c;
+  --surface-2: #181437;
+  --page: #09071b;
+  --line: #33275d;
+  --success: #4fbf8a;
+  --gold: #e1b955;
+  --shadow: 0 10px 28px rgba(0, 0, 0, .3);
+  --shadow-hover: 0 14px 34px rgba(0, 0, 0, .45);
+
+  --c-blue: #a85cff;   --c-blue-soft: #2d195c;
+  --c-violet: #c69bff; --c-violet-soft: #20174d;
+  --c-teal: #4fd1c1;   --c-teal-soft: #123a37;
+  --c-amber: #e1b955;  --c-amber-soft: #3b2a10;
+  --c-rose: #ff7c95;   --c-rose-soft: #401d29;
+  --c-sky: #4fd1c1;    --c-sky-soft: #123a37;
+
+  --crm-sidebar-from: #110d3c;
+  --crm-sidebar-to: #070619;
+}
+
+/* ---------------------------------------------------------------- page */
+html, body, .app-shell, .page-wrap { background: var(--page); }
+body {
+  background:
+    radial-gradient(circle at 85% 0%, rgba(201, 162, 74, .10), transparent 30rem),
+    linear-gradient(180deg, #fffdf9, var(--page));
+}
+:root[data-theme="dark"] body {
+  background:
+    radial-gradient(circle at 84% 0%, rgba(111, 46, 220, .13), transparent 34rem),
+    linear-gradient(180deg, #09071b, #050412);
+}
+.page-wrap { background: transparent; }
+
+/* ---------------------------------------------------------------- sidebar
+   Same in both modes: deep indigo, brushed-gold border, gold active marker. */
+:root body .sidebar,
+:root body .mobile-drawer {
+  top: 4px; bottom: 4px; left: 4px;
+  height: calc(100vh - 8px);
+  color: #f8f1dd;
+  background: linear-gradient(160deg, var(--crm-sidebar-from), var(--crm-sidebar-to) 72%) !important;
+  border: 2px solid var(--gold) !important;
+  border-radius: 16px;
+  box-shadow: 12px 0 34px rgba(25, 18, 68, .14);
+}
+:root body .sidebar .text-slate-950.text-slate-950, :root body .mobile-drawer .text-slate-950.text-slate-950 { color: #fff6d8 !important; }
+:root body .sidebar .text-slate-500.text-slate-500, :root body .mobile-drawer .text-slate-500.text-slate-500 { color: #a9a0c4 !important; }
+:root body .sidebar .nav-groups section > small,
+:root body .mobile-drawer .nav-groups section > small { color: #e2ba5d !important; letter-spacing: .08em; }
+:root body .sidebar .sidebar-link, :root body .mobile-drawer .sidebar-link { color: #d8d2e6 !important; border-radius: 11px; background: transparent; }
+:root body .sidebar .sidebar-link svg, :root body .mobile-drawer .sidebar-link svg { color: #eee7fb !important; }
+:root body .sidebar .sidebar-link:hover, :root body .mobile-drawer .sidebar-link:hover { color: #fff8e6 !important; background: rgba(168, 92, 255, .13) !important; }
+:root body .sidebar .sidebar-link-active, :root body .mobile-drawer .sidebar-link-active,
+:root body .sidebar .sidebar-link-active:hover, :root body .mobile-drawer .sidebar-link-active:hover {
+  color: #fff8e6 !important;
+  background: linear-gradient(90deg, rgba(111, 71, 220, .44), rgba(48, 35, 110, .72)) !important;
+  box-shadow: inset 3px 0 0 var(--gold), 0 8px 22px rgba(0, 0, 0, .2) !important;
+  font-weight: 700;
+}
+:root body .sidebar .sidebar-link-active svg, :root body .mobile-drawer .sidebar-link-active svg { color: #e2ba5d !important; }
+:root body .sidebar .connection-card, :root body .mobile-drawer .connection-card {
+  color: #fff6d8 !important;
+  background: rgba(255, 255, 255, .045) !important;
+  border-color: rgba(201, 162, 74, .35) !important;
+}
+:root body .sidebar .connection-card small { color: #a9a0c4 !important; }
+/* Leave room for the inset, rounded sidebar */
+@media (min-width: 768px) {
+  .topbar { left: 256px !important; }
+  .page-wrap { margin-left: 256px !important; }
+}
+
+/* ---------------------------------------------------------------- top bar */
+:root body .topbar { background: rgba(255, 253, 249, .88) !important; border-color: var(--line) !important; }
+:root[data-theme="dark"] body .topbar { background: rgba(9, 7, 27, .9) !important; }
+:root body .topbar .icon-btn, :root .profile-btn, :root .language-btn, :root .api-health {
+  border-color: var(--line);
+  background: var(--surface);
+}
+:root body .topbar .icon-btn:hover { border-color: rgba(201, 162, 74, .55); }
+
+/* ---------------------------------------------------------------- buttons */
+:root .btn-primary, :root .accent-btn {
+  color: #fff9e8 !important;
+  background: linear-gradient(135deg, #3a258f, #21154d) !important;
+  box-shadow: 0 10px 22px rgba(53, 34, 134, .22) !important;
+  border: 0;
+}
+:root .btn-primary:hover, :root .accent-btn:hover { box-shadow: 0 14px 28px rgba(53, 34, 134, .30) !important; }
+:root[data-theme="dark"] .btn-primary, :root[data-theme="dark"] .accent-btn {
+  background: linear-gradient(135deg, #6e2fd2, #33208c) !important;
+}
+:root .btn-secondary, :root .soft-btn { border-color: var(--line); color: var(--accent); }
+:root .btn-secondary:hover, :root .soft-btn:hover { border-color: rgba(201, 162, 74, .55); }
+
+/* ---------------------------------------------------------------- cards */
+:root .panel, :root .card, :root .profile-card, :root .integration-card {
+  border-color: var(--line) !important;
+  box-shadow: var(--shadow);
+}
+:root .metric {
+  border-color: var(--line) !important;
+  border-top: 2px solid rgba(201, 162, 74, .48) !important;
+  background: linear-gradient(135deg, var(--surface), var(--surface-2));
+  box-shadow: var(--shadow);
+}
+:root .metric:hover { border-color: var(--gold) !important; box-shadow: var(--shadow-hover); }
+:root[data-theme="dark"] .metric {
+  border-color: #30255a !important;
+  border-top-color: rgba(215, 173, 76, .6) !important;
+  background: linear-gradient(135deg, var(--surface), #20174d);
+}
+
+/* ---------------------------------------------------------------- headings, links, focus */
+.page-head h1, .page-heading h1 { color: var(--ink); }
+a { color: inherit; }
+:root input:focus, :root select:focus, :root textarea:focus, :root .field:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent) !important;
+}
+:root ::selection { background: color-mix(in srgb, var(--gold) 35%, transparent); }
+
+/* ---------------------------------------------------------------- floating assistant */
+:root .assistant-fab { background: linear-gradient(135deg, #3a258f, #21154d) !important; color: #fff9e8; }
+:root[data-theme="dark"] .assistant-fab { background: linear-gradient(135deg, #6e2fd2, #33208c) !important; }
+
+/* Inline filter labels ("From", "To", "Alerts only") never break mid-word. */
+.page-wrap label.flex.items-center { white-space: nowrap; }

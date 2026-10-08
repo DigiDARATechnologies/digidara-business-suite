@@ -7,6 +7,7 @@ import "./styles/globals.css";
 import "./styles/layout.css";
 import "./styles/components.css";
 import "./styles/refresh.css";
+import "./styles/crm-theme.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
