@@ -114,7 +114,7 @@ SubscriptionPayment.belongsTo(Expense, { foreignKey: 'expenseId', as: 'expense' 
 // Tenant Associations
 const tenantModels = [
   User, Client, Student, Project, Contract, Invoice, Payment, Expense,
-  Subscription, AuditLog, ReminderConfiguration, ContractTemplate, TenantInvitation,
+  Subscription, AuditLog, ReminderConfiguration, SubscriptionReminderConfiguration, ContractTemplate, TenantInvitation,
   TenantSubscription, UsageCounter, InvoiceSetting, CompanyProfile
 ];
 

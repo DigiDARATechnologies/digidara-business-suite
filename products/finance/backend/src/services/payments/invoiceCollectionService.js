@@ -46,9 +46,7 @@ const notificationRecipients = async (invoice) => {
   return recipients;
 };
 export const runInvoiceCollectionAgent = async (triggeredBy = 'agent', auditContext = null, options = {}) => {
-  const configuration = await getReminderConfiguration(); const today = options.today || todayDateOnly();
-  if (!configuration.invoiceRemindersEnabled) return { totalEvaluated: 0, sentCount: 0, failedCount: 0, skippedCount: 0, details: [{ reason: 'reminders_disabled' }] };
-  
+  const today = options.today || todayDateOnly();
   const whereClause = { invoiceStatus: 'Sent', dueDate: { [Op.ne]: null }, paymentStatus: { [Op.notIn]: ['Paid', 'paid', 'Cancelled', 'cancelled'] } };
   if (options.tenantId) {
     whereClause.tenantId = options.tenantId;
@@ -56,7 +54,11 @@ export const runInvoiceCollectionAgent = async (triggeredBy = 'agent', auditCont
   
   const invoices = await Invoice.findAll({ where: whereClause, include: [{ model: Client, as: 'client', attributes: ['id', 'clientName', 'email', 'status'], required: false }, { model: Student, as: 'student', attributes: ['id', 'name', 'email', 'status'], required: false }, { model: User, as: 'creator', attributes: ['id', 'username', 'email', 'role', 'status'], required: false }] });
   const results = { totalEvaluated: invoices.length, sentCount: 0, failedCount: 0, skippedCount: 0, details: [] };
+  const configurations = new Map();
   for (const invoice of invoices) try {
+    const configuration = configurations.get(invoice.tenantId) || await getReminderConfiguration(invoice.tenantId);
+    configurations.set(invoice.tenantId, configuration);
+    if (!configuration.invoiceRemindersEnabled) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'reminders_disabled' }); continue; }
     if (invoice.clientId && (!invoice.client || String(invoice.client.status || '').toLowerCase() !== 'active')) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'invalid_client' }); continue; }
     if (invoice.studentId && (!invoice.student || String(invoice.student.status || '').toLowerCase() !== 'active')) { results.skippedCount++; results.details.push({ invoiceId: invoice.id, reason: 'invalid_student' }); continue; }
     const position = await getInvoicePaymentPosition(invoice, invoice.tenantId); const evaluation = evaluateInvoiceReminder({ invoice, balanceDue: position.balanceDue, today, configuration });

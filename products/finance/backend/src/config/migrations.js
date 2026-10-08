@@ -48,6 +48,7 @@ import createInvoiceSettings from '../../migrations/20261004000100-create-invoic
 import * as addGoogleIdToUsers from '../../migrations/20261005000000-add-googleid-to-users.js';
 import * as addCompanyProfileLogo from '../../migrations/20261006000100-add-company-profile-logo.js';
 import * as addStudentModuleToggle from '../../migrations/20261008000100-add-student-module-toggle.js';
+import * as scopeReminderConfigurations from '../../migrations/20261008000200-scope-reminder-configurations-to-tenant.js';
 
 export const migrations = Object.freeze([
   ['20260601000100-create-core-operational-schema.js', core],
@@ -99,6 +100,7 @@ export const migrations = Object.freeze([
   ['20261005000000-add-googleid-to-users.js', addGoogleIdToUsers],
   ['20261006000100-add-company-profile-logo.js', addCompanyProfileLogo],
   ['20261008000100-add-student-module-toggle.js', addStudentModuleToggle],
+  ['20261008000200-scope-reminder-configurations-to-tenant.js', scopeReminderConfigurations],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

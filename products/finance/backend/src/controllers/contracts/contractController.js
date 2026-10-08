@@ -207,7 +207,7 @@ export const updateContract = asyncHandler(async (req, res) => {
   if (!req.body.projectId) throw Object.assign(new Error('Project is required.'), { statusCode: 400 });
   const project = await getProject(req.body.projectId, req.user.tenantId);
   const input = validateContractInput({ ...req.body, status: contract.status }, contract);
-  if (input.contractNumber && input.contractNumber !== contract.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
+  if (input.contractNumber && input.contractNumber !== contract.contractNumber && await Contract.findOne({ where: { contractNumber: input.contractNumber, tenantId: req.user.tenantId } })) throw Object.assign(new Error('A contract with this contract number already exists.'), { statusCode: 409 });
   const before = contract.toJSON();
   await sequelize.transaction(async (transaction) => {
     await contract.update({ ...input, projectId: project.id, clientId: project.clientId || null, currentVersion: Number(contract.currentVersion || 1) + 1 }, { transaction });

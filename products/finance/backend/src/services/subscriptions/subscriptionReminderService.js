@@ -54,10 +54,13 @@ export const buildSubscriptionReminderCandidates = (sub, offsets, today, { slot 
 };
 
 export const runSubscriptionReminderAgent = async (triggeredBy = 'agent', auditContext = {}, { subscriptionId = null, tenantId = null } = {}) => {
-  const config = await getReminderConfig(); const summary = { totalEvaluated: 0, sentCount: 0, failedCount: 0, skippedCount: 0, details: [] };
-  if (!config.enabled) return summary;
+  const summary = { totalEvaluated: 0, sentCount: 0, failedCount: 0, skippedCount: 0, details: [] };
   const subscriptions = await Subscription.findAll({ where: { status: ['Active', 'Paused'], remindersEnabled: true, ...(subscriptionId ? { id: subscriptionId } : {}), ...(tenantId ? { tenantId } : {}) } }); const today = todayDateOnly();
+  const configurations = new Map();
   for (const sub of subscriptions) {
+    const config = configurations.get(sub.tenantId) || await getReminderConfig(sub.tenantId);
+    configurations.set(sub.tenantId, config);
+    if (!config.enabled) { summary.skippedCount += 1; summary.details.push({ subscriptionId: sub.id, reason: 'reminders_disabled' }); continue; }
     summary.totalEvaluated += 1; 
     const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
     const companyProfile = await CompanyProfile.findOne({ where: { tenantId: sub.tenantId } }).catch(() => null);

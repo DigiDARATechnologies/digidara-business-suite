@@ -61,10 +61,8 @@ jobs:
           docker rm -f finance-ci-mysql-${{ github.run_id }} 2>/dev/null || true
 
   security:
-    name: Security report (non-blocking)
+    name: Security checks
     needs: [build]
-    if: always()
-    continue-on-error: true # TEMPORARY report-only; make blocking once baseline is clean
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 20
     steps:
@@ -75,19 +73,19 @@ jobs:
       - name: Audit production dependencies
         run: |
           mkdir -p "$RUNNER_TEMP/finance-security"
-          (cd products/finance/backend && npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/finance-security/backend-audit.json") || true
-          (cd products/finance/frontend && npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/finance-security/frontend-audit.json") || true
-          echo "## Finance security (report-only)" >> "$GITHUB_STEP_SUMMARY"
+          (cd products/finance/backend && npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/finance-security/backend-audit.json")
+          (cd products/finance/frontend && npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/finance-security/frontend-audit.json")
+          echo "## Finance security" >> "$GITHUB_STEP_SUMMARY"
           for f in "$RUNNER_TEMP"/finance-security/*audit.json; do echo "- $(basename "$f"): $(grep -o '"high"[[:space:]]*:[[:space:]]*[0-9]*' "$f" | head -1 || true), $(grep -o '"critical"[[:space:]]*:[[:space:]]*[0-9]*' "$f" | head -1 || true)" >> "$GITHUB_STEP_SUMMARY"; done
       - name: Scan Finance images with Trivy
         run: |
           cache="$RUNNER_WORKSPACE/.trivy-finance-cache"; mkdir -p "$cache"
-          for image in digidara-finance-backend:ci-${{ github.run_id }} digidara-finance-frontend:ci-${{ github.run_id }}; do docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$cache:/root/.cache/trivy" aquasec/trivy:0.57.1 image --severity HIGH,CRITICAL --ignore-unfixed "$image" || true; done
+          for image in digidara-finance-backend:ci-${{ github.run_id }} digidara-finance-frontend:ci-${{ github.run_id }}; do docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$cache:/root/.cache/trivy" aquasec/trivy:0.57.1 image --severity HIGH,CRITICAL --ignore-unfixed "$image"; done
           echo "- Trivy cache: $(du -sh "$cache" | awk '{print $1}')" >> "$GITHUB_STEP_SUMMARY"
       - name: Scan changed Finance files for secrets
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" zricethezav/gitleaks:v8.21.2 detect --source=/repo --log-opts="HEAD^..HEAD" --no-banner || true
-          echo "- Gitleaks: completed on changed files; findings are report-only." >> "$GITHUB_STEP_SUMMARY"
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" zricethezav/gitleaks:v8.21.2 detect --source=/repo --log-opts="HEAD^..HEAD" --no-banner
+          echo "- Gitleaks: completed on changed files." >> "$GITHUB_STEP_SUMMARY"
       - name: Clean job containers
         if: always()
         run: docker rm -f finance-ci-mysql-${{ github.run_id }} 2>/dev/null || true
@@ -123,8 +121,7 @@ jobs:
           docker network rm finance-ci-migrate-net-${{ github.run_id }} 2>/dev/null || true
 
   tests:
-    needs: [deploy]
-    if: always()
+    needs: [build, migrate-check]
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 20
     concurrency:
@@ -148,7 +145,6 @@ jobs:
           npm run migrate:up
       - name: Run backend tests
         id: tests
-        continue-on-error: true # TEMPORARY: F-10 known failures; make blocking once green
         run: |
           export TZ=Asia/Kolkata DB_HOST=127.0.0.1 DB_USER=root DB_PASSWORD="$CI_DB_PASSWORD" DB_NAME="$CI_DB_NAME" JWT_SECRET="$CI_JWT_SECRET"
           export DB_PORT=$(docker port finance-ci-mysql-tests-${{ github.run_id }} 3306/tcp | awk -F: '{print $2}')
@@ -157,7 +153,7 @@ jobs:
         if: always()
         run: |
           log="$RUNNER_TEMP/finance-test-${{ github.run_id }}.log"; pass=$(grep -E '^# pass [0-9]+' "$log" | tail -1 | awk '{print $3}' || true); fail=$(grep -E '^# fail [0-9]+' "$log" | tail -1 | awk '{print $3}' || true)
-          echo "## Finance backend tests (report-only F-10 pilot)" >> "$GITHUB_STEP_SUMMARY"; echo "- Result: ${{ steps.tests.outcome }}" >> "$GITHUB_STEP_SUMMARY"; echo "- Passed: ${pass:-unknown}; failed: ${fail:-unknown}" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Finance backend tests" >> "$GITHUB_STEP_SUMMARY"; echo "- Result: ${{ steps.tests.outcome }}" >> "$GITHUB_STEP_SUMMARY"; echo "- Passed: ${pass:-unknown}; failed: ${fail:-unknown}" >> "$GITHUB_STEP_SUMMARY"
       - name: Clean job resources
         if: always()
         run: docker rm -f finance-ci-mysql-tests-${{ github.run_id }} 2>/dev/null || true
@@ -181,7 +177,7 @@ jobs:
         run: docker rm -f finance-ci-realdata-${{ github.run_id }} 2>/dev/null || true
 
   deploy:
-    needs: [build, migrate-check, migrate-check-real-data]
+    needs: [build, security, migrate-check, migrate-check-real-data, tests]
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, digidara-test]
     timeout-minutes: 15

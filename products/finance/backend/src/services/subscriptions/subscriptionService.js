@@ -42,8 +42,9 @@ export const validateSubscription = (body, partial = false) => {
   return body;
 };
 
-export const getReminderConfig = async () => {
-  const [record] = await SubscriptionReminderConfiguration.findOrCreate({ where: { scope: 'global' }, defaults: SUBSCRIPTION_REMINDER_DEFAULTS });
+export const getReminderConfig = async (tenantId) => {
+  assertTenantId(tenantId);
+  const [record] = await SubscriptionReminderConfiguration.findOrCreate({ where: { tenantId, scope: 'tenant' }, defaults: { ...SUBSCRIPTION_REMINDER_DEFAULTS, tenantId } });
   const savedOffsets = Array.isArray(record.reminderOffsets) ? record.reminderOffsets.map(Number).filter(Number.isFinite) : [];
   const requiredOffsets = SUBSCRIPTION_REMINDER_DEFAULTS.reminderOffsets;
   const mergedOffsets = [...new Set([...savedOffsets, ...requiredOffsets])].sort((a, b) => b - a);
@@ -69,13 +70,13 @@ export const listSubscriptions = async (tenantId, { status, search } = {}) => {
   const where = {};
   if (status && ['Active', 'Paused', 'Cancelled'].includes(status)) where.status = status;
   if (search) where[Op.or] = ['name', 'vendor', 'category', 'department', 'responsibleEmail', 'subscribedMobile'].map((field) => ({ [field]: { [Op.like]: `%${search}%` } }));
-  const [rows, config] = await Promise.all([tenantFindAll(Subscription, tenantId, { where, include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }], order: [['nextRenewalDate', 'ASC']] }), getReminderConfig()]);
+  const [rows, config] = await Promise.all([tenantFindAll(Subscription, tenantId, { where, include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }], order: [['nextRenewalDate', 'ASC']] }), getReminderConfig(tenantId)]);
   return rows.map((row) => serializeSubscription(row, config.reminderOffsets));
 };
 export const getSubscription = async (id, tenantId) => {
   const row = tenantId ? await tenantFind(Subscription, id, tenantId, { include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }, { model: SubscriptionPayment, as: 'payments', include: [{ model: Expense, as: 'expense' }] }] }) : await Subscription.findByPk(id, { include: [{ model: User, as: 'responsibleUser', attributes: ['id', 'username', 'email', 'status'] }, { model: SubscriptionPayment, as: 'payments', include: [{ model: Expense, as: 'expense' }] }] });
   if (!row) throw Object.assign(new Error('Subscription not found.'), { statusCode: 404 });
-  const config = await getReminderConfig(); return serializeSubscription(row, config.reminderOffsets);
+  const config = await getReminderConfig(tenantId); return serializeSubscription(row, config.reminderOffsets);
 };
 export const canOperate = (user, sub) => user.role === USER_ROLES.ADMIN || Number(sub.responsibleUserId) === Number(user.id) || Number(sub.createdBy) === Number(user.id);
 

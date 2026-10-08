@@ -1,6 +1,7 @@
 import ReminderConfiguration, { REMINDER_DEFAULTS } from '../../models/ReminderConfiguration.js';
-export const getReminderConfiguration = async () => {
-  const [record] = await ReminderConfiguration.findOrCreate({ where: { scope: 'global' }, defaults: REMINDER_DEFAULTS });
+export const getReminderConfiguration = async (tenantId) => {
+  if (!tenantId) throw Object.assign(new Error('Tenant context is required for reminder settings.'), { statusCode: 500 });
+  const [record] = await ReminderConfiguration.findOrCreate({ where: { tenantId, scope: 'tenant' }, defaults: { ...REMINDER_DEFAULTS, tenantId } });
   if (Number(record.daysBeforeDue) < REMINDER_DEFAULTS.daysBeforeDue) {
     await record.update({ daysBeforeDue: REMINDER_DEFAULTS.daysBeforeDue });
   }
