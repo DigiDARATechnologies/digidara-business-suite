@@ -47,8 +47,14 @@ function isPublicAuthRequest(url = "") {
     .some((path) => url.includes(path));
 }
 
+// Pages anyone may open while signed out. A 401 from the boot-time /auth/me
+// check must not bounce these to /login -- an invitation, password-reset or
+// email-verification link is opened by someone with no session yet (8 Oct
+// 2026: an emailed invite link landed on /login instead of the invite form).
+const PUBLIC_PATHS = new Set(["/", "/signup", "/login", "/forgot-password", "/terms", "/privacy", "/support"]);
+
 function isPublicAuthPage(pathname = "") {
-  return pathname === "/" || pathname === "/signup" || pathname === "/login" || /^\/t\/[^/]+\/login\/?$/.test(pathname);
+  return PUBLIC_PATHS.has(pathname) || /^\/t\/[^/]+\/login\/?$/.test(pathname) || /^\/account\/[^/]+\/?$/.test(pathname);
 }
 
 function cookieValue(name) {
