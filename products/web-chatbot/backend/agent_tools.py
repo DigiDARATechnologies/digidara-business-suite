@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 
 from ai_client import ToolCall
 from handoff import notify_handoff
+from human_reply import set_human_mode
+from lead_capture import capture_enabled
 from lead_service import apply_lead_details, get_or_create_lead
 from models import Agent, Conversation, Lead, Tenant
 
@@ -42,6 +44,14 @@ TOOLS: list[dict] = [
                     "interest": {"type": "string", "description": "What they want, e.g. 'Maldives honeymoon, 2 adults, December'."},
                     "intent_score": {"type": "string", "enum": ["Hot", "Warm", "Cold"], "description": "Hot = ready to buy/book; Warm = interested; Cold = browsing."},
                     "notes": {"type": "string", "description": "One short sentence of useful context for the sales team."},
+                    "fields": {
+                        "type": "object",
+                        "description": (
+                            "Answers for the business's other lead fields listed under LEAD DETAILS, keyed by the field label "
+                            "exactly as listed, e.g. {\"Budget\": \"150000\"}. Only include fields the visitor actually answered."
+                        ),
+                        "additionalProperties": {"type": "string"},
+                    },
                 },
                 "required": ["intent_score"],
             },
@@ -64,6 +74,13 @@ TOOLS: list[dict] = [
         },
     },
 ]
+
+
+def tools_for(agent: Agent) -> list[dict]:
+    """The tools the model is offered: save_lead only exists when the owner turned lead capture on."""
+    if capture_enabled(agent):
+        return TOOLS
+    return [t for t in TOOLS if t["function"]["name"] != "save_lead"]
 
 
 @dataclass
@@ -93,6 +110,8 @@ def execute_tool(ctx: ToolContext, call: ToolCall) -> dict:
 
 
 def _save_lead(ctx: ToolContext, args: dict) -> dict:
+    if not capture_enabled(ctx.agent):
+        return {"ok": False, "error": "lead capture is turned off for this business; do not ask for contact details"}
     if ctx.dry_run:
         return {"ok": True, "simulated": True, "would_save": {k: v for k, v in args.items() if v}}
     lead = ctx.lead or get_or_create_lead(ctx.db, ctx.tenant.id, ctx.conversation, ctx.channel)
@@ -107,6 +126,8 @@ def _save_lead(ctx: ToolContext, args: dict) -> dict:
         interest=args.get("interest"),
         intent_score=args.get("intent_score"),
         notes=args.get("notes"),
+        fields=args.get("fields") if isinstance(args.get("fields"), dict) else None,
+        agent=ctx.agent,
     )
     return {"ok": not result["rejected"], **result}
 
@@ -118,13 +139,16 @@ def _request_human(ctx: ToolContext, args: dict) -> dict:
     first_time = ctx.conversation.handoff_requested_at is None
     ctx.conversation.handoff_requested_at = datetime.now(timezone.utc).replace(tzinfo=None)
     ctx.conversation.handoff_reason = reason
-    lead = ctx.lead or get_or_create_lead(ctx.db, ctx.tenant.id, ctx.conversation, ctx.channel)
+    capture = capture_enabled(ctx.agent)
+    lead = (ctx.lead or get_or_create_lead(ctx.db, ctx.tenant.id, ctx.conversation, ctx.channel)) if capture else None
     ctx.lead = lead
     paused = ctx.channel in ("messenger", "instagram")
     if paused:
-        # Same behaviour as before: the AI stops answering this conversation
-        # until the owner takes over (Contacted is the durable flag).
-        lead.stage = "Contacted"
+        # On Instagram/Messenger the AI stops answering this chat until the owner resumes it ("Resume AI" in
+        # Conversations). This works with or without lead capture; the lead, if there is one, is marked Contacted.
+        set_human_mode(ctx.conversation, True)
+        if lead is not None:
+            lead.stage = "Contacted"
     if first_time:
         db, tenant_id, agent_name, channel, message = ctx.db, ctx.tenant.id, ctx.agent.name, ctx.channel, ctx.last_visitor_message
         ctx.after_commit.append(

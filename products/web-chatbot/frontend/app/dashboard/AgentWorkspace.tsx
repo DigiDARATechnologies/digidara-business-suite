@@ -7,12 +7,13 @@ import {
   LeadCaptureField,
   LeadFieldMode,
   LeadFieldType,
+  PHONE_REGIONS,
   QuickQuestion,
+  fieldRule,
   TONES,
   updateAgent,
   uploadAgentAvatar,
 } from "../../lib/agents";
-import { ChatChannel, SimulatedToolCall, sendTestChatMessage } from "../../lib/chat";
 import {
   KnowledgeSource,
   deleteKnowledgeSource,
@@ -46,18 +47,18 @@ import {
   launchInstagramLogin,
   InstagramConnection as InstagramConnectionType,
 } from "../../lib/instagram";
-import { Button, Card, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
+import { Button, Card, FieldError, IconInstagram, IconMessenger, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 import { buildEmbedSnippet } from "../../lib/embed";
+import ConnectedPopup from "../../components/ConnectedPopup";
+import { ConnectButton, ConnectCard } from "../../components/ConnectCard";
 
-type ChatBubble = { sender: "visitor" | "agent"; text: string; tools?: SimulatedToolCall[] };
-type StepId = "settings" | "knowledge" | "branding" | "leads" | "chat" | "embed" | "whatsapp" | "messenger" | "instagram" | "finish";
+export type StepId = "settings" | "knowledge" | "branding" | "leads" | "embed" | "whatsapp" | "messenger" | "instagram" | "finish";
 
 const WEBSITE_STEPS: { id: StepId; label: string }[] = [
   { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
   { id: "branding", label: "Branding" },
   { id: "leads", label: "Lead capture" },
-  { id: "chat", label: "Test chat" },
   { id: "embed", label: "Go live" },
 ];
 
@@ -65,7 +66,6 @@ const WHATSAPP_STEPS: { id: StepId; label: string }[] = [
   { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
   { id: "leads", label: "Lead capture" },
-  { id: "chat", label: "Test chat" },
   { id: "whatsapp", label: "Connect WhatsApp" },
 ];
 
@@ -73,7 +73,6 @@ const MESSENGER_STEPS: { id: StepId; label: string }[] = [
   { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
   { id: "leads", label: "Lead capture" },
-  { id: "chat", label: "Test chat" },
   { id: "messenger", label: "Connect Messenger" },
 ];
 
@@ -81,7 +80,6 @@ const INSTAGRAM_STEPS: { id: StepId; label: string }[] = [
   { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
   { id: "leads", label: "Lead capture" },
-  { id: "chat", label: "Test chat" },
   { id: "instagram", label: "Connect Instagram" },
 ];
 
@@ -89,33 +87,47 @@ const OTHER_CHANNEL_STEPS: { id: StepId; label: string }[] = [
   { id: "settings", label: "Settings" },
   { id: "knowledge", label: "Knowledge" },
   { id: "leads", label: "Lead capture" },
-  { id: "chat", label: "Test chat" },
   { id: "finish", label: "Finish" },
 ];
 
+/** A panel with a Save button reports whether it holds edits that were not saved yet, so the
+ *  wizard can hold the user on the step until they save. Clears itself when the panel unmounts. */
+function useReportDirty(dirty: boolean, report?: (dirty: boolean) => void) {
+  useEffect(() => {
+    report?.(dirty);
+    return () => report?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
+}
+
+const normFields = (fields: LeadCaptureField[]) => fields.map((f) => [f.key, f.label.trim(), f.type, f.mode]);
+const normQuestions = (qs: QuickQuestion[] | null | undefined) =>
+  (qs || []).map((q) => [q.question.trim(), (q.purpose || "").trim()]).filter((q) => q[0]);
+
 /** How many setup steps an agent on this channel has (shown on its card). */
 export function setupStepCount(channel: string): number {
-  return channel === "website" ? WEBSITE_STEPS.length : 5;
+  return channel === "website" ? WEBSITE_STEPS.length : 4;
 }
 
 export default function AgentWorkspace({
   token,
   agent,
   widgetKey,
-  onMessageSent,
   onAgentUpdated,
   onFinish,
   editing = false,
+  initialStep,
 }: {
   token: string;
   agent: Agent;
   widgetKey: string | null;
-  onMessageSent?: () => void;
   onAgentUpdated?: (updated: Agent) => void;
   onFinish?: () => void;
   /** True once the agent has been fully set up: every step is then freely
    *  clickable (edit mode) instead of unlocking one at a time. */
   editing?: boolean;
+  /** Open on this step (e.g. back from Instagram's login redirect). */
+  initialStep?: StepId;
 }) {
   const steps =
     agent.channel === "website" ? WEBSITE_STEPS
@@ -123,24 +135,31 @@ export default function AgentWorkspace({
     : agent.channel === "messenger" ? MESSENGER_STEPS
     : agent.channel === "instagram" ? INSTAGRAM_STEPS
     : OTHER_CHANNEL_STEPS;
-  const [stepIndex, setStepIndex] = useState(0);
-  const [maxStep, setMaxStep] = useState(editing ? steps.length - 1 : 0);
+  const startIndex = Math.max(0, steps.findIndex((st) => st.id === initialStep));
+  const [stepIndex, setStepIndex] = useState(startIndex);
+  const [maxStep, setMaxStep] = useState(editing || initialStep ? steps.length - 1 : startIndex);
+  const [celebrate, setCelebrate] = useState<string | null>(null);
+  // True while the open step has edits the user has not saved: Back / Next / the stepper stay locked.
+  const [dirty, setDirty] = useState(false);
+  const setLinked = (linked: boolean) => onAgentUpdated?.({ ...agent, channel_connected: linked });
   const [direction, setDirection] = useState<"forward" | "backward">("forward");
 
   // Start a fresh run of the wizard whenever a different agent is opened.
   useEffect(() => {
-    setStepIndex(0);
-    setMaxStep(editing ? steps.length - 1 : 0);
+    setStepIndex(startIndex);
+    setMaxStep(editing || initialStep ? steps.length - 1 : startIndex);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.id, editing]);
 
   function goTo(index: number) {
+    if (dirty) return;
     if (index < 0 || index > steps.length - 1 || index > maxStep) return;
     setDirection(index > stepIndex ? "forward" : "backward");
     setStepIndex(index);
   }
 
   function goNext() {
+    if (dirty) return;
     const next = Math.min(stepIndex + 1, steps.length - 1);
     setDirection("forward");
     setStepIndex(next);
@@ -157,30 +176,40 @@ export default function AgentWorkspace({
       </Card>
 
       <div key={currentId} className={direction === "forward" ? "animate-slide-in-right" : "animate-slide-in-left"}>
-        {currentId === "settings" && <SettingsPanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
-        {currentId === "knowledge" && <KnowledgePanel token={token} agent={agent} />}
-        {currentId === "branding" && <BrandingPanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
-        {currentId === "leads" && <LeadCapturePanel token={token} agent={agent} onUpdated={onAgentUpdated} />}
-        {currentId === "chat" && <TestChatPanel token={token} agent={agent} onMessageSent={onMessageSent} />}
-        {currentId === "embed" && <EmbedPanel token={token} agent={agent} widgetKey={widgetKey} onUpdated={onAgentUpdated} />}
-        {currentId === "whatsapp" && <WhatsAppPanel token={token} agent={agent} />}
-        {currentId === "messenger" && <MessengerPanel token={token} agent={agent} />}
-        {currentId === "instagram" && <InstagramPanel token={token} agent={agent} />}
+        {currentId === "settings" && <SettingsPanel token={token} agent={agent} onUpdated={onAgentUpdated} onDirtyChange={setDirty} />}
+        {currentId === "knowledge" && <KnowledgePanel token={token} agent={agent} onDirtyChange={setDirty} />}
+        {currentId === "branding" && <BrandingPanel token={token} agent={agent} onUpdated={onAgentUpdated} onDirtyChange={setDirty} />}
+        {currentId === "leads" && <LeadCapturePanel token={token} agent={agent} onUpdated={onAgentUpdated} onDirtyChange={setDirty} />}
+        {currentId === "embed" && <EmbedPanel token={token} agent={agent} widgetKey={widgetKey} onUpdated={onAgentUpdated} onDirtyChange={setDirty} />}
+        {currentId === "whatsapp" && <WhatsAppPanel token={token} agent={agent} onConnected={() => { setLinked(true); setCelebrate("WhatsApp"); }} onDisconnected={() => setLinked(false)} onBack={() => onFinish?.()} />}
+        {currentId === "messenger" && <MessengerPanel token={token} agent={agent} onConnected={() => { setLinked(true); setCelebrate("Messenger"); }} onDisconnected={() => setLinked(false)} onBack={() => onFinish?.()} />}
+        {currentId === "instagram" && <InstagramPanel token={token} agent={agent} onConnected={() => { setLinked(true); setCelebrate("Instagram"); }} onDisconnected={() => setLinked(false)} onBack={() => onFinish?.()} />}
         {currentId === "finish" && <FinishPanel channel={agent.channel} />}
       </div>
 
+      {dirty && (
+        <div role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800">
+          <svg className="h-4 w-4 shrink-0" viewBox="0 0 20 20" fill="currentColor">
+            <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 8a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+          </svg>
+          You have unsaved changes. Click the Save button above to continue.
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
-        <Button variant="secondary" onClick={() => goTo(stepIndex - 1)} disabled={stepIndex === 0}>
+        <Button variant="secondary" onClick={() => goTo(stepIndex - 1)} disabled={stepIndex === 0 || dirty}>
           ← Back
         </Button>
         {isLast ? (
-          <Button onClick={() => onFinish?.()}>
+          <Button onClick={() => onFinish?.()} disabled={dirty}>
             {editing ? "Done" : "Finish setup"}
           </Button>
         ) : (
-          <Button onClick={goNext}>Next →</Button>
+          <Button onClick={goNext} disabled={dirty}>Next →</Button>
         )}
       </div>
+
+      {celebrate && <ConnectedPopup channel={celebrate} onClose={() => setCelebrate(null)} onBackToAgents={() => { setCelebrate(null); onFinish?.(); }} />}
     </div>
   );
 }
@@ -273,7 +302,7 @@ function FinishPanel({ channel }: { channel: string }) {
   );
 }
 
-function WhatsAppPanel({ token, agent }: { token: string; agent: Agent }) {
+function WhatsAppPanel({ token, agent, onConnected, onDisconnected, onBack }: { token: string; agent: Agent; onConnected?: () => void; onDisconnected?: () => void; onBack?: () => void }) {
   const [connection, setConnection] = useState<WhatsAppConnectionType | null>(null);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
@@ -307,6 +336,7 @@ function WhatsAppPanel({ token, agent }: { token: string; agent: Agent }) {
         waba_id: result.wabaId,
       });
       setConnection(updated);
+      onConnected?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Connection failed. Please try again.");
     } finally {
@@ -332,6 +362,7 @@ function WhatsAppPanel({ token, agent }: { token: string; agent: Agent }) {
       setTestWabaId("");
       setTestDisplayNumber("");
       setShowTestMode(false);
+      onConnected?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Connection failed. Check the values and try again.");
     } finally {
@@ -344,133 +375,192 @@ function WhatsAppPanel({ token, agent }: { token: string; agent: Agent }) {
     try {
       await disconnectWhatsApp(token, agent.id);
       setConnection({ connected: false, display_phone_number: null, phone_number_id: null, waba_id: null, connected_at: null });
+      onDisconnected?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to disconnect");
     }
   }
 
+  const STEPS = [
+    { title: "Click “Connect WhatsApp”", body: "A secure Meta (Facebook) window opens on top of this page." },
+    { title: "Log in and choose your business", body: "Sign in with Facebook, then pick or create your business portfolio and WhatsApp Business account." },
+    { title: "Add and verify your number", body: "Enter the phone number customers will message. Meta sends a 6-digit code by SMS or call — type it in." },
+    { title: "Finish in the window", body: "Approve the permissions. The window closes by itself and your AI agent starts replying on WhatsApp." },
+  ];
+
   return (
     <Card className="overflow-hidden">
-      <PanelHeader
-        icon={
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.29-1.39a9.87 9.87 0 004.75 1.21h.01c5.46 0 9.9-4.45 9.9-9.9C21.96 6.45 17.5 2 12.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.36-.51.06-1.05.29-3.51-.73-2.96-1.23-4.85-4.23-5-4.43-.14-.19-1.2-1.6-1.2-3.05 0-1.46.76-2.17 1.03-2.47.27-.29.6-.36.8-.36.2 0 .4 0 .58.01.19.01.44-.07.68.53.24.6.83 2.06.9 2.21.07.15.11.32.02.51-.09.19-.14.3-.28.46-.14.16-.29.36-.42.48-.14.13-.28.28-.12.55.16.27.71 1.16 1.51 1.88 1.04.93 1.91 1.22 2.19 1.36.28.14.44.12.6-.07.16-.19.68-.79.86-1.06.18-.27.36-.22.6-.13.24.09 1.53.72 1.79.85.26.13.44.19.5.3.06.11.06.6-.18 1.28z" />
-          </svg>
-        }
-        title="Connect WhatsApp"
-        subtitle="Link a WhatsApp Business number so this agent can chat with customers on WhatsApp."
-      />
+      {/* Brand banner */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 px-6 py-7 text-white">
+        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-white/10 blur-2xl" />
+        <div className="relative flex items-center gap-4">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/30 backdrop-blur">
+            <svg className="h-8 w-8" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.29-1.39a9.87 9.87 0 004.75 1.21h.01c5.46 0 9.9-4.45 9.9-9.9C21.96 6.45 17.5 2 12.04 2zm5.8 14.03c-.24.68-1.4 1.3-1.93 1.36-.51.06-1.05.29-3.51-.73-2.96-1.23-4.85-4.23-5-4.43-.14-.19-1.2-1.6-1.2-3.05 0-1.46.76-2.17 1.03-2.47.27-.29.6-.36.8-.36.2 0 .4 0 .58.01.19.01.44-.07.68.53.24.6.83 2.06.9 2.21.07.15.11.32.02.51-.09.19-.14.3-.28.46-.14.16-.29.36-.42.48-.14.13-.28.28-.12.55.16.27.71 1.16 1.51 1.88 1.04.93 1.91 1.22 2.19 1.36.28.14.44.12.6-.07.16-.19.68-.79.86-1.06.18-.27.36-.22.6-.13.24.09 1.53.72 1.79.85.26.13.44.19.5.3.06.11.06.6-.18 1.28z" />
+            </svg>
+          </span>
+          <div>
+            <h3 className="text-xl font-bold">Connect WhatsApp</h3>
+            <p className="mt-0.5 text-sm text-emerald-50/90">Let your AI agent answer customers on your WhatsApp Business number, 24/7.</p>
+          </div>
+        </div>
+      </div>
 
-      <div className="flex flex-col gap-5 p-6">
+      <div className="p-6">
         {loading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-400">
+          <div className="flex items-center gap-2 py-6 text-sm text-slate-400">
             <Spinner className="h-4 w-4" /> Checking connection status...
           </div>
         ) : connection?.connected ? (
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-800">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Connected
-              </p>
-              <p className="mt-0.5 truncate text-sm text-emerald-700">
-                {connection.display_phone_number || connection.phone_number_id}
+          <div className="flex flex-col items-center gap-4 py-4 text-center">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+              <svg className="h-8 w-8" viewBox="0 0 20 20" fill="currentColor">
+                <path fillRule="evenodd" d="M16.704 5.29a1 1 0 010 1.42l-7.25 7.25a1 1 0 01-1.42 0L3.296 9.22a1 1 0 011.42-1.42l4.03 4.03 6.54-6.54a1 1 0 011.418 0z" clipRule="evenodd" />
+              </svg>
+            </span>
+            <div>
+              <p className="text-lg font-bold text-slate-900">WhatsApp is connected</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Customers who message{" "}
+                <strong className="text-slate-800">{connection.display_phone_number || connection.phone_number_id}</strong>{" "}
+                now get replies from your AI agent.
               </p>
             </div>
-            <Button variant="secondary" onClick={handleDisconnect} className="shrink-0">
-              Disconnect
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {onBack && <Button onClick={onBack}>← Back to agents</Button>}
+              <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
+            </div>
           </div>
         ) : (
-          <>
-            <div className="flex flex-col gap-2">
-              <Button onClick={handleEmbeddedSignup} loading={connecting}>
-                {connecting ? "Connecting..." : "Connect WhatsApp"}
-              </Button>
-              <p className="text-xs text-slate-400">
-                Opens Meta&apos;s secure signup popup. Requires a Facebook Business account that manages a WhatsApp
-                Business number.
-              </p>
+          <div className="grid gap-8 lg:grid-cols-5">
+            {/* How it works */}
+            <div className="lg:col-span-3">
+              <p className="mb-4 text-xs font-bold uppercase tracking-wider text-slate-400">How the connection works</p>
+              <ol className="relative flex flex-col gap-5">
+                <span aria-hidden className="absolute bottom-3 left-[15px] top-3 w-px bg-gradient-to-b from-emerald-300 to-emerald-100" />
+                {STEPS.map((step, i) => (
+                  <li key={step.title} className="relative flex gap-4">
+                    <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-sm font-bold text-white shadow-md shadow-emerald-500/30">
+                      {i + 1}
+                    </span>
+                    <div className="pt-0.5">
+                      <p className="text-sm font-semibold text-slate-900">{step.title}</p>
+                      <p className="mt-0.5 text-sm leading-6 text-slate-500">{step.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+
+              <div className="mt-7 rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Set up your business profile in the same window</p>
+                <p className="mt-1.5 text-sm leading-6 text-slate-500">
+                  While Meta&apos;s window is open you can also present your business professionally to customers. You can review and change:
+                </p>
+                <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {[
+                    "Your business portfolio and WhatsApp Business account",
+                    "Your business display name",
+                    "Your business category, such as Travel, Retail or Restaurant",
+                    "A short business description and your website",
+                  ].map((item) => (
+                    <li key={item} className="flex gap-2 rounded-lg bg-white px-3 py-2 text-xs font-medium leading-5 text-slate-600 ring-1 ring-slate-200">
+                      <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs text-slate-400">You can edit your profile and category again at any time in Meta&apos;s WhatsApp Manager.</p>
+              </div>
             </div>
 
-            <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
-              <strong>Not yet approved for customer numbers?</strong> Meta&apos;s{" "}
-              <code className="rounded bg-amber-100/80 px-1 py-0.5 font-mono">whatsapp_business_management</code>{" "}
-              review can take time. Until it&apos;s approved, use{" "}
+            {/* Action */}
+            <div className="flex flex-col gap-4 lg:col-span-2">
+              <div className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Before you start</p>
+                <ul className="mt-3 flex flex-col gap-2.5 text-sm text-slate-600">
+                  {[
+                    "A Facebook account that manages your business",
+                    "A phone number that can receive an SMS or call. If it is already on the WhatsApp app, Meta will guide you to move it",
+                    "Pop-ups allowed for this site",
+                  ].map((item) => (
+                    <li key={item} className="flex gap-2.5">
+                      <svg className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" viewBox="0 0 20 20" fill="currentColor">
+                        <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
+                      </svg>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setShowTestMode((s) => !s)}
-                className="font-semibold underline underline-offset-2"
+                onClick={handleEmbeddedSignup}
+                disabled={connecting}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-5 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-500/30 transition hover:-translate-y-px hover:shadow-emerald-500/50 disabled:cursor-not-allowed disabled:opacity-70"
               >
-                test mode
-              </button>{" "}
-              below with your app&apos;s free WhatsApp test number to verify the whole flow end to end.
+                {connecting ? <Spinner className="h-4 w-4" /> : (
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.29-1.39a9.87 9.87 0 004.75 1.21h.01c5.46 0 9.9-4.45 9.9-9.9C21.96 6.45 17.5 2 12.04 2z" />
+                  </svg>
+                )}
+                {connecting ? "Waiting for Meta window..." : "Connect WhatsApp"}
+              </button>
+              <p className="-mt-2 text-center text-xs text-slate-400">Secure sign-in handled by Meta. We never see your Facebook password.</p>
+
+              <button
+                type="button"
+                onClick={() => setShowTestMode((v) => !v)}
+                className="self-center text-[11px] font-medium text-slate-400 underline-offset-2 transition hover:text-slate-600 hover:underline"
+              >
+                {showTestMode ? "Hide advanced options" : "Advanced: connect with a test number"}
+              </button>
             </div>
 
             {showTestMode && (
-              <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+              <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 lg:col-span-5">
                 <p className="text-xs text-slate-500">
-                  From the Meta App Dashboard: <strong>WhatsApp → API Setup</strong>. Copy the test number&apos;s
-                  Phone number ID, WhatsApp Business Account ID, and temporary access token.
+                  For developers: in the Meta App Dashboard open <strong>WhatsApp → API Setup</strong> and copy the test number&apos;s
+                  Phone number ID, WhatsApp Business Account ID and temporary access token.
                 </p>
-                <div>
-                  <Label htmlFor="wa-test-phone-id">Phone number ID</Label>
-                  <Input
-                    id="wa-test-phone-id"
-                    type="text"
-                    required
-                    value={testPhoneNumberId}
-                    onChange={(e) => setTestPhoneNumberId(e.target.value)}
-                    placeholder="e.g. 109876543210987"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="wa-test-waba-id">WhatsApp Business Account ID</Label>
-                  <Input
-                    id="wa-test-waba-id"
-                    type="text"
-                    required
-                    value={testWabaId}
-                    onChange={(e) => setTestWabaId(e.target.value)}
-                    placeholder="e.g. 123456789012345"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="wa-test-token">Temporary access token</Label>
-                  <Input
-                    id="wa-test-token"
-                    type="password"
-                    required
-                    value={testAccessToken}
-                    onChange={(e) => setTestAccessToken(e.target.value)}
-                    placeholder="EAAG..."
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="wa-test-display">Display number (optional)</Label>
-                  <Input
-                    id="wa-test-display"
-                    type="text"
-                    value={testDisplayNumber}
-                    onChange={(e) => setTestDisplayNumber(e.target.value)}
-                    placeholder="+1 555 000 0000"
-                  />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="wa-test-phone-id">Phone number ID</Label>
+                    <Input id="wa-test-phone-id" type="text" required value={testPhoneNumberId} onChange={(e) => setTestPhoneNumberId(e.target.value)} placeholder="e.g. 109876543210987" />
+                  </div>
+                  <div>
+                    <Label htmlFor="wa-test-waba-id">WhatsApp Business Account ID</Label>
+                    <Input id="wa-test-waba-id" type="text" required value={testWabaId} onChange={(e) => setTestWabaId(e.target.value)} placeholder="e.g. 123456789012345" />
+                  </div>
+                  <div>
+                    <Label htmlFor="wa-test-token">Temporary access token</Label>
+                    <Input id="wa-test-token" type="password" required value={testAccessToken} onChange={(e) => setTestAccessToken(e.target.value)} placeholder="EAAG..." />
+                  </div>
+                  <div>
+                    <Label htmlFor="wa-test-display">Display number (optional)</Label>
+                    <Input id="wa-test-display" type="text" value={testDisplayNumber} onChange={(e) => setTestDisplayNumber(e.target.value)} placeholder="+1 555 000 0000" />
+                  </div>
                 </div>
                 <Button type="submit" variant="secondary" loading={connecting} className="self-start">
                   {connecting ? "Connecting..." : "Connect test number"}
                 </Button>
               </form>
             )}
-          </>
+          </div>
         )}
 
-        <FieldError>{error}</FieldError>
+        {error && (
+          <div className="mt-5 rounded-xl border border-red-100 bg-red-50 px-4 py-3">
+            <FieldError>{error}</FieldError>
+            <p className="mt-1 text-xs text-red-500/80">If the Meta window did not open, allow pop-ups for this site and try again.</p>
+          </div>
+        )}
       </div>
     </Card>
   );
 }
 
-function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
+function MessengerPanel({ token, agent, onConnected, onDisconnected, onBack }: { token: string; agent: Agent; onConnected?: () => void; onDisconnected?: () => void; onBack?: () => void }) {
   const [connection, setConnection] = useState<MessengerConnectionType | null>(null);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
@@ -503,6 +593,7 @@ function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
   async function connectPage(choices: MessengerPages, pageId: string) {
     setConnection(await connectMessenger(token, agent.id, { selection_token: choices.selection_token, page_id: pageId }));
     setPageChoices(null);
+    onConnected?.();
   }
 
   async function handlePickPage(pageId: string) {
@@ -517,68 +608,95 @@ function MessengerPanel({ token, agent }: { token: string; agent: Agent }) {
     e.preventDefault(); setError(null); setConnecting(true);
     try {
       setConnection(await connectMessenger(token, agent.id, { access_token: accessToken.trim(), page_id: pageId.trim(), page_name: pageName.trim() || undefined }));
-      setAccessToken(""); setPageId(""); setPageName(""); setShowTestMode(false);
+      setAccessToken(""); setPageId(""); setPageName(""); setShowTestMode(false); onConnected?.();
     } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
     finally { setConnecting(false); }
   }
 
   async function handleDisconnect() {
     setError(null);
-    try { await disconnectMessenger(token, agent.id); setConnection({ connected: false, page_id: null, page_name: null, connected_at: null }); }
+    try { await disconnectMessenger(token, agent.id); setConnection({ connected: false, page_id: null, page_name: null, connected_at: null }); onDisconnected?.(); }
     catch (err) { setError(err instanceof Error ? err.message : "Failed to disconnect"); }
   }
 
+  const picker = pageChoices && (
+    <div className="mx-auto flex max-w-xl flex-col gap-3">
+      <div className="text-center">
+        <p className="text-base font-bold text-slate-900">Which Facebook Page should this agent reply on?</p>
+        <p className="mt-1 text-sm text-slate-500">Pick the Page your customers message.</p>
+      </div>
+      {pageChoices.pages.map((page) => (
+        <button
+          key={page.id}
+          type="button"
+          disabled={connecting}
+          onClick={() => handlePickPage(page.id)}
+          className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3.5 text-left transition hover:border-blue-400 hover:bg-blue-50/50 disabled:opacity-60"
+        >
+          <span className="text-sm font-semibold text-slate-800">{page.name || page.id}</span>
+          <span className="text-xs font-bold text-blue-600">{connecting ? "Connecting..." : "Connect →"}</span>
+        </button>
+      ))}
+      <button type="button" onClick={() => setPageChoices(null)} className="self-center text-xs font-semibold text-slate-500 underline">Cancel</button>
+    </div>
+  );
+
   return (
-    <Card className="overflow-hidden">
-      <PanelHeader
-        icon={<span className="text-xl font-bold">m</span>}
-        title="Connect Messenger"
-        subtitle="Link a Facebook Page so this agent can chat with visitors on Messenger."
-      />
-      <div className="flex flex-col gap-5 p-6">
-        {loading ? <div className="flex items-center gap-2 text-sm text-slate-400"><Spinner className="h-4 w-4" /> Checking connection status...</div>
-        : connection?.connected ? (
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
-            <div><p className="text-sm font-semibold text-emerald-800">Connected</p><p className="text-sm text-emerald-700">{connection.page_name || connection.page_id}</p></div>
-            <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
-          </div>
-        ) : pageChoices ? (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm font-semibold text-slate-700">Which Facebook Page should this agent reply on?</p>
-            {pageChoices.pages.map((page) => (
-              <button
-                key={page.id}
-                type="button"
-                disabled={connecting}
-                onClick={() => handlePickPage(page.id)}
-                className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-left hover:border-indigo-400 hover:bg-indigo-50/50 disabled:opacity-60"
-              >
-                <span className="text-sm font-medium text-slate-800">{page.name || page.id}</span>
-                <span className="text-xs font-semibold text-indigo-600">Connect</span>
-              </button>
-            ))}
-            <button type="button" onClick={() => setPageChoices(null)} className="self-start text-xs font-semibold text-slate-500 underline">Cancel</button>
-          </div>
-        ) : <>
-          <div className="flex flex-col gap-2">
-            <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Messenger"}</Button>
-            <p className="text-xs text-slate-400">Log in with Facebook and choose the Page you manage.</p>
-          </div>
-          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test Page token</button>
-          {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+    <ConnectCard
+      tone="messenger"
+      icon={<IconMessenger className="h-9 w-9" />}
+      title="Connect Facebook Messenger"
+      subtitle="Let your AI agent answer messages sent to your Facebook Page, 24/7."
+      status={loading ? "loading" : connection?.connected ? "connected" : "idle"}
+      connectedTitle="Messenger is connected"
+      connectedBody={<>Messages sent to <strong className="text-slate-800">{connection?.page_name || connection?.page_id}</strong> now get replies from your AI agent.</>}
+      onBack={onBack}
+      onDisconnect={handleDisconnect}
+      steps={[
+        { title: "Click “Connect Messenger”", body: "A secure Facebook window opens on top of this page." },
+        { title: "Log in with Facebook", body: "Sign in with the account that manages your business Page and allow Digidara to read and reply to its messages." },
+        { title: "Choose your Page", body: "Select the Facebook Page your customers message. If you manage only one, it is picked for you." },
+        { title: "Done", body: "The window closes by itself and your AI agent starts answering on Messenger." },
+      ]}
+      requirements={[
+        "A Facebook account that is an admin of your business Page",
+        "Messaging turned on for that Page",
+        "Pop-ups allowed for this site",
+      ]}
+      focus={picker || undefined}
+      action={
+        <>
+          <ConnectButton tone="messenger" loading={connecting} onClick={handleLogin}>
+            {connecting ? "Waiting for Facebook window..." : "Connect Messenger"}
+          </ConnectButton>
+          <p className="-mt-2 text-center text-xs text-slate-400">Secure sign-in handled by Facebook. We never see your password.</p>
+          <button
+            type="button"
+            onClick={() => setShowTestMode((v) => !v)}
+            className="self-center text-[11px] font-medium text-slate-400 underline-offset-2 transition hover:text-slate-600 hover:underline"
+          >
+            {showTestMode ? "Hide advanced options" : "Advanced: connect with a Page token"}
+          </button>
+        </>
+      }
+      extra={showTestMode && (
+        <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+          <p className="text-xs text-slate-500">For developers: paste a Page ID and a Page access token from the Meta App Dashboard.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
             <div><Label htmlFor="messenger-page-id">Page ID</Label><Input id="messenger-page-id" required value={pageId} onChange={(e) => setPageId(e.target.value)} /></div>
             <div><Label htmlFor="messenger-page-name">Page name (optional)</Label><Input id="messenger-page-name" value={pageName} onChange={(e) => setPageName(e.target.value)} /></div>
             <div><Label htmlFor="messenger-token">Page access token</Label><Input id="messenger-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
-            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test Page</Button>
-          </form>}
-        </>}
-        <FieldError>{error}</FieldError>
-      </div>
-    </Card>
+          </div>
+          <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect Page</Button>
+        </form>
+      )}
+      error={error}
+      errorHint="If the Facebook window did not open, allow pop-ups for this site and try again."
+    />
   );
 }
 
-function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
+function InstagramPanel({ token, agent, onConnected, onDisconnected, onBack }: { token: string; agent: Agent; onConnected?: () => void; onDisconnected?: () => void; onBack?: () => void }) {
   const [connection, setConnection] = useState<InstagramConnectionType | null>(null);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
@@ -586,10 +704,22 @@ function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
   const [showTestMode, setShowTestMode] = useState(false);
   const [igAccountId, setIgAccountId] = useState("");
   const [accessToken, setAccessToken] = useState("");
+  // True while we are completing the connection after Instagram sent the user back to us.
+  const [finishing, setFinishing] = useState(
+    () => {
+      if (typeof window === "undefined") return false;
+      const q = new URLSearchParams(window.location.search);
+      return q.get("state") === agent.id && Boolean(q.get("code") || q.get("error"));
+    },
+  );
+  // The status lookup and the code exchange run side by side; the lookup (which still says "not
+  // connected") must never overwrite the result of the exchange if it happens to finish later.
+  const exchangeStarted = useRef(false);
 
   useEffect(() => {
     setLoading(true);
-    getInstagramConnection(token, agent.id).then(setConnection)
+    getInstagramConnection(token, agent.id)
+      .then((c) => { if (!exchangeStarted.current) setConnection(c); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load connection status"))
       .finally(() => setLoading(false));
   }, [token, agent.id]);
@@ -602,13 +732,20 @@ function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
     const params = new URLSearchParams(window.location.search);
     const code = params.get("code");
     const state = params.get("state");
-    if (!code || state !== agent.id) return;
+    if (state !== agent.id || (!code && !params.get("error"))) return;
     window.history.replaceState({}, "", window.location.pathname);
+    if (!code) {
+      // The user cancelled, or Instagram refused the login.
+      setError(params.get("error_description") || "Instagram login was cancelled. You can try connecting again.");
+      setFinishing(false);
+      return;
+    }
+    exchangeStarted.current = true;
     setError(null); setConnecting(true);
     connectInstagram(token, agent.id, { code, redirect_uri: getOAuthRedirectUri() })
-      .then(setConnection)
+      .then((c) => { setConnection(c); onConnected?.(); })
       .catch((err) => setError(err instanceof Error ? err.message : "Connection failed."))
-      .finally(() => setConnecting(false));
+      .finally(() => { setConnecting(false); setFinishing(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -621,50 +758,65 @@ function InstagramPanel({ token, agent }: { token: string; agent: Agent }) {
     e.preventDefault(); setError(null); setConnecting(true);
     try {
       setConnection(await connectInstagram(token, agent.id, { access_token: accessToken.trim(), ig_account_id: igAccountId.trim() }));
-      setAccessToken(""); setIgAccountId(""); setShowTestMode(false);
+      setAccessToken(""); setIgAccountId(""); setShowTestMode(false); onConnected?.();
     } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
     finally { setConnecting(false); }
   }
 
   async function handleDisconnect() {
     setError(null);
-    try { await disconnectInstagram(token, agent.id); setConnection({ connected: false, ig_account_id: null, ig_username: null, connected_at: null }); }
+    try { await disconnectInstagram(token, agent.id); setConnection({ connected: false, ig_account_id: null, ig_username: null, connected_at: null }); onDisconnected?.(); }
     catch (err) { setError(err instanceof Error ? err.message : "Failed to disconnect"); }
   }
 
   return (
-    <Card className="overflow-hidden">
-      <PanelHeader
-        icon={<span className="text-xl font-bold">ig</span>}
-        title="Connect Instagram"
-        subtitle="Link an Instagram Professional (Business or Creator) account so this agent can chat with visitors on Instagram."
-      />
-      <div className="flex flex-col gap-5 p-6">
-        {loading ? <div className="flex items-center gap-2 text-sm text-slate-400"><Spinner className="h-4 w-4" /> Checking connection status...</div>
-        : connection?.connected ? (
-          <div className="flex items-center justify-between gap-4 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
-            <div><p className="text-sm font-semibold text-emerald-800">Connected</p><p className="text-sm text-emerald-700">@{connection.ig_username || connection.ig_account_id}</p></div>
-            <Button variant="secondary" onClick={handleDisconnect}>Disconnect</Button>
-          </div>
-        ) : <>
-          <div className="flex flex-col gap-2">
-            <Button onClick={handleLogin} loading={connecting}>{connecting ? "Connecting..." : "Connect Instagram"}</Button>
-            <p className="text-xs text-slate-400">Redirects to Instagram to log in with your Professional (Business or Creator) account — no Facebook Page needed.</p>
-          </div>
-          <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
-            <strong>Not a Professional account yet?</strong> In Instagram, go to Settings &gt; Account type and tools &gt;
-            Switch to professional account before connecting.
-          </div>
-          <button type="button" onClick={() => setShowTestMode((value) => !value)} className="self-start text-xs font-semibold text-indigo-600 underline">Use a test access token</button>
-          {showTestMode && <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+    <ConnectCard
+      tone="instagram"
+      icon={<IconInstagram className="h-9 w-9" />}
+      title="Connect Instagram"
+      subtitle="Let your AI agent answer Instagram direct messages, 24/7."
+      status={finishing ? "finishing" : loading ? "loading" : connection?.connected ? "connected" : "idle"}
+      finishingText="Finishing your Instagram connection..."
+      connectedTitle="Instagram is connected"
+      connectedBody={<>Direct messages sent to <strong className="text-slate-800">@{connection?.ig_username || connection?.ig_account_id}</strong> now get replies from your AI agent.</>}
+      onBack={onBack}
+      onDisconnect={handleDisconnect}
+      steps={[
+        { title: "Click “Connect Instagram”", body: "You are taken to Instagram's secure login page. This page closes for a moment." },
+        { title: "Log in and allow access", body: "Sign in with your Professional (Business or Creator) account and allow Digidara to read and reply to your messages." },
+        { title: "You come straight back here", body: "Instagram sends you back to this page and the connection finishes automatically. No Facebook Page is needed." },
+      ]}
+      requirements={[
+        "An Instagram Professional account (Business or Creator). In Instagram: Settings → Account type and tools → Switch to professional account",
+        "Message access allowed: Settings → Messages and story replies → Connected tools → Allow access to messages",
+      ]}
+      action={
+        <>
+          <ConnectButton tone="instagram" loading={connecting} onClick={handleLogin}>
+            {connecting ? "Connecting..." : "Connect Instagram"}
+          </ConnectButton>
+          <p className="-mt-2 text-center text-xs text-slate-400">Secure sign-in handled by Instagram. We never see your password.</p>
+          <button
+            type="button"
+            onClick={() => setShowTestMode((v) => !v)}
+            className="self-center text-[11px] font-medium text-slate-400 underline-offset-2 transition hover:text-slate-600 hover:underline"
+          >
+            {showTestMode ? "Hide advanced options" : "Advanced: connect with an access token"}
+          </button>
+        </>
+      }
+      extra={showTestMode && (
+        <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+          <p className="text-xs text-slate-500">For developers: paste an Instagram account ID and its access token from the Meta App Dashboard.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
             <div><Label htmlFor="instagram-account-id">Instagram account ID</Label><Input id="instagram-account-id" required value={igAccountId} onChange={(e) => setIgAccountId(e.target.value)} /></div>
             <div><Label htmlFor="instagram-token">Access token</Label><Input id="instagram-token" type="password" required value={accessToken} onChange={(e) => setAccessToken(e.target.value)} /></div>
-            <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect test account</Button>
-          </form>}
-        </>}
-        <FieldError>{error}</FieldError>
-      </div>
-    </Card>
+          </div>
+          <Button type="submit" variant="secondary" loading={connecting} className="self-start">Connect account</Button>
+        </form>
+      )}
+      error={error}
+    />
   );
 }
 
@@ -682,7 +834,7 @@ function PanelHeader({ icon, title, subtitle }: { icon: React.ReactNode; title: 
   );
 }
 
-function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
+function KnowledgePanel({ token, agent, onDirtyChange }: { token: string; agent: Agent; onDirtyChange?: (dirty: boolean) => void }) {
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [pastedText, setPastedText] = useState("");
@@ -693,6 +845,8 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
   const [uploading, setUploading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Text pasted but not yet added counts as an unsaved edit.
+  useReportDirty(pastedText.trim() !== "" || sourceName.trim() !== "", onDirtyChange);
 
   function refresh() {
     setLoading(true);
@@ -937,179 +1091,18 @@ function KnowledgePanel({ token, agent }: { token: string; agent: Agent }) {
   );
 }
 
-const TEST_CHANNELS: { id: ChatChannel; label: string }[] = [
-  { id: "website", label: "Website" },
-  { id: "whatsapp", label: "WhatsApp" },
-  { id: "instagram", label: "Instagram" },
-  { id: "messenger", label: "Messenger" },
-];
-
-function TestChatPanel({
-  token,
-  agent,
-  onMessageSent,
-}: {
-  token: string;
-  agent: Agent;
-  onMessageSent?: () => void;
-}) {
-  // The same engine answers on every channel, so the owner can try each channel's style
-  // and behaviour here. Lead saving and human handoff are simulated (nothing is stored or emailed).
-  const [channel, setChannel] = useState<ChatChannel>(agent.channel as ChatChannel);
-  const [session, setSession] = useState(() => crypto.randomUUID());
-  const [threads, setThreads] = useState<Record<string, ChatBubble[]>>({});
-  const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const messages = threads[channel] ?? [];
-  const visitorId = `test-${channel}-${session}`;
-
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, sending, channel]);
-
-  function push(forChannel: ChatChannel, bubble: ChatBubble) {
-    setThreads((prev) => ({ ...prev, [forChannel]: [...(prev[forChannel] ?? []), bubble] }));
-  }
-
-  async function handleSend(e: FormEvent) {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text) return;
-    const sendChannel = channel;
-    setError(null);
-    setInput("");
-    push(sendChannel, { sender: "visitor", text });
-    setSending(true);
-    try {
-      const res = await sendTestChatMessage(token, agent.id, visitorId, text, sendChannel);
-      push(sendChannel, { sender: "agent", text: res.reply, tools: res.tool_calls ?? undefined });
-      onMessageSent?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to get a reply");
-    } finally {
-      setSending(false);
-    }
-  }
-
-  function handleNewChat() {
-    setThreads({});
-    setSession(crypto.randomUUID());
-    setError(null);
-  }
-
-  return (
-    <Card className="flex flex-col overflow-hidden">
-      <PanelHeader
-        icon={
-          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-            <path
-              fillRule="evenodd"
-              d="M10 2c-4.42 0-8 2.91-8 6.5 0 1.75.87 3.34 2.28 4.5-.09.72-.32 1.68-.98 2.6a.5.5 0 00.54.77c1.35-.34 2.4-.94 3.1-1.42.65.15 1.34.23 2.06.23 4.42 0 8-2.91 8-6.5S14.42 2 10 2z"
-              clipRule="evenodd"
-            />
-          </svg>
-        }
-        title={`Test chat with ${agent.name}`}
-        subtitle="Try it out as if you were a customer on any channel."
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
-        <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Channel to simulate">
-          <span className="mr-1 text-xs font-medium text-slate-400">Simulate</span>
-          {TEST_CHANNELS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={channel === c.id}
-              onClick={() => setChannel(c.id)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                channel === c.id ? "bg-indigo-600 text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-        <button type="button" onClick={handleNewChat} className="text-xs font-medium text-indigo-600 transition hover:text-indigo-700">
-          New chat
-        </button>
-      </div>
-
-      <div ref={scrollRef} className="thin-scrollbar flex h-80 flex-col gap-3 overflow-y-auto p-5">
-        {messages.length === 0 && (
-          <p className="m-auto text-center text-sm text-slate-400">Say hello to start the conversation.</p>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={`flex flex-col gap-1 ${m.sender === "visitor" ? "items-end" : "items-start"}`}>
-            <div
-              className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${
-                m.sender === "visitor"
-                  ? "rounded-br-sm bg-indigo-600 text-white"
-                  : "rounded-bl-sm bg-slate-100 text-slate-800"
-              }`}
-            >
-              {m.text}
-            </div>
-            {m.tools && m.tools.length > 0 && (
-              <div className="flex max-w-[80%] flex-wrap gap-1.5">
-                {m.tools.map((t, j) => (
-                  <span
-                    key={j}
-                    title={JSON.stringify(t.arguments)}
-                    className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700"
-                  >
-                    {t.name === "save_lead" ? "Lead would be saved" : t.name === "request_human_agent" ? "Human handoff would be requested" : t.name} · simulated
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-        {sending && (
-          <div className="flex justify-start">
-            <div className="flex items-center gap-1 rounded-2xl rounded-bl-sm bg-slate-100 px-4 py-2.5">
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.3s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.15s]" />
-              <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" />
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="border-t border-slate-100 p-4">
-        <FieldError>{error}</FieldError>
-        <form onSubmit={handleSend} className="flex gap-2">
-          <Input
-            type="text"
-            placeholder="Type a message..."
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            className="flex-1"
-          />
-          <Button type="submit" disabled={sending || !input.trim()} aria-label="Send message" className="px-4">
-            <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-              <path d="M3.105 2.289a.75.75 0 00-.826.95l1.414 4.925A1.5 1.5 0 005.135 9.25h6.115a.75.75 0 010 1.5H5.135a1.5 1.5 0 00-1.442 1.086l-1.414 4.926a.75.75 0 00.826.95 28.897 28.897 0 0015.293-7.155.75.75 0 000-1.114A28.897 28.897 0 003.105 2.289z" />
-            </svg>
-          </Button>
-        </form>
-      </div>
-    </Card>
-  );
-}
-
 function EmbedPanel({
   token,
   agent,
   widgetKey,
   onUpdated,
+  onDirtyChange,
 }: {
   token: string;
   agent: Agent;
   widgetKey: string | null;
   onUpdated?: (updated: Agent) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -1140,7 +1133,7 @@ function EmbedPanel({
       />
 
       <div className="flex flex-col gap-4 p-5">
-        <AllowedDomainsEditor token={token} agent={agent} onUpdated={onUpdated} />
+        <AllowedDomainsEditor token={token} agent={agent} onUpdated={onUpdated} onDirtyChange={onDirtyChange} />
 
         <div className="relative">
           <pre className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-700 select-all">
@@ -1191,13 +1184,16 @@ function AllowedDomainsEditor({
   token,
   agent,
   onUpdated,
+  onDirtyChange,
 }: {
   token: string;
   agent: Agent;
   onUpdated?: (updated: Agent) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [domains, setDomains] = useState<string[]>(agent.allowed_domains || []);
   const [draft, setDraft] = useState("");
+  useReportDirty(draft.trim() !== "", onDirtyChange);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1347,10 +1343,12 @@ function BrandingPanel({
   token,
   agent,
   onUpdated,
+  onDirtyChange,
 }: {
   token: string;
   agent: Agent;
   onUpdated?: (updated: Agent) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [name, setName] = useState(agent.name);
   const [welcomeMessage, setWelcomeMessage] = useState(agent.welcome_message || "");
@@ -1363,6 +1361,16 @@ function BrandingPanel({
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useReportDirty(
+    name !== agent.name ||
+      welcomeMessage.trim() !== (agent.welcome_message || "").trim() ||
+      brandColor !== (agent.brand_color || "#4f46e5") ||
+      avatarPreset !== (agent.avatar_preset || null) ||
+      avatarUrl !== (agent.avatar_url || null) ||
+      avatarFile !== null ||
+      JSON.stringify(normQuestions(quickQuestions)) !== JSON.stringify(normQuestions(agent.quick_questions)),
+    onDirtyChange,
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1855,14 +1863,17 @@ function SettingsPanel({
   token,
   agent,
   onUpdated,
+  onDirtyChange,
 }: {
   token: string;
   agent: Agent;
   onUpdated?: (updated: Agent) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [name, setName] = useState(agent.name);
   const [tone, setTone] = useState(agent.tone);
   const [rules, setRules] = useState(agent.rules || "");
+  useReportDirty(name !== agent.name || tone !== agent.tone || rules !== (agent.rules || ""), onDirtyChange);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1951,30 +1962,37 @@ function LeadCapturePanel({
   token,
   agent,
   onUpdated,
+  onDirtyChange,
 }: {
   token: string;
   agent: Agent;
   onUpdated?: (updated: Agent) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [fields, setFields] = useState<LeadCaptureField[]>(
-    agent.lead_capture_fields && agent.lead_capture_fields.length
-      ? agent.lead_capture_fields
-      : DEFAULT_LEAD_CAPTURE_FIELDS
-  );
+  const savedFields: LeadCaptureField[] = agent.lead_capture_fields ?? [];
+  const [fields, setFields] = useState<LeadCaptureField[]>(savedFields);
+  const [phoneRegion, setPhoneRegion] = useState(agent.phone_region || "IN");
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useReportDirty(
+    phoneRegion !== (agent.phone_region || "IN") ||
+    JSON.stringify(normFields(fields)) !== JSON.stringify(normFields(savedFields)),
+    onDirtyChange,
+  );
 
   // Keep local state in sync when a different agent is selected
   useEffect(() => {
-    setFields(
-      agent.lead_capture_fields && agent.lead_capture_fields.length
-        ? agent.lead_capture_fields
-        : DEFAULT_LEAD_CAPTURE_FIELDS
-    );
+    setFields(agent.lead_capture_fields ?? []);
+    setPhoneRegion(agent.phone_region || "IN");
     setError(null);
-  }, [agent.id, agent.lead_capture_fields]);
+  }, [agent.id, agent.lead_capture_fields, agent.phone_region]);
 
+
+  // What visitors actually experience is decided by what is SAVED, not by the draft being edited.
+  const visibleSaved = savedFields.filter((f) => f.mode !== "hidden");
+  const captureOn = visibleSaved.length > 0;
+  const formRequired = agent.channel === "website" && visibleSaved.some((f) => f.mode === "required");
 
   function updateField(key: string, patch: Partial<LeadCaptureField>) {
     setFields((prev) => prev.map((f) => (f.key === key ? { ...f, ...patch } : f)));
@@ -1996,14 +2014,9 @@ function LeadCapturePanel({
     setSavedSuccess(false);
 
     const cleaned = fields.filter((f) => f.label.trim());
-    if (cleaned.length === 0) {
-      setError("Add at least one field, or hide/remove all of them by leaving this list empty on purpose.");
-      setSaving(false);
-      return;
-    }
 
     try {
-      const updated = await updateAgent(token, agent.id, { lead_capture_fields: cleaned });
+      const updated = await updateAgent(token, agent.id, { lead_capture_fields: cleaned, phone_region: phoneRegion });
       setFields(cleaned);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
@@ -2024,12 +2037,34 @@ function LeadCapturePanel({
           </svg>
         }
         title="Lead capture settings"
-        subtitle="The details your assistant should collect from interested visitors. It asks naturally, one at a time, only when someone shows interest — never as a form."
+        subtitle="Choose what to collect from visitors. If you add nothing, your assistant simply answers questions and no leads are created."
       />
 
       <div className="grid grid-cols-1 gap-8 p-6">
         {/* Left: field configuration */}
         <form onSubmit={handleSave} className="flex flex-col gap-4">
+          <div
+            className={`flex items-start gap-3 rounded-xl border px-4 py-3 ${
+              captureOn ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
+            }`}
+          >
+            <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${captureOn ? "bg-emerald-500" : "bg-slate-400"}`} />
+            <div className="text-sm leading-6">
+              <p className={`font-semibold ${captureOn ? "text-emerald-800" : "text-slate-700"}`}>
+                Lead capture is {captureOn ? "ON" : "OFF"}
+              </p>
+              <p className="text-slate-600">
+                {!captureOn
+                  ? "Your assistant answers questions normally. It never asks for contact details and no leads are created."
+                  : agent.channel === "website"
+                    ? formRequired
+                      ? "Visitors fill in this form before the chat opens. They can't skip the required fields."
+                      : "Visitors see this form before chatting and can skip it. Everything is optional."
+                    : "Your assistant asks for these details during the conversation, once the customer shows interest."}
+              </p>
+            </div>
+          </div>
+
           <div className="flex flex-col gap-3">
             {fields.map((f) => (
               <div key={f.key} className="flex flex-col gap-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3">
@@ -2068,13 +2103,26 @@ function LeadCapturePanel({
                   </button>
                 </div>
                 <ModeSelector value={f.mode} onChange={(mode) => updateField(f.key, { mode })} />
+                <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                  <svg className="h-3.5 w-3.5 shrink-0 text-emerald-500" viewBox="0 0 20 20" fill="currentColor">
+                    <path fillRule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clipRule="evenodd" />
+                  </svg>
+                  Accepts: {fieldRule(f.type, phoneRegion)}
+                </p>
               </div>
             ))}
 
             {fields.length === 0 && (
-              <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
-                No fields configured — the widget will never ask for visitor details.
-              </p>
+              <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-200 px-4 py-7 text-center">
+                <p className="text-sm text-slate-500">No fields yet. Add the details you want, or leave this empty to keep lead capture off.</p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setFields(DEFAULT_LEAD_CAPTURE_FIELDS.map((f) => ({ ...f })))}
+                >
+                  Start with Name, Email and Phone
+                </Button>
+              </div>
             )}
           </div>
 
@@ -2088,8 +2136,24 @@ function LeadCapturePanel({
             + Add field
           </Button>
 
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <Label htmlFor="phone-region">Accept phone numbers from</Label>
+            <Select id="phone-region" value={phoneRegion} onChange={(e) => setPhoneRegion(e.target.value)}>
+              {PHONE_REGIONS.map((r) => (
+                <option key={r.value} value={r.value}>{r.label}</option>
+              ))}
+            </Select>
+            <p className="mt-1.5 text-xs leading-5 text-slate-500">
+              {phoneRegion === "IN"
+                ? "Only Indian mobile numbers are accepted. Numbers from other countries are rejected and the customer is asked to re-enter."
+                : phoneRegion === "ANY"
+                  ? "Numbers from every country are accepted, but customers must include their country code, like +44 or +971."
+                  : `Only ${PHONE_REGIONS.find((r) => r.value === phoneRegion)?.label ?? "local"} numbers are accepted. Numbers from other countries are rejected.`}
+            </p>
+          </div>
+
           <div className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3 text-xs text-amber-700">
-            <strong>How it works:</strong> the assistant answers first, then asks for these details in the flow of the conversation (on WhatsApp it already knows the phone number). Remove every field if you don&apos;t want it to ask for contact details.
+            <strong>How it works:</strong> on your website, visitors fill in these fields before the chat starts. On WhatsApp, Instagram and Messenger the assistant asks for them in the conversation once the customer shows interest (on WhatsApp it already knows the phone number). Remove every field and save to turn lead capture off.
           </div>
 
           <FieldError>{error}</FieldError>

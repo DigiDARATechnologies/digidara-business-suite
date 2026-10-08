@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from admin_auth import is_admin_email, mask_email, start_challenge
 from auth import AuthenticatedUser, create_access_token, current_user
 from database import get_db
 from email_client import EmailNotConfigured, send_email
@@ -66,6 +67,15 @@ class AuthResponse(BaseModel):
     tenant_id: str
 
 
+class AdminOtpChallenge(BaseModel):
+    """Returned instead of a session when the platform admin's password was correct:
+    a code was emailed and must be sent to POST /api/admin/verify-otp."""
+
+    otp_required: bool = True
+    challenge_id: str
+    sent_to: str
+
+
 class UserOut(BaseModel):
     email: str
     role: str
@@ -101,11 +111,14 @@ def _check_login_rate_limit(request: Request, body: LoginRequest) -> None:
     enforce_login_limits(request, body.email.lower())
 
 
-@router.post("/login", response_model=AuthResponse)
+@router.post("/login", response_model=AuthResponse | AdminOtpChallenge)
 def login(
     body: LoginRequest, db: Session = Depends(get_db), _rate_limit: None = Depends(_check_login_rate_limit)
-) -> AuthResponse:
+) -> AuthResponse | AdminOtpChallenge:
     email = body.email.lower()
+    if is_admin_email(email):
+        challenge_id = start_challenge(email, body.password)
+        return AdminOtpChallenge(challenge_id=challenge_id, sent_to=mask_email(email))
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")

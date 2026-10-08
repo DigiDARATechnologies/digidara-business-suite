@@ -143,6 +143,27 @@
       ".dg-dot{width:7px;height:7px;border-radius:50%;background:#94a3b8;animation:dg-bounce 1.2s infinite}",
       ".dg-dot:nth-child(2){animation-delay:.2s}.dg-dot:nth-child(3){animation-delay:.4s}",
       "@keyframes dg-bounce{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-6px)}}",
+      /* Details form shown before the chat (only when the business turned lead capture on) */
+      "#dg-gate{display:none;flex:1;flex-direction:column;gap:12px;overflow-y:auto;padding:18px 16px;background:#fff;min-height:0}",
+      "#dg-gate h3{margin:0;font-size:16px;font-weight:700;color:#0f172a}",
+      ".dg-gate-sub{margin:0;font-size:12.5px;line-height:1.5;color:#64748b}",
+      "#dg-gate-form{display:flex;flex-direction:column;gap:11px;margin:0}",
+      ".dg-fld label{display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:4px}",
+      ".dg-fld label i{color:#ef4444;font-style:normal;margin-left:2px}",
+      ".dg-fld input{width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:9px 11px;font-size:13.5px;outline:none;color:#1e293b;background:#fff;font-family:inherit}",
+      ".dg-fld input:focus{border-color:" + themeColor + ";box-shadow:0 0 0 3px rgba(" + colorRgb + ",.12)}",
+      ".dg-fld input::placeholder{color:#94a3b8}",
+      ".dg-fld.err input{border-color:#ef4444}",
+      ".dg-ferr{display:none;margin-top:3px;font-size:11.5px;color:#dc2626}",
+      ".dg-fld.err .dg-ferr{display:block}",
+      "#dg-gate-err{display:none;font-size:12.5px;color:#b91c1c;background:#fef2f2;border-radius:8px;padding:8px 10px;line-height:1.4}",
+      "#dg-gate-submit{border:none;border-radius:10px;padding:11px;background:" + themeColor + ";color:#fff;font-weight:600;font-size:13.5px;cursor:pointer;transition:filter .15s}",
+      "#dg-gate-submit:hover{filter:brightness(1.08)}",
+      "#dg-gate-submit:disabled{opacity:.6;cursor:not-allowed}",
+      "#dg-gate-skip{border:none;background:none;color:#64748b;font-size:12.5px;cursor:pointer;padding:4px;text-decoration:underline}",
+      /* A person at the business has joined the chat */
+      "#dg-human-note{display:none;flex-shrink:0;padding:6px 14px;font-size:11.5px;color:#475569;background:#f1f5f9;border-top:1px solid #e2e8f0;text-align:center}",
+      ".dg-msg.human{border-left:3px solid " + themeColor + "}",
       /* Quick questions */
       "#dg-quick-questions{flex-shrink:0;padding:10px 14px;border-top:1px solid #e2e8f0;background:#fff}",
       "#dg-qq-label{font-size:10px;font-weight:700;letter-spacing:.06em;color:#94a3b8;margin:0 0 8px;text-transform:uppercase}",
@@ -265,10 +286,12 @@
         welcomeHtml +
         '<div id="dg-typing"><span class="dg-dot"></span><span class="dg-dot"></span><span class="dg-dot"></span></div>' +
       '</div>' +
+      '<div id="dg-gate" role="region" aria-label="Your details"></div>' +
       '<div id="dg-quick-questions" style="display:none">' +
         '<p id="dg-qq-label">Quick questions</p>' +
         '<div id="dg-qq-list"></div>' +
       '</div>' +
+      '<div id="dg-human-note">A team member is chatting with you.</div>' +
       '<form id="dg-form" autocomplete="off" novalidate>' +
         '<textarea id="dg-input" rows="1" placeholder="Type a message..." maxlength="2000"></textarea>' +
         '<button type="submit" id="dg-send" aria-label="Send"><svg viewBox="0 0 20 20"><path d="M3.105 2.289a.75.75 0 00-.826.95l1.414 4.925A1.5 1.5 0 005.135 9.25h6.115a.75.75 0 010 1.5H5.135a1.5 1.5 0 00-1.442 1.086l-1.414 4.926a.75.75 0 00.826.95 28.897 28.897 0 0015.293-7.155.75.75 0 000-1.114A28.897 28.897 0 003.105 2.289z" /></svg></button>' +
@@ -294,6 +317,8 @@
   var iconClose      = document.getElementById("dg-icon-close");
   var quickQuestionsEl = document.getElementById("dg-quick-questions");
   var qqListEl       = document.getElementById("dg-qq-list");
+  var gate           = document.getElementById("dg-gate");
+  var humanNote      = document.getElementById("dg-human-note");
   var isOpen         = false;
   var userHasSent    = false;
   var quickQuestionsList = null;
@@ -372,11 +397,214 @@
     if (visible) scrollToBottom();
   }
 
+  // Set from the dashboard's Pause switch (see applyBranding): no input while the agent is paused.
+  var pausedFlag = false;
+
   function setLoading(loading) {
     setTyping(loading);
-    sendBtn.disabled = loading;
-    input.disabled   = loading;
+    sendBtn.disabled = loading || pausedFlag;
+    input.disabled   = loading || pausedFlag;
   }
+
+  /* --- Details form before the chat -------------------------------------- */
+  // Lead capture is opt-in: with no fields saved in the dashboard there is no form and nothing is
+  // collected. With required fields the visitor fills the form first; the server refuses chat
+  // messages until it was submitted, so this is not just cosmetic.
+  var LEAD_KEY = "dg_lead_" + agentId;
+  var leadCfg = { enabled: false, required: false, fields: [], region: "IN" };
+  var gated = false;
+  var lastCfg = null;
+
+  function leadDone() { try { return localStorage.getItem(LEAD_KEY) === visitorId; } catch (e) { return false; } }
+  function markLeadDone() { try { localStorage.setItem(LEAD_KEY, visitorId); } catch (e) { /* ignore */ } }
+
+  function setGated(on) {
+    gated = on;
+    gate.style.display = on ? "flex" : "none";
+    messages.style.display = on ? "none" : "";
+    form.style.display = on ? "none" : "";
+    if (on) quickQuestionsEl.style.display = "none"; else showQuickQuestions(isOpen);
+  }
+
+  var unicodeOk = (function () { try { return new RegExp("\\p{L}", "u").test("a"); } catch (e) { return false; } })();
+
+  // Same rules as the server (lead_validation.py); the server stays the judge.
+  function checkField(type, raw) {
+    var v = String(raw || "").trim();
+    if (type === "email") {
+      return /^[^@\s]+@(?=[^.\s@]*[A-Za-z])[^@\s]+\.[A-Za-z]{2,}$/.test(v) && v.indexOf("..") < 0 && v.length <= 254
+        ? "" : "Enter a valid email, like name@example.com";
+    }
+    if (type === "number") {
+      return /^\d+(\.\d+)?$/.test(v.replace(/[, ]/g, "")) ? "" : "Numbers only, no letters or symbols";
+    }
+    if (type === "phone") {
+      var d = v.replace(/[\s\-().]/g, "");
+      if (!/^\+?\d{6,15}$/.test(d)) return "Enter a valid phone number (digits only)";
+      if (leadCfg.region === "IN") {
+        var n = d.replace(/^\+91/, "").replace(/^0+/, "");
+        if (d.charAt(0) === "+" && d.indexOf("+91") !== 0) return "Only Indian mobile numbers are accepted";
+        if (n.length === 12 && n.indexOf("91") === 0) n = n.slice(2);
+        if (!/^[6-9]\d{9}$/.test(n) || /^(\d)\1{9}$/.test(n)) return "Enter a 10-digit Indian mobile number (starting 6-9)";
+      } else if (leadCfg.region === "ANY" && d.charAt(0) !== "+") {
+        return "Include your country code, like +44";
+      }
+      return "";
+    }
+    // text: letters only, no digits
+    if (!v || v.length > 200 || /\d/.test(v)) return "Letters only, no numbers";
+    if (unicodeOk) {
+      return /^[\p{L}\p{M} .,'’`\-&()\/]+$/u.test(v) && /\p{L}/u.test(v) ? "" : "Letters only, no numbers or symbols";
+    }
+    return /^[^\d<>@#$%^*_=+{}\[\]|\\~]+$/.test(v) ? "" : "Letters only, no numbers or symbols";
+  }
+
+  function renderGate() {
+    var fields = leadCfg.fields;
+    var html = '<h3>Before we start</h3><p class="dg-gate-sub">' +
+      (leadCfg.required ? "Please share a few details so we can help you better." : "Share your details so we can follow up. This is optional.") +
+      '</p><form id="dg-gate-form" novalidate>';
+    for (var i = 0; i < fields.length; i++) {
+      var f = fields[i];
+      var type = f.type || "text";
+      var inputType = type === "email" ? "email" : type === "phone" ? "tel" : "text";
+      var mode = type === "number" ? ' inputmode="decimal"' : type === "phone" ? ' inputmode="tel" autocomplete="tel"' : type === "email" ? ' autocomplete="email"' : /name/i.test(f.label || "") ? ' autocomplete="name"' : "";
+      var hint = type === "email" ? "name@example.com" : type === "phone" ? (leadCfg.region === "IN" ? "98765 43210" : "+44 7911 123456") : type === "number" ? "0" : "";
+      html += '<div class="dg-fld" data-key="' + _esc(f.key) + '" data-type="' + _esc(type) + '" data-mode="' + _esc(f.mode || "required") + '">' +
+        '<label for="dg-f-' + _esc(f.key) + '">' + _esc(f.label || f.key) + (f.mode === "required" ? "<i>*</i>" : "") + "</label>" +
+        '<input id="dg-f-' + _esc(f.key) + '" name="' + _esc(f.key) + '" type="' + inputType + '"' + mode + ' placeholder="' + _esc(hint) + '" maxlength="200">' +
+        '<div class="dg-ferr"></div></div>';
+    }
+    html += '<div id="dg-gate-err"></div><button type="submit" id="dg-gate-submit">Start chat</button>' +
+      (leadCfg.required ? "" : '<button type="button" id="dg-gate-skip">Skip</button>') + "</form>";
+    gate.innerHTML = html;
+
+    var gform = document.getElementById("dg-gate-form");
+    var gerr = document.getElementById("dg-gate-err");
+    var gbtn = document.getElementById("dg-gate-submit");
+    var skip = document.getElementById("dg-gate-skip");
+    var rows = gform.querySelectorAll(".dg-fld");
+
+    function showRowError(row, msg) {
+      row.className = "dg-fld" + (msg ? " err" : "");
+      row.querySelector(".dg-ferr").textContent = msg || "";
+    }
+    // Check a field when the visitor leaves it, so mistakes show up straight away.
+    for (var r = 0; r < rows.length; r++) {
+      (function (row) {
+        row.querySelector("input").addEventListener("blur", function () {
+          var val = row.querySelector("input").value.trim();
+          if (!val && row.getAttribute("data-mode") !== "required") { showRowError(row, ""); return; }
+          showRowError(row, val ? checkField(row.getAttribute("data-type"), val) : "This field is required");
+        });
+      })(rows[r]);
+    }
+    if (skip) skip.addEventListener("click", function () { markLeadDone(); setGated(false); setTimeout(function () { input.focus(); }, 50); });
+
+    gform.addEventListener("submit", function (e) {
+      e.preventDefault();
+      gerr.style.display = "none";
+      var answers = {};
+      var firstBad = null;
+      for (var j = 0; j < rows.length; j++) {
+        var row = rows[j];
+        var val = row.querySelector("input").value.trim();
+        var required = row.getAttribute("data-mode") === "required";
+        var msg = "";
+        if (!val) { if (required) msg = "This field is required"; }
+        else { msg = checkField(row.getAttribute("data-type"), val); }
+        showRowError(row, msg);
+        if (msg && !firstBad) firstBad = row;
+        if (val && !msg) answers[row.getAttribute("data-key")] = val;
+      }
+      if (firstBad) { firstBad.querySelector("input").focus(); return; }
+      if (!Object.keys(answers).length) { markLeadDone(); setGated(false); return; }
+
+      gbtn.disabled = true;
+      gbtn.textContent = "Please wait...";
+      fetch(apiBase + "/api/leads/capture", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agent_id: agentId, widget_key: widgetKey, visitor_id: visitorId, answers: answers })
+      })
+        .then(function (res) {
+          if (res.ok) { markLeadDone(); setGated(false); setTimeout(function () { input.focus(); }, 50); return null; }
+          if (res.status === 400) { setGated(false); return null; } // the business turned lead capture off meanwhile
+          return res.json().catch(function () { return {}; }).then(function (body) {
+            gerr.textContent = typeof body.detail === "string" ? body.detail : "We could not save your details. Please try again.";
+            gerr.style.display = "block";
+          });
+        })
+        .catch(function () {
+          gerr.textContent = "Could not reach the server. Please check your connection and try again.";
+          gerr.style.display = "block";
+        })
+        .then(function () { gbtn.disabled = false; gbtn.textContent = "Start chat"; });
+    });
+  }
+
+  function applyLeadGate(cfg) {
+    if (!cfg) return;
+    lastCfg = cfg;
+    leadCfg = {
+      enabled: !!cfg.lead_capture_enabled,
+      required: !!cfg.lead_capture_required,
+      fields: cfg.lead_capture_fields || [],
+      region: cfg.phone_region || "IN"
+    };
+    if (leadCfg.enabled && leadCfg.fields.length && !pausedFlag && !leadDone() && !userHasSent) {
+      renderGate();
+      setGated(true);
+    } else if (gated) {
+      setGated(false);
+    }
+  }
+
+  /* --- Replies typed by a person at the business (live) ------------------ */
+  // The business can answer from its dashboard. The AI's own replies arrive in the response to the visitor's
+  // message; a person's reply has no request to ride on, so while the window is open we ask every few seconds.
+  var seenHuman = {};
+  var lastHumanAt = "";
+  var enc = encodeURIComponent;
+
+  function noteHuman(id, createdAt) {
+    seenHuman[id] = 1;
+    if (createdAt && createdAt > lastHumanAt) lastHumanAt = createdAt;
+  }
+
+  function pollHuman() {
+    if (!isOpen || gated || document.hidden) return;
+    var forVisitor = visitorId;
+    fetch(
+      apiBase + "/api/chat/poll?agent_id=" + enc(agentId) + "&widget_key=" + enc(widgetKey) +
+      "&visitor_id=" + enc(forVisitor) + (lastHumanAt ? "&since=" + enc(lastHumanAt) : "")
+    )
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (!data || forVisitor !== visitorId) return; // the visitor started a new chat meanwhile
+        humanNote.style.display = data.human_mode ? "block" : "none";
+        if (data.human_mode && pausedFlag) {
+          // The business paused its assistant, but a person has joined this chat: the visitor can answer them.
+          pausedFlag = false;
+          var away = document.getElementById("dg-paused");
+          if (away) away.remove();
+          input.disabled = false;
+          sendBtn.disabled = false;
+          input.placeholder = "Type a message...";
+        }
+        var added = false;
+        (data.messages || []).forEach(function (m) {
+          if (seenHuman[m.id]) return;
+          noteHuman(m.id, m.created_at);
+          var el = appendMessage(m.text, "bot");
+          el.className += " human";
+          added = true;
+        });
+        if (added) { userHasSent = true; showQuickQuestions(false); }
+      })
+      .catch(function () { /* try again on the next tick */ });
+  }
+  setInterval(pollHuman, 5000);
 
   /* --- Apply Dynamic Branding ------------------------------------------ */
   function applyBranding(cfg) {
@@ -415,8 +643,25 @@
       }
       welcomeEl.textContent = welcome;
     }
+    // Paused by the owner: show their away message and take no input.
+    pausedFlag = !!cfg.paused;
+    if (pausedFlag) {
+      var pausedEl = document.getElementById("dg-paused");
+      if (!pausedEl) {
+        removeEmpty();
+        pausedEl = document.createElement("div");
+        pausedEl.className = "dg-msg bot";
+        pausedEl.id = "dg-paused";
+        messages.appendChild(pausedEl);
+      }
+      pausedEl.textContent = cfg.paused_message || "";
+      input.disabled = true;
+      sendBtn.disabled = true;
+      input.placeholder = "Chat is currently unavailable";
+    }
+    applyLeadGate(cfg);
     // Starter questions from the dashboard (owner-written, or generated from the knowledge).
-    if (cfg.quick_questions && cfg.quick_questions.length) {
+    if (!pausedFlag && cfg.quick_questions && cfg.quick_questions.length) {
       renderQuickQuestions(cfg.quick_questions.map(function (q) {
         return typeof q === "string" ? q : q.question;
       }));
@@ -453,7 +698,9 @@
         // new exchange is on screen -- don't splice older messages around it.
         if (forVisitorId !== visitorId || !data || !data.messages || !data.messages.length || userHasSent) return;
         for (var i = 0; i < data.messages.length; i++) {
-          appendMessage(data.messages[i].text, data.messages[i].sender === "visitor" ? "user" : "bot");
+          var hm = data.messages[i];
+          var hel = appendMessage(hm.text, hm.sender === "visitor" ? "user" : "bot");
+          if (hm.human) { hel.className += " human"; noteHuman(hm.id, hm.created_at); }
         }
         userHasSent = true;
         showQuickQuestions(false);
@@ -470,6 +717,7 @@
     bubbleContent.style.display = "none";
     iconClose.style.display = "";
     showQuickQuestions(true);
+    pollHuman();
     setTimeout(function () { input.focus(); }, 220);
     scrollToBottom();
   }
@@ -492,6 +740,9 @@
     visitorId = newVisitorId();
     saveSession(visitorId);
     userHasSent = false;
+    seenHuman = {};
+    lastHumanAt = "";
+    humanNote.style.display = "none";
     var nodes = messages.querySelectorAll(".dg-msg, .dg-empty");
     for (var i = 0; i < nodes.length; i++) nodes[i].remove();
     if (welcome) {
@@ -508,7 +759,8 @@
     }
     setLoading(false);
     showQuickQuestions(true);
-    input.focus();
+    if (lastCfg) applyLeadGate(lastCfg);
+    if (!gated) input.focus();
   }
   newChatBtn.addEventListener("click", startNewChat);
 
@@ -521,7 +773,8 @@
     return res.json().catch(function () { return {}; }).then(function (body) {
       var err = new Error(body.detail || "Something went wrong (HTTP " + res.status + ")");
       err.status = res.status;
-      err.userMessage = typeof body.detail === "string" && res.status !== 404 && res.status !== 500 ? body.detail : null;
+      err.leadRequired = body.detail === "lead_required";
+      err.userMessage = typeof body.detail === "string" && res.status !== 404 && res.status !== 500 && !err.leadRequired ? body.detail : null;
       throw err;
     });
   }
@@ -638,8 +891,25 @@
       })
       .catch(function (err) {
         if (staleChat() || (err && err.name === "AbortError")) return; // the visitor started a new chat
-        console.error("[Digidara Widget]", err && err.message ? err.message : err);
         setTyping(false);
+        if (err && err.leadRequired) {
+          // The business needs the visitor's details first: give the message back and show the form.
+          var sent = messages.querySelectorAll(".dg-msg.user");
+          if (sent.length) { input.value = sent[sent.length - 1].textContent; sent[sent.length - 1].remove(); }
+          userHasSent = false;
+          try { localStorage.removeItem(LEAD_KEY); } catch (e2) { /* ignore */ }
+          if (lastCfg) {
+            applyLeadGate(lastCfg);
+          } else {
+            // The settings had not arrived yet: fetch them, then show the form.
+            fetch(apiBase + "/api/widget/" + encodeURIComponent(agentId) + "/config?key=" + encodeURIComponent(widgetKey))
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (cfg) { applyBranding(cfg); })
+              .catch(function () { /* the next send will try again */ });
+          }
+          return;
+        }
+        console.error("[Digidara Widget]", err && err.message ? err.message : err);
         showError(err && err.userMessage ? err.userMessage : "Could not reach the assistant. Please try again.");
       })
       .then(function () {
@@ -653,7 +923,7 @@
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var text = input.value.trim();
-    if (!text || sendBtn.disabled) return;
+    if (!text || sendBtn.disabled || pausedFlag) return;
     input.value = "";
     input.style.height = "auto";
 

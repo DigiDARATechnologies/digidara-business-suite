@@ -8,13 +8,16 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import ai_engine
 from auth import AuthenticatedUser, current_user
 from crm_outbox_service import deliver_pending, enqueue_lead
 from database import get_db
-from lead_validation import is_valid_email, is_valid_name, looks_like_question, normalize_phone
+from lead_summary import refresh_lead_summary
+from lead_validation import DEFAULT_PHONE_REGION, validate_field_value
 from models import Agent, Conversation, Lead, Tenant
 from rate_limit import enforce_leads_limits
-from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, LeadCaptureRequest, LeadCaptureResponse, LeadOut, LeadUpdate
+from lead_capture import active_fields, capture_enabled
+from schemas import LeadCaptureRequest, LeadCaptureResponse, LeadOut, LeadUpdate
 from widget_domains import enforce_widget_origin
 
 logger = logging.getLogger("digidara.leads")
@@ -38,6 +41,31 @@ def list_leads(
     return list(db.scalars(statement))
 
 
+@router.post("/{lead_id}/summary", response_model=LeadOut)
+def generate_lead_summary(
+    lead_id: str,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> Lead:
+    """(Re)write the AI summary of this lead's conversation on demand -- for leads
+    captured before summaries existed, or to pick up the latest messages now."""
+    lead = db.scalar(select(Lead).where(Lead.id == lead_id, Lead.tenant_id == user.tenant_id))
+    if lead is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+    conversation = db.get(Conversation, lead.conversation_id)
+    agent = db.get(Agent, conversation.agent_id) if conversation else None
+    if conversation is None or agent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+    try:
+        refresh_lead_summary(db, agent, conversation, lead, ai_engine.llm_summarize, force=True)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.exception("Lead summary failed for lead %s", lead_id)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not write the summary right now. Try again shortly.") from exc
+    db.refresh(lead)
+    return lead
+
+
 @router.patch("/{lead_id}", response_model=LeadOut)
 def update_lead(
     lead_id: str,
@@ -54,18 +82,20 @@ def update_lead(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
 
     updates = body.model_dump(exclude_unset=True)
-    if "email" in updates and updates["email"] is not None and not is_valid_email(updates["email"]):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Email must be a valid email address.")
-    if "phone" in updates and updates["phone"] is not None:
-        normalized = normalize_phone(updates["phone"])
-        if normalized is None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Phone must be a valid phone number.")
-        updates["phone"] = normalized
-    if "name" in updates and updates["name"] is not None:
-        name_value = updates["name"].strip()
-        if name_value and not is_valid_name(name_value):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Name doesn't look like a valid name.")
-        updates["name"] = name_value or None
+    conversation = db.get(Conversation, lead.conversation_id)
+    owner_agent = db.get(Agent, conversation.agent_id) if conversation else None
+    region = (owner_agent.phone_region if owner_agent else None) or DEFAULT_PHONE_REGION
+    for key, field_type, label in (("email", "email", "Email"), ("phone", "phone", "Phone"), ("name", "text", "Name")):
+        value = updates.get(key)
+        if value is None:
+            continue
+        if not value.strip():
+            updates[key] = None  # an emptied box clears the detail
+            continue
+        clean, error = validate_field_value(field_type, value, label, region)
+        if clean is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=error)
+        updates[key] = clean
 
     for field, value in updates.items():
         setattr(lead, field, value)
@@ -133,7 +163,7 @@ def _validate_and_extract(
     fixed columns directly. The full flexible field set always lands in
     `cleaned_answers`, which the caller stores as Lead.custom_fields.
     """
-    fields = agent.lead_capture_fields or DEFAULT_LEAD_CAPTURE_FIELDS
+    fields = active_fields(agent)
     errors: list[str] = []
     cleaned: dict[str, str] = {}
     name = email = phone = None
@@ -153,26 +183,11 @@ def _validate_and_extract(
             continue
 
         field_type = field.get("type", "text")
-        if field_type == "email" and not is_valid_email(value):
-            errors.append(f"{label} must be a valid email address.")
+        clean, error = validate_field_value(field_type, value, label, agent.phone_region)
+        if clean is None:
+            errors.append(error)
             continue
-        if field_type == "phone":
-            normalized_phone = normalize_phone(value)
-            if normalized_phone is None:
-                errors.append(f"{label} must be a valid phone number.")
-                continue
-            value = normalized_phone
-        if field_type == "text":
-            # A question ("what are your hours?") answered while the bot is
-            # waiting for a text field (e.g. address) is a deflection, not an
-            # answer -- storing it as the field's value silently loses both
-            # the visitor's real question and the field. Re-prompt instead.
-            if looks_like_question(value):
-                errors.append(f"That looked like a question rather than your {label.lower()} -- please answer with your {label.lower()}.")
-                continue
-            if "name" in label.lower() and not is_valid_name(value):
-                errors.append(f"{label} doesn't look like a valid name.")
-                continue
+        value = clean
 
         cleaned[key] = value
         if field_type == "email" and email is None:
@@ -230,6 +245,9 @@ def capture_lead(
     )
     if agent is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+
+    if not capture_enabled(agent):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Lead capture is not turned on for this agent.")
 
     cleaned_answers, name, email, phone = _validate_and_extract(agent, body.answers)
 

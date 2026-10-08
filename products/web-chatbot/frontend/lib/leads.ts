@@ -9,6 +9,7 @@ export type Lead = {
   channel: string;
   lead_score: "Hot" | "Warm" | "Cold" | null;
   lead_score_reason: string | null;
+  conversation_summary: string | null;
   created_at: string;
 };
 
@@ -36,6 +37,19 @@ export async function updateLead(token: string, leadId: string, input: LeadUpdat
   if (!res.ok) {
     const detail = await res.json().catch(() => null);
     throw new Error((detail && typeof detail.detail === "string" && detail.detail) || "Could not update lead.");
+  }
+  return res.json();
+}
+
+/** (Re)write the AI summary of a lead's conversation. */
+export async function generateLeadSummary(token: string, leadId: string): Promise<Lead> {
+  const res = await fetch(apiUrl(`/api/leads/${leadId}/summary`), {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error((detail && typeof detail.detail === "string" && detail.detail) || "Could not write the summary.");
   }
   return res.json();
 }

@@ -16,6 +16,7 @@ import routers.chat as chat_module
 from fakes import completion
 from database import SessionLocal
 from main import app
+from fakes import LEAD_FIELDS
 from models import Agent, Conversation, CrmOutboxEvent, Lead, Message, PasswordResetToken, Tenant, TokenUsage, User
 from rate_limit import auth_limiter, chat_limiter, leads_limiter
 from widget_domains import MAX_ALLOWED_DOMAINS, is_origin_allowed, normalize_domain
@@ -82,7 +83,7 @@ class WidgetDomainEnforcementTests(unittest.TestCase):
         self.headers = {"Authorization": f"Bearer {signup.json()['access_token']}"}
         agent = self.client.post(
             "/api/agents",
-            json={"name": "Web", "channel": "website", "tone": "friendly", "allowed_domains": ["https://www.MyShop.com/"]},
+            json={"name": "Web", "channel": "website", "tone": "friendly", "allowed_domains": ["https://www.MyShop.com/"], "lead_capture_fields": LEAD_FIELDS},
             headers=self.headers,
         )
         self.assertEqual(agent.status_code, 201)

@@ -116,7 +116,7 @@ class ChatHistoryTests(unittest.TestCase):
         resp = self._history()
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(
-            resp.json()["messages"],
+            [{"sender": m["sender"], "text": m["text"]} for m in resp.json()["messages"]],
             [
                 {"sender": "visitor", "text": "Hi 😀"},
                 {"sender": "agent", "text": "Hello!"},

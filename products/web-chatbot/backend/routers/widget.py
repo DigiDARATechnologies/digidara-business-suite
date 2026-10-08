@@ -2,9 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from agent_pause import away_message
 from database import get_db
 from models import Agent, Tenant
-from schemas import DEFAULT_LEAD_CAPTURE_FIELDS, WidgetConfigOut
+from lead_capture import active_fields, capture_enabled, form_required
+from schemas import WidgetConfigOut
 from widget_domains import enforce_widget_origin
 
 router = APIRouter(prefix="/api/widget", tags=["widget"])
@@ -34,7 +36,12 @@ def get_widget_config(
         brand_color=agent.brand_color,
         avatar_preset=agent.avatar_preset,
         avatar_url=agent.avatar_url,
-        lead_capture_fields=agent.lead_capture_fields or DEFAULT_LEAD_CAPTURE_FIELDS,
+        lead_capture_fields=active_fields(agent),
+        lead_capture_enabled=capture_enabled(agent),
+        lead_capture_required=form_required(agent),
+        phone_region=agent.phone_region or "IN",
+        paused=agent.paused,
+        paused_message=away_message(agent) if agent.paused else None,
         # The owner's own questions win; otherwise the starter questions generated
         # from the knowledge (see knowledge_ingest.refresh_starter_questions).
         quick_questions=agent.quick_questions

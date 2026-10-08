@@ -19,6 +19,7 @@ from billing_plans import TRIAL_TOKENS
 from database import SessionLocal
 from fakes import completion, fake_llm
 from main import app
+from fakes import LEAD_FIELDS
 from models import Conversation, Lead, Message, Tenant
 from rate_limit import auth_limiter, chat_limiter
 
@@ -35,7 +36,7 @@ class ChatApiBase(unittest.TestCase):
         self.headers = {"Authorization": f"Bearer {auth['access_token']}"}
         self.tenant_id = auth["tenant_id"]
         self.widget_key = self.client.get("/api/auth/tenant", headers=self.headers).json()["widget_key"]
-        agent = self.client.post("/api/agents", json={"name": "Bot", "channel": "website", "tone": "Friendly"}, headers=self.headers).json()
+        agent = self.client.post("/api/agents", json={"name": "Bot", "channel": "website", "tone": "Friendly", "lead_capture_fields": LEAD_FIELDS}, headers=self.headers).json()
         self.agent_id = agent["id"]
 
     def balance(self):

@@ -23,7 +23,7 @@ import ai_engine
 import knowledge_service as ks
 from ai_client import ChatUsage, Completion
 from database import Base
-from fakes import completion, fake_llm
+from fakes import LEAD_FIELDS, completion, fake_llm
 from models import Agent, Conversation, CrmOutboxEvent, KnowledgeChunk, Lead, Message, Tenant, TokenUsage
 from prompt_builder import VisitorProfile, build_system_prompt
 
@@ -38,7 +38,7 @@ class EngineBase(unittest.TestCase):
         self.tenant = Tenant(name="Sunrise")
         self.db.add(self.tenant)
         self.db.flush()
-        self.agent = Agent(tenant_id=self.tenant.id, name="Sales Assistant", channel="website", tone="Professional", rules="Sell holidays.")
+        self.agent = Agent(tenant_id=self.tenant.id, name="Sales Assistant", channel="website", tone="Professional", rules="Sell holidays.", lead_capture_fields=LEAD_FIELDS)
         self.db.add(self.agent)
         self.db.commit()
 
@@ -107,8 +107,8 @@ class SystemPromptTests(EngineBase):
             {"key": "secret", "label": "Hidden thing", "type": "text", "mode": "hidden"},
         ]
         prompt = build_system_prompt(self.agent, "website", [], None, None)
-        self.assertIn("- Full name (text, required)", prompt)
-        self.assertIn("- Budget (text, optional)", prompt)
+        self.assertIn("- Full name (text; letters only, no digits; required)", prompt)
+        self.assertIn("- Budget (text; letters only, no digits; optional)", prompt)
         self.assertNotIn("Hidden thing", prompt)
         self.assertIn("ONE at a time", prompt)
 
@@ -197,8 +197,7 @@ class EngineBehaviourTests(EngineBase):
 
     def test_dm_channel_is_paused_after_a_human_took_over(self):
         conv = self.conversation("instagram", "ig-user")
-        lead = Lead(tenant_id=self.tenant.id, conversation_id=conv.id, channel="instagram", stage="Contacted")
-        self.db.add(lead)
+        conv.human_mode = True  # set when the AI asked for a person, or the owner replied from the dashboard
         self.db.commit()
         with fake_llm(completion("no")) as llm:
             reply = ai_engine.generate_agent_reply(self.db, self.agent, conv, "hello?", "instagram")
@@ -264,7 +263,7 @@ class ToolTests(EngineBase):
             ai_engine.generate_agent_reply(self.db, self.agent, conv, "my number is 9876511111", "website")
         leads = list(self.db.scalars(select(Lead).where(Lead.conversation_id == conv.id)))
         self.assertEqual(1, len(leads))
-        self.assertEqual(("Arjun", "9876511111", "Hot"), (leads[0].name, leads[0].phone, leads[0].lead_score))
+        self.assertEqual(("Arjun", "+919876511111", "Hot"), (leads[0].name, leads[0].phone, leads[0].lead_score))
 
     def test_a_crashing_tool_does_not_break_the_reply(self):
         conv = self.conversation()

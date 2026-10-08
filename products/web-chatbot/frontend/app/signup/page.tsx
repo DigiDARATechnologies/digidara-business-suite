@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { fetchGoogleStatus, googleErrorMessage, googleSignupUrl, signup, storeSession } from "../../lib/auth";
 import { AuthLayout } from "../../components/AuthLayout";
 import { GoogleButton, OrDivider } from "../../components/GoogleButton";
+import { PasswordInput } from "../../components/PasswordInput";
 import { Button, FieldError, Input, Label } from "../../components/ui";
 
 export default function SignupPage() {
@@ -81,9 +82,8 @@ export default function SignupPage() {
         </div>
         <div>
           <Label htmlFor="password">Password</Label>
-          <Input
+          <PasswordInput
             id="password"
-            type="password"
             required
             minLength={8}
             autoComplete="new-password"

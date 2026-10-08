@@ -7,6 +7,7 @@ other channel uses.
 """
 import json
 import logging
+from datetime import datetime
 
 import openai
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -17,10 +18,11 @@ from sqlalchemy.orm import Session
 from ai_engine import SKIP_NO_CREDIT, AgentReply, generate_agent_reply, get_or_create_conversation, stream_agent_reply
 from auth import AuthenticatedUser, optional_current_user
 from billing_service import OUT_OF_CREDIT_OWNER_DETAIL, OUT_OF_CREDIT_VISITOR_REPLY
+from lead_capture import form_required, has_lead
 from database import SessionLocal, get_db
 from models import Agent, Conversation, Message, Tenant
-from rate_limit import enforce_chat_history_limits, enforce_chat_limits
-from schemas import ChatHistoryMessage, ChatHistoryResponse, ChatRequest, ChatResponse, ToolCallOut
+from rate_limit import enforce_chat_history_limits, enforce_chat_limits, enforce_poll_limits
+from schemas import ChatHistoryMessage, ChatHistoryResponse, ChatPollMessage, ChatPollResponse, ChatRequest, ChatResponse, ToolCallOut
 from widget_domains import enforce_widget_origin
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -74,6 +76,9 @@ def _resolve_request(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
     if not is_test:
         enforce_widget_origin(request, agent)
+        # The owner asked for details before chatting: nobody skips the form by calling the API directly.
+        if form_required(agent) and not has_lead(db, agent, body.visitor_id):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="lead_required")
     conversation_channel = "test" if is_test else agent.channel
     # The owner's Test chat may simulate any channel; real visitors always get the agent's own.
     prompt_channel = (body.simulate_channel or agent.channel) if is_test else agent.channel
@@ -216,4 +221,59 @@ def chat_history(
         .order_by(Message.created_at.desc())
         .limit(WIDGET_HISTORY_LIMIT)
     ).all()
-    return ChatHistoryResponse(messages=[ChatHistoryMessage(sender=m.sender, text=m.text) for m in reversed(recent)])
+    return ChatHistoryResponse(
+        messages=[
+            ChatHistoryMessage(
+                sender=m.sender, text=m.text, id=m.id, human=m.sent_by_user_id is not None, created_at=m.created_at
+            )
+            for m in reversed(recent)
+        ]
+    )
+
+
+@router.get("/poll", response_model=ChatPollResponse)
+def chat_poll(
+    request: Request,
+    agent_id: str = Query(...),
+    widget_key: str = Query(...),
+    visitor_id: str = Query(min_length=1, max_length=255),
+    since: str | None = Query(default=None, max_length=40),
+    db: Session = Depends(get_db),
+) -> ChatPollResponse:
+    """Public endpoint the website widget calls every few seconds while it is open, so a reply the business
+    typed in the dashboard reaches the visitor. Only human replies are returned (the AI's own answers already
+    arrive in the response to the visitor's message). The visitor_id is the read credential, as for /history."""
+    enforce_poll_limits(request, visitor_id)
+    tenant_id, _ = _resolve_tenant_id(db, None, widget_key)
+    agent = db.scalar(select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id))
+    if agent is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+    enforce_widget_origin(request, agent)
+    if agent.channel != "website":
+        return ChatPollResponse(messages=[])
+
+    conversation = db.scalar(
+        select(Conversation).where(
+            Conversation.tenant_id == tenant_id,
+            Conversation.agent_id == agent.id,
+            Conversation.visitor_id == visitor_id,
+            Conversation.channel == "website",
+        )
+    )
+    if conversation is None:
+        return ChatPollResponse(messages=[])
+
+    after = None
+    if since:
+        try:
+            after = datetime.fromisoformat(since.replace("Z", ""))
+        except ValueError:
+            after = None
+    query = select(Message).where(Message.conversation_id == conversation.id, Message.sent_by_user_id.is_not(None))
+    if after is not None:
+        query = query.where(Message.created_at > after)
+    rows = db.scalars(query.order_by(Message.created_at.asc()).limit(50)).all()
+    return ChatPollResponse(
+        messages=[ChatPollMessage(id=m.id, text=m.text, created_at=m.created_at) for m in rows],
+        human_mode=conversation.human_mode,
+    )

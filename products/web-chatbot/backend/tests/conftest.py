@@ -16,6 +16,8 @@ from pathlib import Path
 
 _db_dir = tempfile.mkdtemp(prefix="digidara-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_db_dir, 'test.db').as_posix()}"
+# Never let a test reach the real AI provider, whatever a developer's .env contains.
+os.environ["OPENAI_API_KEY"] = ""
 os.environ.setdefault("WHATSAPP_TOKEN_ENCRYPTION_KEY", "u62tJnSSkMvGZPkM8wAZqHm2vKkCBIbOLBuZxjD9Wm0=")
 # Hermetic tuning values: a developer's local backend/.env (loaded later by database.py,
 # which never overrides variables that are already set) must not change test results.

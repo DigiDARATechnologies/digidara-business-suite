@@ -142,6 +142,28 @@ class AgentUpdate(BaseModel):
     quick_questions: list[QuickQuestion] | None = None
     allowed_domains: list[str] | None = None
     setup_completed: bool | None = None
+    paused: bool | None = None
+    # Country whose phone numbers lead capture accepts (e.g. "IN", "US", or "ANY").
+    phone_region: str | None = None
+    # Shown to customers while paused. Empty / null falls back to the default message.
+    paused_message: str | None = Field(default=None, max_length=600)
+
+    @field_validator("phone_region")
+    @classmethod
+    def validate_phone_region(cls, v: str | None) -> str | None:
+        from lead_validation import PHONE_REGIONS
+
+        if v is None:
+            return v
+        v = v.strip().upper()
+        if v not in PHONE_REGIONS:
+            raise ValueError("Unsupported phone country")
+        return v
+
+    @field_validator("paused_message")
+    @classmethod
+    def clean_paused_message(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
 
     @field_validator("allowed_domains")
     @classmethod
@@ -180,6 +202,15 @@ class AgentUpdate(BaseModel):
         return v
 
 
+class SetupItem(BaseModel):
+    """One thing an agent needs to be fully set up. `id` is also the dashboard step that fixes it."""
+
+    id: str
+    label: str
+    action: str
+    done: bool
+
+
 class AgentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -198,6 +229,14 @@ class AgentOut(BaseModel):
     quick_questions: list[QuickQuestion] | None
     allowed_domains: list[str] | None
     setup_completed: bool = False
+    paused: bool = False
+    paused_message: str | None = None
+    phone_region: str = "IN"
+    # True when the agent can actually receive customers: always for the website widget, and for
+    # WhatsApp / Messenger / Instagram only once the account is linked. Computed, not stored.
+    channel_connected: bool = False
+    # What is done / still missing, so the dashboard can say what to finish. Computed, not stored.
+    setup_checklist: list[SetupItem] = []
 
 
 class ChatRequest(BaseModel):
@@ -230,6 +269,23 @@ class ChatResponse(BaseModel):
 class ChatHistoryMessage(BaseModel):
     sender: Literal["visitor", "agent"]
     text: str
+    id: str | None = None
+    # True for replies a person at the business typed in the dashboard (the widget tracks these for live delivery).
+    human: bool = False
+    created_at: datetime | None = None
+
+
+class ChatPollMessage(BaseModel):
+    id: str
+    text: str
+    created_at: datetime
+
+
+class ChatPollResponse(BaseModel):
+    """Human replies the widget has not shown yet, plus whether a person has taken over the chat."""
+
+    messages: list[ChatPollMessage]
+    human_mode: bool = False
 
 
 class ChatHistoryResponse(BaseModel):
@@ -270,6 +326,14 @@ class WidgetConfigOut(BaseModel):
     avatar_url: str | None  # base64 data-URI, or null
     lead_capture_fields: list[LeadCaptureField]
     quick_questions: list[QuickQuestion] | None
+    # When true the widget shows `paused_message` and takes no input.
+    paused: bool = False
+    paused_message: str | None = None
+    # Lead capture is opt-in. `lead_capture_fields` holds only visible fields; `required` means the widget
+    # shows the details form before the chat can start.
+    lead_capture_enabled: bool = False
+    lead_capture_required: bool = False
+    phone_region: str = "IN"
 
 
 class LeadCaptureRequest(BaseModel):
@@ -308,6 +372,7 @@ class LeadOut(BaseModel):
     channel: str
     lead_score: str | None
     lead_score_reason: str | None
+    conversation_summary: str | None = None
     created_at: datetime
 
 

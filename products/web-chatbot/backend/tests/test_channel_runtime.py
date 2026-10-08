@@ -30,7 +30,7 @@ import routers.whatsapp as whatsapp_module
 from channel_runtime import answer_jobs_now, non_text_marker
 from crypto_utils import encrypt_token
 from database import Base, SessionLocal
-from fakes import completion, fake_llm
+from fakes import LEAD_FIELDS, completion, fake_llm
 from main import app
 from models import Agent, Message, MessengerConnection, Tenant, WhatsAppConnection
 from routers.messenger import _handle_inbound_message as messenger_inbound
@@ -55,7 +55,7 @@ class RuntimeTests(unittest.TestCase):
         self.tenant = Tenant(name="Acme")
         self.db.add(self.tenant)
         self.db.flush()
-        self.agent = Agent(tenant_id=self.tenant.id, name="Bot", channel="whatsapp", tone="friendly")
+        self.agent = Agent(tenant_id=self.tenant.id, name="Bot", channel="whatsapp", tone="friendly", lead_capture_fields=LEAD_FIELDS)
         self.db.add(self.agent)
         self.db.flush()
         self.db.add(WhatsAppConnection(
@@ -129,7 +129,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn(job.conversation_id, "\n".join(logs.output))
 
     def test_dm_channels_look_up_the_senders_profile_name(self):
-        agent = Agent(tenant_id=self.tenant.id, name="DM Bot", channel="messenger", tone="x")
+        agent = Agent(tenant_id=self.tenant.id, name="DM Bot", channel="messenger", tone="x", lead_capture_fields=LEAD_FIELDS)
         self.db.add(agent)
         self.db.flush()
         self.db.add(MessengerConnection(tenant_id=self.tenant.id, agent_id=agent.id, page_id="page-a", page_access_token=encrypt_token("tok"), page_name="P"))
@@ -143,7 +143,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual("Ravi Kumar", self.db.scalar(select(Lead)).name)
 
     def test_profile_lookup_failure_never_blocks_the_reply(self):
-        agent = Agent(tenant_id=self.tenant.id, name="DM Bot", channel="messenger", tone="x")
+        agent = Agent(tenant_id=self.tenant.id, name="DM Bot", channel="messenger", tone="x", lead_capture_fields=LEAD_FIELDS)
         self.db.add(agent)
         self.db.flush()
         self.db.add(MessengerConnection(tenant_id=self.tenant.id, agent_id=agent.id, page_id="page-a", page_access_token=encrypt_token("tok"), page_name="P"))
@@ -167,7 +167,7 @@ class WebhookEndpointTests(unittest.TestCase):
             tenant = Tenant(name="Webhook Co")
             db.add(tenant)
             db.flush()
-            agent = Agent(tenant_id=tenant.id, name="WA Bot", channel="whatsapp", tone="friendly")
+            agent = Agent(tenant_id=tenant.id, name="WA Bot", channel="whatsapp", tone="friendly", lead_capture_fields=LEAD_FIELDS)
             db.add(agent)
             db.flush()
             db.add(WhatsAppConnection(

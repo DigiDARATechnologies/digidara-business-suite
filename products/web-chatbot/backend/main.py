@@ -11,11 +11,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from routers.admin import router as admin_router
 from routers.agents import router as agents_router
 from routers.auth import router as auth_router
 from routers.billing import router as billing_router
 from routers.google_auth import router as google_auth_router
 from routers.chat import router as chat_router
+from routers.conversations import router as conversations_router
 from routers.crm_credentials import router as crm_credentials_router
 from routers.instagram import router as instagram_router
 from routers.knowledge import router as knowledge_router
@@ -54,7 +56,7 @@ class SmartCORSMiddleware(BaseHTTPMiddleware):
         norm_origin = origin.strip().rstrip("/")
         path = request.url.path.rstrip("/")
         is_widget_path = (
-            path in ("/api/chat", "/api/chat/history", "/api/chat/stream")
+            path in ("/api/chat", "/api/chat/history", "/api/chat/stream", "/api/chat/poll")
             or path.startswith("/api/widget")
             or path.startswith("/api/leads")
         )
@@ -113,10 +115,12 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SmartCORSMiddleware)
 
 app.include_router(auth_router)
+app.include_router(admin_router)
 app.include_router(google_auth_router)
 app.include_router(agents_router)
 app.include_router(knowledge_router)
 app.include_router(chat_router)
+app.include_router(conversations_router)
 app.include_router(leads_router)
 app.include_router(crm_credentials_router)
 app.include_router(usage_router)

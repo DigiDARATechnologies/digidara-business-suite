@@ -218,6 +218,30 @@ def rewrite_query(recent: list[dict], message: str) -> tuple[str, ChatUsage]:
     return result.text.strip().strip('"'), result.usage
 
 
+_SUMMARY_SYSTEM = (
+    "You write a short lead summary for a business owner from a chat between a website/social-media visitor "
+    "and the business's AI assistant. In 2-4 concise sentences of plain text (no markdown, no greeting) say: "
+    "what the visitor wants, the key details they gave (dates, budget, group size, product, location), how "
+    "ready they are to buy, and any open question or next step for the team. Refer to them as 'the visitor' "
+    "or by name if they gave it. Use only facts from the chat. Write in English even if the chat is not."
+)
+
+
+def summarize_conversation(transcript: str, previous: str | None = None) -> tuple[str, ChatUsage]:
+    """Summary of a lead's conversation. `previous` is the last summary, so the model updates it
+    instead of dropping details that have scrolled out of the clipped transcript."""
+    prompt = (f"Previous summary (update it, keep still-true details):\n{previous}\n\n" if previous else "") + (
+        f"Conversation:\n{transcript}"
+    )
+    result = chat_completion(
+        [{"role": "system", "content": _SUMMARY_SYSTEM}, {"role": "user", "content": prompt}],
+        temperature=0.2,
+        max_tokens=220,
+        model=helper_model(),
+    )
+    return result.text, result.usage
+
+
 def generate_starter_questions(knowledge_excerpt: str) -> tuple[list[str], ChatUsage]:
     """3-4 short questions a visitor would plausibly ask, based on the knowledge."""
     system = (

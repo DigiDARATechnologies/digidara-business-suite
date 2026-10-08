@@ -29,6 +29,39 @@ export const SYSTEM_PROMPT_EXAMPLES: SystemPromptExample[] = [
   },
 ];
 
+/** Countries a business can accept phone numbers from (mirrors the backend list). */
+export const PHONE_REGIONS: { value: string; label: string }[] = [
+  { value: "IN", label: "India" },
+  { value: "US", label: "United States" },
+  { value: "CA", label: "Canada" },
+  { value: "GB", label: "United Kingdom" },
+  { value: "AE", label: "United Arab Emirates" },
+  { value: "SA", label: "Saudi Arabia" },
+  { value: "SG", label: "Singapore" },
+  { value: "AU", label: "Australia" },
+  { value: "NZ", label: "New Zealand" },
+  { value: "DE", label: "Germany" },
+  { value: "FR", label: "France" },
+  { value: "ZA", label: "South Africa" },
+  { value: "ANY", label: "Any country" },
+];
+
+/** What a lead-capture field of this type accepts, in words the owner (and customer) can follow. */
+export function fieldRule(type: string, phoneRegion: string): string {
+  switch (type) {
+    case "email":
+      return "A real email address, like name@gmail.com";
+    case "number":
+      return "Digits only, no letters or symbols (e.g. 150000)";
+    case "phone":
+      if (phoneRegion === "IN") return "Indian mobile number: 10 digits starting with 6–9 (e.g. 98765 43210)";
+      if (phoneRegion === "ANY") return "International number starting with + and the country code (e.g. +44 7911 123456)";
+      return `A valid ${PHONE_REGIONS.find((r) => r.value === phoneRegion)?.label ?? "local"} phone number`;
+    default:
+      return "Letters only, no numbers (e.g. Priya Sharma)";
+  }
+}
+
 export type LeadCaptureField = {
   key: string;
   label: string;
@@ -47,6 +80,8 @@ export const DEFAULT_LEAD_CAPTURE_FIELDS: LeadCaptureField[] = [
   { key: "phone", label: "Phone", type: "phone", mode: "required" },
 ];
 
+export type SetupItem = { id: string; label: string; action: string; done: boolean };
+
 export type Agent = {
   id: string;
   tenant_id: string;
@@ -63,6 +98,15 @@ export type Agent = {
   quick_questions: QuickQuestion[] | null;
   allowed_domains: string[] | null;
   setup_completed: boolean;
+  /** Website: always true. WhatsApp/Messenger/Instagram: true once the account is linked. */
+  channel_connected: boolean;
+  /** Owner switch: a paused agent sends no AI replies; customers see `paused_message` instead. */
+  paused: boolean;
+  paused_message: string | null;
+  /** Country whose phone numbers lead capture accepts (ISO code, or "ANY"). */
+  phone_region: string;
+  /** What is done / still missing for this agent; `id` is the wizard step that fixes it. */
+  setup_checklist: SetupItem[];
 };
 
 export type AgentInput = {

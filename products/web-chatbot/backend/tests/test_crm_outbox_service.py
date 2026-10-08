@@ -36,6 +36,7 @@ from fastapi import HTTPException
 
 import crm_outbox_service
 from database import Base
+from fakes import LEAD_FIELDS
 from models import Agent, Conversation, CrmOutboxEvent, Lead, Tenant
 from routers.leads import capture_lead, sync_crm_now
 from schemas import LeadCaptureRequest
@@ -52,7 +53,7 @@ class CrmOutboxServiceTests(unittest.TestCase):
         self.tenant = Tenant(name="Acme Co")
         self.db.add(self.tenant)
         self.db.flush()
-        self.agent = Agent(tenant_id=self.tenant.id, name="Support Bot", channel="website", tone="friendly")
+        self.agent = Agent(tenant_id=self.tenant.id, name="Support Bot", channel="website", tone="friendly", lead_capture_fields=LEAD_FIELDS)
         self.db.add(self.agent)
         self.db.flush()
         self.conversation = Conversation(
@@ -227,7 +228,7 @@ class CrmOutboxServiceTests(unittest.TestCase):
         other_tenant = Tenant(name="Other Co")
         self.db.add(other_tenant)
         self.db.flush()
-        other_agent = Agent(tenant_id=other_tenant.id, name="Other Bot", channel="website", tone="friendly")
+        other_agent = Agent(tenant_id=other_tenant.id, name="Other Bot", channel="website", tone="friendly", lead_capture_fields=LEAD_FIELDS)
         self.db.add(other_agent)
         self.db.flush()
         other_conversation = Conversation(
@@ -271,7 +272,7 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
         self.tenant = Tenant(name="Acme Co", widget_key="widget-key-1")
         self.db.add(self.tenant)
         self.db.flush()
-        self.agent = Agent(tenant_id=self.tenant.id, name="Support Bot", channel="website", tone="friendly")
+        self.agent = Agent(tenant_id=self.tenant.id, name="Support Bot", channel="website", tone="friendly", lead_capture_fields=LEAD_FIELDS)
         self.db.add(self.agent)
         self.db.commit()
 
@@ -355,7 +356,7 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
         other_tenant = Tenant(name="Other Co", widget_key="widget-key-2")
         self.db.add(other_tenant)
         self.db.flush()
-        other_agent = Agent(tenant_id=other_tenant.id, name="Other Bot", channel="website", tone="friendly")
+        other_agent = Agent(tenant_id=other_tenant.id, name="Other Bot", channel="website", tone="friendly", lead_capture_fields=LEAD_FIELDS)
         self.db.add(other_agent)
         self.db.commit()
 
@@ -430,8 +431,8 @@ class CrossTenantCapturePathTests(unittest.TestCase):
         self.tenant_b = Tenant(name="Tenant B", widget_key="widget-key-b")
         self.db.add_all([self.tenant_a, self.tenant_b])
         self.db.flush()
-        self.agent_a = Agent(tenant_id=self.tenant_a.id, name="Bot A", channel="website", tone="friendly")
-        self.agent_b = Agent(tenant_id=self.tenant_b.id, name="Bot B", channel="website", tone="friendly")
+        self.agent_a = Agent(tenant_id=self.tenant_a.id, name="Bot A", channel="website", tone="friendly", lead_capture_fields=LEAD_FIELDS)
+        self.agent_b = Agent(tenant_id=self.tenant_b.id, name="Bot B", channel="website", tone="friendly", lead_capture_fields=LEAD_FIELDS)
         self.db.add_all([self.agent_a, self.agent_b])
         self.db.commit()
 

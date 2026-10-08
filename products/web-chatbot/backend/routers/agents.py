@@ -3,12 +3,12 @@ import io
 import logging
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from auth import AuthenticatedUser, current_user
 from database import get_db
-from models import Agent
+from models import Agent, InstagramConnection, KnowledgeSource, MessengerConnection, WhatsAppConnection
 from schemas import AgentCreate, AgentOut, AgentUpdate
 
 logger = logging.getLogger("digidara.agents")
@@ -17,6 +17,48 @@ _AVATAR_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 _AVATAR_ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
+
+
+_CONNECTION_MODELS = {"whatsapp": WhatsAppConnection, "messenger": MessengerConnection, "instagram": InstagramConnection}
+
+
+def _with_status(db: Session, *agents: Agent) -> None:
+    """Attach the computed `channel_connected` flag that AgentOut exposes."""
+    linked: dict[str, set[str]] = {}
+    for channel, model in _CONNECTION_MODELS.items():
+        ids = [a.id for a in agents if a.channel == channel]
+        linked[channel] = set(db.scalars(select(model.agent_id).where(model.agent_id.in_(ids)))) if ids else set()
+    for a in agents:
+        a.channel_connected = a.channel not in _CONNECTION_MODELS or a.id in linked[a.channel]
+
+    knowledge = dict(
+        db.execute(
+            select(KnowledgeSource.agent_id, func.count()).where(KnowledgeSource.agent_id.in_([a.id for a in agents])).group_by(KnowledgeSource.agent_id)
+        ).all()
+    ) if agents else {}
+    for a in agents:
+        a.setup_checklist = _checklist(a, knowledge.get(a.id, 0))
+
+
+_CHANNEL_NAME = {"website": "Website", "whatsapp": "WhatsApp", "messenger": "Messenger", "instagram": "Instagram"}
+
+
+def _checklist(a: Agent, knowledge_sources: int) -> list[dict]:
+    """The steps of the dashboard wizard, each marked done or not by what is actually saved."""
+    items = [
+        ("settings", "Instructions", "Add instructions", bool((a.rules or "").strip())),
+        ("knowledge", "Business knowledge", "Add your business knowledge", knowledge_sources > 0),
+    ]
+    if a.channel == "website":
+        items.append(("branding", "Chat branding", "Brand your chat widget",
+                      bool(a.welcome_message or a.avatar_url or a.avatar_preset or a.brand_color)))
+    if a.channel == "website":
+        # With no allowed domain the widget only works on localhost.
+        items.append(("embed", "Go live", "Add your website address", bool(a.allowed_domains)))
+    else:
+        name = _CHANNEL_NAME.get(a.channel, a.channel)
+        items.append((a.channel, f"Connect {name}", f"Connect your {name} account", bool(a.channel_connected)))
+    return [{"id": i, "label": label, "action": action, "done": done} for i, label, action, done in items]
 
 
 def _get_owned_agent(db: Session, user: AuthenticatedUser, agent_id: str) -> Agent:
@@ -28,7 +70,9 @@ def _get_owned_agent(db: Session, user: AuthenticatedUser, agent_id: str) -> Age
 
 @router.get("", response_model=list[AgentOut])
 def list_agents(db: Session = Depends(get_db), user: AuthenticatedUser = Depends(current_user)) -> list[Agent]:
-    return list(db.scalars(select(Agent).where(Agent.tenant_id == user.tenant_id)))
+    agents = list(db.scalars(select(Agent).where(Agent.tenant_id == user.tenant_id)))
+    _with_status(db, *agents)
+    return agents
 
 
 @router.post("", response_model=AgentOut, status_code=status.HTTP_201_CREATED)
@@ -52,6 +96,7 @@ def create_agent(
     db.add(agent)
     db.commit()
     db.refresh(agent)
+    _with_status(db, agent)
     return agent
 
 
@@ -61,7 +106,9 @@ def get_agent(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(current_user),
 ) -> Agent:
-    return _get_owned_agent(db, user, agent_id)
+    agent = _get_owned_agent(db, user, agent_id)
+    _with_status(db, agent)
+    return agent
 
 
 @router.patch("/{agent_id}", response_model=AgentOut)
@@ -73,11 +120,12 @@ def update_agent(
 ) -> Agent:
     agent = _get_owned_agent(db, user, agent_id)
     for field, value in body.model_dump(exclude_unset=True).items():
-        if field == "setup_completed" and value is None:
-            continue  # NOT NULL flag: an explicit null means "leave as is"
+        if field in ("setup_completed", "paused", "phone_region") and value is None:
+            continue  # NOT NULL flags: an explicit null means "leave as is"
         setattr(agent, field, value)
     db.commit()
     db.refresh(agent)
+    _with_status(db, agent)
     return agent
 
 
@@ -137,4 +185,5 @@ def upload_avatar(
     agent.avatar_preset = None  # custom image takes precedence over any preset
     db.commit()
     db.refresh(agent)
+    _with_status(db, agent)
     return agent

@@ -210,3 +210,14 @@ body {
 .animate-slide-in-left {
   animation: slide-in-left 0.28s ease-out both;
 }
+
+/* ── Landing page: gently floating highlight cards ─────────────── */
+@keyframes lp-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.lp-float { animation: lp-float 6s ease-in-out infinite; }
+.lp-float-slow { animation: lp-float 8s ease-in-out infinite; animation-delay: -2s; }
+@media (prefers-reduced-motion: reduce) {
+  .lp-float, .lp-float-slow { animation: none; }
+}

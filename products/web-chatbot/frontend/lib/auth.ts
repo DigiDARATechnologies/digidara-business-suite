@@ -14,6 +14,14 @@ export type AuthResponse = {
   tenant_id: string;
 };
 
+// Returned instead of a session when the platform admin's password was right:
+// a code was emailed and must be confirmed (see lib/admin.ts).
+export type AdminOtpChallenge = { otp_required: true; challenge_id: string; sent_to: string };
+
+export function isAdminOtpChallenge(r: AuthResponse | AdminOtpChallenge): r is AdminOtpChallenge {
+  return (r as AdminOtpChallenge).otp_required === true;
+}
+
 export type ApiError = { detail: string };
 
 async function parseErrorDetail(res: Response): Promise<string> {
@@ -36,7 +44,7 @@ export async function signup(businessName: string, email: string, password: stri
   return res.json();
 }
 
-export async function login(email: string, password: string): Promise<AuthResponse> {
+export async function login(email: string, password: string): Promise<AuthResponse | AdminOtpChallenge> {
   const res = await fetch(apiUrl("/api/auth/login"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },

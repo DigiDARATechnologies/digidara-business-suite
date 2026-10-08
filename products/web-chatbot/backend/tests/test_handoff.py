@@ -25,7 +25,7 @@ import handoff
 from ai_engine import generate_agent_reply, get_or_create_conversation
 from crypto_utils import encrypt_token
 from database import Base
-from fakes import completion, fake_llm
+from fakes import LEAD_FIELDS, completion, fake_llm
 from models import Agent, Conversation, Lead, MessengerConnection, Tenant, User
 from routers.messenger import _process_and_reply
 
@@ -55,7 +55,7 @@ class HandoffToolTests(unittest.TestCase):
         self.db.close()
 
     def _agent(self, channel):
-        agent = Agent(tenant_id=self.tenant.id, name=f"{channel} bot", channel=channel, tone="helpful")
+        agent = Agent(tenant_id=self.tenant.id, name=f"{channel} bot", channel=channel, tone="helpful", lead_capture_fields=LEAD_FIELDS)
         self.db.add(agent)
         self.db.commit()
         return agent
@@ -119,7 +119,7 @@ class MessengerHandoffEndToEndTest(unittest.TestCase):
             db.add(tenant)
             db.flush()
             db.add(User(tenant_id=tenant.id, email="owner@example.com", password_hash="x", role="owner"))
-            agent = Agent(tenant_id=tenant.id, name="Agent A", channel="messenger", tone="helpful")
+            agent = Agent(tenant_id=tenant.id, name="Agent A", channel="messenger", tone="helpful", lead_capture_fields=LEAD_FIELDS)
             db.add(agent)
             db.flush()
             db.add(MessengerConnection(
@@ -150,7 +150,7 @@ class MessengerHandoffEndToEndTest(unittest.TestCase):
             tenant = Tenant(name="Tenant A")
             db.add(tenant)
             db.flush()
-            agent = Agent(tenant_id=tenant.id, name="Agent A", channel="messenger", tone="helpful")
+            agent = Agent(tenant_id=tenant.id, name="Agent A", channel="messenger", tone="helpful", lead_capture_fields=LEAD_FIELDS)
             db.add(agent)
             db.flush()
             db.add(MessengerConnection(

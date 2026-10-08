@@ -6,8 +6,9 @@ import "./globals.css";
 import "./theme-overrides.css";
 
 export const metadata: Metadata = {
-  title: "Digidara Business Suite",
-  description: "AI agents and lead management for growing businesses.",
+  title: "DigiDARA Business | AI chatbot for WhatsApp, Instagram, Messenger & your website",
+  description:
+    "Answer every customer and capture every lead 24/7. DigiDARA Business adds an AI assistant to your website, WhatsApp, Instagram and Messenger, with a lead inbox where you can step in any time.",
   icons: {
     icon: "/dilogo.png",
     shortcut: "/dilogo.png",

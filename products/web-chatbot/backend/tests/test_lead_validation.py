@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from database import SessionLocal
 from main import app
+from fakes import LEAD_FIELDS
 from models import Agent, Conversation, CrmOutboxEvent, Lead, PasswordResetToken, Tenant, User
 from rate_limit import auth_limiter, leads_limiter
 
@@ -40,7 +41,7 @@ class LeadCaptureValidationTests(unittest.TestCase):
         self.widget_key = tenant.json()["widget_key"]
 
         agent = self.client.post(
-            "/api/agents", json={"name": "Test Agent", "channel": "website", "tone": "friendly"}, headers=self.headers
+            "/api/agents", json={"name": "Test Agent", "channel": "website", "tone": "friendly", "lead_capture_fields": LEAD_FIELDS}, headers=self.headers
         )
         self.assertEqual(agent.status_code, 201)
         self.agent_id = agent.json()["id"]

@@ -5,14 +5,18 @@ import { FormEvent, useEffect, useState } from "react";
 import { Agent, AgentChannel, TONES, createAgent, listAgents, updateAgent } from "../../lib/agents";
 import { buildEmbedSnippet } from "../../lib/embed";
 import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
-import { Lead, listLeads, updateLead } from "../../lib/leads";
+import { generateLeadSummary, Lead, listLeads, updateLead } from "../../lib/leads";
 import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
 import { Button, Card, ChannelBadge, ChannelIcon, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 import { fetchBilling, formatCompact } from "../../lib/billing";
 import { ThemeToggle } from "../../components/ThemeToggle";
-import AgentWorkspace, { setupStepCount } from "./AgentWorkspace";
+import AgentWorkspace, { StepId } from "./AgentWorkspace";
+import AgentCard from "../../components/AgentCard";
+import SetupAttention from "../../components/SetupAttention";
+import PauseDialog from "../../components/PauseDialog";
 import BillingView from "./BillingView";
 import OverviewView from "./OverviewView";
+import ConversationsView from "./ConversationsView";
 
 /* ─── Constants ─────────────────────────────────────────────────── */
 
@@ -46,9 +50,17 @@ export default function DashboardPage() {
   const [leads, setLeads]               = useState<Lead[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
-  const [view, setView] = useState<"overview" | "channels" | "leads" | "billing">("overview");
+  const [view, setView] = useState<"overview" | "channels" | "conversations" | "leads" | "billing">("overview");
   const [balance, setBalance] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Set when Instagram's login redirect lands back here (?code=...&state=<agent id>).
+  const [oauthReturnAgentId, setOauthReturnAgentId] = useState<string | null>(null);
+  // Wizard step to open an agent on (set by the "steps left" shortcuts on the cards).
+  const [openStep, setOpenStep] = useState<StepId | null>(null);
+  // Pause / resume: the agent whose away-message dialog is open, and any request in flight.
+  const [pauseDialog, setPauseDialog] = useState<{ agent: Agent; mode: "pause" | "edit" } | null>(null);
+  const [pauseBusyId, setPauseBusyId] = useState<string | null>(null);
+  const [pauseError, setPauseError] = useState<string | null>(null);
   // Sidebar is a fixed 256px column -- on narrow viewports it has to become an
   // off-canvas drawer instead of always-visible, or the content column next to
   // it never fits (see "horizontal overflow at 390px" bug).
@@ -66,25 +78,68 @@ export default function DashboardPage() {
   }
 
   function goToChannel(channel: AgentChannel) {
-    setView("channels"); setActiveChannel(channel); setSelectedAgentId(null); setShowForm(false);
+    setView("channels"); setActiveChannel(channel); setSelectedAgentId(null); setOpenStep(null); setShowForm(false);
     setSidebarOpen(false);
   }
 
   useEffect(() => {
     const sessionToken = readSessionCookie();
-    if (!sessionToken) { router.push("/login?redirect=/dashboard"); return; }
+    const here = window.location.pathname + window.location.search;
+    const loginUrl = `/login?redirect=${encodeURIComponent(here)}`;
+    if (!sessionToken) { router.push(loginUrl); return; }
     setToken(sessionToken);
     Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken), listLeads(sessionToken, 100)])
       .then(([currentUser, agentList, tenantData, leadList]) => {
-        if (!currentUser) { router.push("/login?redirect=/dashboard"); return; }
+        if (!currentUser) { router.push(loginUrl); return; }
         setUser(currentUser);
         setAgents(agentList);
         setLeads(leadList);
         if (tenantData) setTenant(tenantData);
         refreshUsage(sessionToken);
+        // Back from Instagram login: reopen that agent's Connect step so it can finish the connection.
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("code") || params.get("error")) {
+          const returning = agentList.find(a => a.id === params.get("state") && a.channel === "instagram");
+          setView("channels"); setActiveChannel("instagram");
+          if (returning) { setOauthReturnAgentId(returning.id); setSelectedAgentId(returning.id); }
+        }
       })
       .finally(() => setLoading(false));
   }, [router]);
+
+  function toggleAgent(agent: Agent) {
+    setOpenStep(null);
+    setSelectedAgentId((cur) => (cur === agent.id ? null : agent.id));
+  }
+
+  /** Open an agent's workspace straight on the step that fixes something. */
+  function openAgentStep(agent: Agent, step?: string) {
+    setView("channels"); setActiveChannel(agent.channel); setShowForm(false); setSidebarOpen(false);
+    setOpenStep((step as StepId | undefined) ?? null);
+    setSelectedAgentId(agent.id);
+  }
+
+  async function savePause(agent: Agent, patch: { paused?: boolean; paused_message?: string | null }) {
+    if (!token) return;
+    setPauseBusyId(agent.id);
+    setPauseError(null);
+    try {
+      const updated = await updateAgent(token, agent.id, patch);
+      setAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
+      setPauseDialog(null);
+    } catch (err) {
+      setPauseError(err instanceof Error ? err.message : "Could not update the agent. Please try again.");
+    } finally {
+      setPauseBusyId(null);
+    }
+  }
+
+  /** Resume straight away; pausing first asks what customers should be told. */
+  function togglePause(agent: Agent) {
+    if (agent.paused) { void savePause(agent, { paused: false }); return; }
+    setPauseError(null);
+    setPauseDialog({ agent, mode: "pause" });
+  }
 
   function handleLogout() { clearSession(); router.push("/login"); }
   // A new agent just appears as a card; setup opens only when the user asks for it.
@@ -204,6 +259,25 @@ export default function DashboardPage() {
             CRM
           </p>
           <nav className="mb-4 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => { setView("conversations"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
+              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
+                view === "conversations"
+                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
+                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-xs font-semibold ${view === "conversations" ? "text-white" : ""}`}>Conversations</span>
+                <span className="block truncate text-[10px] text-white/55">What customers ask &amp; the replies</span>
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => { setView("leads"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
@@ -333,7 +407,11 @@ export default function DashboardPage() {
               </svg>
             </button>
             <span className="flex h-8 w-8 shrink-0 items-center justify-center">
-              {view === "leads" ? (
+              {view === "conversations" ? (
+                <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z" />
+                </svg>
+              ) : view === "leads" ? (
                 <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z" />
                 </svg>
@@ -347,10 +425,12 @@ export default function DashboardPage() {
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-slate-900">
-                {view === "leads" ? "Leads" : view === "overview" ? "Overview" : view === "billing" ? "Billing & usage" : activeChannelMeta.label}
+                {view === "conversations" ? "Conversations" : view === "leads" ? "Leads" : view === "overview" ? "Overview" : view === "billing" ? "Billing & usage" : activeChannelMeta.label}
               </p>
               <p className="truncate text-[10px] text-slate-400">
-                {view === "leads"
+                {view === "conversations"
+                  ? "Every customer chat, with your assistant's replies"
+                  : view === "leads"
                   ? "All captured contacts across channels"
                   : view === "overview"
                     ? "How your agents are performing"
@@ -396,9 +476,14 @@ export default function DashboardPage() {
         {/* Scrollable content */}
         <main className="relative z-10 flex flex-1 flex-col gap-5 p-6">
           {view === "overview" ? (
-            <OverviewView token={token} email={user?.email} refreshKey={refreshKey} onOpenBilling={() => setView("billing")} />
+            <>
+              <SetupAttention agents={agents} onContinue={openAgentStep} />
+              <OverviewView token={token} email={user?.email} refreshKey={refreshKey} onOpenBilling={() => setView("billing")} />
+            </>
           ) : view === "billing" ? (
             <BillingView token={token} email={user?.email} onBalanceChange={() => token && refreshUsage(token)} />
+          ) : view === "conversations" ? (
+            <ConversationsView token={token} />
           ) : view === "leads" ? (
             <LeadsPage token={token} leads={leads} loading={loadingLeads} onRefresh={() => token && refreshLeads(token)} />
           ) : (
@@ -506,76 +591,22 @@ export default function DashboardPage() {
                       </p>
                     ) : (
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {channelAgents.map(agent => {
-                          const isSelected = selectedAgentId === agent.id;
-                          const tokens = usage?.agents.find(a => a.agent_id === agent.id)?.tokens_this_month ?? 0;
-                          return (
-                            <div
-                              key={agent.id}
-                              role="button"
-                              tabIndex={0}
-                              onClick={() => setSelectedAgentId(isSelected ? null : agent.id)}
-                              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedAgentId(isSelected ? null : agent.id); } }}
-                              className={`group flex cursor-pointer flex-col gap-4 rounded-2xl border p-5 text-left transition-all duration-200 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500/30 ${
-                                isSelected
-                                  ? "border-indigo-300 bg-indigo-50/60 shadow-md shadow-indigo-500/10"
-                                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 shadow-sm"
-                              }`}
-                            >
-                              <div className="flex items-start justify-between">
-                                <span
-                                  className="flex h-10 w-10 items-center justify-center rounded-xl text-sm font-bold text-white shadow-lg"
-                                  style={{ background: `linear-gradient(135deg, ${agent.brand_color || "#4f46e5"}, ${agent.brand_color || "#7c3aed"})` }}
-                                >
-                                  {agent.name.charAt(0).toUpperCase()}
-                                </span>
-                                {agent.setup_completed ? (
-                                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                                    ● Ready
-                                  </span>
-                                ) : (
-                                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-700">
-                                    Setup required
-                                  </span>
-                                )}
-                              </div>
-                              <div>
-                                <p className="font-semibold text-slate-900">{agent.name}</p>
-                                <p className="text-xs text-slate-500">{agent.tone}</p>
-                                <p className="mt-2 text-xs leading-5 text-slate-600">
-                                  {agent.setup_completed
-                                    ? "Setup is complete. Open the editor any time to update its instructions, knowledge or branding."
-                                    : `Finish ${setupStepCount(agent.channel)} quick steps — instructions, knowledge and a test chat — to start answering customers.`}
-                                </p>
-                              </div>
-                              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-                                <button
-                                  type="button"
-                                  onClick={e => { e.stopPropagation(); setSelectedAgentId(isSelected ? null : agent.id); }}
-                                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
-                                    isSelected
-                                      ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                                      : "bg-gradient-to-r from-indigo-500 to-fuchsia-600 text-white shadow-md shadow-indigo-500/25 hover:-translate-y-px"
-                                  }`}
-                                >
-                                  {isSelected ? "Close" : agent.setup_completed ? "Edit" : "Set up agent →"}
-                                </button>
-                                {agent.channel === "website" && (
-                                  <button
-                                    type="button"
-                                    disabled={!tenant?.widget_key}
-                                    onClick={e => { e.stopPropagation(); copyEmbed(agent); }}
-                                    title="Copy the script tag to paste into your website"
-                                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                                  >
-                                    {copiedAgentId === agent.id ? "✓ Copied" : "Copy embed code"}
-                                  </button>
-                                )}
-                                <span className="ml-auto text-[10px] text-slate-400">{formatTokens(tokens)} tokens this month</span>
-                              </div>
-                            </div>
-                          );
-                        })}
+                        {channelAgents.map(agent => (
+                          <AgentCard
+                            key={agent.id}
+                            agent={agent}
+                            tokens={formatTokens(usage?.agents.find(a => a.agent_id === agent.id)?.tokens_this_month ?? 0)}
+                            isSelected={selectedAgentId === agent.id}
+                            onToggle={() => toggleAgent(agent)}
+                            onOpenStep={(step) => openAgentStep(agent, step)}
+                            onCopyEmbed={() => copyEmbed(agent)}
+                            canCopyEmbed={Boolean(tenant?.widget_key)}
+                            copied={copiedAgentId === agent.id}
+                            onTogglePause={() => togglePause(agent)}
+                            onEditAwayMessage={() => { setPauseError(null); setPauseDialog({ agent, mode: "edit" }); }}
+                            pauseBusy={pauseBusyId === agent.id}
+                          />
+                        ))}
                       </div>
                     )}
                   </section>
@@ -588,12 +619,12 @@ export default function DashboardPage() {
           {selectedAgent && token && (
             <div id="agent-workspace" className="scroll-mt-24">
             <AgentWorkspace
-              key={selectedAgent.id}
+              key={`${selectedAgent.id}:${openStep ?? ""}`}
               editing={selectedAgent.setup_completed}
               token={token}
               agent={selectedAgent}
               widgetKey={tenant?.widget_key ?? null}
-              onMessageSent={() => refreshUsage(token)}
+              initialStep={openStep ?? (selectedAgent.id === oauthReturnAgentId ? "instagram" : undefined)}
               onAgentUpdated={updated => setAgents(prev => prev.map(a => a.id === updated.id ? updated : a))}
               onFinish={() => handleFinish(selectedAgent)}
             />
@@ -603,6 +634,20 @@ export default function DashboardPage() {
           )}
         </main>
       </div>
+
+      {pauseDialog && (
+        <PauseDialog
+          key={pauseDialog.agent.id + pauseDialog.mode}
+          agent={pauseDialog.agent}
+          mode={pauseDialog.mode}
+          busy={pauseBusyId === pauseDialog.agent.id}
+          error={pauseError}
+          onCancel={() => setPauseDialog(null)}
+          onConfirm={(message) =>
+            savePause(pauseDialog.agent, pauseDialog.mode === "pause" ? { paused: true, paused_message: message } : { paused_message: message })
+          }
+        />
+      )}
     </div>
   );
 }
@@ -722,7 +767,8 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
                   onSaved={() => { setEditingId(null); onRefresh(); }}
                 />
               ) : (
-                <div key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 transition hover:bg-slate-50">
+                <div key={lead.id} className="px-5 py-4 transition hover:bg-slate-50">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-sm font-semibold text-white">
                       {(lead.name || lead.phone || "?").charAt(0).toUpperCase()}
@@ -752,11 +798,58 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
                     </button>
                   </div>
                 </div>
+                <LeadSummary token={token} lead={lead} onUpdated={onRefresh} />
+                </div>
               )
             )}
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function LeadSummary({ token, lead, onUpdated }: { token: string | null; lead: Lead; onUpdated: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run() {
+    if (!token) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await generateLeadSummary(token, lead.id);
+      onUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not write the summary.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+          <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path d="M10 2l1.8 4.7L16.5 8.5l-4.7 1.8L10 15l-1.8-4.7L3.5 8.5l4.7-1.8L10 2zM15.5 13l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" /></svg>
+          Conversation summary
+        </p>
+        <button
+          type="button"
+          onClick={run}
+          disabled={busy}
+          className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-600 transition hover:text-indigo-800 disabled:opacity-50"
+        >
+          {busy && <Spinner className="h-3 w-3" />}
+          {busy ? "Writing..." : lead.conversation_summary ? "Refresh" : "Generate summary"}
+        </button>
+      </div>
+      {lead.conversation_summary ? (
+        <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-slate-700">{lead.conversation_summary}</p>
+      ) : (
+        <p className="mt-1.5 text-xs text-slate-400">No summary yet. It is written automatically once the visitor shares contact details.</p>
+      )}
+      {error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
     </div>
   );
 }

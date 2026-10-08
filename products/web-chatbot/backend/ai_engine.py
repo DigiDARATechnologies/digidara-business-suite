@@ -24,12 +24,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import ai_client
-from agent_tools import TOOLS, ToolContext, execute_tool
+from agent_tools import ToolContext, execute_tool, tools_for
 from ai_client import ChatUsage, Completion
+from agent_pause import away_message
 from billing_service import has_credit, record_usage
 from knowledge_service import KnowledgeContext, load_chunks, select_knowledge
+from lead_capture import capture_enabled
 from lead_service import get_or_create_lead
-from lead_validation import is_valid_name, normalize_phone
+from lead_summary import refresh_lead_summary
+from lead_validation import is_valid_name, normalize_verified_phone
 from models import Agent, Conversation, Lead, Message, Tenant
 from prompt_builder import VisitorProfile, build_system_prompt, wrap_visitor_message
 
@@ -43,6 +46,7 @@ EMPTY_REPLY_FALLBACK = "Sorry, I couldn't put a reply together just now. Could y
 # Skip reasons (AgentReply.skipped_reason)
 SKIP_PAUSED = "paused_for_human"
 SKIP_NO_CREDIT = "out_of_credit"
+SKIP_AGENT_PAUSED = "agent_paused"
 
 
 def llm_complete(messages: list[dict], tools: list[dict] | None) -> Completion:
@@ -51,6 +55,10 @@ def llm_complete(messages: list[dict], tools: list[dict] | None) -> Completion:
 
 def llm_stream(messages: list[dict], tools: list[dict] | None) -> Iterator[tuple[str, object]]:
     return ai_client.stream_chat_completion(messages, tools=tools)
+
+
+def llm_summarize(transcript: str, previous: str | None) -> tuple[str, ChatUsage]:
+    return ai_client.summarize_conversation(transcript, previous)
 
 
 @dataclass
@@ -81,6 +89,7 @@ class _Prepared:
     knowledge: KnowledgeContext
     messages: list[dict]
     tool_ctx: ToolContext
+    tools: list[dict]
 
 
 def get_or_create_conversation(db: Session, tenant_id: str, agent: Agent, visitor_id: str, channel: str) -> Conversation:
@@ -148,21 +157,39 @@ def _prepare(
         db.flush()
 
     lead: Lead | None = None
-    if not dry_run:
+    # No lead capture settings saved = no leads at all: the assistant just answers.
+    if not dry_run and capture_enabled(agent):
         lead = get_or_create_lead(db, tenant.id, conversation, channel)
         if profile:
-            if profile.phone and not lead.phone and normalize_phone(profile.phone):
-                lead.phone = normalize_phone(profile.phone)
+            if profile.phone and not lead.phone and normalize_verified_phone(profile.phone):
+                lead.phone = normalize_verified_phone(profile.phone)
             if profile.name and not lead.name and is_valid_name(profile.name):
                 lead.name = profile.name.strip()
             if profile.email and not lead.email:
                 lead.email = profile.email.strip()
 
-    if channel in ("messenger", "instagram") and lead is not None and lead.stage == "Contacted":
-        # Contacted is the durable handoff flag on DM channels: the owner has
-        # taken over, so the AI stays quiet until they resume.
+    if conversation.human_mode:
+        # A person is handling this chat (the AI asked for one, or the owner replied from the dashboard):
+        # the message is stored but the AI stays quiet until the owner clicks "Resume AI".
         db.commit()
         return AgentReply(text=None, conversation_id=conversation.id, skipped_reason=SKIP_PAUSED)
+
+    if agent.paused and not dry_run:
+        # Owner paused this agent: no AI call, nothing billed. The customer gets the owner's away
+        # message (e.g. a phone number). On DM channels it is sent once, then the chat stays quiet.
+        text = away_message(agent)
+        last_agent_text = db.scalar(
+            select(Message.text)
+            .where(Message.conversation_id == conversation.id, Message.sender == "agent")
+            .order_by(Message.created_at.desc())
+            .limit(1)
+        )
+        if channel != "website" and last_agent_text == text:
+            db.commit()
+            return AgentReply(text=None, conversation_id=conversation.id, skipped_reason=SKIP_AGENT_PAUSED)
+        db.add(Message(conversation_id=conversation.id, tenant_id=tenant.id, sender="agent", text=text))
+        db.commit()
+        return AgentReply(text=text, conversation_id=conversation.id, skipped_reason=SKIP_AGENT_PAUSED)
 
     if not has_credit(db, tenant.id):
         db.commit()
@@ -184,7 +211,7 @@ def _prepare(
         db=db, agent=agent, tenant=tenant, conversation=conversation, lead=lead, channel=channel,
         last_visitor_message=retrieval_text, dry_run=dry_run,
     )
-    return _Prepared(agent, tenant, conversation, channel, retrieval_text, knowledge, messages, tool_ctx)
+    return _Prepared(agent, tenant, conversation, channel, retrieval_text, knowledge, messages, tool_ctx, tools_for(agent))
 
 
 # --------------------------------------------------------------------------
@@ -221,7 +248,7 @@ def _loop(p: _Prepared, stream: bool) -> Iterator[tuple[str, object]]:
     executed: list[dict] = []
     empty_retries = 0
     for round_no in range(MAX_TOOL_ROUNDS + 3):
-        tools = TOOLS if round_no < MAX_TOOL_ROUNDS else None
+        tools = (p.tools or None) if round_no < MAX_TOOL_ROUNDS else None
         completion: Completion | None = None
         streamed_any = False
         if stream:
@@ -282,6 +309,13 @@ def _finalize(db: Session, p: _Prepared, text: str, usages: list[ChatUsage], exe
             action()
         except Exception:  # noqa: BLE001
             logger.exception("Post-commit tool action failed (conversation %s)", p.conversation.id)
+
+    if not p.tool_ctx.dry_run:
+        try:
+            refresh_lead_summary(db, p.agent, p.conversation, p.tool_ctx.lead, llm_summarize)
+        except Exception:  # noqa: BLE001 -- a missing summary must never break a delivered reply
+            db.rollback()
+            logger.exception("Lead summary failed (conversation %s)", p.conversation.id)
 
     tokens_in = sum(u.input_tokens for u in usages)
     tokens_out = sum(u.output_tokens for u in usages)

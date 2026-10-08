@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useState } from "react";
 import { AuthLayout } from "../../components/AuthLayout";
+import { PasswordInput } from "../../components/PasswordInput";
 import { Button, FieldError, Input, Label } from "../../components/ui";
 
 function apiUrl(path: string): string {
@@ -57,9 +58,8 @@ function ResetPasswordForm() {
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div>
         <Label htmlFor="password">New password</Label>
-        <Input
+        <PasswordInput
           id="password"
-          type="password"
           required
           minLength={8}
           autoComplete="new-password"

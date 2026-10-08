@@ -81,7 +81,7 @@ class Agent(Base):
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Configurable pre-chat fields shown in the widget before the visitor
     # chats, e.g. [{"key": "name", "label": "Name", "type": "text", "mode":
-    # "required"}, ...]. NULL falls back to schemas.DEFAULT_LEAD_CAPTURE_FIELDS
+    # "required"}, ...]. NULL/empty = lead capture is OFF (no leads, nothing asked); see lead_capture.py
     # (the classic Name/Email/Phone set) everywhere it's consumed.
     lead_capture_fields: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
     # False until the owner finishes the dashboard's setup steps once. Drives
@@ -103,6 +103,12 @@ class Agent(Base):
     # also covers its subdomains. NULL/empty = localhost only. See
     # widget_domains.py.
     allowed_domains: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Owner switch: a paused agent never calls the AI; customers get `paused_message` (or a default)
+    # instead. See agent_pause.py.
+    paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    paused_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Which country's phone numbers lead capture accepts (ISO code, or "ANY"). See lead_validation.PHONE_REGIONS.
+    phone_region: Mapped[str] = mapped_column(String(8), nullable=False, default="IN", server_default="IN")
 
 
 class KnowledgeChunk(Base):
@@ -161,6 +167,10 @@ class Conversation(Base):
     # (lead.stage == "Contacted") until the owner takes over.
     handoff_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     handoff_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # True while a person is handling this chat (the AI asked for one on Messenger/Instagram, or the owner
+    # replied from the dashboard): the AI stays quiet until the owner clicks "Resume AI". See human_reply.py.
+    human_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    human_mode_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Message(Base):
@@ -180,6 +190,8 @@ class Message(Base):
     # Ids of the knowledge chunks that were put in front of the model for this
     # reply (agent messages only) -- groundwork for a "show sources" view.
     retrieved_chunk_ids: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Set on replies the business wrote by hand in the dashboard (NULL for visitors and the AI).
+    sent_by_user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class TokenUsage(Base):
@@ -306,6 +318,10 @@ class Lead(Base):
     # crm_external_id: the ID assigned by the external CRM (e.g. HubSpot contact ID).
     crm_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     crm_external_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    # AI-written summary of the conversation for the business owner (lead_summary.py), and how many
+    # messages the conversation had when it was written -- used to decide when to refresh it.
+    conversation_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_message_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class CrmOutboxEvent(Base):

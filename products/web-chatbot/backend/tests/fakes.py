@@ -5,6 +5,14 @@ from unittest.mock import patch
 
 from ai_client import ChatUsage, Completion, ToolCall
 
+# Lead capture is opt-in; tests that exercise leads give their agent these fields (all optional,
+# so a plain chat is never blocked by the details form).
+LEAD_FIELDS = [
+    {"key": "name", "label": "Name", "type": "text", "mode": "optional"},
+    {"key": "email", "label": "Email", "type": "email", "mode": "optional"},
+    {"key": "phone", "label": "Phone", "type": "phone", "mode": "optional"},
+]
+
 
 def completion(text: str = "ok", *, tool_calls: list[tuple[str, dict]] | None = None, tokens: tuple[int, int] = (10, 5)) -> Completion:
     calls = [ToolCall(id=f"call_{i}", name=name, arguments=args) for i, (name, args) in enumerate(tool_calls or [])]

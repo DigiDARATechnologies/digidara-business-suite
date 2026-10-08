@@ -84,6 +84,8 @@ def enforce(limiter: RateLimiter, key: str, limit: int, window_seconds: float) -
 chat_limiter = RateLimiter()
 leads_limiter = RateLimiter()
 auth_limiter = RateLimiter()
+reply_limiter = RateLimiter()
+poll_limiter = RateLimiter()
 
 # Public widget/lead-capture endpoints: bounded per source IP (a single
 # abusive visitor) and, independently, per agent (protects one business's AI
@@ -113,6 +115,7 @@ LOGIN_ACCOUNT_LIMIT, LOGIN_ACCOUNT_WINDOW = 5, 300
 FORGOT_PASSWORD_IP_LIMIT, FORGOT_PASSWORD_IP_WINDOW = 5, 300
 FORGOT_PASSWORD_ACCOUNT_LIMIT, FORGOT_PASSWORD_ACCOUNT_WINDOW = 3, 900
 RESET_PASSWORD_IP_LIMIT, RESET_PASSWORD_IP_WINDOW = 10, 300
+ADMIN_OTP_IP_LIMIT, ADMIN_OTP_IP_WINDOW = 10, 300
 
 
 def enforce_chat_limits(request: Request, agent_id: str) -> None:
@@ -147,3 +150,17 @@ def enforce_forgot_password_limits(request: Request, email: str) -> None:
 
 def enforce_reset_password_limits(request: Request) -> None:
     enforce(auth_limiter, f"reset:ip:{client_ip(request)}", RESET_PASSWORD_IP_LIMIT, RESET_PASSWORD_IP_WINDOW)
+
+
+def enforce_admin_otp_limits(request: Request) -> None:
+    enforce(auth_limiter, f"admin-otp:ip:{client_ip(request)}", ADMIN_OTP_IP_LIMIT, ADMIN_OTP_IP_WINDOW)
+
+
+def enforce_reply_limits(tenant_id: str) -> None:
+    """Owner replies from the dashboard: generous for a person typing, a hard stop for a runaway script."""
+    enforce(reply_limiter, f"reply:{tenant_id}", 60, 60)
+
+
+def enforce_poll_limits(request: Request, visitor_id: str) -> None:
+    """The widget checks for new human replies every few seconds while it is open."""
+    enforce(poll_limiter, f"poll:{client_ip(request)}:{visitor_id[:64]}", 90, 60)
