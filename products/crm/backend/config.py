@@ -114,6 +114,7 @@ class Config:
     GOOGLE_OIDC_CLIENT_SECRET = os.getenv("GOOGLE_OIDC_CLIENT_SECRET", "").strip()
     GOOGLE_OIDC_REDIRECT_URI = os.getenv("GOOGLE_OIDC_REDIRECT_URI", "").strip()
     GOOGLE_OIDC_STATE_TTL_SECONDS = max(60, min(600, int(os.getenv("GOOGLE_OIDC_STATE_TTL_SECONDS", "300"))))
+    CRM_ACCOUNT_FRONTEND_URL = os.getenv("CRM_ACCOUNT_FRONTEND_URL", "").rstrip("/")
     CRM_FRONTEND_URL = os.getenv("CRM_FRONTEND_URL", "http://localhost:5173").rstrip("/")
     INTEGRATION_ALLOWED_SOURCES = [
         value.strip().lower()

@@ -91,3 +91,11 @@ class AccountLifecycleTest(unittest.TestCase):
    response=complete_google_signup(transaction,now)
    self.assertEqual(response.status_code,302)
   exchange.assert_not_called();self.assertEqual(Tenant.query.count(),2)
+
+ @patch('routes.account.send_account_email')
+ def test_account_links_can_move_without_changing_google_frontend(self,mail):
+  self.app.config['CRM_ACCOUNT_FRONTEND_URL']='https://crm.new.example.invalid'
+  response=self.client.post('/api/auth/password-reset/request',json={'email':self.user.email})
+  self.assertEqual(response.status_code,202)
+  self.assertIn('https://crm.new.example.invalid/account/reset#token=',mail.call_args.args[2])
+  self.assertEqual(self.app.config['CRM_FRONTEND_URL'],'https://crm.example.invalid')

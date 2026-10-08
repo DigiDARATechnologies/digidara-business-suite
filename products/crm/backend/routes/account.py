@@ -21,7 +21,7 @@ def issue_account_token(user,purpose,minutes):
     return raw
 
 def send_link(user,purpose,token):
-    base=current_app.config.get('CRM_FRONTEND_URL','').rstrip('/')
+    base=(current_app.config.get('CRM_ACCOUNT_FRONTEND_URL') or current_app.config.get('CRM_FRONTEND_URL','')).rstrip('/')
     parsed=urlparse(base)
     if parsed.scheme not in ('http','https') or not parsed.netloc: raise RuntimeError('Account link origin is not configured.')
     label={'reset':'Reset your CRM password','verify':'Verify your CRM email','invite':'Accept your CRM workspace invitation'}[purpose]
