@@ -9,10 +9,11 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, onMobileC
   const navigate = useNavigate();
   const handleLogout = () => { logout(); navigate("/login"); };
 
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const navGroups = [
     { title: "Finance", items: [
       { to: "/dashboard", label: "Dashboard", Icon: FiHome },
-      { to: "/student-finance", label: "Students", Icon: FiUsers },
+      ...(studentsModuleEnabled ? [{ to: "/student-finance", label: "Students", Icon: FiUsers }] : []),
       { to: "/client-finance", label: "Clients", Icon: FiBriefcase },
       { to: "/projects", label: "Projects", Icon: FiFolder },
       { to: "/contracts", label: "Contracts", Icon: FiShield },

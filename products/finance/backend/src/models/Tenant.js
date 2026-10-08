@@ -34,6 +34,11 @@ const Tenant = sequelize.define('Tenant', {
     allowNull: false,
     defaultValue: TENANT_STATUSES.ACTIVE,
   },
+  studentsModuleEnabled: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
 }, {
   timestamps: true,
 });

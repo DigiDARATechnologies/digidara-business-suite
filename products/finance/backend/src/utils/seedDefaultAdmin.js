@@ -18,7 +18,7 @@ const seedDefaultAdmin = async () => {
   // Ensure default tenant exists (slug = "digidara-default")
   const [defaultTenant] = await Tenant.findOrCreate({
     where: { slug: 'digidara-default' },
-    defaults: { name: 'DigiDARA Default', status: TENANT_STATUSES.ACTIVE },
+    defaults: { name: 'DigiDARA Default', status: TENANT_STATUSES.ACTIVE, studentsModuleEnabled: true },
   });
 
   const existingAdmin = await User.findOne({ where: { email } });

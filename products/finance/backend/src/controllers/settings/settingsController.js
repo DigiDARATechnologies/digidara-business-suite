@@ -3,6 +3,7 @@ import asyncHandler from '../../middleware/asyncHandler.js';
 import sequelize from '../../config/db.js';
 import { auditContextFromRequest, recordAuditEvent } from '../../services/audit/auditService.js';
 import InvoiceSetting from '../../models/InvoiceSetting.js';
+import Tenant from '../../models/Tenant.js';
 
 const DEFAULT_COMPANY_PROFILE = {
   id: 1,
@@ -127,4 +128,32 @@ export const updateInvoiceSettings = asyncHandler(async (req, res) => {
     await recordAuditEvent({ action: 'SETTINGS_CHANGED', entityType: 'InvoiceSetting', entityId: setting.id, description: 'Invoice settings changed.', beforeData: before, afterData: setting, context: auditContextFromRequest(req), transaction });
   });
   res.status(200).json(setting);
+});
+
+export const getModuleSettings = asyncHandler(async (req, res) => {
+  res.status(200).json({ studentsModuleEnabled: Boolean(req.tenant?.studentsModuleEnabled) });
+});
+
+export const updateModuleSettings = asyncHandler(async (req, res) => {
+  if (typeof req.body?.studentsModuleEnabled !== 'boolean') {
+    throw validationError('studentsModuleEnabled must be true or false.');
+  }
+  const tenant = await Tenant.findByPk(req.user.tenantId);
+  if (!tenant) throw validationError('Tenant context missing.');
+
+  const before = { studentsModuleEnabled: Boolean(tenant.studentsModuleEnabled) };
+  await sequelize.transaction(async (transaction) => {
+    await tenant.update({ studentsModuleEnabled: req.body.studentsModuleEnabled }, { transaction });
+    await recordAuditEvent({
+      action: 'STUDENTS_MODULE_CHANGED',
+      entityType: 'Tenant',
+      entityId: tenant.id,
+      description: `Students module ${tenant.studentsModuleEnabled ? 'enabled' : 'disabled'} for this organization.`,
+      beforeData: before,
+      afterData: { studentsModuleEnabled: Boolean(tenant.studentsModuleEnabled) },
+      context: auditContextFromRequest(req),
+      transaction,
+    });
+  });
+  res.status(200).json({ studentsModuleEnabled: Boolean(tenant.studentsModuleEnabled) });
 });

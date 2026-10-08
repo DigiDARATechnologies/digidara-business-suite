@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import PrivateRoute from "./PrivateRoute";
+import StudentModuleRoute from "./StudentModuleRoute";
 import MainLayout from "../components/layout/MainLayout";
 import Login from "../features/auth/pages/Login";
 import Register from "../features/auth/pages/Register";
@@ -34,6 +35,7 @@ import SecuritySettings     from "../features/settings/pages/SecuritySettings";
 import AuditActivity        from "../features/settings/pages/AuditActivity";
 import TeamManagement       from "../features/settings/pages/TeamManagement";
 import PlanAndUsage         from "../features/settings/pages/PlanAndUsage";
+import ModuleSettings       from "../features/settings/pages/ModuleSettings";
 
 const Home = lazy(() => import("../features/home/pages/Home"));
 
@@ -53,7 +55,7 @@ function AppRoutes() {
           <Route element={<MainLayout />}>
 
             <Route path="/dashboard"      element={<Dashboard />} />
-            <Route path="/student-finance" element={<StudentFinance />} />
+            <Route path="/student-finance" element={<StudentModuleRoute><StudentFinance /></StudentModuleRoute>} />
             <Route path="/client-finance"  element={<ClientFinance />} />
             <Route path="/projects"        element={<ProjectList />} />
             <Route path="/projects/:id"    element={<ProjectDetail />} />
@@ -77,6 +79,7 @@ function AppRoutes() {
             <Route path="/settings/notifications"     element={<NotificationSettings />} />
             <Route path="/settings/security"          element={<SecuritySettings />} />
             <Route path="/settings/plan"              element={<PlanAndUsage />} />
+            <Route path="/settings/modules"           element={<ModuleSettings />} />
             <Route path="/settings/audit"             element={<AuditActivity />} />
             <Route path="/settings/team"              element={<TeamManagement />} />
 

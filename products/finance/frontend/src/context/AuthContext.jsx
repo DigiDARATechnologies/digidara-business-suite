@@ -25,6 +25,13 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  const refreshUser = async () => {
+    const response = await api.get('/auth/profile');
+    localStorage.setItem('user', JSON.stringify(response.data));
+    setUser(response.data);
+    return response.data;
+  };
+
   useEffect(() => {
     let active = true;
     const validateSession = async () => {
@@ -132,5 +139,5 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  return <AuthContext.Provider value={{ user, initializing, loading, error, login, googleLogin, register, logout, updateProfile }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, initializing, loading, error, login, googleLogin, register, logout, updateProfile, refreshUser }}>{children}</AuthContext.Provider>;
 };

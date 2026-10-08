@@ -12,6 +12,7 @@ import {
   FiSun,
   FiUser,
   FiBox,
+  FiBookOpen,
 } from "react-icons/fi";
 import PageHeader from "../../../components/ui/PageHeader";
 import { useAuth } from "../../../context/AuthContext";
@@ -25,6 +26,16 @@ const settingCards = [
     group: "Business setup",
     priority: "Invoice identity",
     tone: "border-violet-200 bg-[linear-gradient(135deg,#F5F3FF_0%,#FFFFFF_62%,#EDE9FE_100%)] text-violet-700",
+  },
+  {
+    icon: FiBookOpen,
+    label: "Modules",
+    description: "Enable the optional Students module for organizations that manage student fees and records.",
+    to: "/settings/modules",
+    group: "Organization",
+    priority: "Optional capabilities",
+    tone: "border-violet-200 bg-[linear-gradient(135deg,#F5F3FF_0%,#FFFFFF_62%,#EDE9FE_100%)] text-violet-700",
+    adminOnly: true,
   },
   {
     icon: FiUser,
