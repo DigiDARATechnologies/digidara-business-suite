@@ -383,6 +383,28 @@ _PRESENCE_CHECKS = {
 }
 
 
+_QUESTION_WORDS = {
+    "எப்படி", "என்ன", "எங்க", "எங்கே", "எப்போ", "எப்போது", "எவ்வளவு", "ஏன்", "யார்", "எது", "எந்த",
+    "what", "how", "when", "where", "why", "who", "which", "how much",
+}
+_CLOSING_WORDS = (
+    "thank", "thanks", "bye", "goodbye", "that's all", "thats all", "done", "no need", "not needed",
+    "நன்றி", "பை", "போதும்", "வேண்டாம்", "வேணாம்", "தேவை இல்லை", "தேவையில்லை", "சரி ok", "nandri",
+)
+
+
+def is_open_question_without_closing(text: str) -> bool:
+    """The caller asked something and said nothing that closes the call.
+
+    Call 299 (8 Oct 2026): the caller said "ஆமா, பேசலாம்" (heard as noise), then
+    "எப்படி?" ("how?") -- and the model ended the call as customer_goodbye."""
+    value = _normalise(text)
+    if not value or any(word in value for word in _CLOSING_WORDS):
+        return False
+    words = set(re.findall(r"[\w\u0B80-\u0BFF']+", value))
+    return "?" in (text or "") or bool(words & _QUESTION_WORDS) or "how much" in value
+
+
 def should_block_end_call(latest_user_text: str, reason: str, language: str = "english") -> bool:
     """Server-side veto on a model end_call that the caller's words don't support.
 
@@ -399,6 +421,9 @@ def should_block_end_call(latest_user_text: str, reason: str, language: str = "e
     # blocking the lead and suppressing the number. That outcome needs the
     # caller's own words asking not to be called.
     if reason == "customer_do_not_call" and not is_do_not_call_intent(latest_user_text):
+        return True
+    # A question is not a goodbye: keep the call open and answer it.
+    if reason == "customer_goodbye" and is_open_question_without_closing(latest_user_text):
         return True
     if not value or is_end_call_intent(latest_user_text, language):
         return False

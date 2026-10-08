@@ -152,6 +152,19 @@ class Tenant42CallsTests(unittest.TestCase):
         self.assertIn("Private Limited", to_speakable("DigiDARA Technologies Pvt.ltd"))
 
 
+class Call299Tests(unittest.TestCase):
+    """Call 299: the caller asked "எப்படி?" and the AI said goodbye and hung up."""
+
+    def test_a_question_is_not_a_goodbye(self):
+        for text in ("எப்படி?", "அங்க என்ன இருக்கிறது?", "how much is the fee", "எவ்வளவு"):
+            self.assertTrue(policy.should_block_end_call(text, "customer_goodbye", "tamil"), text)
+
+    def test_real_endings_still_end(self):
+        for text in ("Okay, thank you.", "ok ok thank you mam, surely call tomorrow", "சரி, நன்றி",
+                     "இல்ல, thank you", "சரி bye", "போதும்", "தேவை இல்லை"):
+            self.assertFalse(policy.should_block_end_call(text, "customer_goodbye", "tamil"), text)
+
+
 class SharedCrmTests(unittest.TestCase):
     ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
            "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}
