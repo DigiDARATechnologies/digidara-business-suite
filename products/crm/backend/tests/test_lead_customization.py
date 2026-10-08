@@ -154,7 +154,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
         db.session.commit()
         csv_data = (
             "name,phone,email,source,city,notes,assigned_to,qualification,course_name\n"
-            f"CSV Lead,9000000199,csv@example.com,Website,CBE,Interested,{staff.id},Graduate,Python\n"
+            "CSV Lead,9000000199,csv@example.com,Website,CBE,Interested,Import Owner,Graduate,Python\n"
         )
 
         response = self.client.post(
@@ -167,6 +167,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.get_json())
         imported = Lead.query.filter_by(tenant_id=1, email="csv@example.com").one()
         self.assertEqual(imported.source, "website")
+        self.assertEqual(imported.assigned_to, staff.id)
 
     def test_csv_source_error_names_row_column_value_and_valid_options(self):
         options = [

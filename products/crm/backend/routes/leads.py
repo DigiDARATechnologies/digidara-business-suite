@@ -82,6 +82,49 @@ def csv_import_form(config, form_key):
     )
 
 
+def csv_assignee_id(value):
+    """Resolve an assignee by active tenant staff ID, email, or display name."""
+    raw_value = str(value or "").strip()
+    if not raw_value:
+        return None
+
+    candidates = User.query.filter(
+        User.tenant_id == current_tenant_id(),
+        User.is_active == 1,
+    ).all()
+    matches = []
+    for candidate in candidates:
+        if not assignable_staff(candidate.id):
+            continue
+        if raw_value.isdigit() and candidate.id == int(raw_value):
+            matches.append(candidate)
+            continue
+        if raw_value.casefold() in {
+            str(candidate.email or "").strip().casefold(),
+            str(candidate.name or "").strip().casefold(),
+        }:
+            matches.append(candidate)
+
+    if len(matches) == 1:
+        return matches[0].id
+
+    if len(matches) > 1:
+        raise ValueError(
+            f"Column 'Assigned Staff': '{raw_value}' matches multiple active staff members. "
+            "Use the staff member's email address or numeric ID."
+        )
+
+    available = ", ".join(
+        f"{candidate.name} ({candidate.email})"
+        for candidate in candidates
+        if assignable_staff(candidate.id)
+    )
+    raise ValueError(
+        f"Column 'Assigned Staff': '{raw_value}' does not match an active non-admin staff member in this business account. "
+        f"Use an active staff name, email address, or numeric ID. Available staff: {available or 'none; add an active staff member first'}"
+    )
+
+
 def csv_header_key(value, definitions):
     """Resolve identifier, downloaded label [identifier], or a unique field label."""
     raw_value = str(value or "").replace("\ufeff", "").strip()
@@ -208,10 +251,7 @@ def import_leads():
             try:
                 validate_manual_lead(data, config)
                 if has_permission(current_user(), "leads", "assign"):
-                    assignee = assignable_staff(data.get("assigned_to")) if data.get("assigned_to") else None
-                    if data.get("assigned_to") and not assignee:
-                        raise ValueError("Choose an active staff member in this tenant")
-                    data["assigned_to"] = assignee.id if assignee else None
+                    data["assigned_to"] = csv_assignee_id(data.get("assigned_to"))
                 else:
                     data["assigned_to"] = current_user().id
                 lead = normalize_lead(update_model(Lead(tenant_id=current_tenant_id()), data, ALLOWED))
