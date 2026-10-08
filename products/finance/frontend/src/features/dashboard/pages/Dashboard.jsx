@@ -15,6 +15,7 @@ import ChartCard from "../../../components/ui/ChartCard";
 import StatusBadge from "../../../components/ui/StatusBadge";
 import LoadingState from "../../../components/ui/LoadingState";
 import EmptyState from "../../../components/ui/EmptyState";
+import { useAuth } from "../../../context/AuthContext";
 
 const inr = (value) => `Rs. ${Number(value || 0).toLocaleString("en-IN")}`;
 const dateLabel = (value) => value ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "Not set";
@@ -68,6 +69,8 @@ const isCancelledInvoice = (invoice) => ["cancelled", "canceled", "void"].includ
 const invoiceBillableValue = (invoice) => (isCancelledInvoice(invoice) ? 0 : numericValue(invoice.amount));
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const [state, setState] = useState({ students: [], clients: [], invoices: [], expenses: [] });
   const [aiInsights, setAiInsights] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -82,7 +85,7 @@ export default function Dashboard() {
     const load = async () => {
       setLoading(true);
       setError("");
-      const datasets = await Promise.allSettled([getStudents(), getClients(), getInvoices(), getExpenses()]);
+      const datasets = await Promise.allSettled([studentsModuleEnabled ? getStudents() : Promise.resolve([]), getClients(), getInvoices(), getExpenses()]);
       const [students, clients, invoices, expenses] = datasets.map((result) => (
         result.status === "fulfilled" && Array.isArray(result.value) ? result.value : []
       ));
@@ -93,8 +96,9 @@ export default function Dashboard() {
     };
     load();
     getSubscriptionAnalytics().then(setSubscriptionSummary).catch(() => {});
-    getStudentPaymentActivity().then(setStudentPayments).catch(() => {});
-  }, []);
+    if (studentsModuleEnabled) getStudentPaymentActivity().then(setStudentPayments).catch(() => {});
+    else setStudentPayments([]);
+  }, [studentsModuleEnabled]);
 
   const dashboardMetrics = useMemo(() => {
     const billableInvoices = state.invoices.filter((invoice) => !isCancelledInvoice(invoice));
@@ -300,7 +304,7 @@ export default function Dashboard() {
       { "Metric": "Verified Exposure", "Value": Number(metrics.outstandingAmount || Math.abs(metrics.netProfit || 0)) },
       { "Metric": "Active Subscriptions", "Value": Number(subscriptionSummary?.activeCount || 0) },
       { "Metric": "Renewals in 30 Days", "Value": Number(subscriptionSummary?.upcomingRenewals?.length || 0) },
-      { "Metric": "Student Collections", "Value": Number(studentCollectionTotal || 0) },
+      ...(studentsModuleEnabled ? [{ "Metric": "Student Collections", "Value": Number(studentCollectionTotal || 0) }] : []),
     ];
 
     const aiActions = [
@@ -336,7 +340,7 @@ export default function Dashboard() {
       "Issue Date": toDateValue(invoice.issueDate),
       "Status": asText(invoice.paymentStatus),
       "Amount": Number(invoice.amount || 0),
-      "Client / Student": asText(invoice.clientName || invoice.clientCompany || invoice.studentName),
+      "Recipient": asText(invoice.clientName || invoice.clientCompany || invoice.studentName),
     }));
 
     const visibleLatestExpenses = latestExpenses.map((expense) => ({
@@ -366,8 +370,8 @@ export default function Dashboard() {
 
     const formatInvoices = state.invoices.map((inv) => ({
       "Invoice Number": asText(inv.invoiceNumber),
-      "Recipient Type": inv.recipientType === "student" ? "Student" : inv.recipientType === "client" ? "Customer" : "Unlinked",
-      "Client Name": asText(inv.clientName || inv.clientCompany || inv.studentName),
+      "Recipient Type": studentsModuleEnabled && inv.recipientType === "student" ? "Student" : inv.recipientType ? "Customer" : "Unlinked",
+      "Recipient Name": asText(inv.clientName || inv.clientCompany || inv.studentName),
       "Description": inv.items?.[0]?.description ? `${inv.items[0].description}${inv.items.length > 1 ? ` +${inv.items.length - 1} more` : ""}` : inv.description || "N/A",
       "Issue Date": toDateValue(inv.issueDate),
       "Due Date": toDateValue(inv.dueDate),
@@ -409,16 +413,16 @@ export default function Dashboard() {
     exportManagementWorkbook({
       metadata: { organizationName, reportPeriod, generatedAt, currency: "INR" },
       sheets: [
-        { sheetName: "Management Summary", title: "Finance Management Summary", data: dashboardSummary, summaryFormats: { "Collected Revenue": "currency", "Outstanding Amount": "currency", "Recorded Expenses": "currency", "Net Profit / Loss": "currency", "Collection Rate": "percentage", "Profit Margin": "percentage", "Verified Exposure": "currency", "Student Collections": "currency" } },
+        { sheetName: "Management Summary", title: "Finance Management Summary", data: dashboardSummary, summaryFormats: { "Collected Revenue": "currency", "Outstanding Amount": "currency", "Recorded Expenses": "currency", "Net Profit / Loss": "currency", "Collection Rate": "percentage", "Profit Margin": "percentage", "Verified Exposure": "currency", ...(studentsModuleEnabled ? { "Student Collections": "currency" } : {}) } },
         { sheetName: "AI Actions", title: "AI Actions", data: aiActions },
         { sheetName: "Health Breakdown", title: "Business Health Breakdown", data: healthBreakdown },
         { sheetName: "Money Movement", title: "Monthly Money Movement", data: monthlyMovement, currencyColumns: ["Collected Revenue", "Recorded Expenses", "Net Movement"] },
         { sheetName: "Recent Invoices", title: "Recent Invoices", data: visibleRecentInvoices, currencyColumns: ["Amount"], dateColumns: ["Issue Date"] },
         { sheetName: "Latest Expenses", title: "Latest Expenses", data: visibleLatestExpenses, currencyColumns: ["Amount"], dateColumns: ["Expense Date"] },
         { sheetName: "Subscriptions", title: "Subscription Renewals", data: subscriptionRenewals, currencyColumns: ["Amount"], dateColumns: ["Renewal Date"] },
-        { sheetName: "Student Collections", title: "Student Collections", data: studentCollectionRows, currencyColumns: ["Amount"], dateColumns: ["Payment Date"] },
+        ...(studentsModuleEnabled ? [{ sheetName: "Student Collections", title: "Student Collections", data: studentCollectionRows, currencyColumns: ["Amount"], dateColumns: ["Payment Date"] }] : []),
         { sheetName: "Invoices", title: "Invoice Register", data: formatInvoices, currencyColumns: ["Amount", "Paid Amount", "Balance Due"], dateColumns: ["Issue Date", "Due Date"] },
-        { sheetName: "Students", title: "Student Register", data: formatStudents, currencyColumns: ["Fee Amount"], dateColumns: ["Fee Due Date"] },
+        ...(studentsModuleEnabled ? [{ sheetName: "Students", title: "Student Register", data: formatStudents, currencyColumns: ["Fee Amount"], dateColumns: ["Fee Due Date"] }] : []),
         { sheetName: "Clients", title: "Client Register", data: formatClients, currencyColumns: ["Agreed Value"] },
         { sheetName: "Expenses", title: "Expense Register", data: formatExpenses, currencyColumns: ["Amount"], dateColumns: ["Expense Date", "Renewal / Expiry Date"] },
       ],
@@ -505,7 +509,7 @@ export default function Dashboard() {
                 <Link to="/subscriptions" className="inline-flex items-center gap-2 text-xs font-black text-violet-700">View subscriptions <FiArrowRight /></Link>
               </div>
             </section>
-            <section className="flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-emerald-100 bg-emerald-50/60 shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
+            {studentsModuleEnabled && <section className="flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-emerald-100 bg-emerald-50/60 shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
                 <div className="flex items-center gap-2 text-emerald-700">
                   <FiUsers />
@@ -528,7 +532,7 @@ export default function Dashboard() {
               <div className="mt-auto border-t border-slate-100 px-4 py-3 sm:px-5">
                 <Link to="/student-finance" className="inline-flex items-center gap-2 text-xs font-black text-emerald-700">View student finance <FiArrowRight /></Link>
               </div>
-            </section>
+            </section>}
           </div>
           <div className="flex flex-wrap items-end justify-between gap-2 pt-1">
             <div><p className="text-[10px] font-black uppercase tracking-[0.14em] text-violet-700">Source activity</p><h2 className="mt-0.5 text-base font-black text-slate-950">Invoices, collections, and costs</h2></div>

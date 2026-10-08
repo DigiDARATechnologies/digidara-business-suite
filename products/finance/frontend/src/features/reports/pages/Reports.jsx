@@ -14,6 +14,7 @@ import { getInvoices } from "../../invoices/services/invoiceService";
 import { getExpenses } from "../../expenses/services/expenseService";
 import { getCompanyProfile } from "../../settings/services/settingsService";
 import { exportFinanceManagementReportPDF, exportManagementWorkbook, exportToCSV } from "../../../utils/exportUtils";
+import { useAuth } from "../../../context/AuthContext";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -100,6 +101,8 @@ function ProgressRow({ label, value, amount, count, tone = "bg-violet-600" }) {
 }
 
 export default function Reports() {
+  const { user } = useAuth();
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const now = new Date();
   const [selectedMonth, setSelectedMonth] = useState(months[now.getMonth()]);
   const [selectedYear, setSelectedYear] = useState(String(now.getFullYear()));
@@ -114,7 +117,7 @@ export default function Reports() {
       setLoading(true);
 
       const datasets = await Promise.allSettled([
-        getStudents(),
+        studentsModuleEnabled ? getStudents() : Promise.resolve([]),
         getClients(),
         getInvoices(),
         getExpenses(),
@@ -129,7 +132,7 @@ export default function Reports() {
       setLoading(false);
     };
     fetchData();
-  }, []);
+  }, [studentsModuleEnabled]);
 
   const report = useMemo(() => {
     const selectedMonthIndex = months.indexOf(selectedMonth);
@@ -179,10 +182,11 @@ export default function Reports() {
       return acc;
     }, {});
 
-    const clientRevenue = periodInvoices.filter((invoice) => !isStudentInvoice(invoice)).reduce((acc, invoice) => (
+    const isEnabledStudentInvoice = (invoice) => studentsModuleEnabled && isStudentInvoice(invoice);
+    const clientRevenue = periodInvoices.filter((invoice) => !isEnabledStudentInvoice(invoice)).reduce((acc, invoice) => (
       addAmount(acc, invoiceDisplayName(invoice), invoiceValue(invoice))
     ), {});
-    const studentRevenue = periodInvoices.filter(isStudentInvoice).reduce((acc, invoice) => (
+    const studentRevenue = periodInvoices.filter(isEnabledStudentInvoice).reduce((acc, invoice) => (
       addAmount(acc, invoiceDisplayName(invoice), invoiceValue(invoice))
     ), {});
     const expenseCategories = periodExpenses.reduce((acc, expense) => {
@@ -199,7 +203,7 @@ export default function Reports() {
     const clientInvoiceRevenue = Object.values(clientRevenue).reduce((sum, amount) => sum + amount, 0);
     const studentInvoiceRevenue = Object.values(studentRevenue).reduce((sum, amount) => sum + amount, 0);
     const sourceStats = periodInvoices.reduce((acc, invoice) => {
-      const key = isStudentInvoice(invoice) ? "Student invoices" : "Client invoices";
+      const key = isEnabledStudentInvoice(invoice) ? "Student invoices" : "Client invoices";
       const amount = invoiceValue(invoice);
       const paid = statusText(invoice) === "paid";
       if (!acc[key]) acc[key] = { name: key, amount: 0, collected: 0, outstanding: 0, count: 0 };
@@ -324,7 +328,7 @@ export default function Reports() {
       ],
       sourceMix: [
         { name: "Client invoices", value: clientInvoiceRevenue, color: "#6d4aff" },
-        { name: "Student invoices", value: studentInvoiceRevenue, color: "#10b981" },
+        ...(studentsModuleEnabled ? [{ name: "Student invoices", value: studentInvoiceRevenue, color: "#10b981" }] : []),
       ].filter((item) => item.value > 0),
       expenseTypeMix: [
         { name: "Direct", value: directExpenses, color: "#f59e0b" },
@@ -336,7 +340,7 @@ export default function Reports() {
         .slice(0, 5),
       invoiceStatus: Object.entries(invoiceStatusMap).map(([name, value]) => ({ name, value, color: statusColors[name] || "#8b5cf6" })),
     };
-  }, [records, selectedMonth, selectedYear]);
+  }, [records, selectedMonth, selectedYear, studentsModuleEnabled]);
 
   const years = [String(now.getFullYear()), String(now.getFullYear() - 1), String(now.getFullYear() - 2)];
 
@@ -381,7 +385,7 @@ export default function Reports() {
         Date: getValidDate(invoice.reportDate),
         Number: invoice.invoiceNumber || invoice.number || invoice.id,
         Recipient: invoiceDisplayName(invoice),
-        Type: isStudentInvoice(invoice) ? "Student" : "Client",
+        Type: studentsModuleEnabled && isStudentInvoice(invoice) ? "Student" : "Client",
         Status: invoice.paymentStatus || "Unpaid",
         Amount: invoiceValue(invoice),
       })), currencyColumns: ["Amount"], dateColumns: ["Date"] },
@@ -431,7 +435,7 @@ export default function Reports() {
         Amount: row.amount,
       })), currencyColumns: ["Amount"], dateColumns: ["Date"] },
       { sheetName: "Top Clients", title: "Top Clients", data: report.topClients.map(({ name, amount }) => ({ Client: name, Amount: amount })), currencyColumns: ["Amount"] },
-      { sheetName: "Top Students", title: "Top Students", data: report.topStudents.map(({ name, amount }) => ({ Student: name, Amount: amount })), currencyColumns: ["Amount"] },
+      ...(studentsModuleEnabled ? [{ sheetName: "Top Students", title: "Top Students", data: report.topStudents.map(({ name, amount }) => ({ Student: name, Amount: amount })), currencyColumns: ["Amount"] }] : []),
       { sheetName: "Invoice Status", title: "Invoice Status", data: report.invoiceStatus.map(({ name, value }) => ({ Status: name, Invoices: value })) },
       ],
       fileName: `Financial_Report_${selectedMonth}_${selectedYear}`,
@@ -482,7 +486,7 @@ export default function Reports() {
               ...report.expenseWatch.map((row) => ({ section: "Expense Watchlist", metric: row.vendor, category: row.category, type: row.type, date: dateLabel(row.date), value: row.amount })),
               ...report.evidenceRows.map((row) => ({ section: "Evidence Ledger", metric: row.type, party: row.party, detail: row.detail, date: dateLabel(row.date), value: row.amount })),
               ...report.topClients.map((row) => ({ section: "Top Client", metric: row.name, value: row.amount })),
-              ...report.topStudents.map((row) => ({ section: "Top Student", metric: row.name, value: row.amount })),
+              ...(studentsModuleEnabled ? report.topStudents.map((row) => ({ section: "Top Student", metric: row.name, value: row.amount })) : []),
             ], `Analytics_${selectedMonth}_${selectedYear}`)}>CSV</ActionButton>
           </>
         }
@@ -511,7 +515,7 @@ export default function Reports() {
         <InsightPanel
           title="Strongest Collection Source"
           value={report.bestSource ? report.bestSource.name : "No invoices"}
-          helper={report.bestSource ? `${pct(report.bestSource.collectionRate)} collected from ${report.bestSource.count} invoice${report.bestSource.count === 1 ? "" : "s"}.` : "Create invoices to compare client and student collections."}
+          helper={report.bestSource ? `${pct(report.bestSource.collectionRate)} collected from ${report.bestSource.count} invoice${report.bestSource.count === 1 ? "" : "s"}.` : studentsModuleEnabled ? "Create invoices to compare client and student collections." : "Create client invoices to compare collection strength."}
           tone="border-emerald-200 bg-emerald-50/80"
         />
       </div>
@@ -610,7 +614,7 @@ export default function Reports() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[0.85fr_1.15fr]">
-        <ChartCard title="Invoice Portfolio" description="Client and student invoices compared by billed value, collection, and exposure.">
+        <ChartCard title="Invoice Portfolio" description={studentsModuleEnabled ? "Client and student invoices compared by billed value, collection, and exposure." : "Client invoices compared by billed value, collection, and exposure."}>
           <div className="space-y-3">
             {report.invoiceSourceRows.length ? report.invoiceSourceRows.map((source) => (
               <div key={source.name} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
@@ -633,7 +637,7 @@ export default function Reports() {
                 </div>
                 <ProgressRow label="Collection strength" value={source.collectionRate} amount={pct(source.collectionRate)} tone="bg-emerald-600" />
               </div>
-            )) : <EmptyState title="No invoice portfolio" description="Client and student invoice performance will appear after invoices are created." icon={FiPieChart} />}
+            )) : <EmptyState title="No invoice portfolio" description={studentsModuleEnabled ? "Client and student invoice performance will appear after invoices are created." : "Client invoice performance will appear after invoices are created."} icon={FiPieChart} />}
           </div>
         </ChartCard>
 
