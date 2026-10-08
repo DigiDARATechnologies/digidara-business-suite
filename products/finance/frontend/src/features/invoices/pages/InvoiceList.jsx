@@ -39,6 +39,7 @@ export default function InvoiceList() {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const isAdmin = user?.role === "Admin";
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const { addToast } = useToast();
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -72,7 +73,7 @@ export default function InvoiceList() {
     paymentStatus: invoice.paymentStatus || "Unpaid",
     invoiceStatus: invoice.invoiceStatus || "Sent",
     currency: invoice.currency || "INR",
-    recipientType: invoice.recipientType || (invoice.studentId ? "student" : invoice.clientId ? "client" : "unlinked"),
+    recipientType: studentsModuleEnabled ? (invoice.recipientType || (invoice.studentId ? "student" : invoice.clientId ? "client" : "unlinked")) : (invoice.clientId || invoice.studentId ? "client" : "unlinked"),
     paidAmount: Number(invoice.paidAmount) || 0,
     balanceDue: Number(invoice.balanceDue ?? invoice.amount) || 0,
   });
@@ -87,7 +88,7 @@ export default function InvoiceList() {
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, studentsModuleEnabled]);
 
   useEffect(() => { fetchInvoices(); }, [fetchInvoices]);
   useEffect(() => {
@@ -182,15 +183,15 @@ export default function InvoiceList() {
   };
 
   const handleCreateForSamePerson = (invoice) => {
-    if (!invoice.clientId && !invoice.studentId) {
-      addToast("This invoice is not linked to a customer or student.", "error");
+    if (!invoice.clientId && (!studentsModuleEnabled || !invoice.studentId)) {
+      addToast("This invoice is not linked to a customer.", "error");
       return;
     }
     setEditingInvoice(null);
     setPrefillInvoice({
       invoiceCategory: invoice.invoiceCategory,
       clientId: invoice.clientId || "",
-      studentId: invoice.studentId || "",
+      studentId: studentsModuleEnabled ? invoice.studentId || "" : "",
       clientName: invoice.clientName || "",
       clientEmail: invoice.clientEmail || "",
       clientPhone: invoice.clientPhone || "",
@@ -216,7 +217,7 @@ export default function InvoiceList() {
               const exportData = filteredInvoices.map((inv) => ({
                 "Invoice Number": inv.invoiceNumber,
                 "Recipient Type": inv.recipientType === "student" ? "Student" : inv.recipientType === "client" ? "Customer" : "Unlinked",
-                "Client Name": inv.clientName,
+                "Recipient Name": inv.clientName,
                 "Description": inv.description,
                 "Issue Date": formatDate(inv.issueDate),
                 "Due Date": formatDate(inv.dueDate),
@@ -282,7 +283,7 @@ export default function InvoiceList() {
         <select value={recipientFilter} onChange={(event) => setRecipientFilter(event.target.value)} className="h-11 rounded-xl border border-[var(--border)] bg-[var(--color-brand-card)] px-3 text-sm font-bold text-slate-700" aria-label="Filter invoices by recipient type">
           <option value="All">All recipients</option>
           <option value="client">Customers</option>
-          <option value="student">Students</option>
+          {studentsModuleEnabled && <option value="student">Students</option>}
           <option value="unlinked">Manual / Unlinked</option>
         </select>
         <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-11 rounded-xl border border-[var(--border)] bg-[var(--color-brand-card)] px-3 text-sm font-bold text-slate-700" aria-label="Filter invoices by payment status">
@@ -353,10 +354,10 @@ export default function InvoiceList() {
                   <td className="px-4 py-4 align-top">
                     <div className="flex flex-wrap justify-end gap-1.5">
                       <button className="rounded-lg p-2 text-slate-500 hover:bg-[var(--purple-100)] hover:text-[var(--purple-700)]" onClick={() => setPreviewInvoice(invoice)} title="Preview"><FiEye /></button>
-                      <button className="rounded-lg p-2 text-slate-500 hover:bg-[var(--purple-100)] hover:text-[var(--purple-700)]" onClick={() => { setEditingInvoice(invoice); setPrefillInvoice(null); setFormOpen(true); }} title="Edit"><FiEdit2 /></button>
+                      {(studentsModuleEnabled || !invoice.studentId) && <button className="rounded-lg p-2 text-slate-500 hover:bg-[var(--purple-100)] hover:text-[var(--purple-700)]" onClick={() => { setEditingInvoice(invoice); setPrefillInvoice(null); setFormOpen(true); }} title="Edit"><FiEdit2 /></button>}
                       <button className="rounded-lg p-2 text-slate-500 hover:bg-[var(--purple-100)] hover:text-[var(--purple-700)]" onClick={() => handlePdf(invoice)} title="Download PDF"><FiDownload /></button>
                       <button className="rounded-lg p-2 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700" onClick={() => setPaymentTarget(invoice)} title="Add or remove paid amount"><FiCreditCard /></button>
-                      <button className="rounded-lg p-2 text-slate-500 hover:bg-green-50 hover:text-green-700" onClick={() => handleCreateForSamePerson(invoice)} title="Create another invoice for this person"><FiPlus /></button>
+                      {(studentsModuleEnabled || !invoice.studentId) && <button className="rounded-lg p-2 text-slate-500 hover:bg-green-50 hover:text-green-700" onClick={() => handleCreateForSamePerson(invoice)} title="Create another invoice for this person"><FiPlus /></button>}
                       <button className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700" onClick={() => { setDeleteTarget(invoice); setDeleteReason(""); }} title={isAdmin ? "Delete" : "Admin permission required"}><FiTrash2 /></button>
                     </div>
                   </td>

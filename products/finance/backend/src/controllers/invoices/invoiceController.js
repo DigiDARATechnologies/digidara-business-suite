@@ -88,9 +88,9 @@ const validateClient = async (clientId, tenantId, transaction) => {
   }
   return client.id;
 };
-const validateRecipient = async ({ clientId, studentId }, tenantId, transaction) => {
+const validateRecipient = async ({ clientId, studentId }, tenantId, transaction, studentsModuleEnabled = true) => {
   if (clientId && studentId) throw Object.assign(new Error('Select either a client or a student, not both.'), { statusCode: 400 });
-  if (studentId) { const student = await tenantFind(Student, studentId, tenantId, { transaction }); if (!student) throw Object.assign(new Error('Selected student was not found.'), { statusCode: 400 }); return { clientId: null, studentId: student.id, clientName: student.name, clientEmail: student.email, clientPhone: student.phone || null, clientCompany: student.course || null, recipientType: 'student' }; }
+  if (studentId) { if (!studentsModuleEnabled) throw Object.assign(new Error('The Students module is disabled for this organization.'), { statusCode: 403, code: 'STUDENTS_MODULE_DISABLED' }); const student = await tenantFind(Student, studentId, tenantId, { transaction }); if (!student) throw Object.assign(new Error('Selected student was not found.'), { statusCode: 400 }); return { clientId: null, studentId: student.id, clientName: student.name, clientEmail: student.email, clientPhone: student.phone || null, clientCompany: student.course || null, recipientType: 'student' }; }
   if (!clientId) throw Object.assign(new Error('Select a customer or student before creating an invoice.'), { statusCode: 400 });
   return { clientId: await validateClient(clientId, tenantId, transaction), studentId: null, recipientType: clientId ? 'client' : 'unlinked' };
 };
@@ -207,7 +207,7 @@ export const createInvoice = asyncHandler(async (req, res) => {
   }
 
   const invoice = await sequelize.transaction(async (transaction) => {
-    const recipient = await validateRecipient({ clientId, studentId }, req.user.tenantId, transaction);
+    const recipient = await validateRecipient({ clientId, studentId }, req.user.tenantId, transaction, req.tenant.studentsModuleEnabled);
     const contractLink = await validateContractLink({ contractId, milestoneId, ...recipient }, req.user.tenantId, transaction);
     const billing = validateBillingDetails({ ...req.body, ...recipient });
     const invoiceNumber = validateInvoiceNumber(normalizeInvoiceNumber(requestedInvoiceNumber) || await getNextInvoiceNumber(req.user.tenantId, requestedCategory, resolvedIssueDate, transaction), requestedCategory);
@@ -326,7 +326,7 @@ export const updateInvoice = asyncHandler(async (req, res) => {
   }
 
   const recipientChanged = clientId !== undefined || studentId !== undefined;
-  const recipient = recipientChanged ? await validateRecipient({ clientId, studentId }, req.user.tenantId) : { clientId: invoice.clientId, studentId: invoice.studentId };
+  const recipient = recipientChanged ? await validateRecipient({ clientId, studentId }, req.user.tenantId, undefined, req.tenant.studentsModuleEnabled) : { clientId: invoice.clientId, studentId: invoice.studentId };
   const contractLink = req.body.contractId !== undefined || req.body.milestoneId !== undefined
     ? await validateContractLink({ contractId: req.body.contractId, milestoneId: req.body.milestoneId, ...recipient }, req.user.tenantId)
     : { contractId: invoice.contractId, milestoneId: invoice.milestoneId };

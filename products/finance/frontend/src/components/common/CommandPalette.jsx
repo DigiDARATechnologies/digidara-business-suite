@@ -4,6 +4,7 @@ import { FiBriefcase, FiCommand, FiFileText, FiSearch, FiSettings, FiTrendingDow
 import { getInvoices } from "../../features/invoices/services/invoiceService";
 import { getClients } from "../../features/clients/services/clientService";
 import { getStudents } from "../../features/students/services/studentService";
+import { useAuth } from "../../context/AuthContext";
 
 const staticResults = [
   { label: "Dashboard", description: "Review finance performance", to: "/dashboard", Icon: FiCommand },
@@ -32,6 +33,8 @@ const scoreResult = (result, query) => {
 
 export default function CommandPalette() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [records, setRecords] = useState([]);
@@ -51,7 +54,7 @@ export default function CommandPalette() {
   useEffect(() => {
     if (!open) return;
     let active = true;
-    Promise.allSettled([getInvoices(), getClients(), getStudents()]).then((results) => {
+    Promise.allSettled([getInvoices(), getClients(), studentsModuleEnabled ? getStudents() : Promise.resolve([])]).then((results) => {
       if (!active) return;
       const [invoices, clients, students] = results.map((result) => result.status === "fulfilled" ? result.value : []);
       setRecords([
@@ -78,15 +81,15 @@ export default function CommandPalette() {
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, studentsModuleEnabled]);
 
   const results = useMemo(() => (
-    [...staticResults, ...records]
+    [...staticResults.filter((result) => studentsModuleEnabled || result.to !== "/student-finance"), ...records]
       .map((result) => ({ ...result, score: scoreResult(result, query) }))
       .filter((result) => result.score > 0)
       .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label))
       .slice(0, 12)
-  ), [query, records]);
+  ), [query, records, studentsModuleEnabled]);
 
   const selectResult = (result) => {
     navigate(result.to);
@@ -103,10 +106,10 @@ export default function CommandPalette() {
           <FiSearch className="text-[var(--purple-700)]" size={20} />
           <input
             autoFocus
-            aria-label="Search pages, invoices, clients, or students"
+            aria-label={studentsModuleEnabled ? "Search pages, invoices, clients, or students" : "Search pages, invoices, or clients"}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search pages, invoices, clients, or students"
+            placeholder={studentsModuleEnabled ? "Search pages, invoices, clients, or students" : "Search pages, invoices, or clients"}
             className="h-11 flex-1 border-0 bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:text-slate-400 focus:ring-0"
           />
           <span className="rounded-lg border border-[var(--border)] bg-[var(--purple-50)] px-2 py-1 text-xs font-bold text-[var(--purple-700)]">Esc</span>

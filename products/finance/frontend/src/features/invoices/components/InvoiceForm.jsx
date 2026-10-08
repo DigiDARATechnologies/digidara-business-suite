@@ -6,6 +6,7 @@ import {
 import { getNextInvoiceNumber } from '../services/invoiceService';
 import { getClients } from '../../clients/services/clientService';
 import { getStudents } from '../../students/services/studentService';
+import { useAuth } from '../../../context/AuthContext';
 
 const getInvoiceCategories = (prefix = 'DD') => [
   { value: 'BB', label: 'Business to Business (BB)', sample: `${prefix}/BB/26-27/0001` },
@@ -124,11 +125,11 @@ let nextLocalItemId = 0;
 const newItem = () => ({ id: `new-${Date.now()}-${nextLocalItemId += 1}`, description: '', qty: 1, unitPrice: '', tax: 18, discount: 0 });
 
 // ─── Validation ───────────────────────────────────────────────────────────────
-const validate = (data) => {
+const validate = (data, studentsModuleEnabled) => {
   const err = {};
   if (!data.recipientType) err.recipientType = 'Recipient type is required.';
   if (data.recipientType === 'client' && !data.clientId) err.clientId = 'Select customer is required.';
-  if (data.recipientType === 'student' && !data.studentId) err.studentId = 'Select student is required.';
+  if (studentsModuleEnabled && data.recipientType === 'student' && !data.studentId) err.studentId = 'Select student is required.';
   if (!data.invoiceNumber?.trim()) err.invoiceNumber = 'Invoice number is required.';
   if (!data.issueDate) err.issueDate = 'Issue date is required.';
   if (data.issueDate && data.dueDate && new Date(data.dueDate) < new Date(data.issueDate))
@@ -144,6 +145,8 @@ const validate = (data) => {
 
 // ─── MAIN COMPONENT ───────────────────────────────────────────────────────────
 function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
+  const { user } = useAuth();
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const section = 0;
   const sections = [];
   const setSection = () => {};
@@ -184,8 +187,8 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
         ...prev,
         invoiceCategory: allowedInvoiceCategories.includes(initialData.invoiceCategory) ? initialData.invoiceCategory : 'BC',
         clientId: initialData.clientId || '',
-        studentId: initialData.studentId || '',
-        recipientType: initialData.studentId ? 'student' : 'client',
+        studentId: studentsModuleEnabled ? initialData.studentId || '' : '',
+        recipientType: studentsModuleEnabled && initialData.studentId ? 'student' : 'client',
         invoiceNumber: initialData.invoiceNumber || '',
         issueDate: initialData.issueDate ? initialData.issueDate.split('T')[0] : prev.issueDate,
         dueDate: initialData.dueDate ? initialData.dueDate.split('T')[0] : '',
@@ -219,8 +222,8 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
         ...prev,
         invoiceCategory: allowedInvoiceCategories.includes(prefillData.invoiceCategory) ? prefillData.invoiceCategory : prev.invoiceCategory,
         clientId: prefillData.clientId || '',
-        studentId: prefillData.studentId || '',
-        recipientType: prefillData.studentId ? 'student' : 'client',
+        studentId: studentsModuleEnabled ? prefillData.studentId || '' : '',
+        recipientType: studentsModuleEnabled && prefillData.studentId ? 'student' : 'client',
         paymentStatus: 'Unpaid',
         invoiceStatus: 'Sent',
         clientEmail: prefillData.clientEmail || '',
@@ -233,11 +236,12 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
     }
     setErrors({});
     setServerError('');
-  }, [initialData, prefillData]);
+  }, [initialData, prefillData, studentsModuleEnabled]);
 
   useEffect(() => {
     getClients().then(setClients).catch(() => setClients([]));
-    getStudents().then((records) => setStudents(records.filter((student) => String(student.status || '').toLowerCase() === 'active'))).catch(() => setStudents([]));
+    if (studentsModuleEnabled) getStudents().then((records) => setStudents(records.filter((student) => String(student.status || '').toLowerCase() === 'active'))).catch(() => setStudents([]));
+    else setStudents([]);
     import('../../settings/services/settingsService').then(({ getInvoiceSettings }) => {
       getInvoiceSettings().then((settings) => {
         if (settings?.prefix) setTenantPrefix(settings.prefix);
@@ -251,7 +255,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
       }).catch(() => {});
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [studentsModuleEnabled]);
 
   useEffect(() => {
     if (initialData) return;
@@ -339,7 +343,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
   // ── Submit ───────────────────────────────────────────────────────────────
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const errs = validate(formData);
+    const errs = validate(formData, studentsModuleEnabled);
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       return;
@@ -351,7 +355,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
       const payload = {
         invoiceCategory: formData.invoiceCategory,
         clientId: formData.clientId || null,
-        studentId: formData.studentId || null,
+        studentId: studentsModuleEnabled ? formData.studentId || null : null,
         invoiceNumber: formData.invoiceNumber,
         issueDate: formData.issueDate,
         dueDate: formData.dueDate ? formData.dueDate : null,
@@ -398,7 +402,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
               setFormData((current) => ({ ...current, recipientType, invoiceCategory: recipientType === 'student' ? 'BC' : allowedInvoiceCategories.includes(current.invoiceCategory) ? current.invoiceCategory : 'BC', clientId: '', studentId: '', clientName: '', clientEmail: '', clientPhone: '', clientCompany: '', clientGST: '', clientAddress: '' }));
             }}>
               <option value="client">Customer</option>
-              <option value="student">Student</option>
+              {studentsModuleEnabled && <option value="student">Student</option>}
             </Select>
           </Field>
 
@@ -409,7 +413,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
             }} />
           </Field>}
 
-          {formData.recipientType === 'student' && <Field label="Select Student" required error={errors.studentId}>
+          {studentsModuleEnabled && formData.recipientType === 'student' && <Field label="Select Student" required error={errors.studentId}>
             <SearchableSelect options={students} value={formData.studentId} placeholder="Select a student" searchPlaceholder="Search name, course, email, or phone" getLabel={(student) => `${student.name}${student.course ? ` · ${student.course}` : ''}`} getSearchText={(student) => [student.name, student.course, student.email, student.phone].join(' ')} onChange={(student) => {
               setFormData((current) => ({ ...current, studentId: student.id, clientId: '', clientName: student.name || '', clientEmail: student.email || '', clientPhone: student.phone || '', clientCompany: student.course || '', clientGST: '', clientAddress: student.address || '' }));
               setErrors((current) => ({ ...current, studentId: '', clientName: '', clientEmail: '', clientPhone: '', clientCompany: '', clientAddress: '' }));
@@ -423,7 +427,7 @@ function InvoiceForm({ initialData, prefillData, onSubmit, onCancel }) {
               <span>Unbilled Balance: <strong className="text-purple-700 font-black">{fmtINR(Math.max(0, (Number(selectedClientObj.amount || 0) - Number(selectedClientObj.finance?.billedAmount || 0))))}</strong></span>
             </div>
           )}
-          {selectedStudentObj && (
+          {studentsModuleEnabled && selectedStudentObj && (
             <div className="col-span-1 sm:col-span-2 rounded-xl bg-purple-50 p-3 border border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-900 font-semibold">
               <span>Total Course Fee: <strong className="text-slate-900 font-extrabold">{fmtINR(selectedStudentObj.totalFee ?? selectedStudentObj.fees ?? 0)}</strong></span>
               <span>Paid So Far: <strong className="text-slate-900 font-extrabold">{fmtINR(selectedStudentObj.paidAmount || 0)}</strong></span>

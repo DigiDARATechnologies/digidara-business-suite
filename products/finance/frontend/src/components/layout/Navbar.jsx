@@ -6,6 +6,7 @@ import { getNotifications, getUnreadCount, markAllNotificationsRead, markNotific
 
 export default function Navbar({ onMenuOpen }) {
   const { user, logout } = useAuth();
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const location = useLocation();
   const navigate = useNavigate();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -23,8 +24,8 @@ export default function Navbar({ onMenuOpen }) {
     document.addEventListener('keydown', closeOnEscape);
     return () => { document.removeEventListener('pointerdown', closeOnOutsideClick); document.removeEventListener('keydown', closeOnEscape); };
   }, [notificationsOpen]);
-  const openNotifications = async () => { const next = !notificationsOpen; setNotificationsOpen(next); setProfileOpen(false); if (next) { try { const data = await getNotifications(); setNotifications(data.notifications || []); } catch { setNotifications([]); } } };
-  const readOne = async (notification) => { if (!notification.isRead) { await markNotificationRead(notification.id); setNotifications((rows) => rows.map((row) => row.id === notification.id ? { ...row, isRead: true } : row)); setUnreadCount((count) => Math.max(0, count - 1)); } if (notification.entityId && ['Invoice', 'Subscription', 'Student'].includes(notification.entityType)) { setNotificationsOpen(false); navigate(notification.entityType === 'Invoice' ? `/invoice/${notification.entityId}` : notification.entityType === 'Subscription' ? `/subscriptions/${notification.entityId}` : '/student-finance'); } };
+  const openNotifications = async () => { const next = !notificationsOpen; setNotificationsOpen(next); setProfileOpen(false); if (next) { try { const data = await getNotifications(); setNotifications((data.notifications || []).filter((notification) => studentsModuleEnabled || notification.entityType !== 'Student')); } catch { setNotifications([]); } } };
+  const readOne = async (notification) => { if (!notification.isRead) { await markNotificationRead(notification.id); setNotifications((rows) => rows.map((row) => row.id === notification.id ? { ...row, isRead: true } : row)); setUnreadCount((count) => Math.max(0, count - 1)); } if (notification.entityId && ['Invoice', 'Subscription', ...(studentsModuleEnabled ? ['Student'] : [])].includes(notification.entityType)) { setNotificationsOpen(false); navigate(notification.entityType === 'Invoice' ? `/invoice/${notification.entityId}` : notification.entityType === 'Subscription' ? `/subscriptions/${notification.entityId}` : '/student-finance'); } };
   const readAll = async () => { await markAllNotificationsRead(); setNotifications((rows) => rows.map((row) => ({ ...row, isRead: true }))); setUnreadCount(0); };
   const handleLogout = () => { logout(); navigate("/login"); };
   const openCommandPalette = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));

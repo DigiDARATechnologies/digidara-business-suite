@@ -1,4 +1,4 @@
-import Student from '../../models/Student.js'; import User, { USER_ROLES, USER_STATUSES } from '../../models/User.js'; import ReminderConfiguration, { REMINDER_DEFAULTS } from '../../models/ReminderConfiguration.js';
+import Student from '../../models/Student.js'; import Tenant from '../../models/Tenant.js'; import User, { USER_ROLES, USER_STATUSES } from '../../models/User.js'; import ReminderConfiguration, { REMINDER_DEFAULTS } from '../../models/ReminderConfiguration.js';
 import { calculateStudentBalance } from '../payments/paymentService.js'; import { differenceInCalendarDays, todayDateOnly } from '../payments/reminderDateService.js'; import { sendEmailNotification, sendInAppNotification } from '../notifications/notificationService.js'; import { recordAuditEvent } from '../audit/auditService.js';
 import { buildBrandedReminderEmail } from '../email/reminderEmailTemplate.js';
 
@@ -14,7 +14,7 @@ export const evaluateStudentFeeReminder = (student, balance, config, today) => {
 export const runStudentFeeReminderAgent = async (triggeredBy = 'agent', auditContext = {}, { studentId = null } = {}) => {
   const config = (await ReminderConfiguration.findOrCreate({ where: { scope: 'global' }, defaults: REMINDER_DEFAULTS }))[0]; const summary = { totalEvaluated: 0, sentCount: 0, skippedCount: 0, failedCount: 0, details: [] };
   if (!config.invoiceRemindersEnabled) return summary;
-  const [students, admin] = await Promise.all([Student.findAll({ where: { ...(studentId ? { id: studentId } : {}) } }), User.findOne({ where: { role: USER_ROLES.ADMIN, status: USER_STATUSES.ACTIVE }, order: [['id', 'ASC']] })]); const today = todayDateOnly();
+  const [students, admin] = await Promise.all([Student.findAll({ where: { ...(studentId ? { id: studentId } : {}) }, include: [{ model: Tenant, as: 'tenant', attributes: ['studentsModuleEnabled'], required: true, where: { studentsModuleEnabled: true } }] }), User.findOne({ where: { role: USER_ROLES.ADMIN, status: USER_STATUSES.ACTIVE }, order: [['id', 'ASC']] })]); const today = todayDateOnly();
   for (const student of students) { summary.totalEvaluated += 1; try { const balance = await calculateStudentBalance(student.id, student.tenantId); const candidate = evaluateStudentFeeReminder(student, balance, config, today); if (!candidate) { summary.skippedCount += 1; continue; }
       const { default: CompanyProfile } = await import('../../models/CompanyProfile.js');
       const companyProfile = await CompanyProfile.findOne({ where: { tenantId: student.tenantId } }).catch(() => null);

@@ -3,6 +3,7 @@ import { FiMessageCircle, FiSend, FiX } from "react-icons/fi";
 import { sendChatbotMessage } from "../services/chatbotService";
 import Logo from "../../../components/common/Logo";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../../context/AuthContext";
 
 const quickPrompts = [
   "Today's Finance Summary",
@@ -13,12 +14,6 @@ const quickPrompts = [
   "How to Create Invoice",
 ];
 
-const initialMessages = [{
-  id: "welcome",
-  role: "bot",
-  text: "Ask about revenue, expenses, profit, invoices, students, clients, reports, or ERP workflows.",
-}];
-
 const sourceLabels = {
   live_database: "Live finance data",
   erp_knowledge_base: "ERP help",
@@ -27,12 +22,18 @@ const sourceLabels = {
 
 export default function ChatbotWidget({ compact = false }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const studentsModuleEnabled = user?.studentsModuleEnabled === true;
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState(initialMessages);
+  const [messages, setMessages] = useState(() => [{ id: "welcome", role: "bot", text: studentsModuleEnabled ? "Ask about revenue, expenses, profit, invoices, students, clients, reports, or ERP workflows." : "Ask about revenue, expenses, profit, invoices, clients, reports, or ERP workflows." }]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+
+  useEffect(() => {
+    setMessages([{ id: "welcome", role: "bot", text: studentsModuleEnabled ? "Ask about revenue, expenses, profit, invoices, students, clients, reports, or ERP workflows." : "Ask about revenue, expenses, profit, invoices, clients, reports, or ERP workflows." }]);
+  }, [studentsModuleEnabled]);
 
   useEffect(() => {
     const openFromDashboard = (event) => {
