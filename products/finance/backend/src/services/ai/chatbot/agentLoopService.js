@@ -126,13 +126,8 @@ export const executeAgentLoop = async (userMessage, conversationHistory, tenantI
           fallbackUsed: false
         };
       } catch (e) {
-        // Fallback to raw text if LLM failed to output JSON
-        return {
-          reply: content,
-          type: "text",
-          source: 'live_database',
-          fallbackUsed: true
-        };
+        // A malformed provider response is not a verified finance answer.
+        return fallbackResult('invalid_provider_response');
       }
     }
   }

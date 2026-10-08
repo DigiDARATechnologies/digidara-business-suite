@@ -30,7 +30,13 @@ const buildNavigationReply = async (message, tenantId, studentsModuleEnabled) =>
 
 export const askChatbot = asyncHandler(async (req, res) => {
   const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-  const history = Array.isArray(req.body?.history) ? req.body.history : [];
+  const history = (Array.isArray(req.body?.history) ? req.body.history : [])
+    .slice(-12)
+    .flatMap((item) => {
+      const role = item?.role === 'user' || item?.role === 'bot' ? item.role : null;
+      const text = typeof item?.text === 'string' ? item.text.trim().slice(0, 500) : '';
+      return role && text ? [{ role, text }] : [];
+    });
 
   if (!message) {
     return res.status(400).json({

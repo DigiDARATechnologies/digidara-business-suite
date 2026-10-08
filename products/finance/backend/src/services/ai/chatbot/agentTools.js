@@ -5,8 +5,10 @@ import {
   getOverdueInvoices,
   getNetProfit,
   getStudentSummary,
-  loadFinanceSnapshot
+  loadFinanceSnapshot,
+  getSnapshotInvoicePosition,
 } from '../../finance/financeDataService.js';
+import { getPaymentRemindersHistory } from '../../payments/paymentReminderService.js';
 import { getInvoiceIntelligence } from '../modules/invoiceIntelligenceService.js';
 import { getExpenseIntelligence as fetchExpenseIntelligence } from '../modules/expenseIntelligenceService.js';
 import { getClientIntelligence as fetchClientIntelligence } from '../modules/clientIntelligenceService.js';
@@ -14,9 +16,31 @@ import Project from '../../../models/Project.js';
 import Contract from '../../../models/Contract.js';
 import Subscription from '../../../models/Subscription.js';
 import Payment from '../../../models/Payment.js';
-import PaymentReminder from '../../../models/PaymentReminder.js';
 import Client from '../../../models/Client.js';
 import Student from '../../../models/Student.js';
+
+export const publicOverdueInvoice = (snapshot, invoice) => {
+  const position = getSnapshotInvoicePosition(snapshot, invoice);
+  return {
+    invoiceNumber: invoice.invoiceNumber,
+    amount: position.balanceDue,
+    balanceDue: position.balanceDue,
+    dueDate: invoice.dueDate,
+    clientName: invoice.clientName || invoice.clientCompany,
+    paymentStatus: position.status,
+  };
+};
+
+export const publicPaymentReminder = (reminder) => {
+  const value = reminder.toJSON ? reminder.toJSON() : reminder;
+  return {
+    invoiceNumber: value.invoice?.invoiceNumber || null,
+    tier: value.tier,
+    daysOverdue: value.daysOverdue,
+    status: value.status,
+    sentAt: value.sentAt,
+  };
+};
 
 export const AGENT_TOOLS_SCHEMA = [
   {
@@ -117,13 +141,7 @@ export const executeTool = async (name, args, tenantId) => {
     }
     case 'getOverdueInvoices': {
       const invoices = await getOverdueInvoices(snapshot, tenantId);
-      const publicInvoices = invoices.map(i => ({
-        invoiceNumber: i.invoiceNumber,
-        amount: i.amount,
-        balanceDue: i.balanceDue ?? i.amount,
-        dueDate: i.dueDate,
-        clientName: i.clientName || i.clientCompany
-      }));
+      const publicInvoices = invoices.map((invoice) => publicOverdueInvoice(snapshot, invoice));
       return { success: true, data: publicInvoices };
     }
     case 'getExpenseSummary': {
@@ -139,20 +157,23 @@ export const executeTool = async (name, args, tenantId) => {
       return { success: true, data: summary };
     }
     case 'getProjects': {
-      const projects = await Project.findAll({ where: { tenantId }, limit: 50 });
+      const projects = await Project.findAll({ where: { tenantId }, attributes: ['projectName', 'startDate', 'endDate', 'status', 'budget'], limit: 50 });
       return { success: true, data: projects };
     }
     case 'getContracts': {
-      const contracts = await Contract.findAll({ where: { tenantId }, limit: 50 });
+      const contracts = await Contract.findAll({ where: { tenantId }, attributes: ['contractNumber', 'title', 'status', 'contractDate', 'effectiveDate', 'endDate', 'totalValue', 'currency'], limit: 50 });
       return { success: true, data: contracts };
     }
     case 'getSubscriptions': {
-      const subscriptions = await Subscription.findAll({ where: { tenantId }, limit: 50 });
+      const subscriptions = await Subscription.findAll({ where: { tenantId }, attributes: ['name', 'vendor', 'category', 'frequency', 'cost', 'currency', 'nextRenewalDate', 'expiryDate', 'autoRenew', 'status'], limit: 50 });
       return { success: true, data: subscriptions };
     }
     case 'getPaymentReminders': {
-      const reminders = await PaymentReminder.findAll({ where: { tenantId }, limit: 50 });
-      return { success: true, data: reminders };
+      const reminders = await getPaymentRemindersHistory({ tenantId, limit: 50 });
+      return {
+        success: true,
+        data: reminders.map(publicPaymentReminder),
+      };
     }
     default:
       return { success: false, error: `Tool ${name} not found or not permitted.` };

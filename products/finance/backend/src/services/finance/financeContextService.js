@@ -168,6 +168,15 @@ export const buildFinanceFallbackReply = ({ intent, data }, message = '') => {
     if (text.includes('unpaid')) {
       return `${data.unpaidInvoiceCount || 0} invoice${(data.unpaidInvoiceCount || 0) === 1 ? ' is' : 's are'} unpaid. Outstanding amount is ${formatINR(data.outstandingAmount || 0)}.`;
     }
+    if (text.includes('pending')) {
+      const pendingCount = data.pendingInvoiceCount || 0;
+      const overdueCount = data.overdueInvoiceCount || 0;
+      return `${pendingCount} invoice${pendingCount === 1 ? ' is' : 's are'} pending payment. ${overdueCount} overdue invoice${overdueCount === 1 ? ' requires' : 's require'} collection follow-up. Total outstanding amount is ${formatINR(data.outstandingAmount || 0)}.`;
+    }
+    if (text.includes('outstanding') || text.includes('balance due')) {
+      const overdueCount = data.overdueInvoiceCount || 0;
+      return `Total outstanding amount is ${formatINR(data.outstandingAmount || 0)} across ${data.invoiceCount || 0} invoice${(data.invoiceCount || 0) === 1 ? '' : 's'}. ${overdueCount} overdue invoice${overdueCount === 1 ? ' requires' : 's require'} follow-up.`;
+    }
     if (text.includes('paid')) {
       return `${data.paidInvoiceCount || 0} invoice${(data.paidInvoiceCount || 0) === 1 ? ' is' : 's are'} paid. Collected revenue is ${formatINR(data.collectedRevenue || 0)}.`;
     }
