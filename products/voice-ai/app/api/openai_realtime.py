@@ -19,7 +19,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database.db import get_db_connection
 from app.services import call_log_service, calendar_service, campaign_qa_service, campaign_service, realtime_prewarm
-from app.services import suppression_service
+from app.services import suppression_service, thinking_filler
 from app.services.conversation_service import save_conversation
 from app.services.conversation_end import (
     farewell_instruction,
@@ -1112,6 +1112,7 @@ async def openai_realtime(
     # must carry RETENTION_INSTRUCTION; veto_used: the model's own first
     # not-interested end_call was already turned into an offer.
     retention = {"declines": 0, "pending_text": None, "veto_used": False}
+    plivo_audio_lock = asyncio.Lock()
     cancelled_response_count = 0
     assistant_response_word_counts: list[int] = []
     assistant_response_sentence_counts: list[int] = []
@@ -1349,6 +1350,32 @@ async def openai_realtime(
                         "[OpenAI Realtime] graceful provider hangup failed | "
                         f"call={call_sid} error={type(exc).__name__}"
                     )
+
+            async def play_thinking_filler(item_id: str, filler_language: str) -> None:
+                """Play a short cached acknowledgement if the reply's voice hasn't started."""
+                await asyncio.sleep(thinking_filler.FILLER_DELAY_SECONDS)
+                timing = timing_for(item_id)
+                if (
+                    not stream_sid or graceful_hangup_started or customer_requested_end
+                    or timing.get("first_tts_text_ms") is not None
+                    or timing.get("first_plivo_audio_ms") is not None
+                    or (active_input_item_id and active_input_item_id != item_id)
+                ):
+                    return
+                chunks = thinking_filler.next_filler(filler_language)
+                if not chunks:
+                    return
+                timing["thinking_filler_ms"] = turn_clock_ms()
+                async with plivo_audio_lock:
+                    for chunk in chunks:
+                        await websocket.send_json(play_audio(base64.b64encode(chunk).decode("ascii")))
+
+            def schedule_thinking_filler(item_id: str, caller_text: str, *, ending: bool, intent: str) -> None:
+                if not item_id or not thinking_filler.wants_filler(caller_text, ending=ending, intent=intent):
+                    return
+                task = asyncio.create_task(play_thinking_filler(item_id, response_language))
+                background_writes.add(task)
+                task.add_done_callback(background_writes.discard)
 
             def offer_alternatives_first(text: str) -> bool:
                 """True (once per call) when this decline should get an offer, not a goodbye."""
@@ -1617,9 +1644,10 @@ async def openai_realtime(
                     turn_latencies.append(this_turn_latency_ms)
                     print(f"[TurnLatency] +{this_turn_latency_ms / 1000:.3f}s TOTAL customer-speech-end to first audio (this turn)")
                     response_latency_started_at = None
-                await websocket.send_json(
-                    play_audio(base64.b64encode(raw_bytes).decode("ascii"))
-                )
+                async with plivo_audio_lock:
+                    await websocket.send_json(
+                        play_audio(base64.b64encode(raw_bytes).decode("ascii"))
+                    )
                 if timing_item_id:
                     timing = timing_for(timing_item_id)
                     timing.setdefault("first_plivo_audio_ms", turn_clock_ms())
@@ -2020,6 +2048,14 @@ async def openai_realtime(
                 },
             }))
 
+            try:
+                thinking_filler.warm(language)
+                if allowed_languages and len(allowed_languages) > 1:
+                    for extra_language in allowed_languages:
+                        thinking_filler.warm(extra_language)
+            except Exception as exc:
+                print(f"[ThinkingFiller] warm failed: {type(exc).__name__}")
+
             async def inactivity_watchdog() -> None:
                 """Reprompt once, then end a post-answer call that stays silent."""
                 nonlocal response_in_progress, customer_requested_end
@@ -2237,6 +2273,11 @@ async def openai_realtime(
                             "instructions": with_session_instructions(turn_instruction_text),
                         },
                     }))
+                    schedule_thinking_filler(
+                        item_id, transcript,
+                        ending=is_end_call_intent(transcript, response_language) and not offering,
+                        intent=latest_intent,
+                    )
 
             async def process_validated_turn(item_id: str) -> None:
                 """Validate audio+ASR, discard stale turns, and queue only the newest."""
@@ -2878,6 +2919,10 @@ async def openai_realtime(
                                     transcript_lines.append(f"user: {text}")
                                     schedule_persist(
                                         "user", text, event.get("event_id")
+                                    )
+                                    schedule_thinking_filler(
+                                        input_item_id, text,
+                                        ending=is_end_call_intent(text, "english"), intent=latest_intent,
                                     )
                                     if latest_intent == "not_interested" and offer_alternatives_first(text):
                                         pass  # model replies; its own end_call is vetoed once below

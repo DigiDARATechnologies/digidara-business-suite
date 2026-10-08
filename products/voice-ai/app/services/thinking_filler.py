@@ -1,0 +1,110 @@
+"""Short spoken acknowledgements played while the AI works out its reply.
+
+8 Oct 2026 (user request, every tenant): a caller waited ~4.3 s in silence
+after speaking (speech-end detection ~1.0 s, transcription ~0.6 s, OpenAI's
+first words ~1.1 s, voice + phone ~1.0 s). A neutral "சரி…" / "Okay…" played
+as soon as the turn is understood makes the line feel alive; the real answer
+follows straight after it in the same voice.
+
+The clips are generic -- never business specific -- so one cache serves all
+tenants. They are synthesized once per voice/speed through the same
+ElevenLabs streaming session live calls use, so they sound identical, and are
+then replayed instantly (no TTS wait) as raw 8 kHz mu-law chunks.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+from typing import Dict, List, Optional, Tuple
+
+from app.services.elevenlabs_tts_service import (
+    ElevenLabsSpeechSession,
+    elevenlabs_tts_enabled,
+    resolve_elevenlabs_voice_id,
+    resolve_voice_speed,
+)
+
+FILLERS: Dict[str, Tuple[str, ...]] = {
+    "tamil": ("சரி.", "ம்ம், சரி.", "சரி, பார்க்கிறேன்."),
+    "english": ("Okay.", "Sure.", "Let me check."),
+}
+
+# How long after the reply was requested to wait before playing a filler: if
+# the reply's own voice is already on its way by then, no filler is needed.
+FILLER_DELAY_SECONDS = 0.25
+# Caller turns this short ("ok", "சரி") get a quick reply anyway; no filler.
+MIN_CALLER_WORDS = 3
+
+_cache: Dict[Tuple[str, str, float, str], List[bytes]] = {}
+_building: Dict[Tuple[str, str, float], asyncio.Task] = {}
+_rotation: Dict[str, "itertools.cycle"] = {}
+
+
+def _key(language: str) -> Tuple[str, str, float]:
+    return (language, resolve_elevenlabs_voice_id(language) or "", resolve_voice_speed())
+
+
+async def _synthesize(language: str, text: str) -> List[bytes]:
+    chunks: List[bytes] = []
+
+    async def on_chunk(raw: bytes) -> None:
+        chunks.append(raw)
+
+    session = ElevenLabsSpeechSession(on_chunk, lambda: True, language=language)
+    await session.start()
+    try:
+        await session.speak(text)
+    finally:
+        await session.stop()
+    return chunks
+
+
+async def _build(language: str) -> None:
+    lang, voice, speed = _key(language)
+    for text in FILLERS.get(language, ()):
+        try:
+            chunks = await _synthesize(language, text)
+        except Exception as exc:  # a missing clip just means no filler
+            print(f"[ThinkingFiller] could not synthesize {text!r} ({language}): {type(exc).__name__}")
+            continue
+        if chunks:
+            _cache[(lang, voice, speed, text)] = chunks
+
+
+def warm(language: str) -> None:
+    """Start synthesizing this language's fillers in the background (idempotent)."""
+    language = "tamil" if language == "tamil" else "english"
+    if not elevenlabs_tts_enabled() or not resolve_elevenlabs_voice_id(language):
+        return
+    key = _key(language)
+    task = _building.get(key)
+    if task is None or (task.done() and not ready(language)):
+        _building[key] = asyncio.get_running_loop().create_task(_build(language))
+
+
+def ready(language: str) -> bool:
+    lang, voice, speed = _key(language)
+    return any((lang, voice, speed, text) in _cache for text in FILLERS.get(language, ()))
+
+
+def next_filler(language: str) -> Optional[List[bytes]]:
+    """The next cached filler for this language (rotating), or None if not ready yet."""
+    language = "tamil" if language == "tamil" else "english"
+    lang, voice, speed = _key(language)
+    texts = [t for t in FILLERS.get(language, ()) if (lang, voice, speed, t) in _cache]
+    if not texts:
+        return None
+    cycle = _rotation.setdefault(language, itertools.cycle(range(len(FILLERS[language]))))
+    for _ in range(len(FILLERS[language])):
+        text = FILLERS[language][next(cycle)]
+        if text in texts:
+            return _cache[(lang, voice, speed, text)]
+    return None
+
+
+def wants_filler(caller_text: str, *, ending: bool, intent: str) -> bool:
+    """Only for real questions/requests that need a looked-up answer."""
+    if ending or intent in {"stop", "end_call", "not_interested", "acknowledgement", "repeat"}:
+        return False
+    return len((caller_text or "").split()) >= MIN_CALLER_WORDS
