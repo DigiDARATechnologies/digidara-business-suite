@@ -149,6 +149,21 @@ def _signing_tenant_hint(db: Any, form: dict[str, Any]) -> int | None:
         receptionist = receptionist_service.get_receptionist_by_number(db, form.get("To"))
         if receptionist:
             return int(receptionist["tenant_id"])
+        # A number the tenant owns but hasn't linked to an inbound campaign yet
+        # (8 Oct 2026: tenant 42 had only outbound campaigns). Without this the
+        # call was checked against the shared account and rejected with 403,
+        # instead of the caller hearing "inbound calling is not configured".
+        to_digits = "".join(ch for ch in str(form.get("To") or "") if ch.isdigit())
+        if to_digits:
+            cursor = db.cursor()
+            cursor.execute(
+                """SELECT tenant_id FROM plivo_compliance_applications
+                   WHERE provisioned_number=%s ORDER BY id DESC LIMIT 1""",
+                (to_digits,),
+            )
+            owner = cursor.fetchone()
+            if owner and owner.get("tenant_id"):
+                return int(owner["tenant_id"])
     except Exception as exc:
         print(f"[Plivo] signing tenant lookup failed: {type(exc).__name__}")
     return None

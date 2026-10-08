@@ -103,8 +103,19 @@ def next_filler(language: str) -> Optional[List[bytes]]:
     return None
 
 
+# Call 303: "Sir, okay, thank you" got "சரி, பார்க்கிறேன்." and then the goodbye.
+# A caller who is thanking/closing is not waiting on a lookup.
+_CLOSING_WORDS = (
+    "thank", "thanks", "bye", "okay", "ok ", "that's all", "done", "no need",
+    "நன்றி", "பை", "போதும்", "வேண்டாம்", "வேணாம்", "தேவை இல்லை", "ஓகே", "ஓக்கே", "சரி சரி",
+)
+
+
 def wants_filler(caller_text: str, *, ending: bool, intent: str) -> bool:
     """Only for real questions/requests that need a looked-up answer."""
     if ending or intent in {"stop", "end_call", "not_interested", "acknowledgement", "repeat"}:
+        return False
+    lowered = f"{(caller_text or '').lower()} "
+    if any(word in lowered for word in _CLOSING_WORDS) and "?" not in lowered:
         return False
     return len((caller_text or "").split()) >= MIN_CALLER_WORDS

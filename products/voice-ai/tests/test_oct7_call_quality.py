@@ -214,6 +214,17 @@ class FirstDeclineOffersAlternativesTests(unittest.TestCase):
         self.assertIn("only after you already offered an alternative", self.source)
 
 
+class Call303Tests(unittest.TestCase):
+    """Call 303: 'cannot record' the callback; asked for the number it dialled."""
+
+    def test_guardrails_are_in_the_session(self):
+        source = inspect.getsource(openai_realtime)
+        self.assertIn('instructions += "\\n\\n" + CALLBACK_GUARDRAIL', source)
+        self.assertIn("if not receptionist:\n        instructions += \"\\n\" + OUTBOUND_NUMBER_GUARDRAIL", source)
+        self.assertIn("never say you cannot record", openai_realtime.CALLBACK_GUARDRAIL)
+        self.assertIn("Never ask for their phone", openai_realtime.OUTBOUND_NUMBER_GUARDRAIL)
+
+
 class SharedCrmTests(unittest.TestCase):
     ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
            "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}

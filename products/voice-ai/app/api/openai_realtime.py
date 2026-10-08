@@ -434,6 +434,20 @@ def interrupted_line_text(spoken: str, played_fraction: float) -> str:
     return f"{keep}…" if keep else "(interrupted before speaking)"
 
 
+# Call 303 (8 Oct 2026): the agent told the caller it "cannot record" the
+# callback (callback requests ARE saved), and on an outbound call asked for the
+# caller's phone number / last four digits -- the number it had just dialled.
+CALLBACK_GUARDRAIL = (
+    "CALLBACKS: a callback the caller agrees to is saved automatically. Just "
+    "confirm the day and time; never say you cannot record or note it."
+)
+OUTBOUND_NUMBER_GUARDRAIL = (
+    "This is an outbound call to the customer's own number. Never ask for their "
+    "phone or WhatsApp number, or any digits of it -- callbacks and WhatsApp "
+    "details go to this same number unless they offer a different one."
+)
+
+
 # First "no / not interested" in a call: offer a choice instead of ending (8 Oct
 # 2026, user request -- every tenant). A second decline, a goodbye or an explicit
 # "don't call me" still ends the call.
@@ -931,6 +945,9 @@ async def openai_realtime(
     if branches_context:
         instructions += "\n\n" + speakable_links(branches_context)
     instructions += "\n\n" + build_language_guardrail(allowed_languages)
+    instructions += "\n\n" + CALLBACK_GUARDRAIL
+    if not receptionist:
+        instructions += "\n" + OUTBOUND_NUMBER_GUARDRAIL
     if receptionist and not appointments_enabled:
         # Inbound receptionist lines only: outbound campaigns never had a
         # booking flow, so their prompt is left as it was.

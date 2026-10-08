@@ -18,10 +18,19 @@ class SigningTenantHintTests(unittest.TestCase):
              patch.object(plivo.receptionist_service, "get_receptionist_by_number", return_value={"tenant_id": 3}):
             self.assertEqual(plivo._signing_tenant_hint(MagicMock(), {"CallUUID": "x", "To": "918031727125"}), 3)
 
-    def test_unknown_stays_on_the_shared_account(self):
+    def test_owned_number_without_inbound_campaign_uses_the_owner(self):
+        db = MagicMock()
+        db.cursor.return_value.fetchone.return_value = {"tenant_id": 42}
         with patch.object(plivo.call_log_service, "get_call_log_by_sid", return_value=None), \
              patch.object(plivo.receptionist_service, "get_receptionist_by_number", return_value=None):
-            self.assertIsNone(plivo._signing_tenant_hint(MagicMock(), {"CallUUID": "x"}))
+            self.assertEqual(plivo._signing_tenant_hint(db, {"CallUUID": "x", "To": "918031727125"}), 42)
+
+    def test_unknown_stays_on_the_shared_account(self):
+        db = MagicMock()
+        db.cursor.return_value.fetchone.return_value = None
+        with patch.object(plivo.call_log_service, "get_call_log_by_sid", return_value=None), \
+             patch.object(plivo.receptionist_service, "get_receptionist_by_number", return_value=None):
+            self.assertIsNone(plivo._signing_tenant_hint(db, {"CallUUID": "x", "To": "910000000000"}))
 
 
 class HangupUsesTenantKeyTests(unittest.IsolatedAsyncioTestCase):

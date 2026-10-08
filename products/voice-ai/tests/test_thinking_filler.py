@@ -19,6 +19,11 @@ class WantsFillerTests(unittest.TestCase):
         self.assertFalse(tf.wants_filler("எனக்கு interest இல்ல சார்", ending=False, intent="not_interested"))
         self.assertFalse(tf.wants_filler("please stop talking now", ending=False, intent="stop"))
 
+    def test_no_filler_when_the_caller_is_closing(self):
+        for text in ("Sir, okay, thank you", "சரி ஓகே நன்றி சார்", "ok bye see you", "தேவை இல்லை இப்போ"):
+            self.assertFalse(tf.wants_filler(text, ending=False, intent="question"), text)
+        self.assertTrue(tf.wants_filler("okay, what is the fee?", ending=False, intent="question"))
+
     def test_fillers_are_generic_for_every_tenant(self):
         for clips in tf.FILLERS.values():
             for text in clips:
