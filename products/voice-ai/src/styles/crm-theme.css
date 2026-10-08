@@ -175,3 +175,18 @@ a { color: inherit; }
 
 /* Inline filter labels ("From", "To", "Alerts only") never break mid-word. */
 .page-wrap label.flex.items-center { white-space: nowrap; }
+
+/* Sidebar scrollbar: thin light-gray thumb on the indigo panel, no white track. */
+:root body .sidebar, :root body .sidebar *, :root body .mobile-drawer, :root body .mobile-drawer * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(203, 213, 225, .45) transparent;
+}
+:root body .sidebar ::-webkit-scrollbar, :root body .sidebar::-webkit-scrollbar,
+:root body .mobile-drawer ::-webkit-scrollbar, :root body .mobile-drawer::-webkit-scrollbar { width: 6px; height: 6px; }
+:root body .sidebar ::-webkit-scrollbar-track, :root body .sidebar::-webkit-scrollbar-track,
+:root body .mobile-drawer ::-webkit-scrollbar-track, :root body .mobile-drawer::-webkit-scrollbar-track { background: transparent; }
+:root body .sidebar ::-webkit-scrollbar-thumb, :root body .sidebar::-webkit-scrollbar-thumb,
+:root body .mobile-drawer ::-webkit-scrollbar-thumb, :root body .mobile-drawer::-webkit-scrollbar-thumb {
+  background: rgba(203, 213, 225, .45); border-radius: 999px;
+}
+:root body .sidebar ::-webkit-scrollbar-thumb:hover, :root body .sidebar::-webkit-scrollbar-thumb:hover { background: rgba(226, 232, 240, .75); }
