@@ -1,7 +1,7 @@
 const knowledge = {
   auth: {
     login: 'Use the Login page with a registered email and password. An invalid email or password returns an Invalid credentials message.',
-    token: 'Protected pages and APIs require a JWT stored by the browser after login. No token or Not authorized means the session is missing, expired, or invalid; log in again.',
+    token: 'Protected pages and APIs require the secure httpOnly session cookie issued at login. Not authorized means the session is missing, expired, or invalid; log in again.',
     logout: 'Use Logout in the sidebar. Logout clears the stored JWT and user session, then returns the user to the Login page.',
   },
   dashboard: {

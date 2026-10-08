@@ -85,7 +85,8 @@ test('login succeeds, invalid password fails, and password hash is never returne
       const success = await fetch(`${baseUrl}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: user.email, password: 'CorrectPassword1' }) });
       const successBody = await success.json();
       assert.equal(success.status, 200);
-      assert.ok(successBody.token);
+      assert.ok(success.headers.get('set-cookie')?.includes('token='), 'An httpOnly session cookie should be set');
+      assert.equal(successBody.token, undefined, 'The session token must not be exposed in JSON');
       assert.equal(successBody.password, undefined);
 
       const failure = await fetch(`${baseUrl}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: user.email, password: 'WrongPassword1' }) });
@@ -389,7 +390,8 @@ test('prompt-injection and private-record requests are scope-guarded without exp
 test('frontend 401 handling clears session once and registration claims are consistent', async () => {
   const apiSource = await readFile(new URL('../../../../frontend/src/services/api.js', import.meta.url), 'utf8');
   const loginSource = await readFile(new URL('../../../../frontend/src/features/auth/pages/Login.jsx', import.meta.url), 'utf8');
-  assert.match(apiSource, /removeItem\('token'\)/);
+  assert.match(apiSource, /removeItem\('user'\)/);
+  assert.doesNotMatch(apiSource, /localStorage\.setItem\('token'/);
   assert.match(apiSource, /redirectingToLogin/);
   assert.doesNotMatch(loginSource, /AES encryption|Bank-grade/i);
   assert.match(loginSource, /Contact Administrator/i);

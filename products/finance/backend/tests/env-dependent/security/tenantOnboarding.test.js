@@ -49,7 +49,7 @@ const withServer = async (callback) => {
 
 test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Tests', async (t) => {
 
-  await t.test('1-4. Successful signup creates tenant, user, assigns ADMIN role and returns session token', async () => {
+  await t.test('1-4. Successful signup creates tenant, user, assigns ADMIN role and sets an httpOnly session cookie', async () => {
     const originalTenantFindOne = Tenant.findOne;
     const originalTenantCreate = Tenant.create;
     const originalUserFindOne = User.findOne;
@@ -86,7 +86,8 @@ test('Phase 4B-1: Self-Service Organization / Tenant Onboarding Integration Test
 
         const body = await response.json();
         assert.equal(response.status, 201);
-        assert.ok(body.token, 'Session token must be returned');
+        assert.ok(response.headers.get('set-cookie')?.includes('token='), 'Session cookie must be set');
+        assert.equal(body.token, undefined, 'Session token must not be returned in JSON');
         assert.equal(body.role, USER_ROLES.ADMIN, 'First user must be assigned ADMIN role');
         assert.equal(body.tenantId, 201, 'User must be assigned to newly created tenant');
         assert.equal(body.tenant.name, 'Acme Global Corp');

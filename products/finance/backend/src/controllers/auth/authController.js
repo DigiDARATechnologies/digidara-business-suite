@@ -20,7 +20,7 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '952657482476-0k4sprkom
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 const httpError = (message, statusCode) => Object.assign(new Error(message), { statusCode });
-const safeUser = (user, token = null, tenant = null) => ({
+const safeUser = (user, tenant = null) => ({
   id: user.id,
   username: user.username,
   email: user.email,
@@ -29,7 +29,6 @@ const safeUser = (user, token = null, tenant = null) => ({
   phone: user.phone,
   status: user.status || USER_STATUSES.ACTIVE,
   ...(tenant ? { studentsModuleEnabled: Boolean(tenant.studentsModuleEnabled) } : {}),
-  ...(token ? { token } : {}),
 });
 const safeAudit = (event) => recordSecurityEvent(event).catch((error) => console.error('security_audit_failed', error.message));
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -134,7 +133,7 @@ export const registerUser = asyncHandler(async (req, res) => {
   });
 
   return res.status(201).json({
-    ...safeUser(user, token, tenant),
+    ...safeUser(user, tenant),
     tenant: {
       id: tenant.id,
       name: tenant.name,
@@ -199,7 +198,7 @@ export const loginUser = asyncHandler(async (req, res) => {
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
   const tenant = await Tenant.findByPk(user.tenantId);
-  return res.status(200).json(safeUser(user, token, tenant));
+  return res.status(200).json(safeUser(user, tenant));
 });
 
 export const googleAuth = asyncHandler(async (req, res) => {
@@ -313,10 +312,10 @@ export const googleAuth = asyncHandler(async (req, res) => {
   });
   
   const tenant = await Tenant.findByPk(user.tenantId);
-  return res.status(200).json(safeUser(user, token, tenant));
+  return res.status(200).json(safeUser(user, tenant));
 });
 
-export const getProfile = asyncHandler(async (req, res) => res.status(200).json(safeUser(req.user, null, req.tenant)));
+export const getProfile = asyncHandler(async (req, res) => res.status(200).json(safeUser(req.user, req.tenant)));
 
 export const updateProfile = asyncHandler(async (req, res) => {
   const user = await User.findByPk(req.user.id);

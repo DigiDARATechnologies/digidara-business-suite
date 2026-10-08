@@ -16,17 +16,17 @@ const http = require('http');
 const PORT = 5001;
 const HOST = 'localhost';
 
-function request(method, path, body, token) {
+function request(method, path, body, sessionCookie) {
   return new Promise((resolve, reject) => {
     const headers = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (sessionCookie) headers.Cookie = sessionCookie;
     const req = http.request({ hostname: HOST, port: PORT, path, method, headers }, (res) => {
       let data = '';
       res.on('data', (d) => (data += d));
       res.on('end', () => {
         let parsed;
         try { parsed = JSON.parse(data); } catch { parsed = data; }
-        resolve({ status: res.statusCode, body: parsed });
+        resolve({ status: res.statusCode, body: parsed, sessionCookie: res.headers['set-cookie']?.[0] || null });
       });
     });
     req.on('error', reject);
@@ -52,7 +52,8 @@ async function run() {
     console.error('   FAIL: Could not register Tenant A:', regA.status, JSON.stringify(regA.body));
     process.exit(1);
   }
-  const tokenA = regA.body.token;
+  const tokenA = regA.sessionCookie;
+  if (!tokenA) throw new Error('Tenant A registration did not set a session cookie.');
   console.log('   OK — Tenant A registered. tenantId:', regA.body.user?.tenantId || regA.body.tenantId);
 
   // 2. Register Tenant B
@@ -67,7 +68,8 @@ async function run() {
     console.error('   FAIL: Could not register Tenant B:', regB.status, JSON.stringify(regB.body));
     process.exit(1);
   }
-  const tokenB = regB.body.token;
+  const tokenB = regB.sessionCookie;
+  if (!tokenB) throw new Error('Tenant B registration did not set a session cookie.');
   console.log('   OK — Tenant B registered. tenantId:', regB.body.user?.tenantId || regB.body.tenantId);
 
   // 3. Tenant B creates a student

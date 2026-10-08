@@ -66,15 +66,13 @@ export default function AcceptInvitation() {
         password: formData.password,
       });
 
-      if (res.data.token) {
-        localStorage.setItem('user', JSON.stringify({
-          id: res.data.id,
-          username: res.data.username,
-          email: res.data.email,
-          role: res.data.role,
-          tenantId: res.data.tenantId,
-        }));
-      }
+      localStorage.setItem('user', JSON.stringify({
+        id: res.data.id,
+        username: res.data.username,
+        email: res.data.email,
+        role: res.data.role,
+        tenantId: res.data.tenantId,
+      }));
 
       addToast('Invitation accepted! Welcome to the team.', 'success');
       window.location.href = '/dashboard';

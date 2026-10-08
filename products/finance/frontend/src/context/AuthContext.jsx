@@ -55,8 +55,7 @@ export const AuthProvider = ({ children }) => {
     setError(null);
     try {
       const response = await api.post('/auth/login', { email, password });
-      const { token, ...userData } = response.data;
-      if (!token) throw new Error('The server did not return a valid session.');
+      const userData = response.data;
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       setInitializing(false);
@@ -76,8 +75,7 @@ export const AuthProvider = ({ children }) => {
     setError(null);
     try {
       const response = await api.post('/auth/google', { credential });
-      const { token, ...userData } = response.data;
-      if (!token) throw new Error('The server did not return a valid session.');
+      const userData = response.data;
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       setInitializing(false);
@@ -97,8 +95,7 @@ export const AuthProvider = ({ children }) => {
     setError(null);
     try {
       const response = await api.post('/auth/register', { username, email, password, organizationName });
-      const { token, ...userData } = response.data;
-      if (!token) throw new Error('The server did not return a valid session.');
+      const userData = response.data;
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       setInitializing(false);

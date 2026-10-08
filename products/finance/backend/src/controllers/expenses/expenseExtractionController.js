@@ -6,10 +6,15 @@ const include = [{ model: ExpenseDocument, as: 'document', include: [{ model: Us
 const canAccess = (document, user) => Number(document.uploadedBy) === Number(user.id) || (user.role === USER_ROLES.ADMIN && document.uploader && Number(document.uploader.tenantId) === Number(user.tenantId));
 const findAccessible = async (id, user) => { const extraction = await ExpenseExtraction.findByPk(id, { include }); if (!extraction || !canAccess(extraction.document, user)) throw Object.assign(new Error('Expense extraction not found.'), { statusCode: 404 }); return extraction; };
 const safeFilename = (header) => { try { return decodeURIComponent(String(header || '')); } catch { return String(header || ''); } };
+export const buildExpenseDuplicateLookup = ({ sha256Hash, user }) => ({
+  where: { sha256Hash, ...(user.role === USER_ROLES.ADMIN ? {} : { uploadedBy: user.id }) },
+  include: [{ model: User, as: 'uploader', attributes: [], required: true, where: { tenantId: user.tenantId } }],
+  order: [['createdAt', 'DESC']],
+});
 
 export const uploadExpenseDocument = asyncHandler(async (req, res) => {
   const originalFilename = safeFilename(req.get('x-file-name')); const validated = validateExpenseUpload({ buffer: req.body, originalFilename, declaredMimeType: req.get('content-type')?.split(';')[0] });
-  const duplicate = await ExpenseDocument.findOne({ where: { sha256Hash: validated.sha256Hash }, order: [['createdAt', 'DESC']] }); let stored;
+  const duplicate = await ExpenseDocument.findOne(buildExpenseDuplicateLookup({ sha256Hash: validated.sha256Hash, user: req.user })); let stored;
   try { stored = await storeExpenseDocument(req.body, validated.extension); const document = await ExpenseDocument.create({ uploadedBy: req.user.id, originalFilename: validated.safeOriginalFilename, storedFilename: stored.storedFilename, mimeType: validated.mimeType, fileSize: req.body.length, sha256Hash: validated.sha256Hash, storagePath: stored.storagePath, status: 'Processing', duplicateOfDocumentId: duplicate?.id || null });
     let extraction;
     try { const result = await extractExpenseDocument({ buffer: req.body, mimeType: validated.mimeType, userId: req.user.id }); extraction = await sequelize.transaction(async (transaction) => { const created = await ExpenseExtraction.create({ expenseDocumentId: document.id, ...result.data }, { transaction }); if (result.items.length) await ExpenseExtractionItem.bulkCreate(result.items.map((item, index) => ({ expenseExtractionId: created.id, description: item.description, quantity: item.quantity ?? null, unitPrice: item.unitPrice ?? null, taxAmount: item.taxAmount ?? null, totalAmount: item.totalAmount ?? null, sortOrder: index })), { transaction }); await document.update({ status: result.status }, { transaction }); return created; }); await recordAuditEvent({ action: 'EXPENSE_EXTRACTION_COMPLETED', entityType: 'ExpenseExtraction', entityId: extraction.id, description: 'Expense document extraction completed and requires human review.', metadata: { documentId: document.id, status: result.status, warningCount: result.data.validationWarnings?.length || 0 }, context: auditContextFromRequest(req) }); }

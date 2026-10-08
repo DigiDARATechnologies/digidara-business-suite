@@ -32,12 +32,13 @@ describe('Audit logging on login', () => {
       .send({ email: testEmail, password: 'Password123!' })
       .expect(200);
 
-    const token = loginRes.body.token;
-    assert.ok(token, 'Token should be truthy');
+    const cookie = loginRes.headers['set-cookie']?.[0];
+    assert.ok(cookie, 'An httpOnly session cookie should be set');
+    assert.equal(loginRes.body.token, undefined, 'The session token must not be exposed in JSON');
 
     const auditRes = await request(app)
       .get('/api/audit?limit=5')
-      .set('Authorization', `Bearer ${token}`)
+      .set('Cookie', cookie)
       .expect(200);
 
     const logs = auditRes.body;

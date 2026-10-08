@@ -286,7 +286,8 @@ test('Phase 4B-2: Team Invitations & User Management Security Tests', async (t) 
         const acceptBody = await acceptRes.json();
         assert.equal(acceptBody.tenantId, 202, 'New user receives invitation tenantId');
         assert.equal(acceptBody.role, USER_ROLES.USER, 'New user receives invitation role');
-        assert.ok(acceptBody.token, 'Session token issued');
+        assert.ok(acceptRes.headers.get('set-cookie')?.includes('token='), 'An httpOnly session cookie is issued');
+        assert.equal(acceptBody.token, undefined, 'Session token must not be exposed in JSON');
 
         // 17. Already accepted invitation cannot be accepted again
         invitation.acceptedAt = new Date();
