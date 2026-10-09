@@ -177,6 +177,12 @@ _GENERAL_TA_EXPANSIONS.update({
     # Call 319 (9 Oct 2026): "மிஷின் லெர்னிங்" / "மஷின்" found nothing, so the
     # agent said it would not "guess" the course details it had.
     "மிஷின்": "machine learning ml artificial intelligence professional program course", "மஷின்": "machine learning ml artificial intelligence professional program course", "மெஷின்": "machine learning ml artificial intelligence professional program course", "லெர்னிங்": "machine learning ml artificial intelligence professional program course", "லேர்னிங்": "machine learning ml artificial intelligence professional program course",
+    # 9 Oct 2026: "Prompt Engineering-ல என்ன சொல்லித் தருவீங்க" found no syllabus.
+    "ப்ராம்ட்": "prompt engineering course syllabus topics", "பிராம்ட்": "prompt engineering course syllabus topics", "ப்ராம்ப்ட்": "prompt engineering course syllabus topics", "பிராம்ப்ட்": "prompt engineering course syllabus topics", "prompt": "prompt engineering course syllabus topics",
+    "பைத்தான்": "python programming course syllabus topics", "பைதான்": "python programming course syllabus topics", "பய்தான்": "python programming course syllabus topics", "python": "python programming course syllabus topics",
+    "டிஜிட்டல் மார்க்கெட்டிங்": "digital marketing course syllabus topics", "டிஜிட்டல் மார்கெட்டிங்": "digital marketing course syllabus topics", "மார்க்கெட்டிங்": "digital marketing course syllabus topics",
+    "சொல்லித் தர": "syllabus topics modules", "சொல்லித்தர": "syllabus topics modules",
+    "என்ன என்ன படிக்க": "syllabus topics modules", "என்ன படிப்பீங்க": "syllabus topics modules",
     "founder": "founder managing director md experience years",
     "பவுண்டர்": "founder managing director md experience years",
     "ஃபவுண்டர்": "founder managing director md experience years",
