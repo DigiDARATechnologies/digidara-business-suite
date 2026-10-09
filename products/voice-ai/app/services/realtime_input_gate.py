@@ -83,6 +83,16 @@ def assistant_echo_overlap(
     return len(heard_list), unigram, bigram
 
 
+# Call 322 (9 Oct 2026, inbound): the caller said nothing, yet "வணக்கம்."
+# twice -- the agent's own first word, leaking back from the handset -- was
+# taken as a turn and answered. One or two words that the agent itself just
+# said are echo unless they are a normal short answer to it.
+SHORT_REPLY_WORDS = {
+    "yes", "no", "ok", "okay", "sure", "hello", "hi", "hmm", "ஆமா", "ஆம்", "சரி",
+    "சரிங்க", "இல்ல", "இல்லை", "ஓகே", "ஹலோ", "வேண்டாம்", "வேணாம்", "நன்றி",
+}
+
+
 def looks_like_assistant_echo(transcript: str, assistant_text: str) -> bool:
     """Reject a caller-side transcription that is mostly the playing assistant.
 
@@ -92,7 +102,15 @@ def looks_like_assistant_echo(transcript: str, assistant_text: str) -> bool:
     """
     count, unigram, bigram = assistant_echo_overlap(transcript, assistant_text)
     if count < ECHO_MIN_TOKENS:
-        return False
+        # Only a lone word equal to one of the agent's first two words (its
+        # opening "வணக்கம்" leaking back): "30 minutes", "thank you" or a
+        # one-word answer like "Monday" that reuses the question stay turns.
+        heard = _tokens(transcript)
+        opening = _tokens(assistant_text)[:2]
+        return (
+            len(heard) == 1 and heard[0] in opening
+            and heard[0] not in SHORT_REPLY_WORDS and not heard[0].isdigit()
+        )
     return unigram >= ECHO_UNIGRAM_OVERLAP and bigram >= ECHO_BIGRAM_OVERLAP
 
 

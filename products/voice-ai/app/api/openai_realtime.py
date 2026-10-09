@@ -2826,7 +2826,7 @@ async def openai_realtime(
                 nonlocal assistant_transcript_parts, active_input_item_id
                 nonlocal customer_requested_end, pending_tool_call
                 nonlocal call_lifecycle_state, final_farewell_requested, ending_trigger
-                nonlocal current_response_id
+                nonlocal current_response_id, greeting_item_id
                 nonlocal latest_intent, latest_customer_turn_id
                 nonlocal end_call_intent_count
                 nonlocal sarvam_session, sarvam_session_task, sarvam_sentence_buffer
@@ -2851,6 +2851,15 @@ async def openai_realtime(
                         response_in_progress = True
                         note_assistant_state_change()
                         current_response_id = (event.get("response") or {}).get("id")
+                        if (
+                            greeting_requested
+                            and greeting_item_id is None
+                            and not greeting_completed.is_set()
+                        ):
+                            # Call 322: a live (not pre-synthesized) greeting --
+                            # every inbound call -- had no barge-in immunity, so
+                            # its own echo cancelled it before a word was heard.
+                            greeting_item_id = current_response_id
                         if current_response_id and latest_llm_timing_item_id:
                             response_timing_item_ids[current_response_id] = latest_llm_timing_item_id
                             timing_for(latest_llm_timing_item_id)["llm_response_created_ms"] = turn_clock_ms()
