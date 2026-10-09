@@ -729,7 +729,8 @@ def build_response_instruction(
         # counsellor will confirm" three times although the campaign lists its topics.
         "Campaign instructions அல்லது knowledge-ல ஒரு course-க்கு இருக்கிற topics/points "
         "confirmed தான் — அதை சொல்லு. அதுல இல்லாத விவரம் மட்டும் counselor confirm "
-        "பண்ணுவாங்க; அந்த 'counselor confirm/callback' offer-ஐ அடுத்தடுத்து திரும்ப சொல்லாதே."
+        "பண்ணுவாங்க; அந்த 'counselor confirm/callback' offer-ஐ அடுத்தடுத்து திரும்ப சொல்லாதே. "
+        "Knowledge-ல பதில் இருந்தா counselor-ஐ mention பண்ணாதே."
         if language == "tamil"
         else "Answer only the customer’s latest question. Prefer one short "
         "sentence; use a second sentence only if necessary. Ask at most one "
@@ -749,7 +750,8 @@ def build_response_instruction(
         "assuming. Topics listed for a course in the campaign instructions or "
         "knowledge are confirmed — share them. Only details neither has go to "
         "the counsellor; never repeat that counsellor/callback offer in two "
-        "replies in a row."
+        "replies in a row, and don't mention the counsellor when the knowledge "
+        "answers the question."
     )
     parts = [base, f"Internal intent: {intent}. Do not say this label."]
     # Only a lead with a recorded enquiry has a topic to anchor to. Call 238

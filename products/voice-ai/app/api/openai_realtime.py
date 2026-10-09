@@ -708,14 +708,13 @@ def tamil_transcription_prompt(customer: dict) -> str:
     return _truncate_transcription_prompt(
         "This is a Tamil Nadu education-enquiry phone call. Transcribe only what "
         "the caller says; do not complete, translate, summarize, or invent words. "
-        "Write spoken Tamil in Tamil Unicode script. Preserve English and Tanglish "
-        "technical words, names, and acronyms exactly as spoken. If audio is unclear, "
-        "keep the uncertain fragment rather than guessing its meaning. "
+        "Write spoken Tamil in Tamil Unicode script; keep English/Tanglish tech words, "
+        "names and acronyms as spoken. If audio is unclear, keep the fragment, don't guess. "
         f"Known enquiry subject: {subject}. Relevant names and terms: DigiDara "
-        "Technologies, Trichy, AI Systems Engineer, AI System Engineer, AI, Machine "
-        "Learning, ML, LLM, RAG, vector database, LangGraph, MCP, course, internship, "
-        "project, fees, batch, online, offline, hybrid, demo, certificate, placement "
-        "support, Python."
+        "Technologies, Trichy, AI Systems Engineer, AI, Machine Learning, Data Science, "
+        "Data Analytics, Data Analysis, Prompt Engineering, Generative AI, Full Stack, "
+        "Python, Digital Marketing, Power BI, LLM, RAG, LangGraph, MCP, syllabus, course, "
+        "internship, fees, batch, online, offline, certificate, placement."
     )
 
 

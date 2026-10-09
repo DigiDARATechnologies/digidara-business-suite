@@ -118,4 +118,4 @@ def wants_filler(caller_text: str, *, ending: bool, intent: str) -> bool:
     lowered = f"{(caller_text or '').lower()} "
     if any(word in lowered for word in _CLOSING_WORDS) and "?" not in lowered:
         return False
-    return len((caller_text or "").split()) >= MIN_CALLER_WORDS
+    return len((caller_text or "").split()) >= MIN_CALLER_WORDS or "?" in lowered
