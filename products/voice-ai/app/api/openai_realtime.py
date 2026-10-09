@@ -89,6 +89,7 @@ from app.services.usage_cost_service import (
 )
 from app.services.callback_time import callback_slot_instruction
 from app.services import fallback_tts
+from app.services import course_catalog
 from app.services.conversation_policy_service import (
     is_backchannel,
     CONVERSATION_POLICY_PROFILE,
@@ -2349,6 +2350,15 @@ async def openai_realtime(
                         timing["rag_completed_ms"] = turn_clock_ms()
                     else:
                         timing["rag_used"] = False
+                    # Call 332: named courses / "which courses?" get their own
+                    # syllabus documents first, whatever keyword search ranked.
+                    if not use_full_knowledge:
+                        direct = course_catalog.course_facts(
+                            db, tenant_id, transcript, recent_assistant_text,
+                        )
+                        if direct:
+                            turn_knowledge = direct + ("\n" + turn_knowledge if turn_knowledge else "")
+                            timing["course_facts_used"] = True
                     response_in_progress = True
                     timing["response_path"] = "llm"
                     timing["llm_request_sent_ms"] = turn_clock_ms()

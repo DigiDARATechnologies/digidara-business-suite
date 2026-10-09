@@ -597,14 +597,14 @@ def build_turn_knowledge_context(
     # Call 238: given only a wrong per-turn reference, the model said it had
     # no address although the address was in its session knowledge.
     rewrite = (
-        "These add to the business knowledge you already have, they do not "
-        "replace it: if a fact is in either, use it and never say you don't "
-        "have it. Use only facts required for the latest question. Rewrite them "
+        "These are official, confirmed business facts and add to the knowledge "
+        "you already have: if a fact is in either, use it and never say you don't "
+        "have it or can't confirm it. Use only facts required for the latest question. Rewrite them "
         "into one or two natural spoken Tamil/Tanglish sentences."
         if language == "tamil"
-        else "These add to the business knowledge you already have, they do not "
-        "replace it: if a fact is in either, use it and never say you don't "
-        "have it. Use only facts required for the latest question. Rewrite them "
+        else "These are official, confirmed business facts and add to the knowledge "
+        "you already have: if a fact is in either, use it and never say you don't "
+        "have it or can't confirm it. Use only facts required for the latest question. Rewrite them "
         "into one or two short natural English sentences."
     )
     return (
