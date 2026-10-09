@@ -88,6 +88,7 @@ from app.services.usage_cost_service import (
     estimate_tts_cost_usd,
 )
 from app.services.callback_time import callback_slot_instruction
+from app.services import fallback_tts
 from app.services.conversation_policy_service import (
     is_backchannel,
     CONVERSATION_POLICY_PROFILE,
@@ -1173,6 +1174,7 @@ async def openai_realtime(
     validated_transcripts: dict[str, str] = {}
     processed_input_items: set[str] = set()
     pending_response_items: deque[str] = deque()
+    caller_requested_english = False
     response_lock = asyncio.Lock()
     latest_customer_turn_id = 0
     response_language = language
@@ -1863,6 +1865,30 @@ async def openai_realtime(
                 sarvam_session_response_id = response_id
                 return sarvam_session
 
+            async def speak_with_backup_voice(item: "_SarvamQueueItem") -> bool:
+                """Speak one sentence with OpenAI TTS when the primary voice failed."""
+                try:
+                    chunks = await fallback_tts.synthesize_mulaw(item.text, response_language, api_key)
+                except Exception as exc:
+                    print(f"[BackupVoice] synthesis failed | error={type(exc).__name__}: {str(exc)[:120]}")
+                    return False
+                for chunk in chunks:
+                    if (
+                        not stream_sid
+                        or suppress_response_audio
+                        or item.response_id in interrupted_response_ids
+                    ):
+                        break
+                    await play_sarvam_chunk_to_plivo(
+                        chunk,
+                        response_id=item.response_id,
+                        timing_item_id=item.timing_item_id,
+                        playback_item_id=item.playback_item_id or item.response_id,
+                    )
+                if chunks:
+                    print(f"[BackupVoice] spoke sentence with OpenAI TTS | response_id={item.response_id}")
+                return bool(chunks)
+
             async def sarvam_tts_worker() -> None:
                 """The only place that actually awaits Sarvam speak()/
                 finalize work for live-generated replies. from_openai()'s
@@ -1918,6 +1944,11 @@ async def openai_realtime(
                     started_at = time.monotonic()
                     tts_characters += len(item.text or "")
                     tts_spoken_text.setdefault(item.response_id, []).append(item.text or "")
+                    if fallback_tts.primary_recently_failed():
+                        # Primary voice is out of credits / down: go straight
+                        # to the backup instead of waiting on a doomed retry.
+                        await speak_with_backup_voice(item)
+                        continue
                     try:
                         session = await acquire_sarvam_session(
                             item.response_id, item.timing_item_id, item.playback_item_id,
@@ -1950,9 +1981,11 @@ async def openai_realtime(
                                     "final_status": "provider_error",
                                 }
                                 timing_for(item.timing_item_id).setdefault("terminal_status", "provider_error")
-                            print(f"[Sarvam TTS] sentence was not synthesized because provider recovery failed | response_id={item.response_id}")
                             sarvam_session = None
                             sarvam_session_response_id = None
+                            fallback_tts.note_primary_failure()
+                            if not await speak_with_backup_voice(item):
+                                print(f"[Sarvam TTS] sentence was not synthesized because provider recovery failed | response_id={item.response_id}")
                     print(
                         "[SarvamWorker] +"
                         f"{time.monotonic() - started_at:.3f}s spoke sentence "
@@ -2368,7 +2401,7 @@ async def openai_realtime(
 
             async def process_validated_turn(item_id: str) -> None:
                 """Validate audio+ASR, discard stale turns, and queue only the newest."""
-                nonlocal false_turn_count, interruption_count, suppress_response_audio
+                nonlocal false_turn_count, interruption_count, suppress_response_audio, caller_requested_english
                 nonlocal response_item_id, response_audio_sent_bytes
                 nonlocal response_audio_played_ms, response_last_mark_ms
                 nonlocal response_latency_started_at, customer_requested_end
@@ -2504,6 +2537,11 @@ async def openai_realtime(
                     # English (e.g. "இங்கிலீஷ்ல பேசு") and silently defaulted
                     # it to Tamil instead.
                     response_language = resolve_named_language(text) or "tamil"
+                    # Call 330 (9 Oct 2026): after "can we talk in English?" a
+                    # Tamil-script turn flipped the call back to Tamil and three
+                    # English replies were thrown away and regenerated (2-4 s
+                    # of extra silence each). Remember the explicit choice.
+                    caller_requested_english = response_language == "english"
                     if response_language not in allowed_languages:
                         # This line does not speak the requested language
                         # (receptionist.allowed_languages): stay put. The voice
@@ -3275,6 +3313,7 @@ async def openai_realtime(
                                         continue
                                     if (
                                         response_language == "tamil"
+                                        and not caller_requested_english
                                         and current_response_id
                                         and not sarvam_anything_queued_this_response
                                         and latest_customer_turn_id not in language_retry_turns
