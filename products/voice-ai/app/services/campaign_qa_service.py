@@ -351,6 +351,27 @@ def _load_index(db: Any, tenant_id: int, campaign_id: int, language: str) -> Opt
     return _INDEX_CACHE[key]
 
 
+# Call 327 (9 Oct 2026): the bank -- generated from a cautious campaign prompt --
+# answered "what topics will I learn?" with "the counselor can provide the
+# latest confirmed syllabus", spoken verbatim, while the knowledge base had the
+# full syllabus; a loose match even played the fee deferral for "do you have
+# any idea about Prompt Engineering?". A canned answer that only defers to the
+# counsellor adds nothing live generation can't say, so it falls through to
+# the model, which has the knowledge base (and still defers when it has no fact).
+_DEFERRAL_MARKERS = (
+    "counselor", "counsellor", "கவுன்சிலர்", "கவுன்சலர்", "கௌன்சிலர்",
+)
+_DEFERRAL_VERBS = (
+    "can't", "cannot", "don't", "do not", "latest", "confirm", "not sure",
+    "முடியாது", "தெரியாது", "confirm", "latest",
+)
+
+
+def is_deferral_answer(answer: str) -> bool:
+    value = (answer or "").lower()
+    return any(m in value for m in _DEFERRAL_MARKERS) and any(v in value for v in _DEFERRAL_VERBS)
+
+
 def match_qa(
     db: Any, tenant_id: int, campaign_id: int, transcript: str, language: str,
 ) -> Optional[str]:
@@ -381,4 +402,7 @@ def match_qa(
     if pair_index >= len(pairs):
         return None
     field = "answer_ta" if language == "tamil" else "answer_en"
-    return pairs[pair_index][field]
+    answer = pairs[pair_index][field]
+    if is_deferral_answer(pairs[pair_index].get("answer_en") or "") or is_deferral_answer(answer):
+        return None
+    return answer

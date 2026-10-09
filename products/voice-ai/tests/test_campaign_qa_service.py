@@ -467,8 +467,10 @@ class MatchQaRealBm25Tests(unittest.TestCase):
         their correct pair (measured directly, not assumed)."""
         cases = (
             (
+                # Call 327: a counsellor deferral is left to live generation,
+                # which has the knowledge base (see is_deferral_answer).
                 "இந்த course-க்கு fees எவ்வளவு ஆகும் சொல்லுங்க",
-                "Fees batch மற்றும் offers-ஐப் பொறுத்து மாறும், exact amount counsellor தான் confirm பண்ணுவாங்க.",
+                None,
             ),
             (
                 "எவ்வளவு நாள் படிக்கணும் இந்த course முடிக்க",
