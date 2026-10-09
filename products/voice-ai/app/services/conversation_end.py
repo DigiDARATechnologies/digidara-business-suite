@@ -78,6 +78,19 @@ def is_customer_goodbye(text: str, language: str = "english") -> bool:
     return any(re.search(pattern, normalized, re.IGNORECASE) for pattern in _EXPLICIT_PATTERNS)
 
 
+# Call 314 (9 Oct 2026): an interested caller hung up with no next step.
+INTERESTED_NEXT_STEP_TA = (
+    "Customer இந்த call-ல ஒரு course-ல interest காட்டியிருந்தா (declined "
+    "இல்லைன்னா), farewell-க்கு முன்னாடி 'நம்ம counselor உங்களுக்கு details-ஓட "
+    "call பண்ணுவாங்க.' னு ஒரு sentence சேர்த்துக்கோ."
+)
+INTERESTED_NEXT_STEP_EN = (
+    "If the customer showed interest in a course during this call (and did not "
+    "decline), add one sentence before the farewell: 'Our counsellor will call "
+    "you with the details.'"
+)
+
+
 def farewell_instruction(language: str) -> str:
     """Model instruction for the final assistant turn."""
     if (language or "").lower() == "tamil":
@@ -85,11 +98,12 @@ def farewell_instruction(language: str) -> str:
             "The customer has clearly ended the conversation. Give one short, warm "
             "Tamil/Tanglish farewell such as 'சரிங்க, நேரம் ஒதுக்கி பேசினதுக்கு "
             "ரொம்ப நன்றி. நல்ல நாளா இருக்கட்டும், பைங்க.' Do not ask a question, "
-            "restart the sales pitch, introduce yourself, or add new information."
+            "restart the sales pitch, introduce yourself, or add new information. "
+            + INTERESTED_NEXT_STEP_TA
         )
     return (
         "The customer has clearly ended the conversation. Give one short, warm "
         "farewell such as 'Thank you for your time. Have a great day, goodbye.' "
         "Do not ask a question, restart the sales pitch, introduce yourself, or "
-        "add new information."
+        "add new information. " + INTERESTED_NEXT_STEP_EN
     )

@@ -471,6 +471,34 @@ def is_short_acknowledgement(text: str) -> bool:
     return _normalise(text) in _ACKS
 
 
+# Call 314 (9 Oct 2026): "Yes." then "அம்மா" came in as two turns, and the
+# agent asked the same course question twice. A bare filler sound right after
+# the agent asked something is the caller still listening, not a new turn.
+_BACKCHANNELS = {
+    "ம்", "ம்ம்", "ம்ம்ம்", "ம", "அம்மா", "ம்மா", "ஹ்ம்", "ஹ்ம்ம்", "அ", "ஆ", "ஓ",
+    "ஹா", "ஆங்", "hmm", "hm", "hmmm", "mm", "mmm", "umm", "um", "uh", "ah", "aah",
+}
+
+
+def is_backchannel(text: str) -> bool:
+    value = re.sub(r"[^\w\u0B80-\u0BFF ]+", " ", _normalise(text)).split()
+    return bool(value) and len(value) <= 2 and all(word in _BACKCHANNELS for word in value)
+
+
+# Call 314: "எனக்கு சம்மரி மாதிரி குடுங்க, என்ன பேசினேன், என்ன கேட்டேன்?" --
+# the agent replayed its own pitch instead of what the caller had said.
+_SUMMARY_PHRASES = (
+    "summary", "summarize", "summarise", "சம்மரி", "சுருக்கமா சொல்லு",
+    "சுருக்கமா சொல்லுங்க", "என்ன கேட்டேன்", "என்ன பேசினேன்", "நான் என்ன சொன்னேன்",
+    "what did i ask", "what did i say", "what i asked", "what i said",
+)
+
+
+def is_summary_request(text: str) -> bool:
+    value = _normalise(text)
+    return any(phrase in value for phrase in _SUMMARY_PHRASES)
+
+
 def classify_intent(text: str, language: str = "english") -> str:
     value = _normalise(text)
     if is_stop_intent(value):
@@ -627,6 +655,19 @@ def build_response_instruction(
                 else "Ask clearly what they'd like explained."
             )
         )
+    if is_summary_request(customer_text):
+        if language == "tamil":
+            return (
+                "Customer இந்த call-ல அவங்க என்ன சொன்னாங்க, என்ன கேட்டாங்கன்னு "
+                "summary கேட்கிறாங்க. அவங்க சொன்னதை மட்டும், அவங்க வார்த்தைகளிலேயே, "
+                "1-2 short sentences-ல சொல்லு. உன் pitch, course benefits, நீ "
+                "சொன்னது எதுவும் சேர்க்காதே. கடைசியில 'சரியா?' னு மட்டும் கேள்."
+            )
+        return (
+            "The customer wants a summary of what THEY said and asked in this "
+            "call. Restate only their own points, in their words, in 1-2 short "
+            "sentences. Add none of your pitch or answers. End with 'Is that right?'"
+        )
     if intent == "acknowledgement":
         # Call 236 (2026-10-05): after "சரிங்க" the full office address was
         # read out a second time -- the generic "answer the latest question"
@@ -680,7 +721,10 @@ def build_response_instruction(
         # ClickUp (Kiruthika): asked only about Data Science, it described all 6.
         "Customer ஒரு specific course அல்லது program பெயர் சொல்லி கேட்டா, அந்த "
         "course பத்தி மட்டும் சொல்லு — மத்த courses list பண்ணாதே, explain "
-        "பண்ணாதே."
+        "பண்ணாதே. "
+        # Call 314: an unclear word about the caller's work became "marine sales".
+        "Customer-ஓட வேலை, ஊர், பெயர் மாதிரி ஒரு வார்த்தை தெளிவா இல்லைன்னா "
+        "assume பண்ணாதே — 'நீங்க ___ னு சொன்னீங்களா?' னு ஒரு தடவை confirm பண்ணு."
         if language == "tamil"
         else "Answer only the customer’s latest question. Prefer one short "
         "sentence; use a second sentence only if necessary. Ask at most one "
@@ -695,7 +739,9 @@ def build_response_instruction(
         "what you just discussed, answer that new aspect directly — do not "
         "repeat or continue explaining the topic you just covered. If the "
         "customer names a specific course or program, talk only about that "
-        "one — do not list or describe the other courses."
+        "one — do not list or describe the other courses. If a word about "
+        "their work, place or name is unclear, confirm it once instead of "
+        "assuming."
     )
     parts = [base, f"Internal intent: {intent}. Do not say this label."]
     # Only a lead with a recorded enquiry has a topic to anchor to. Call 238

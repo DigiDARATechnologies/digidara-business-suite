@@ -88,6 +88,7 @@ from app.services.usage_cost_service import (
     estimate_tts_cost_usd,
 )
 from app.services.conversation_policy_service import (
+    is_backchannel,
     CONVERSATION_POLICY_PROFILE,
     ENGLISH_STYLE_PROFILE,
     KNOWLEDGE_PROFILE,
@@ -2194,6 +2195,11 @@ async def openai_realtime(
                     transcript = validated_transcripts.pop(item_id, "")
                     if not transcript or is_stop_intent(transcript):
                         timing_for(item_id).setdefault("terminal_status", "cancelled")
+                        return
+                    if is_backchannel(transcript) and recent_assistant_text.rstrip().endswith("?"):
+                        # Call 314: "அம்மா" after a question re-asked it.
+                        timing_for(item_id).setdefault("terminal_status", "backchannel_ignored")
+                        print(f"[TurnGate] backchannel ignored after a question | call={call_sid}")
                         return
                     timing = timing_for(item_id)
                     latest_intent = classify_intent(transcript, response_language)
