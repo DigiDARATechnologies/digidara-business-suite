@@ -205,7 +205,11 @@ class FirstDeclineOffersAlternativesTests(unittest.TestCase):
     def test_only_the_first_decline_and_never_for_do_not_call(self):
         helper = self.source[self.source.index("def offer_alternatives_first"):]
         helper = helper[: helper.index("def schedule_graceful_customer_hangup")]
-        self.assertIn("if is_do_not_call_intent(text):\n                    return False", helper)
+        self.assertIn(
+            "if is_do_not_call_intent(text) or asked_wrap_up_question(recent_assistant_text):\n"
+            "                    return False",
+            helper,
+        )
         self.assertIn('if retention["declines"] == 1:', helper)
 
     def test_models_first_not_interested_end_becomes_the_offer(self):

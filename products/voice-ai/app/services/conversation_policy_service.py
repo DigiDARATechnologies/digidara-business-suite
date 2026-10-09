@@ -724,7 +724,12 @@ def build_response_instruction(
         "பண்ணாதே. "
         # Call 314: an unclear word about the caller's work became "marine sales".
         "Customer-ஓட வேலை, ஊர், பெயர் மாதிரி ஒரு வார்த்தை தெளிவா இல்லைன்னா "
-        "assume பண்ணாதே — 'நீங்க ___ னு சொன்னீங்களா?' னு ஒரு தடவை confirm பண்ணு."
+        "assume பண்ணாதே — 'நீங்க ___ னு சொன்னீங்களா?' னு ஒரு தடவை confirm பண்ணு. "
+        # Call 324: "what do you teach in Prompt Engineering?" got "no details,
+        # counsellor will confirm" three times although the campaign lists its topics.
+        "Campaign instructions அல்லது knowledge-ல ஒரு course-க்கு இருக்கிற topics/points "
+        "confirmed தான் — அதை சொல்லு. அதுல இல்லாத விவரம் மட்டும் counselor confirm "
+        "பண்ணுவாங்க; அந்த 'counselor confirm/callback' offer-ஐ அடுத்தடுத்து திரும்ப சொல்லாதே."
         if language == "tamil"
         else "Answer only the customer’s latest question. Prefer one short "
         "sentence; use a second sentence only if necessary. Ask at most one "
@@ -741,7 +746,10 @@ def build_response_instruction(
         "customer names a specific course or program, talk only about that "
         "one — do not list or describe the other courses. If a word about "
         "their work, place or name is unclear, confirm it once instead of "
-        "assuming."
+        "assuming. Topics listed for a course in the campaign instructions or "
+        "knowledge are confirmed — share them. Only details neither has go to "
+        "the counsellor; never repeat that counsellor/callback offer in two "
+        "replies in a row."
     )
     parts = [base, f"Internal intent: {intent}. Do not say this label."]
     # Only a lead with a recorded enquiry has a topic to anchor to. Call 238

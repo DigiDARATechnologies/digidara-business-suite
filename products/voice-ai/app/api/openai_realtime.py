@@ -488,6 +488,21 @@ OUTBOUND_NUMBER_GUARDRAIL = (
 # First "no / not interested" in a call: offer a choice instead of ending (8 Oct
 # 2026, user request -- every tenant). A second decline, a goodbye or an explicit
 # "don't call me" still ends the call.
+# Call 324 (9 Oct 2026): "இல்ல, thank you" answering the agent's own
+# "anything else?" got a retention offer instead of a goodbye. A "no" to a
+# wrap-up question is a normal close, not a decline to win back.
+_WRAP_UP_QUESTIONS = (
+    "anything else", "any other question", "any more question", "end the call",
+    "வேற ஏதாவது", "வேறு ஏதாவது", "இன்னும் ஏதாவது", "call முடிக்கலாமா", "கால் முடிக்கலாமா",
+    "முடிச்சுக்கலாமா", "முடிக்கலாமா",
+)
+
+
+def asked_wrap_up_question(assistant_text: str) -> bool:
+    value = (assistant_text or "").lower()
+    return any(phrase in value for phrase in _WRAP_UP_QUESTIONS)
+
+
 RETENTION_INSTRUCTION = (
     "The caller just declined. Do NOT end the call or say goodbye yet. In one or two "
     "short sentences: acknowledge politely, then offer one or two concrete alternatives "
@@ -1438,7 +1453,7 @@ async def openai_realtime(
 
             def offer_alternatives_first(text: str) -> bool:
                 """True (once per call) when this decline should get an offer, not a goodbye."""
-                if is_do_not_call_intent(text):
+                if is_do_not_call_intent(text) or asked_wrap_up_question(recent_assistant_text):
                     return False
                 retention["declines"] += 1
                 if retention["declines"] == 1:
