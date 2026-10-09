@@ -87,6 +87,7 @@ from app.services.usage_cost_service import (
     estimate_openai_cost_usd,
     estimate_tts_cost_usd,
 )
+from app.services.callback_time import callback_slot_instruction
 from app.services.conversation_policy_service import (
     is_backchannel,
     CONVERSATION_POLICY_PROFILE,
@@ -285,6 +286,9 @@ def _validated_turn_instruction(
                 "\nThe caller said \"AI\" (artificial intelligence): answer about AI "
                 "courses/skills, not the topic you discussed before."
             )
+    slot_rule = callback_slot_instruction(transcript, language)
+    if slot_rule:
+        instruction += "\n" + slot_rule
     # Every turn, not just the session start: a model that drifts languages
     # (call 205) is pulled back each time instead of being told once.
     instruction += "\n" + build_turn_language_directive(

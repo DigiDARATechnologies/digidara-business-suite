@@ -207,9 +207,21 @@ def update_call_log_status(conn: Any, call_sid: str, status: str) -> Optional[Di
                 display_status = clean_status
                 
             feedback_data = {"status": display_status}
+            from app.services import bulk_upload_service
+
+            def push_status(url, row, data, tenant):
+                try:
+                    if bulk_upload_service.is_upload_reference(url):
+                        bulk_upload_service.update_feedback(url, row, data, tenant_id=tenant)
+                    else:
+                        google_sheets_service.update_sheet_feedback(url, row, data, tenant_id=tenant)
+                except Exception as exc:
+                    print(f"[call_log] sheet status update failed: {type(exc).__name__}")
+
             threading.Thread(
-                target=google_sheets_service.update_sheet_feedback,
-                args=(updated_log["sheet_url"], int(updated_log["sheet_row"]), feedback_data),
+                target=push_status,
+                args=(updated_log["sheet_url"], int(updated_log["sheet_row"]), feedback_data,
+                      updated_log.get("tenant_id")),
                 daemon=True
             ).start()
         except Exception as sheet_err:

@@ -1,0 +1,135 @@
+"""Read a callback day/time out of what the caller said (Tamil, Tanglish, English).
+
+Call 318 (9 Oct 2026): the caller said "செவ்வாய் 10 மணி" (Tuesday 10 AM)
+twice. The agent first called it unclear, then confirmed "Sunday morning" and
+refused Sunday -- the model mixed up the Tamil weekday. The day and time are
+now parsed here and handed to the model as a fact it must repeat exactly.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+_WEEKDAYS = (
+    # (weekday index, English name, Tamil name, spellings)
+    (0, "Monday", "திங்கள்கிழமை", ("monday", "திங்கள்", "திங்கட்", "மண்டே", "மன்டே")),
+    (1, "Tuesday", "செவ்வாய்க்கிழமை", ("tuesday", "செவ்வாய்", "டியூஸ்டே", "ட்யூஸ்டே", "டியூஸ்டே")),
+    (2, "Wednesday", "புதன்கிழமை", ("wednesday", "புதன்", "வெட்னஸ்டே", "வென்ஸ்டே")),
+    (3, "Thursday", "வியாழக்கிழமை", ("thursday", "வியாழன்", "வியாழக்", "தர்ஸ்டே", "தேர்ஸ்டே")),
+    (4, "Friday", "வெள்ளிக்கிழமை", ("friday", "வெள்ளி", "பிரைடே", "ஃப்ரைடே", "ப்ரைடே")),
+    (5, "Saturday", "சனிக்கிழமை", ("saturday", "சனிக்கிழமை", "சனி ", "சாட்டர்டே", "சேட்டர்டே")),
+    (6, "Sunday", "ஞாயிற்றுக்கிழமை", ("sunday", "ஞாயிறு", "ஞாயிற்று", "சண்டே")),
+)
+_RELATIVE = (
+    (2, ("day after tomorrow", "நாளை மறுநாள்", "நாளன்னைக்கு")),
+    (1, ("tomorrow", "நாளைக்கு", "நாளை", "நாளைக்")),
+    (0, ("today", "இன்னைக்கு", "இன்று", "இன்னிக்கு")),
+)
+_TAMIL_NUMBERS = {
+    "ஒரு": 1, "ஒன்று": 1, "ரெண்டு": 2, "இரண்டு": 2, "மூணு": 3, "மூன்று": 3,
+    "நாலு": 4, "நான்கு": 4, "அஞ்சு": 5, "ஐந்து": 5, "ஆறு": 6, "ஏழு": 7,
+    "எட்டு": 8, "ஒன்பது": 9, "பத்து": 10, "பதினொரு": 11, "பதினொன்று": 11,
+    "பன்னிரண்டு": 12,
+}
+_EVENING = ("evening", "afternoon", "night", "மாலை", "சாயங்காலம்", "மதியம்", "ராத்திரி", "இரவு", "ஈவினிங்")
+_MORNING = ("morning", "காலை", "மார்னிங்")
+_TIME_RE = re.compile(
+    r"(\d{1,2})(?:[:.](\d{2}))?\s*(மணி|o'?clock|am(?![a-z])|pm(?![a-z])|a\.m|p\.m)", re.IGNORECASE,
+)
+_WORD_TIME_RE = re.compile(r"(" + "|".join(_TAMIL_NUMBERS) + r")\s*மணி")
+
+
+@dataclass(frozen=True)
+class CallbackSlot:
+    day: Optional[date]
+    hour: Optional[int]
+    minute: int = 0
+    part_of_day: Optional[str] = None  # "morning" / "evening" when no hour
+
+    def english(self) -> str:
+        parts = []
+        if self.day:
+            parts.append(self.day.strftime("%A %d %b"))
+        if self.hour is not None:
+            h12 = self.hour % 12 or 12
+            parts.append(f"{h12}:{self.minute:02d} {'AM' if self.hour < 12 else 'PM'}")
+        elif self.part_of_day:
+            parts.append(self.part_of_day)
+        return ", ".join(parts)
+
+    def tamil(self) -> str:
+        parts = []
+        if self.day:
+            parts.append(_WEEKDAYS[self.day.weekday()][2])
+        if self.hour is not None:
+            h12 = self.hour % 12 or 12
+            when = "காலை" if self.hour < 12 else ("மதியம்" if self.hour < 16 else "மாலை")
+            parts.append(f"{when} {h12}" + (f":{self.minute:02d}" if self.minute else "") + " மணி")
+        elif self.part_of_day:
+            parts.append("காலை" if self.part_of_day == "morning" else "மாலை")
+        return " ".join(parts)
+
+
+def parse_callback_slot(text: str, now: Optional[datetime] = None) -> Optional[CallbackSlot]:
+    value = f" {(text or '').lower()} "
+    today = (now or datetime.now(IST)).astimezone(IST).date()
+
+    day = None
+    for offset, words in _RELATIVE:
+        if any(word in value for word in words):
+            day = today + timedelta(days=offset)
+            break
+    if day is None:
+        for index, _en, _ta, words in _WEEKDAYS:
+            if any(word in value for word in words):
+                ahead = (index - today.weekday()) % 7
+                day = today + timedelta(days=ahead or 7)
+                break
+
+    hour = minute = None
+    suffix = ""
+    match = _TIME_RE.search(value)
+    if match:
+        hour, minute = int(match.group(1)), int(match.group(2) or 0)
+        suffix = match.group(3).replace(".", "")
+    else:
+        word = _WORD_TIME_RE.search(value)
+        if word:
+            hour, minute = _TAMIL_NUMBERS[word.group(1)], 0
+    evening = any(w in value for w in _EVENING)
+    evening = evening or suffix == "pm"
+    morning = suffix == "am" or any(w in value for w in _MORNING)
+    if hour is not None:
+        if not 0 <= hour <= 23 or not 0 <= (minute or 0) <= 59:
+            hour = minute = None
+        elif hour < 12 and (evening or (not morning and 1 <= hour <= 6)):
+            hour += 12
+
+    if day is None and hour is None:
+        return None
+    part = None if hour is not None else ("evening" if evening else "morning" if morning else None)
+    return CallbackSlot(day=day, hour=hour, minute=minute or 0, part_of_day=part)
+
+
+def callback_slot_instruction(text: str, language: str, now: Optional[datetime] = None) -> str:
+    slot = parse_callback_slot(text, now)
+    if slot is None:
+        return ""
+    heard = slot.tamil() if language == "tamil" else slot.english()
+    rule = (
+        f"CALLBACK TIME HEARD: the caller just said \"{heard}\" ({slot.english()}). "
+        "Use exactly this day and time; never change or translate the day into "
+        "another day. "
+    )
+    if slot.day and (slot.hour is not None or slot.part_of_day):
+        rule += "Confirm it in one short sentence and do not ask for the time again."
+    elif slot.day:
+        rule += "Ask once for the time on that day."
+    else:
+        rule += "Ask once which day."
+    return rule

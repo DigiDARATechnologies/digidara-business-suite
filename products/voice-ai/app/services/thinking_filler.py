@@ -26,7 +26,7 @@ from app.services.elevenlabs_tts_service import (
 )
 
 FILLERS: Dict[str, Tuple[str, ...]] = {
-    "tamil": ("சரி.", "ம்ம், சரி.", "சரி, பார்க்கிறேன்."),
+    "tamil": ("ம்ம்.", "ம்ம், ஓகே.", "ஒரு நிமிஷம்."),
     "english": ("Okay.", "Sure.", "Let me check."),
 }
 
