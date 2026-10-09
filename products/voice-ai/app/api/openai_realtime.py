@@ -268,6 +268,38 @@ def _greeting_instruction(
     )
 
 
+# Call 319 (9 Oct 2026): "location, அப்புறம் company name, அப்புறம் founder
+# experience?" was searched as one query and found website boilerplate, so the
+# agent answered none of the three. Each part is now searched on its own.
+_QUESTION_SPLIT_RE = re.compile(
+    r"\s*(?:,|\?|அப்புறம்|அப்பறம்|மற்றும்|அதோட|அப்படியே|\band\b|\balso\b)\s*", re.IGNORECASE,
+)
+
+
+def split_questions(text: str) -> list:
+    parts = [p.strip() for p in _QUESTION_SPLIT_RE.split(text or "") if p and p.strip()]
+    parts = [p for p in parts if len(p.split()) >= 1 and len(p) >= 4]
+    return parts[:3] if len(parts) > 1 else []
+
+
+def interleave_knowledge(results: list) -> str:
+    """Merge per-part results line by line, so the shared size limit keeps
+    some of every part instead of dropping the last one (call 319: the
+    founder lines sat past the limit)."""
+    columns = [[line for line in (r or "").splitlines() if line.strip()] for r in results]
+    merged = []
+    for row in range(max((len(c) for c in columns), default=0)):
+        merged.extend(c[row] for c in columns if row < len(c))
+    return "\n".join(merged)
+
+
+MULTI_QUESTION_RULE = (
+    "The caller asked several things at once. Answer each part that the "
+    "reference or your business knowledge covers, briefly and in order; only "
+    "for a part neither covers, say the counsellor will confirm it."
+)
+
+
 def _validated_turn_instruction(
     transcript: str, language: str, previous_answer: str,
     turn_knowledge: str = "", ending: bool = False, customer: Optional[dict] = None,
@@ -906,6 +938,11 @@ async def openai_realtime(
     if receptionist.get("business_name"):
         tenant_name = receptionist["business_name"]
     receptionist_greeting = str(receptionist.get("greeting") or "").strip()
+    if receptionist and not receptionist_greeting:
+        receptionist_greeting = (
+            f"Thank you for calling {tenant_name}. I am the AI voice assistant. "
+            "How can I help you today?"
+        )
     # Calls with no receptionist (outbound) support both languages. Before
     # 2026-09-19 the stored allowed_languages was never read here at all.
     allowed_languages = normalize_allowed_languages(receptionist.get("allowed_languages"))
@@ -2239,19 +2276,26 @@ async def openai_realtime(
                                 response_in_progress = False
                                 sarvam_session = None
                     turn_knowledge = ""
+                    question_parts = split_questions(transcript)
                     if not use_full_knowledge and should_retrieve_knowledge(transcript, response_language):
                         timing["rag_started_ms"] = turn_clock_ms()
-                        turn_knowledge = search_knowledge(
-                            knowledge_query_for_turn(
-                                transcript, customer, recent_assistant_text,
-                            ),
-                            lang="ta" if response_language == "tamil" else "en",
-                            top_k=3,
-                            min_score=0.2,
-                            tenant_id=tenant_id,
-                            db=db,
-                            campaign_id=campaign_id,
-                        )
+                        queries = [
+                            knowledge_query_for_turn(part, customer, recent_assistant_text)
+                            for part in (question_parts or [transcript])
+                        ]
+                        found = [
+                            search_knowledge(
+                                query,
+                                lang="ta" if response_language == "tamil" else "en",
+                                top_k=2 if question_parts else 3,
+                                min_score=0.2,
+                                tenant_id=tenant_id,
+                                db=db,
+                                campaign_id=campaign_id,
+                            )
+                            for query in queries
+                        ]
+                        turn_knowledge = interleave_knowledge(found)
                         # Links as speakable words: OpenAI's own voice reads
                         # whatever text it is given (call 235).
                         turn_knowledge = speakable_links(turn_knowledge)
@@ -2280,6 +2324,8 @@ async def openai_realtime(
                         customer=customer,
                         allowed_languages=allowed_languages,
                     )
+                    if question_parts and not offering:
+                        turn_instruction_text += "\n" + MULTI_QUESTION_RULE
                     if offering:
                         retention["pending_text"] = None
                         retention["veto_used"] = True  # the offer is being made now

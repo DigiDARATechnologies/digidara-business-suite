@@ -174,6 +174,17 @@ _GENERAL_TA_EXPANSIONS.update({
     "ஏஜென்டிக்": "agentic ai agents langgraph langchain autogen crewai", "ஏஜன்டிக்": "agentic ai agents langgraph langchain autogen crewai",
     "ஜெனரேட்டிவ்": "generative ai genai llm", "ஜென் ஏஐ": "generative ai genai llm",
     "மெஷின் லேர்னிங்": "machine learning ml", "எம்எல்": "machine learning ml",
+    # Call 319 (9 Oct 2026): "மிஷின் லெர்னிங்" / "மஷின்" found nothing, so the
+    # agent said it would not "guess" the course details it had.
+    "மிஷின்": "machine learning ml artificial intelligence professional program course", "மஷின்": "machine learning ml artificial intelligence professional program course", "மெஷின்": "machine learning ml artificial intelligence professional program course", "லெர்னிங்": "machine learning ml artificial intelligence professional program course", "லேர்னிங்": "machine learning ml artificial intelligence professional program course",
+    "founder": "founder managing director md experience years",
+    "பவுண்டர்": "founder managing director md experience years",
+    "ஃபவுண்டர்": "founder managing director md experience years",
+    "நிறுவனர்": "founder managing director md experience years",
+    "company name": "org company private limited technologies about",
+    "கம்பெனி": "org company private limited technologies about",
+    "கம்பணி": "org company private limited technologies about",
+    "கம்பனி": "org company private limited technologies about",
     "டேட்டா சயின்ஸ்": "data science", "டேட்டா சைன்ஸ்": "data science", "டேட்டா சாயின்ஸ்": "data science",
     "டேட்டா அனலிட்டிக்ஸ்": "data analytics", "டேட்டா அனலிடிக்ஸ்": "data analytics",
     "ஃபுல் ஸ்டாக்": "full stack", "புல் ஸ்டாக்": "full stack", "ஃபுல்ஸ்டாக்": "full stack",
