@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  IconArrowLeft, IconArrowRight, IconChartBar, IconClock,
-  IconEye, IconEyeOff, IconLock, IconMail, IconMessageChatbot, IconMoon, IconSend,
-  IconShieldCheck, IconSparkles, IconSun, IconUser, IconUsers,
+  IconArrowLeft, IconArrowRight, IconBuilding, IconChartBar, IconClock,
+  IconDashboard, IconEye, IconEyeOff, IconLock, IconMail, IconMessageChatbot, IconMoon, IconSend,
+  IconReportAnalytics, IconShieldCheck, IconSparkles, IconSun, IconUser, IconUsers,
 } from "@tabler/icons-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Button from "../components/UI/Button.jsx";
@@ -35,10 +35,18 @@ function OrbitArtwork() {
 }
 
 function ChatPreview() {
+  const navigation = [
+    [<IconDashboard size={12} />, "Dashboard"],
+    [<IconUsers size={12} />, "Leads"],
+    [<IconSend size={12} />, "Campaigns"],
+    [<IconMessageChatbot size={12} />, "Chat"],
+    [<IconUser size={12} />, "Contacts"],
+    [<IconReportAnalytics size={12} />, "Reports"],
+  ];
   return <div className="product-preview chat-preview" aria-hidden="true">
     <div className="preview-browser"><i /><i /><i /><span><IconSparkles size={11} /> AI Assistant</span></div>
     <div className="chat-product-head"><Brand compact /></div>
-    <div className="chat-product-body"><div className="preview-sidebar"><b>⌂</b><b>♙</b><b>⌁</b><b className="active"><IconMessageChatbot size={12} /></b><b>♧</b></div><div className="preview-chat">
+    <div className="chat-product-body"><div className="preview-sidebar">{navigation.map(([icon, label]) => <b className={label === "Chat" ? "active" : ""} key={label}>{icon}<span>{label}</span></b>)}</div><div className="preview-chat">
       <div className="mini-message customer"><IconUser size={12} /><span>Hi, I'm interested in your product.<br />Can you share the pricing and next steps?</span></div>
       <div className="mini-message assistant"><IconMessageChatbot size={12} /><span>Sure! Here's our pricing and a quick overview of the next steps.</span></div>
       <div className="preview-chips"><b>Share pricing</b><b>Book a demo</b><b>Send brochure</b></div><div className="preview-composer"><span>Type a message...</span><IconSend size={11} /></div>
@@ -52,7 +60,7 @@ function FollowupPreview() {
     [<IconClock size={16} />, "Follow up call", "No response after 3 days", "Tomorrow", "11:00 AM"],
     [<IconChartBar size={16} />, "Send product brochure", "Lead viewed pricing page", "In 3 days", "Jan 18, 2025"],
   ];
-  return <div className="product-preview followup-preview" aria-hidden="true"><div className="preview-browser"><i /><i /><i /></div><div className="followup-head"><strong><IconChartBar size={17} /> Follow-up Suggestions</strong><span><IconSparkles size={11} /> AI Powered</span></div><div className="followup-list">{rows.map(([icon, title, description, day, time]) => <div className="followup-row" key={title}><i>{icon}</i><span><strong>{title}</strong><small>{description}</small></span><em><b>{day}</b><small>{time}</small></em><b>⋮</b></div>)}</div></div>;
+  return <div className="product-preview followup-preview" aria-hidden="true"><div className="preview-browser"><i /><i /><i /></div><div className="followup-head"><strong><IconChartBar size={17} /> Follow-up Suggestions</strong><span><IconSparkles size={11} /> AI Powered</span></div><div className="followup-list">{rows.map(([icon, title, description, day, time]) => <div className="followup-row" key={title}><i>{icon}</i><span><strong>{title}</strong><small>{description}</small></span><em><b>{day}</b><small>{time}</small></em><b aria-hidden="true">⋮</b></div>)}</div></div>;
 }
 
 function FeatureTag({ className, icon, title, children }) {
@@ -119,7 +127,7 @@ export default function LoginRedesign() {
     try {
       if (challenge) { await verifyOtp(challenge.challenge_id, otp); navigate("/dashboard"); }
       else {
-        const result = await login(form.email, form.password, loginType, googleStatus.tenant?.slug || "");
+        const result = await login(form.email, form.password, loginType, googleStatus.tenant?.slug || tenantSlug.trim().toLowerCase());
         if (result.otp_required) { setChallenge(result); setResendIn(result.resend_in || 0); setToast({ type: "success", message: `OTP sent to ${result.phone_hint}` }); }
         else navigate("/dashboard");
       }
@@ -154,13 +162,14 @@ export default function LoginRedesign() {
       <section className="login-showcase" aria-label="DigiDARA AI CRM overview"><OrbitArtwork /><div className="showcase-copy"><i /><h1>Your CRM is ready<br /><em>when you are.</em></h1><p>AI-powered conversations and follow-ups working together to move your business forward.</p></div><div className="preview-stage"><ChatPreview /><FollowupPreview /><FeatureTag className="chat-label" icon={<IconMessageChatbot size={20} />} title="AI Chatbot">Get instant answers<br />for your customers.</FeatureTag><FeatureTag className="followup-label" icon={<IconChartBar size={21} />} title="AI Follow-ups">Get suggested next actions<br />and the best time to reach out.</FeatureTag></div><div className="showcase-features"><FeatureTag className="purple" icon={<IconMessageChatbot size={18} />} title="AI-Powered Chat">Turn conversations<br />into opportunities.</FeatureTag><FeatureTag className="gold" icon={<IconChartBar size={19} />} title="Smart Follow-ups">Never miss<br />your next step.</FeatureTag><FeatureTag className="green" icon={<IconUsers size={20} />} title="All in One CRM">Leads, campaigns<br />and conversations together.</FeatureTag></div></section>
       <section className="login-form-panel"><form onSubmit={submit} className={`login-card${challenge ? " otp-card" : ""}`} autoComplete="off"><Brand /><div className="login-card-heading"><h2>{challenge ? "Verify your login" : "Welcome back"}</h2><p>{challenge ? `Enter the 6-digit OTP sent to WhatsApp number ${challenge.phone_hint}.` : "Log in to your workspace and continue where you left off."}</p></div>
         {challenge ? <><label>One-time password<div className="login-input-wrap"><IconShieldCheck size={19} /><input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required autoFocus /></div></label><Button disabled={loading || otp.length !== 6}>{loading ? "Verifying..." : <><span>Verify and sign in</span><IconArrowRight size={18} /></>}</Button><div className="otp-actions"><button type="button" onClick={backToLogin}>Back to login</button><button type="button" onClick={resend} disabled={loading || resendIn > 0}>{resendIn > 0 ? `Resend in ${resendIn}s` : "Resend OTP"}</button></div></> : <>
-          <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : googleStatus.enabled ? "Continue with Google" : "Google sign-in unavailable"}</button><div className="login-separator"><span>or use your CRM credentials</span></div>
+          <label>Company workspace<div className="login-input-wrap"><IconBuilding size={19} /><input className="workspace-input" autoComplete="organization" value={tenantSlug} onChange={(e) => setTenantSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} placeholder="your-company-code" /></div></label>
+          <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : "Continue with Google"}</button><div className="login-separator"><span>or use your CRM credentials</span></div>
           <div className="seg" aria-label="Login type"><button type="button" aria-pressed={loginType === "admin"} onClick={() => chooseLoginType("admin")}><IconShieldCheck size={17} /> Admin Login</button><button type="button" aria-pressed={loginType === "staff"} onClick={() => chooseLoginType("staff")}><IconUser size={17} /> Staff Login</button></div>
           <label>Email or login ID<div className="login-input-wrap"><IconMail size={19} /><input autoComplete="off" readOnly={!credentialsEditable} value={form.email} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@company.com or your-login-id" required /></div></label>
-          <label className="login-password-field"><span className="login-field-heading"><span>Password</span><Link to="/forgot-password">Forgot password?</Link></span><div className="password-input login-input-wrap"><IconLock size={19} /><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>
+          <label className="login-password-field">Password<div className="password-input login-input-wrap"><IconLock size={19} /><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>
           <Button disabled={loading}>{loading ? "Sending OTP..." : <><span>Continue securely</span><IconArrowRight size={18} /></>}</Button><div className="signup-prompt">New company? <Link to="/signup">Create a workspace</Link></div>
         </>}
-      <nav className="login-help-links" aria-label="Account help"><Link to="/account/verify">Verify email</Link><span aria-hidden="true">•</span><Link to="/support">Support</Link></nav></form></section>
+      </form></section>
     </main><Toast toast={toast} />
   </div>;
 }
