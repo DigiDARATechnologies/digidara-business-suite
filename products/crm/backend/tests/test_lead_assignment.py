@@ -110,6 +110,19 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(assignment_notification.call_args.args[1].id, self.staff.id)
 
     @patch("routes.leads.send_lead_acknowledgement")
+    def test_new_lead_keeps_the_selected_pipeline_status(self, acknowledgement):
+        response = self.client.post(
+            "/api/leads/",
+            json=self.lead_payload(status="qualified", assigned_to=self.staff.id),
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["status"], "qualified")
+        self.assertEqual(db.session.get(Lead, response.get_json()["id"]).status, "qualified")
+        acknowledgement.assert_called_once()
+
+    @patch("routes.leads.send_lead_acknowledgement")
     @patch("routes.leads.send_lead_assignment_notification")
     def test_changing_stage_does_not_promote_cold_lead(self, assignment_notification, acknowledgement):
         created = self.client.post(

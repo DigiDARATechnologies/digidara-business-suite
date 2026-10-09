@@ -706,10 +706,13 @@ def bulk_update():
 @permission_required("leads", "create")
 def create_lead():
     data = request.get_json() or {}
-    # Every manually created lead starts in New. Status changes belong to the
-    # subsequent lead workflow, not the creation form.
-    data["status"] = "new"
     config = config_for_tenant(current_tenant_id())
+    data["status"] = str(data.get("status") or "new").strip()
+    if data["status"] not in {item["key"] for item in config["statuses"]}:
+        return jsonify({"message": "Choose a valid Status"}), 400
+    actor = current_user()
+    if data["status"] == "won" and not has_permission(actor, "leads", "convert"):
+        return jsonify({"message": "Lead conversion permission required"}), 403
     try:
         data["lost_reason"], data["lost_reason_detail"] = validate_lost_reason(
             data.get("status") or "new", data.get("lost_reason"), data.get("lost_reason_detail"),
@@ -728,7 +731,6 @@ def create_lead():
         data["lead_category"] = selected_form["kind"]
         if selected_form["kind"] == "generic" and not str(data.get("service") or "").strip():
             data["service"] = selected_form["name"]
-    actor = current_user()
     if has_permission(actor, "leads", "assign"):
         assigned_staff = assignable_staff(data.get("assigned_to")) if data.get("assigned_to") else None
         assignment_fields = (selected_form or {}).get("fields", config["form_fields"])
@@ -763,10 +765,15 @@ def create_lead():
     db.session.flush()
     classify_and_apply_lead_type(lead)
     score_and_apply_lead(lead)
-    send_lead_acknowledgement(lead)
+    try:
+        convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
+    if lead.status != "won":
+        send_lead_acknowledgement(lead)
     if assigned_staff:
         send_lead_assignment_notification(lead, assigned_staff)
-    convert_won_lead_to_customer(lead)
     log_activity(current_user().id, "lead_created", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict()), 201

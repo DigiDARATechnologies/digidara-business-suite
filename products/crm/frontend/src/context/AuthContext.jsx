@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import api, {
   clearSession,
+  refreshFailureEndsSession,
   refreshSession,
   sessionIsIdle,
   SESSION_IDLE_TIMEOUT_MS,
@@ -92,12 +93,38 @@ export function AuthProvider({ children }) {
       }
       const lastRenewal = Number(localStorage.getItem(SESSION_LAST_RENEWAL_KEY)) || 0;
       if (now - lastRenewal >= SESSION_RENEW_INTERVAL_MS) {
-        refreshSession().catch(expireSession);
+        refreshSession().catch((error) => {
+          if (refreshFailureEndsSession(error)) expireSession();
+        });
       }
     };
 
     const checkIdle = () => {
       if (sessionIsIdle()) expireSession();
+    };
+
+    const renewActiveSession = () => {
+      if (sessionIsIdle()) {
+        expireSession();
+        return;
+      }
+      const lastRenewal = Number(localStorage.getItem(SESSION_LAST_RENEWAL_KEY)) || 0;
+      if (Date.now() - lastRenewal >= SESSION_RENEW_INTERVAL_MS) {
+        refreshSession().catch((error) => {
+          // Do not log out an active user because of a brief network/server
+          // interruption. Confirmed invalid refresh sessions still sign out.
+          if (refreshFailureEndsSession(error)) expireSession();
+        });
+      }
+    };
+
+    const onFocus = () => {
+      checkIdle();
+      renewActiveSession();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") onFocus();
     };
 
     const onStorage = (event) => {
@@ -108,18 +135,20 @@ export function AuthProvider({ children }) {
 
     const activityEvents = ["pointerdown", "pointermove", "keydown", "scroll", "touchstart"];
     activityEvents.forEach((event) => window.addEventListener(event, recordActivity, { passive: true }));
-    window.addEventListener("focus", checkIdle);
+    window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onStorage);
-    document.addEventListener("visibilitychange", checkIdle);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     const idleTimer = window.setInterval(checkIdle, Math.min(30_000, SESSION_IDLE_TIMEOUT_MS));
+    const renewalTimer = window.setInterval(renewActiveSession, 30_000);
 
     return () => {
       stopped = true;
       activityEvents.forEach((event) => window.removeEventListener(event, recordActivity));
-      window.removeEventListener("focus", checkIdle);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("storage", onStorage);
-      document.removeEventListener("visibilitychange", checkIdle);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.clearInterval(idleTimer);
+      window.clearInterval(renewalTimer);
     };
   }, [user?.id]);
 

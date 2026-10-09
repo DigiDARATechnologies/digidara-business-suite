@@ -450,7 +450,7 @@ export default function Leads() {
     setLeadSaving(true);
     const request = editing ? api.put(`/leads/${editing.id}`, payload()) : api.post("/leads", payload());
     request.then(() => {
-      setToast({ type: "success", message: editing && form.status === "won" ? "Converted to customer and removed from Leads" : editing ? "Lead updated" : "Lead added and acknowledgement queued" });
+      setToast({ type: "success", message: form.status === "won" ? (editing ? "Converted to customer and removed from Leads" : "Lead added and converted to customer") : editing ? "Lead updated" : "Lead added and acknowledgement queued" });
       setFormOpen(false);
       load();
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Lead save failed" }))
@@ -982,7 +982,7 @@ function LeadForm({ form, set, save, saving, editing, onCancel, canConvert, canA
         </div>
       </div>
 
-      {editing && form.status === "won" && customization.entities?.customers?.fields?.length > 0 && <div className="form-section wide"><h3>Customer information</h3><div className="lead-form-grid"><CustomFields fields={customization.entities.customers.fields} values={form.customer_custom_fields || defaultValues(customization.entities.customers.fields)} onChange={(key, value) => set("customer_custom_fields", { ...defaultValues(customization.entities.customers.fields), ...form.customer_custom_fields, [key]: value })} /></div></div>}
+      {form.status === "won" && customization.entities?.customers?.fields?.length > 0 && <div className="form-section wide"><h3>Customer information</h3><div className="lead-form-grid"><CustomFields fields={customization.entities.customers.fields} values={form.customer_custom_fields || defaultValues(customization.entities.customers.fields)} onChange={(key, value) => set("customer_custom_fields", { ...defaultValues(customization.entities.customers.fields), ...form.customer_custom_fields, [key]: value })} /></div></div>}
 
       <div className="composer-actions wide">
         <button type="button" className="ghost-action" onClick={onCancel} disabled={saving}>Cancel</button>
@@ -1001,10 +1001,6 @@ function ConfiguredLeadField({ field, form, set, sources, statuses, canConvert, 
   const { key, label, required } = field;
   const common = { value: form[key] ?? "", onChange: (event) => set(key, event.target.value), required, placeholder: field.placeholder || "" };
   if (key === "source") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}>{sources.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>;
-  if (key === "status" && !editing) {
-    const initialStatus = statuses.find((item) => item.key === "new");
-    return <label className="field"><span>{label}{required ? " *" : ""}</span><select value="new" disabled aria-label={`${label}: ${initialStatus?.label || "New"}`}><option value="new">{initialStatus?.label || "New"}</option></select><small>Every new lead starts here. You can change the status after saving.</small></label>;
-  }
   if (key === "status") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}>{statuses.filter((item) => canConvert || item.key !== "won").map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>;
   if (key === "assigned_to") return canAssign ? <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">Unassigned</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label> : null;
   if (key === "tag") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">AI assigned after saving</option>{["hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>;
