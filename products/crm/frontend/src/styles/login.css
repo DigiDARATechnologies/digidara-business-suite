@@ -364,7 +364,10 @@
   .login-redesign .login-separator span { white-space: normal; }
 }
 
-@media (min-width: 1061px) and (max-height: 760px) {
+/* Reserve the ultra-compact layout for genuinely short browser windows.
+   At common 125% OS scaling, a normal laptop viewport can report roughly
+   700-760 CSS pixels high even at 100% browser zoom. */
+@media (min-width: 1061px) and (max-height: 680px) {
   .login-redesign .preview-stage {
     top: 245px;
     width: auto;
