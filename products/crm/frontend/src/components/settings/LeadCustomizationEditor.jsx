@@ -56,6 +56,8 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
   // historical records retain their form definition, but omit them from UI.
   const forms = storedForms.filter((form) => form.enabled !== false);
   const selected = forms.find((form) => form.key === selectedKey) || forms[0];
+  const selectedFields = (selected?.fields || []).filter((field) => field.active !== false);
+  const archivedFields = (selected?.fields || []).filter((field) => field.active === false);
   useEffect(() => {
     if (!forms.some((form) => form.key === selectedKey)) setSelectedKey(forms[0]?.key || "");
   }, [storedForms, selectedKey]);
@@ -63,38 +65,48 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
   const catalog = useMemo(() => {
     const byKey = new Map();
     (value?.table_columns || []).forEach((field) => {
-      if (!excludedBuilderKeys.has(field.key)) byKey.set(field.key, cloneField(field));
+      // Custom table columns are only display projections and do not carry the
+      // full active/type metadata. Their form definition is authoritative.
+      if (!excludedBuilderKeys.has(field.key) && !field.key.startsWith("cf_")) byKey.set(field.key, cloneField(field));
     });
-    storedForms.flatMap((form) => form.fields || []).forEach((field) => byKey.set(field.key, cloneField(field)));
+    storedForms.flatMap((form) => form.fields || []).forEach((field) => {
+      if (field.active !== false || !byKey.has(field.key)) byKey.set(field.key, cloneField(field));
+    });
     return [...byKey.values()];
   }, [value?.table_columns, storedForms]);
-  const available = selected ? catalog.filter((field) => !selected.fields.some((item) => item.key === field.key)) : [];
+  const available = selected ? catalog.filter((field) => field.active !== false && !selectedFields.some((item) => item.key === field.key)) : [];
 
   const replaceForm = (patch) => onChange({ ...value, forms: storedForms.map((form) => form.key === selected.key ? { ...form, ...patch } : form) });
   const replaceFields = (fields) => replaceForm({ fields });
-  const updateField = (index, patch) => replaceFields(selected.fields.map((field, fieldIndex) => fieldIndex === index ? { ...field, ...patch } : field));
+  const updateField = (index, patch) => {
+    const key = selectedFields[index]?.key;
+    if (!key) return;
+    replaceFields(selected.fields.map((field) => field.key === key ? { ...field, ...patch } : field));
+  };
   const reorder = (from, to) => {
     if (from === to || from < 0 || to < 0) return;
-    const fields = [...selected.fields];
+    const fields = [...selectedFields];
     const [field] = fields.splice(from, 1);
     fields.splice(to, 0, field);
-    replaceFields(fields);
+    replaceFields([...fields, ...archivedFields]);
   };
   const move = (index, offset) => {
     const target = index + offset;
-    if (target >= 0 && target < selected.fields.length) reorder(index, target);
+    if (target >= 0 && target < selectedFields.length) reorder(index, target);
   };
-  const addField = (field, index = selected.fields.length) => {
-    if (!canEdit || selected.fields.some((item) => item.key === field.key)) return;
-    const fields = [...selected.fields];
+  const addField = (field, index = selectedFields.length) => {
+    if (!canEdit || selectedFields.some((item) => item.key === field.key)) return;
+    const fields = [...selectedFields];
     fields.splice(index, 0, cloneField(field));
-    replaceFields(fields);
+    replaceFields([...fields, ...archivedFields.filter((item) => item.key !== field.key)]);
   };
   const removeField = (index) => {
-    const field = selected.fields[index];
+    const field = selectedFields[index];
+    if (!field) return;
     if (protectedKeys.includes(field.key)) return;
-    if (field.key.startsWith("cf_")) updateField(index, { active: false, visible: false });
-    else replaceFields(selected.fields.filter((_, fieldIndex) => fieldIndex !== index));
+    replaceFields(selected.fields
+      .filter((item) => item.key !== field.key)
+      .map((item) => item.condition?.field === field.key ? { ...item, condition: null } : item));
   };
   const addForm = () => {
     const name = newFormName.trim();
@@ -224,7 +236,7 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
         <div className="form-type-list">{forms.map((form) => <div className={`form-type-row ${selected.key === form.key ? "active" : ""}`} key={form.key}><button type="button" className="form-type-select" onClick={() => setSelectedKey(form.key)}><span><strong>{form.name}</strong><small>{form.description || "No description"}</small></span></button>{canEdit && <button type="button" className="form-type-delete" disabled={forms.length <= 1} title={forms.length <= 1 ? "Create another form before deleting this one" : `Delete ${form.name}`} aria-label={`Delete ${form.name}`} onClick={() => removeForm(form.key)}><IconTrash size={15} /></button>}</div>)}</div>
         {canEdit && <div className="new-form-box"><input value={newFormName} onChange={(event) => setNewFormName(event.target.value)} placeholder="Example: Product Enquiry" maxLength={120} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addForm(); } }} /><Button type="button" onClick={addForm}><IconPlus size={16} />Create form</Button></div>}
         <div className="builder-section-title"><strong>Available Fields</strong><small>Drag into the form</small></div>
-        <AddCustomField disabled={!canEdit} onAdd={(field) => replaceFields([...selected.fields, field])} />
+        <AddCustomField disabled={!canEdit} onAdd={(field) => addField(field)} />
         <div className="available-field-list">{available.map((field) => <button type="button" key={field.key} onClick={() => addField(field)} {...availableDrag(field)}><IconGripVertical size={16} /><span>{field.label}</span><IconPlus size={15} /></button>)}{!available.length && <div className="empty compact-empty">All fields are in this form.</div>}</div>
       </aside>
 
@@ -234,8 +246,8 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
           <label className="wide"><span>Description</span><input disabled={!canEdit} value={selected.description || ""} maxLength={240} placeholder="Explain when staff should use this form" onChange={(event) => replaceForm({ description: event.target.value })} /></label>
         </div>
         <div className="drag-instruction"><IconGripVertical size={19} /><span><strong>Build the form by dragging</strong><small>Drag fields from Available Fields or use the + button. Drag numbered handles to reorder.</small></span></div>
-        <div className="form-field-canvas" {...dropAt(selected.fields.length)}>
-          {selected.fields.map((field, index) => <article className={`form-field-card ${drag?.kind === "form" && drag.index === index ? "is-dragging" : ""}`} key={field.key} {...dropAt(index)}>
+        <div className="form-field-canvas" {...dropAt(selectedFields.length)}>
+          {selectedFields.map((field, index) => <article className={`form-field-card ${drag?.kind === "form" && drag.index === index ? "is-dragging" : ""}`} key={field.key} {...dropAt(index)}>
             <div className="drag-handle" aria-label={`Drag ${field.label} to reorder`} {...fieldDrag(index)}><IconGripVertical size={18} /><span>{index + 1}</span></div>
             <div className="form-field-content">
               <div className="form-field-heading"><div><code>{field.key}</code><strong>{field.label}</strong></div>{protectedKeys.includes(field.key) && <Badge tone="teal">Mandatory</Badge>}</div>
@@ -244,17 +256,17 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
                 <label><span>Placeholder</span><input disabled={!canEdit || field.type === "readonly"} value={field.placeholder || ""} maxLength={120} onChange={(event) => updateField(index, { placeholder: event.target.value })} /></label>
                 <label className="compact-check"><input type="checkbox" disabled={!canEdit || protectedKeys.includes(field.key)} checked={field.required} onChange={(event) => updateField(index, { required: event.target.checked })} />Required</label>
               </div>
-              {field.key.startsWith("cf_") && <CustomFieldSettings field={field} fields={selected.fields} disabled={!canEdit} showRequired={false} onChange={(patch) => updateField(index, patch)} />}
+              {field.key.startsWith("cf_") && <CustomFieldSettings field={field} fields={selectedFields} disabled={!canEdit} showRequired={false} onChange={(patch) => updateField(index, patch)} />}
               {field.type === "select" && !field.key.startsWith("cf_") && <label className="field-options-editor"><span>{settingsManagedOptionKeys.has(field.key) ? "Dropdown choices — managed in Lead Options" : "Dropdown choices — one per line"}</span><textarea disabled={!canEdit || settingsManagedOptionKeys.has(field.key)} value={(field.options || []).join("\n")} onChange={(event) => updateField(index, { options: event.target.value.split("\n").map((item) => item.trim()).filter(Boolean) })} /></label>}
             </div>
-            <div className="field-card-actions"><button type="button" onClick={() => move(index, -1)} disabled={!canEdit || index === 0} aria-label={`Move ${field.label} up`}><IconArrowUp size={15} /></button><button type="button" onClick={() => move(index, 1)} disabled={!canEdit || index === selected.fields.length - 1} aria-label={`Move ${field.label} down`}><IconArrowDown size={15} /></button>{!protectedKeys.includes(field.key) && <button type="button" className="remove-field" disabled={!canEdit} onClick={() => removeField(index)}>Remove</button>}</div>
+            <div className="field-card-actions"><button type="button" onClick={() => move(index, -1)} disabled={!canEdit || index === 0} aria-label={`Move ${field.label} up`}><IconArrowUp size={15} /></button><button type="button" onClick={() => move(index, 1)} disabled={!canEdit || index === selectedFields.length - 1} aria-label={`Move ${field.label} down`}><IconArrowDown size={15} /></button>{!protectedKeys.includes(field.key) && <button type="button" className="remove-field" disabled={!canEdit} onClick={() => removeField(index)}>Remove</button>}</div>
           </article>)}
         </div>
       </main>
 
       <aside className="form-live-preview">
         <span className="eyebrow"><IconEye size={14} />Interactive form preview</span><h3>{selected.name}</h3><p>{selected.description}</p>
-        <div className="preview-form"><CustomFields fields={selected.fields.filter((field) => field.type !== "readonly")} values={previewValues} onChange={(key, next) => setPreviewValues({ ...previewValues, [key]: next })} /></div>
+        <div className="preview-form"><CustomFields fields={selectedFields.filter((field) => field.type !== "readonly")} values={previewValues} onChange={(key, next) => setPreviewValues({ ...previewValues, [key]: next })} /></div>
       </aside>
     </div>}
 

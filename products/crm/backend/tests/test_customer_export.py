@@ -27,12 +27,26 @@ class CustomerExportTestCase(unittest.TestCase):
         db.session.add(admin)
         db.session.flush()
         course = Lead(name="Course Lead", phone="9000000001", service="Python", lead_category="course", status="won", tenant_id=1)
-        project = Lead(name="Project Lead", phone="9000000002", service="Website", lead_category="client_project", status="won", tenant_id=1)
-        db.session.add_all([course, project])
+        project = Lead(name="Project Lead", phone="9000000002", service="Website", lead_category="business", status="won", tenant_id=1)
+        internships = [
+            Lead(
+                name=f"Internship Lead {index}", phone=f"900000001{index}", service="AI Internship",
+                # Custom forms used to leave the legacy category as course. The
+                # populated internship data must still drive customer segments.
+                lead_category="course", lead_form_key="internship_enquiry",
+                internship_name="AI Internship", status="won", tenant_id=1,
+            )
+            for index in range(4)
+        ]
+        db.session.add_all([course, project, *internships])
         db.session.flush()
         db.session.add_all([
             Customer(lead_id=course.id, name="Course Customer", phone=course.phone, service=course.service, status="active", tenant_id=1),
             Customer(lead_id=project.id, name="Project Customer", phone=project.phone, service=project.service, status="active", tenant_id=1),
+            *[
+                Customer(lead_id=lead.id, name=f"Internship Customer {index}", phone=lead.phone, service=lead.service, status="active", tenant_id=1)
+                for index, lead in enumerate(internships)
+            ],
         ])
         db.session.commit()
         self.headers = {"Authorization": f"Bearer {create_access_token(identity=str(admin.id))}"}
@@ -55,6 +69,25 @@ class CustomerExportTestCase(unittest.TestCase):
         csv_text = response.data.decode("utf-8-sig")
         self.assertIn("Course Customer", csv_text)
         self.assertNotIn("Project Customer", csv_text)
+
+    def test_overview_and_filter_count_internships_from_form_details(self):
+        overview = self.client.get("/api/customers/overview", headers=self.headers)
+
+        self.assertEqual(overview.status_code, 200)
+        self.assertEqual(overview.get_json()["segments"], {
+            "academic": 5,
+            "course": 1,
+            "internship": 4,
+            "project": 1,
+        })
+
+        filtered = self.client.get(
+            "/api/customers/",
+            query_string={"segment": "internship"},
+            headers=self.headers,
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(filtered.get_json()["total"], 4)
 
 
 if __name__ == "__main__":

@@ -95,19 +95,22 @@ export function AddCustomField({ onAdd, disabled }) {
 
 export default function EntityFieldEditor({ fields, onChange, disabled }) {
   const [values, setValues] = useState({});
+  const activeFields = fields.filter((field) => field.active !== false);
+  const archivedFields = fields.filter((field) => field.active === false);
   const move = (index, offset) => {
-    const next = [...fields];
+    const next = [...activeFields];
     [next[index], next[index + offset]] = [next[index + offset], next[index]];
-    onChange(next);
+    onChange([...next, ...archivedFields]);
   };
   return <div className="custom-entity-builder"><div>
-    <AddCustomField onAdd={(field) => onChange([...fields, field])} disabled={disabled} />
-    {!fields.length && <p>No custom fields yet. Add only the information your company needs.</p>}
-    {fields.map((field, index) => <section className="form-field-card" key={field.key}><div className="form-field-content">
+    <AddCustomField onAdd={(field) => onChange([...activeFields, field, ...archivedFields])} disabled={disabled} />
+    {!activeFields.length && <p>No custom fields yet. Add only the information your company needs.</p>}
+    {activeFields.map((field, index) => <section className="form-field-card" key={field.key}><div className="form-field-content">
       <label className="field"><span>Field name · {fieldTypes[field.type]}</span><input disabled={disabled} value={field.label} onChange={(event) => onChange(fields.map((item) => item.key === field.key ? { ...item, label: event.target.value } : item))} /></label>
-      <CustomFieldSettings field={field} fields={fields} disabled={disabled} onChange={(patch) => onChange(fields.map((item) => item.key === field.key ? { ...item, ...patch } : item))} />
+      <CustomFieldSettings field={field} fields={activeFields} disabled={disabled} onChange={(patch) => onChange(fields.map((item) => item.key === field.key ? { ...item, ...patch } : item))} />
       <button type="button" disabled={disabled || index === 0} onClick={() => move(index, -1)}>Move up</button>
-      <button type="button" disabled={disabled || index === fields.length - 1} onClick={() => move(index, 1)}>Move down</button>
+      <button type="button" disabled={disabled || index === activeFields.length - 1} onClick={() => move(index, 1)}>Move down</button>
+      <button type="button" className="remove-field" disabled={disabled} onClick={() => onChange(fields.filter((item) => item.key !== field.key).map((item) => item.condition?.field === field.key ? { ...item, condition: null } : item))}>Remove</button>
     </div></section>)}
-  </div><aside className="form-live-preview"><h3>Live preview</h3><CustomFields fields={fields} values={values} onChange={(key, value) => setValues({ ...values, [key]: value })} /></aside></div>;
+  </div><aside className="form-live-preview"><h3>Live preview</h3><CustomFields fields={activeFields} values={values} onChange={(key, value) => setValues({ ...values, [key]: value })} /></aside></div>;
 }

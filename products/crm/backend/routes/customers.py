@@ -71,14 +71,44 @@ def needs_contact_filter():
     )
 
 
+def customer_segment_predicates():
+    """Classify converted leads using both legacy categories and form data."""
+    form_key = db.func.lower(db.func.coalesce(Lead.lead_form_key, ""))
+    service = db.func.lower(db.func.coalesce(Lead.service, ""))
+    lead_type = db.func.lower(db.func.coalesce(Lead.lead_type, ""))
+    has_internship = and_(Lead.internship_name.isnot(None), db.func.trim(Lead.internship_name) != "")
+    has_course = and_(Lead.course_name.isnot(None), db.func.trim(Lead.course_name) != "")
+    has_project = and_(Lead.business_requirement.isnot(None), db.func.trim(Lead.business_requirement) != "")
+    internship = or_(
+        Lead.lead_category == "internship",
+        has_internship,
+        form_key.like("%internship%"),
+        lead_type.like("%internship%"),
+        service.like("%internship%"),
+    )
+    project = or_(
+        Lead.lead_category.in_(["business", "project", "client_project"]),
+        has_project,
+        form_key.like("%project%"),
+        form_key.like("%business%"),
+    )
+    course = and_(
+        or_(Lead.lead_category == "course", has_course, form_key.like("%course%")),
+        ~internship,
+        ~project,
+    )
+    return {"course": course, "internship": internship, "project": project}
+
+
 def apply_segment(q, segment):
     if not segment or segment == "all":
         return q
     q = q.join(Lead, Lead.id == Customer.lead_id)
+    predicates = customer_segment_predicates()
     if segment == "academic":
-        return q.filter(Lead.lead_category.in_(["course", "internship"]))
-    if segment == "project":
-        return q.filter(Lead.lead_category == "client_project")
+        return q.filter(or_(predicates["course"], predicates["internship"]))
+    if segment in predicates:
+        return q.filter(predicates[segment])
     return q.filter(Lead.lead_category == segment)
 
 
