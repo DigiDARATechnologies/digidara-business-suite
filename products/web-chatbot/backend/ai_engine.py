@@ -18,7 +18,7 @@ import json
 import logging
 import os
 from dataclasses import dataclass, field
-from typing import Iterator
+from typing import Callable, Iterator
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,6 +30,7 @@ from agent_pause import away_message
 from billing_service import has_credit, record_usage
 from knowledge_service import KnowledgeContext, load_chunks, select_knowledge
 from lead_capture import capture_enabled
+from lead_gate import lead_gate_reply
 from lead_service import get_or_create_lead
 from lead_summary import refresh_lead_summary
 from lead_validation import is_valid_name, normalize_verified_phone
@@ -73,6 +74,9 @@ class AgentReply:
     rewritten_query: str = ""
     input_tokens: int = 0
     output_tokens: int = 0
+    # Work to run AFTER the reply has been delivered (the lead summary: an extra model call the
+    # customer should not wait for). None when there is nothing deferred.
+    after_send: Callable[[], None] | None = None
 
     @property
     def tool_names(self) -> list[str]:
@@ -191,6 +195,15 @@ def _prepare(
         db.commit()
         return AgentReply(text=text, conversation_id=conversation.id, skipped_reason=SKIP_AGENT_PAUSED)
 
+    if lead is not None and not dry_run:
+        # DM channels have no details form: while a required lead field is missing, the bot asks for it
+        # itself (no AI call, nothing billed) and the AI conversation starts once they are all collected.
+        gate_text = lead_gate_reply(db, agent, tenant, lead, channel, user_message, conversation.id)
+        if gate_text:
+            db.add(Message(conversation_id=conversation.id, tenant_id=tenant.id, sender="agent", text=gate_text))
+            db.commit()
+            return AgentReply(text=gate_text, conversation_id=conversation.id, mode="lead_gate")
+
     if not has_credit(db, tenant.id):
         db.commit()
         return AgentReply(text=None, conversation_id=conversation.id, skipped_reason=SKIP_NO_CREDIT)
@@ -290,7 +303,9 @@ def _collect(p: _Prepared) -> tuple[str, list[ChatUsage], list[dict]]:
 # Finalize
 # --------------------------------------------------------------------------
 
-def _finalize(db: Session, p: _Prepared, text: str, usages: list[ChatUsage], executed: list[dict]) -> AgentReply:
+def _finalize(
+    db: Session, p: _Prepared, text: str, usages: list[ChatUsage], executed: list[dict], *, defer_summary: bool = False
+) -> AgentReply:
     db.add(
         Message(
             conversation_id=p.conversation.id,
@@ -310,12 +325,19 @@ def _finalize(db: Session, p: _Prepared, text: str, usages: list[ChatUsage], exe
         except Exception:  # noqa: BLE001
             logger.exception("Post-commit tool action failed (conversation %s)", p.conversation.id)
 
-    if not p.tool_ctx.dry_run:
+    def refresh_summary() -> None:
         try:
             refresh_lead_summary(db, p.agent, p.conversation, p.tool_ctx.lead, llm_summarize)
         except Exception:  # noqa: BLE001 -- a missing summary must never break a delivered reply
             db.rollback()
             logger.exception("Lead summary failed (conversation %s)", p.conversation.id)
+
+    deferred: Callable[[], None] | None = None
+    if not p.tool_ctx.dry_run:
+        if defer_summary:
+            deferred = refresh_summary  # the caller runs it once the reply is sent
+        else:
+            refresh_summary()
 
     tokens_in = sum(u.input_tokens for u in usages)
     tokens_out = sum(u.output_tokens for u in usages)
@@ -337,6 +359,7 @@ def _finalize(db: Session, p: _Prepared, text: str, usages: list[ChatUsage], exe
         rewritten_query=p.knowledge.rewritten_query,
         input_tokens=tokens_in,
         output_tokens=tokens_out,
+        after_send=deferred,
     )
 
 
@@ -354,13 +377,15 @@ def generate_agent_reply(
     *,
     user_message_saved: bool = False,
     dry_run: bool = False,
+    defer_summary: bool = False,
 ) -> AgentReply:
     """Everything needed to answer one visitor turn on any channel.
 
     `user_message_saved=True` means the visitor message(s) are already stored
     (the Meta webhooks store each inbound message immediately, then answer a
     burst once). `dry_run=True` (dashboard Test chat) simulates tool calls
-    without writing leads or emailing anyone. Provider errors propagate AFTER
+    without writing leads or emailing anyone. `defer_summary=True` leaves the lead summary to
+    `reply.after_send`, so the caller can deliver the reply first. Provider errors propagate AFTER
     the visitor's message is committed, so callers can decide how to report them.
     """
     prepared = _prepare(
@@ -374,7 +399,7 @@ def generate_agent_reply(
     except Exception:
         db.commit()  # keep the visitor's message even though the reply failed
         raise
-    return _finalize(db, prepared, text, usages, executed)
+    return _finalize(db, prepared, text, usages, executed, defer_summary=defer_summary)
 
 
 def stream_agent_reply(

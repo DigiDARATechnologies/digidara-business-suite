@@ -113,3 +113,19 @@ def send_whatsapp_text(*, phone_number_id: str, access_token: str, to: str, text
     )
     if resp.status_code >= 300:
         raise WhatsAppAPIError(f"Failed to send WhatsApp message ({resp.status_code}): {resp.text}")
+
+
+def send_whatsapp_typing(*, phone_number_id: str, access_token: str, message_id: str) -> None:
+    """Mark the customer's message as read and show "typing…" until the reply arrives (WhatsApp clears it
+    after ~25 seconds). Best effort."""
+    httpx.post(
+        f"{GRAPH_BASE}/{phone_number_id}/messages",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={
+            "messaging_product": "whatsapp",
+            "status": "read",
+            "message_id": message_id,
+            "typing_indicator": {"type": "text"},
+        },
+        timeout=5.0,
+    )

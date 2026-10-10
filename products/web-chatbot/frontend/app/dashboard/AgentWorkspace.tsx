@@ -34,7 +34,8 @@ import {
   connectMessenger,
   disconnectMessenger,
   getMessengerConnection,
-  launchMessengerLogin,
+  launchMessengerRedirectLogin,
+  MESSENGER_STATE_PREFIX,
   listMessengerPages,
   MessengerConnection as MessengerConnectionType,
   MessengerPages,
@@ -141,7 +142,14 @@ export default function AgentWorkspace({
   const [celebrate, setCelebrate] = useState<string | null>(null);
   // True while the open step has edits the user has not saved: Back / Next / the stepper stay locked.
   const [dirty, setDirty] = useState(false);
-  const setLinked = (linked: boolean) => onAgentUpdated?.({ ...agent, channel_connected: linked });
+  // The card's "steps left" list comes from the server-computed checklist, so flip its channel item
+  // too -- otherwise the card keeps saying "Connect your account" until the page is reloaded.
+  const setLinked = (linked: boolean) =>
+    onAgentUpdated?.({
+      ...agent,
+      channel_connected: linked,
+      setup_checklist: (agent.setup_checklist ?? []).map((item) => (item.id === agent.channel ? { ...item, done: linked } : item)),
+    });
   const [direction, setDirection] = useState<"forward" | "backward">("forward");
 
   // Start a fresh run of the wizard whenever a different agent is opened.
@@ -570,24 +578,54 @@ function MessengerPanel({ token, agent, onConnected, onDisconnected, onBack }: {
   const [pageName, setPageName] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [pageChoices, setPageChoices] = useState<MessengerPages | null>(null);
+  // True while we complete the connection after Facebook sent the user back to us.
+  const [finishing, setFinishing] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const q = new URLSearchParams(window.location.search);
+    return q.get("state") === `${MESSENGER_STATE_PREFIX}${agent.id}` && Boolean(q.get("code") || q.get("error"));
+  });
+
+  // The status lookup must never overwrite the result of the code exchange if it finishes later.
+  const exchangeStarted = useRef(false);
 
   useEffect(() => {
     setLoading(true);
-    getMessengerConnection(token, agent.id).then(setConnection)
+    getMessengerConnection(token, agent.id).then((c) => { if (!exchangeStarted.current) setConnection(c); })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load connection status"))
       .finally(() => setLoading(false));
   }, [token, agent.id]);
 
-  async function handleLogin() {
+  // Facebook sends the browser back here as /dashboard?code=...&state=fbm_<agentId> after login.
+  async function finishLogin(code: string) {
+    exchangeStarted.current = true;
     setError(null); setConnecting(true);
     try {
-      const { code } = await launchMessengerLogin();
-      const choices = await listMessengerPages(token, agent.id, code);
+      const choices = await listMessengerPages(token, agent.id, code, getOAuthRedirectUri());
       // One Page is the common case -- connect it without an extra click.
       if (choices.pages.length === 1) await connectPage(choices, choices.pages[0].id);
       else setPageChoices(choices);
     } catch (err) { setError(err instanceof Error ? err.message : "Connection failed."); }
-    finally { setConnecting(false); }
+    finally { setConnecting(false); setFinishing(false); }
+  }
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    if (params.get("state") !== `${MESSENGER_STATE_PREFIX}${agent.id}` || (!code && !params.get("error"))) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    if (!code) {
+      setError(params.get("error_description") || "Facebook login was cancelled. You can try connecting again.");
+      setFinishing(false);
+      return;
+    }
+    finishLogin(code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function handleLogin() {
+    setError(null);
+    launchMessengerRedirectLogin(agent.id);
   }
 
   async function connectPage(choices: MessengerPages, pageId: string) {
@@ -647,27 +685,27 @@ function MessengerPanel({ token, agent, onConnected, onDisconnected, onBack }: {
       icon={<IconMessenger className="h-9 w-9" />}
       title="Connect Facebook Messenger"
       subtitle="Let your AI agent answer messages sent to your Facebook Page, 24/7."
-      status={loading ? "loading" : connection?.connected ? "connected" : "idle"}
+      status={finishing ? "finishing" : loading ? "loading" : connection?.connected ? "connected" : "idle"}
+      finishingText="Finishing your Messenger connection..."
       connectedTitle="Messenger is connected"
       connectedBody={<>Messages sent to <strong className="text-slate-800">{connection?.page_name || connection?.page_id}</strong> now get replies from your AI agent.</>}
       onBack={onBack}
       onDisconnect={handleDisconnect}
       steps={[
-        { title: "Click “Connect Messenger”", body: "A secure Facebook window opens on top of this page." },
+        { title: "Click “Connect Messenger”", body: "You are taken to Facebook's secure login page." },
         { title: "Log in with Facebook", body: "Sign in with the account that manages your business Page and allow Digidara to read and reply to its messages." },
         { title: "Choose your Page", body: "Select the Facebook Page your customers message. If you manage only one, it is picked for you." },
-        { title: "Done", body: "The window closes by itself and your AI agent starts answering on Messenger." },
+        { title: "Done", body: "Facebook sends you back here and your AI agent starts answering on Messenger." },
       ]}
       requirements={[
         "A Facebook account that is an admin of your business Page",
         "Messaging turned on for that Page",
-        "Pop-ups allowed for this site",
       ]}
       focus={picker || undefined}
       action={
         <>
           <ConnectButton tone="messenger" loading={connecting} onClick={handleLogin}>
-            {connecting ? "Waiting for Facebook window..." : "Connect Messenger"}
+            {connecting ? "Connecting..." : "Connect Messenger"}
           </ConnectButton>
           <p className="-mt-2 text-center text-xs text-slate-400">Secure sign-in handled by Facebook. We never see your password.</p>
           <button
@@ -691,7 +729,7 @@ function MessengerPanel({ token, agent, onConnected, onDisconnected, onBack }: {
         </form>
       )}
       error={error}
-      errorHint="If the Facebook window did not open, allow pop-ups for this site and try again."
+      errorHint="If the connection fails, try again from the Connect Messenger button."
     />
   );
 }

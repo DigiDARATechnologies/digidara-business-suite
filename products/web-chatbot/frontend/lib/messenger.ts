@@ -60,14 +60,22 @@ export async function connectMessenger(token: string, agentId: string, input: Me
   return res.json();
 }
 // Step 1 of self-serve connect: Facebook Login code -> the Pages this customer manages.
-export async function listMessengerPages(token: string, agentId: string, code: string): Promise<MessengerPages> {
-  const res = await fetch(apiUrl(`/api/agents/${agentId}/messenger/pages`), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ code }) });
+export async function listMessengerPages(token: string, agentId: string, code: string, redirectUri?: string): Promise<MessengerPages> {
+  const res = await fetch(apiUrl(`/api/agents/${agentId}/messenger/pages`), { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ code, redirect_uri: redirectUri }) });
   if (!res.ok) throw new Error(await detail(res));
   return res.json();
 }
 export async function disconnectMessenger(token: string, agentId: string): Promise<void> {
   const res = await fetch(apiUrl(`/api/agents/${agentId}/messenger/connect`), { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(await detail(res));
+}
+
+// Full-page redirect login: Facebook sends the browser back to /dashboard?code=...&state=fbm_<agentId>,
+// so the redirect_uri used to redeem the code is known (getOAuthRedirectUri), unlike the JS SDK popup.
+export const MESSENGER_STATE_PREFIX = "fbm_";
+export function launchMessengerRedirectLogin(agentId: string): void {
+  if (typeof window === "undefined") return;
+  window.location.href = buildFacebookOAuthUrl({ state: `${MESSENGER_STATE_PREFIX}${agentId}` });
 }
 
 export type MessengerLoginResult = { code: string };

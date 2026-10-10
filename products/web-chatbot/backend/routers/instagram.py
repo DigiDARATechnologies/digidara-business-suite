@@ -14,7 +14,7 @@ from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
 from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from instagram_client import (
-    InstagramAPIError, exchange_code_for_ig_token, fetch_ig_user_name, fetch_ig_username, send_instagram_text, subscribe_ig_account,
+    InstagramAPIError, exchange_code_for_ig_token, fetch_ig_user_name, fetch_ig_username, send_instagram_text, send_instagram_typing, subscribe_ig_account,
 )
 from models import Agent, InstagramConnection, Lead, Message
 from routers.agents import _get_owned_agent
@@ -237,4 +237,13 @@ def _profile_name(db: Session, job: ReplyJob) -> str | None:
     return fetch_ig_user_name(job.visitor_id, decrypt_token(connection.access_token))
 
 
-register_channel("instagram", _send_instagram, _profile_name)
+def _typing_instagram(db: Session, job: ReplyJob) -> None:
+    connection = db.get(InstagramConnection, job.connection_id)
+    if connection is None or connection.tenant_id != job.tenant_id:
+        return
+    send_instagram_typing(
+        access_token=decrypt_token(connection.access_token), ig_account_id=connection.ig_account_id, recipient_id=job.visitor_id
+    )
+
+
+register_channel("instagram", _send_instagram, _profile_name, _typing_instagram)

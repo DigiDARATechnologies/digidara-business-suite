@@ -1,7 +1,10 @@
 """Thin wrapper around Meta Graph API calls used by Messenger."""
+import logging
 import os
 
 import httpx
+
+logger = logging.getLogger("digidara.messenger")
 
 GRAPH_API_VERSION = os.environ.get("META_GRAPH_API_VERSION", "v21.0")
 GRAPH_BASE = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
@@ -33,16 +36,40 @@ def exchange_code_for_page_token(
 def exchange_code_for_user_token(code: str, redirect_uri: str | None = None) -> str:
     """Facebook Login code -> long-lived user token."""
     app_id, app_secret = _app_credentials()
-    params = {"client_id": app_id, "client_secret": app_secret, "code": code}
-    if redirect_uri:
-        params["redirect_uri"] = redirect_uri
-    response = httpx.get(
-        f"{GRAPH_BASE}/oauth/access_token",
-        params=params,
-        timeout=_TIMEOUT,
-    )
+    # Popup (JS SDK) codes are bound to whatever redirect Facebook used for the
+    # dialog, which varies with the app's login settings. Meta answers 36008 when
+    # it differs, so try the plausible forms in turn; a failed exchange does not
+    # consume the code.
+    base = os.environ.get("PUBLIC_APP_BASE_URL", "http://localhost:3000").strip().rstrip("/")
+    candidates: list[str | None] = [
+        redirect_uri, None, "",
+        f"{base}/dashboard", f"{base}/dashboard/", f"{base}/", base,
+        "https://www.facebook.com/connect/login_success.html",
+    ]
+    attempts: list[str | None] = []
+    for candidate in candidates:
+        if candidate not in attempts:
+            attempts.append(candidate)
+    response = None
+    tried: list[str] = []
+    for attempt in attempts:
+        params = {"client_id": app_id, "client_secret": app_secret, "code": code, "locale": "en_US"}
+        if attempt is not None:
+            params["redirect_uri"] = attempt
+        response = httpx.get(
+            f"{GRAPH_BASE}/oauth/access_token",
+            params=params,
+            timeout=_TIMEOUT,
+        )
+        # Never include a 200 body: it holds the access token.
+        body = response.text[:160] if response.status_code != 200 else "ok"
+        tried.append(f"redirect_uri={attempt!r} -> HTTP {response.status_code} {body}")
+        logger.warning("code exchange %s", tried[-1])
+        # 36008: redirect_uri mismatch; 191: URL's domain not in the app's domains.
+        if response.status_code == 200 or not any(c in response.text for c in ('"code":191', "36008")):
+            break
     if response.status_code != 200:
-        raise MessengerAPIError(f"Authorization code exchange failed: {response.text}")
+        raise MessengerAPIError(f"Authorization code exchange failed: {' | '.join(tried)}")
     short_token = response.json().get("access_token")
     if not short_token:
         raise MessengerAPIError("Meta did not return an access token.")
@@ -110,3 +137,11 @@ def send_messenger_text(*, page_access_token: str, recipient_id: str, text: str)
     )
     if response.status_code >= 300:
         raise MessengerAPIError(f"Failed to send Messenger message ({response.status_code}): {response.text}")
+
+
+def send_messenger_typing(*, page_access_token: str, recipient_id: str) -> None:
+    """Show "typing…" to the customer until the reply arrives (Meta clears it after ~20s). Best effort."""
+    httpx.post(
+        f"{GRAPH_BASE}/me/messages", params={"access_token": page_access_token},
+        json={"recipient": {"id": recipient_id}, "sender_action": "typing_on"}, timeout=5.0,
+    )

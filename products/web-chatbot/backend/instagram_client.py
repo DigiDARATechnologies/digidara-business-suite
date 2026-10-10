@@ -121,3 +121,11 @@ def send_instagram_text(*, access_token: str, ig_account_id: str, recipient_id: 
     )
     if response.status_code >= 300:
         raise InstagramAPIError(f"Failed to send Instagram message ({response.status_code}): {response.text}")
+
+
+def send_instagram_typing(*, access_token: str, ig_account_id: str, recipient_id: str) -> None:
+    """Show "typing…" to the customer until the reply arrives. Best effort."""
+    httpx.post(
+        f"{IG_GRAPH_BASE}/{ig_account_id}/messages", params={"access_token": access_token},
+        json={"recipient": {"id": recipient_id}, "sender_action": "typing_on"}, timeout=5.0,
+    )

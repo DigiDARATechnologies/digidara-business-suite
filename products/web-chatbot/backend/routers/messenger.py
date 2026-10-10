@@ -18,7 +18,7 @@ from database import get_db
 from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from messenger_client import (
     MessengerAPIError, exchange_code_for_page_token, exchange_code_for_user_token, fetch_page_name,
-    fetch_user_name, list_managed_pages, send_messenger_text, subscribe_page,
+    fetch_user_name, list_managed_pages, send_messenger_text, send_messenger_typing, subscribe_page,
 )
 from models import Agent, Lead, Message, MessengerConnection
 from routers.agents import _get_owned_agent
@@ -289,4 +289,11 @@ def _profile_name(db: Session, job: ReplyJob) -> str | None:
     return fetch_user_name(job.visitor_id, decrypt_token(connection.page_access_token))
 
 
-register_channel("messenger", _send_messenger, _profile_name)
+def _typing_messenger(db: Session, job: ReplyJob) -> None:
+    connection = db.get(MessengerConnection, job.connection_id)
+    if connection is None or connection.tenant_id != job.tenant_id:
+        return
+    send_messenger_typing(page_access_token=decrypt_token(connection.page_access_token), recipient_id=job.visitor_id)
+
+
+register_channel("messenger", _send_messenger, _profile_name, _typing_messenger)

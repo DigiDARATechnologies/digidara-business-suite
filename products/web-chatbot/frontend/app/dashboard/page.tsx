@@ -99,8 +99,11 @@ export default function DashboardPage() {
         // Back from Instagram login: reopen that agent's Connect step so it can finish the connection.
         const params = new URLSearchParams(window.location.search);
         if (params.get("code") || params.get("error")) {
-          const returning = agentList.find(a => a.id === params.get("state") && a.channel === "instagram");
-          setView("channels"); setActiveChannel("instagram");
+          const state = params.get("state") || "";
+          const isMessenger = state.startsWith("fbm_");
+          const channel = isMessenger ? "messenger" : "instagram";
+          const returning = agentList.find(a => a.id === (isMessenger ? state.slice(4) : state) && a.channel === channel);
+          setView("channels"); setActiveChannel(channel);
           if (returning) { setOauthReturnAgentId(returning.id); setSelectedAgentId(returning.id); }
         }
       })
@@ -624,7 +627,7 @@ export default function DashboardPage() {
               token={token}
               agent={selectedAgent}
               widgetKey={tenant?.widget_key ?? null}
-              initialStep={openStep ?? (selectedAgent.id === oauthReturnAgentId ? "instagram" : undefined)}
+              initialStep={openStep ?? (selectedAgent.id === oauthReturnAgentId ? (selectedAgent.channel === "messenger" ? "messenger" : "instagram") : undefined)}
               onAgentUpdated={updated => setAgents(prev => prev.map(a => a.id === updated.id ? updated : a))}
               onFinish={() => handleFinish(selectedAgent)}
             />

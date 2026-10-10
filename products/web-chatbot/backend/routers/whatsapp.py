@@ -24,6 +24,7 @@ from whatsapp_client import (
     exchange_code_for_long_lived_token,
     fetch_display_phone_number,
     send_whatsapp_text,
+    send_whatsapp_typing,
     subscribe_app_to_waba,
 )
 
@@ -388,6 +389,7 @@ def _handle_inbound_message(
             visitor_id=visitor_number,
             connection_id=connection.id,
             profile=VisitorProfile(name=profile_name, phone=visitor_number),
+            message_id=str(message.get("id", "")),
         )
     )
 
@@ -404,4 +406,15 @@ def _send_whatsapp(db: Session, job: ReplyJob, text: str) -> None:
     )
 
 
-register_channel("whatsapp", _send_whatsapp)
+def _typing_whatsapp(db: Session, job: ReplyJob) -> None:
+    connection = db.get(WhatsAppConnection, job.connection_id)
+    if connection is None or connection.tenant_id != job.tenant_id or not job.message_id:
+        return
+    send_whatsapp_typing(
+        phone_number_id=connection.phone_number_id,
+        access_token=decrypt_token(connection.access_token),
+        message_id=job.message_id,
+    )
+
+
+register_channel("whatsapp", _send_whatsapp, None, _typing_whatsapp)

@@ -53,8 +53,14 @@ def get_balance(db: Session, tenant_id: str) -> int:
     return int(db.scalar(select(Tenant.token_balance).where(Tenant.id == tenant_id)) or 0)
 
 
+def billing_enforced() -> bool:
+    """BILLING_ENFORCED=0 (or false/off/no) lets every agent keep replying at a zero balance, for testing.
+    Usage is still metered and balances still move; only the stop-at-zero rule is off."""
+    return os.environ.get("BILLING_ENFORCED", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 def has_credit(db: Session, tenant_id: str) -> bool:
-    return get_balance(db, tenant_id) > 0
+    return not billing_enforced() or get_balance(db, tenant_id) > 0
 
 
 def record_usage(db: Session, *, tenant_id: str, agent_id: str, conversation_id: str, usage: ChatUsage) -> None:
@@ -78,7 +84,7 @@ def record_usage(db: Session, *, tenant_id: str, agent_id: str, conversation_id:
     before = get_balance(db, tenant_id)
     # Atomic in SQL so concurrent chats can't lose each other's decrements.
     db.execute(update(Tenant).where(Tenant.id == tenant_id).values(token_balance=Tenant.token_balance - total))
-    if before > 0 and before - total <= 0:
+    if billing_enforced() and before > 0 and before - total <= 0:
         _notify_out_of_credit(db, tenant_id)
 
 

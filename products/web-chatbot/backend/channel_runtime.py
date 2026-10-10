@@ -47,23 +47,50 @@ class ReplyJob:
     visitor_id: str
     connection_id: str
     profile: VisitorProfile = field(default_factory=VisitorProfile)
+    # The platform's id of the customer's newest message (WhatsApp needs it for the typing indicator).
+    message_id: str = ""
     token: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 
 Sender = Callable[[Session, ReplyJob, str], None]
 ProfileFetcher = Callable[[Session, ReplyJob], str | None]
+TypingSender = Callable[[Session, ReplyJob], None]
 
 _SENDERS: dict[str, Sender] = {}
 _PROFILE_FETCHERS: dict[str, ProfileFetcher] = {}
+_TYPING_SENDERS: dict[str, TypingSender] = {}
 _latest: dict[str, str] = {}  # conversation_id -> token of the newest job
 _profile_names: dict[tuple[str, str], str | None] = {}  # (channel, visitor) -> name (None = tried, unavailable)
 _lock = threading.Lock()
 
 
-def register_channel(channel: str, sender: Sender, profile_fetcher: ProfileFetcher | None = None) -> None:
+def register_channel(
+    channel: str, sender: Sender, profile_fetcher: ProfileFetcher | None = None, typing_sender: TypingSender | None = None
+) -> None:
     _SENDERS[channel] = sender
     if profile_fetcher:
         _PROFILE_FETCHERS[channel] = profile_fetcher
+    if typing_sender:
+        _TYPING_SENDERS[channel] = typing_sender
+
+
+def _show_typing(job: ReplyJob) -> None:
+    """Best effort "typing…" bubble while the reply is prepared. Runs on its own thread and session so it
+    never delays the reply, and any failure is ignored: it is a nicety."""
+    typing_sender = _TYPING_SENDERS.get(job.channel)
+    if typing_sender is None:
+        return
+
+    def run() -> None:
+        session = SessionLocal()
+        try:
+            typing_sender(session, job)
+        except Exception:  # noqa: BLE001
+            logger.info("Typing indicator failed channel=%s", job.channel, exc_info=True)
+        finally:
+            session.close()
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def arm_job(job: ReplyJob) -> ReplyJob:
@@ -114,8 +141,13 @@ def answer_job(job: ReplyJob, db: Session | None = None) -> str | None:
         if not text.strip():
             return None
         profile = _with_profile_name(session, job)
+        if owns_session:
+            _show_typing(job)
         try:
-            reply = generate_agent_reply(session, agent, conversation, text, job.channel, profile, user_message_saved=True)
+            # The lead summary (an extra model call) runs after the reply is delivered, not before.
+            reply = generate_agent_reply(
+                session, agent, conversation, text, job.channel, profile, user_message_saved=True, defer_summary=True
+            )
         except Exception:
             logger.exception("AI reply failed channel=%s conversation=%s", job.channel, job.conversation_id)
             session.rollback()
@@ -123,12 +155,19 @@ def answer_job(job: ReplyJob, db: Session | None = None) -> str | None:
         if not reply.text:
             logger.info("No reply sent channel=%s conversation=%s reason=%s", job.channel, job.conversation_id, reply.skipped_reason)
             return None
+        sent = True
         try:
             _SENDERS[job.channel](session, job, reply.text)
         except Exception:
             logger.exception("Sending reply failed channel=%s conversation=%s", job.channel, job.conversation_id)
-            return None
-        return reply.text
+            sent = False
+        if reply.after_send is not None:
+            try:
+                reply.after_send()
+            except Exception:  # noqa: BLE001 -- the reply is already out; a summary problem is only logged
+                session.rollback()
+                logger.exception("Post-reply work failed channel=%s conversation=%s", job.channel, job.conversation_id)
+        return reply.text if sent else None
     finally:
         with _lock:
             if _latest.get(job.conversation_id) == job.token:

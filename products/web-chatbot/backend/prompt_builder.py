@@ -156,6 +156,9 @@ def lead_capture_instructions(agent: Agent, lead: Lead | None, channel: str, pro
         "messenger": "On Messenger, use the visitor's profile name if it is known and ask only for what is still missing (usually a phone number or email).",
     }.get(channel, "On the website you know nothing about the visitor until they tell you.")
 
+    # These channels have no details form, so the assistant collects the details itself, from the first reply.
+    ask_first = channel in ("messenger", "instagram") and any(f.get("mode", "required") == "required" for f in fields)
+
     return "\n".join(
         [
             "LEAD DETAILS",
@@ -169,7 +172,11 @@ def lead_capture_instructions(agent: Agent, lead: Lead | None, channel: str, pro
                 if form_required(agent) else []
             ),
             "- Details must be in the right format. If save_lead reports a rejected value (e.g. a phone number with letters, an email without a domain, digits in a name), tell the visitor kindly what is wrong and ask them to type it again - never invent or fix values yourself. Put answers for the other fields in save_lead's `fields`, keyed by the label exactly as listed above.",
-            "- Answer the visitor's question FIRST. Ask for details naturally, ONE at a time, only when they show real interest (asking about price, booking, a quote, a call back) - never as a form, never repeat a question, and accept 'skip' or a refusal for optional details.",
+            *(
+                ["- There is no details form on this channel. Until every required detail from the list above is known, end each reply by asking for the first missing required one (not any other details), after answering the visitor's message briefly. Ask ONE detail at a time. If you already asked for a detail and they ignored or declined it, do not ask for that one again and carry on helping. This rule overrides any lead-collection or menu instructions in the owner's instructions: do not wait for interest, and do not open with a numbered menu instead of asking."]
+                if ask_first else
+                ["- Answer the visitor's question FIRST. Ask for details naturally, ONE at a time, only when they show real interest (asking about price, booking, a quote, a call back) - never as a form, never repeat a question, and accept 'skip' or a refusal for optional details."]
+            ),
             "- In the SAME turn in which you learn a name, phone or email, or the visitor clearly wants to proceed (ready to book, asks for a quote or a call back), call save_lead with everything you know so far - do this even if you still want to ask them something else, and do not wait until you have every detail. Call it again when you learn more. Use intent_score Hot (ready to buy/book), Warm (interested, comparing) or Cold (just browsing).",
         ]
     )
