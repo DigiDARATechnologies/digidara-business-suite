@@ -3,7 +3,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
-import { useCallLogs, useStartCall } from "../api/calls";
+import { useCallLogs, useRunUpload, useStartCall } from "../api/calls";
 import { getErrorMessage } from "../api/client";
 import { useAddCustomerField, useCustomerFields, useCustomers, useDeleteCustomer, useDeleteCustomerField, useSaveCustomer, useUpdateCustomerField } from "../api/customers";
 import { Badge } from "../components/ui/Badge";
@@ -44,6 +44,12 @@ export function Customers() {
   const saveCustomer = useSaveCustomer();
   const deleteCustomer = useDeleteCustomer();
   const startCall = useStartCall();
+  const runUpload = useRunUpload();
+  // Multi-select: selected customers are called one after another through the
+  // same queue Bulk Calling uses (never all at once).
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkCampaignId, setBulkCampaignId] = useState("");
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [sourceFilter, setSourceFilter] = useState<"all" | "inbound" | "outbound">("all");
   const [editing, setEditing] = useState<Customer | null>(null);
@@ -253,6 +259,50 @@ export function Customers() {
     }
   }
 
+  function toggleSelected(id: number) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function togglePage(select: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      paged.forEach((customer) => (select ? next.add(customer.id) : next.delete(customer.id)));
+      return next;
+    });
+  }
+
+  async function runBulkCall() {
+    if (!bulkCampaignId) {
+      toast.error("Choose a campaign.");
+      return;
+    }
+    const chosen = (customers.data || []).filter((customer) => selectedIds.has(customer.id) && customer.phone);
+    if (!chosen.length) {
+      toast.error("None of the selected customers has a phone number.");
+      return;
+    }
+    const cell = (value?: string | null) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const header = "name,phone,language,investigated_course,internship_or_course,course_duration";
+    const rows = chosen.map((c) =>
+      [c.name, c.phone, c.language, c.investigated_course, c.internship_or_course, c.course_duration].map(cell).join(",")
+    );
+    const file = new File([[header, ...rows].join("\n")], `selected-customers-${chosen.length}.csv`, { type: "text/csv" });
+    try {
+      const result = await runUpload.mutateAsync({ file, campaignId: Number(bulkCampaignId) });
+      toast.success(result.message || `Calling ${chosen.length} customers one after another.`, { duration: 6000 });
+      setBulkOpen(false);
+      setSelectedIds(new Set());
+      navigate("/bulk-calling");
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  }
+
   async function removeCustomer(customer: Customer) {
     if (!confirm(`Delete ${customer.name}?`)) return;
     try {
@@ -301,12 +351,29 @@ export function Customers() {
             <input className="field pl-10" placeholder="Search customers" value={search} onChange={(event) => setSearch(event.target.value)} />
           </label>
           <p className="text-sm font-semibold text-slate-500">{filtered.length} customers</p>
+          {selectedIds.size > 0 && (
+            <div className="flex items-center gap-2">
+              <Button onClick={() => setBulkOpen(true)}>
+                <PhoneCall size={16} />
+                Call selected ({selectedIds.size})
+              </Button>
+              <Button variant="secondary" onClick={() => setSelectedIds(new Set())}>Clear</Button>
+            </div>
+          )}
         </div>
 
         <div className="customers-table table-wrap">
           <table className="table">
             <thead>
               <tr>
+                <th className="w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all customers on this page"
+                    checked={paged.length > 0 && paged.every((customer) => selectedIds.has(customer.id))}
+                    onChange={(event) => togglePage(event.target.checked)}
+                  />
+                </th>
                 <th>Name</th>
                 <th>Phone</th>
                 <th className="type-cell">Type</th>
@@ -319,6 +386,14 @@ export function Customers() {
             <tbody>
               {paged.map((customer) => (
                 <tr key={customer.id}>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${customer.name}`}
+                      checked={selectedIds.has(customer.id)}
+                      onChange={() => toggleSelected(customer.id)}
+                    />
+                  </td>
                   <td>
                     <p className="font-bold text-slate-900">{customer.name}</p>
                     <p className="text-xs text-slate-500">{customer.email}</p>
@@ -364,7 +439,15 @@ export function Customers() {
           {paged.map((customer) => (
             <article className="customer-mobile-card" key={customer.id}>
               <div className="flex items-center justify-between">
-                <p className="font-bold">{customer.name}</p>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${customer.name}`}
+                    checked={selectedIds.has(customer.id)}
+                    onChange={() => toggleSelected(customer.id)}
+                  />
+                  <span className="font-bold">{customer.name}</span>
+                </label>
                 <Badge tone={customer.source === "inbound" ? "blue" : "gray"}>
                   {customer.source === "inbound" ? "Inbound" : "Outbound"}
                 </Badge>
@@ -512,6 +595,27 @@ export function Customers() {
             <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>Cancel</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal title={`Call ${selectedIds.size} selected customers`} open={bulkOpen} onClose={() => setBulkOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">
+            They are called one after another; each call starts when the previous one ends. Follow progress on Bulk Calling.
+          </p>
+          <label>
+            <span className="label">Campaign</span>
+            <select className="field" value={bulkCampaignId} onChange={(event) => setBulkCampaignId(event.target.value)}>
+              <option value="">Select campaign</option>
+              {(campaigns.data || []).map((campaign) => (
+                <option key={campaign.id} value={campaign.id}>{campaign.campaign_name}</option>
+              ))}
+            </select>
+          </label>
+          <Button onClick={runBulkCall} disabled={runUpload.isPending}>
+            <PhoneCall size={16} />
+            Start calls
+          </Button>
+        </div>
       </Modal>
 
       <Modal title={`Call ${callCustomer?.name || ""}`} open={Boolean(callCustomer)} onClose={() => setCallCustomer(null)}>
