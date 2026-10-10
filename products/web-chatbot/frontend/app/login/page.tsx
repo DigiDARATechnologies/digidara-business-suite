@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
-import { fetchGoogleStatus, googleErrorMessage, googleLoginUrl, isAdminOtpChallenge, login, storeSession } from "../../lib/auth";
+import { clearSession, fetchCurrentUser, fetchGoogleStatus, googleErrorMessage, googleLoginUrl, isAdminOtpChallenge, login, readSessionCookie, storeSession } from "../../lib/auth";
 import { storeAdminSession, verifyAdminOtp } from "../../lib/admin";
 import { AuthLayout } from "../../components/AuthLayout";
 import { GoogleButton, OrDivider } from "../../components/GoogleButton";
@@ -25,6 +25,22 @@ function LoginForm() {
   useEffect(() => {
     fetchGoogleStatus().then((s) => setGoogleEnabled(s.enabled));
   }, []);
+
+  // 10 Oct 2026: opening /login in a new or duplicated tab while still signed
+  // in showed the form again. The session cookie is shared by every tab, so
+  // check it with the backend and go straight in; a stale cookie is cleared
+  // (never a redirect loop with the dashboard).
+  useEffect(() => {
+    const token = readSessionCookie();
+    if (!token) return;
+    fetchCurrentUser(token)
+      .then((user) => {
+        if (!user) { clearSession(); return; }
+        const next = searchParams.get("redirect");
+        router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+      })
+      .catch(() => {});
+  }, [router, searchParams]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
