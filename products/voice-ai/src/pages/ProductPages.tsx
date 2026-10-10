@@ -4,12 +4,15 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useCustomer, useCustomers } from "../api/customers";
 import { useCampaign, useCampaigns, useSaveCampaign, useWorkspaceNumbers } from "../api/campaigns";
-import { getRecordingUrl, useCallLog, useCallLogs, useCustomerCallLogs, useRunSheet } from "../api/calls";
+import { getRecordingUrl, useCallLog, useCallLogs, useCustomerCallLogs, useRunSheet, useRunUpload } from "../api/calls";
 import { sendChatMessage } from "../api/chat";
 import { useAnalyticsReport, useDashboardSummary, useSystemData, useUsageSummary } from "../api/insights";
 import { useKBDocuments, useKBStatus } from "../api/knowledgeBase";
 import { getErrorMessage } from "../api/client";
-import { buildLeads } from "../utils/leads";
+import { buildLeads, tierLabel } from "../utils/leads";
+import type { LeadTier } from "../utils/leads";
+import { buildCallListFile } from "../utils/callQueue";
+import { Modal } from "../components/ui/Modal";
 import { callFullSummary } from "../utils/callSummary";
 import { isLiveStatus } from "../utils/statusBadge";
 import type { CallDirection, CampaignPayload, CallLog } from "../types";
@@ -182,7 +185,53 @@ export function CallDetail(){
   </>
 }
 
-export function LeadsPipeline(){const customers=useCustomers();const calls=useCallLogs(false);const leads=useMemo(()=>buildLeads(customers.data||[],calls.data||[]),[customers.data,calls.data]);if(customers.isLoading||calls.isLoading)return <Loading/>;const stages=["hot","warm","cold","unscored"] as const;return <><Header title="Lead Pipeline" description="Computed from real customers and call outcomes."/><div className="kanban">{stages.map(stage=><section key={stage}><h2>{stage}<span>{leads.filter(x=>x.tier===stage).length}</span></h2>{leads.filter(x=>x.tier===stage).map(x=><article key={x.customer.id}><div className="lead-title"><span>{x.customer.name.slice(0,2).toUpperCase()}</span><b>{x.customer.name}</b></div><small>{x.customer.language||"—"}</small><a>{x.customer.investigated_course||"No course selected"}</a><div className="score-row">Score <b>{x.leadScore??"—"}</b></div></article>)}</section>)}</div>{!leads.length&&<div className="panel"><Empty text="Add customers and complete calls to create lead scores."/></div>}</>}
+export function LeadsPipeline(){
+  const navigate=useNavigate();
+  const customers=useCustomers();
+  const calls=useCallLogs(false);
+  const campaigns=useCampaigns();
+  const runUpload=useRunUpload();
+  // "Call all" per lead category: the column's customers are called one after
+  // another through the Bulk Calling queue.
+  const [callStage,setCallStage]=useState<LeadTier|null>(null);
+  const [campaignId,setCampaignId]=useState("");
+  const leads=useMemo(()=>buildLeads(customers.data||[],calls.data||[]),[customers.data,calls.data]);
+  if(customers.isLoading||calls.isLoading)return <Loading/>;
+  const stages=["hot","warm","cold","unscored"] as const;
+  const inStage=(stage:LeadTier)=>leads.filter(x=>x.tier===stage);
+  async function callAll(){
+    if(!callStage||!campaignId){toast.error("Choose a campaign.");return;}
+    const {file,count}=buildCallListFile(inStage(callStage).map(x=>x.customer),`${callStage}-leads`);
+    if(!count){toast.error("No customer in this category has a phone number.");return;}
+    try{
+      const result=await runUpload.mutateAsync({file,campaignId:Number(campaignId)});
+      toast.success(result.message||`Calling ${count} ${tierLabel[callStage]} one after another.`,{duration:6000});
+      setCallStage(null);
+      navigate("/bulk-calling");
+    }catch(error){toast.error(getErrorMessage(error));}
+  }
+  return <>
+    <Header title="Lead Pipeline" description="Computed from real customers and call outcomes."/>
+    <div className="kanban">{stages.map(stage=>{const items=inStage(stage);return <section key={stage}>
+      <h2>{stage}<span>{items.length}</span></h2>
+      {items.some(x=>x.customer.phone)&&<button type="button" className="soft-btn kanban-call-all" onClick={()=>setCallStage(stage)}><Phone size={14}/>Call all {items.filter(x=>x.customer.phone).length}</button>}
+      {items.map(x=><article key={x.customer.id}><div className="lead-title"><span>{x.customer.name.slice(0,2).toUpperCase()}</span><b>{x.customer.name}</b></div><small>{x.customer.language||"—"}</small><a>{x.customer.investigated_course||"No course selected"}</a><div className="score-row">Score <b>{x.leadScore??"—"}</b></div></article>)}
+    </section>})}</div>
+    {!leads.length&&<div className="panel"><Empty text="Add customers and complete calls to create lead scores."/></div>}
+    <Modal title={callStage?`Call all ${tierLabel[callStage]} (${inStage(callStage).filter(x=>x.customer.phone).length})`:"Call leads"} open={Boolean(callStage)} onClose={()=>setCallStage(null)}>
+      <div className="space-y-4">
+        <p className="text-sm text-slate-500">They are called one after another; each call starts when the previous one ends. Follow progress on Bulk Calling.</p>
+        <label><span className="label">Campaign</span>
+          <select className="field" value={campaignId} onChange={e=>setCampaignId(e.target.value)}>
+            <option value="">Select campaign</option>
+            {(campaigns.data||[]).map(c=><option key={c.id} value={c.id}>{c.campaign_name}</option>)}
+          </select>
+        </label>
+        <button type="button" className="accent-btn" onClick={callAll} disabled={runUpload.isPending}><Phone size={16}/>Start calls</button>
+      </div>
+    </Modal>
+  </>
+}
 
 export function Analytics(){const q=useDashboardSummary();const report=useAnalyticsReport();if(q.isLoading||report.isLoading)return <Loading/>;if(q.isError||report.isError)return <ErrorState message="Analytics data could not be loaded."/>;const d=q.data!;return <><Header title="Analytics & Reports" description="Owner view of campaign conversion, call completion and estimated provider spend."/><section className="metric-grid"><Metric label="Conversion" value={`${d.conversion_rate}%`} icon={BarChart3}/><Metric label="Answer rate" value={`${d.answer_rate}%`} icon={Phone}/><Metric label="Qualified" value={d.qualified_leads} icon={Users}/><Metric label="Estimated spend" value={`₹${d.total_estimated_inr.toFixed(2)}`} icon={CreditCard}/></section><section className="panel"><h2>Campaign ROI</h2><Table headers={["Campaign","Calls","Completed","Qualified","Conversion","Estimated cost","Cost / qualified"]} rows={(report.data?.campaigns||[]).map(x=>[x.campaign_name,x.calls,x.completed,x.qualified,`${x.conversion_rate}%`,`₹${Number(x.total_estimated_inr).toFixed(2)}`,`₹${Number(x.cost_per_qualified_inr).toFixed(2)}`])}/></section><section className="panel"><h2>Customer usage</h2><Table headers={["Customer","Language","Calls","Lead","Minutes","Estimated cost"]} rows={(report.data?.customers||[]).map(x=>[x.name,x.language||'—',x.calls,x.latest_qualification||'—',(Number(x.seconds)/60).toFixed(1),`₹${Number(x.total_estimated_inr).toFixed(2)}`])}/></section></>}
 

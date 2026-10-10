@@ -17,6 +17,7 @@ import { formatDuration } from "../utils/formatDuration";
 import { buildLeads, tierLabel, tierTone } from "../utils/leads";
 import { normalizedStatus, statusTone } from "../utils/statusBadge";
 import { isDigidaraWorkspace } from "../utils/workspace";
+import { buildCallListFile } from "../utils/callQueue";
 import "./Customers.css";
 
 // investigated_course/internship_or_course/course_duration are DigiDARA's
@@ -281,20 +282,17 @@ export function Customers() {
       toast.error("Choose a campaign.");
       return;
     }
-    const chosen = (customers.data || []).filter((customer) => selectedIds.has(customer.id) && customer.phone);
-    if (!chosen.length) {
+    const { file, count } = buildCallListFile(
+      (customers.data || []).filter((customer) => selectedIds.has(customer.id)),
+      "selected-customers",
+    );
+    if (!count) {
       toast.error("None of the selected customers has a phone number.");
       return;
     }
-    const cell = (value?: string | null) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-    const header = "name,phone,language,investigated_course,internship_or_course,course_duration";
-    const rows = chosen.map((c) =>
-      [c.name, c.phone, c.language, c.investigated_course, c.internship_or_course, c.course_duration].map(cell).join(",")
-    );
-    const file = new File([[header, ...rows].join("\n")], `selected-customers-${chosen.length}.csv`, { type: "text/csv" });
     try {
       const result = await runUpload.mutateAsync({ file, campaignId: Number(bulkCampaignId) });
-      toast.success(result.message || `Calling ${chosen.length} customers one after another.`, { duration: 6000 });
+      toast.success(result.message || `Calling ${count} customers one after another.`, { duration: 6000 });
       setBulkOpen(false);
       setSelectedIds(new Set());
       navigate("/bulk-calling");
