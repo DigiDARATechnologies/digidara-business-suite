@@ -1,6 +1,7 @@
 import { Eye, EyeOff, Mic2, Moon, ShieldCheck, Sun } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { AGENT_HOME, isAgent } from "../utils/role";
 import { getLoginFailure, googleLogin, login } from "../api/auth";
 import { getErrorMessage } from "../api/client";
 import { Button } from "../components/ui/Button";
@@ -27,7 +28,18 @@ function formatCountdown(seconds: number): string {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+// 10 Oct 2026: opening /login (e.g. "Sign in" on digidaraaibusiness.com/voiceai,
+// or a duplicated tab) while already signed in showed the login form again.
+// The session lives in localStorage and is shared by every tab -- go straight in.
 export function Login() {
+  const token = localStorage.getItem("digidara-token") || "";
+  if (token.split(".").length === 3) {
+    return <Navigate to={isAgent() ? AGENT_HOME : "/dashboard"} replace />;
+  }
+  return <LoginForm />;
+}
+
+function LoginForm() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [workspaceSlug, setWorkspaceSlug] = useState("");

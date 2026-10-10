@@ -25,6 +25,21 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// An expired/invalid session (only the backend's own two session messages --
+// a Google Calendar 401, for example, must not sign anyone out) clears the
+// stored login and returns to /login, which now skips the form when a valid
+// session exists (see pages/Login.tsx).
+const SESSION_ERRORS = new Set(["Sign in to continue", "Session is invalid or expired"]);
+api.interceptors.response.use(undefined, (error) => {
+  const detail = axios.isAxiosError(error) ? (error.response?.data as ApiErrorBody | undefined)?.detail : undefined;
+  if (axios.isAxiosError(error) && error.response?.status === 401 && typeof detail === "string" && SESSION_ERRORS.has(detail)) {
+    localStorage.removeItem("digidara-token");
+    localStorage.removeItem("digidara-user");
+    if (!window.location.pathname.startsWith("/login")) window.location.assign("/login");
+  }
+  return Promise.reject(error);
+});
+
 export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const axiosError = error as AxiosError<ApiErrorBody>;
