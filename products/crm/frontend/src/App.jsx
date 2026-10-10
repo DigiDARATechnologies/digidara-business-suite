@@ -34,6 +34,14 @@ function PrivateRoute({ children, page }) {
   return <Shell>{children}</Shell>;
 }
 
+// 10 Oct 2026: /login in a new or duplicated tab showed the form although the
+// session (validated by AuthContext against the server) was still active.
+function GuestRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="boot">Loading Digidara CRM...</div>;
+  return user ? <Navigate to="/dashboard" replace /> : children;
+}
+
 function HomeRoute() {
   const { user, loading } = useAuth();
   if (loading) return <div className="boot">Loading Digidara CRM...</div>;
@@ -79,8 +87,8 @@ export default function App() {
     <AppErrorBoundary>
       <Suspense fallback={<div className="boot">Loading Digidara CRM...</div>}>
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/t/:tenantSlug/login" element={<Login />} />
+          <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
+          <Route path="/t/:tenantSlug/login" element={<GuestRoute><Login /></GuestRoute>} />
           <Route path="/forgot-password" element={<AccountPage kind="forgot" />} />
           <Route path="/account/:mode" element={<AccountPage />} />
           <Route path="/terms" element={<PublicInfo kind="terms" />} />
