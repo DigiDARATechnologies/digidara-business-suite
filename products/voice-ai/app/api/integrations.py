@@ -24,6 +24,8 @@ class SyncTriggerRequest(BaseModel):
     # there's no logged-in admin session to infer a tenant from. Ignored
     # entirely on the normal admin-session path.
     tenant_id: int | None = None
+    # CRM's "Sync Voice AI" filter: any of hot/warm/cold/unrated. None = all.
+    tiers: list[str] | None = None
 
 
 class CallTriggerRequest(BaseModel):
@@ -94,7 +96,23 @@ def sync_crm_now(
     tenant_id = body.tenant_id if body else None
     if not tenant_id:
         raise HTTPException(422, "tenant_id is required")
-    return crm_outbox_service.sync_tenant(db, tenant_id)
+    return crm_outbox_service.sync_tenant(db, tenant_id, tiers=body.tiers)
+
+
+@router.post("/crm/pending-summary")
+def crm_pending_summary(
+    body: SyncTriggerRequest | None = None,
+    x_sync_api_key: str | None = Header(default=None, alias="X-Sync-Api-Key"),
+    db=Depends(get_db),
+):
+    """Counts per Voice AI label for CRM's sync filter panel (service key only)."""
+    from app.services import crm_outbox_service
+
+    _require_sync_service_key(x_sync_api_key)
+    tenant_id = body.tenant_id if body else None
+    if not tenant_id:
+        raise HTTPException(422, "tenant_id is required")
+    return crm_outbox_service.waiting_by_tier(db, tenant_id)
 
 
 class CrmConnectRequest(BaseModel):

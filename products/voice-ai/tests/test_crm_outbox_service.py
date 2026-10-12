@@ -273,5 +273,73 @@ class SyncTenantTests(unittest.TestCase):
         resolve.assert_not_called()
 
 
+
+class TierFilterTests(unittest.TestCase):
+    """CRM's hot/warm/cold/unrated filter on "Sync Voice AI"."""
+
+    def test_chosen_tiers_become_a_parameterised_filter(self):
+        sql, params = crm_outbox_service._tier_filter(["warm", "hot", "bogus"])
+        self.assertIn("IN (%s,%s)", sql)
+        self.assertEqual(params, ("hot", "warm"))
+
+    def test_no_selection_matches_nothing_and_none_means_all(self):
+        self.assertEqual(crm_outbox_service._tier_filter([]), (" AND 1=0", ()))
+        self.assertEqual(crm_outbox_service._tier_filter(None), ("", ()))
+
+    def test_scoped_delivery_passes_the_tier_params_before_the_limit(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = []
+        crm_outbox_service.deliver_pending(conn, tenant_id=42, tiers=["cold", "unrated"])
+        sql, params = conn.cursor.return_value.execute.call_args.args
+        self.assertIn("LEFT JOIN call_logs", sql)
+        self.assertEqual(params, (42, "cold", "unrated", 20))
+
+    def test_label_is_attached_to_the_signed_payload_and_unrated_is_null(self):
+        for tier, expected in (("hot", "hot"), ("unrated", None)):
+            conn = MagicMock()
+            event = {"id": 5, "tenant_id": 42, "event_key": "voice.call.completed:5",
+                     "payload_json": json.dumps({"name": "Priya"}), "tier": tier}
+            conn.cursor.return_value.fetchall.return_value = [event]
+            response = MagicMock()
+            response.raise_for_status.return_value = None
+            with patch("app.services.crm_outbox_service.resolve_crm_credentials",
+                       return_value={"endpoint": "https://crm.example.com/api/integrations/leads", "api_key": "k", "signing_secret": "s"}),                  patch("app.services.crm_outbox_service.validate_safe_https_endpoint"),                  patch("app.services.crm_outbox_service.requests.post", return_value=response) as post:
+                self.assertEqual(crm_outbox_service.deliver_pending(conn, tenant_id=42), 1)
+            sent = json.loads(post.call_args.kwargs["data"])
+            self.assertEqual(sent["qualification"], expected)
+
+    def test_waiting_by_tier_fills_every_tier_and_totals(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [{"tier": "hot", "waiting": 3}, {"tier": "unrated", "waiting": 2}]
+        conn.cursor.return_value.fetchone.return_value = {"waiting": 16}
+        self.assertEqual(crm_outbox_service.waiting_by_tier(conn, 42),
+                         {"hot": 3, "warm": 0, "cold": 0, "unrated": 2, "not_called": 16, "total": 21})
+
+    def test_uncalled_customers_are_queued_once_as_contact_only_leads(self):
+        conn = MagicMock()
+        cursor = conn.cursor.return_value
+        cursor.fetchall.return_value = [{"id": 7, "name": "agalya", "phone": "7418471502", "email": None, "created_at": None}]
+        cursor.rowcount = 1
+        self.assertEqual(crm_outbox_service.enqueue_uncalled_customers(conn, 42), 1)
+        select_sql = cursor.execute.call_args_list[0].args[0]
+        self.assertIn("do_not_call", select_sql)
+        self.assertIn("status='completed'", select_sql)
+        insert_sql, params = cursor.execute.call_args_list[1].args
+        self.assertIn("INSERT IGNORE", insert_sql)
+        self.assertEqual(params[:4], (42, "voice.customer.added:7", "voice.customer.added", "voice-ai:customer:7"))
+        payload = json.loads(params[4])
+        self.assertIsNone(payload["qualification"])
+        self.assertEqual(payload["phone"], "7418471502")
+
+    def test_not_called_is_only_queued_when_chosen(self):
+        with patch("app.services.crm_outbox_service.enqueue_uncalled_customers") as enqueue,              patch("app.services.crm_outbox_service.deliver_pending", return_value=0),              patch("app.services.crm_outbox_service.count_waiting", return_value=0):
+            crm_outbox_service.sync_tenant(MagicMock(), 42, tiers=["hot"])
+            enqueue.assert_not_called()
+            conn = MagicMock()
+            conn.cursor.return_value.fetchone.return_value = {"waiting": 0}
+            crm_outbox_service.sync_tenant(conn, 42, tiers=["not_called"])
+            enqueue.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

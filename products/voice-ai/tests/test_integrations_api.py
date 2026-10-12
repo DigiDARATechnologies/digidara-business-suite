@@ -42,7 +42,7 @@ class SyncCrmNowServiceKeyTests(unittest.TestCase):
                 x_sync_api_key=API_KEY,
                 db=db,
             )
-        mocked.assert_called_once_with(db, 99)
+        mocked.assert_called_once_with(db, 99, tiers=None)
         self.assertEqual({"delivered": 5, "remaining": 0}, result)
 
     @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
