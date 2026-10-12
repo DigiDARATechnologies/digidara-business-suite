@@ -91,7 +91,10 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         response = self.client.post("/api/integrations/sync/voice-ai", headers=self.admin_headers)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.get_json(), {"delivered": 3})
+        self.assertEqual(response.get_json(), {
+            "delivered": 3, "remaining": 0, "created": 0, "updated": 3,
+            "tiers": ["hot", "warm", "cold", "unrated"],
+        })
         mocked_post.assert_called_once_with(
             "https://voice-ai.example.com/integrations/crm/sync",
             json={"tenant_id": "7"},
@@ -152,6 +155,43 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         response = self.client.post("/api/integrations/sync/voice-ai", headers=self.admin_headers)
         self.assertEqual(response.status_code, 502)
 
+
+    @patch("routes.integrations.requests.post")
+    def test_sync_voice_ai_sends_only_the_chosen_tiers(self, mocked_post):
+        mocked_post.return_value = self._mock_response({"delivered": 2, "remaining": 5})
+        response = self.client.post("/api/integrations/sync/voice-ai", json={"tiers": ["warm", "hot", "bogus"]}, headers=self.admin_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(mocked_post.call_args.kwargs["json"], {"tenant_id": "7", "tiers": ["hot", "warm"]})
+        self.assertEqual(response.get_json()["remaining"], 5)
+
+    @patch("routes.integrations.requests.post")
+    def test_sync_voice_ai_passes_not_called_only_when_ticked(self, mocked_post):
+        mocked_post.return_value = self._mock_response({"delivered": 16, "remaining": 0})
+        self.client.post("/api/integrations/sync/voice-ai", json={"tiers": ["hot", "not_called"]}, headers=self.admin_headers)
+        self.assertEqual(mocked_post.call_args.kwargs["json"]["tiers"], ["hot", "not_called"])
+
+    @patch("routes.integrations.requests.post")
+    def test_sync_voice_ai_rejects_an_empty_tier_choice(self, mocked_post):
+        response = self.client.post("/api/integrations/sync/voice-ai", json={"tiers": []}, headers=self.admin_headers)
+        self.assertEqual(response.status_code, 400)
+        mocked_post.assert_not_called()
+
+    @patch("routes.integrations.requests.post")
+    def test_voice_ai_summary_asks_voice_ai_for_the_linked_tenants_counts(self, mocked_post):
+        counts = {"hot": 3, "warm": 8, "cold": 0, "unrated": 2, "total": 13}
+        mocked_post.return_value = self._mock_response(counts)
+        response = self.client.get("/api/integrations/sync/voice-ai/summary", headers=self.admin_headers)
+        self.assertEqual(response.get_json(), counts)
+        self.assertEqual(mocked_post.call_args.args[0], "https://voice-ai.example.com/integrations/crm/pending-summary")
+        self.assertEqual(mocked_post.call_args.kwargs["json"], {"tenant_id": "7"})
+
+    @patch("routes.integrations.requests.post")
+    def test_last_sync_is_shown_on_the_connection(self, mocked_post):
+        mocked_post.return_value = self._mock_response({"delivered": 4, "remaining": 0})
+        self.client.post("/api/integrations/sync/voice-ai", headers=self.admin_headers)
+        items = self.client.get("/api/integrations/connections", headers=self.admin_headers).get_json()["items"]
+        voice = next(item for item in items if item["source_system"] == "voice_ai")
+        self.assertEqual(voice["last_sync"]["delivered"], 4)
 
 if __name__ == "__main__":
     unittest.main()

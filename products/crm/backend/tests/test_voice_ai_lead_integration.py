@@ -228,5 +228,17 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         self.assertEqual(7, Lead.query.one().tenant_id)
 
 
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_voice_ai_label_becomes_the_lead_temperature(self, acknowledgement):
+        response = self.post(self.voice_payload(qualification="hot", external_id="voice-ai:call:50"))
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Lead.query.one().tag, "hot")
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_unrated_voice_lead_keeps_crms_own_temperature(self, acknowledgement):
+        response = self.post(self.voice_payload(qualification=None, external_id="voice-ai:call:51"))
+        self.assertEqual(response.status_code, 201)
+        self.assertIn(Lead.query.one().tag, ("hot", "warm", "cold"))
+
 if __name__ == "__main__":
     unittest.main()

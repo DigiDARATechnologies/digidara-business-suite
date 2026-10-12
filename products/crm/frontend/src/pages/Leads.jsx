@@ -116,6 +116,7 @@ export default function Leads() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [syncingSources, setSyncingSources] = useState(false);
   const [syncingProduct, setSyncingProduct] = useState("");
+  const [voiceSync, setVoiceSync] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importFormKey, setImportFormKey] = useState("");
   const [importFile, setImportFile] = useState(null);
@@ -213,6 +214,7 @@ export default function Leads() {
       ...Object.fromEntries([...searchParams].filter(([key]) => key.startsWith("cf_"))),
       search: searchParams.get("search") || "",
       source: searchParams.get("source") || "",
+      source_system: searchParams.get("source_system") || "",
       status: searchParams.get("status") || "",
       assigned_to: searchParams.get("assigned_to") || "",
       segment: searchParams.get("segment") || "",
@@ -305,10 +307,11 @@ export default function Leads() {
       return;
     }
     const next = new URLSearchParams(searchParams);
-    ["search", "source", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
+    ["search", "source", "source_system", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
     const search = smartFilters.search.trim();
     if (search) next.set("search", search);
-    if (smartFilters.source) next.set("source", smartFilters.source);
+    if (smartFilters.source === VOICE_AI_SOURCE) next.set("source_system", "voice_ai");
+    else if (smartFilters.source) next.set("source", smartFilters.source);
     if (smartFilters.status === "open") next.set("stage", "open");
     else if (smartFilters.status) next.set("status", smartFilters.status);
     if (smartFilters.created_from) next.set("created_from", smartFilters.created_from);
@@ -318,7 +321,7 @@ export default function Leads() {
 
   const clearSmartFilters = () => {
     const next = new URLSearchParams(searchParams);
-    ["search", "source", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
+    ["search", "source", "source_system", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
     setSmartFilters(emptySmartFilters);
     setSearchParams(next);
   };
@@ -596,6 +599,31 @@ export default function Leads() {
       .finally(() => setSyncingProduct(""));
   };
 
+  const openVoiceSync = () => {
+    setVoiceSync({ stage: "loading", tiers: { hot: true, warm: true, cold: true, unrated: true, not_called: false } });
+    api.get("/integrations/sync/voice-ai/summary")
+      .then(({ data }) => setVoiceSync((old) => old && { ...old, stage: "choose", counts: data }))
+      .catch((error) => setVoiceSync((old) => old && { ...old, stage: "error", error: error?.response?.data?.message || "Could not reach Voice AI" }));
+  };
+
+  const runVoiceSync = () => {
+    const tiers = Object.entries(voiceSync.tiers).filter(([, on]) => on).map(([tier]) => tier);
+    setVoiceSync((old) => ({ ...old, stage: "syncing" }));
+    api.post("/integrations/sync/voice-ai", { tiers })
+      .then(({ data }) => {
+        setVoiceSync((old) => ({ ...old, stage: "done", result: data }));
+        if (data.delivered > 0) load();
+      })
+      .catch((error) => setVoiceSync((old) => ({ ...old, stage: "error", error: error?.response?.data?.message || "Voice AI sync failed" })));
+  };
+
+  const viewVoiceLeads = () => {
+    const next = new URLSearchParams(searchParams);
+    next.set("source_system", "voice_ai");
+    setSearchParams(next);
+    setVoiceSync(null);
+  };
+
   const [callingLeadId, setCallingLeadId] = useState(null);
 
   const callViaVoiceAI = (lead) => {
@@ -697,7 +725,7 @@ export default function Leads() {
       <section className="lead-control-bar smart-lead-controls">
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
-          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sources.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}</select></label>
+          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sources.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}<option value={VOICE_AI_SOURCE}>Voice AI</option></select></label>
           <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.filter((status) => status.key !== "won").map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
           <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
           <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
@@ -716,11 +744,12 @@ export default function Leads() {
       <div className="lead-utility-actions">
         {canCreateLead && <button type="button" className="lead-import-action" onClick={openImport}><IconFileImport size={16} />Import CSV</button>}
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
-        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("voice-ai", "Voice AI")} disabled={syncingProduct === "voice-ai"}>{syncingProduct === "voice-ai" ? "Syncing..." : "Sync Voice AI"}</button>}
+        {can(user, "leads", "create") && <button type="button" onClick={openVoiceSync}>Sync Voice AI</button>}
         {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("chatbot", "Web Chatbot")} disabled={syncingProduct === "chatbot"}>{syncingProduct === "chatbot" ? "Syncing..." : "Sync Chatbot"}</button>}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>
         {can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
+      {searchParams.get("source_system") === "voice_ai" && <div className="filter-chip-row"><Badge tone="teal">Showing Voice AI leads</Badge> <button type="button" className="link-btn" onClick={() => { const next = new URLSearchParams(searchParams); next.delete("source_system"); setSearchParams(next); }}>Show all leads</button></div>}
 
       {canBulkLead && selectedCount > 0 && <Card className="lead-bulk-bar">
         <div className="lead-bulk-summary"><div><strong>{selectedCount} lead{selectedCount === 1 ? "" : "s"} selected</strong><span>Apply one action to this selection</span></div><button type="button" onClick={() => { setSelectedIds([]); setBulkLostOpen(false); }}>Clear</button></div>
@@ -923,6 +952,10 @@ export default function Leads() {
         </div>}
       </Drawer>
 
+      <Modal open={Boolean(voiceSync)} title="Sync Voice AI leads" onClose={() => voiceSync?.stage !== "syncing" && setVoiceSync(null)}>
+        {voiceSync && <VoiceSyncPanel state={voiceSync} setState={setVoiceSync} onSync={runVoiceSync} onView={viewVoiceLeads} />}
+      </Modal>
+
       <Modal open={bulkDeleteOpen} title="Delete selected leads" onClose={() => !bulkBusy && setBulkDeleteOpen(false)}>
         <div className="bulk-delete-confirm">
           <div className="bulk-delete-icon"><IconTrash size={24} /></div>
@@ -1076,7 +1109,7 @@ function smartFiltersFromSearch(searchParams) {
   const status = statusFromSearch(searchParams);
   return {
     search: searchParams.get("search") || "",
-    source: searchParams.get("source") || "",
+    source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source") || "",
     status: status === "all" ? "" : status === "hot" ? "open" : status,
     created_from: searchParams.get("created_from") || "",
     created_to: searchParams.get("created_to") || "",
@@ -1090,8 +1123,57 @@ function categoryTabIcon(value) {
   return <IconLayoutList size={19} />;
 }
 
+// Voice AI leads are identified by source_system (their source is "inperson").
+const VOICE_AI_SOURCE = "__voice_ai";
+const VOICE_TIER_LABELS = { hot: "Hot", warm: "Warm", cold: "Cold", unrated: "Unrated", not_called: "Not called yet" };
+
+function VoiceSyncPanel({ state, setState, onSync, onView }) {
+  if (state.stage === "loading") return <p>Checking Voice AI for waiting leads…</p>;
+  if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p><Button type="button" variant="secondary" onClick={() => setState(null)}>Close</Button></div>;
+  if (state.stage === "done") {
+    const { delivered, created, updated, remaining } = state.result;
+    return (
+      <div className="form-grid">
+        <p className="wide">
+          {delivered > 0 ? <>Synced <strong>{delivered}</strong> lead{delivered === 1 ? "" : "s"} from Voice AI — {created} new, {updated} updated (same caller again).</> : "No leads matched your selection."}
+          {remaining > 0 && <> <strong>{remaining}</strong> still waiting — open Sync Voice AI again to send them.</>}
+        </p>
+        <Button type="button" onClick={onView}>View Voice AI leads</Button>
+        <Button type="button" variant="secondary" onClick={() => setState(null)}>Close</Button>
+      </div>
+    );
+  }
+  const counts = state.counts || {};
+  const chosen = Object.entries(state.tiers).filter(([, on]) => on).map(([tier]) => tier);
+  const selected = chosen.reduce((sum, tier) => sum + (counts[tier] || 0), 0);
+  return (
+    <div className="form-grid">
+      <p className="wide">Choose which Voice AI leads to bring into CRM. Leads you leave out stay waiting in Voice AI for a later sync.</p>
+      {Object.keys(VOICE_TIER_LABELS).filter((tier) => tier !== "not_called").map((tier) => (
+        <label key={tier} className="checkbox-field">
+          <input type="checkbox" checked={state.tiers[tier]} disabled={state.stage === "syncing"} onChange={(e) => setState((old) => ({ ...old, tiers: { ...old.tiers, [tier]: e.target.checked } }))} />
+          <span>{VOICE_TIER_LABELS[tier]} <strong>({counts[tier] || 0})</strong></span>
+        </label>
+      ))}
+      {counts.not_called > 0 && <div className="wide voice-not-called">
+        <p><strong>{counts.not_called}</strong> Voice AI customer{counts.not_called === 1 ? " has" : "s have"} not been called yet (for example Bulk Calling rows still in the queue). They join Hot, Warm, Cold or Unrated after their first call.</p>
+        <label className="checkbox-field">
+          <input type="checkbox" checked={state.tiers.not_called} disabled={state.stage === "syncing"} onChange={(e) => setState((old) => ({ ...old, tiers: { ...old.tiers, not_called: e.target.checked } }))} />
+          <span>Also bring them in now as contact-only leads <strong>({counts.not_called})</strong> — their call details are added to the same lead later.</span>
+        </label>
+      </div>}
+      <div className="wide">
+        <Button type="button" disabled={!chosen.length || !selected || state.stage === "syncing"} onClick={onSync}>
+          {state.stage === "syncing" ? "Syncing…" : selected ? `Sync ${selected} lead${selected === 1 ? "" : "s"}` : counts.total ? "Nothing selected to sync" : "No leads waiting in Voice AI"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function sourceLabel(value, sourceSystem, choices = fallbackLeadCustomization.sources.map((item) => ({ value: item.key, label: item.label }))) {
   if (sourceSystem === "google_form") return "Google Form";
+  if (sourceSystem === "voice_ai") return "Voice AI";
   return choices.find((item) => item.value === value)?.label || sentenceCase(value || "Unknown");
 }
 

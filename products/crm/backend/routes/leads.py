@@ -525,7 +525,7 @@ def list_leads():
         )
     if request.args.get("stage") == "open":
         q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
-    for key in ("status", "tag", "assigned_to", "source", "lead_category"):
+    for key in ("status", "tag", "assigned_to", "source", "lead_category", "source_system"):
         if request.args.get(key):
             q = q.filter(getattr(Lead, key) == request.args[key])
     if request.args.get("city"):

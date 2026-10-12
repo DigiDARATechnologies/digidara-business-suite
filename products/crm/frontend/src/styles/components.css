@@ -4791,3 +4791,10 @@ input[type="radio"]:focus {
 .account-public button:disabled { opacity: .6; cursor: default; }
 .account-public nav { margin-top: 24px; }
 .account-public a { color: #6045ad; text-decoration: underline; }
+
+/* Voice AI sync panel + source filter chip */
+.checkbox-field { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.checkbox-field input { width: 18px; height: 18px; }
+.filter-chip-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--primary, #0f766e); font-weight: 600; cursor: pointer; text-decoration: underline; }
+.voice-not-called { border-top: 1px dashed var(--border, #e5e7eb); padding-top: 12px; display: grid; gap: 8px; font-size: 14px; }

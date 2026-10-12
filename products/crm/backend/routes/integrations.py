@@ -31,6 +31,9 @@ LINK_REQUIRED_SOURCES = {"voice_ai"}
 CONNECTABLE_SOURCES = {"voice-ai": "voice_ai"}
 CONNECT_CODE_TTL = timedelta(minutes=15)
 CONNECT_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+# Voice AI's own per-call label; "unrated" = called but no hot/warm/cold label;
+# "not_called" = Voice AI customer never called (contact-only, opt-in).
+VOICE_TIERS = ("hot", "warm", "cold", "unrated", "not_called")
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
 GOOGLE_FORM_CONTAINERS = {"answers", "formdata", "namedvalues", "responses"}
@@ -463,6 +466,10 @@ def receive_lead():
             lead.created_at = fields["external_created_at"]
         db.session.flush()
         rescore_if_changed(lead, previous_scoring_signature, force=is_new)
+        voice_label = clean(row.get("qualification")).lower() if isinstance(row, dict) else ""
+        if fields["source_system"] == "voice_ai" and voice_label in ("hot", "warm", "cold"):
+            # Voice AI heard the conversation: its label wins over CRM's re-score.
+            lead.tag = voice_label
         if is_new:
             send_lead_acknowledgement(lead, send_email_copy=False)
         db.session.add(ActivityLog(
@@ -493,7 +500,7 @@ def receive_lead():
     return jsonify({"created": created, "updated": updated, "skipped": skipped, "items": items}), 201 if created else 200
 
 
-def _trigger_product_sync(product_label, url, api_key, tenant_id):
+def _trigger_product_sync(product_label, url, api_key, tenant_id, extra=None, raw=False):
     """Calls a source product's own manual-sync endpoint (POST
     /integrations/crm/sync on Voice AI, POST /api/leads/sync-crm on the
     chatbot) using the shared service key, instead of that product
@@ -507,7 +514,7 @@ def _trigger_product_sync(product_label, url, api_key, tenant_id):
     try:
         response = requests.post(
             url,
-            json={"tenant_id": tenant_id},
+            json={"tenant_id": tenant_id, **(extra or {})},
             headers={"X-Sync-Api-Key": api_key, "Content-Type": "application/json"},
             timeout=30,  # Voice AI drains its queue for up to ~8s per click
         )
@@ -515,6 +522,8 @@ def _trigger_product_sync(product_label, url, api_key, tenant_id):
     except requests.RequestException as exc:
         current_app.logger.warning("%s sync trigger failed: %s", product_label, exc)
         return jsonify({"message": f"Could not reach {product_label}.", "detail": str(exc)[:300]}), 502
+    if raw:
+        return response.json()
     return jsonify(response.json()), 200
 
 
@@ -539,7 +548,50 @@ def sync_voice_ai():
     tenant_id = outbound_sync_tenant("voice_ai", cfg["VOICE_AI_SYNC_TENANT_ID"])
     if not tenant_id:
         return jsonify({"message": "Voice AI is not connected. Connect it once from Settings first."}), 409
-    return _trigger_product_sync("Voice AI", cfg["VOICE_AI_SYNC_URL"], cfg["VOICE_AI_SYNC_API_KEY"], tenant_id)
+    data = request.get_json(silent=True) or {}
+    extra = {}
+    if "tiers" in data:
+        tiers = [tier for tier in VOICE_TIERS if tier in set(data.get("tiers") or [])]
+        if not tiers:
+            return jsonify({"message": "Choose at least one of Hot, Warm, Cold or Unrated."}), 400
+        extra["tiers"] = tiers
+
+    def voice_leads():
+        return Lead.query.filter_by(tenant_id=current_tenant_id(), source_system="voice_ai").count()
+
+    before = voice_leads()
+    result = _trigger_product_sync(
+        "Voice AI", cfg["VOICE_AI_SYNC_URL"], cfg["VOICE_AI_SYNC_API_KEY"], tenant_id, extra=extra, raw=True,
+    )
+    if not isinstance(result, dict):
+        return result  # error response, passed through unchanged
+    delivered = int(result.get("delivered") or 0)
+    created = max(0, voice_leads() - before)
+    summary = {
+        "delivered": delivered,
+        "remaining": int(result.get("remaining") or 0),
+        "created": created,
+        # Same caller again -> CRM updates their existing lead (phone match).
+        "updated": max(0, delivered - created),
+        "tiers": extra.get("tiers") or [tier for tier in VOICE_TIERS if tier != "not_called"],
+    }
+    log_activity(current_user().id, "voice_ai_sync", "integration", None, "voice_ai", json.dumps(summary))
+    db.session.commit()
+    return jsonify(summary), 200
+
+
+@bp.get("/sync/voice-ai/summary")
+@permission_required("leads", "create")
+def voice_ai_sync_summary():
+    """Leads waiting in Voice AI for this CRM workspace, per Voice AI label --
+    feeds the hot/warm/cold/unrated choice shown before syncing."""
+    cfg = current_app.config
+    tenant_id = outbound_sync_tenant("voice_ai", cfg["VOICE_AI_SYNC_TENANT_ID"])
+    if not tenant_id:
+        return jsonify({"message": "Voice AI is not connected. Connect it once from Settings first."}), 409
+    sync_url = cfg["VOICE_AI_SYNC_URL"] or ""
+    url = sync_url.rsplit("/sync", 1)[0] + "/pending-summary" if sync_url.endswith("/sync") else ""
+    return _trigger_product_sync("Voice AI", url, cfg["VOICE_AI_SYNC_API_KEY"], tenant_id)
 
 
 @bp.post("/leads/<int:lead_id>/call")
@@ -628,7 +680,16 @@ def list_connections():
         TenantSyncSource.crm_tenant_id == current_tenant_id(),
         TenantSyncSource.source_system.in_(CONNECTABLE_SOURCES.values()),
     ).order_by(TenantSyncSource.created_at.asc()).all()
-    return jsonify({"items": [_connection_dict(mapping) for mapping in mappings]})
+    items = [_connection_dict(mapping) for mapping in mappings]
+    last = ActivityLog.query.filter_by(tenant_id=current_tenant_id(), action="voice_ai_sync").order_by(ActivityLog.id.desc()).first()
+    for item in items:
+        if item["source_system"] == "voice_ai" and last:
+            try:
+                details = json.loads(last.meta or "{}")
+            except ValueError:
+                details = {}
+            item["last_sync"] = {"at": last.created_at.isoformat() if last.created_at else None, **details}
+    return jsonify({"items": items})
 
 
 @bp.post("/connections/<product>/code")

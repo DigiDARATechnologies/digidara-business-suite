@@ -691,7 +691,10 @@ function ConnectedProducts({ isAdmin, setToast }) {
         <div>
           <h2>Voice AI</h2>
           {voiceAI ? (
-            <p>Connected to <strong>{voiceAI.source_tenant_name || `workspace ${voiceAI.source_tenant_id}`}</strong>{voiceAI.connected_at ? ` · since ${formatDate(voiceAI.connected_at)}` : ""}</p>
+            <>
+              <p>Connected to <strong>{voiceAI.source_tenant_name || `workspace ${voiceAI.source_tenant_id}`}</strong>{voiceAI.connected_at ? ` · since ${formatDate(voiceAI.connected_at)}` : ""}</p>
+              <p>{voiceAI.last_sync?.at ? <>Last synced {formatDate(voiceAI.last_sync.at + "Z")} · {voiceAI.last_sync.delivered} lead{voiceAI.last_sync.delivered === 1 ? "" : "s"} ({voiceAI.last_sync.created} new, {voiceAI.last_sync.updated} updated){voiceAI.last_sync.remaining ? ` · ${voiceAI.last_sync.remaining} still waiting` : ""}</> : "Not synced yet — use Sync Voice AI on the Leads page."}</p>
+            </>
           ) : (
             <p>Not connected. Generate a code here, then paste it in Voice AI → Settings → CRM connection.</p>
           )}
