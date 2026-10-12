@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 
 import billing_service
 from auth import AuthenticatedUser, current_user
-from billing_plans import PACKS, TRIAL_TOKENS
+from billing_plans import PACKS, PLANS, TRIAL_TOKENS
+import subscription_service
+from models import Tenant
 from database import get_db
 from models import BillingTransaction
 
@@ -25,12 +27,36 @@ class PackOut(BaseModel):
     popular: bool = False
 
 
+class PlanOut(BaseModel):
+    code: str
+    label: str
+    amount_paise: int
+    tokens: int
+    channels: list[str]
+    documents: int | None
+    popular: bool = False
+
+
 class BillingOut(BaseModel):
     balance_tokens: int
     trial_tokens: int
     razorpay_configured: bool
     razorpay_key_id: str | None
     packs: list[PackOut]
+    plans: list[PlanOut] = []
+    plan: str = "free"
+    subscription_status: str = "none"
+    current_period_end: str | None = None
+
+
+class SubscribeRequest(BaseModel):
+    plan_code: str = Field(min_length=1, max_length=50)
+
+
+class SubscribeOut(BaseModel):
+    subscription_id: str
+    key_id: str
+    plan_code: str
 
 
 class OrderRequest(BaseModel):
@@ -69,13 +95,49 @@ class TransactionOut(BaseModel):
 
 @router.get("", response_model=BillingOut)
 def get_billing(user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)) -> BillingOut:
+    tenant = db.get(Tenant, user.tenant_id)
     return BillingOut(
         balance_tokens=billing_service.get_balance(db, user.tenant_id),
         trial_tokens=TRIAL_TOKENS,
         razorpay_configured=billing_service.is_configured(),
         razorpay_key_id=billing_service.razorpay_key_id(),
         packs=[PackOut(**p) for p in PACKS],
+        plans=[PlanOut(**p) for p in PLANS],
+        plan=tenant.plan if tenant else "free",
+        subscription_status=tenant.subscription_status if tenant else "none",
+        current_period_end=tenant.current_period_end.isoformat() if tenant and tenant.current_period_end else None,
     )
+
+
+@router.post("/subscribe", response_model=SubscribeOut)
+def subscribe(
+    body: SubscribeRequest, user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)
+) -> SubscribeOut:
+    tenant = db.get(Tenant, user.tenant_id)
+    if tenant.subscription_status in ("active", "past_due"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cancel your current plan before choosing another.")
+    try:
+        sub_id = subscription_service.start_subscription(db, tenant, body.plan_code)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown plan")
+    except (subscription_service.PlanNotAvailable, billing_service.BillingNotConfigured) as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+    except httpx.HTTPError as exc:
+        logger.error("Razorpay subscription creation failed: %s", exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach the payment provider.")
+    return SubscribeOut(subscription_id=sub_id, key_id=billing_service.razorpay_key_id() or "", plan_code=body.plan_code)
+
+
+@router.post("/cancel")
+def cancel(user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, str]:
+    tenant = db.get(Tenant, user.tenant_id)
+    if not tenant.razorpay_subscription_id or tenant.subscription_status != "active":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active plan to cancel.")
+    try:
+        subscription_service.cancel_subscription(tenant)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach the payment provider.")
+    return {"message": "Your plan will end at the close of the current billing period."}
 
 
 @router.post("/orders", response_model=OrderOut)
@@ -145,6 +207,9 @@ async def razorpay_webhook(
     except json.JSONDecodeError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid payload")
 
+    if str(event.get("event", "")).startswith("subscription."):
+        logger.info("Subscription webhook %s: %s", event.get("event"), subscription_service.handle_event(db, event))
+        return {"status": "ok"}
     if event.get("event") in ("payment.captured", "order.paid"):
         payload = event.get("payload") or {}
         payment = (payload.get("payment") or {}).get("entity") or {}

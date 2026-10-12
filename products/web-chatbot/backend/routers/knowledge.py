@@ -154,6 +154,9 @@ def upload_knowledge(
 
     extracted = _extract_text(file, text)
     resolved_source_name = source_name or (file.filename if file is not None else "Pasted text")
+    import plan_service
+
+    plan_service.check_document(db, user.tenant_id, agent.id, resolved_source_name)
 
     chunks = chunk_text(extracted)
     if not chunks:

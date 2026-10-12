@@ -6,13 +6,28 @@ import { EmptyNote, Glass, Panel, RangeSelect, Ring } from "../../components/das
 import {
   BillingInfo,
   buyPack,
+  cancelPlan,
   fetchBilling,
   fetchTransactions,
   formatCompact,
   formatInr,
   Pack,
+  Plan,
+  subscribePlan,
   Transaction,
 } from "../../lib/billing";
+
+const CHANNEL_NAMES: Record<string, string> = { website: "Website chat", whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger" };
+
+function planPerks(plan: Plan): string[] {
+  return [
+    `${formatCompact(plan.tokens)} AI tokens every month`,
+    plan.channels.map((c) => CHANNEL_NAMES[c] || c).join(" + "),
+    plan.documents == null ? "Unlimited knowledge documents" : `${plan.documents} knowledge documents`,
+    "Lead capture + Sync to DigiDARA CRM",
+    "Human handoff & replies",
+  ];
+}
 import { fetchOverview, Overview } from "../../lib/overview";
 
 function perMillion(pack: Pack): string {
@@ -53,6 +68,34 @@ export default function BillingView({
     if (!token) return;
     fetchOverview(token, days).then(setUsage).catch(() => {});
   }, [token, days]);
+
+  async function handleSubscribe(plan: Plan) {
+    if (!token) return;
+    setBuying(`plan:${plan.code}`);
+    setNotice(null);
+    try {
+      const paid = await subscribePlan(token, plan, email);
+      if (paid) {
+        setNotice({ ok: true, text: `Payment received — ${plan.label} activates in a moment and ${formatCompact(plan.tokens)} tokens are added.` });
+        setTimeout(() => { reload(); onBalanceChange(); }, 4000);
+      }
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : "Payment failed" });
+    } finally {
+      setBuying(null);
+    }
+  }
+
+  async function handleCancel() {
+    if (!token || !window.confirm("Cancel your plan? It stays active until the end of the current billing period.")) return;
+    try {
+      const res = await cancelPlan(token);
+      setNotice({ ok: true, text: res.message });
+      reload();
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : "Cancel failed" });
+    }
+  }
 
   async function handleBuy(pack: Pack) {
     if (!token) return;
@@ -128,11 +171,54 @@ export default function BillingView({
         </div>
       </Glass>
 
+      {/* ── Monthly plans ── */}
+      <div>
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-fg">Monthly plans</h3>
+            <p className="text-xs text-fg-3">
+              {billing.subscription_status === "active"
+                ? `You're on ${billing.plans.find((p) => p.code === billing.plan)?.label ?? billing.plan}${billing.current_period_end ? ` · renews ${new Date(billing.current_period_end + "Z").toLocaleDateString()}` : ""}.`
+                : "Tokens are added every month. Prices exclude 18% GST."}
+            </p>
+          </div>
+          {billing.subscription_status === "active" && (
+            <button type="button" onClick={handleCancel} className="text-xs font-semibold text-fg-3 underline">Cancel plan</button>
+          )}
+        </div>
+        <div className="grid gap-5 pt-3 sm:grid-cols-3">
+          {billing.plans.map((plan) => {
+            const current = billing.subscription_status === "active" && billing.plan === plan.code;
+            const locked = billing.subscription_status === "active" || billing.subscription_status === "past_due";
+            return (
+              <div key={plan.code} className={`relative flex flex-col rounded-2xl border p-6 ${plan.popular ? "border-indigo-500" : "border-line"}`}>
+                {plan.popular && (
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow-lg">Recommended</span>
+                )}
+                <p className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">{plan.label}</p>
+                <p className="mt-3 text-4xl font-black tracking-tight text-fg">{formatInr(plan.amount_paise)}<span className="ml-1 text-sm font-semibold text-fg-3">/month</span></p>
+                <ul className="my-5 flex flex-col gap-2 text-xs text-fg-2">
+                  {planPerks(plan).map((perk) => <li key={perk}>✓ {perk}</li>)}
+                </ul>
+                <button
+                  type="button"
+                  disabled={current || locked || !billing.razorpay_configured || buying !== null}
+                  onClick={() => handleSubscribe(plan)}
+                  className="mt-auto rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {current ? "Current plan" : buying === `plan:${plan.code}` ? "Opening checkout…" : locked ? "Cancel current plan to switch" : `Choose ${plan.label}`}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* ── Packs ── */}
       <div>
         <div className="mb-4">
-          <h3 className="text-base font-bold text-fg">Add credits</h3>
-          <p className="text-xs text-fg-3">One-time top-ups. No subscription, no lock-in.</p>
+          <h3 className="text-base font-bold text-fg">Top up tokens</h3>
+          <p className="text-xs text-fg-3">One-time packs, on any plan. Never expire.</p>
         </div>
         {!billing.razorpay_configured && (
           <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">

@@ -81,6 +81,9 @@ def create_agent(
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(current_user),
 ) -> Agent:
+    import plan_service
+
+    plan_service.check_channel(db, user.tenant_id, body.channel)
     # One agent per channel per tenant (also enforced at the DB level via
     # uq_agents_tenant_channel) — checked here first for a clean error
     # message instead of a raw integrity-error 500.

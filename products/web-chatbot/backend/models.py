@@ -24,6 +24,10 @@ class Tenant(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     plan: Mapped[str] = mapped_column(String(50), nullable=False, default="free")
+    # Monthly plan state (plan_service / subscription_service); "none" = prepaid only.
+    subscription_status: Mapped[str] = mapped_column(String(30), nullable=False, default="none", server_default="none")
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    razorpay_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Safe to expose in a widget script; never use the internal tenant id publicly.
     widget_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, default=lambda: uuid.uuid4().hex)
     # Prepaid AI credit, in tokens (input + output). Every AI call decrements
@@ -229,6 +233,16 @@ class BillingTransaction(Base):
     razorpay_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
     paid_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class RazorpayPlan(Base):
+    """This Razorpay account's plan id for each monthly plan (scripts/sync_razorpay_plans.py)."""
+
+    __tablename__ = "razorpay_plans"
+
+    code: Mapped[str] = mapped_column(String(50), primary_key=True)
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    razorpay_plan_id: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class PasswordResetToken(Base):

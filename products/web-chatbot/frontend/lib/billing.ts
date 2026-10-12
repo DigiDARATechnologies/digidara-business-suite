@@ -6,12 +6,26 @@ export type Pack = {
   popular: boolean;
 };
 
+export type Plan = {
+  code: string;
+  label: string;
+  amount_paise: number;
+  tokens: number;
+  channels: string[];
+  documents: number | null;
+  popular: boolean;
+};
+
 export type BillingInfo = {
   balance_tokens: number;
   trial_tokens: number;
   razorpay_configured: boolean;
   razorpay_key_id: string | null;
   packs: Pack[];
+  plans: Plan[];
+  plan: string;
+  subscription_status: string;
+  current_period_end: string | null;
 };
 
 export type Transaction = {
@@ -80,6 +94,35 @@ function loadCheckoutScript(): Promise<void> {
     document.body.appendChild(s);
   });
 }
+
+/** Opens Razorpay Checkout for a monthly plan. Resolves true once the
+ *  payment window reports success (the plan activates via webhook). */
+export async function subscribePlan(token: string, plan: Plan, email: string | undefined): Promise<boolean> {
+  const sub = await request<{ subscription_id: string; key_id: string }>(token, "/api/billing/subscribe", {
+    method: "POST",
+    body: JSON.stringify({ plan_code: plan.code }),
+  });
+  await loadCheckoutScript();
+  return new Promise<boolean>((resolve, reject) => {
+    const rzp = new window.Razorpay({
+      key: sub.key_id,
+      subscription_id: sub.subscription_id,
+      name: "Digidara",
+      description: `${plan.label} plan · ${formatCompact(plan.tokens)} tokens/month`,
+      prefill: { email },
+      theme: { color: "#6366f1" },
+      handler: () => resolve(true),
+      modal: { ondismiss: () => resolve(false) },
+    });
+    rzp.on("payment.failed", (r: { error?: { description?: string } }) =>
+      reject(new Error(r.error?.description || "Payment failed")),
+    );
+    rzp.open();
+  });
+}
+
+export const cancelPlan = (token: string) =>
+  request<{ message: string }>(token, "/api/billing/cancel", { method: "POST" });
 
 /** Opens Razorpay Checkout for a pack. Resolves true once the payment was
  *  verified and credited, false if the user closed the window. */
