@@ -48,6 +48,7 @@ import createInvoiceSettings from '../../migrations/20261004000100-create-invoic
 import * as addGoogleIdToUsers from '../../migrations/20261005000000-add-googleid-to-users.js';
 import * as addCompanyProfileLogo from '../../migrations/20261006000100-add-company-profile-logo.js';
 import * as addStudentModuleToggle from '../../migrations/20261008000100-add-student-module-toggle.js';
+import * as addLaunchPlans from '../../migrations/20261013000100-add-launch-plans.js';
 import * as scopeReminderConfigurations from '../../migrations/20261008000200-scope-reminder-configurations-to-tenant.js';
 import * as clearCrossTenantExpenseDuplicateLinks from '../../migrations/20261008000300-clear-cross-tenant-expense-duplicate-links.js';
 
@@ -103,6 +104,7 @@ export const migrations = Object.freeze([
   ['20261008000100-add-student-module-toggle.js', addStudentModuleToggle],
   ['20261008000200-scope-reminder-configurations-to-tenant.js', scopeReminderConfigurations],
   ['20261008000300-clear-cross-tenant-expense-duplicate-links.js', clearCrossTenantExpenseDuplicateLinks],
+  ['20261013000100-add-launch-plans.js', addLaunchPlans],
 ]);
 
 const ensureMetadata = async (queryInterface) => {

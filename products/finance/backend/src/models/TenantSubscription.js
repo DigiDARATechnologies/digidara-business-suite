@@ -47,6 +47,11 @@ const TenantSubscription = sequelize.define('TenantSubscription', {
     type: DataTypes.DATE,
     allowNull: true,
   },
+  // Plan chosen at checkout; applied by the "subscription.charged" webhook.
+  pendingPlanId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+  },
   cancelAtPeriodEnd: {
     type: DataTypes.BOOLEAN,
     allowNull: false,

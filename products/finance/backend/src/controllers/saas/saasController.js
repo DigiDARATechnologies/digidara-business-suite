@@ -196,3 +196,20 @@ export const getSummary = asyncHandler(async (req, res) => {
     summary
   });
 });
+
+// Paid plans with their limits, for the Plan & Usage page.
+export const getPlans = asyncHandler(async (req, res) => {
+  const { SaaSPlan, FeatureEntitlement } = await import('../../models/associations.js');
+  const plans = await SaaSPlan.findAll({ where: { active: true }, order: [['price', 'ASC']] });
+  const paid = plans.filter((p) => Number(p.price) > 0);
+  const entitlements = await FeatureEntitlement.findAll({ where: { planId: paid.map((p) => p.id) } });
+  res.json({
+    success: true,
+    data: paid.map((p) => ({
+      id: p.id, slug: p.slug, name: p.name, description: p.description,
+      price: Number(p.price), currency: p.currency, billingInterval: p.billingInterval,
+      limits: Object.fromEntries(entitlements.filter((e) => e.planId === p.id).map((e) => [e.featureKey, e.hardLimit])),
+    })),
+    onlinePayment: paid.some((p) => Boolean(process.env[`RAZORPAY_PLAN_${p.slug.toUpperCase()}`])),
+  });
+});

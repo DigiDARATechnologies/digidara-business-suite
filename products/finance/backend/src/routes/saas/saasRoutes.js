@@ -5,7 +5,8 @@ import {
   getFeatureEntitlement,
   getUsage,
   getFeatureUsage,
-  getSummary
+  getSummary,
+  getPlans
 } from '../../controllers/saas/saasController.js';
 import { protect } from '../../middleware/authMiddleware.js';
 
@@ -15,6 +16,7 @@ const router = express.Router();
 router.use(protect);
 
 router.get('/subscription', getSubscription);
+router.get('/plans', getPlans);
 router.get('/entitlements', getEntitlements);
 router.get('/entitlements/summary', getSummary);
 router.get('/entitlements/:feature', getFeatureEntitlement);

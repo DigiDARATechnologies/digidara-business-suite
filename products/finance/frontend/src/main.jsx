@@ -8,13 +8,16 @@ import { ToastProvider } from './context/ToastContext.jsx'
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import ErrorBoundary from './components/common/ErrorBoundary.jsx'
 
+// Set per deployment (VITE_GOOGLE_CLIENT_ID build arg); must match the backend's GOOGLE_CLIENT_ID.
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '952657482476-0k4sprkomrkbq07d5ikcb4a5j0m03lfd.apps.googleusercontent.com';
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary>
       <AuthProvider>
         <ThemeProvider>
           <ToastProvider>
-            <GoogleOAuthProvider clientId="952657482476-0k4sprkomrkbq07d5ikcb4a5j0m03lfd.apps.googleusercontent.com">
+            <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
               <App />
             </GoogleOAuthProvider>
           </ToastProvider>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FiBox, FiCheckCircle, FiAlertTriangle, FiAlertCircle } from 'react-icons/fi';
 import PageHeader from '../../../components/ui/PageHeader';
 import { getSubscription, getSummary } from '../services/saasService';
+import PlanPicker from '../components/PlanPicker';
 
 export default function PlanAndUsage() {
   const [loading, setLoading] = useState(true);
@@ -64,6 +65,8 @@ export default function PlanAndUsage() {
         title="Plan & Usage"
         description="View your current SaaS plan, feature limits, and track your workspace usage."
       />
+
+      <PlanPicker currentSlug={subscription?.plan?.slug} currentStatus={subscription?.status} />
 
       {/* Subscription Overview */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

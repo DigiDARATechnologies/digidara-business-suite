@@ -12,8 +12,16 @@ export const checkout = asyncHandler(async (req, res) => {
   }
 
   const plan = await SaaSPlan.findByPk(planId);
-  if (!plan) {
+  if (!plan || !plan.active || Number(plan.price) <= 0) {
     return res.status(404).json({ success: false, message: 'Plan not found' });
+  }
+  const providerPlanId = process.env[`RAZORPAY_PLAN_${plan.slug.toUpperCase()}`];
+  if (!providerPlanId) {
+    return res.status(503).json({ success: false, message: 'This plan is not available for online payment yet.' });
+  }
+  const current = await TenantSubscription.findOne({ where: { tenantId: tenant.id }, include: [{ model: SaaSPlan, as: 'plan' }] });
+  if (current && current.status === 'ACTIVE' && Number(current.plan?.price) > 0) {
+    return res.status(409).json({ success: false, message: 'Cancel your current plan before choosing another.' });
   }
 
   // Create customer if not exists
@@ -23,10 +31,17 @@ export const checkout = asyncHandler(async (req, res) => {
     await tenant.update({ providerCustomerId: customerId });
   }
 
-  // Create provider subscription
-  // We assume plan.slug or plan.providerPlanId maps to the external plan ID
-  const providerPlanId = process.env[`RAZORPAY_PLAN_${plan.slug.toUpperCase()}`] || 'plan_dummy';
+  // Create the provider subscription and remember which plan it is for, so
+  // the "subscription.charged" webhook can find and activate it.
   const sub = await billingAdapter.createSubscription(customerId, providerPlanId);
+  if (current) {
+    await current.update({ providerSubscriptionId: sub.subscriptionId, pendingPlanId: plan.id });
+  } else {
+    await TenantSubscription.create({
+      tenantId: tenant.id, planId: plan.id, pendingPlanId: plan.id, status: 'TRIALING',
+      startDate: new Date(), providerSubscriptionId: sub.subscriptionId,
+    });
+  }
 
   res.json({
     success: true,
@@ -83,6 +98,7 @@ export const webhook = asyncHandler(async (req, res) => {
         if (sub) {
           await sub.update({
             status: 'ACTIVE',
+            ...(sub.pendingPlanId ? { planId: sub.pendingPlanId, pendingPlanId: null } : {}),
             currentPeriodStart: new Date(payloadEntity.current_start * 1000),
             currentPeriodEnd: new Date(payloadEntity.current_end * 1000),
           }, { transaction: t });
