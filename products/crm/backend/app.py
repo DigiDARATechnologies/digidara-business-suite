@@ -26,6 +26,7 @@ from routes.settings import bp as settings_bp
 from routes.search import bp as search_bp
 from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
+from routes.billing import bp as billing_bp
 from routes.whatsapp_templates import bp as whatsapp_templates_bp
 from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
 from models import AuthSession, Role
@@ -753,7 +754,7 @@ def create_app():
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
         workflows_bp, integrations_bp, external_sources_bp,
-        whatsapp_templates_bp,
+        whatsapp_templates_bp, billing_bp,
     ]:
         app.register_blueprint(bp)
 

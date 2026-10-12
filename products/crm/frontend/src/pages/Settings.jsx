@@ -11,6 +11,7 @@ import WhatsAppTemplateManager from "../components/settings/WhatsAppTemplateMana
 import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
+import PlanBilling from "../components/settings/PlanBilling.jsx";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
@@ -21,6 +22,7 @@ const TABS = [
   ["lead_customization", "Fields and Forms", "Configure your CRM from scratch"],
   ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards"],
   ["permissions", "Permissions", "Role-based page and action access"],
+  ["billing", "Plan & Billing", "Your plan, usage and payments"],
 ];
 
 export default function Settings() {
@@ -547,6 +549,8 @@ export default function Settings() {
           </div>
         </Card>
       )}
+
+      {tab === "billing" && <PlanBilling isAdmin={user?.role === "admin"} setToast={setToast} />}
 
       {tab === "permissions" && mayManage && (
         <div className="permission-workspace">

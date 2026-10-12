@@ -1,0 +1,80 @@
+"""Minimal Razorpay Subscriptions client over its REST API (no SDK dependency).
+
+Keys come from BILLING_RAZORPAY_KEY_ID / BILLING_RAZORPAY_KEY_SECRET (falling back
+to RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET; test keys = test mode);
+webhooks are verified with RAZORPAY_WEBHOOK_SECRET.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+from typing import Any
+
+import requests
+
+API = "https://api.razorpay.com/v1"
+
+
+class RazorpayError(Exception):
+    pass
+
+
+def _env(name: str) -> str:
+    return (os.getenv(f"BILLING_{name}") or os.getenv(name) or "").strip()
+
+
+def key_id() -> str:
+    return _env("RAZORPAY_KEY_ID")
+
+
+def configured() -> bool:
+    return bool(key_id() and _env("RAZORPAY_KEY_SECRET"))
+
+
+def _call(method: str, path: str, payload: dict | None = None) -> dict[str, Any]:
+    if not configured():
+        raise RazorpayError("Online payment is not configured on this server.")
+    try:
+        response = requests.request(
+            method, f"{API}{path}", json=payload, timeout=20,
+            auth=(key_id(), _env("RAZORPAY_KEY_SECRET")),
+        )
+    except requests.RequestException as exc:
+        raise RazorpayError("Could not reach Razorpay. Try again in a moment.") from exc
+    data = response.json() if response.content else {}
+    if response.status_code >= 400:
+        detail = (data.get("error") or {}).get("description") if isinstance(data, dict) else None
+        raise RazorpayError(detail or f"Razorpay error {response.status_code}")
+    return data
+
+
+def create_plan(code: str, name: str, amount_paise: int) -> dict[str, Any]:
+    return _call("POST", "/plans", {
+        "period": "monthly", "interval": 1,
+        "item": {"name": f"DigiDARA CRM {name}", "amount": amount_paise, "currency": "INR"},
+        "notes": {"product": "crm", "plan_code": code},
+    })
+
+
+def create_customer(name: str, email: str) -> dict[str, Any]:
+    return _call("POST", "/customers", {"name": name, "email": email, "fail_existing": "0"})
+
+
+def create_subscription(plan_id: str, customer_id: str, notes: dict[str, str]) -> dict[str, Any]:
+    return _call("POST", "/subscriptions", {
+        "plan_id": plan_id, "customer_notify": 1, "total_count": 120,
+        "notes": {**notes, "razorpay_customer_id": customer_id},
+    })
+
+
+def cancel_subscription(subscription_id: str) -> dict[str, Any]:
+    return _call("POST", f"/subscriptions/{subscription_id}/cancel", {"cancel_at_cycle_end": 1})
+
+
+def verify_webhook(payload: bytes, signature: str) -> bool:
+    secret = (os.getenv("RAZORPAY_WEBHOOK_SECRET") or "").strip()
+    if not secret or not signature:
+        return False
+    expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)

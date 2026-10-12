@@ -537,6 +537,8 @@ def complete_google_signup(transaction, now):
         slug = tenant_slug(transaction.organization_name)
 
     tenant = Tenant(name=transaction.organization_name, slug=slug, status="active")
+    from services.plan_service import start_trial
+    start_trial(tenant)
     db.session.add(tenant)
     db.session.flush()
     from services.tenant_role_service import ensure_system_roles
@@ -641,6 +643,8 @@ def email_signup():
         slug = tenant_slug(company_name)
 
     tenant = Tenant(name=company_name, slug=slug, status="active")
+    from services.plan_service import start_trial
+    start_trial(tenant)
     db.session.add(tenant)
     db.session.flush()
     from services.tenant_role_service import ensure_system_roles
