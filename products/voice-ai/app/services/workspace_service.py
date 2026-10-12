@@ -90,16 +90,17 @@ def create_workspace_with_admin(
                 "UPDATE tenants SET name=%s,status='active',"
                 " current_period_start=COALESCE(current_period_start,NOW()),"
                 " current_period_end=COALESCE(current_period_end,DATE_ADD(NOW(),INTERVAL %s DAY)),"
-                " monthly_call_limit=IF(current_period_end IS NULL,%s,monthly_call_limit) WHERE id=%s",
-                (tenant_name.strip(), trial_days, trial_calls, tenant_id),
+                " monthly_call_limit=IF(current_period_end IS NULL,%s,monthly_call_limit),"
+                " monthly_minute_limit=IF(current_period_end IS NULL,%s,monthly_minute_limit) WHERE id=%s",
+                (tenant_name.strip(), trial_days, trial_calls, entitlement_service.trial_minutes(), tenant_id),
             )
         else:
             trial_days, trial_calls = entitlement_service.trial_terms()
             cursor.execute(
                 "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
-                "current_period_end,monthly_call_limit) "
-                "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s)",
-                (tenant_name.strip(), slug, trial_days, trial_calls),
+                "current_period_end,monthly_call_limit,monthly_minute_limit) "
+                "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s,%s)",
+                (tenant_name.strip(), slug, trial_days, trial_calls, entitlement_service.trial_minutes()),
             )
             tenant_id = int(cursor.lastrowid)
 
@@ -192,9 +193,9 @@ def find_or_create_user_via_google(db, *, email: str, full_name: str) -> dict:
         trial_days, trial_calls = entitlement_service.trial_terms()
         cursor.execute(
             "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
-            "current_period_end,monthly_call_limit) "
-            "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s)",
-            (tenant_name, slug, trial_days, trial_calls),
+            "current_period_end,monthly_call_limit,monthly_minute_limit) "
+            "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s,%s)",
+            (tenant_name, slug, trial_days, trial_calls, entitlement_service.trial_minutes()),
         )
         tenant_id = int(cursor.lastrowid)
         cursor.execute(

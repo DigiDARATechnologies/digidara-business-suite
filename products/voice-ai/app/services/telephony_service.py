@@ -191,7 +191,7 @@ def start_outbound_call(
         }
     if quota_block == "quota_exceeded":
         return {
-            "message": "This workspace has reached its monthly call limit; call not placed.",
+            "message": "This workspace has used its included calling minutes for this month; call not placed. Upgrade your plan in Usage & Billing.",
             "provider": provider.name,
             "provider_call_id": None,
             "request_id": None,

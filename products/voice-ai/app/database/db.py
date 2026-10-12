@@ -952,15 +952,46 @@ def init_db():
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         )
     """)
-    # Placeholder pricing only -- must be reviewed and replaced with real
-    # tiers/prices before any live payment is taken.
-    cursor.execute("""
-        INSERT INTO plans (code,name,price_inr_paise,monthly_call_limit,seat_limit) VALUES
-            ('starter','Starter',99900,500,2),
-            ('growth','Growth',299900,2000,5),
-            ('scale','Scale',799900,10000,20)
-        ON DUPLICATE KEY UPDATE name=VALUES(name)
-    """)
+    # Approved launch pricing (app/services/plan_service.PLAN_CATALOG):
+    # Starter / Pro / Premium metered in AI call minutes.
+    cursor.execute("SHOW COLUMNS FROM plans")
+    plan_columns = [col["Field"] for col in cursor.fetchall()]
+    for column, ddl in (
+        ("monthly_minute_limit", "INT NULL"),
+        ("overage_paise_per_min", "INT NULL"),
+        ("campaign_limit", "INT NULL"),
+        ("phone_number_limit", "INT NULL"),
+        ("sort_order", "INT NOT NULL DEFAULT 0"),
+    ):
+        if column not in plan_columns:
+            cursor.execute(f"ALTER TABLE plans ADD COLUMN {column} {ddl}")
+    from app.services.plan_service import PLAN_CATALOG, RETIRED_CODES
+    for plan in PLAN_CATALOG:
+        # A Razorpay plan's amount is fixed: if our price changed, its old
+        # Razorpay plan no longer matches, so drop the link (scripts/
+        # sync_razorpay_plans.py creates a new one at the new price).
+        cursor.execute(
+            "UPDATE plans SET razorpay_plan_id=NULL WHERE code=%s AND price_inr_paise<>%s",
+            (plan["code"], plan["price_inr_paise"]),
+        )
+        cursor.execute(
+            """INSERT INTO plans (code,name,price_inr_paise,monthly_call_limit,monthly_minute_limit,
+                   overage_paise_per_min,seat_limit,campaign_limit,phone_number_limit,sort_order,is_active)
+               VALUES (%s,%s,%s,0,%s,%s,%s,%s,%s,%s,TRUE)
+               ON DUPLICATE KEY UPDATE name=VALUES(name), price_inr_paise=VALUES(price_inr_paise),
+                   monthly_call_limit=0, monthly_minute_limit=VALUES(monthly_minute_limit),
+                   overage_paise_per_min=VALUES(overage_paise_per_min), seat_limit=VALUES(seat_limit),
+                   campaign_limit=VALUES(campaign_limit), phone_number_limit=VALUES(phone_number_limit),
+                   sort_order=VALUES(sort_order), is_active=TRUE""",
+            (plan["code"], plan["name"], plan["price_inr_paise"], plan["monthly_minute_limit"],
+             plan["overage_paise_per_min"], plan["seat_limit"], plan["campaign_limit"],
+             plan["phone_number_limit"], plan["sort_order"]),
+        )
+    # Retired plans stay for anyone already on them but are no longer sold.
+    cursor.execute(
+        f"UPDATE plans SET is_active=FALSE WHERE code IN ({','.join(['%s'] * len(RETIRED_CODES))})",
+        RETIRED_CODES,
+    )
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS subscriptions (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -998,6 +1029,9 @@ def init_db():
         cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_start DATETIME NULL")
     if "current_period_end" not in tenant_columns:
         cursor.execute("ALTER TABLE tenants ADD COLUMN current_period_end DATETIME NULL")
+    # Minute allowance (NULL = workspace still counted in calls, as before).
+    if "monthly_minute_limit" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN monthly_minute_limit INT NULL")
     # Roles (besides admin) allowed to see customer details in the assistant.
     if "assistant_personal_data_roles" not in tenant_columns:
         cursor.execute("ALTER TABLE tenants ADD COLUMN assistant_personal_data_roles VARCHAR(100) NOT NULL DEFAULT ''")

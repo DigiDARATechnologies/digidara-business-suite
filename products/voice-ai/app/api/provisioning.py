@@ -106,6 +106,12 @@ def buy_number(
     admin=Depends(current_admin),
     db=Depends(get_db),
 ):
+    from app.services import plan_service
+
+    try:
+        plan_service.check_phone_number_available(db, admin["tenant_id"])
+    except plan_service.PlanLimitError as exc:
+        raise HTTPException(402, str(exc)) from exc  # checked before anything is bought
     try:
         return provisioning.provision_number(
             db, admin["tenant_id"], number, compliance_application_id,

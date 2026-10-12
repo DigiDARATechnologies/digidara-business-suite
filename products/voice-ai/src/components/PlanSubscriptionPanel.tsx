@@ -1,7 +1,7 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
-import { useCancelSubscription, useCheckout, usePlans, useSubscription } from "../api/billing";
+import { Plan, useCancelSubscription, useCheckout, usePlans, useSubscription, useUsage } from "../api/billing";
 import { Button } from "./ui/Button";
 
 declare global {
@@ -12,6 +12,19 @@ declare global {
 
 function formatPrice(paise: number): string {
   return `₹${(paise / 100).toLocaleString("en-IN")}/mo`;
+}
+
+function planFeatures(plan: Plan): string[] {
+  const minutes = plan.monthly_minute_limit;
+  const rate = minutes ? (plan.price_inr_paise / 100 / minutes).toFixed(1) : null;
+  return [
+    minutes ? `${minutes.toLocaleString("en-IN")} AI call minutes/mo (₹${rate}/min)` : `${plan.monthly_call_limit.toLocaleString("en-IN")} calls/mo`,
+    plan.overage_paise_per_min ? `Extra minutes ₹${plan.overage_paise_per_min / 100}/min` : "",
+    `${plan.seat_limit} team users`,
+    plan.campaign_limit == null ? "Unlimited campaigns & bulk calling" : `${plan.campaign_limit} campaign`,
+    plan.phone_number_limit ? `${plan.phone_number_limit} own calling number${plan.phone_number_limit > 1 ? "s" : ""}` : "Shared calling number",
+    "English + Tamil",
+  ].filter(Boolean);
 }
 
 function currentUser(): { full_name?: string; email?: string } {
@@ -27,6 +40,8 @@ export function PlanSubscriptionPanel() {
   const subscription = useSubscription();
   const checkout = useCheckout();
   const cancelSubscription = useCancelSubscription();
+  // Every hook runs before the loading return below (React needs the same hooks each render).
+  const usage = useUsage();
   const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
 
   async function subscribe(planCode: string) {
@@ -93,16 +108,27 @@ export function PlanSubscriptionPanel() {
           {subscription.data.cancel_at_period_end && " · cancels at period end"}
         </p>
       )}
+      {usage.data?.minute_limit ? (
+        <div className="usage-meter" aria-label="Minutes used this month">
+          <div className="usage-meter-label">
+            <span>AI call minutes this month</span>
+            <b>{usage.data.minutes_used.toLocaleString("en-IN")} / {usage.data.minute_limit.toLocaleString("en-IN")}</b>
+          </div>
+          <div className="usage-meter-track">
+            <i style={{ width: `${Math.min(100, (usage.data.minutes_used / usage.data.minute_limit) * 100)}%` }} />
+          </div>
+        </div>
+      ) : null}
+      <p className="text-xs text-slate-500">Prices exclude 18% GST.</p>
       <div className="plan-grid">
         {(plans.data || []).map((plan) => {
           const isCurrent = plan.code === activePlanCode && status === "active";
           return (
             <article className="plan-card" key={plan.code}>
-              <h3>{plan.name}</h3>
+              <h3>{plan.name}{plan.code === "pro" && <span className="plan-badge">Recommended</span>}</h3>
               <p className="plan-price">{formatPrice(plan.price_inr_paise)}</p>
               <ul>
-                <li>{plan.monthly_call_limit.toLocaleString()} calls/mo</li>
-                <li>{plan.seat_limit} seats</li>
+                {planFeatures(plan).map((feature) => <li key={feature}>{feature}</li>)}
               </ul>
               {isCurrent ? (
                 <Button variant="secondary" disabled>

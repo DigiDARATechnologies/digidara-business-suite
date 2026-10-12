@@ -13,7 +13,8 @@ class TeamMemberRoleTests(unittest.TestCase):
     def _create(self, db, **kwargs):
         payload = {"full_name": "New Person", "email": "new@example.com", "password": "long-password-1"}
         payload.update(kwargs)
-        with patch("app.api.auth.hash_password", return_value="hash"):
+        with patch("app.api.auth.hash_password", return_value="hash"), \
+             patch("app.services.plan_service.check_seat_available"):
             return create_admin(
                 TeamMemberInput(**payload), admin={"id": 7, "tenant_id": 42}, db=db,
             )

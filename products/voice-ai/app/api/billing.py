@@ -28,7 +28,18 @@ class PlanOut(BaseModel):
     name: str
     price_inr_paise: int
     monthly_call_limit: int
+    monthly_minute_limit: Optional[int] = None
+    overage_paise_per_min: Optional[int] = None
     seat_limit: int
+    campaign_limit: Optional[int] = None
+    phone_number_limit: Optional[int] = None
+
+
+class UsageOut(BaseModel):
+    plan_code: str
+    minutes_used: int
+    minute_limit: Optional[int] = None
+    period_start: str
 
 
 class SubscriptionOut(BaseModel):
@@ -62,10 +73,32 @@ def _audit(db, tenant_id: int, actor_user_id: int, action: str, resource_id: str
 def list_plans(admin: dict = Depends(current_admin), db=Depends(get_db)):
     cursor = db.cursor()
     cursor.execute(
-        "SELECT code,name,price_inr_paise,monthly_call_limit,seat_limit "
-        "FROM plans WHERE is_active=TRUE ORDER BY price_inr_paise ASC"
+        "SELECT code,name,price_inr_paise,monthly_call_limit,monthly_minute_limit,overage_paise_per_min,"
+        "seat_limit,campaign_limit,phone_number_limit "
+        "FROM plans WHERE is_active=TRUE ORDER BY sort_order, price_inr_paise ASC"
     )
     return cursor.fetchall()
+
+
+@router.get("/usage", response_model=UsageOut, summary="Minutes used this month against the plan")
+def get_usage(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from datetime import datetime
+
+    from app.services import entitlement_service, plan_service
+
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT plan_code, monthly_minute_limit, current_period_start FROM tenants WHERE id=%s",
+        (admin["tenant_id"],),
+    )
+    org = cursor.fetchone() or {}
+    since = entitlement_service._current_period_start(org, datetime.utcnow())
+    return {
+        "plan_code": org.get("plan_code") or "",
+        "minutes_used": plan_service.minutes_used(db, admin["tenant_id"], since),
+        "minute_limit": org.get("monthly_minute_limit"),
+        "period_start": since.isoformat(),
+    }
 
 
 @router.get("/subscription", response_model=SubscriptionOut, summary="This tenant's current subscription state")
@@ -275,6 +308,7 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
                 "UPDATE tenants o "
                 "JOIN plans p ON p.code=%s "
                 "SET o.subscription_status='active', o.plan_code=%s, o.monthly_call_limit=p.monthly_call_limit, "
+                "    o.monthly_minute_limit=p.monthly_minute_limit, "
                 "    o.current_period_start=FROM_UNIXTIME(%s), o.current_period_end=FROM_UNIXTIME(%s) "
                 "WHERE o.id=%s",
                 (

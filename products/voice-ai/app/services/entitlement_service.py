@@ -32,6 +32,7 @@ from typing import Optional
 ACTIVE_STATUSES = {"active", "trialing"}
 DEFAULT_TRIAL_DAYS = 14
 DEFAULT_TRIAL_CALL_LIMIT = 100
+DEFAULT_TRIAL_MINUTE_LIMIT = 50
 
 
 def _env_int(name: str, default: int) -> int:
@@ -44,6 +45,11 @@ def _env_int(name: str, default: int) -> int:
 def trial_terms() -> tuple:
     """(days, call_limit) granted to a newly created self-service workspace."""
     return _env_int("TRIAL_DAYS", DEFAULT_TRIAL_DAYS), _env_int("TRIAL_CALL_LIMIT", DEFAULT_TRIAL_CALL_LIMIT)
+
+
+def trial_minutes() -> int:
+    """AI call minutes in a new workspace's free trial (launch pricing: 50)."""
+    return _env_int("TRIAL_MINUTE_LIMIT", DEFAULT_TRIAL_MINUTE_LIMIT)
 
 
 def _strict_period() -> bool:
@@ -72,7 +78,7 @@ def check_call_quota(db, tenant_id: int) -> Optional[str]:
     """
     cursor = db.cursor()
     cursor.execute(
-        "SELECT subscription_status, monthly_call_limit, current_period_start, current_period_end "
+        "SELECT subscription_status, monthly_call_limit, monthly_minute_limit, current_period_start, current_period_end "
         "FROM tenants WHERE id=%s",
         (tenant_id,),
     )
@@ -91,11 +97,17 @@ def check_call_quota(db, tenant_id: int) -> Optional[str]:
     elif status == "trialing" and _strict_period():
         return "subscription_inactive"
 
+    period_start = _current_period_start(org, now)
+    minute_limit = org.get("monthly_minute_limit")
+    if minute_limit and minute_limit > 0:
+        from app.services.plan_service import minutes_used
+
+        return "quota_exceeded" if minutes_used(db, tenant_id, period_start) >= minute_limit else None
+
     limit = org.get("monthly_call_limit")
     if not limit or limit <= 0:
         return None
 
-    period_start = _current_period_start(org, now)
     cursor.execute(
         "SELECT COUNT(*) AS total FROM call_logs "
         "WHERE tenant_id=%s AND created_at>=%s",

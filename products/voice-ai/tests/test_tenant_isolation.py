@@ -51,7 +51,8 @@ class AuthenticationTenantContextTests(unittest.TestCase):
     def test_created_admin_inherits_authenticated_tenant(self):
         db = MagicMock()
         db.cursor.return_value.lastrowid = 18
-        with patch("app.api.auth.hash_password", return_value="hash"):
+        with patch("app.api.auth.hash_password", return_value="hash"), \
+             patch("app.services.plan_service.check_seat_available"):
             create_admin(
                 TeamMemberInput(
                     full_name="Second Admin",

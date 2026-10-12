@@ -6,7 +6,18 @@ export interface Plan {
   name: string;
   price_inr_paise: number;
   monthly_call_limit: number;
+  monthly_minute_limit: number | null;
+  overage_paise_per_min: number | null;
   seat_limit: number;
+  campaign_limit: number | null;
+  phone_number_limit: number | null;
+}
+
+export interface Usage {
+  plan_code: string;
+  minutes_used: number;
+  minute_limit: number | null;
+  period_start: string;
 }
 
 export interface Subscription {
@@ -24,6 +35,13 @@ interface CheckoutResult {
 
 const PLANS_KEY = ["billing", "plans"] as const;
 const SUBSCRIPTION_KEY = ["billing", "subscription"] as const;
+
+export function useUsage() {
+  return useQuery({
+    queryKey: ["billing", "usage"],
+    queryFn: async () => (await api.get<Usage>("/billing/usage")).data,
+  });
+}
 
 export function usePlans() {
   return useQuery({

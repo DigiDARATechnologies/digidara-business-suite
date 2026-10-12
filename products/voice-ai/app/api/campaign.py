@@ -33,6 +33,12 @@ def create_campaign(
     admin=Depends(require_permission(("campaigns", "create"))),
     db: pymysql.Connection = Depends(get_db)
 ):
+    from app.services import plan_service
+
+    try:
+        plan_service.check_campaign_available(db, admin["tenant_id"])
+    except plan_service.PlanLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=str(exc)) from exc
     try:
         return campaign_service.create_campaign(
             db, admin["tenant_id"], campaign_in

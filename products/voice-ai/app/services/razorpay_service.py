@@ -32,6 +32,17 @@ def key_id() -> str:
     return (os.getenv("RAZORPAY_KEY_ID") or "").strip()
 
 
+def create_plan(code: str, name: str, amount_paise: int) -> dict[str, Any]:
+    """A monthly INR plan (scripts/sync_razorpay_plans.py). Razorpay plan
+    amounts cannot change, so a new price always means a new plan."""
+    return _client().plan.create({
+        "period": "monthly",
+        "interval": 1,
+        "item": {"name": f"DigiDARA Voice AI {name}", "amount": amount_paise, "currency": "INR"},
+        "notes": {"plan_code": code},
+    })
+
+
 def create_customer(name: str, email: str) -> dict[str, Any]:
     return _client().customer.create({"name": name, "email": email, "fail_existing": "0"})
 

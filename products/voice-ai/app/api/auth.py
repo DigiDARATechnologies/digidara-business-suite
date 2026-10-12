@@ -332,6 +332,9 @@ def update_tenant(data: TenantUpdateInput, admin=Depends(current_admin), db=Depe
 
 @router.post("/admin/users")
 def create_admin(data: TeamMemberInput, admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import plan_service
+    try: plan_service.check_seat_available(db, admin["tenant_id"])
+    except plan_service.PlanLimitError as exc: raise HTTPException(402, str(exc)) from exc
     cur=db.cursor()
     try: cur.execute("INSERT INTO app_users (tenant_id,email,password_hash,full_name,role_code) VALUES (%s,%s,%s,%s,%s)",(admin["tenant_id"],data.email.lower(),hash_password(data.password),data.full_name.strip(),data.role_code)); db.commit()
     except Exception: db.rollback(); raise HTTPException(409,"That email is already registered")
