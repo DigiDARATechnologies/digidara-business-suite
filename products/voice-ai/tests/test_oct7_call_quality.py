@@ -233,9 +233,12 @@ class SharedCrmTests(unittest.TestCase):
     ENV = {"CRM_INTEGRATION_URL": "https://crm.digidara.example/hook",
            "CRM_INTEGRATION_API_KEY": "k", "CRM_INTEGRATION_SIGNING_SECRET": "s"}
 
-    def test_other_tenants_never_use_digidaras_crm(self):
+    def test_every_tenant_may_use_the_linked_digidara_crm(self):
+        # 12 Oct 2026: DigiDARA CRM now files leads by the per-tenant Settings
+        # link and rejects unlinked workspaces (409, event stays queued), so
+        # the shared connection is no longer limited to tenant 1.
         with patch.dict("os.environ", self.ENV), patch.object(creds, "get_credential", return_value=None):
-            self.assertEqual(creds.resolve_crm_credentials(MagicMock(), 20)["endpoint"], "")
+            self.assertEqual(creds.resolve_crm_credentials(MagicMock(), 20)["endpoint"], self.ENV["CRM_INTEGRATION_URL"])
             self.assertEqual(creds.resolve_crm_credentials(MagicMock(), 1)["endpoint"], self.ENV["CRM_INTEGRATION_URL"])
 
 

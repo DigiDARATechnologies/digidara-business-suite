@@ -139,9 +139,10 @@ class ResolversNeverMixOwnersTests(_EnvCase):
 
     def test_nothing_stored_still_uses_the_shared_environment(self):
         self.assertEqual("shared-id", creds.resolve_plivo_credentials(self.db, 5)["auth_id"])
-        # The shared CRM is DigiDARA's own: only DigiDARA's workspace may use it.
+        # DigiDARA CRM is multi-tenant and accepts only workspaces linked by a
+        # Settings connect code, so every tenant may use the shared connection.
         self.assertEqual(SHARED["CRM_INTEGRATION_URL"], creds.resolve_crm_credentials(self.db, 1)["endpoint"])
-        self.assertEqual("", creds.resolve_crm_credentials(self.db, 5)["endpoint"])
+        self.assertEqual(SHARED["CRM_INTEGRATION_URL"], creds.resolve_crm_credentials(self.db, 5)["endpoint"])
         self.assertEqual("sk-shared", creds.resolve_openai_api_key(self.db, 5))
 
 
