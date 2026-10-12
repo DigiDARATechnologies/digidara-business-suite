@@ -36,7 +36,7 @@ export default function PlanPicker({ currentSlug, currentStatus }) {
     setMessage(null);
     try {
       const res = await startCheckout(plan.id);
-      if (res.url) window.location.href = res.url;
+      if (res.url) window.location.assign(res.url);
       else setMessage('Checkout started — complete the payment in the Razorpay window.');
     } catch (err) {
       setMessage(err?.response?.data?.message || 'Checkout failed. Please try again.');
