@@ -595,7 +595,7 @@ def apply_custom_values(lead, data):
     lead.custom_fields_json = json.dumps(values, separators=(",", ":"), ensure_ascii=False)
 
 
-def validate_manual_lead(data, config, existing=None):
+def validate_manual_lead(data, config, existing=None, required_keys=None):
     if existing and existing.lead_form_key and data.get("lead_form_key") not in (None, "", existing.lead_form_key):
         raise ValueError("An existing lead's form identifier cannot be changed")
     key = data.get("lead_form_key") or (existing.lead_form_key if existing else None)
@@ -603,8 +603,18 @@ def validate_manual_lead(data, config, existing=None):
     form = form_for_key(config, key, category, include_disabled=existing is not None)
     if not form:
         raise ValueError("Choose an enabled Lead Form")
-    validate_custom_values(data, config, existing=existing, form=form)
-    required = {row["key"] for row in form["fields"] if row.get("required") and row.get("visible") and not is_custom_key(row["key"])}
+    validation_form = form
+    if required_keys is not None:
+        required_keys = set(required_keys)
+        validation_form = {
+            **form,
+            "fields": [
+                {**row, "required": row["key"] in required_keys}
+                for row in form["fields"]
+            ],
+        }
+    validate_custom_values(data, config, existing=existing, form=validation_form)
+    required = {row["key"] for row in validation_form["fields"] if row.get("required") and row.get("visible") and not is_custom_key(row["key"])}
     custom = custom_values(existing) if existing else {}
     missing, labels = [], {row["key"]: row["label"] for row in form["fields"]}
     for field_key in required - {"lead_type"}:

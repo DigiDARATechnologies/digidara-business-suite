@@ -60,10 +60,11 @@ Repeat with number, currency, date, date-time, multiple choices, checkbox, short
 1. In Leads, choose **Import CSV** and select a form.
 2. Download its template. Keep the stable field identifiers as the CSV header; enter normal values in the rows. Dropdowns accept active option names or identifiers. Separate multiple choices with `|`.
 3. Import two valid records. They should appear in New; no external messages should be sent by importing.
-4. Try an unknown field, disabled dropdown choice or missing applicable required value. Expect an error identifying the row, with no partial import.
-5. Export leads or customers with custom columns enabled. Expect readable dropdown labels and historical selections, not raw option identifiers.
+4. Confirm that only Name and Phone Number are required for CSV import. Other form fields are optional in CSV files even when manual entry requires them. Try an unknown field, disabled dropdown choice, missing name or missing phone. Expect an error identifying the row, with no partial import.
+5. Import a row with Notes and confirm its hot/warm/cold category is classified from the notes. Import a row without Notes and confirm it defaults to Warm.
+6. Export leads or customers with custom columns enabled. Expect readable dropdown labels and historical selections, not raw option identifiers.
 
-Current CSV import supports Leads only, up to 200 rows and 2 MB per file. Dedicated Customer/Task CSV import screens are not included.
+Current CSV import supports Leads only and does not enforce a CRM-level row or file-size limit. Deployment infrastructure may still enforce request-size and timeout limits. Dedicated Customer/Task CSV import screens are not included.
 
 ## 7. Workflows, chatbot and campaigns
 

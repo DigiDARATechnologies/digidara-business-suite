@@ -169,6 +169,51 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(imported.source, "website")
         self.assertEqual(imported.assigned_to, staff.id)
 
+    def test_csv_import_requires_only_name_and_phone_and_defaults_missing_notes_to_warm(self):
+        csv_data = "name,phone\nCSV Lead,9000000198\n"
+
+        response = self.client.post(
+            "/api/leads/import",
+            headers=self.headers_a,
+            data={"form_key": "course_enquiry", "file": (io.BytesIO(csv_data.encode("utf-8")), "leads.csv")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 201, response.get_json())
+        imported = Lead.query.filter_by(tenant_id=1, phone="9000000198").one()
+        self.assertEqual(imported.tag, "warm")
+        self.assertEqual(imported.ai_score, 50)
+        self.assertIsNone(imported.notes)
+
+    def test_csv_import_uses_notes_to_classify_temperature(self):
+        csv_data = "name,phone,notes\nCSV Lead,9000000197,I want to join immediately today\n"
+
+        response = self.client.post(
+            "/api/leads/import",
+            headers=self.headers_a,
+            data={"form_key": "course_enquiry", "file": (io.BytesIO(csv_data.encode("utf-8")), "leads.csv")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 201, response.get_json())
+        imported = Lead.query.filter_by(tenant_id=1, phone="9000000197").one()
+        self.assertEqual(imported.tag, "hot")
+
+    def test_csv_import_accepts_more_than_one_thousand_records(self):
+        rows = ["name,phone"] + [f"CSV Lead {index},{7000000000 + index}" for index in range(1_001)]
+        csv_data = "\n".join(rows) + "\n"
+
+        response = self.client.post(
+            "/api/leads/import",
+            headers=self.headers_a,
+            data={"form_key": "course_enquiry", "file": (io.BytesIO(csv_data.encode("utf-8")), "leads.csv")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(response.status_code, 201, response.get_json())
+        self.assertEqual(response.get_json()["created"], 1_001)
+        self.assertEqual(Lead.query.filter_by(tenant_id=1).count(), 1_001)
+
     def test_csv_source_error_names_row_column_value_and_valid_options(self):
         options = [
             {"key": "website", "label": "Website", "active": True},
@@ -213,7 +258,9 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(response.headers["Content-Disposition"], "attachment; filename=course_enquiry-lead-import-template.csv")
         first_line = response.data.decode("utf-8-sig").splitlines()[0]
         self.assertIn(csv_template_header({"key": "name", "label": "Name", "required": True}), first_line)
-        self.assertIn("Assigned Staff * [assigned_to]", first_line)
+        self.assertIn("Phone Number * [phone]", first_line)
+        self.assertIn("Assigned Staff [assigned_to]", first_line)
+        self.assertNotIn("Assigned Staff * [assigned_to]", first_line)
         self.assertNotIn(",,", first_line)
 
     def test_csv_template_uses_only_the_exact_selected_enabled_form(self):
@@ -245,10 +292,11 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(unknown.status_code, 400)
         course_header = course.data.decode("utf-8-sig").splitlines()[0]
         product_header = product.data.decode("utf-8-sig").splitlines()[0]
-        self.assertIn("Qualification * [qualification]", course_header)
+        self.assertIn("Qualification [qualification]", course_header)
+        self.assertNotIn("Qualification * [qualification]", course_header)
         self.assertNotIn("Company / Organization [company]", course_header)
         self.assertIn("Company / Organization [company]", product_header)
-        self.assertNotIn("Qualification * [qualification]", product_header)
+        self.assertNotIn("Qualification [qualification]", product_header)
 
     def test_csv_header_error_lists_unsupported_and_allowed_fields(self):
         form = {"name": "course", "fields": [

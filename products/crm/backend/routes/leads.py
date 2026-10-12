@@ -37,6 +37,7 @@ ALLOWED = [
     "opted_out_reason"
 ]
 IST_OFFSET = timedelta(hours=5, minutes=30)
+CSV_REQUIRED_KEYS = {"name", "phone"}
 
 
 def csv_active_option_key(value, options, row_number, field_label):
@@ -69,6 +70,11 @@ def csv_template_header(field):
     """Return a readable header while preserving the field's stable identifier."""
     required = " *" if field.get("required") else ""
     return f"{field['label']}{required} [{field['key']}]"
+
+
+def csv_import_field(field):
+    """Apply CSV-only requiredness without changing the configured lead form."""
+    return {**field, "required": field["key"] in CSV_REQUIRED_KEYS}
 
 
 def csv_import_form(config, form_key):
@@ -160,7 +166,7 @@ def validate_csv_headers(fieldnames, definitions, form):
 
     unknown = sorted(set(headers) - set(definitions))
     allowed = ", ".join(
-        csv_template_header(field)
+        csv_template_header(csv_import_field(field))
         for field in form["fields"]
         if field.get("visible", True) and field.get("active", True)
         and field["key"] not in {"lead_type", "status"}
@@ -173,7 +179,7 @@ def validate_csv_headers(fieldnames, definitions, form):
 
     missing = [
         field["key"] for field in form["fields"]
-        if field.get("visible", True) and field.get("active", True) and field.get("required")
+        if field.get("visible", True) and field.get("active", True) and field["key"] in CSV_REQUIRED_KEYS
         and field["key"] not in {"lead_type", "status"} and field["key"] not in headers
     ]
     if missing:
@@ -195,7 +201,7 @@ def import_template():
         return jsonify({"message": "Choose an enabled lead form before downloading its template"}), 400
     fields = [field for field in form["fields"] if field.get("visible", True) and field.get("active", True) and field["key"] not in {"lead_type", "status"}]
     output = io.StringIO()
-    csv.writer(output).writerow([csv_template_header(field) for field in fields])
+    csv.writer(output).writerow([csv_template_header(csv_import_field(field)) for field in fields])
     filename = f"{form['key']}-lead-import-template.csv"
     return Response("\ufeff" + output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
 
@@ -216,16 +222,21 @@ def import_leads():
         return jsonify({"message": "Choose the same enabled lead form used to download this CSV template"}), 400
     definitions = {field["key"]: field for field in form["fields"]}
     try:
-        raw_csv = upload.read(2_000_001)
-        if len(raw_csv) > 2_000_000:
-            raise ValueError("CSV files must be at most 2 MB")
-        reader = csv.DictReader(io.StringIO(raw_csv.decode("utf-8-sig")))
+        csv_stream = io.TextIOWrapper(upload.stream, encoding="utf-8-sig", newline="")
+        reader = csv.DictReader(csv_stream)
         reader.fieldnames = validate_csv_headers(reader.fieldnames, definitions, form)
         records = []
         existing_leads = Lead.query.filter(Lead.tenant_id == current_tenant_id()).all()
+        leads_by_phone = {}
+        leads_by_email = {}
+        for existing in existing_leads:
+            normalized_phone = normalize_phone(existing.phone)
+            normalized_email = normalize_email(existing.email)
+            if normalized_phone:
+                leads_by_phone.setdefault(normalized_phone, existing)
+            if normalized_email:
+                leads_by_email.setdefault(normalized_email, existing)
         for line, row in enumerate(reader, 2):
-            if len(records) >= 200:
-                raise ValueError("Import at most 200 records per file")
             if None in row:
                 raise ValueError(f"Row {line}: too many columns")
             data = {key: value for key, value in row.items() if value not in (None, "")}
@@ -249,20 +260,39 @@ def import_leads():
             if not has_permission(current_user(), "leads", "assign"):
                 data["assigned_to"] = current_user().id
             try:
-                validate_manual_lead(data, config)
+                validate_manual_lead(data, config, required_keys=CSV_REQUIRED_KEYS)
                 if has_permission(current_user(), "leads", "assign"):
                     data["assigned_to"] = csv_assignee_id(data.get("assigned_to"))
                 else:
                     data["assigned_to"] = current_user().id
                 lead = normalize_lead(update_model(Lead(tenant_id=current_tenant_id()), data, ALLOWED))
-                ensure_unique_lead_identity(lead, existing_leads + records)
+                normalized_phone = normalize_phone(lead.phone)
+                normalized_email = normalize_email(lead.email)
+                identity_matches = []
+                for match in (leads_by_phone.get(normalized_phone), leads_by_email.get(normalized_email)):
+                    if match is not None and match not in identity_matches:
+                        identity_matches.append(match)
+                ensure_unique_lead_identity(lead, identity_matches)
                 lead.lead_form_key = form["key"]
                 lead.service = lead.service or form["name"]
                 apply_custom_values(lead, data)
                 for key in ("travel_date", "expected_close_date"):
                     if key in data:
                         setattr(lead, key, parse_date(data[key]))
+                if str(lead.notes or "").strip():
+                    score_and_apply_lead(lead)
+                else:
+                    lead.tag = "warm"
+                    lead.ai_score = 50
+                    lead.ai_reason = "Warm by default because the CSV import did not include notes."
+                    lead.ai_score_factors = "No notes supplied"
+                    lead.ai_next_best_action = "Review the lead and capture their requirements."
+                    lead.ai_scored_at = datetime.utcnow()
                 records.append(lead)
+                if normalized_phone:
+                    leads_by_phone.setdefault(normalized_phone, lead)
+                if normalized_email:
+                    leads_by_email.setdefault(normalized_email, lead)
             except (ValueError, TypeError) as exc:
                 raise ValueError(f"Row {line}: {exc}") from exc
         if not records:
