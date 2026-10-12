@@ -438,6 +438,8 @@ export default function Settings() {
               <Field label="Review URL"><input value={integrationDraft.google_review_url || ""} onChange={(e) => setIntegration("google_review_url", e.target.value.trim())} placeholder="https://g.page/.../review" /><small>Customer-facing link used when sending a review request.</small></Field>
             </IntegrationCard>
           </div>
+
+          <ConnectedProducts isAdmin={user?.role === "admin"} setToast={setToast} />
         </div>
       )}
 
@@ -625,6 +627,93 @@ function IntegrationCard({ title, description, state, saving, onSave, canSave, c
       <div className="settings-form compact">{children}</div>
       {canSave && <Button disabled={saving} onClick={onSave}>{saving ? "Saving..." : "Save Configuration"}</Button>}
       <small className="credential-note">Secret credentials are stored securely and are never shown again after saving.</small>
+    </Card>
+  );
+}
+
+function ConnectedProducts({ isAdmin, setToast }) {
+  const [connections, setConnections] = useState([]);
+  const [connectCode, setConnectCode] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadConnections = async () => {
+    try {
+      const { data } = await api.get("/integrations/connections");
+      setConnections(data.items || []);
+    } catch (error) {
+      notifyError(error, "Could not load connected products", setToast);
+    }
+  };
+
+  useEffect(() => { loadConnections(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const voiceAI = connections.find((item) => item.source_system === "voice_ai");
+
+  const generateCode = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post("/integrations/connections/voice-ai/code");
+      setConnectCode(data);
+    } catch (error) {
+      notifyError(error, "Could not generate a connect code", setToast);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(connectCode.code);
+      setToast({ type: "success", message: "Connect code copied" });
+    } catch {
+      setToast({ type: "error", message: "Copy failed — select the code and copy it manually" });
+    }
+  };
+
+  const disconnect = async () => {
+    if (!window.confirm("Disconnect Voice AI? Voice AI leads will stop syncing into this CRM until it is connected again.")) return;
+    setBusy(true);
+    try {
+      await api.delete(`/integrations/connections/${voiceAI.id}`);
+      setToast({ type: "success", message: "Voice AI disconnected" });
+      await loadConnections();
+    } catch (error) {
+      notifyError(error, "Disconnect failed", setToast);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <SettingsHead title="Connected Products" description="Link your Voice AI workspace once. After that, use “Sync Voice AI” on the Leads page whenever you want its leads." />
+      <div className="integration-head">
+        <div>
+          <h2>Voice AI</h2>
+          {voiceAI ? (
+            <p>Connected to <strong>{voiceAI.source_tenant_name || `workspace ${voiceAI.source_tenant_id}`}</strong>{voiceAI.connected_at ? ` · since ${formatDate(voiceAI.connected_at)}` : ""}</p>
+          ) : (
+            <p>Not connected. Generate a code here, then paste it in Voice AI → Settings → CRM connection.</p>
+          )}
+        </div>
+        <Badge tone={voiceAI ? "teal" : "amber"}>{voiceAI ? "Connected" : "Not connected"}</Badge>
+      </div>
+      {isAdmin && !voiceAI && (
+        <div className="settings-form compact">
+          {connectCode && (
+            <Field label="Connect code (single use)">
+              <input readOnly value={connectCode.code} onFocus={(e) => e.target.select()} />
+            </Field>
+          )}
+          {connectCode && <small className="credential-note">Expires at {formatDate(connectCode.expires_at)}. Generating a new code cancels this one.</small>}
+          <div>
+            {connectCode && <Button onClick={copyCode}>Copy code</Button>}{" "}
+            <Button disabled={busy} onClick={generateCode}>{busy ? "Generating..." : connectCode ? "Generate new code" : "Generate connect code"}</Button>
+          </div>
+        </div>
+      )}
+      {isAdmin && voiceAI && <div><Button disabled={busy} onClick={disconnect}>{busy ? "Disconnecting..." : "Disconnect"}</Button></div>}
+      {!isAdmin && <small className="credential-note">Only an admin can connect or disconnect products.</small>}
     </Card>
   );
 }

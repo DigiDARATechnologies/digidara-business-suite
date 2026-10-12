@@ -20,7 +20,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import RolePermission, Tenant, TenantSyncSource, User
+from models import Lead, RolePermission, Tenant, TenantSyncSource, User
 
 
 class CrmSyncTriggerTestCase(unittest.TestCase):
@@ -96,7 +96,7 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
             "https://voice-ai.example.com/integrations/crm/sync",
             json={"tenant_id": "7"},
             headers={"X-Sync-Api-Key": "voice-sync-key", "Content-Type": "application/json"},
-            timeout=15,
+            timeout=30,
         )
 
     @patch("routes.integrations.requests.post")
@@ -110,7 +110,7 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
             "https://chatbot.example.com/api/leads/sync-crm",
             json={"tenant_id": "tenant-abc"},
             headers={"X-Sync-Api-Key": "chatbot-sync-key", "Content-Type": "application/json"},
-            timeout=15,
+            timeout=30,
         )
 
     def test_sync_voice_ai_requires_login(self):

@@ -414,7 +414,7 @@ class TenantIsolationTestCase(unittest.TestCase):
     @patch("routes.integrations.requests.post")
     def test_outbound_sync_without_tenant_mapping_never_calls_shared_source(self, sender):
         self.app.config.update(VOICE_AI_SYNC_URL="https://example.invalid/sync", VOICE_AI_SYNC_API_KEY="shared", VOICE_AI_SYNC_TENANT_ID="another-workspace")
-        self.assertEqual(self.client.post("/api/integrations/sync/voice-ai", headers=self.headers_b).status_code, 503)
+        self.assertEqual(self.client.post("/api/integrations/sync/voice-ai", headers=self.headers_b).status_code, 409)  # not connected
         sender.assert_not_called()
 
     def _post_synced_lead(self, phone, source_tenant_id, source_system="voice_ai"):
@@ -442,7 +442,8 @@ class TenantIsolationTestCase(unittest.TestCase):
 
     def test_unmapped_source_tenant_is_rejected_instead_of_leaking_to_a_default_tenant(self):
         response = self._post_synced_lead("9000008888", "some-unmapped-voice-tenant")
-        self.assertEqual(response.status_code, 200)
+        # Non-2xx so Voice AI keeps the event queued instead of marking it delivered.
+        self.assertEqual(response.status_code, 409)
         lead = Lead.query.filter_by(phone="9000008888").first()
         self.assertIsNone(lead)
         self.assertIn("not mapped", response.get_json()["skipped"][0]["reason"])

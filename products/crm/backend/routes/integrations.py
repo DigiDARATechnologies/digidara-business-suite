@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -10,8 +11,8 @@ from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import ActivityLog, Lead, TenantSyncSource, User
-from routes.utils import LEGACY_TENANT_ID, current_tenant_id, current_user, log_activity, login_required, permission_required, tenant_get_or_404
+from models import ActivityLog, IntegrationConnectCode, Lead, Tenant, TenantSyncSource, User
+from routes.utils import LEGACY_TENANT_ID, admin_required, current_tenant_id, current_user, log_activity, login_required, permission_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.lead_identity_service import DuplicateLeadError, ensure_unique_lead_identity, find_lead_by_identity
@@ -23,6 +24,13 @@ SOURCE_SYSTEM_DEFAULTS = {"google_form": "website"}
 CATEGORIES = {"course", "internship", "business"}
 STATUSES = {"new", "contacted", "qualified", "won", "lost", "converted", "closed", "not_interested"}
 MAX_CLOCK_SKEW_SECONDS = 300
+# Products whose sender treats any 2xx as "delivered": an unlinked lead from
+# them gets a non-2xx reply so it stays queued until the workspace is linked
+# once, manually, through a Settings connect code.
+LINK_REQUIRED_SOURCES = {"voice_ai"}
+CONNECTABLE_SOURCES = {"voice-ai": "voice_ai"}
+CONNECT_CODE_TTL = timedelta(minutes=15)
+CONNECT_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
 GOOGLE_FORM_CONTAINERS = {"answers", "formdata", "namedvalues", "responses"}
@@ -380,6 +388,7 @@ def receive_lead():
     updated = 0
     skipped = []
     items = []
+    unlinked = 0
 
     for index, row in enumerate(rows):
         try:
@@ -392,6 +401,8 @@ def receive_lead():
             fields["source_system"], row.get("tenant_id") if isinstance(row, dict) else None,
         )
         if resolved_tenant_id is None:
+            if fields["source_system"] in LINK_REQUIRED_SOURCES:
+                unlinked += 1
             skipped.append({"index": index, "reason": "Source tenant is not mapped to a CRM workspace"})
             continue
 
@@ -467,6 +478,12 @@ def receive_lead():
         updated += 0 if is_new else 1
         items.append(lead.to_dict())
 
+    if unlinked and not items:
+        # Non-2xx so the sender keeps the event queued instead of marking it
+        # delivered -- nothing was stored, and nothing falls back to legacy.
+        db.session.rollback()
+        return jsonify({"message": "Source workspace is not connected to a CRM workspace", "skipped": skipped}), 409
+
     try:
         db.session.commit()
     except IntegrityError:
@@ -492,7 +509,7 @@ def _trigger_product_sync(product_label, url, api_key, tenant_id):
             url,
             json={"tenant_id": tenant_id},
             headers={"X-Sync-Api-Key": api_key, "Content-Type": "application/json"},
-            timeout=15,
+            timeout=30,  # Voice AI drains its queue for up to ~8s per click
         )
         response.raise_for_status()
     except requests.RequestException as exc:
@@ -520,6 +537,8 @@ def sync_voice_ai():
     pending CRM events now."""
     cfg = current_app.config
     tenant_id = outbound_sync_tenant("voice_ai", cfg["VOICE_AI_SYNC_TENANT_ID"])
+    if not tenant_id:
+        return jsonify({"message": "Voice AI is not connected. Connect it once from Settings first."}), 409
     return _trigger_product_sync("Voice AI", cfg["VOICE_AI_SYNC_URL"], cfg["VOICE_AI_SYNC_API_KEY"], tenant_id)
 
 
@@ -570,3 +589,174 @@ def sync_chatbot():
     cfg = current_app.config
     tenant_id = outbound_sync_tenant("chatbot", cfg["CHATBOT_SYNC_TENANT_ID"])
     return _trigger_product_sync("Web Chatbot", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], tenant_id)
+
+
+# ---------------------------------------------------------------------------
+# One-time manual workspace linking (Settings -> Connected products).
+#
+# A CRM admin generates a short-lived connect code; the source product's admin
+# pastes it into that product's own Settings page, and the source product's
+# backend redeems it here, server-to-server, signed with the same integration
+# key + HMAC as lead delivery. The resulting tenant_sync_sources row is the
+# only thing that lets that workspace's leads into this CRM tenant.
+# ---------------------------------------------------------------------------
+
+def _hash_connect_code(code):
+    normalized = re.sub(r"[^A-Z0-9]", "", clean(code).upper())
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _new_connect_code():
+    raw = "".join(secrets.choice(CONNECT_CODE_ALPHABET) for _ in range(12))
+    return f"{raw[:4]}-{raw[4:8]}-{raw[8:]}"
+
+
+def _connection_dict(mapping):
+    return {
+        "id": mapping.id,
+        "source_system": mapping.source_system,
+        "source_tenant_id": mapping.source_tenant_id,
+        "source_tenant_name": mapping.source_tenant_name,
+        "connected_at": mapping.created_at.isoformat() if mapping.created_at else None,
+    }
+
+
+@bp.get("/connections")
+@login_required
+def list_connections():
+    mappings = TenantSyncSource.query.filter(
+        TenantSyncSource.crm_tenant_id == current_tenant_id(),
+        TenantSyncSource.source_system.in_(CONNECTABLE_SOURCES.values()),
+    ).order_by(TenantSyncSource.created_at.asc()).all()
+    return jsonify({"items": [_connection_dict(mapping) for mapping in mappings]})
+
+
+@bp.post("/connections/<product>/code")
+@admin_required
+def create_connect_code(product):
+    source_system = CONNECTABLE_SOURCES.get(product)
+    if not source_system:
+        return jsonify({"message": "Unknown product"}), 404
+    if TenantSyncSource.query.filter_by(crm_tenant_id=current_tenant_id(), source_system=source_system).first():
+        return jsonify({"message": "A workspace is already connected. Disconnect it first."}), 409
+    now = datetime.utcnow()
+    # Only one live code per tenant and product: generating a new one retires the old.
+    IntegrationConnectCode.query.filter_by(
+        crm_tenant_id=current_tenant_id(), source_system=source_system, used_at=None,
+    ).update({"used_at": now})
+    code = _new_connect_code()
+    expires_at = now + CONNECT_CODE_TTL
+    db.session.add(IntegrationConnectCode(
+        crm_tenant_id=current_tenant_id(),
+        source_system=source_system,
+        code_hash=_hash_connect_code(code),
+        created_by=current_user().id,
+        expires_at=expires_at,
+    ))
+    log_activity(current_user().id, "integration_connect_code_created", "integration", None, source_system)
+    db.session.commit()
+    return jsonify({"code": code, "expires_at": expires_at.isoformat() + "Z"}), 201
+
+
+@bp.delete("/connections/<int:connection_id>")
+@admin_required
+def delete_connection(connection_id):
+    mapping = TenantSyncSource.query.filter_by(id=connection_id, crm_tenant_id=current_tenant_id()).first()
+    if not mapping or mapping.source_system not in CONNECTABLE_SOURCES.values():
+        return jsonify({"message": "Connection not found"}), 404
+    label = f"{mapping.source_system}:{mapping.source_tenant_name or mapping.source_tenant_id}"
+    db.session.delete(mapping)
+    log_activity(current_user().id, "integration_disconnected", "integration", None, label)
+    db.session.commit()
+    return jsonify({"message": "Disconnected"})
+
+
+def _signed_source_request():
+    """Body of a server-to-server call from a source product, or an error response."""
+    error = verify_request()
+    if error:
+        return None, (jsonify({"message": error}), 401)
+    data = request.get_json(silent=True) or {}
+    source_system = clean(data.get("source_system"))
+    source_tenant_id = clean(data.get("source_tenant_id"))
+    if source_system not in CONNECTABLE_SOURCES.values() or not source_tenant_id:
+        return None, (jsonify({"message": "source_system and source_tenant_id are required"}), 422)
+    return data, None
+
+
+@bp.post("/connect/redeem")
+def redeem_connect_code():
+    data, error = _signed_source_request()
+    if error:
+        return error
+    source_system = clean(data["source_system"])
+    source_tenant_id = clean(data["source_tenant_id"])
+    now = datetime.utcnow()
+    record = IntegrationConnectCode.query.filter_by(
+        code_hash=_hash_connect_code(data.get("code")), source_system=source_system,
+    ).with_for_update().first()
+    if not record or record.used_at or record.expires_at < now:
+        return jsonify({"message": "This connect code is invalid or has expired. Generate a new one in CRM Settings."}), 400
+
+    existing = TenantSyncSource.query.filter_by(source_system=source_system, source_tenant_id=source_tenant_id).first()
+    if existing and existing.crm_tenant_id != record.crm_tenant_id:
+        return jsonify({"message": "This workspace is already connected to another CRM workspace. Disconnect it there first."}), 409
+    other = TenantSyncSource.query.filter_by(crm_tenant_id=record.crm_tenant_id, source_system=source_system).first()
+    if other and other.source_tenant_id != source_tenant_id:
+        return jsonify({"message": "That CRM workspace is already connected to a different workspace."}), 409
+
+    mapping = existing or TenantSyncSource(
+        crm_tenant_id=record.crm_tenant_id, source_system=source_system, source_tenant_id=source_tenant_id,
+    )
+    mapping.source_tenant_name = clean(data.get("source_tenant_name"))[:190] or None
+    db.session.add(mapping)
+    record.used_at = now
+    tenant = db.session.get(Tenant, record.crm_tenant_id)
+    db.session.add(ActivityLog(
+        user_id=None, action="integration_connected", entity_type="integration",
+        entity_name=f"{source_system}:{mapping.source_tenant_name or source_tenant_id}",
+        tenant_id=record.crm_tenant_id,
+    ))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"message": "This workspace is already connected."}), 409
+    return jsonify({"connected": True, "crm_workspace_name": tenant.name if tenant else None})
+
+
+@bp.post("/connect/status")
+def connection_status():
+    data, error = _signed_source_request()
+    if error:
+        return error
+    mapping = TenantSyncSource.query.filter_by(
+        source_system=clean(data["source_system"]), source_tenant_id=clean(data["source_tenant_id"]),
+    ).first()
+    if not mapping:
+        return jsonify({"connected": False})
+    tenant = db.session.get(Tenant, mapping.crm_tenant_id)
+    return jsonify({
+        "connected": True,
+        "crm_workspace_name": tenant.name if tenant else None,
+        "connected_at": mapping.created_at.isoformat() if mapping.created_at else None,
+    })
+
+
+@bp.post("/connect/unlink")
+def unlink_source():
+    data, error = _signed_source_request()
+    if error:
+        return error
+    mapping = TenantSyncSource.query.filter_by(
+        source_system=clean(data["source_system"]), source_tenant_id=clean(data["source_tenant_id"]),
+    ).first()
+    if mapping:
+        db.session.add(ActivityLog(
+            user_id=None, action="integration_disconnected", entity_type="integration",
+            entity_name=f"{mapping.source_system}:{mapping.source_tenant_name or mapping.source_tenant_id}",
+            tenant_id=mapping.crm_tenant_id,
+        ))
+        db.session.delete(mapping)
+        db.session.commit()
+    return jsonify({"connected": False})

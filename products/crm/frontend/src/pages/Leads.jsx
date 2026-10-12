@@ -586,10 +586,13 @@ export default function Leads() {
     api.post(`/integrations/sync/${product}`)
       .then(({ data }) => {
         const count = data.delivered ?? 0;
-        setToast({ type: "success", message: count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}` });
+        const remaining = data.remaining ?? 0;
+        const synced = count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}`;
+        const waiting = remaining > 0 ? ` · ${remaining} still waiting — click Sync again` : "";
+        setToast({ type: remaining > 0 && count === 0 ? "error" : "success", message: synced + waiting });
         if (count > 0) load();
       })
-      .catch(() => setToast({ type: "error", message: `${label} sync failed` }))
+      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || `${label} sync failed` }))
       .finally(() => setSyncingProduct(""));
   };
 

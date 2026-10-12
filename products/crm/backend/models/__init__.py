@@ -1,5 +1,5 @@
 from .tenant import Tenant
-from .tenant_sync_source import TenantSyncSource
+from .tenant_sync_source import IntegrationConnectCode, TenantSyncSource
 from .user import User
 from .lead import Lead
 from .customer import Customer
@@ -35,6 +35,7 @@ from .oauth_signup_transaction import OAuthSignupTransaction
 __all__ = [
     "Tenant",
     "TenantSyncSource",
+    "IntegrationConnectCode",
     "User",
     "Lead",
     "Customer",

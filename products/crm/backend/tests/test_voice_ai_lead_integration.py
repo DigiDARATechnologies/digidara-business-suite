@@ -42,6 +42,7 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         db.create_all()
         db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
         db.session.flush()
+        # Voice AI leads are accepted only from a workspace linked in Settings.
         db.session.add(TenantSyncSource(crm_tenant_id=1, source_system="voice_ai", source_tenant_id="1"))
         db.session.commit()
         self.client = self.app.test_client()
@@ -210,6 +211,21 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         notes = Lead.query.one().notes
         self.assertNotIn("RAW TRANSCRIPT BODY", notes)
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_unlinked_voice_workspace_is_rejected_without_legacy_fallback(self, acknowledgement):
+        response = self.post(self.voice_payload(tenant_id=999, external_id="voice-ai:call:99"))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(0, Lead.query.count())
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_linked_voice_workspace_lands_in_its_mapped_crm_tenant(self, acknowledgement):
+        db.session.add(Tenant(id=7, name="Mapped", slug="mapped", status="active"))
+        db.session.add(TenantSyncSource(crm_tenant_id=7, source_system="voice_ai", source_tenant_id="42"))
+        db.session.commit()
+        response = self.post(self.voice_payload(tenant_id=42, external_id="voice-ai:call:42"))
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(7, Lead.query.one().tenant_id)
 
 
 if __name__ == "__main__":

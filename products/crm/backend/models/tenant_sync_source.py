@@ -20,6 +20,9 @@ class TenantSyncSource(db.Model):
     crm_tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
     source_system = db.Column(db.String(40), nullable=False)
     source_tenant_id = db.Column(db.String(190), nullable=False)
+    # Display-only: the source product's own workspace name, as reported when
+    # the link was made through the one-time connect code (Settings page).
+    source_tenant_name = db.Column(db.String(190), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self):
@@ -27,3 +30,20 @@ class TenantSyncSource(db.Model):
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
         }
+
+
+class IntegrationConnectCode(db.Model):
+    """One-time code a CRM admin generates in Settings so a source product's
+    admin can link their own workspace to this CRM tenant. Only the SHA-256
+    hash is stored; the plaintext is shown once to the CRM admin."""
+
+    __tablename__ = "integration_connect_codes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    crm_tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    source_system = db.Column(db.String(40), nullable=False)
+    code_hash = db.Column(db.String(64), nullable=False, unique=True)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
