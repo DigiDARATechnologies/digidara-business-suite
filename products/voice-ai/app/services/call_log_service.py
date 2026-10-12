@@ -473,8 +473,8 @@ def finalize_call_log(
             print(f"[finalize_call_log] Lead extraction / memory update failed: {lead_err}")
 
     # Enqueue locally only -- this never sends anything to CRM by itself.
-    # Delivery is manual-trigger-only: an admin explicitly asks for a sync
-    # via POST /integrations/crm/sync (app/api/integrations.py), which is
+    # Delivery is manual-trigger-only: CRM's "Sync Voice AI" button calls
+    # POST /integrations/crm/sync (app/api/integrations.py), which is
     # the only thing that calls crm_outbox_service.deliver_pending. Do not
     # add an automatic delivery call here without checking this is still
     # wanted.

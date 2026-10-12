@@ -241,5 +241,37 @@ if __name__ == "__main__":
     unittest.main()
 
 
+
+class SyncTenantTests(unittest.TestCase):
+    """One "Sync Voice AI" click drains the queue in batches within a time budget."""
+
+    def test_keeps_sending_batches_until_the_queue_is_empty(self):
+        with patch("app.services.crm_outbox_service.deliver_pending", side_effect=[20, 20, 3, 0]) as deliver,              patch("app.services.crm_outbox_service.count_waiting", return_value=0):
+            result = crm_outbox_service.sync_tenant(MagicMock(), 42)
+        self.assertEqual(result, {"delivered": 43, "remaining": 0})
+        self.assertEqual(deliver.call_count, 4)
+        self.assertTrue(all(call.kwargs["tenant_id"] == 42 for call in deliver.call_args_list))
+
+    def test_stops_when_a_batch_makes_no_progress_and_reports_what_is_left(self):
+        with patch("app.services.crm_outbox_service.deliver_pending", return_value=0) as deliver,              patch("app.services.crm_outbox_service.count_waiting", return_value=7):
+            result = crm_outbox_service.sync_tenant(MagicMock(), 42)
+        self.assertEqual(result, {"delivered": 0, "remaining": 7})
+        deliver.assert_called_once()
+
+    def test_stops_at_the_time_budget(self):
+        with patch("app.services.crm_outbox_service.deliver_pending", return_value=20) as deliver,              patch("app.services.crm_outbox_service.count_waiting", return_value=60):
+            result = crm_outbox_service.sync_tenant(MagicMock(), 42, time_budget=0)
+        self.assertEqual(result, {"delivered": 0, "remaining": 60})
+        deliver.assert_not_called()
+
+    def test_deadline_leaves_unstarted_events_untouched(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [{"id": 1, "tenant_id": 42}]
+        with patch("app.services.crm_outbox_service.resolve_crm_credentials") as resolve:
+            delivered = crm_outbox_service.deliver_pending(conn, tenant_id=42, deadline=0)
+        self.assertEqual(delivered, 0)
+        resolve.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

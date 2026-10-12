@@ -33,3 +33,36 @@ export function useRemoveCredential() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: credentialsKey }),
   });
 }
+
+export interface CrmConnection {
+  connected: boolean;
+  crm_workspace_name: string | null;
+  connected_at?: string | null;
+}
+
+const crmConnectionKey = ["integrations", "crm-connection"] as const;
+
+export function useCrmConnection(enabled = true) {
+  return useQuery({
+    queryKey: crmConnectionKey,
+    queryFn: async () => (await api.get<CrmConnection>("/integrations/crm/connection")).data,
+    enabled,
+    retry: false,
+  });
+}
+
+export function useConnectCrm() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => (await api.post<CrmConnection>("/integrations/crm/connect", { code })).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: crmConnectionKey }),
+  });
+}
+
+export function useDisconnectCrm() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => (await api.delete<CrmConnection>("/integrations/crm/connection")).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: crmConnectionKey }),
+  });
+}

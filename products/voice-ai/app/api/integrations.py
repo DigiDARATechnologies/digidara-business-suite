@@ -68,47 +68,69 @@ def remove_credential(provider: str, admin=Depends(current_admin), db=Depends(ge
     return {"message": f"{provider.capitalize()} credentials removed; using shared defaults"}
 
 
-def _resolve_sync_tenant_id(
-    body: SyncTriggerRequest | None,
-    authorization: str | None,
-    x_sync_api_key: str | None,
-    db,
-) -> int:
-    """Two ways to trigger a sync: a logged-in Voice AI admin (existing
-    dashboard button, scoped to their own tenant automatically), or CRM
-    itself calling in with a shared service key (the "Sync Voice AI Leads"
-    button living in CRM's own UI instead) -- in which case CRM must say
-    which tenant it means, since there's no admin session to infer one
-    from. Never both trusted at once: the service key, when present and
-    configured, takes priority and is checked with a constant-time
-    comparison (not `==`) to avoid a timing side-channel on the key.
-    """
+def _require_sync_service_key(x_sync_api_key: str | None) -> None:
+    """CRM's own "Sync Voice AI" button is the only way to deliver leads --
+    there is deliberately no Voice AI dashboard trigger. Constant-time
+    comparison (not `==`) to avoid a timing side-channel on the key."""
     configured_key = (os.getenv("CRM_SYNC_TRIGGER_API_KEY") or "").strip()
-    if configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key):
-        tenant_id = body.tenant_id if body else None
-        if not tenant_id:
-            raise HTTPException(422, "tenant_id is required when authenticating with X-Sync-Api-Key")
-        return tenant_id
-    admin = current_admin(authorization=authorization, db=db)
-    return admin["tenant_id"]
+    if not (configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key)):
+        raise HTTPException(401, "Invalid or missing X-Sync-Api-Key")
 
 
 @router.post("/crm/sync")
 def sync_crm_now(
     body: SyncTriggerRequest | None = None,
-    authorization: str | None = Header(default=None),
     x_sync_api_key: str | None = Header(default=None, alias="X-Sync-Api-Key"),
     db=Depends(get_db),
 ):
-    """Manually deliver pending CRM events now, instead of waiting on a
-    schedule -- there is no background worker; delivery only ever happens
-    when this is explicitly called, either from Voice AI's own dashboard
-    or from CRM's "Sync Voice AI Leads" button."""
+    """Deliver this tenant's pending CRM events now -- only when CRM's
+    "Sync Voice AI" button calls in. There is no background worker; the
+    tenant_id comes from CRM's own tenant_sync_sources link for the CRM
+    workspace that clicked, and CRM independently rejects any lead whose
+    tenant is not linked to a CRM workspace."""
     from app.services import crm_outbox_service
 
-    tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
-    delivered = crm_outbox_service.deliver_pending(db, tenant_id=tenant_id)
-    return {"delivered": delivered}
+    _require_sync_service_key(x_sync_api_key)
+    tenant_id = body.tenant_id if body else None
+    if not tenant_id:
+        raise HTTPException(422, "tenant_id is required")
+    return crm_outbox_service.sync_tenant(db, tenant_id)
+
+
+class CrmConnectRequest(BaseModel):
+    code: str
+
+
+def _crm_connection_call(fn, *args):
+    from app.services.crm_connection_service import CrmConnectionError
+
+    try:
+        return fn(*args)
+    except CrmConnectionError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+
+@router.get("/crm/connection")
+def crm_connection_status(admin=Depends(current_admin)):
+    """Settings page: is this workspace linked to a DigiDARA CRM workspace?"""
+    from app.services import crm_connection_service
+
+    return _crm_connection_call(crm_connection_service.get_status, admin["tenant_id"])
+
+
+@router.post("/crm/connect")
+def crm_connect(data: CrmConnectRequest, admin=Depends(current_admin), db=Depends(get_db)):
+    """One-time manual link: redeem the connect code generated in CRM Settings."""
+    from app.services import crm_connection_service
+
+    return _crm_connection_call(crm_connection_service.connect, db, admin["tenant_id"], data.code)
+
+
+@router.delete("/crm/connection")
+def crm_disconnect(admin=Depends(current_admin)):
+    from app.services import crm_connection_service
+
+    return _crm_connection_call(crm_connection_service.disconnect, admin["tenant_id"])
 
 
 @router.post("/crm/call")
@@ -127,9 +149,7 @@ def trigger_call_from_crm(
     CRM-only: there is no logged-in-admin equivalent for this action, so the
     shared service key is required, not optional.
     """
-    configured_key = (os.getenv("CRM_SYNC_TRIGGER_API_KEY") or "").strip()
-    if not (configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key)):
-        raise HTTPException(401, "Invalid or missing X-Sync-Api-Key")
+    _require_sync_service_key(x_sync_api_key)
 
     from app.services import customer_service, telephony_service
 

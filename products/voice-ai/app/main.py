@@ -45,9 +45,9 @@ async def lifespan(app: FastAPI):
     # CRM delivery is manual-trigger-only, by design: nothing pushes to CRM
     # on its own. A completed call still enqueues a durable, local outbox
     # row (crm_outbox_service.enqueue_completed_call, called from
-    # call_log_service.py), but actually sending it requires an explicit
-    # admin action -- POST /integrations/crm/sync (see app/api/
-    # integrations.py). There is deliberately no background worker here
+    # call_log_service.py), but actually sending it requires a click on
+    # CRM's "Sync Voice AI" button -- POST /integrations/crm/sync with the
+    # service key (see app/api/integrations.py). There is deliberately no background worker here
     # anymore; do not reintroduce one without checking this is still
     # wanted.
 

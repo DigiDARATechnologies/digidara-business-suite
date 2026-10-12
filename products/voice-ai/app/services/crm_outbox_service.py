@@ -126,14 +126,16 @@ def _crm_signature(secret: str, timestamp: str, body: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
 
 
-def deliver_pending(db: Any, limit: int = 20, tenant_id: int | None = None) -> int:
+def deliver_pending(db: Any, limit: int = 20, tenant_id: int | None = None, deadline: float | None = None) -> int:
     """Attempt pending events. Failures remain observable and retryable.
 
     Delivery is manual-trigger-only (no background worker calls this on a
     timer -- see app/main.py) -- an admin explicitly asks for a sync via
     POST /integrations/crm/sync. `tenant_id`, when given, scopes delivery
     to that tenant only, so one tenant's manual "sync now" click can never
-    push another tenant's data as a side effect.
+    push another tenant's data as a side effect. `deadline` (a
+    time.monotonic() value) stops before starting the next event once
+    passed; anything not attempted stays pending, untouched.
     """
     cursor = db.cursor()
     if tenant_id is not None:
@@ -151,6 +153,8 @@ def deliver_pending(db: Any, limit: int = 20, tenant_id: int | None = None) -> i
         )
     delivered = 0
     for event in cursor.fetchall():
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         credentials = resolve_crm_credentials(db, int(event["tenant_id"]))
         endpoint = credentials["endpoint"]
         secret = credentials["signing_secret"]
@@ -203,3 +207,27 @@ def deliver_pending(db: Any, limit: int = 20, tenant_id: int | None = None) -> i
             )
     db.commit()
     return delivered
+
+
+def count_waiting(db: Any, tenant_id: int) -> int:
+    """Events not yet delivered for this tenant, including ones waiting out a retry delay."""
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT COUNT(*) AS waiting FROM crm_outbox_events WHERE tenant_id=%s AND status IN ('pending','failed')",
+        (tenant_id,),
+    )
+    return int((cursor.fetchone() or {}).get("waiting") or 0)
+
+
+def sync_tenant(db: Any, tenant_id: int, time_budget: float = 8.0, batch_size: int = 20) -> dict[str, int]:
+    """One "Sync Voice AI" click: deliver this tenant's queue in batches until
+    it is empty, a batch makes no progress, or the time budget is spent (CRM
+    waits for this response), then report what is still waiting."""
+    deadline = time.monotonic() + time_budget
+    delivered = 0
+    while time.monotonic() < deadline:
+        sent = deliver_pending(db, limit=batch_size, tenant_id=tenant_id, deadline=deadline)
+        delivered += sent
+        if sent == 0:
+            break
+    return {"delivered": delivered, "remaining": count_waiting(db, tenant_id)}
