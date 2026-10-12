@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from typing import List, Optional
 
 from app.database.db import get_db
-from app.api.auth import current_user
+from app.api.auth import current_user, require_permission
 from app.schemas.lead_score import LeadScoreRequest
 from app.services.lead_scoring import calculate_lead_score
 from app.api.pagination import Limit, Skip
@@ -26,7 +26,7 @@ def list_lead_qualifications(
     qualification: Optional[str] = None,
     limit: Limit = 100,
     skip: Skip = 0,
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("leads", "view"), ("customers", "view"))),
     db=Depends(get_db)
 ):
     """
@@ -61,7 +61,7 @@ def list_lead_qualifications(
 
 @router.get("/customer-memory/{customer_id}", summary="Get structured memory for a customer")
 def get_customer_memory(
-    customer_id: int, admin=Depends(current_user), db=Depends(get_db),
+    customer_id: int, admin=Depends(require_permission(("leads", "view"), ("customers", "view"))), db=Depends(get_db),
 ):
     """
     Returns the structured memory record for a customer: their confirmed

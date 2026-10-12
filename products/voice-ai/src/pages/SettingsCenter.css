@@ -1,0 +1,97 @@
+.settings-shell {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.settings-menu {
+  position: sticky;
+  top: 90px;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+}
+
+.settings-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-menu button:hover { background: var(--surface-2); color: var(--ink); }
+.settings-menu button.active { background: var(--accent-soft); color: var(--accent); }
+.settings-menu button svg { flex: none; }
+.settings-menu strong { display: block; font-size: 14px; color: inherit; }
+.settings-menu small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+
+.settings-content { display: grid; gap: 16px; min-width: 0; }
+
+.settings-panel { padding: 22px 24px; min-width: 0; }
+.settings-panel-head { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.settings-panel-head h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.settings-panel-head p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.settings-panel form,
+.settings-panel > div { max-width: 100%; }
+
+/* Lead webhook layout inside its panel */
+.webhook-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.webhook-url code {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12px;
+}
+.webhook-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.webhook-box { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); min-width: 0; }
+.webhook-box h3 { margin: 0 0 4px; font-size: 14px; font-weight: 800; }
+.webhook-tiers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 12px 0 14px; font-size: 13px; }
+.webhook-tiers label { display: flex; align-items: center; gap: 8px; }
+.webhook-log { display: grid; gap: 8px; margin-top: 10px; font-size: 12px; }
+.webhook-log li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.webhook-log li:last-child { border-bottom: 0; }
+.webhook-log .meta { color: var(--muted); }
+.webhook-log .error { color: var(--danger, #dc2626); word-break: break-word; }
+
+@media (max-width: 1100px) {
+  .webhook-columns { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 767px) {
+  .settings-shell { grid-template-columns: 1fr; }
+  .settings-menu { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-menu small { display: none; }
+  .settings-menu button { justify-content: center; flex-direction: column; text-align: center; gap: 6px; }
+}
+
+/* Settings > Permissions */
+.permissions-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.permissions-roles { display: inline-flex; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.permissions-roles button { padding: 7px 16px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; }
+.permissions-roles button.active { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / 0.08); }
+.permissions-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+.permissions-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.permissions-table th { padding: 10px 14px; text-align: left; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.permissions-table td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.permissions-table tr:last-child td { border-bottom: 0; }
+.permissions-table td:first-child { width: 34%; min-width: 180px; }
+.permissions-table td strong { display: block; color: var(--ink); }
+.permissions-table td small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.permissions-table tr.is-off td:first-child strong { color: var(--muted); }
+.permissions-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.permissions-actions label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); cursor: pointer; white-space: nowrap; }
+.permissions-actions label.on { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--accent-soft); color: var(--accent); }
+.permissions-actions input { margin: 0; }

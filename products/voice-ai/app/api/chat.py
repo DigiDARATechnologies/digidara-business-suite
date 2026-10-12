@@ -9,7 +9,7 @@ from app.services.groq_service import generate_response
 from app.services.campaign_service import get_campaign_prompt
 from app.services.conversation_service import save_conversation
 from app.database.db import get_db
-from app.api.auth import MEMBER_ROLE_CODES, current_admin, current_user
+from app.api.auth import MEMBER_ROLE_CODES, current_admin, current_user, require_permission
 from app.services import customer_service
 from app.services.chatbot_knowledge import build_chatbot_knowledge
 from app.services import assistant_tools
@@ -18,7 +18,8 @@ from app.services.tenant_branch_service import build_branches_context, list_bran
 from app.api.request_limits import rate_limit
 from app.services.shared_usage_service import record_shared_service_usage
 
-router = APIRouter(tags=["AI"], dependencies=[Depends(current_admin)])
+# Playground routes: each one checks the ("playground", "use") permission.
+router = APIRouter(tags=["AI"], dependencies=[Depends(current_user)])
 # Every signed-in member can use the dashboard assistant, not only admins.
 assistant_router = APIRouter(tags=["AI"])
 
@@ -302,7 +303,7 @@ def put_assistant_settings(data: AssistantSettings, admin=Depends(current_admin)
 
 @router.post("/ai/chat/{campaign_id}", dependencies=[Depends(rate_limit("ai-chat", 20))])
 def chat(
-    campaign_id: int, data: ChatRequest, admin=Depends(current_admin),
+    campaign_id: int, data: ChatRequest, admin=Depends(require_permission(("playground", "use"))),
     db=Depends(get_db),
 ):
     prompt = get_campaign_prompt(
@@ -334,7 +335,7 @@ def chat(
 @router.post("/ai/chat/{campaign_id}/{customer_id}", dependencies=[Depends(rate_limit("ai-chat", 20))])
 def chat_with_customer(
     campaign_id: int, customer_id: int, data: ChatRequest,
-    admin=Depends(current_admin), db=Depends(get_db),
+    admin=Depends(require_permission(("playground", "use"))), db=Depends(get_db),
 ):
     tenant_id = admin["tenant_id"]
     prompt = get_campaign_prompt(

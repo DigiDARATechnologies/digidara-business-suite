@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
 import { AdminRoute, ProtectedRoute } from "./components/layout/ProtectedRoute";
+import { PermissionRoute } from "./components/layout/PermissionRoute";
 import { BulkCalling } from "./pages/BulkCalling";
 import { Calls } from "./pages/Calls";
 import { Campaigns } from "./pages/Campaigns";
@@ -29,25 +30,47 @@ export default function App() {
         <Route path="/onboarding" element={<AdminOnboarding />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            {/* Agent-accessible: every endpoint behind these accepts the agent role. */}
-            <Route path="/customers" element={<Customers />} />
-            <Route path="/customers/:id" element={<Customer360 />} />
-            <Route path="/campaigns" element={<Campaigns />} />
-            <Route path="/campaigns/new" element={<CampaignBuilder />} />
-            <Route path="/campaigns/:id/edit" element={<CampaignBuilder />} />
-            <Route path="/leads" element={<LeadsPipeline />} />
-            <Route path="/live-calls" element={<LiveOperations />} />
-            <Route path="/calls" element={<Calls />} />
-            <Route path="/calls/:id" element={<CallDetail />} />
-            <Route path="/bulk-calling" element={<BulkCalling />} />
-            <Route path="/lead-scoring" element={<LeadScoring />} />
-            {/* Admin-only: their endpoints answer an agent with 403 (BUG-003). */}
-            <Route element={<AdminRoute />}>
+            {/* Agents: each page follows Settings > Permissions (admins see everything). */}
+            <Route element={<PermissionRoute page="customers" />}>
+              <Route path="/customers" element={<Customers />} />
+              <Route path="/customers/:id" element={<Customer360 />} />
+            </Route>
+            <Route element={<PermissionRoute page="campaigns" />}>
+              <Route path="/campaigns" element={<Campaigns />} />
+            </Route>
+            <Route element={<PermissionRoute page="campaigns" action="create" />}>
+              <Route path="/campaigns/new" element={<CampaignBuilder />} />
+            </Route>
+            <Route element={<PermissionRoute page="campaigns" action="update" />}>
+              <Route path="/campaigns/:id/edit" element={<CampaignBuilder />} />
+            </Route>
+            <Route element={<PermissionRoute page="leads" />}>
+              <Route path="/leads" element={<LeadsPipeline />} />
+              <Route path="/lead-scoring" element={<LeadScoring />} />
+            </Route>
+            <Route element={<PermissionRoute page="calls" />}>
+              <Route path="/live-calls" element={<LiveOperations />} />
+              <Route path="/calls" element={<Calls />} />
+              <Route path="/calls/:id" element={<CallDetail />} />
+            </Route>
+            <Route element={<PermissionRoute page="bulk_calling" />}>
+              <Route path="/bulk-calling" element={<BulkCalling />} />
+            </Route>
+            <Route element={<PermissionRoute page="dashboard" />}>
               <Route path="/dashboard" element={<OverviewPage />} />
-              <Route path="/playground" element={<PlaygroundLab />} />
+            </Route>
+            <Route element={<PermissionRoute page="analytics" />}>
               <Route path="/analytics" element={<Analytics />} />
-              <Route path="/knowledge-base" element={<KnowledgeBase />} />
+            </Route>
+            <Route element={<PermissionRoute page="playground" action="use" />}>
+              <Route path="/playground" element={<PlaygroundLab />} />
+            </Route>
+            <Route element={<PermissionRoute page="knowledge_base" />}>
               <Route path="/my-knowledge-base" element={<TenantKnowledgeBase />} />
+            </Route>
+            {/* Always admin-only: account-level settings and the shared DigiDARA KB. */}
+            <Route element={<AdminRoute />}>
+              <Route path="/knowledge-base" element={<KnowledgeBase />} />
               <Route path="/integrations/plivo-number" element={<PlivoProvisioning />} />
               <Route path="/team" element={<AdminPage type="team" />} />
               <Route path="/billing" element={<AdminPage type="billing" />} />

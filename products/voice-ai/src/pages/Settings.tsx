@@ -87,6 +87,44 @@ export function AssistantAccessCard() {
         The assistant is read-only. Admins always see customer names, phone numbers, call summaries and transcripts in its answers;
         choose whether other roles can too. Without access they get counts and stats only.
       </p>
+      <AssistantAccessOptions roles={roles} configurable={configurable} saving={saving} toggle={toggle} />
+    </Card>
+  );
+}
+
+/** Settings > AI assistant: the same controls without the card chrome. */
+export function AssistantAccessSettings() {
+  const [roles, setRoles] = useState<string[]>([]);
+  const [configurable, setConfigurable] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.get("/assistant/settings")
+      .then(({ data }) => { setRoles(data.personal_data_roles || []); setConfigurable(data.configurable_roles || []); })
+      .catch(() => {});
+  }, []);
+
+  async function toggle(role: string, allowed: boolean) {
+    const next = allowed ? [...roles, role] : roles.filter((r) => r !== role);
+    setSaving(true);
+    try {
+      const { data } = await api.put("/assistant/settings", { personal_data_roles: next });
+      setRoles(data.personal_data_roles || []);
+      toast.success("Assistant access updated");
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <AssistantAccessOptions roles={roles} configurable={configurable} saving={saving} toggle={toggle} />;
+}
+
+function AssistantAccessOptions({ roles, configurable, saving, toggle }: {
+  roles: string[]; configurable: string[]; saving: boolean; toggle: (role: string, allowed: boolean) => void;
+}) {
+  return (
       <div className="mt-3 space-y-2">
         {configurable.map((role) => (
           <label key={role} className="flex items-center gap-2 text-sm">
@@ -94,7 +132,7 @@ export function AssistantAccessCard() {
             <span>Allow <b>{role}</b> users to see customer details</span>
           </label>
         ))}
+        {!configurable.length && <p className="text-sm text-slate-500">No other roles to configure.</p>}
       </div>
-    </Card>
   );
 }

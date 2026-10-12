@@ -13,7 +13,7 @@ from app.schemas.call import CallStartRequest, CallStartResponse, SheetCallReque
 from app.schemas.call_log import CallLogResponse
 from app.services.call_guardrail_service import with_call_guardrails
 from app.services import customer_service, campaign_service, telephony_service, call_log_service, google_sheets_service, bulk_upload_service
-from app.api.auth import current_user
+from app.api.auth import current_user, require_permission
 from app.services.telephony import get_telephony_provider
 from app.services import audio_utils
 from app.services.conversation_service import save_conversation
@@ -322,7 +322,7 @@ def get_say_xml(text: str, lang_code: str) -> str:
     return f'<Say voice="{voice}" language="{lang_code}">{escaped_text}</Say>'
 
 
-@router.post("/calls/start", dependencies=[Depends(current_user)])
+@router.post("/calls/start", dependencies=[Depends(require_permission(("calls", "place")))])
 def start_call_without_customer_context(phone_number: str):
     raise HTTPException(
         status_code=400,
@@ -336,12 +336,12 @@ def start_call_without_customer_context(phone_number: str):
     "/calls/start/{customer_id}/{campaign_id}",
     summary="Start outbound call for customer and campaign",
     description="Loads customer and campaign context, then places a provider-neutral outbound call.",
-    dependencies=[Depends(current_user), Depends(rate_limit("call-start", 30))],
+    dependencies=[Depends(require_permission(("calls", "place"))), Depends(rate_limit("call-start", 30))],
 )
 def start_outbound_call(
     customer_id: int,
     campaign_id: int,
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("calls", "place"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     tenant_id = admin["tenant_id"]
@@ -535,11 +535,11 @@ def _trigger_campaign_rows(
     "/calls/run-sheet",
     summary="Trigger calls from Google Sheets data",
     description="Reads name, ph.no, and language from a Google Sheet, creates customers, and runs outbound calls.",
-    dependencies=[Depends(current_user), Depends(rate_limit("bulk-calling", 10))],
+    dependencies=[Depends(require_permission(("bulk_calling", "run"))), Depends(rate_limit("bulk-calling", 10))],
 )
 def run_sheet(
     request_data: SheetCallRequest,
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("bulk_calling", "run"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     tenant_id = admin["tenant_id"]
@@ -573,12 +573,12 @@ def run_sheet(
     summary="Trigger calls from an uploaded Excel/CSV file",
     description="Parses an uploaded .csv or .xlsx lead list and runs the same "
     "campaign trigger flow as /calls/run-sheet, without needing Google Sheets access.",
-    dependencies=[Depends(current_user), Depends(rate_limit("bulk-calling", 10))],
+    dependencies=[Depends(require_permission(("bulk_calling", "run"))), Depends(rate_limit("bulk-calling", 10))],
 )
 async def run_upload(
     campaign_id: int = Form(...),
     file: UploadFile = File(...),
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("bulk_calling", "run"))),
     db: pymysql.Connection = Depends(get_db),
 ):
     tenant_id = admin["tenant_id"]
@@ -627,9 +627,9 @@ async def run_upload(
     description="Re-reads the sheet's Name/Phone/Language/Status columns so the "
     "Bulk Calling UI can show which row is queued, ongoing, or done without "
     "the operator having to open the spreadsheet itself.",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("bulk_calling", "view")))],
 )
-def sheet_status(sheet_url: str, user=Depends(current_user)):
+def sheet_status(sheet_url: str, user=Depends(require_permission(("bulk_calling", "view")))):
     try:
         if bulk_upload_service.is_upload_reference(sheet_url):
             rows = bulk_upload_service.read_rows(sheet_url, tenant_id=user["tenant_id"])
@@ -661,9 +661,9 @@ def sheet_status(sheet_url: str, user=Depends(current_user)):
     "unlike a Google Sheet the operator can just re-open — this generates a "
     "fresh .xlsx with each row's original data plus the actual call outcome "
     "(status, duration, summary, lead score, qualification).",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("bulk_calling", "view")))],
 )
-def bulk_upload_export(sheet_url: str, user=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+def bulk_upload_export(sheet_url: str, user=Depends(require_permission(("bulk_calling", "view"))), db: pymysql.Connection = Depends(get_db)):
     if not bulk_upload_service.is_upload_reference(sheet_url):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -686,18 +686,18 @@ def bulk_upload_export(sheet_url: str, user=Depends(current_user), db: pymysql.C
 @router.get(
     "/calls/bulk-uploads",
     summary="List uploaded bulk-calling files with their progress",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("bulk_calling", "view")))],
 )
-def list_bulk_uploads(user=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+def list_bulk_uploads(user=Depends(require_permission(("bulk_calling", "view"))), db: pymysql.Connection = Depends(get_db)):
     return {"uploads": bulk_upload_service.list_uploads(db, tenant_id=user["tenant_id"])}
 
 
 @router.delete(
     "/calls/bulk-uploads/{upload_id}",
     summary="Delete an uploaded file; its remaining rows are not called. Call history is kept.",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("bulk_calling", "delete")))],
 )
-def delete_bulk_upload(upload_id: str, user=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+def delete_bulk_upload(upload_id: str, user=Depends(require_permission(("bulk_calling", "delete"))), db: pymysql.Connection = Depends(get_db)):
     try:
         deleted = bulk_upload_service.delete_upload(db, upload_id, tenant_id=user["tenant_id"])
     except bulk_upload_service.UploadInProgress:
@@ -715,13 +715,13 @@ def delete_bulk_upload(upload_id: str, user=Depends(current_user), db: pymysql.C
     response_model=List[CallLogResponse],
     summary="Retrieve all call logs",
     description="Fetches a list of all call logs with pagination support.",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("calls", "view"), ("customers", "view"), ("leads", "view"), ("dashboard", "view"), ("analytics", "view")))],
 )
 def read_call_logs(
     skip: Skip = 0,
     limit: Limit = 100,
     customer_id: Annotated[Optional[int], Query(ge=1, le=2_147_483_647)] = None,
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("calls", "view"), ("customers", "view"), ("leads", "view"), ("dashboard", "view"), ("analytics", "view"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     # The Live Calls screen polls this endpoint. Reconcile only answered calls
@@ -746,11 +746,11 @@ def read_call_logs(
     response_model=CallLogResponse,
     summary="Retrieve a specific call log by ID",
     description="Fetches details of a specific call log by its database ID.",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("calls", "view"), ("customers", "view"), ("leads", "view")))],
 )
 def read_call_log(
     id: int,
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("calls", "view"), ("customers", "view"), ("leads", "view"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     log = call_log_service.get_call_log_by_id(db, id, admin["tenant_id"])
@@ -764,10 +764,10 @@ def read_call_log(
 @router.get(
     "/calls/logs/{id}/recording",
     summary="Securely proxy the provider recording",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("calls", "recordings")))],
 )
 def read_call_recording(
-    id: int, enhanced: bool = True, admin=Depends(current_user),
+    id: int, enhanced: bool = True, admin=Depends(require_permission(("calls", "recordings"))),
     db: pymysql.Connection = Depends(get_db),
 ):
     log = call_log_service.get_call_log_by_id(db, id, admin["tenant_id"])
@@ -827,10 +827,10 @@ def read_call_recording(
 @router.post(
     "/calls/logs/{id}/terminate",
     summary="Terminate an active provider call",
-    dependencies=[Depends(current_user)],
+    dependencies=[Depends(require_permission(("calls", "terminate")))],
 )
 def terminate_call(
-    id: int, admin=Depends(current_user), db: pymysql.Connection = Depends(get_db),
+    id: int, admin=Depends(require_permission(("calls", "terminate"))), db: pymysql.Connection = Depends(get_db),
 ):
     log = call_log_service.get_call_log_by_id(db, id, admin["tenant_id"])
     if not log:

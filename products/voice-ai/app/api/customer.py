@@ -2,7 +2,7 @@ import pymysql
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List, Optional
 from app.database.db import get_db
-from app.api.auth import current_admin, current_user
+from app.api.auth import current_admin, current_user, require_permission
 from app.schemas.customer import CustomerCreate, CustomerUpdate, CustomerResponse
 from app.services import customer_fields_service, customer_service
 from pydantic import BaseModel, Field
@@ -19,7 +19,7 @@ router = APIRouter(dependencies=[Depends(current_user)])
 )
 def create_customer(
     customer_in: CustomerCreate, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("customers", "create"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     try:
@@ -63,7 +63,7 @@ def create_customer(
 def read_customers(
     skip: Skip = 0,
     limit: Limit = 100,
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("customers", "view"), ("calls", "place"), ("bulk_calling", "view"), ("leads", "view"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     return customer_service.get_all_customers(
@@ -77,7 +77,7 @@ class FieldDefinitionIn(BaseModel):
 
 
 @router.get("/customers/fields", summary="List this workspace's custom customer fields")
-def list_customer_fields(admin=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+def list_customer_fields(admin=Depends(require_permission(("customers", "view"), ("leads", "view"))), db: pymysql.Connection = Depends(get_db)):
     return customer_fields_service.list_definitions(db, admin["tenant_id"])
 
 
@@ -122,7 +122,7 @@ def delete_customer_field(field_id: int, admin=Depends(current_admin), db: pymys
 )
 def read_customer(
     id: int, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("customers", "view"), ("calls", "view"), ("leads", "view"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     customer = customer_service.get_customer_by_id(db, id, admin["tenant_id"])
@@ -142,7 +142,7 @@ def read_customer(
 def update_customer(
     id: int, 
     customer_in: CustomerUpdate, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("customers", "update"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     # Check if target customer exists
@@ -194,7 +194,7 @@ def update_customer(
 )
 def delete_customer(
     id: int, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("customers", "delete"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     success = customer_service.delete_customer(db, id, admin["tenant_id"])

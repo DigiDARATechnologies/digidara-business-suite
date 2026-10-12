@@ -113,6 +113,55 @@ def current_user(authorization: str | None = Header(default=None), db=Depends(ge
         raise HTTPException(403, "Team member access required")
     return user
 
+def require_permission(*checks: tuple[str, str]):
+    """Dependency: admin always passes; an agent needs at least one of the
+    (page, action) permissions from Settings > Permissions. Agent defaults
+    equal the old current_user access, so behaviour is unchanged until an
+    admin edits the grid."""
+    from app.services import permissions_service
+
+    def dependency(user=Depends(current_user), db=Depends(get_db)):
+        if not any(permissions_service.allowed(db, user, page, action) for page, action in checks):
+            raise HTTPException(403, "Your role does not have permission for this. Ask an admin to allow it in Settings > Permissions.")
+        return user
+
+    return dependency
+
+
+class AgentPermissionsInput(BaseModel):
+    permissions: dict[str, dict[str, bool]]
+
+
+@router.get("/permissions/me")
+def my_permissions(user=Depends(current_user), db=Depends(get_db)):
+    from app.services import permissions_service
+
+    return {"role": user["role_code"], "permissions": permissions_service.matrix(db, int(user["tenant_id"]), user["role_code"])}
+
+
+@router.get("/permissions")
+def list_permissions(admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import permissions_service
+
+    return permissions_service.configuration(db, int(admin["tenant_id"]))
+
+
+@router.put("/permissions/agent")
+def save_agent_permissions(data: AgentPermissionsInput, admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import permissions_service
+
+    permissions_service.save_agent_matrix(db, int(admin["tenant_id"]), data.permissions)
+    return permissions_service.configuration(db, int(admin["tenant_id"]))
+
+
+@router.post("/permissions/agent/reset")
+def reset_agent_permissions(admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import permissions_service
+
+    permissions_service.reset_agent_matrix(db, int(admin["tenant_id"]))
+    return permissions_service.configuration(db, int(admin["tenant_id"]))
+
+
 @router.get("/auth/status")
 def auth_status(db=Depends(get_db)):
     cur=db.cursor(); cur.execute("SELECT COUNT(*) total FROM app_users WHERE role_code='admin' AND password_hash IS NOT NULL")

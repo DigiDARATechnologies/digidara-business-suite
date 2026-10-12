@@ -15,7 +15,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
-from app.api.auth import current_admin
+from app.api.auth import require_permission
 from app.database.db import get_db
 from app.services import tenant_branch_service, tenant_knowledge_service
 from app.api.request_limits import MAX_UPLOAD_BYTES, rate_limit
@@ -79,7 +79,7 @@ class DeleteResult(BaseModel):
 
 
 @router.get("/documents", response_model=List[TenantDocumentOut], summary="List this tenant's own documents")
-def list_documents(admin: dict = Depends(current_admin), db=Depends(get_db)):
+def list_documents(admin: dict = Depends(require_permission(("knowledge_base", "view"))), db=Depends(get_db)):
     rows = tenant_knowledge_service.list_documents(db, admin["tenant_id"])
     return [
         TenantDocumentOut(
@@ -107,7 +107,7 @@ async def add_document(
     campaign_id: Optional[str] = Form(
         None, description="Limit this document to one campaign's calls; empty = every call",
     ),
-    admin: dict = Depends(current_admin),
+    admin: dict = Depends(require_permission(("knowledge_base", "manage"))),
     db=Depends(get_db),
 ):
     """
@@ -179,7 +179,7 @@ class SynonymOut(BaseModel):
 
 
 @router.get("/synonyms", response_model=List[SynonymOut], summary="List this tenant's search synonyms")
-def list_synonyms(admin: dict = Depends(current_admin), db=Depends(get_db)):
+def list_synonyms(admin: dict = Depends(require_permission(("knowledge_base", "view"))), db=Depends(get_db)):
     rows = tenant_knowledge_service.list_synonyms(db, admin["tenant_id"])
     return [
         SynonymOut(id=row["id"], lang=row["lang"], term=row["term"], expansion=row["expansion"])
@@ -192,7 +192,7 @@ def list_synonyms(admin: dict = Depends(current_admin), db=Depends(get_db)):
     response_model=SynonymOut,
     summary="Add or replace one of this tenant's search synonyms",
 )
-def upsert_synonym(body: SynonymIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+def upsert_synonym(body: SynonymIn, admin: dict = Depends(require_permission(("knowledge_base", "manage"))), db=Depends(get_db)):
     """Teaches the live call lookup that a word callers use means something
     your documents say differently -- for this tenant only."""
     lang = body.lang.strip().lower()
@@ -217,13 +217,13 @@ def upsert_synonym(body: SynonymIn, admin: dict = Depends(current_admin), db=Dep
 
 
 @router.delete("/synonyms/{synonym_id}", response_model=DeleteResult, summary="Delete one of this tenant's search synonyms")
-def delete_synonym(synonym_id: int, admin: dict = Depends(current_admin), db=Depends(get_db)):
+def delete_synonym(synonym_id: int, admin: dict = Depends(require_permission(("knowledge_base", "manage"))), db=Depends(get_db)):
     deleted = tenant_knowledge_service.delete_synonym(db, admin["tenant_id"], synonym_id)
     return DeleteResult(doc_id=str(synonym_id), deleted=deleted)
 
 
 @router.delete("/documents/{doc_id}", response_model=DeleteResult, summary="Delete one of this tenant's own documents")
-def delete_document(doc_id: str, admin: dict = Depends(current_admin), db=Depends(get_db)):
+def delete_document(doc_id: str, admin: dict = Depends(require_permission(("knowledge_base", "manage"))), db=Depends(get_db)):
     deleted = tenant_knowledge_service.delete_document(db, admin["tenant_id"], doc_id)
     return DeleteResult(doc_id=doc_id, deleted=deleted)
 
@@ -252,7 +252,7 @@ def _clean_branch(body: BranchIn) -> dict:
 
 
 @router.get("/branches", response_model=List[BranchOut], summary="List this tenant's branches")
-def list_branches(admin: dict = Depends(current_admin), db=Depends(get_db)):
+def list_branches(admin: dict = Depends(require_permission(("knowledge_base", "view"))), db=Depends(get_db)):
     """Every branch is given to the AI on every call -- never searched -- so
     callers always get the right address, phone and hours."""
     return [BranchOut(**row) for row in tenant_branch_service.list_branches(db, admin["tenant_id"])]
@@ -260,12 +260,12 @@ def list_branches(admin: dict = Depends(current_admin), db=Depends(get_db)):
 
 @router.post("/branches", response_model=BranchOut, status_code=status.HTTP_201_CREATED,
              summary="Add a branch", dependencies=[Depends(rate_limit("kb-write", 20))])
-def create_branch(body: BranchIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+def create_branch(body: BranchIn, admin: dict = Depends(require_permission(("knowledge_base", "manage"))), db=Depends(get_db)):
     return BranchOut(**tenant_branch_service.create_branch(db, admin["tenant_id"], _clean_branch(body)))
 
 
 @router.put("/branches/{branch_id}", response_model=BranchOut, summary="Update a branch")
-def update_branch(branch_id: int, body: BranchIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+def update_branch(branch_id: int, body: BranchIn, admin: dict = Depends(require_permission(("knowledge_base", "manage"))), db=Depends(get_db)):
     row = tenant_branch_service.update_branch(db, admin["tenant_id"], branch_id, _clean_branch(body))
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Branch not found")
@@ -273,6 +273,6 @@ def update_branch(branch_id: int, body: BranchIn, admin: dict = Depends(current_
 
 
 @router.delete("/branches/{branch_id}", response_model=DeleteResult, summary="Delete a branch")
-def delete_branch(branch_id: int, admin: dict = Depends(current_admin), db=Depends(get_db)):
+def delete_branch(branch_id: int, admin: dict = Depends(require_permission(("knowledge_base", "manage"))), db=Depends(get_db)):
     deleted = tenant_branch_service.delete_branch(db, admin["tenant_id"], branch_id)
     return DeleteResult(doc_id=str(branch_id), deleted=deleted)

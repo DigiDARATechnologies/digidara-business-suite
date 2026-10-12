@@ -40,7 +40,7 @@ class ServiceQueryTests(unittest.TestCase):
 
 class EndpointTests(unittest.TestCase):
     def setUp(self):
-        app.dependency_overrides[current_user] = lambda: {"tenant_id": 7, "id": 1}
+        app.dependency_overrides[current_user] = lambda: {"tenant_id": 7, "id": 1, "role_code": "admin"}
         app.dependency_overrides[get_db] = lambda: MagicMock()
         self.addCleanup(app.dependency_overrides.clear)
         self.client = TestClient(app, raise_server_exceptions=False)

@@ -7,18 +7,19 @@ import os
 
 from fastapi import APIRouter, Depends
 from app.database.db import get_db
-from app.api.auth import current_admin
+from app.api.auth import current_admin, current_user, require_permission
 from app.services.usage_cost_service import provider_cost_summary
 from app.api.pagination import Limit, Skip
 
-router = APIRouter(tags=["Insights"], dependencies=[Depends(current_admin)])
+# Members reach this router; each route checks admin or its Settings > Permissions entry.
+router = APIRouter(tags=["Insights"], dependencies=[Depends(current_user)])
 
 def one(cursor, sql, args=()):
     cursor.execute(sql, args)
     return cursor.fetchone() or {}
 
 @router.get("/dashboard/summary")
-def dashboard_summary(admin=Depends(current_admin), db=Depends(get_db)):
+def dashboard_summary(admin=Depends(require_permission(("dashboard", "view"), ("analytics", "view"))), db=Depends(get_db)):
     tenant_id = admin["tenant_id"]
     cur = db.cursor()
     customers = one(cur, "SELECT COUNT(*) total FROM customers WHERE tenant_id=%s AND deleted_at IS NULL", (tenant_id,))
@@ -113,7 +114,7 @@ def usage_summary(admin=Depends(current_admin), db=Depends(get_db)):
     }
 
 @router.get("/analytics/report")
-def analytics_report(admin=Depends(current_admin), db=Depends(get_db)):
+def analytics_report(admin=Depends(require_permission(("analytics", "view"))), db=Depends(get_db)):
     cur = db.cursor()
     tenant_id = admin["tenant_id"]
     cur.execute("""SELECT c.id,c.campaign_name,COUNT(l.id) calls,
@@ -154,7 +155,7 @@ def analytics_report(admin=Depends(current_admin), db=Depends(get_db)):
     return {"campaigns": campaigns, "customers": customer_rows}
 
 @router.get("/system/integrations")
-def integrations():
+def integrations(admin=Depends(current_admin)):
     # Reports configuration presence only; never returns secret values.
     from app.services import google_sheets_service
     checks = [("Plivo", bool(os.getenv("PLIVO_AUTH_ID"))), ("OpenAI Realtime", bool(os.getenv("OPENAI_API_KEY"))),
@@ -170,7 +171,7 @@ def team(admin=Depends(current_admin), db=Depends(get_db)):
     cur=db.cursor(); cur.execute("SELECT id,full_name,email,role_code,is_active,mfa_enabled,last_login_at FROM app_users WHERE tenant_id=%s ORDER BY full_name", (admin["tenant_id"],)); return cur.fetchall()
 
 @router.get("/system/security")
-def security_status():
+def security_status(admin=Depends(current_admin)):
     production=os.getenv("ENVIRONMENT", "development").lower()=="production"
     return [
         {"name":"HTTPS enforcement","status":"required" if not production else "enabled"},

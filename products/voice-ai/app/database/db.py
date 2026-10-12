@@ -844,6 +844,18 @@ def init_db():
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """)
 
+    # Settings > Permissions: agent overrides of the default role access
+    # (permissions_service). Only differences from the defaults are stored.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS role_permissions (
+            tenant_id INT NOT NULL, role_code VARCHAR(20) NOT NULL,
+            page_key VARCHAR(40) NOT NULL, action VARCHAR(40) NOT NULL,
+            allowed TINYINT(1) NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (tenant_id, role_code, page_key, action)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+
     # Outgoing lead webhook delivery log (webhook_service), tracked apart from
     # crm_outbox_events.status so the webhook and DigiDARA CRM never mark each
     # other's leads as sent. outbox_event_id is NULL only for test sends.

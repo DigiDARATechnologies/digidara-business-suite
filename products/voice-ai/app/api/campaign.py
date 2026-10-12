@@ -3,7 +3,7 @@ import pymysql
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List
 from app.database.db import get_db
-from app.api.auth import current_user
+from app.api.auth import current_user, require_permission
 from app.schemas.campaign import CampaignCreate, CampaignUpdate, CampaignResponse
 from app.services import campaign_number_service, campaign_service
 from app.api.pagination import Limit, Skip
@@ -16,7 +16,7 @@ router = APIRouter(dependencies=[Depends(current_user)])
     summary="This workspace's own numbers, for the campaign form",
     description="Each number says whether it can answer inbound calls and place outbound calls.",
 )
-def read_campaign_phone_numbers(admin=Depends(current_user), db: pymysql.Connection = Depends(get_db)):
+def read_campaign_phone_numbers(admin=Depends(require_permission(("campaigns", "view"), ("calls", "place"), ("bulk_calling", "run"))), db: pymysql.Connection = Depends(get_db)):
     return campaign_number_service.list_tenant_numbers(db, admin["tenant_id"])
 
 
@@ -30,7 +30,7 @@ def read_campaign_phone_numbers(admin=Depends(current_user), db: pymysql.Connect
 )
 def create_campaign(
     campaign_in: CampaignCreate, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("campaigns", "create"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     try:
@@ -54,7 +54,7 @@ def create_campaign(
 def read_campaigns(
     skip: Skip = 0,
     limit: Limit = 100,
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("campaigns", "view"), ("calls", "place"), ("bulk_calling", "run"), ("playground", "use"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     return campaign_service.get_all_campaigns(
@@ -69,7 +69,7 @@ def read_campaigns(
 )
 def read_campaign(
     id: int, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("campaigns", "view"), ("calls", "place"), ("bulk_calling", "run"), ("playground", "use"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     campaign = campaign_service.get_campaign_by_id(db, id, admin["tenant_id"])
@@ -90,7 +90,7 @@ def read_campaign(
 def update_campaign(
     id: int, 
     campaign_in: CampaignUpdate, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("campaigns", "update"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     # Check if target campaign exists
@@ -140,7 +140,7 @@ def update_campaign(
 )
 def delete_campaign(
     id: int, 
-    admin=Depends(current_user),
+    admin=Depends(require_permission(("campaigns", "delete"))),
     db: pymysql.Connection = Depends(get_db)
 ):
     try:
