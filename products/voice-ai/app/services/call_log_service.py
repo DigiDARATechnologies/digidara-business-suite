@@ -490,6 +490,10 @@ def finalize_call_log(
             crm_outbox_service.enqueue_completed_call(conn, updated_log)
         except Exception as crm_err:
             print(f"[finalize_call_log] CRM outbox enqueue failed: {type(crm_err).__name__}")
+        # Outgoing webhook (only when the workspace switched automatic sending
+        # on). Runs in its own thread + connection so a slow receiver never
+        # delays call finalization. DigiDARA CRM delivery stays manual.
+        _send_webhook_in_background(updated_log)
 
     return updated_log
 
@@ -520,3 +524,22 @@ def update_feedback_and_trigger_next(
         )
     except Exception as e:
         print(f"Error triggering next queued call: {str(e)}")
+
+
+def _send_webhook_in_background(call_log: dict) -> None:
+    import threading
+
+    def run():
+        try:
+            from app.database.db import get_db_connection
+            from app.services import webhook_service
+
+            conn = get_db_connection()
+            try:
+                webhook_service.send_event_now(conn, int(call_log["tenant_id"]), f"voice.call.completed:{call_log['id']}")
+            finally:
+                conn.close()
+        except Exception as err:
+            print(f"[finalize_call_log] Webhook send failed: {type(err).__name__}")
+
+    threading.Thread(target=run, daemon=True).start()

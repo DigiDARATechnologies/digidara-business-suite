@@ -53,6 +53,8 @@ def upsert_credential(
         # Calendar credentials are OAuth artifacts, never admin-supplied API
         # fields. The /calendar connect/callback lifecycle is the sole writer.
         raise HTTPException(405, "Use the Google Calendar OAuth connection flow")
+    if provider == "webhook":
+        raise HTTPException(405, "Use Settings > Webhook (/integrations/webhook)")
     try:
         creds.set_credential(db, admin["tenant_id"], provider, data.fields)
     except creds.UnknownProviderError as exc:
@@ -181,3 +183,74 @@ def trigger_call_from_crm(
     return telephony_service.start_outbound_call(
         db, tenant_id=body.tenant_id, customer_id=customer_id, phone_number=body.phone, campaign_id=body.campaign_id,
     )
+
+
+class WebhookSettingsInput(BaseModel):
+    url: str
+    auto_send: bool = True
+
+
+class WebhookSendInput(BaseModel):
+    tiers: list[str]
+
+
+def _webhook_call(fn, *args):
+    from app.services.webhook_service import WebhookError
+
+    try:
+        return fn(*args)
+    except WebhookError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+
+@router.get("/webhook")
+def webhook_settings(admin=Depends(current_admin), db=Depends(get_db)):
+    """Settings > Webhook: configuration, waiting counts and recent deliveries."""
+    from app.services import webhook_service
+
+    tenant_id = admin["tenant_id"]
+    settings = webhook_service.public_settings(db, tenant_id)
+    if settings["configured"]:
+        settings["waiting"] = webhook_service.waiting_by_tier(db, tenant_id)
+        settings["deliveries"] = webhook_service.recent_deliveries(db, tenant_id)
+    return settings
+
+
+@router.put("/webhook")
+def save_webhook(data: WebhookSettingsInput, admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import webhook_service
+
+    return _webhook_call(webhook_service.save_settings, db, admin["tenant_id"], data.url, data.auto_send)
+
+
+@router.post("/webhook/rotate-secret")
+def rotate_webhook_secret(admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import webhook_service
+
+    return _webhook_call(webhook_service.rotate_secret, db, admin["tenant_id"])
+
+
+@router.delete("/webhook")
+def remove_webhook(admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import webhook_service
+
+    webhook_service.remove_settings(db, admin["tenant_id"])
+    return {"configured": False}
+
+
+@router.post("/webhook/test")
+def test_webhook(admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services import webhook_service
+
+    return _webhook_call(webhook_service.send_test, db, admin["tenant_id"])
+
+
+@router.post("/webhook/send")
+def send_webhook_now(data: WebhookSendInput, admin=Depends(current_admin), db=Depends(get_db)):
+    """"Send now": deliver waiting leads of the chosen labels to the webhook."""
+    from app.services import crm_outbox_service, webhook_service
+
+    tiers = [tier for tier in crm_outbox_service.ALL_TIERS if tier in set(data.tiers)]
+    if not tiers:
+        raise HTTPException(400, "Choose at least one of Hot, Warm, Cold, Unrated or Not called yet.")
+    return _webhook_call(webhook_service.send_now, db, admin["tenant_id"], tiers)

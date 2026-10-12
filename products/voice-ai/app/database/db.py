@@ -844,6 +844,24 @@ def init_db():
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """)
 
+    # Outgoing lead webhook delivery log (webhook_service), tracked apart from
+    # crm_outbox_events.status so the webhook and DigiDARA CRM never mark each
+    # other's leads as sent. outbox_event_id is NULL only for test sends.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS webhook_deliveries (
+            id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id INT NOT NULL,
+            outbox_event_id BIGINT NULL, is_test TINYINT(1) NOT NULL DEFAULT 0,
+            status VARCHAR(20) NOT NULL, attempt_count INT NOT NULL DEFAULT 0,
+            response_code INT NULL, last_error TEXT NULL,
+            next_attempt_at DATETIME NULL, delivered_at DATETIME NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_webhook_delivery_event (outbox_event_id),
+            INDEX idx_webhook_retry (status, next_attempt_at),
+            INDEX idx_webhook_tenant (tenant_id, updated_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    """)
+
     # Shared encrypted per-tenant credential envelope. Calendar OAuth relies
     # on this existing credential mechanism, so startup must create it too.
     cursor.execute("""

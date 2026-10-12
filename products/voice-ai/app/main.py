@@ -147,6 +147,28 @@ async def lifespan(app: FastAPI):
 
     threading.Thread(target=_sync_plivo_inbound_urls, daemon=True).start()
 
+    # Outgoing lead webhooks: retry failed automatic deliveries once a minute.
+    # Only touches workspaces that switched automatic sending on; DigiDARA CRM
+    # delivery is unaffected and stays manual (CRM's Sync Voice AI button).
+    def _webhook_retry_loop():
+        import time as _time
+
+        from app.database.db import get_db_connection
+        from app.services import webhook_service
+
+        while True:
+            _time.sleep(60)
+            try:
+                conn = get_db_connection()
+                try:
+                    webhook_service.retry_due(conn)
+                finally:
+                    conn.close()
+            except Exception as err:
+                print(f"[Webhook] retry pass failed: {type(err).__name__}")
+
+    threading.Thread(target=_webhook_retry_loop, daemon=True).start()
+
     yield
 
 
