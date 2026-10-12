@@ -202,7 +202,12 @@ def _create_company(cursor, company: str, email: str, subject: str, claims: dict
         cursor.execute("SELECT 1 FROM tenants WHERE slug=%s", (slug,))
         if not cursor.fetchone():
             break
-    cursor.execute("INSERT INTO tenants (name, slug, status) VALUES (%s,%s,'ACTIVE')", (company, slug))
+    from services.plan_service import trial_values
+    cursor.execute(
+        "INSERT INTO tenants (name, slug, status, plan_code, subscription_status, current_period_end) "
+        "VALUES (%s,%s,'ACTIVE',%s,%s,%s)",
+        (company, slug, *trial_values()),
+    )
     tenant_id = cursor.lastrowid
 
     given = str(claims.get("given_name") or "").strip()[:60]

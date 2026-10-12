@@ -179,6 +179,8 @@ app.register_blueprint(policies_bp, url_prefix='/api/policies')
 app.register_blueprint(admin_ai_bp, url_prefix='/api/admin-ai')
 app.register_blueprint(ai_bp, url_prefix='/api/ai')
 app.register_blueprint(platform_bp, url_prefix='/api/platform')
+from routes.billing import billing_bp
+app.register_blueprint(billing_bp, url_prefix='/api/billing')
 
 # ─── Apply tighter rate limit to login endpoint ────────────────────────────────
 @app.after_request

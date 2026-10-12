@@ -20,6 +20,7 @@ import AttendanceSummary from "./pages/attendance/summary";
 import AttendanceEmployee from "./pages/attendance/employee";
 import Benefits from "./pages/benefits";
 import Settings from "./pages/settings";
+import PlanBilling from "./pages/plan-billing";
 import Login, { AdminLogin, EmployeeLogin } from "./pages/login";
 import Signup from "./pages/signup";
 import GoogleComplete from "./pages/google-complete";
@@ -103,6 +104,7 @@ function App() {
         <ProtectedRoute path="/attendance/employee" component={AttendanceEmployee} />
         <ProtectedRoute path="/benefits" component={Benefits} />
         <ProtectedRoute path="/settings" component={Settings} />
+        <ProtectedRoute path="/plan-billing" component={PlanBilling} adminOnly={true} />
         <ProtectedRoute path="/help-support" component={HelpSupport} />
         <ProtectedRoute path="/announcements" component={Announcements} />
         <ProtectedRoute path="/policies" component={Policies} />

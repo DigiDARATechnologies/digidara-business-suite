@@ -23,6 +23,7 @@ def get_jwt_secret():
 # ─── Public Routes (no auth needed) ─────────────────────────────────────────
 
 PUBLIC_ROUTES = {
+    ("POST", "/api/billing/webhook"),  # Razorpay; authenticated by its HMAC signature
     ("POST", "/api/login"),
     ("POST", "/api/refresh-token"),
     ("POST", "/api/logout"),
@@ -159,6 +160,12 @@ def register_auth_middleware(app):
             g.employee_id = membership.get("employee_id")
             g.user_role = membership["role"]
             g.permissions = frozenset(ROLE_PERMISSIONS.get(g.user_role, set()))
+            # Plan limits (services/plan_service): one check per request, now
+            # that the tenant is known.
+            from services import plan_service
+            problem = plan_service.enforce(request, g.tenant_id)
+            if problem:
+                return jsonify(success=False, error=str(problem), code=problem.code), 402
             return None 
 
         except jwt.ExpiredSignatureError:

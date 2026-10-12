@@ -6,6 +6,7 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 
+from services.plan_service import trial_values
 from flask import Blueprint, g, jsonify, request
 
 from db import get_db_connection
@@ -101,9 +102,9 @@ def create_organization():
         if cursor.fetchone():
             return jsonify({"success": False, "error": "That organization slug already exists."}), 409
         cursor.execute("""
-            INSERT INTO tenants (name,slug,status,country,timezone,currency)
-            VALUES (%s,%s,'ACTIVE',%s,%s,%s)
-        """, (name, slug, country, timezone, currency))
+            INSERT INTO tenants (name,slug,status,country,timezone,currency,plan_code,subscription_status,current_period_end)
+            VALUES (%s,%s,'ACTIVE',%s,%s,%s,%s,%s,%s)
+        """, (name, slug, country, timezone, currency, *trial_values()))
         tenant_id = cursor.lastrowid
         cursor.execute("INSERT INTO company_profile (tenant_id,company_name) VALUES (%s,%s)", (tenant_id, name))
         parts = admin_name.split(None, 1)

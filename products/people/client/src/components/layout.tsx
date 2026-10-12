@@ -109,6 +109,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { title: "Departments", icon: Building2, url: "/departments" },
     { title: "Announcements", icon: Bell, url: "/announcements" },
     { title: "Policies", icon: FileText, url: "/policies" },
+    { title: "Plan & Billing", icon: Receipt, url: "/plan-billing" },
     { title: "Settings", icon: Settings, url: "/settings" },
   ];
 

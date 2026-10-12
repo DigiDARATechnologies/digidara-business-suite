@@ -7,7 +7,8 @@ def test_checkin_backfill_migration_is_installed_after_attendance_source():
         path.name for path in
         (Path(__file__).resolve().parents[2] / "migrations" / "versions").glob("[0-9][0-9][0-9]_*.py")
     )
-    assert versions[-3:] == [
+    start = versions.index("024_tenant_office_geofence.py")
+    assert versions[start:start + 3] == [
         "024_tenant_office_geofence.py",
         "025_attendance_source.py",
         "026_backfill_checkin_attendance.py",
