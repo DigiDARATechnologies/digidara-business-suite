@@ -1174,6 +1174,7 @@ function VoiceSyncPanel({ state, setState, onSync, onView }) {
 function sourceLabel(value, sourceSystem, choices = fallbackLeadCustomization.sources.map((item) => ({ value: item.key, label: item.label }))) {
   if (sourceSystem === "google_form") return "Google Form";
   if (sourceSystem === "voice_ai") return "Voice AI";
+  if (sourceSystem === "webhook") return "Webhook";
   return choices.find((item) => item.value === value)?.label || sentenceCase(value || "Unknown");
 }
 

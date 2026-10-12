@@ -1,5 +1,6 @@
 from .tenant import Tenant
 from .tenant_sync_source import IntegrationConnectCode, TenantSyncSource
+from .inbound_webhook import InboundWebhook
 from .user import User
 from .lead import Lead
 from .customer import Customer
@@ -36,6 +37,7 @@ __all__ = [
     "Tenant",
     "TenantSyncSource",
     "IntegrationConnectCode",
+    "InboundWebhook",
     "User",
     "Lead",
     "Customer",

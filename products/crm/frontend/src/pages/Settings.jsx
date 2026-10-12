@@ -440,6 +440,7 @@ export default function Settings() {
           </div>
 
           <ConnectedProducts isAdmin={user?.role === "admin"} setToast={setToast} />
+          {user?.role === "admin" && <InboundWebhookCard setToast={setToast} />}
         </div>
       )}
 
@@ -717,6 +718,82 @@ function ConnectedProducts({ isAdmin, setToast }) {
       )}
       {isAdmin && voiceAI && <div><Button disabled={busy} onClick={disconnect}>{busy ? "Disconnecting..." : "Disconnect"}</Button></div>}
       {!isAdmin && <small className="credential-note">Only an admin can connect or disconnect products.</small>}
+    </Card>
+  );
+}
+
+function InboundWebhookCard({ setToast }) {
+  const [status, setStatus] = useState(null);
+  const [freshUrl, setFreshUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = () => api.get("/integrations/inbound-webhook").then(({ data }) => setStatus(data)).catch((error) => notifyError(error, "Could not load the incoming webhook", setToast));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const generate = async () => {
+    if (status?.configured && !window.confirm("Generate a new URL? The current URL stops working immediately.")) return;
+    setBusy(true);
+    try {
+      const { data } = await api.post("/integrations/inbound-webhook");
+      setStatus(data);
+      setFreshUrl(data.url);
+    } catch (error) {
+      notifyError(error, "Could not generate the webhook URL", setToast);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disable = async () => {
+    if (!window.confirm("Disable the incoming webhook? Tools posting to it will be rejected.")) return;
+    setBusy(true);
+    try {
+      await api.delete("/integrations/inbound-webhook");
+      setStatus({ configured: false });
+      setFreshUrl("");
+      setToast({ type: "success", message: "Incoming webhook disabled" });
+    } catch (error) {
+      notifyError(error, "Could not disable the webhook", setToast);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copy = () => navigator.clipboard.writeText(freshUrl).then(() => setToast({ type: "success", message: "Webhook URL copied" }), () => setToast({ type: "error", message: "Copy failed — select the URL and copy it manually" }));
+  const example = [
+    `curl -X POST "${freshUrl || "<your webhook URL>"}" \\`,
+    `  -H "Content-Type: application/json" \\`,
+    `  -d '{"name": "Priya", "phone": "9876543210", "email": "priya@example.com", "course": "Data Analytics", "message": "Please call me"}'`,
+  ].join("\n");
+
+  return (
+    <Card>
+      <SettingsHead title="Incoming Webhook" description="Let website forms, Zapier, Make or any other tool send leads straight into this CRM workspace." />
+      <div className="integration-head">
+        <div>
+          <h2>Lead webhook URL</h2>
+          {status?.configured
+            ? <p>Active · URL ends in …{status.token_hint}{status.last_used_at ? ` · last lead ${formatDate(status.last_used_at + "Z")} · ${status.use_count} request${status.use_count === 1 ? "" : "s"}` : " · not used yet"}</p>
+            : <p>Not set up. Generate a private URL and paste it into your form or automation tool.</p>}
+        </div>
+        <Badge tone={status?.configured ? "teal" : "amber"}>{status?.configured ? "Active" : "Off"}</Badge>
+      </div>
+      {freshUrl && (
+        <div className="settings-form compact">
+          <Field label="Your private webhook URL (shown once)" wide><input readOnly value={freshUrl} onFocus={(e) => e.target.select()} /></Field>
+          <small className="credential-note">Copy it now — for security it is not shown again. Anyone with this URL can add leads, so keep it private.</small>
+          <div><Button onClick={copy}>Copy URL</Button></div>
+        </div>
+      )}
+      <details className="credential-note">
+        <summary>How to send leads</summary>
+        <p>POST JSON with at least a phone number. Common field names are understood (name / full name, phone / mobile, email, course, internship, company, message). Send one lead, a list, or <code>{"{\"leads\": [...]}"}</code> — up to 100 per request. Leads arrive unassigned with source “Webhook”; the same phone or email updates the existing lead.</p>
+        <pre className="code-sample">{example}</pre>
+      </details>
+      <div>
+        <Button disabled={busy} onClick={generate}>{busy ? "Working..." : status?.configured ? "Generate new URL" : "Generate webhook URL"}</Button>{" "}
+        {status?.configured && <Button variant="secondary" disabled={busy} onClick={disable}>Disable</Button>}
+      </div>
     </Card>
   );
 }

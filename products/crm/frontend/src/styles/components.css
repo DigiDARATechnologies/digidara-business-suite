@@ -4798,3 +4798,4 @@ input[type="radio"]:focus {
 .filter-chip-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--primary, #0f766e); font-weight: 600; cursor: pointer; text-decoration: underline; }
 .voice-not-called { border-top: 1px dashed var(--border, #e5e7eb); padding-top: 12px; display: grid; gap: 8px; font-size: 14px; }
+.code-sample { white-space: pre-wrap; word-break: break-all; background: var(--surface-2, #f6f7f9); padding: 10px; border-radius: 8px; font-size: 12px; }

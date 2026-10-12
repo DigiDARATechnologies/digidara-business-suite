@@ -11,7 +11,7 @@ from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import ActivityLog, IntegrationConnectCode, Lead, Tenant, TenantSyncSource, User
+from models import ActivityLog, InboundWebhook, IntegrationConnectCode, Lead, Tenant, TenantSyncSource, User
 from routes.utils import LEGACY_TENANT_ID, admin_required, current_tenant_id, current_user, log_activity, login_required, permission_required, tenant_get_or_404
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
@@ -271,15 +271,19 @@ def _voice_call_notes(existing_notes, data):
     return "\n".join(parts) or None
 
 
-def normalize_payload(data):
-    source_system = clean(data.get("source_system") or data.get("source") or "whatsapp").lower()
+def normalize_payload(data, inbound_webhook=False):
+    source_system = "webhook" if inbound_webhook else clean(data.get("source_system") or data.get("source") or "whatsapp").lower()
     allowed_sources = current_app.config.get("INTEGRATION_ALLOWED_SOURCES") or ["whatsapp", "chatbot", "website"]
-    if source_system not in allowed_sources:
+    if not inbound_webhook and source_system not in allowed_sources:
         raise ValueError("Source system is not allowed")
+    if inbound_webhook:
+        # Map common form/Zapier field names (Full Name, Mobile, Course, ...)
+        # the same way Google Form rows are mapped.
+        data = {**data, **google_form_payload(data)}
     if source_system == "google_form":
         data = {**data, **google_form_payload(data)}
     requested_source = clean(data.get("source")).lower()
-    source = requested_source if requested_source in SOURCES else SOURCE_SYSTEM_DEFAULTS.get(
+    source = requested_source if requested_source in SOURCES else "website" if inbound_webhook else SOURCE_SYSTEM_DEFAULTS.get(
         source_system, source_system if source_system in SOURCES else "chatbot"
     )
     inferred_category = "business" if clean(data.get("business_requirement") or data.get("business_name")) else (
@@ -293,12 +297,13 @@ def normalize_payload(data):
         "name": clean(data.get("name") or data.get("full_name") or (
             "Google Form Lead" if source_system == "google_form"
             else "Voice AI Caller" if source_system == "voice_ai"
+            else "Webhook Lead" if source_system == "webhook"
             else "WhatsApp User"
         )),
         "phone": clean(data.get("phone") or data.get("mobile") or data.get("whatsapp_number")),
         "email": clean(data.get("email")) or None,
         "company": clean(data.get("company") or data.get("business_name")) or None,
-        "service": clean(data.get("service") or data.get("course_name") or data.get("internship_name") or data.get("business_requirement") or "WhatsApp Enquiry"),
+        "service": clean(data.get("service") or data.get("course_name") or data.get("internship_name") or data.get("business_requirement") or ("Webhook Enquiry" if inbound_webhook else "WhatsApp Enquiry")),
         "lead_category": category,
         "qualification": clean(data.get("qualification")) or None,
         "program_duration": clean(data.get("program_duration")) or None,
@@ -313,7 +318,9 @@ def normalize_payload(data):
         "destination": clean(data.get("destination")) or None,
         "travel_date": parse_datetime(data.get("travel_date")).date() if parse_datetime(data.get("travel_date")) else None,
         "source_system": source_system,
-        "external_id": clean(data.get("external_id") or data.get("id") or data.get("message_id")) or None,
+        # Webhook senders' own ids are not trusted for matching (another
+        # workspace's tool could reuse them); webhook leads match by phone/email.
+        "external_id": None if inbound_webhook else clean(data.get("external_id") or data.get("id") or data.get("message_id")) or None,
         "external_created_at": parse_datetime(
             data.get("external_created_at") or data.get("created_at"),
             assume_ist=source_system == "google_form",
@@ -328,6 +335,22 @@ def normalize_payload(data):
         lead["qualification"] = None
     if not lead["phone"]:
         raise ValueError("Phone is required")
+    if inbound_webhook:
+        # Fields the sender actually supplied; on an update only these change,
+        # so a partial re-post never wipes data with defaults or blanks.
+        supplied = {key for key, value in lead.items() if value not in (None, "")}
+        if not clean(data.get("service") or data.get("course_name") or data.get("internship_name") or data.get("business_requirement")):
+            supplied.discard("service")
+        if not clean(data.get("name") or data.get("full_name")):
+            supplied.discard("name")
+        if not clean(data.get("lead_category") or data.get("category")):
+            supplied.discard("lead_category")
+        if not clean(data.get("status")):
+            supplied.discard("status")
+        supplied.discard("source")
+        lead["_supplied"] = supplied
+        temperature = clean(data.get("temperature") or data.get("tag")).lower()
+        lead["_temperature"] = temperature if temperature in ("hot", "warm", "cold") else None
     affirmative = {"1", "true", "yes", "y", "consent", "agreed", "i agree"}
     for consent_field in ("marketing_opt_in", "whatsapp_opt_in"):
         if data.get(consent_field) not in (None, ""):
@@ -376,17 +399,13 @@ def resolve_crm_tenant(source_system, incoming_tenant_id):
     return None
 
 
-@bp.post("/leads")
-def receive_lead():
-    error = verify_request()
-    if error:
-        return jsonify({"message": error}), 401
-
-    data = request.get_json(silent=True) or {}
-    rows = data if isinstance(data, list) else [data]
-    if not rows:
-        return jsonify({"message": "At least one lead is required"}), 400
-
+def _ingest_rows(rows, tenant_for, normalize=None):
+    """Create/update leads for a batch of incoming rows -- shared by the signed
+    product integration (/leads) and a workspace's incoming webhook. Only how
+    the workspace is chosen differs (`tenant_for(fields, row)`); matching,
+    validation, scoring and logging are identical. Adds to the session only;
+    the caller commits."""
+    normalize = normalize or normalize_payload
     created = 0
     updated = 0
     skipped = []
@@ -395,14 +414,12 @@ def receive_lead():
 
     for index, row in enumerate(rows):
         try:
-            fields = normalize_payload(row)
+            fields = normalize(row)
         except ValueError as exc:
             skipped.append({"index": index, "reason": str(exc)})
             continue
 
-        resolved_tenant_id = resolve_crm_tenant(
-            fields["source_system"], row.get("tenant_id") if isinstance(row, dict) else None,
-        )
+        resolved_tenant_id = tenant_for(fields, row)
         if resolved_tenant_id is None:
             if fields["source_system"] in LINK_REQUIRED_SOURCES:
                 unlinked += 1
@@ -429,6 +446,10 @@ def receive_lead():
                 continue
 
         is_new = lead is None
+        supplied = fields.pop("_supplied", None)
+        webhook_temperature = fields.pop("_temperature", None)
+        if supplied is not None and not is_new:
+            fields = {key: value for key, value in fields.items() if key in supplied or key == "source_system"}
         from services.lead_customization_service import apply_custom_values, config_for_tenant, form_for_key, validate_custom_values
         configuration = config_for_tenant(resolved_tenant_id)
         custom_data = {"custom_fields": row.get("custom_fields", {}) if isinstance(row, dict) else {}}
@@ -470,6 +491,8 @@ def receive_lead():
         if fields["source_system"] == "voice_ai" and voice_label in ("hot", "warm", "cold"):
             # Voice AI heard the conversation: its label wins over CRM's re-score.
             lead.tag = voice_label
+        if webhook_temperature:
+            lead.tag = webhook_temperature
         if is_new:
             send_lead_acknowledgement(lead, send_email_copy=False)
         db.session.add(ActivityLog(
@@ -484,6 +507,27 @@ def receive_lead():
         created += 1 if is_new else 0
         updated += 0 if is_new else 1
         items.append(lead.to_dict())
+
+    return created, updated, skipped, items, unlinked
+
+
+@bp.post("/leads")
+def receive_lead():
+    error = verify_request()
+    if error:
+        return jsonify({"message": error}), 401
+
+    data = request.get_json(silent=True) or {}
+    rows = data if isinstance(data, list) else [data]
+    if not rows:
+        return jsonify({"message": "At least one lead is required"}), 400
+
+    created, updated, skipped, items, unlinked = _ingest_rows(
+        rows,
+        lambda fields, row: resolve_crm_tenant(
+            fields["source_system"], row.get("tenant_id") if isinstance(row, dict) else None,
+        ),
+    )
 
     if unlinked and not items:
         # Non-2xx so the sender keeps the event queued instead of marking it
@@ -821,3 +865,141 @@ def unlink_source():
         db.session.delete(mapping)
         db.session.commit()
     return jsonify({"connected": False})
+
+
+# ---------------------------------------------------------------------------
+# Incoming lead webhook: any outside tool -> this CRM workspace.
+# ---------------------------------------------------------------------------
+
+INBOUND_MAX_ROWS = 100
+
+
+def _hash_token(token):
+    return hashlib.sha256(clean(token).encode("utf-8")).hexdigest()
+
+
+def _inbound_url(token):
+    base = (current_app.config.get("CRM_PUBLIC_API_URL") or request.host_url.rstrip("/")).rstrip("/")
+    return f"{base}/api/integrations/inbound/{token}"
+
+
+def _inbound_rate_limited(scope, value, limit):
+    """Fixed one-minute window on the shared auth_rate_limits table."""
+    from routes.auth import increment_rate_bucket
+
+    now_epoch = time.time()
+    window_id = int(now_epoch // 60)
+    now = datetime.fromtimestamp(now_epoch, timezone.utc).replace(tzinfo=None)
+    expires_at = datetime.fromtimestamp((window_id + 1) * 60, timezone.utc).replace(tzinfo=None)
+    row = increment_rate_bucket(scope, value, window_id, expires_at, now)
+    return row.attempts > limit
+
+
+def _inbound_status(hook):
+    if not hook:
+        return {"configured": False}
+    return {
+        "configured": True,
+        "token_hint": hook.token_hint,
+        "created_at": hook.created_at.isoformat() if hook.created_at else None,
+        "last_used_at": hook.last_used_at.isoformat() if hook.last_used_at else None,
+        "use_count": hook.use_count or 0,
+    }
+
+
+@bp.get("/inbound-webhook")
+@admin_required
+def inbound_webhook_status():
+    return jsonify(_inbound_status(InboundWebhook.query.filter_by(crm_tenant_id=current_tenant_id()).first()))
+
+
+@bp.post("/inbound-webhook")
+@admin_required
+def generate_inbound_webhook():
+    """Create or regenerate this workspace's URL. The previous URL stops working."""
+    token = secrets.token_urlsafe(32)
+    hook = InboundWebhook.query.filter_by(crm_tenant_id=current_tenant_id()).first()
+    if not hook:
+        hook = InboundWebhook(crm_tenant_id=current_tenant_id())
+        db.session.add(hook)
+    hook.token_hash = _hash_token(token)
+    hook.token_hint = token[-4:]
+    hook.created_by = current_user().id
+    hook.created_at = datetime.utcnow()
+    hook.last_used_at = None
+    hook.use_count = 0
+    log_activity(current_user().id, "inbound_webhook_generated", "integration", None, "webhook")
+    db.session.commit()
+    return jsonify({**_inbound_status(hook), "url": _inbound_url(token)}), 201
+
+
+@bp.delete("/inbound-webhook")
+@admin_required
+def disable_inbound_webhook():
+    hook = InboundWebhook.query.filter_by(crm_tenant_id=current_tenant_id()).first()
+    if hook:
+        db.session.delete(hook)
+        log_activity(current_user().id, "inbound_webhook_disabled", "integration", None, "webhook")
+        db.session.commit()
+    return jsonify({"configured": False})
+
+
+@bp.post("/inbound/<token>")
+def receive_inbound_webhook(token):
+    """Public: the token in the URL is the credential and picks the workspace.
+    Body: one lead object, a list of them, or {"leads": [...]}. Leads arrive
+    unassigned with source_system "webhook" and are matched by phone/email."""
+    from routes.auth import client_ip
+
+    address = client_ip()
+    if _inbound_rate_limited("inbound_ip", address, int(current_app.config.get("INBOUND_WEBHOOK_IP_RATE_LIMIT") or 120)):
+        db.session.commit()
+        return jsonify({"message": "Too many requests"}), 429
+    hook = InboundWebhook.query.filter_by(token_hash=_hash_token(token)).first()
+    tenant = db.session.get(Tenant, hook.crm_tenant_id) if hook else None
+    if not hook or not tenant or tenant.status != "active":
+        # Repeated misses from one address are throttled harder (URL guessing).
+        _inbound_rate_limited("inbound_miss", address, 20)
+        db.session.commit()
+        return jsonify({"message": "Unknown webhook URL"}), 404
+    if _inbound_rate_limited("inbound_hook", str(hook.id), int(current_app.config.get("INBOUND_WEBHOOK_RATE_LIMIT") or 60)):
+        db.session.commit()
+        return jsonify({"message": "Too many requests"}), 429
+
+    data = request.get_json(silent=True)
+    if isinstance(data, dict) and isinstance(data.get("leads"), list):
+        data = data["leads"]
+    rows = data if isinstance(data, list) else [data] if isinstance(data, dict) else []
+    # Envelope senders (e.g. DigiDARA Voice AI's lead webhook) nest the lead
+    # under "lead"; use it, and map Voice AI's "interest" to the service.
+    rows = [
+        {**row["lead"], "service": row["lead"].get("service") or row["lead"].get("interest")}
+        if isinstance(row, dict) and isinstance(row.get("lead"), dict) else row
+        for row in rows
+    ]
+    rows = [row for row in rows if isinstance(row, dict)]
+    if not rows:
+        db.session.commit()
+        return jsonify({"message": "Send a JSON object (or a list) with at least a phone number"}), 400
+    if len(rows) > INBOUND_MAX_ROWS:
+        db.session.commit()
+        return jsonify({"message": f"At most {INBOUND_MAX_ROWS} leads per request"}), 413
+
+    created, updated, skipped, items, _unlinked = _ingest_rows(
+        rows,
+        lambda fields, row: hook.crm_tenant_id,
+        normalize=lambda row: normalize_payload(row, inbound_webhook=True),
+    )
+    hook.last_used_at = datetime.utcnow()
+    hook.use_count = (hook.use_count or 0) + 1
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"message": "Duplicate lead received"}), 409
+    return jsonify({
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "lead_ids": [item["id"] for item in items],
+    }), 201 if created else 200

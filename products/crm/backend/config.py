@@ -129,6 +129,9 @@ class Config:
     # is multi-tenant, CRM is not, so CRM must say which tenant it means.
     # Empty URL disables that product's sync button entirely.
     VOICE_AI_SYNC_URL = os.getenv("VOICE_AI_SYNC_URL", "")
+    # Public base for URLs CRM hands out (incoming lead webhook). The app serves
+    # /api on the same host as the frontend, so that is the default.
+    CRM_PUBLIC_API_URL = os.getenv("CRM_PUBLIC_API_URL", "") or os.getenv("CRM_FRONTEND_URL", "")
     VOICE_AI_SYNC_API_KEY = os.getenv("VOICE_AI_SYNC_API_KEY", "")
     VOICE_AI_SYNC_TENANT_ID = os.getenv("VOICE_AI_SYNC_TENANT_ID", "")
     # "Call via Voice AI" per-lead button. Reuses the same shared service key
