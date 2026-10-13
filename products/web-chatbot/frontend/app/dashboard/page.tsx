@@ -238,7 +238,6 @@ export default function DashboardPage() {
         {/* Nav */}
         <div className="flex-1 overflow-y-auto p-3">
           <nav className="mb-4 flex flex-col gap-1">
-            <button type="button" onClick={() => { setView("crm-connection"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }} className="rounded-xl px-3 py-2 text-left text-sm text-white/80 hover:bg-white/5" aria-current={view === "crm-connection" ? "page" : undefined}>CRM connection</button>
             <button
               type="button"
               onClick={() => { setView("overview"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
@@ -313,6 +312,7 @@ export default function DashboardPage() {
             Automation Tools
           </p>
           <nav className="flex flex-col gap-1">
+
             {NAV_ITEMS.map((item) => {
               const active = view === "channels" && activeChannel === item.value;
               const count  = agents.filter(a => a.channel === item.value).length;
@@ -348,6 +348,7 @@ export default function DashboardPage() {
             Account
           </p>
           <nav className="flex flex-col gap-1">
+            <button type="button" onClick={() => { setView("crm-connection"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }} className="rounded-xl px-3 py-2 text-left text-sm text-white/80 hover:bg-white/5" aria-current={view === "crm-connection" ? "page" : undefined}>CRM connection</button>
             <button
               type="button"
               onClick={() => { setView("billing"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
