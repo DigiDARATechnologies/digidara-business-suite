@@ -333,22 +333,23 @@ def normalize_payload(data, inbound_webhook=False):
         # carry different meaning (e.g. `qualification` is educational here).
         lead["notes"] = _voice_call_notes(lead["notes"], data)
         lead["qualification"] = None
+    if inbound_webhook and clean(data.get("summary")):
+        lead["notes"] = _voice_call_notes(lead["notes"], data)
+    # Keep explicit, non-empty input separate from generated create defaults.
+    supplied = {key for key, value in lead.items() if value not in (None, "") and key in data and clean(data.get(key))}
+    aliases = {"name": ("full_name",), "phone": ("mobile", "whatsapp_number"),
+               "service": ("course_name", "internship_name", "business_requirement"),
+               "lead_category": ("category",), "external_id": ("id", "message_id"),
+               "external_created_at": ("created_at",)}
+    for key, keys in aliases.items():
+        if any(clean(data.get(alias)) for alias in keys) and lead.get(key) not in (None, ""):
+            supplied.add(key)
+    if lead["notes"]:
+        supplied.add("notes")
+    lead["_supplied"] = supplied
     if not lead["phone"]:
         raise ValueError("Phone is required")
     if inbound_webhook:
-        # Fields the sender actually supplied; on an update only these change,
-        # so a partial re-post never wipes data with defaults or blanks.
-        supplied = {key for key, value in lead.items() if value not in (None, "")}
-        if not clean(data.get("service") or data.get("course_name") or data.get("internship_name") or data.get("business_requirement")):
-            supplied.discard("service")
-        if not clean(data.get("name") or data.get("full_name")):
-            supplied.discard("name")
-        if not clean(data.get("lead_category") or data.get("category")):
-            supplied.discard("lead_category")
-        if not clean(data.get("status")):
-            supplied.discard("status")
-        supplied.discard("source")
-        lead["_supplied"] = supplied
         temperature = clean(data.get("temperature") or data.get("tag")).lower()
         lead["_temperature"] = temperature if temperature in ("hot", "warm", "cold") else None
     affirmative = {"1", "true", "yes", "y", "consent", "agreed", "i agree"}
@@ -448,11 +449,22 @@ def _ingest_rows(rows, tenant_for, normalize=None):
         is_new = lead is None
         supplied = fields.pop("_supplied", None)
         webhook_temperature = fields.pop("_temperature", None)
-        if supplied is not None and not is_new:
-            fields = {key: value for key, value in fields.items() if key in supplied or key == "source_system"}
+        incoming_source = fields["source_system"]
+        incoming_external_id = fields.get("external_id")
+        note_entry = fields.get("notes")
+        preserve_existing = not is_new and incoming_source in {"voice_ai", "webhook"}
+        if preserve_existing:
+            fields = {key: value for key, value in fields.items()
+                      if key in supplied and value not in (None, "")
+                      and key not in {"status", "stage", "assigned_to", "notes"}}
+            # Acquisition source is supplied explicitly by the product, not inferred.
+            if incoming_source == "voice_ai":
+                fields["source_system"] = incoming_source
         from services.lead_customization_service import apply_custom_values, config_for_tenant, form_for_key, validate_custom_values
         configuration = config_for_tenant(resolved_tenant_id)
         custom_data = {"custom_fields": row.get("custom_fields", {}) if isinstance(row, dict) else {}}
+        if preserve_existing and isinstance(custom_data["custom_fields"], dict):
+            custom_data["custom_fields"] = {key: value for key, value in custom_data["custom_fields"].items() if value not in (None, "", [])}
         selected_form = form_for_key(configuration, (row.get("lead_form_key") if isinstance(row, dict) else None) or (lead.lead_form_key if lead else None), include_disabled=lead is not None)
         if configuration.get("business_neutral") and is_new:
             fields["lead_category"] = "generic"
@@ -470,7 +482,11 @@ def _ingest_rows(rows, tenant_for, normalize=None):
             lead = Lead(tenant_id=resolved_tenant_id)
             db.session.add(lead)
         previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
-        apply_lead_fields(lead, fields)
+        if not preserve_existing:
+            apply_lead_fields(lead, fields)
+        else:
+            for key, value in fields.items():
+                setattr(lead, key, value)
         if selected_form and is_new:
             lead.lead_form_key = selected_form["key"]
         apply_custom_values(lead, custom_data)
@@ -482,13 +498,13 @@ def _ingest_rows(rows, tenant_for, normalize=None):
             continue
         if (lead.marketing_opt_in or lead.whatsapp_opt_in) and not lead.marketing_opt_in_at:
             lead.marketing_opt_in_at = fields.get("external_created_at") or datetime.utcnow()
-            lead.marketing_opt_in_source = fields["source_system"]
+            lead.marketing_opt_in_source = incoming_source
         if is_new and fields["source_system"] == "google_form" and fields.get("external_created_at"):
             lead.created_at = fields["external_created_at"]
         db.session.flush()
         rescore_if_changed(lead, previous_scoring_signature, force=is_new)
         voice_label = clean(row.get("qualification")).lower() if isinstance(row, dict) else ""
-        if fields["source_system"] == "voice_ai" and voice_label in ("hot", "warm", "cold"):
+        if incoming_source == "voice_ai" and voice_label in ("hot", "warm", "cold"):
             # Voice AI heard the conversation: its label wins over CRM's re-score.
             lead.tag = voice_label
         if webhook_temperature:
@@ -501,9 +517,14 @@ def _ingest_rows(rows, tenant_for, normalize=None):
             entity_type="lead",
             entity_id=lead.id,
             entity_name=lead.name,
-            meta=f"{fields['source_system']}:{fields.get('external_id') or fields['phone']}",
+            meta=f"{incoming_source}:{incoming_external_id or lead.phone}",
             tenant_id=lead.tenant_id,
         ))
+        if preserve_existing and note_entry:
+            db.session.add(ActivityLog(
+                user_id=None, action="integration_note_added", entity_type="lead",
+                entity_id=lead.id, entity_name=lead.name, meta=note_entry, tenant_id=lead.tenant_id,
+            ))
         created += 1 if is_new else 0
         updated += 0 if is_new else 1
         items.append(lead.to_dict())

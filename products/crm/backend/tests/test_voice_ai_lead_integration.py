@@ -13,7 +13,7 @@ os.environ["JWT_SECRET_KEY"] = "test-voice-jwt-key-over-32-bytes!!"
 
 from app import create_app
 from extensions import db
-from models import Lead, Tenant, TenantSyncSource
+from models import ActivityLog, Lead, Tenant, TenantSyncSource
 
 API_KEY = "voice-api-key"
 SIGNING_SECRET = "voice-signing-secret"
@@ -118,7 +118,25 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         self.assertEqual(second.get_json()["created"], 0)
         self.assertEqual(second.get_json()["updated"], 1)
         self.assertEqual(1, Lead.query.count())
-        self.assertIn("Second call summary", Lead.query.one().notes)
+        self.assertIn("First call summary", Lead.query.one().notes)
+        self.assertIn("Second call summary", ActivityLog.query.filter_by(action="integration_note_added").one().meta)
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_import_preserves_existing_lifecycle_notes_and_category_fields(self, acknowledgement):
+        existing = Lead(name="Keep", phone="919876543210", email="keep@example.com", service="Keep service",
+                        status="won", notes="Manual notes", lead_category="business",
+                        company="Keep company", business_name="Keep business", business_requirement="Keep requirement", tenant_id=1)
+        db.session.add(existing)
+        db.session.commit()
+        response = self.post(self.voice_payload(name="", email="", status="new", lead_category="course", course_name="", service=""))
+        self.assertEqual(response.status_code, 200)
+        db.session.refresh(existing)
+        self.assertEqual((existing.name, existing.email, existing.service), ("Keep", "keep@example.com", "Keep service"))
+        self.assertEqual((existing.status, existing.notes), ("won", "Manual notes"))
+        self.assertEqual((existing.company, existing.business_name, existing.business_requirement), ("Keep company", "Keep business", "Keep requirement"))
+        self.assertIsNone(existing.assigned_to)
+        self.assertIn("Wanted course fee", ActivityLog.query.filter_by(action="integration_note_added").one().meta)
+        acknowledgement.assert_not_called()
 
     def test_missing_phone_is_skipped(self):
         response = self.post(self.voice_payload(phone=""))

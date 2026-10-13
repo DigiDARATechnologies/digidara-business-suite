@@ -1,0 +1,39 @@
+--- frontend-nginx.conf
++++ frontend-nginx.conf
+@@ -1,15 +1,36 @@
++log_format crm_inbound_safe '$remote_addr [$time_local] "$request_method" $status $body_bytes_sent';
++map $uri $crm_regular_log {
++    default 1;
++    ~^/api/integrations/inbound(?:/|$) 0;
++}
++map $crm_regular_log $crm_inbound_log { 0 1; 1 0; }
+ server {
+     listen 8080;
+     server_name _;
+     root /usr/share/nginx/html;
+     index index.html;
+     client_max_body_size 25m;
++    access_log /dev/stdout combined if=$crm_regular_log;
++    access_log /dev/stdout crm_inbound_safe if=$crm_inbound_log;
+ 
+     add_header X-Content-Type-Options "nosniff" always;
+     add_header X-Frame-Options "DENY" always;
+     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
++
++    # Do not expose inbound credentials in the second proxy's logs either.
++    location ^~ /api/integrations/inbound/ {
++        access_log /dev/stdout crm_inbound_safe;
++        error_log /dev/null crit;
++        proxy_pass http://backend:5002;
++        proxy_http_version 1.1;
++        proxy_set_header Host $host;
++        proxy_set_header X-Real-IP $remote_addr;
++        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
++        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
++        proxy_read_timeout 90s;
++    }
+ 
+     location /api/ {
+         proxy_pass http://backend:5002;

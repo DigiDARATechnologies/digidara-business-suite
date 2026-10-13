@@ -1,0 +1,50 @@
+--- crm.digidaraaibusiness.com.conf
++++ crm.digidaraaibusiness.com.conf
+@@ -1,3 +1,12 @@
++log_format crm_inbound_safe '$remote_addr [$time_local] "$request_method" $status $body_bytes_sent';
++map $uri $crm_regular_log {
++    default 1;
++    ~^/api/integrations/inbound(?:/|$) 0;
++}
++map $crm_regular_log $crm_inbound_log {
++    0 1;
++    1 0;
++}
+ server {
+     listen 80;
+     listen 443 ssl http2 ;
+@@ -31,6 +40,25 @@
+     #REWRITE-END
+     location ^~ /.well-known/acme-challenge/ { try_files $uri =404; }
+     location ~ ^/\.(git|env|svn|ht) { return 404; }
++# Insert into the CRM TLS server block BEFORE location /.
++# Uses crm_inbound_safe, defined at HTTP scope in nginx-inbound-log-format.conf.
++# It contains NO request URI, query, userinfo, referrer or request headers.
++location ^~ /api/integrations/inbound/ {
++    if ($scheme != https) { return 503 "CRM HTTPS setup is pending.\n"; }
++    access_log /www/wwwlogs/crm-inbound-safe.log crm_inbound_safe;
++    # nginx error messages can include the full request URI: do not persist them here.
++    error_log /dev/null crit;
++    proxy_pass http://127.0.0.1:18080;
++    proxy_http_version 1.1;
++    proxy_set_header Host $host;
++    proxy_set_header X-Real-IP $remote_addr;
++    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
++    proxy_set_header X-Forwarded-Proto $scheme;
++    proxy_set_header Upgrade $http_upgrade;
++    proxy_set_header Connection $connection_upgrade;
++    proxy_read_timeout 120s;
++}
++
+     location / {
+         # Passwords and login sessions must only be served after SSL is enabled.
+         if ($scheme != https) { return 503 "CRM HTTPS setup is pending.\n"; }
+@@ -44,6 +72,7 @@
+         proxy_set_header Connection $connection_upgrade;
+         proxy_read_timeout 120s;
+     }
+-    access_log /www/wwwlogs/crm.digidaraaibusiness.com.log;
++    access_log /www/wwwlogs/crm.digidaraaibusiness.com.log combined if=$crm_regular_log;
++    access_log /www/wwwlogs/crm-inbound-safe.log crm_inbound_safe if=$crm_inbound_log;
+     error_log /www/wwwlogs/crm.digidaraaibusiness.com.error.log;
+ }

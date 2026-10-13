@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import InboundWebhook, Lead, Tenant, User
+from models import ActivityLog, InboundWebhook, Lead, Tenant, User
 
 
 @patch("routes.integrations.send_lead_acknowledgement")
@@ -137,7 +137,22 @@ class InboundWebhookTestCase(unittest.TestCase):
         self.client.post(path, json={"phone": "9777777777", "message": "Called back"})
         lead = Lead.query.one()
         self.assertEqual((lead.name, lead.email, lead.service), ("Full", "full@example.com", "Data Analytics"))
-        self.assertEqual(lead.notes, "Called back")
+        self.assertIsNone(lead.notes)
+        self.assertEqual(ActivityLog.query.filter_by(action="integration_note_added").one().meta, "Called back")
+
+    def test_inbound_preserves_lifecycle_notes_assignment_and_category_fields(self, _ack):
+        lead = Lead(name="Keep", phone="9888888888", email="keep@example.com", service="Keep",
+                    tenant_id=7, assigned_to=self.staff.id, status="won", notes="Manual",
+                    lead_category="business", company="Keep company", business_requirement="Keep requirement")
+        db.session.add(lead)
+        db.session.commit()
+        path = self._generate()
+        self.client.post(path, json={"lead": {"phone": "9888888888", "name": "", "email": "", "status": "new",
+                                             "category": "course", "summary": "New call", "assigned_to": self.admin.id}})
+        db.session.refresh(lead)
+        self.assertEqual((lead.name, lead.email, lead.status, lead.notes), ("Keep", "keep@example.com", "won", "Manual"))
+        self.assertEqual((lead.assigned_to, lead.company, lead.business_requirement), (self.staff.id, "Keep company", "Keep requirement"))
+        self.assertIn("New call", ActivityLog.query.filter_by(action="integration_note_added").one().meta)
 
     def test_sender_temperature_sets_the_lead_temperature(self, _ack):
         path = self._generate()
