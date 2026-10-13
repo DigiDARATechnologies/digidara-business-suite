@@ -311,6 +311,7 @@ export default function Leads() {
     const search = smartFilters.search.trim();
     if (search) next.set("search", search);
     if (smartFilters.source === VOICE_AI_SOURCE) next.set("source_system", "voice_ai");
+    else if (smartFilters.source === AUTOMATION_SOURCE) next.set("source_system", "chatbot");
     else if (smartFilters.source) next.set("source", smartFilters.source);
     if (smartFilters.status === "open") next.set("stage", "open");
     else if (smartFilters.status) next.set("status", smartFilters.status);
@@ -592,7 +593,11 @@ export default function Leads() {
         const remaining = data.remaining ?? 0;
         const synced = count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}`;
         const waiting = remaining > 0 ? ` · ${remaining} still waiting — click Sync again` : "";
-        setToast({ type: remaining > 0 && count === 0 ? "error" : "success", message: synced + waiting });
+        const rejected = data.rejected || 0;
+        const failed = data.failed || 0;
+        const gaveUp = data.gave_up || 0;
+        const errors = rejected || failed || gaveUp ? `; ${rejected} rejected, ${failed} failed, ${gaveUp} gave up` : "";
+        setToast({ type: (remaining > 0 && count === 0) || rejected || failed || gaveUp ? "error" : "success", message: synced + waiting + errors });
         if (count > 0) load();
       })
       .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || `${label} sync failed` }))
@@ -725,7 +730,7 @@ export default function Leads() {
       <section className="lead-control-bar smart-lead-controls">
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
-          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sources.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}<option value={VOICE_AI_SOURCE}>Voice AI</option></select></label>
+          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sources.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}<option value={VOICE_AI_SOURCE}>Voice AI</option><option value={AUTOMATION_SOURCE}>Automation</option></select></label>
           <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.filter((status) => status.key !== "won").map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
           <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
           <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
@@ -745,7 +750,7 @@ export default function Leads() {
         {canCreateLead && <button type="button" className="lead-import-action" onClick={openImport}><IconFileImport size={16} />Import CSV</button>}
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={openVoiceSync}>Sync Voice AI</button>}
-        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("chatbot", "Web Chatbot")} disabled={syncingProduct === "chatbot"}>{syncingProduct === "chatbot" ? "Syncing..." : "Sync Chatbot"}</button>}
+        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("automation", "Automation")} disabled={syncingProduct === "automation"}>{syncingProduct === "automation" ? "Syncing..." : "Sync Chatbot"}</button>}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>
         {can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
@@ -1109,7 +1114,7 @@ function smartFiltersFromSearch(searchParams) {
   const status = statusFromSearch(searchParams);
   return {
     search: searchParams.get("search") || "",
-    source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source") || "",
+    source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source_system") === "chatbot" ? AUTOMATION_SOURCE : searchParams.get("source") || "",
     status: status === "all" ? "" : status === "hot" ? "open" : status,
     created_from: searchParams.get("created_from") || "",
     created_to: searchParams.get("created_to") || "",
@@ -1125,6 +1130,7 @@ function categoryTabIcon(value) {
 
 // Voice AI leads are identified by source_system (their source is "inperson").
 const VOICE_AI_SOURCE = "__voice_ai";
+const AUTOMATION_SOURCE = "__automation";
 const VOICE_TIER_LABELS = { hot: "Hot", warm: "Warm", cold: "Cold", unrated: "Unrated", not_called: "Not called yet" };
 
 function VoiceSyncPanel({ state, setState, onSync, onView }) {
@@ -1175,6 +1181,7 @@ function VoiceSyncPanel({ state, setState, onSync, onView }) {
 function sourceLabel(value, sourceSystem, choices = fallbackLeadCustomization.sources.map((item) => ({ value: item.key, label: item.label }))) {
   if (sourceSystem === "google_form") return "Google Form";
   if (sourceSystem === "voice_ai") return "Voice AI";
+  if (sourceSystem === "chatbot") return "Automation";
   if (sourceSystem === "webhook") return "Webhook";
   return choices.find((item) => item.value === value)?.label || sentenceCase(value || "Unknown");
 }

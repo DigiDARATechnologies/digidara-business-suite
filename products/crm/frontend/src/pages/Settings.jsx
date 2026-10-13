@@ -638,9 +638,6 @@ function IntegrationCard({ title, description, state, saving, onSave, canSave, c
 
 function ConnectedProducts({ isAdmin, setToast }) {
   const [connections, setConnections] = useState([]);
-  const [connectCode, setConnectCode] = useState(null);
-  const [busy, setBusy] = useState(false);
-
   const loadConnections = async () => {
     try {
       const { data } = await api.get("/integrations/connections");
@@ -649,81 +646,50 @@ function ConnectedProducts({ isAdmin, setToast }) {
       notifyError(error, "Could not load connected products", setToast);
     }
   };
-
   useEffect(() => { loadConnections(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Card>
+    <SettingsHead title="Connected Products" description="Link each workspace once, then sync its leads from the CRM Leads page." />
+    {[{ product: "voice-ai", source: "voice_ai", label: "Voice AI" }, { product: "automation", source: "chatbot", label: "Automation" }].map((item) =>
+      <ProductConnection key={item.product} {...item} connection={connections.find((c) => c.source_system === item.source)} isAdmin={isAdmin} setToast={setToast} reload={loadConnections} />
+    )}
+  </Card>;
+}
 
-  const voiceAI = connections.find((item) => item.source_system === "voice_ai");
-
-  const generateCode = async () => {
+function ProductConnection({ product, label, connection, isAdmin, setToast, reload }) {
+  const [code, setCode] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const generate = async () => {
     setBusy(true);
-    try {
-      const { data } = await api.post("/integrations/connections/voice-ai/code");
-      setConnectCode(data);
-    } catch (error) {
-      notifyError(error, "Could not generate a connect code", setToast);
-    } finally {
-      setBusy(false);
-    }
+    try { const { data } = await api.post(`/integrations/connections/${product}/code`); setCode(data); }
+    catch (error) { notifyError(error, "Could not generate a connect code", setToast); }
+    finally { setBusy(false); }
   };
-
-  const copyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(connectCode.code);
-      setToast({ type: "success", message: "Connect code copied" });
-    } catch {
-      setToast({ type: "error", message: "Copy failed — select the code and copy it manually" });
-    }
-  };
-
   const disconnect = async () => {
-    if (!window.confirm("Disconnect Voice AI? Voice AI leads will stop syncing into this CRM until it is connected again.")) return;
+    if (!window.confirm(`Disconnect ${label}? Its leads will stop syncing until you reconnect it.`)) return;
     setBusy(true);
-    try {
-      await api.delete(`/integrations/connections/${voiceAI.id}`);
-      setToast({ type: "success", message: "Voice AI disconnected" });
-      await loadConnections();
-    } catch (error) {
-      notifyError(error, "Disconnect failed", setToast);
-    } finally {
-      setBusy(false);
-    }
+    try { await api.delete(`/integrations/connections/${connection.id}`); setCode(null); await reload(); setToast({ type: "success", message: `${label} disconnected` }); }
+    catch (error) { notifyError(error, "Disconnect failed", setToast); }
+    finally { setBusy(false); }
   };
-
-  return (
-    <Card>
-      <SettingsHead title="Connected Products" description="Link your Voice AI workspace once. After that, use “Sync Voice AI” on the Leads page whenever you want its leads." />
-      <div className="integration-head">
-        <div>
-          <h2>Voice AI</h2>
-          {voiceAI ? (
-            <>
-              <p>Connected to <strong>{voiceAI.source_tenant_name || `workspace ${voiceAI.source_tenant_id}`}</strong>{voiceAI.connected_at ? ` · since ${formatDate(voiceAI.connected_at)}` : ""}</p>
-              <p>{voiceAI.last_sync?.at ? <>Last synced {formatDate(voiceAI.last_sync.at + "Z")} · {voiceAI.last_sync.delivered} lead{voiceAI.last_sync.delivered === 1 ? "" : "s"} ({voiceAI.last_sync.created} new, {voiceAI.last_sync.updated} updated){voiceAI.last_sync.remaining ? ` · ${voiceAI.last_sync.remaining} still waiting` : ""}</> : "Not synced yet — use Sync Voice AI on the Leads page."}</p>
-            </>
-          ) : (
-            <p>Not connected. Generate a code here, then paste it in Voice AI → Settings → CRM connection.</p>
-          )}
-        </div>
-        <Badge tone={voiceAI ? "teal" : "amber"}>{voiceAI ? "Connected" : "Not connected"}</Badge>
-      </div>
-      {isAdmin && !voiceAI && (
-        <div className="settings-form compact">
-          {connectCode && (
-            <Field label="Connect code (single use)">
-              <input readOnly value={connectCode.code} onFocus={(e) => e.target.select()} />
-            </Field>
-          )}
-          {connectCode && <small className="credential-note">Expires at {formatDate(connectCode.expires_at)}. Generating a new code cancels this one.</small>}
-          <div>
-            {connectCode && <Button onClick={copyCode}>Copy code</Button>}{" "}
-            <Button disabled={busy} onClick={generateCode}>{busy ? "Generating..." : connectCode ? "Generate new code" : "Generate connect code"}</Button>
-          </div>
-        </div>
-      )}
-      {isAdmin && voiceAI && <div><Button disabled={busy} onClick={disconnect}>{busy ? "Disconnecting..." : "Disconnect"}</Button></div>}
-      {!isAdmin && <small className="credential-note">Only an admin can connect or disconnect products.</small>}
-    </Card>
-  );
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(code.code); setToast({ type: "success", message: "Connect code copied" }); }
+    catch { setToast({ type: "error", message: "Copy failed; select the code and copy it manually" }); }
+  };
+  return <section className="settings-form compact" aria-label={`${label} connection`}>
+    <div className="integration-head"><div><h2>{label}</h2>
+      {connection ? <>
+        <p>Connected to <strong>{connection.source_tenant_name || `workspace ${connection.source_tenant_id}`}</strong></p>
+        <p>{connection.last_sync?.at ? `Last synced ${formatDate(connection.last_sync.at + "Z")}: ${connection.last_sync.delivered || 0} accepted` : `Not synced yet; use Sync ${label} on the Leads page.`}</p>
+      </> : <p>Generate a code here, then paste it into {label}&apos;s CRM connection settings.</p>}
+    </div><Badge tone={connection ? "teal" : "amber"}>{connection ? "Connected" : "Not connected"}</Badge></div>
+    {isAdmin && !connection && <>
+      {code && <Field label="Connect code (single use)"><input readOnly value={code.code} onFocus={(e) => e.target.select()} /></Field>}
+      {code && <small>Expires at {formatDate(code.expires_at)}.</small>}
+      <div>{code && <Button type="button" onClick={copy}>Copy code</Button>} <Button type="button" disabled={busy} onClick={generate}>{busy ? "Generating..." : "Generate connect code"}</Button></div>
+    </>}
+    {isAdmin && connection && <Button type="button" disabled={busy} onClick={disconnect}>Disconnect</Button>}
+    {!isAdmin && <small>Only an admin can connect or disconnect products.</small>}
+  </section>;
 }
 
 function InboundWebhookCard({ setToast }) {

@@ -27,8 +27,8 @@ MAX_CLOCK_SKEW_SECONDS = 300
 # Products whose sender treats any 2xx as "delivered": an unlinked lead from
 # them gets a non-2xx reply so it stays queued until the workspace is linked
 # once, manually, through a Settings connect code.
-LINK_REQUIRED_SOURCES = {"voice_ai"}
-CONNECTABLE_SOURCES = {"voice-ai": "voice_ai"}
+LINK_REQUIRED_SOURCES = {"voice_ai", "chatbot"}
+CONNECTABLE_SOURCES = {"voice-ai": "voice_ai", "automation": "chatbot"}
 CONNECT_CODE_TTL = timedelta(minutes=15)
 CONNECT_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 # Voice AI's own per-call label; "unrated" = called but no hot/warm/cold label;
@@ -458,13 +458,13 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
         incoming_source = fields["source_system"]
         incoming_external_id = fields.get("external_id")
         note_entry = fields.get("notes")
-        preserve_existing = not is_new and incoming_source in {"voice_ai", "webhook"}
+        preserve_existing = not is_new and incoming_source in {"voice_ai", "webhook", "chatbot"}
         if preserve_existing:
             fields = {key: value for key, value in fields.items()
                       if key in supplied and value not in (None, "")
                       and key not in {"status", "stage", "assigned_to", "notes"}}
             # Acquisition source is supplied explicitly by the product, not inferred.
-            if incoming_source == "voice_ai":
+            if incoming_source in {"voice_ai", "chatbot"}:
                 fields["source_system"] = incoming_source
         from services.lead_customization_service import apply_custom_values, config_for_tenant, form_for_key, validate_custom_values
         configuration = config_for_tenant(resolved_tenant_id)
@@ -716,14 +716,20 @@ def call_lead_via_voice_ai(lead_id):
     return jsonify(response.json()), 200
 
 
+@bp.post("/sync/automation")
 @bp.post("/sync/chatbot")
 @permission_required("leads", "create")
 def sync_chatbot():
-    """"Sync Chatbot Leads" button: trigger the website chatbot to deliver
-    its pending CRM events now."""
     cfg = current_app.config
-    tenant_id = outbound_sync_tenant("chatbot", cfg["CHATBOT_SYNC_TENANT_ID"])
-    return _trigger_product_sync("Web Chatbot", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], tenant_id)
+    tenant_id = outbound_sync_tenant("chatbot")
+    if not tenant_id:
+        return jsonify({"message": "Automation is not connected. Connect it once from Settings first."}), 409
+    result = _trigger_product_sync("Automation", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], tenant_id, raw=True)
+    if not isinstance(result, dict):
+        return result
+    log_activity(current_user().id, "automation_sync", "integration", None, "chatbot", json.dumps(result))
+    db.session.commit()
+    return jsonify(result), 200
 
 
 # ---------------------------------------------------------------------------
@@ -766,12 +772,13 @@ def list_connections():
     items = [_connection_dict(mapping) for mapping in mappings]
     last = ActivityLog.query.filter_by(tenant_id=current_tenant_id(), action="voice_ai_sync").order_by(ActivityLog.id.desc()).first()
     for item in items:
-        if item["source_system"] == "voice_ai" and last:
+        source_last = last if item["source_system"] == "voice_ai" else ActivityLog.query.filter_by(tenant_id=current_tenant_id(), action="automation_sync").order_by(ActivityLog.id.desc()).first()
+        if source_last:
             try:
-                details = json.loads(last.meta or "{}")
+                details = json.loads(source_last.meta or "{}")
             except ValueError:
                 details = {}
-            item["last_sync"] = {"at": last.created_at.isoformat() if last.created_at else None, **details}
+            item["last_sync"] = {"at": source_last.created_at.isoformat() if source_last.created_at else None, **details}
     return jsonify({"items": items})
 
 

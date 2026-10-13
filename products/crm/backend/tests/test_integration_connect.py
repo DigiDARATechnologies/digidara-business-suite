@@ -75,8 +75,8 @@ class IntegrationConnectTestCase(unittest.TestCase):
             "X-CRM-Signature": signature,
         })
 
-    def _code(self, user=None):
-        response = self.client.post("/api/integrations/connections/voice-ai/code", headers=self._auth(user or self.admin))
+    def _code(self, user=None, product="voice-ai"):
+        response = self.client.post(f"/api/integrations/connections/{product}/code", headers=self._auth(user or self.admin))
         self.assertEqual(response.status_code, 201)
         return response.get_json()["code"]
 
@@ -160,6 +160,20 @@ class IntegrationConnectTestCase(unittest.TestCase):
         response = self.client.delete(f"/api/integrations/connections/{mapping_id}", headers=self._auth(self.admin))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(TenantSyncSource.query.count(), 0)
+
+    def test_automation_link_is_one_time_and_independent_of_voice(self):
+        self._redeem(self._code())
+        code = self._code(product="automation")
+        payload = {"code":code,"source_system":"chatbot","source_tenant_id":"automation-uuid","source_tenant_name":"Automation"}
+        self.assertEqual(self._signed("/api/integrations/connect/redeem",payload).status_code,200)
+        self.assertEqual(self._signed("/api/integrations/connect/redeem",payload).status_code,400)
+        self.assertEqual(TenantSyncSource.query.filter_by(crm_tenant_id=7).count(),2)
+        code2 = self._code(self.other_admin,product="automation")
+        self.assertEqual(self._signed("/api/integrations/connect/redeem",{**payload,"code":code2}).status_code,409)
+
+    def test_voice_code_cannot_be_redeemed_for_automation(self):
+        code = self._code()
+        self.assertEqual(self._signed("/api/integrations/connect/redeem", {"code":code,"source_system":"chatbot","source_tenant_id":"automation-uuid"}).status_code,400)
 
 
 if __name__ == "__main__":

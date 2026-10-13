@@ -202,5 +202,17 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.assertEqual({key: result[key] for key in ("accepted", "rejected", "gave_up", "failed", "created", "updated")},
                          {"accepted": 2, "rejected": 3, "gave_up": 2, "failed": 1, "created": 1, "updated": 1})
 
+    @patch("routes.integrations.requests.post")
+    def test_automation_alias_uses_only_linked_workspace_and_reports_results(self, mocked_post):
+        mocked_post.return_value = self._mock_response({"delivered":2,"accepted":2,"rejected":1,"remaining":0})
+        result = self.client.post("/api/integrations/sync/automation",headers=self.admin_headers)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.get_json()["rejected"],1)
+        self.assertEqual(mocked_post.call_args.kwargs["json"],{"tenant_id":"tenant-abc"})
+        db.session.delete(TenantSyncSource.query.filter_by(source_system="chatbot").one());db.session.commit()
+        mocked_post.reset_mock()
+        self.assertEqual(self.client.post("/api/integrations/sync/automation",headers=self.admin_headers).status_code,409)
+        mocked_post.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

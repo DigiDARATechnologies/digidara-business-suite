@@ -318,5 +318,22 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertIn(Lead.query.one().tag, ("hot", "warm", "cold"))
 
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_automation_is_unlinked_until_explicit_mapping_and_preserves_existing_data(self, acknowledgement):
+        payload = self.voice_payload(source_system="chatbot",source="chatbot",tenant_id="automation-uuid",event_id="chatbot.lead.captured:1",external_id="chatbot:lead:1",notes="Automation summary")
+        self.assertEqual(self.post(payload).status_code,409)
+        db.session.add(TenantSyncSource(crm_tenant_id=1,source_system="chatbot",source_tenant_id="automation-uuid"))
+        existing = Lead(tenant_id=1,name="Manual",phone=payload["phone"],status="won",notes="Manual notes",service="Existing",company="Preserve")
+        db.session.add(existing);db.session.commit()
+        response = self.post(payload)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.get_json()["results"][0]["status"],"accepted")
+        self.assertEqual((existing.status,existing.notes,existing.company),("won","Manual notes","Preserve"))
+        self.assertIn("Automation summary",ActivityLog.query.filter_by(action="integration_note_added").one().meta)
+        self.post({**payload,"name":"Replay change"})
+        self.assertEqual(existing.name,"Priya")
+        self.assertEqual(IntegrationReceipt.query.count(),1)
+        acknowledgement.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
