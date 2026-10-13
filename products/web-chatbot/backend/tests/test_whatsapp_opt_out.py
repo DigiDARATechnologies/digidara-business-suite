@@ -25,6 +25,7 @@ def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
 from channel_runtime import answer_jobs_now
 from fakes import completion
 from crypto_utils import encrypt_token
+from message_timestamps import ordered_message_timestamps
 from database import Base
 from models import Agent, Conversation, Message, Tenant, WhatsAppConnection, WhatsAppOptOut
 from routers.whatsapp import _handle_inbound_message as _record_inbound
@@ -44,6 +45,7 @@ class WhatsAppOptOutTests(unittest.TestCase):
         self.engine = create_engine("sqlite://")
         Base.metadata.create_all(self.engine)
         self.db = Session(self.engine)
+        ordered_message_timestamps(self.db)
         self.tenant = Tenant(name="Acme Co")
         self.db.add(self.tenant)
         self.db.flush()

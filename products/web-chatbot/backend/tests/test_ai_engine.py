@@ -22,6 +22,7 @@ def _compile_mysql_datetime_for_sqlite(_type, _compiler, **_kwargs):
 import ai_engine
 import knowledge_service as ks
 from ai_client import ChatUsage, Completion
+from message_timestamps import ordered_message_timestamps
 from database import Base
 from fakes import LEAD_FIELDS, completion, fake_llm
 from models import Agent, Conversation, CrmOutboxEvent, KnowledgeChunk, Lead, Message, Tenant, TokenUsage
@@ -35,6 +36,7 @@ class EngineBase(unittest.TestCase):
         self.engine = create_engine("sqlite://")
         Base.metadata.create_all(self.engine)
         self.db = Session(self.engine)
+        ordered_message_timestamps(self.db)
         self.tenant = Tenant(name="Sunrise")
         self.db.add(self.tenant)
         self.db.flush()

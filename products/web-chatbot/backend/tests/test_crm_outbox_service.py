@@ -205,6 +205,108 @@ class CrmOutboxServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="email")
 
+
+    def _scored_lead(self, channel="instagram", score=None, chatted=True, phone="+919876543210"):
+        from models import Message
+        lead=self._channel_lead(channel,phone=phone)
+        lead.lead_score=score
+        if chatted:
+            self.db.add(Message(tenant_id=lead.tenant_id,conversation_id=lead.conversation_id,sender="visitor",text="Hello"))
+        self.db.commit()
+        return lead
+
+    def test_preview_counts_are_disjoint_channel_scoped_and_read_only(self):
+        from models import Message, CrmSyncJob
+        for score in ("Hot","Warm","Cold",None):
+            self._scored_lead(score=score)
+        self._scored_lead(score="Hot",chatted=False)
+        self._scored_lead(phone=None)
+        self._scored_lead(channel="messenger",score="Hot")
+        other=Tenant(name="Other tenant");self.db.add(other);self.db.commit()
+        foreign=self._channel_lead("instagram",other)
+        foreign.lead_score="Hot"
+        self.db.add(Message(tenant_id=other.id,conversation_id=foreign.conversation_id,sender="visitor",text="Hi"));self.db.commit()
+        with patch("crm_sync_job_service.Thread") as thread,patch("crm_outbox_service.httpx.post") as post:
+            counts=crm_outbox_service.channel_summary(self.db,self.tenant.id,"instagram")
+        self.assertEqual(counts,{"hot":1,"warm":1,"cold":1,"unrated":1,"not_chatted":1,"total":5,"missing_phone":1})
+        self.assertEqual(len(list(self.db.scalars(select(CrmOutboxEvent)))),0)
+        self.assertEqual(len(list(self.db.scalars(select(CrmSyncJob)))),0)
+        thread.assert_not_called();post.assert_not_called()
+
+    @patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET})
+    def test_selected_hot_only_sends_hot_and_does_not_enqueue_unselected_groups(self):
+        hot=self._scored_lead(score="Hot")
+        warm=self._scored_lead(score="Warm")
+        cold=self._scored_lead(score="Cold")
+        unrated=self._scored_lead()
+        no_chat=self._scored_lead(chatted=False)
+        crm_outbox_service.enqueue_lead(self.db,self.tenant,warm)
+        with patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post") as post:
+            post.return_value=MagicMock(status_code=201)
+            post.return_value.json.side_effect=lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
+            result=crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="instagram",tiers=["hot"])
+        self.assertEqual(result["delivered"],1)
+        self.assertEqual(result["remaining"],1)
+        self.assertEqual(result["remaining_selected"],0)
+        self.assertEqual(json.loads(post.call_args.kwargs["content"])["external_id"],f"chatbot:lead:{hot.id}")
+        for lead in (cold,unrated,no_chat):
+            self.assertIsNone(self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==lead.id)))
+        self.assertEqual(self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==warm.id)).status,"pending")
+
+    @patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET})
+    def test_no_conversation_is_opt_in_and_not_part_of_unrated(self):
+        chatted=self._scored_lead()
+        no_chat=self._scored_lead(chatted=False)
+        with patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post") as post:
+            post.return_value=MagicMock(status_code=201)
+            post.return_value.json.side_effect=lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
+            first=crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="instagram",tiers=["unrated"])
+            self.assertEqual(first["delivered"],1)
+            self.assertEqual(json.loads(post.call_args.kwargs["content"])["external_id"],f"chatbot:lead:{chatted.id}")
+            self.assertIsNone(self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==no_chat.id)))
+            second=crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="instagram",tiers=["not_chatted"])
+            self.assertEqual(second["delivered"],1)
+            self.assertEqual(json.loads(post.call_args.kwargs["content"])["external_id"],f"chatbot:lead:{no_chat.id}")
+
+    def test_preview_excludes_terminal_deferred_and_claimed_events(self):
+        from datetime import datetime,timedelta,timezone
+        for status in ("delivered","rejected","gave_up","failed","pending"):
+            lead=self._scored_lead(score="Hot")
+            crm_outbox_service.enqueue_lead(self.db,self.tenant,lead)
+            event=self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==lead.id))
+            event.status=status
+            if status=="failed": event.next_attempt_at=datetime.now(timezone.utc).replace(tzinfo=None)+timedelta(hours=1)
+            if status=="pending":
+                event.claim_token="claimed";event.claim_until=datetime.now(timezone.utc).replace(tzinfo=None)+timedelta(hours=1)
+            self.db.commit()
+        self.assertEqual(crm_outbox_service.channel_summary(self.db,self.tenant.id,"instagram")["total"],0)
+
+    def test_active_job_requires_identical_normalized_selection(self):
+        import crm_sync_job_service as jobs
+        from models import CrmSyncJob
+        self.db.commit()
+        with patch("crm_sync_job_service.Thread") as thread:
+            first=jobs.start_job(self.db,self.tenant.id,channel="instagram",tiers=["warm","hot"])
+            repeated=jobs.start_job(self.db,self.tenant.id,channel="instagram",tiers=["hot","warm","hot"])
+            with self.assertRaises(jobs.ActiveSelectionConflict):
+                jobs.start_job(self.db,self.tenant.id,channel="instagram",tiers=["cold"])
+        self.assertEqual(first["job_id"],repeated["job_id"])
+        self.assertEqual(first["tiers"],["hot","warm"])
+        thread.assert_called_once()
+        with patch("crm_sync_job_service.SessionLocal",side_effect=lambda: Session(self.engine)),patch("crm_sync_job_service.sync_tenant",return_value={"delivered":0}) as sync:
+            jobs.run_job(first["job_id"])
+        self.assertEqual(sync.call_args.kwargs["tiers"],["hot","warm"])
+        self.assertEqual(json.loads(self.db.get(CrmSyncJob,first["job_id"]).tiers_json),["hot","warm"])
+
+    def test_empty_invalid_and_call_only_groups_cannot_fall_back_to_all(self):
+        from pydantic import ValidationError
+        from routers.leads import SyncTriggerRequest
+        for tiers in ([],["not_called"],["bogus"],"hot",[None]):
+            with self.subTest(tiers=tiers),self.assertRaises(ValidationError):
+                SyncTriggerRequest(tenant_id=self.tenant.id,channel="instagram",tiers=tiers)
+        with self.assertRaises(ValueError):
+            crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="instagram",tiers=[])
+
     def test_sync_continues_after_empty_batch_without_time_cutoff(self):
         for i in range(45):
             conversation = Conversation(tenant_id=self.tenant.id, agent_id=self.agent.id, channel="website", visitor_id=f"visitor-{i+2}")

@@ -5,10 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from database import SessionLocal
 from models import CrmSyncJob
-from crm_outbox_service import sync_tenant, channel_values
+from crm_outbox_service import sync_tenant, channel_values, normalize_tiers, SYNC_TIERS
 
 def job_result(job):
-    return {"job_id":job.id,"status":job.status,"channel":job.channel,**json.loads(job.result_json),"error":job.error}
+    return {"job_id":job.id,"status":job.status,"channel":job.channel,"tiers":json.loads(job.tiers_json) if job.tiers_json else None,**json.loads(job.result_json),"error":job.error}
 
 def run_job(job_id):
     with SessionLocal() as db:
@@ -21,7 +21,7 @@ def run_job(job_id):
             def report(result):
                 job.result_json = json.dumps(result)
                 db.commit()
-            result = sync_tenant(db,job.tenant_id,progress=report,channel=job.channel)
+            result = sync_tenant(db,job.tenant_id,progress=report,channel=job.channel,tiers=json.loads(job.tiers_json) if job.tiers_json else None)
             job.status = "completed"
             job.result_json = json.dumps(result)
         except Exception as exc:
@@ -32,14 +32,26 @@ def run_job(job_id):
         job.active_tenant = None
         db.commit()
 
-def start_job(db, tenant_id, channel=None):
+class ActiveSelectionConflict(ValueError):
+    pass
+
+
+def _reuse_job(job, tiers):
+    existing = json.loads(job.tiers_json) if job.tiers_json else list(SYNC_TIERS)
+    if existing != (tiers if tiers is not None else list(SYNC_TIERS)):
+        raise ActiveSelectionConflict("This channel is syncing a different selection. Wait for it to finish, then try again.")
+    return job_result(job)
+
+
+def start_job(db, tenant_id, channel=None, tiers=None):
+    tiers = normalize_tiers(tiers)
     if channel is not None:
         channel_values(channel)
     active_key = f"{tenant_id}:{channel}" if channel else tenant_id
     job = db.scalar(select(CrmSyncJob).where(CrmSyncJob.active_tenant == active_key))
     if job:
-        return job_result(job)
-    job = CrmSyncJob(tenant_id=tenant_id,active_tenant=active_key,channel=channel)
+        return _reuse_job(job, tiers)
+    job = CrmSyncJob(tenant_id=tenant_id,active_tenant=active_key,channel=channel,tiers_json=json.dumps(tiers) if tiers is not None else None)
     db.add(job)
     try:
         db.commit()
@@ -48,7 +60,7 @@ def start_job(db, tenant_id, channel=None):
         job = db.scalar(select(CrmSyncJob).where(CrmSyncJob.active_tenant == active_key))
         if not job:
             raise
-        return job_result(job)
+        return _reuse_job(job, tiers)
     result = job_result(job)
     Thread(target=run_job,args=(job.id,),daemon=True).start()
     return result

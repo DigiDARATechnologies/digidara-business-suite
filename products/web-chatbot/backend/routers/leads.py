@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -119,6 +119,13 @@ class SyncTriggerRequest(BaseModel):
     tenant_id: str | None = None
     background: bool = False
     channel: Literal["chatbot", "whatsapp", "instagram", "messenger"] | None = None
+    tiers: list[Literal["hot", "warm", "cold", "unrated", "not_chatted"]] | None = None
+
+    @field_validator("tiers")
+    @classmethod
+    def valid_tiers(cls, values):
+        from crm_outbox_service import normalize_tiers
+        return normalize_tiers(values)
 
 
 def _resolve_sync_tenant_id(
@@ -148,10 +155,17 @@ def sync_crm_now(
     """Manually request delivery; CRM uses a tracked background job."""
     tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
     if body and body.background:
-        from crm_sync_job_service import start_job
+        from crm_sync_job_service import start_job, ActiveSelectionConflict
+        if body.tiers is not None:
+            try:
+                return start_job(db,tenant_id,channel=body.channel,tiers=body.tiers)
+            except ActiveSelectionConflict as exc:
+                raise HTTPException(409,str(exc)) from exc
         if body.channel is not None:
             return start_job(db,tenant_id,channel=body.channel)
         return start_job(db,tenant_id)
+    if body and body.tiers is not None:
+        return sync_tenant(db,tenant_id,channel=body.channel,tiers=body.tiers)
     if body and body.channel is not None:
         return sync_tenant(db,tenant_id,channel=body.channel)
     return sync_tenant(db,tenant_id)
@@ -339,3 +353,12 @@ def sync_crm_status(job_id: str, tenant_id: str,
     if not job or job.tenant_id != tenant_id:
         raise HTTPException(404,"Sync job not found")
     return job_result(job)
+
+
+@router.get("/sync-crm/summary")
+def sync_crm_summary(tenant_id: str, channel: Literal["chatbot", "whatsapp", "instagram", "messenger"],
+                     x_sync_api_key: str | None = Header(default=None,alias="X-Sync-Api-Key"),
+                     db: Session = Depends(get_db)):
+    tenant_id = _resolve_sync_tenant_id(SyncTriggerRequest(tenant_id=tenant_id),None,x_sync_api_key,db)
+    from crm_outbox_service import channel_summary
+    return channel_summary(db,tenant_id,channel)

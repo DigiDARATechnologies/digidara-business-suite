@@ -37,7 +37,7 @@ from sqlalchemy import select, update, or_, and_, func
 from sqlalchemy.orm import Session
 
 from crm_credentials_service import UnsafeEndpointError, resolve_crm_credentials, validate_safe_https_endpoint
-from models import CrmOutboxEvent, Lead, Tenant
+from models import CrmOutboxEvent, Lead, Tenant, Message
 from crm_acceptance import acceptance
 
 SOURCE_SYSTEM = "chatbot"
@@ -65,7 +65,61 @@ def filter_event_channel(query, channel):
         Lead.channel.in_(channel_values(channel)))
 
 
-def enqueue_unqueued_channel_leads(db, tenant_id, channel):
+SYNC_TIERS = ("hot", "warm", "cold", "unrated", "not_chatted")
+
+
+def normalize_tiers(tiers):
+    if tiers is None:
+        return None
+    if not isinstance(tiers, list) or not tiers or any(not isinstance(t, str) or t not in SYNC_TIERS for t in tiers):
+        raise ValueError("Choose at least one valid lead group")
+    return [t for t in SYNC_TIERS if t in tiers]
+
+
+def tier_predicate(tiers):
+    selected = normalize_tiers(tiers)
+    if selected is None:
+        from sqlalchemy import true
+        return true()
+    chatted = select(Message.id).where(
+        Message.tenant_id == Lead.tenant_id,
+        Message.conversation_id == Lead.conversation_id,
+        Message.sender == "visitor").exists()
+    scored = []
+    for key, value in (("hot", "Hot"), ("warm", "Warm"), ("cold", "Cold")):
+        if key in selected:
+            scored.append(Lead.lead_score == value)
+    if "unrated" in selected:
+        scored.append(Lead.lead_score.is_(None))
+    groups = [and_(chatted, or_(*scored))] if scored else []
+    if "not_chatted" in selected:
+        groups.append(~chatted)
+    return or_(*groups)
+
+
+def ready_event_predicate():
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    return and_(CrmOutboxEvent.status.in_(["pending", "failed"]),
+        or_(CrmOutboxEvent.next_attempt_at.is_(None), CrmOutboxEvent.next_attempt_at <= now),
+        or_(CrmOutboxEvent.claim_token.is_(None), CrmOutboxEvent.claim_until <= now))
+
+
+def channel_summary(db, tenant_id, channel):
+    has_event = select(CrmOutboxEvent.id).where(CrmOutboxEvent.lead_id == Lead.id,
+        CrmOutboxEvent.tenant_id == Lead.tenant_id).exists()
+    ready = select(CrmOutboxEvent.id).where(CrmOutboxEvent.lead_id == Lead.id,
+        CrmOutboxEvent.tenant_id == Lead.tenant_id, ready_event_predicate()).exists()
+    valid_phone = and_(Lead.phone.is_not(None), func.trim(Lead.phone) != "")
+    candidate = or_(ready, and_(~has_event, Lead.crm_synced_at.is_(None), valid_phone))
+    base = select(func.count()).select_from(Lead).where(Lead.tenant_id == tenant_id,
+        Lead.channel.in_(channel_values(channel)))
+    counts = {tier: int(db.scalar(base.where(candidate, tier_predicate([tier]))) or 0) for tier in SYNC_TIERS}
+    counts["total"] = sum(counts.values())
+    counts["missing_phone"] = int(db.scalar(base.where(~has_event, Lead.crm_synced_at.is_(None), ~valid_phone)) or 0)
+    return counts
+
+
+def enqueue_unqueued_channel_leads(db, tenant_id, channel, tiers=None):
     """A manual channel sync can recover saved leads whose enqueue was missed."""
     tenant = db.get(Tenant, tenant_id)
     if tenant is None:
@@ -76,7 +130,7 @@ def enqueue_unqueued_channel_leads(db, tenant_id, channel):
     leads = db.scalars(select(Lead).where(
         Lead.tenant_id == tenant_id, Lead.channel.in_(channel_values(channel)),
         Lead.crm_synced_at.is_(None), ~has_event,
-        Lead.phone.is_not(None), func.trim(Lead.phone) != "").order_by(Lead.created_at, Lead.id)).all()
+        Lead.phone.is_not(None), func.trim(Lead.phone) != "", tier_predicate(tiers)).order_by(Lead.created_at, Lead.id)).all()
     for lead in leads:
         enqueue_lead(db, tenant, lead)
 
@@ -242,16 +296,22 @@ def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, 
     return delivered
 
 
-def sync_tenant(db: Session, tenant_id: str, progress=None, channel: str | None = None) -> dict:
+def sync_tenant(db: Session, tenant_id: str, progress=None, channel: str | None = None, tiers=None) -> dict:
     """Attempt the complete click-time queue once, without a time cutoff."""
+    tiers = normalize_tiers(tiers)
     stats = {key:0 for key in ("accepted","rejected","failed","gave_up","created","updated")}
     if channel is not None:
-        enqueue_unqueued_channel_leads(db, tenant_id, channel)
+        enqueue_unqueued_channel_leads(db, tenant_id, channel, tiers=tiers)
     snapshot = select(CrmOutboxEvent.id).where(
         CrmOutboxEvent.tenant_id == tenant_id,
         CrmOutboxEvent.status.in_(["pending","failed"])
     )
-    event_ids = list(db.scalars(filter_event_channel(snapshot, channel).order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id)).all())
+    snapshot = filter_event_channel(snapshot, channel)
+    if tiers is not None:
+        if channel is None:
+            snapshot = snapshot.join(Lead, and_(Lead.id == CrmOutboxEvent.lead_id, Lead.tenant_id == CrmOutboxEvent.tenant_id))
+        snapshot = snapshot.where(tier_predicate(tiers), ready_event_predicate())
+    event_ids = list(db.scalars(snapshot.order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id)).all())
     delivered = 0
     if progress:
         progress({"delivered":0,"processed":0,"total":len(event_ids),**stats})
@@ -262,11 +322,18 @@ def sync_tenant(db: Session, tenant_id: str, progress=None, channel: str | None 
             progress({"delivered":delivered,"processed":min(offset + 20,len(event_ids)),"total":len(event_ids),**stats})
     remaining_query = select(func.count()).select_from(CrmOutboxEvent).where(
         CrmOutboxEvent.tenant_id == tenant_id, CrmOutboxEvent.status.in_(["pending", "failed"]))
-    remaining = db.scalar(filter_event_channel(remaining_query, channel))
+    remaining_query = filter_event_channel(remaining_query, channel)
+    remaining = db.scalar(remaining_query)
+    selected_query = remaining_query
+    if tiers is not None:
+        if channel is None:
+            selected_query = selected_query.join(Lead, and_(Lead.id == CrmOutboxEvent.lead_id, Lead.tenant_id == CrmOutboxEvent.tenant_id))
+        selected_query = selected_query.where(tier_predicate(tiers))
+    remaining_selected = int(db.scalar(selected_query) or 0)
     missing_query = select(func.count()).select_from(Lead).where(
         Lead.tenant_id == tenant_id, Lead.crm_synced_at.is_(None),
         or_(Lead.phone.is_(None), func.trim(Lead.phone) == ""))
     if channel is not None:
         missing_query = missing_query.where(Lead.channel.in_(channel_values(channel)))
     return {"delivered":delivered,"remaining":int(remaining or 0),
-            "missing_phone":int(db.scalar(missing_query) or 0),**stats}
+            "remaining_selected":remaining_selected,"missing_phone":int(db.scalar(missing_query) or 0),**stats}

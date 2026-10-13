@@ -50,6 +50,31 @@ class SyncCrmNowUserSessionTests(unittest.TestCase):
         mocked.assert_not_called()
 
 
+
+class SelectionSummaryAuthTests(unittest.TestCase):
+    @patch.dict(os.environ,{"CRM_SYNC_TRIGGER_API_KEY":API_KEY})
+    def test_summary_requires_service_key_and_is_read_only(self):
+        from routers.leads import sync_crm_summary
+        db=MagicMock()
+        with patch("crm_outbox_service.channel_summary",return_value={"hot":2,"not_chatted":1}) as summary:
+            with self.assertRaises(HTTPException) as missing:
+                sync_crm_summary("tenant-99","instagram",None,db)
+            self.assertEqual(missing.exception.status_code,401)
+            summary.assert_not_called()
+            result=sync_crm_summary("tenant-99","instagram",API_KEY,db)
+            self.assertEqual(result,{"hot":2,"not_chatted":1})
+            summary.assert_called_once_with(db,"tenant-99","instagram")
+        db.commit.assert_not_called()
+
+    @patch.dict(os.environ,{"CRM_SYNC_TRIGGER_API_KEY":API_KEY})
+    def test_selection_conflict_returns_409(self):
+        from crm_sync_job_service import ActiveSelectionConflict
+        db=MagicMock()
+        with patch("crm_sync_job_service.start_job",side_effect=ActiveSelectionConflict("different selection")):
+            with self.assertRaises(HTTPException) as error:
+                sync_crm_now(body=SyncTriggerRequest(tenant_id="tenant-99",channel="instagram",tiers=["hot"],background=True),x_sync_api_key=API_KEY,db=db)
+        self.assertEqual(error.exception.status_code,409)
+
 class SyncCrmNowServiceKeyTests(unittest.TestCase):
     @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
     def test_valid_service_key_delivers_the_explicitly_named_tenant(self):
