@@ -19,6 +19,7 @@ from routers.google_auth import router as google_auth_router
 from routers.chat import router as chat_router
 from routers.conversations import router as conversations_router
 from routers.crm_credentials import router as crm_credentials_router
+from routers.crm_connection import router as crm_connection_router
 from routers.instagram import router as instagram_router
 from routers.knowledge import router as knowledge_router
 from routers.leads import router as leads_router
@@ -123,6 +124,7 @@ app.include_router(chat_router)
 app.include_router(conversations_router)
 app.include_router(leads_router)
 app.include_router(crm_credentials_router)
+app.include_router(crm_connection_router)
 app.include_router(usage_router)
 app.include_router(billing_router)
 app.include_router(overview_router)

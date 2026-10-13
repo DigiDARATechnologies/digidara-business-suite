@@ -32,15 +32,14 @@ API_KEY = "test-only-sync-trigger-key-000000000000"
 
 
 class SyncCrmNowUserSessionTests(unittest.TestCase):
-    def test_valid_bearer_token_delivers_that_users_own_tenant(self):
+    def test_user_session_cannot_trigger_delivery_outside_crm(self):
         db = MagicMock()
-        fake_user = AuthenticatedUser(user_id="u1", tenant_id="tenant-42", email="a@example.com", role="owner")
-        with patch("routers.leads.current_user", return_value=fake_user), \
-             patch("routers.leads.deliver_pending", return_value=2) as mocked:
-            result = sync_crm_now(authorization="Bearer a-real-user-jwt", x_sync_api_key=None, db=db)
-
-        mocked.assert_called_once_with(db, tenant_id="tenant-42")
-        self.assertEqual({"delivered": 2}, result)
+        with patch("routers.leads.current_user") as user, patch("routers.leads.sync_tenant") as mocked:
+            with self.assertRaises(HTTPException) as ctx:
+                sync_crm_now(authorization="Bearer user-jwt",x_sync_api_key=None,db=db)
+        self.assertEqual(ctx.exception.status_code,401)
+        mocked.assert_not_called()
+        user.assert_not_called()
 
     def test_missing_bearer_token_is_rejected(self):
         db = MagicMock()
@@ -55,13 +54,13 @@ class SyncCrmNowServiceKeyTests(unittest.TestCase):
     @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
     def test_valid_service_key_delivers_the_explicitly_named_tenant(self):
         db = MagicMock()
-        with patch("routers.leads.deliver_pending", return_value=4) as mocked:
+        with patch("routers.leads.sync_tenant", return_value={"delivered":4}) as mocked:
             result = sync_crm_now(
                 body=SyncTriggerRequest(tenant_id="tenant-99"),
                 x_sync_api_key=API_KEY,
                 db=db,
             )
-        mocked.assert_called_once_with(db, tenant_id="tenant-99")
+        mocked.assert_called_once_with(db, "tenant-99")
         self.assertEqual({"delivered": 4}, result)
 
     @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
@@ -130,13 +129,13 @@ class SyncCrmNowServiceKeyNonexistentTenantTests(unittest.TestCase):
 
     @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
     def test_real_tenant_id_is_accepted(self):
-        with patch("routers.leads.deliver_pending", return_value=0) as mocked:
+        with patch("routers.leads.sync_tenant", return_value={"delivered":0}) as mocked:
             result = sync_crm_now(
                 body=SyncTriggerRequest(tenant_id=self.real_tenant.id),
                 x_sync_api_key=API_KEY,
                 db=self.db,
             )
-        mocked.assert_called_once_with(self.db, tenant_id=self.real_tenant.id)
+        mocked.assert_called_once_with(self.db, self.real_tenant.id)
         self.assertEqual({"delivered": 0}, result)
 
 

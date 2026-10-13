@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 import ai_engine
 from auth import AuthenticatedUser, current_user
-from crm_outbox_service import deliver_pending, enqueue_lead
+from crm_outbox_service import deliver_pending, enqueue_lead, sync_tenant
 from database import get_db
 from lead_summary import refresh_lead_summary
 from lead_validation import DEFAULT_PHONE_REGION, validate_field_value
@@ -117,24 +117,15 @@ def _resolve_sync_tenant_id(
     x_sync_api_key: str | None,
     db: Session,
 ) -> str:
-    """Two ways to trigger a sync: a signed-in dashboard user (scoped to
-    their own tenant automatically), or CRM itself calling in with a
-    shared service key, in which case CRM must say which tenant it means.
-    The service key, when present and configured, takes priority and is
-    checked with a constant-time comparison to avoid a timing side-channel.
-    """
+    """Only CRM can trigger delivery; the workspace mapping supplies its tenant."""
     configured_key = (os.getenv("CRM_SYNC_TRIGGER_API_KEY") or "").strip()
-    if configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key):
-        if not (body and body.tenant_id):
-            raise HTTPException(422, "tenant_id is required when authenticating with X-Sync-Api-Key")
-        if db.get(Tenant, body.tenant_id) is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown tenant_id")
-        return body.tenant_id
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, "Missing bearer token")
-    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=authorization[7:].strip())
-    user = current_user(credentials=credentials, db=db)
-    return user.tenant_id
+    if not (configured_key and x_sync_api_key and hmac.compare_digest(x_sync_api_key, configured_key)):
+        raise HTTPException(401,"Invalid or missing X-Sync-Api-Key")
+    if not (body and body.tenant_id):
+        raise HTTPException(422,"tenant_id is required")
+    if db.get(Tenant,body.tenant_id) is None:
+        raise HTTPException(404,"Unknown tenant_id")
+    return body.tenant_id
 
 
 @router.post("/sync-crm")
@@ -147,8 +138,7 @@ def sync_crm_now(
     """Manually deliver pending CRM events now -- there is no background
     worker; delivery only ever happens when this is explicitly called."""
     tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
-    delivered = deliver_pending(db, tenant_id=tenant_id)
-    return {"delivered": delivered}
+    return sync_tenant(db,tenant_id)
 
 
 def _validate_and_extract(

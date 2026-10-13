@@ -148,6 +148,7 @@ class CrmOutboxServiceTests(unittest.TestCase):
         with patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO), \
                 patch("crm_outbox_service.httpx.post") as post:
             post.return_value = MagicMock(status_code=201)
+            post.return_value.json.side_effect = lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
             delivered = crm_outbox_service.deliver_pending(self.db)
 
         self.assertEqual(1, delivered)
@@ -185,7 +186,7 @@ class CrmOutboxServiceTests(unittest.TestCase):
         event = self.db.scalar(select(CrmOutboxEvent))
         self.assertEqual("failed", event.status)
         self.assertEqual(1, event.attempt_count)
-        self.assertIn("connection refused", event.last_error)
+        self.assertIn("Delivery error: Exception", event.last_error)
         self.assertIsNotNone(event.next_attempt_at)
 
         self.db.refresh(lead)
@@ -252,6 +253,7 @@ class CrmOutboxServiceTests(unittest.TestCase):
         crm_outbox_service.enqueue_lead(self.db, other_tenant, lead_b)
 
         with patch("crm_outbox_service.httpx.post", return_value=MagicMock(status_code=201)) as post:
+            post.return_value.json.side_effect = lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
             delivered = crm_outbox_service.deliver_pending(self.db)
 
         self.assertEqual(2, delivered)
@@ -259,6 +261,45 @@ class CrmOutboxServiceTests(unittest.TestCase):
         called_keys = {call.kwargs["headers"]["X-CRM-API-Key"] for call in post.call_args_list}
         self.assertEqual({"https://a.example.com/webhook", "https://b.example.com/webhook"}, called_urls)
         self.assertEqual({"a-key", "b-key"}, called_keys)
+
+    @patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET})
+    def test_skipped_is_terminal_until_manual_requeue_and_bare_2xx_is_not_accepted(self):
+        lead=self._lead();crm_outbox_service.enqueue_lead(self.db,self.tenant,lead)
+        event=self.db.scalar(select(CrmOutboxEvent));response=MagicMock(status_code=422)
+        response.json.return_value={"results":[{"event_id":event.event_key,"status":"skipped","reason":"Course Name is required"}]}
+        with patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post",return_value=response) as post:
+            self.assertEqual(crm_outbox_service.deliver_pending(self.db,tenant_id=self.tenant.id),0)
+            self.db.refresh(event);self.assertEqual(event.status,"rejected");self.assertIsNone(event.next_attempt_at)
+            self.assertIn("Course Name",event.last_error)
+            crm_outbox_service.deliver_pending(self.db,tenant_id=self.tenant.id);self.assertEqual(post.call_count,1)
+            event.status="pending";self.db.commit()
+            response.status_code=200;response.json.return_value={}
+            self.assertEqual(crm_outbox_service.deliver_pending(self.db,tenant_id=self.tenant.id),0)
+            self.db.refresh(event);self.assertEqual(event.status,"failed")
+            self.assertIsNone(lead.crm_synced_at)
+
+    @patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET})
+    def test_failures_are_bounded_and_redirects_disabled(self):
+        lead=self._lead();crm_outbox_service.enqueue_lead(self.db,self.tenant,lead)
+        event=self.db.scalar(select(CrmOutboxEvent));event.attempt_count=crm_outbox_service.MAX_ATTEMPTS-1;self.db.commit()
+        response=MagicMock(status_code=503);response.json.return_value={"results":[{"event_id":event.event_key,"status":"failed","reason":"temporary"}]}
+        with patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post",return_value=response) as post:
+            self.assertEqual(crm_outbox_service.deliver_pending(self.db,tenant_id=self.tenant.id),0)
+        self.assertFalse(post.call_args.kwargs["follow_redirects"])
+        self.db.refresh(event);self.assertEqual(event.status,"gave_up");self.assertIsNone(event.next_attempt_at)
+
+    def test_atomic_claim_and_expired_lease_fence_stale_results(self):
+        from datetime import datetime,timedelta,timezone
+        lead=self._lead();crm_outbox_service.enqueue_lead(self.db,self.tenant,lead)
+        event=self.db.scalar(select(CrmOutboxEvent));first=crm_outbox_service._claim_event(self.db,event)
+        with Session(self.engine) as other:
+            other_event=other.get(CrmOutboxEvent,event.id)
+            self.assertIsNone(crm_outbox_service._claim_event(other,other_event))
+            event.claim_until=datetime.now(timezone.utc).replace(tzinfo=None)-timedelta(seconds=1);self.db.commit()
+            second=crm_outbox_service._claim_event(other,other_event)
+            self.assertIsNotNone(second);self.assertNotEqual(first,second)
+            self.assertFalse(crm_outbox_service._record_result(self.db,event,first,"accepted",None,{},None))
+            self.assertTrue(crm_outbox_service._record_result(other,other_event,second,"accepted",None,{},None))
 
 
 class CaptureLeadCrmWiringTests(unittest.TestCase):
@@ -330,11 +371,12 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
             post.assert_not_called()  # still true right after capture
 
             post.return_value = MagicMock(status_code=201)
+            post.return_value.json.side_effect = lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
             with patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO):
                 result = self.sync_via_service_key(self.tenant.id)
 
         post.assert_called_once()
-        self.assertEqual({"delivered": 1}, result)
+        self.assertEqual(1, result["delivered"])
         lead = self.db.scalar(select(Lead))
         self.assertIsNotNone(lead.crm_synced_at)
 
@@ -385,9 +427,10 @@ class CaptureLeadCrmWiringTests(unittest.TestCase):
             },
         ), patch("crm_outbox_service.httpx.post", return_value=MagicMock(status_code=201)) as post, \
                 patch("crm_credentials_service.socket.getaddrinfo", return_value=_SAFE_PUBLIC_ADDRINFO):
+            post.return_value.json.side_effect = lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
             result = self.sync_via_service_key(self.tenant.id)
 
-        self.assertEqual({"delivered": 1}, result)
+        self.assertEqual(1, result["delivered"])
         post.assert_called_once()
         other_lead = self.db.scalar(select(Lead).where(Lead.tenant_id == other_tenant.id))
         self.assertIsNone(other_lead.crm_synced_at)

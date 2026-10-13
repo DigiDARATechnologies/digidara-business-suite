@@ -33,13 +33,15 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update, or_
 from sqlalchemy.orm import Session
 
 from crm_credentials_service import UnsafeEndpointError, resolve_crm_credentials, validate_safe_https_endpoint
 from models import CrmOutboxEvent, Lead, Tenant
+from crm_acceptance import acceptance
 
 SOURCE_SYSTEM = "chatbot"
+MAX_ATTEMPTS = 8
 # Already in CRM's default INTEGRATION_ALLOWED_SOURCES -- no receiver-side
 # change needed for this source, unlike voice_ai.
 CRM_SOURCE = "chatbot"
@@ -63,6 +65,8 @@ def _build_notes(lead: Lead) -> str | None:
         value = (value or "").strip() if isinstance(value, str) else value
         if value and value not in already_covered:
             parts.append(f"{key}: {value}")
+    if lead.conversation_summary:
+        parts.append("Conversation summary: " + lead.conversation_summary)
     return "\n".join(parts) or None
 
 
@@ -124,82 +128,89 @@ def _crm_signature(secret: str, timestamp: str, body: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
 
 
-def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None) -> int:
-    """Attempt pending/failed events whose retry time has passed. Failures
-    remain observable and retryable -- never silently dropped.
+def _claim_event(db: Session, event: CrmOutboxEvent) -> str | None:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    token = uuid.uuid4().hex
+    changed = db.execute(update(CrmOutboxEvent).where(
+        CrmOutboxEvent.id == event.id, CrmOutboxEvent.tenant_id == event.tenant_id,
+        CrmOutboxEvent.status.in_(["pending", "failed"]),
+        or_(CrmOutboxEvent.claim_token.is_(None), CrmOutboxEvent.claim_until <= now),
+        or_(CrmOutboxEvent.next_attempt_at.is_(None), CrmOutboxEvent.next_attempt_at <= now),
+    ).values(claim_token=token, claim_until=now + timedelta(minutes=5)), execution_options={"synchronize_session": False}).rowcount
+    db.commit()
+    if changed != 1:
+        return None
+    db.refresh(event)
+    return token
 
-    Delivery is manual-trigger-only (no background worker calls this on a
-    timer -- see main.py) -- a signed-in tenant user explicitly asks for a
-    sync via POST /api/leads/sync-crm. `tenant_id`, when given, scopes
-    delivery to that tenant only, so one tenant's manual "sync now" click
-    can never push another tenant's data as a side effect.
 
-    Credentials are resolved per-event from that event's own tenant_id
-    (crm_credentials_service.resolve_crm_credentials) -- a tenant with its
-    own stored CRM credentials uses those; one with none configured falls
-    back to the shared env vars. This also means two tenants due for
-    delivery in the same call can legitimately go to two different CRM
-    endpoints.
-    """
-    now = datetime.now(timezone.utc)
-    query = select(CrmOutboxEvent).where(CrmOutboxEvent.status.in_(["pending", "failed"]))
+def _record_result(db: Session, event: CrmOutboxEvent, token: str, status: str, reason: str | None, result: dict, stats: dict | None) -> bool:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    attempts = event.attempt_count + (status != "accepted")
+    outcome = "delivered" if status == "accepted" else "rejected" if status == "skipped" else "gave_up" if attempts >= MAX_ATTEMPTS else "failed"
+    values = dict(status=outcome, attempt_count=attempts, claim_token=None, claim_until=None,
+                  last_error=None if status == "accepted" else f"{status}: {reason}",
+                  next_attempt_at=now + timedelta(minutes=min(60,2**min(attempts,6))) if outcome == "failed" else None)
+    if status == "accepted":
+        values["delivered_at"] = now
+    changed = db.execute(update(CrmOutboxEvent).where(CrmOutboxEvent.id == event.id, CrmOutboxEvent.tenant_id == event.tenant_id,
+        CrmOutboxEvent.claim_token == token).values(**values), execution_options={"synchronize_session":False}).rowcount
+    if changed == 1 and status == "accepted":
+        db.execute(update(Lead).where(Lead.id == event.lead_id, Lead.tenant_id == event.tenant_id).values(crm_synced_at=now, crm_external_id=event.external_id))
+    db.commit()
+    if changed == 1 and stats is not None:
+        stats["accepted" if outcome == "delivered" else outcome] += 1
+        if status == "accepted" and not result.get("replayed"):
+            stats["created"] += int(bool(result.get("created")))
+            stats["updated"] += int(bool(result.get("updated")))
+    return changed == 1 and status == "accepted"
+
+
+def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, deadline: float | None = None, stats: dict | None = None) -> int:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    query = select(CrmOutboxEvent).where(CrmOutboxEvent.status.in_(["pending","failed"]),
+        or_(CrmOutboxEvent.next_attempt_at.is_(None), CrmOutboxEvent.next_attempt_at <= now),
+        or_(CrmOutboxEvent.claim_token.is_(None), CrmOutboxEvent.claim_until <= now))
     if tenant_id is not None:
         query = query.where(CrmOutboxEvent.tenant_id == tenant_id)
-    events = db.scalars(query.order_by(CrmOutboxEvent.created_at).limit(limit)).all()
-
+    events = db.scalars(query.order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id).limit(limit)).all()
     delivered = 0
     for event in events:
-        if event.next_attempt_at is not None and event.next_attempt_at.replace(tzinfo=timezone.utc) > now:
-            continue
-
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         creds = resolve_crm_credentials(db, event.tenant_id)
-        endpoint, api_key, secret = creds["endpoint"], creds["api_key"], creds["signing_secret"]
-        if not (endpoint and api_key and secret):
-            # Not configured for this event's tenant (no stored credential
-            # and no shared env fallback) -- leave pending, untouched.
+        endpoint,key,secret = creds["endpoint"],creds["api_key"],creds["signing_secret"]
+        if not (endpoint and key and secret):
             continue
-
+        token = _claim_event(db,event)
+        if not token:
+            continue
+        if event.attempt_count >= MAX_ATTEMPTS:
+            _record_result(db,event,token,"failed","Retry limit reached",{},stats)
+            continue
         try:
-            # Re-validated immediately before every request, not just at
-            # credential-save time, since a hostname's DNS record can
-            # change between the two (DNS rebinding).
             validate_safe_https_endpoint(endpoint)
-        except UnsafeEndpointError as exc:
-            event.status = "failed"
-            event.attempt_count += 1
-            event.last_error = f"UnsafeEndpointError: {str(exc)[:300]}"
-            backoff_minutes = min(60, 2 ** event.attempt_count)
-            event.next_attempt_at = datetime.now(timezone.utc) + timedelta(minutes=backoff_minutes)
-            db.add(event)
-            continue
-
-        body = event.payload_json.encode("utf-8")
-        timestamp = str(int(time.time()))
-        headers = {
-            "Content-Type": "application/json",
-            "X-CRM-API-Key": api_key,
-            "X-CRM-Timestamp": timestamp,
-            "X-CRM-Signature": _crm_signature(secret, timestamp, body),
-            "Idempotency-Key": event.event_key,
-        }
-        try:
-            response = httpx.post(endpoint, content=body, headers=headers, timeout=10)
-            response.raise_for_status()
-            event.status = "delivered"
-            event.delivered_at = datetime.now(timezone.utc)
-            event.last_error = None
-            lead = db.get(Lead, event.lead_id)
-            if lead is not None and lead.tenant_id == event.tenant_id:
-                lead.crm_synced_at = datetime.now(timezone.utc)
-                lead.crm_external_id = event.external_id
-            delivered += 1
-        except Exception as exc:  # noqa: BLE001 -- any failure just retries later
-            event.status = "failed"
-            event.attempt_count += 1
-            event.last_error = f"{type(exc).__name__}: {str(exc)[:300]}"
-            backoff_minutes = min(60, 2 ** event.attempt_count)
-            event.next_attempt_at = datetime.now(timezone.utc) + timedelta(minutes=backoff_minutes)
-        db.add(event)
-
-    db.commit()
+            body = event.payload_json.encode("utf-8")
+            timestamp = str(int(time.time()))
+            response = httpx.post(endpoint,content=body,headers={"Content-Type":"application/json","X-CRM-API-Key":key,
+                "X-CRM-Timestamp":timestamp,"X-CRM-Signature":_crm_signature(secret,timestamp,body),"Idempotency-Key":event.event_key},
+                timeout=10,follow_redirects=False)
+            status,reason,result = acceptance(response,event.event_key)
+        except Exception as exc:
+            status,reason,result = "failed", "Delivery error: " + type(exc).__name__, {}
+        delivered += int(_record_result(db,event,token,status,reason,result,stats))
     return delivered
+
+
+def sync_tenant(db: Session, tenant_id: str, time_budget: float = 8.0) -> dict:
+    stats = {key:0 for key in ("accepted","rejected","failed","gave_up","created","updated")}
+    deadline = time.monotonic() + time_budget
+    delivered = 0
+    while time.monotonic() < deadline:
+        sent = deliver_pending(db,tenant_id=tenant_id,deadline=deadline,stats=stats)
+        delivered += sent
+        if not sent:
+            break
+    from sqlalchemy import func
+    remaining = db.scalar(select(func.count()).select_from(CrmOutboxEvent).where(CrmOutboxEvent.tenant_id == tenant_id,CrmOutboxEvent.status.in_(["pending","failed"])))
+    return {"delivered":delivered,"remaining":int(remaining or 0),**stats}

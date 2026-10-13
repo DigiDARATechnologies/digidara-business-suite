@@ -17,6 +17,7 @@ import PauseDialog from "../../components/PauseDialog";
 import BillingView from "./BillingView";
 import OverviewView from "./OverviewView";
 import ConversationsView from "./ConversationsView";
+import CrmConnectionView from "./CrmConnectionView";
 
 /* ─── Constants ─────────────────────────────────────────────────── */
 
@@ -50,7 +51,7 @@ export default function DashboardPage() {
   const [leads, setLeads]               = useState<Lead[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
-  const [view, setView] = useState<"overview" | "channels" | "conversations" | "leads" | "billing">("overview");
+  const [view, setView] = useState<"overview" | "channels" | "conversations" | "leads" | "billing" | "crm-connection">("overview");
   const [balance, setBalance] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   // Set when Instagram's login redirect lands back here (?code=...&state=<agent id>).
@@ -237,6 +238,7 @@ export default function DashboardPage() {
         {/* Nav */}
         <div className="flex-1 overflow-y-auto p-3">
           <nav className="mb-4 flex flex-col gap-1">
+            <button type="button" onClick={() => { setView("crm-connection"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }} className="rounded-xl px-3 py-2 text-left text-sm text-white/80 hover:bg-white/5" aria-current={view === "crm-connection" ? "page" : undefined}>CRM connection</button>
             <button
               type="button"
               onClick={() => { setView("overview"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
@@ -428,7 +430,7 @@ export default function DashboardPage() {
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-slate-900">
-                {view === "conversations" ? "Conversations" : view === "leads" ? "Leads" : view === "overview" ? "Overview" : view === "billing" ? "Billing & usage" : activeChannelMeta.label}
+                {view === "conversations" ? "Conversations" : view === "leads" ? "Leads" : view === "overview" ? "Overview" : view === "billing" ? "Billing & usage" : view === "crm-connection" ? "CRM connection" : activeChannelMeta.label}
               </p>
               <p className="truncate text-[10px] text-slate-400">
                 {view === "conversations"
@@ -485,6 +487,8 @@ export default function DashboardPage() {
             </>
           ) : view === "billing" ? (
             <BillingView token={token} email={user?.email} onBalanceChange={() => token && refreshUsage(token)} />
+          ) : view === "crm-connection" ? (
+            <CrmConnectionView token={token} role={user?.role} />
           ) : view === "conversations" ? (
             <ConversationsView token={token} />
           ) : view === "leads" ? (
