@@ -63,6 +63,15 @@ class SyncCrmNowServiceKeyTests(unittest.TestCase):
         mocked.assert_called_once_with(db, "tenant-99")
         self.assertEqual({"delivered": 4}, result)
 
+
+    @patch.dict(os.environ,{"CRM_SYNC_TRIGGER_API_KEY":API_KEY})
+    def test_background_sync_forwards_selected_channel(self):
+        db=MagicMock()
+        with patch("crm_sync_job_service.start_job",return_value={"job_id":"job","channel":"messenger","status":"queued"}) as start:
+            result=sync_crm_now(body=SyncTriggerRequest(tenant_id="tenant-99",channel="messenger",background=True),x_sync_api_key=API_KEY,db=db)
+        start.assert_called_once_with(db,"tenant-99",channel="messenger")
+        self.assertEqual(result["channel"],"messenger")
+
     @patch.dict(os.environ, {"CRM_SYNC_TRIGGER_API_KEY": API_KEY})
     def test_service_key_without_a_tenant_id_is_rejected(self):
         db = MagicMock()

@@ -15,12 +15,13 @@ from crypto_utils import (
     EncryptionNotConfigured, decrypt_short_lived, decrypt_token, encrypt_short_lived, encrypt_token,
 )
 from database import get_db
+from crm_outbox_service import enqueue_lead
 from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from messenger_client import (
     MessengerAPIError, exchange_code_for_page_token, exchange_code_for_user_token, fetch_page_name,
     fetch_user_name, list_managed_pages, send_messenger_text, send_messenger_typing, subscribe_page,
 )
-from models import Agent, Lead, Message, MessengerConnection
+from models import Agent, Lead, Message, MessengerConnection, Tenant
 from routers.agents import _get_owned_agent
 from schemas import (
     MessengerConnectRequest, MessengerConnectionOut, MessengerPageOption, MessengerPagesOut, MessengerPagesRequest,
@@ -261,6 +262,13 @@ def _handle_inbound_message(db: Session, page_id: str, visitor_id: str, text: st
     else:
         lead.channel = "messenger"
     db.commit()
+    tenant = db.get(Tenant, tenant_id)
+    if tenant is not None:
+        try:
+            enqueue_lead(db, tenant, lead)
+        except Exception:
+            db.rollback()
+            logger.exception("CRM outbox enqueue failed for lead %s", lead.id)
     return arm_job(
         ReplyJob(
             channel="messenger",

@@ -11,7 +11,9 @@ from sqlalchemy import select
 
 import ai_engine
 from fakes import completion, fake_llm
-from models import Lead, Message
+from models import Lead, Message, CrmOutboxEvent
+from unittest.mock import patch
+import json
 from prompt_builder import VisitorProfile
 from test_ai_engine import EngineBase
 
@@ -42,6 +44,25 @@ class LeadGateTests(EngineBase):
 
     def lead(self):
         return self.db.scalar(select(Lead))
+
+
+    def test_messenger_and_instagram_phone_capture_queues_without_sending(self):
+        for channel in ("messenger","instagram"):
+            with self.subTest(channel=channel):
+                self.agent.channel=channel
+                self.db.commit()
+                self.conv=self.conversation(channel=channel,visitor=f"crm-{channel}")
+                with patch("crm_outbox_service.httpx.post") as post:
+                    self.say("hi",channel=channel)
+                    self.say("Sanjay",channel=channel)
+                    self.say("+919876543210",channel=channel)
+                post.assert_not_called()
+                lead=self.db.scalar(select(Lead).where(Lead.conversation_id==self.conv.id))
+                event=self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==lead.id))
+                self.assertIsNotNone(event)
+                self.assertEqual(event.status,"pending")
+                self.assertEqual(json.loads(event.payload_json)["channel"],channel)
+                self.assertEqual(json.loads(event.payload_json)["phone"],"+919876543210")
 
     def test_asks_each_required_detail_in_turn_before_the_ai_speaks(self):
         text, ai_called = self.say("hi")

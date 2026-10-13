@@ -12,11 +12,12 @@ from ai_engine import get_or_create_conversation
 from auth import AuthenticatedUser, current_user
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
+from crm_outbox_service import enqueue_lead
 from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from instagram_client import (
     InstagramAPIError, exchange_code_for_ig_token, fetch_ig_user_name, fetch_ig_username, send_instagram_text, send_instagram_typing, subscribe_ig_account,
 )
-from models import Agent, InstagramConnection, Lead, Message
+from models import Agent, InstagramConnection, Lead, Message, Tenant
 from routers.agents import _get_owned_agent
 from schemas import InstagramConnectRequest, InstagramConnectionOut
 from webhook_idempotency import claim_webhook_event
@@ -208,6 +209,13 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
     else:
         lead.channel = "instagram"
     db.commit()
+    tenant = db.get(Tenant, tenant_id)
+    if tenant is not None:
+        try:
+            enqueue_lead(db, tenant, lead)
+        except Exception:
+            db.rollback()
+            logger.exception("CRM outbox enqueue failed for lead %s", lead.id)
     return arm_job(
         ReplyJob(
             channel="instagram",

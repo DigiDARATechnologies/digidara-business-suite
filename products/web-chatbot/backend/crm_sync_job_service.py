@@ -5,10 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from database import SessionLocal
 from models import CrmSyncJob
-from crm_outbox_service import sync_tenant
+from crm_outbox_service import sync_tenant, channel_values
 
 def job_result(job):
-    return {"job_id":job.id,"status":job.status,**json.loads(job.result_json),"error":job.error}
+    return {"job_id":job.id,"status":job.status,"channel":job.channel,**json.loads(job.result_json),"error":job.error}
 
 def run_job(job_id):
     with SessionLocal() as db:
@@ -21,7 +21,7 @@ def run_job(job_id):
             def report(result):
                 job.result_json = json.dumps(result)
                 db.commit()
-            result = sync_tenant(db,job.tenant_id,progress=report)
+            result = sync_tenant(db,job.tenant_id,progress=report,channel=job.channel)
             job.status = "completed"
             job.result_json = json.dumps(result)
         except Exception as exc:
@@ -32,17 +32,20 @@ def run_job(job_id):
         job.active_tenant = None
         db.commit()
 
-def start_job(db, tenant_id):
-    job = db.scalar(select(CrmSyncJob).where(CrmSyncJob.active_tenant == tenant_id))
+def start_job(db, tenant_id, channel=None):
+    if channel is not None:
+        channel_values(channel)
+    active_key = f"{tenant_id}:{channel}" if channel else tenant_id
+    job = db.scalar(select(CrmSyncJob).where(CrmSyncJob.active_tenant == active_key))
     if job:
         return job_result(job)
-    job = CrmSyncJob(tenant_id=tenant_id,active_tenant=tenant_id)
+    job = CrmSyncJob(tenant_id=tenant_id,active_tenant=active_key,channel=channel)
     db.add(job)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        job = db.scalar(select(CrmSyncJob).where(CrmSyncJob.active_tenant == tenant_id))
+        job = db.scalar(select(CrmSyncJob).where(CrmSyncJob.active_tenant == active_key))
         if not job:
             raise
         return job_result(job)
@@ -57,6 +60,6 @@ def recover_jobs():
         jobs = db.scalars(select(CrmSyncJob).where(CrmSyncJob.active_tenant.is_not(None))).all()
         for job in jobs:
             job.status = "failed"
-            job.error = "Sync interrupted by server restart; click Sync Automation to resume."
+            job.error = "Sync interrupted by server restart; click the same channel sync button to resume."
             job.active_tenant = None
         db.commit()

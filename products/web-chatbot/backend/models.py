@@ -486,7 +486,8 @@ class CrmSyncJob(Base):
     __tablename__ = "crm_sync_jobs"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
-    active_tenant: Mapped[str | None] = mapped_column(String(36), nullable=True, unique=True)
+    active_tenant: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    channel: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
     result_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

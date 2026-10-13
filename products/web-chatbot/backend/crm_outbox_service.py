@@ -33,7 +33,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import select, update, or_
+from sqlalchemy import select, update, or_, and_, func
 from sqlalchemy.orm import Session
 
 from crm_credentials_service import UnsafeEndpointError, resolve_crm_credentials, validate_safe_https_endpoint
@@ -42,9 +42,45 @@ from crm_acceptance import acceptance
 
 SOURCE_SYSTEM = "chatbot"
 MAX_ATTEMPTS = 8
-# Already in CRM's default INTEGRATION_ALLOWED_SOURCES -- no receiver-side
-# change needed for this source, unlike voice_ai.
 CRM_SOURCE = "chatbot"
+SYNC_CHANNELS = {
+    "chatbot": ("website", "widget", "chatbot"),
+    "whatsapp": ("whatsapp",),
+    "instagram": ("instagram",),
+    "messenger": ("messenger",),
+}
+
+
+def channel_values(channel):
+    if channel not in SYNC_CHANNELS:
+        raise ValueError("Unknown Automation sync channel")
+    return SYNC_CHANNELS[channel]
+
+
+def filter_event_channel(query, channel):
+    if channel is None:
+        return query
+    return query.join(Lead, and_(Lead.id == CrmOutboxEvent.lead_id,
+                                Lead.tenant_id == CrmOutboxEvent.tenant_id)).where(
+        Lead.channel.in_(channel_values(channel)))
+
+
+def enqueue_unqueued_channel_leads(db, tenant_id, channel):
+    """A manual channel sync can recover saved leads whose enqueue was missed."""
+    tenant = db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise ValueError("Unknown Automation workspace")
+    has_event = select(CrmOutboxEvent.id).where(
+        CrmOutboxEvent.lead_id == Lead.id,
+        CrmOutboxEvent.tenant_id == Lead.tenant_id).exists()
+    leads = db.scalars(select(Lead).where(
+        Lead.tenant_id == tenant_id, Lead.channel.in_(channel_values(channel)),
+        Lead.crm_synced_at.is_(None), ~has_event,
+        Lead.phone.is_not(None), func.trim(Lead.phone) != "").order_by(Lead.created_at, Lead.id)).all()
+    for lead in leads:
+        enqueue_lead(db, tenant, lead)
+
+
 
 
 def _iso_utc(value: datetime | None) -> str | None:
@@ -80,6 +116,7 @@ def _build_payload(tenant: Tenant, lead: Lead) -> dict:
         "external_id": external_id,
         "external_created_at": _iso_utc(lead.created_at),
         "tenant_id": tenant.id,
+        "channel": lead.channel,
         "name": lead.name,
         "phone": lead.phone,
         "email": lead.email,
@@ -166,7 +203,7 @@ def _record_result(db: Session, event: CrmOutboxEvent, token: str, status: str, 
     return changed == 1 and status == "accepted"
 
 
-def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, deadline: float | None = None, stats: dict | None = None, event_ids: list | None = None) -> int:
+def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, deadline: float | None = None, stats: dict | None = None, event_ids: list | None = None, channel: str | None = None) -> int:
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     query = select(CrmOutboxEvent).where(CrmOutboxEvent.status.in_(["pending","failed"]),
         or_(CrmOutboxEvent.next_attempt_at.is_(None), CrmOutboxEvent.next_attempt_at <= now),
@@ -175,6 +212,7 @@ def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, 
         query = query.where(CrmOutboxEvent.tenant_id == tenant_id)
     if event_ids is not None:
         query = query.where(CrmOutboxEvent.id.in_(event_ids))
+    query = filter_event_channel(query, channel)
     events = db.scalars(query.order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id).limit(limit)).all()
     delivered = 0
     for event in events:
@@ -204,21 +242,31 @@ def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, 
     return delivered
 
 
-def sync_tenant(db: Session, tenant_id: str, progress=None) -> dict:
+def sync_tenant(db: Session, tenant_id: str, progress=None, channel: str | None = None) -> dict:
     """Attempt the complete click-time queue once, without a time cutoff."""
     stats = {key:0 for key in ("accepted","rejected","failed","gave_up","created","updated")}
-    event_ids = list(db.scalars(select(CrmOutboxEvent.id).where(
+    if channel is not None:
+        enqueue_unqueued_channel_leads(db, tenant_id, channel)
+    snapshot = select(CrmOutboxEvent.id).where(
         CrmOutboxEvent.tenant_id == tenant_id,
         CrmOutboxEvent.status.in_(["pending","failed"])
-    ).order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id)).all())
+    )
+    event_ids = list(db.scalars(filter_event_channel(snapshot, channel).order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id)).all())
     delivered = 0
     if progress:
         progress({"delivered":0,"processed":0,"total":len(event_ids),**stats})
     for offset in range(0, len(event_ids), 20):
         delivered += deliver_pending(db, tenant_id=tenant_id, stats=stats,
-                                     event_ids=event_ids[offset:offset + 20])
+                                     event_ids=event_ids[offset:offset + 20], channel=channel)
         if progress:
             progress({"delivered":delivered,"processed":min(offset + 20,len(event_ids)),"total":len(event_ids),**stats})
-    from sqlalchemy import func
-    remaining = db.scalar(select(func.count()).select_from(CrmOutboxEvent).where(CrmOutboxEvent.tenant_id == tenant_id,CrmOutboxEvent.status.in_(["pending","failed"])))
-    return {"delivered":delivered,"remaining":int(remaining or 0),**stats}
+    remaining_query = select(func.count()).select_from(CrmOutboxEvent).where(
+        CrmOutboxEvent.tenant_id == tenant_id, CrmOutboxEvent.status.in_(["pending", "failed"]))
+    remaining = db.scalar(filter_event_channel(remaining_query, channel))
+    missing_query = select(func.count()).select_from(Lead).where(
+        Lead.tenant_id == tenant_id, Lead.crm_synced_at.is_(None),
+        or_(Lead.phone.is_(None), func.trim(Lead.phone) == ""))
+    if channel is not None:
+        missing_query = missing_query.where(Lead.channel.in_(channel_values(channel)))
+    return {"delivered":delivered,"remaining":int(remaining or 0),
+            "missing_phone":int(db.scalar(missing_query) or 0),**stats}

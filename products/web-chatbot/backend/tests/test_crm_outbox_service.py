@@ -82,6 +82,129 @@ class CrmOutboxServiceTests(unittest.TestCase):
         self.db.commit()
         return lead
 
+
+    def _channel_lead(self, channel, tenant=None, phone="+919876543210"):
+        import uuid
+        tenant=tenant or self.tenant
+        agent_channel = "website" if channel in ("widget", "chatbot") else channel
+        agent=self.db.scalar(select(Agent).where(Agent.tenant_id==tenant.id,Agent.channel==agent_channel))
+        if agent is None:
+            agent=Agent(tenant_id=tenant.id,name="Channel agent",channel=agent_channel,tone="friendly")
+            self.db.add(agent);self.db.flush()
+        conversation=Conversation(tenant_id=tenant.id,agent_id=agent.id,channel=channel,visitor_id=uuid.uuid4().hex)
+        self.db.add(conversation);self.db.flush()
+        lead=Lead(tenant_id=tenant.id,conversation_id=conversation.id,channel=channel,name="Test Lead",phone=phone)
+        self.db.add(lead);self.db.commit()
+        return lead
+
+    @patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET})
+    def test_four_channel_syncs_only_deliver_their_own_tenant_and_channel(self):
+        channels=["website","widget","chatbot","whatsapp","instagram","messenger"]
+        for channel in channels:
+            crm_outbox_service.enqueue_lead(self.db,self.tenant,self._channel_lead(channel))
+        other=Tenant(name="Other workspace");self.db.add(other);self.db.commit()
+        other_lead=self._channel_lead("whatsapp",other)
+        crm_outbox_service.enqueue_lead(self.db,other,other_lead)
+        with patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post") as post:
+            post.return_value=MagicMock(status_code=201)
+            post.return_value.json.side_effect=lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
+            for channel,allowed in crm_outbox_service.SYNC_CHANNELS.items():
+                with self.subTest(channel=channel):
+                    post.reset_mock()
+                    result=crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel=channel)
+                    self.assertEqual(result["delivered"],len(allowed))
+                    self.assertEqual(result["remaining"],0)
+                    payloads=[json.loads(call.kwargs["content"]) for call in post.call_args_list]
+                    self.assertEqual({p["channel"] for p in payloads},set(allowed))
+                    self.assertEqual({p["tenant_id"] for p in payloads},{self.tenant.id})
+        event=self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==other_lead.id))
+        self.assertEqual(event.status,"pending")
+
+    @patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET})
+    def test_manual_channel_sync_recovers_unqueued_leads_and_reports_missing_phone(self):
+        good=self._channel_lead("instagram")
+        missing=self._channel_lead("instagram",phone=None)
+        other_channel=self._channel_lead("messenger")
+        rejected=self._channel_lead("instagram")
+        crm_outbox_service.enqueue_lead(self.db,self.tenant,rejected)
+        event=self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==rejected.id))
+        event.status="rejected";event.last_error="Course field required";self.db.commit()
+        with patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post") as post:
+            post.return_value=MagicMock(status_code=201)
+            post.return_value.json.side_effect=lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
+            result=crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="instagram")
+        self.assertEqual(result["delivered"],1)
+        self.assertEqual(result["missing_phone"],1)
+        self.assertEqual(result["remaining"],0)
+        self.assertEqual(post.call_count,1)
+        self.assertEqual(json.loads(post.call_args.kwargs["content"])["external_id"],f"chatbot:lead:{good.id}")
+        self.db.refresh(event);self.assertEqual(event.status,"rejected")
+        self.assertEqual(event.last_error,"Course field required")
+        self.assertIsNone(self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==missing.id)))
+        self.assertIsNone(self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==other_channel.id)))
+
+
+    @patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET})
+    def test_legacy_outbox_payload_without_channel_is_filtered_without_rewriting(self):
+        lead=self._channel_lead("whatsapp")
+        crm_outbox_service.enqueue_lead(self.db,self.tenant,lead)
+        event=self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==lead.id))
+        payload=json.loads(event.payload_json);payload.pop("channel")
+        event.payload_json=json.dumps(payload);self.db.commit()
+        original=event.payload_json
+        with patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post") as post:
+            post.return_value=MagicMock(status_code=201)
+            post.return_value.json.return_value={"results":[{"event_id":event.event_key,"status":"accepted"}]}
+            self.assertEqual(crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="instagram")["delivered"],0)
+            post.assert_not_called()
+            self.assertEqual(crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="whatsapp")["delivered"],1)
+        self.assertEqual(post.call_args.kwargs["content"],original.encode())
+        self.db.refresh(event);self.assertEqual(event.payload_json,original)
+
+    def test_phone_correction_queues_each_social_channel_without_auto_delivery(self):
+        from types import SimpleNamespace
+        from routers.leads import update_lead
+        from schemas import LeadUpdate
+        for channel in ("instagram","messenger"):
+            with self.subTest(channel=channel):
+                lead=self._channel_lead(channel,phone=None)
+                with patch("crm_outbox_service.httpx.post") as post:
+                    update_lead(lead.id,LeadUpdate(phone="+919876543210"),self.db,SimpleNamespace(tenant_id=self.tenant.id))
+                post.assert_not_called()
+                event=self.db.scalar(select(CrmOutboxEvent).where(CrmOutboxEvent.lead_id==lead.id))
+                self.assertEqual(event.status,"pending")
+                self.assertEqual(json.loads(event.payload_json)["channel"],channel)
+
+    def test_channel_jobs_deduplicate_per_channel_and_forward_the_filter(self):
+        import crm_sync_job_service as jobs
+        from models import CrmSyncJob
+        self.db.commit()
+        with patch("crm_sync_job_service.Thread") as thread:
+            first=jobs.start_job(self.db,self.tenant.id,channel="whatsapp")
+            second=jobs.start_job(self.db,self.tenant.id,channel="whatsapp")
+            third=jobs.start_job(self.db,self.tenant.id,channel="instagram")
+        self.assertEqual(first["job_id"],second["job_id"])
+        self.assertNotEqual(first["job_id"],third["job_id"])
+        self.assertEqual(thread.call_count,2)
+        self.assertEqual(first["channel"],"whatsapp")
+        with patch("crm_sync_job_service.SessionLocal",side_effect=lambda: Session(self.engine)),patch("crm_sync_job_service.sync_tenant",return_value={"delivered":1,"remaining":0}) as sync:
+            jobs.run_job(first["job_id"])
+        self.assertEqual(sync.call_args.kwargs["channel"],"whatsapp")
+        self.db.expire_all()
+        self.assertEqual(self.db.get(CrmSyncJob,third["job_id"]).status,"queued")
+
+    def test_invalid_sync_channel_is_rejected_before_enqueue_or_delivery(self):
+        import crm_sync_job_service as jobs
+        from pydantic import ValidationError
+        from routers.leads import SyncTriggerRequest
+        with self.assertRaises(ValidationError):
+            SyncTriggerRequest(tenant_id=self.tenant.id,channel="email")
+        with self.assertRaises(ValueError),patch("crm_sync_job_service.Thread") as thread:
+            jobs.start_job(self.db,self.tenant.id,channel="email")
+        thread.assert_not_called()
+        with self.assertRaises(ValueError):
+            crm_outbox_service.sync_tenant(self.db,self.tenant.id,channel="email")
+
     def test_sync_continues_after_empty_batch_without_time_cutoff(self):
         for i in range(45):
             conversation = Conversation(tenant_id=self.tenant.id, agent_id=self.agent.id, channel="website", visitor_id=f"visitor-{i+2}")

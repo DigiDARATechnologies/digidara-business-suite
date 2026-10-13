@@ -1,6 +1,7 @@
 import hmac
 import logging
 import os
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
@@ -101,6 +102,13 @@ def update_lead(
         setattr(lead, field, value)
     db.commit()
     db.refresh(lead)
+    tenant = db.get(Tenant, user.tenant_id)
+    if tenant is not None:
+        try:
+            enqueue_lead(db, tenant, lead)
+        except Exception:
+            db.rollback()
+            logger.exception("CRM outbox enqueue failed after lead correction %s", lead.id)
     return lead
 
 
@@ -110,6 +118,7 @@ class SyncTriggerRequest(BaseModel):
     # entirely on the normal user-session path.
     tenant_id: str | None = None
     background: bool = False
+    channel: Literal["chatbot", "whatsapp", "instagram", "messenger"] | None = None
 
 
 def _resolve_sync_tenant_id(
@@ -140,7 +149,11 @@ def sync_crm_now(
     tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
     if body and body.background:
         from crm_sync_job_service import start_job
+        if body.channel is not None:
+            return start_job(db,tenant_id,channel=body.channel)
         return start_job(db,tenant_id)
+    if body and body.channel is not None:
+        return sync_tenant(db,tenant_id,channel=body.channel)
     return sync_tenant(db,tenant_id)
 
 
