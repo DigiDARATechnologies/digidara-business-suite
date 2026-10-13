@@ -588,7 +588,16 @@ export default function Leads() {
   const syncProduct = (product, label) => {
     setSyncingProduct(product);
     api.post(`/integrations/sync/${product}`)
-      .then(({ data }) => {
+      .then(async ({ data }) => {
+        if (product === "automation" && data.job_id) {
+          const jobId = data.job_id;
+          while (data.status === "queued" || data.status === "running") {
+            setToast({ type: "success", message: data.total ? `Syncing Automation: ${data.delivered || 0} accepted; ${data.processed || 0}/${data.total} checked` : "Syncing all pending Automation leads..." });
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            ({ data } = await api.get(`/integrations/sync/automation/jobs/${jobId}`));
+          }
+          if (data.status === "failed") throw new Error(data.error || "Automation sync failed");
+        }
         const count = data.delivered ?? 0;
         const remaining = data.remaining ?? 0;
         const synced = count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}`;
@@ -600,7 +609,7 @@ export default function Leads() {
         setToast({ type: (remaining > 0 && count === 0) || rejected || failed || gaveUp ? "error" : "success", message: synced + waiting + errors });
         if (count > 0) load();
       })
-      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || `${label} sync failed` }))
+      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || error?.message || `${label} sync failed` }))
       .finally(() => setSyncingProduct(""));
   };
 

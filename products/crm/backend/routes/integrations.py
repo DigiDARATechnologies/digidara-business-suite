@@ -724,7 +724,7 @@ def sync_chatbot():
     tenant_id = outbound_sync_tenant("chatbot")
     if not tenant_id:
         return jsonify({"message": "Automation is not connected. Connect it once from Settings first."}), 409
-    result = _trigger_product_sync("Automation", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], tenant_id, raw=True)
+    result = _trigger_product_sync("Automation", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], tenant_id, extra={"background": True}, raw=True)
     if not isinstance(result, dict):
         return result
     log_activity(current_user().id, "automation_sync", "integration", None, "chatbot", json.dumps(result))
@@ -1053,3 +1053,25 @@ def receive_inbound_webhook(token):
         "created": created, "updated": updated, "skipped": skipped,
         "lead_ids": [item["id"] for item in items], "results": results, "counts": result_counts(results),
     }), result_http_status(created, results)
+
+
+@bp.get("/sync/automation/jobs/<job_id>")
+@permission_required("leads", "create")
+def automation_sync_status(job_id):
+    cfg = current_app.config
+    tenant_id = outbound_sync_tenant("chatbot")
+    if not tenant_id:
+        return jsonify({"message":"Automation is not connected."}),409
+    import uuid
+    try:
+        uuid.UUID(job_id)
+    except ValueError:
+        return jsonify({"message":"Invalid sync job."}),400
+    url = cfg["CHATBOT_SYNC_URL"].rstrip("/") + "/jobs/" + job_id
+    try:
+        response = requests.get(url,params={"tenant_id":tenant_id},
+            headers={"X-Sync-Api-Key":cfg["CHATBOT_SYNC_API_KEY"]},timeout=15)
+        response.raise_for_status()
+        return jsonify(response.json()),200
+    except requests.RequestException:
+        return jsonify({"message":"Could not check Automation sync progress."}),502

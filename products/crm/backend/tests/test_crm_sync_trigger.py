@@ -112,7 +112,7 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.assertEqual(response.get_json(), {"delivered": 1})
         mocked_post.assert_called_once_with(
             "https://chatbot.example.com/api/leads/sync-crm",
-            json={"tenant_id": "tenant-abc"},
+            json={"tenant_id": "tenant-abc", "background": True},
             headers={"X-Sync-Api-Key": "chatbot-sync-key", "Content-Type": "application/json"},
             timeout=30,
         )
@@ -208,11 +208,32 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         result = self.client.post("/api/integrations/sync/automation",headers=self.admin_headers)
         self.assertEqual(result.status_code,200)
         self.assertEqual(result.get_json()["rejected"],1)
-        self.assertEqual(mocked_post.call_args.kwargs["json"],{"tenant_id":"tenant-abc"})
+        self.assertEqual(mocked_post.call_args.kwargs["json"],{"tenant_id":"tenant-abc","background":True})
         db.session.delete(TenantSyncSource.query.filter_by(source_system="chatbot").one());db.session.commit()
         mocked_post.reset_mock()
         self.assertEqual(self.client.post("/api/integrations/sync/automation",headers=self.admin_headers).status_code,409)
         mocked_post.assert_not_called()
+
+
+    @patch("routes.integrations.requests.get")
+    def test_automation_job_poll_uses_current_link_and_service_key(self, get):
+        get.return_value=self._mock_response({"status":"completed","delivered":45})
+        job="01234567-1234-1234-1234-012345678901"
+        response=self.client.get(f"/api/integrations/sync/automation/jobs/{job}",headers=self.admin_headers)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.get_json()["delivered"],45)
+        self.assertEqual(get.call_args.kwargs["params"],{"tenant_id":"tenant-abc"})
+        self.assertEqual(get.call_args.kwargs["headers"],{"X-Sync-Api-Key":"chatbot-sync-key"})
+        db.session.delete(TenantSyncSource.query.filter_by(source_system="chatbot").one());db.session.commit()
+        get.reset_mock()
+        self.assertEqual(self.client.get(f"/api/integrations/sync/automation/jobs/{job}",headers=self.admin_headers).status_code,409)
+        get.assert_not_called()
+
+    @patch("routes.integrations.requests.get")
+    def test_automation_job_poll_rejects_invalid_id(self,get):
+        result=self.client.get("/api/integrations/sync/automation/jobs/not-a-uuid",headers=self.admin_headers)
+        self.assertEqual(result.status_code,400)
+        get.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
