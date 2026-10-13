@@ -116,10 +116,15 @@ export default function Leads() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [syncingSources, setSyncingSources] = useState(false);
   const [syncingAutomation, setSyncingAutomation] = useState({});
+  const [automationSync, setAutomationSync] = useState(null);
+  const automationSummaryController = useRef(null);
   const automationSyncControllers = useRef({});
   useEffect(() => {
     const controllers = automationSyncControllers.current;
-    return () => Object.values(controllers).forEach((controller) => controller.abort());
+    return () => {
+      Object.values(controllers).forEach((controller) => controller.abort());
+      automationSummaryController.current?.abort();
+    };
   }, []);
   const [voiceSync, setVoiceSync] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -590,42 +595,50 @@ export default function Leads() {
       .finally(() => setSyncingSources(false));
   };
 
-  const syncAutomationChannel = async (channel, label) => {
+  const closeAutomationSync = () => {
+    if (automationSync?.stage === "syncing") return;
+    automationSummaryController.current?.abort();
+    setAutomationSync(null);
+  };
+
+  const openAutomationSync = async (channel, label) => {
+    automationSummaryController.current?.abort();
+    const controller = new AbortController();
+    automationSummaryController.current = controller;
+    setAutomationSync({ channel, label, stage: "loading", tiers: { hot: true, warm: true, cold: true, unrated: true, not_chatted: false } });
+    try {
+      const { data } = await api.get(`/integrations/sync/automation/${channel}/summary`, { signal: controller.signal });
+      if (!controller.signal.aborted) setAutomationSync((old) => old && { ...old, stage: "choose", counts: data });
+    } catch (error) {
+      if (!controller.signal.aborted) setAutomationSync((old) => old && { ...old, stage: "error", error: error?.response?.data?.message || `Could not check ${label} leads` });
+    }
+  };
+
+  const runAutomationSync = async () => {
+    const { channel, label, tiers } = automationSync;
     if (automationSyncControllers.current[channel]) return;
+    const selected = Object.entries(tiers).filter(([, on]) => on).map(([tier]) => tier);
     const controller = new AbortController();
     automationSyncControllers.current[channel] = controller;
     setSyncingAutomation((old) => ({ ...old, [channel]: true }));
+    setAutomationSync((old) => ({ ...old, stage: "syncing" }));
     const url = `/integrations/sync/automation/${channel}`;
     try {
-      let { data } = await api.post(url, {}, { signal: controller.signal });
+      let { data } = await api.post(url, { tiers: selected }, { signal: controller.signal });
       if (data.job_id) {
         const jobId = data.job_id;
         while (data.status === "queued" || data.status === "running") {
           if (controller.signal.aborted) return;
-          setToast({ type: "success", message: data.total
-            ? `Syncing ${label}: ${data.delivered || 0} accepted; ${data.processed || 0}/${data.total} checked`
-            : `Syncing pending ${label} leads...` });
+          setAutomationSync((old) => old && { ...old, progress: data });
           await new Promise((resolve) => setTimeout(resolve, 1500));
           ({ data } = await api.get(`${url}/jobs/${jobId}`, { signal: controller.signal }));
         }
         if (data.status === "failed") throw new Error(data.error || `${label} sync failed`);
       }
-      const count = data.delivered ?? 0;
-      const remaining = data.remaining ?? 0;
-      const rejected = data.rejected || 0;
-      const failed = data.failed || 0;
-      const gaveUp = data.gave_up || 0;
-      const missingPhone = data.missing_phone || 0;
-      const synced = count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}`;
-      const waiting = remaining > 0 ? ` ? ${remaining} waiting for retry or another active delivery` : "";
-      const errors = rejected || failed || gaveUp ? `; ${rejected} rejected, ${failed} failed, ${gaveUp} gave up` : "";
-      const incomplete = missingPhone ? `; ${missingPhone} missing a phone number ? add a phone in Automation to sync` : "";
-      setToast({ type: remaining || rejected || failed || gaveUp || missingPhone ? "error" : "success", message: synced + waiting + errors + incomplete });
-      if (count > 0) load();
+      setAutomationSync((old) => old && { ...old, stage: "done", result: data });
+      if (data.delivered > 0) load();
     } catch (error) {
-      if (!controller.signal.aborted) {
-        setToast({ type: "error", message: error?.response?.data?.message || error?.message || `${label} sync failed` });
-      }
+      if (!controller.signal.aborted) setAutomationSync((old) => old && { ...old, stage: "error", error: error?.response?.data?.message || error?.message || `${label} sync failed` });
     } finally {
       delete automationSyncControllers.current[channel];
       if (!controller.signal.aborted) setSyncingAutomation((old) => ({ ...old, [channel]: false }));
@@ -779,7 +792,7 @@ export default function Leads() {
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={openVoiceSync}>Sync Voice AI</button>}
         {can(user, "leads", "create") && [["chatbot", "Chatbot"], ["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["messenger", "Messenger"]].map(([channel, label]) => (
-          <button key={channel} type="button" title={`Sync ${label} leads from the connected Automation workspace`} onClick={() => syncAutomationChannel(channel, label)} disabled={Boolean(syncingAutomation[channel])}>
+          <button key={channel} type="button" title={`Sync ${label} leads from the connected Automation workspace`} onClick={() => openAutomationSync(channel, label)} disabled={Boolean(syncingAutomation[channel])}>
             {syncingAutomation[channel] ? `Syncing ${label}...` : `Sync ${label}`}
           </button>
         ))}
@@ -989,6 +1002,9 @@ export default function Leads() {
         </div>}
       </Drawer>
 
+      <Modal open={Boolean(automationSync)} title={`Sync ${automationSync?.label || "Automation"} leads`} onClose={closeAutomationSync}>
+        {automationSync && <AutomationSyncPanel state={automationSync} setState={setAutomationSync} onSync={runAutomationSync} onClose={closeAutomationSync} />}
+      </Modal>
       <Modal open={Boolean(voiceSync)} title="Sync Voice AI leads" onClose={() => voiceSync?.stage !== "syncing" && setVoiceSync(null)}>
         {voiceSync && <VoiceSyncPanel state={voiceSync} setState={setVoiceSync} onSync={runVoiceSync} onView={viewVoiceLeads} />}
       </Modal>
@@ -1164,6 +1180,42 @@ function categoryTabIcon(value) {
 const VOICE_AI_SOURCE = "__voice_ai";
 const AUTOMATION_SOURCE = "__automation";
 const VOICE_TIER_LABELS = { hot: "Hot", warm: "Warm", cold: "Cold", unrated: "Unrated", not_called: "Not called yet" };
+
+function AutomationSyncPanel({ state, setState, onSync, onClose }) {
+  if (state.stage === "loading") return <p>Checking {state.label} for waiting leads?</p>;
+  if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p><Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>;
+  if (state.stage === "done") {
+    const { delivered = 0, created = 0, updated = 0, accepted = delivered, rejected = 0, failed = 0, gave_up = 0, remaining = 0, remaining_selected = 0, missing_phone = 0 } = state.result;
+    return <div className="form-grid">
+      <p className="wide" role="status">Synced <strong>{delivered}</strong> {state.label} lead{delivered === 1 ? "" : "s"}: {created} new, {updated} updated. Accepted: {accepted}; Rejected: {rejected}; Failed: {failed}; Gave up: {gave_up}.</p>
+      {remaining > 0 && <p className="wide">{remaining} lead{remaining === 1 ? " remains" : "s remain"} waiting in this channel. {remaining_selected > 0 ? `${remaining_selected} are in your selected groups and may need a retry.` : "The groups you left out remain available for a later sync."}</p>}
+      {missing_phone > 0 && <p className="wide">{missing_phone} lead{missing_phone === 1 ? " needs" : "s need"} a phone number added in Automation before they can sync.</p>}
+      <Button type="button" onClick={onClose}>Done</Button>
+    </div>;
+  }
+  const counts = state.counts || {};
+  const selected = Object.entries(state.tiers).reduce((sum, [tier, on]) => sum + (on ? counts[tier] || 0 : 0), 0);
+  const syncing = state.stage === "syncing";
+  return <div className="form-grid">
+    <p className="wide">Choose which {state.label} leads to bring into CRM. Leads you leave out stay waiting in Automation for a later sync.</p>
+    {[["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"], ["unrated", "Unrated"]].map(([tier, label]) => <label key={tier} className="checkbox-field">
+      <input type="checkbox" checked={state.tiers[tier]} disabled={syncing} onChange={(event) => setState((old) => ({ ...old, tiers: { ...old.tiers, [tier]: event.target.checked } }))} />
+      <span>{label} <strong>({counts[tier] || 0})</strong></span>
+    </label>)}
+    {<div className="wide voice-not-called">
+      <p><strong>{counts.not_chatted || 0}</strong> {state.label} lead{counts.not_chatted === 1 ? " has" : "s have"} not sent a chat message yet. They join Hot, Warm, Cold or Unrated after their first message.</p>
+      <label className="checkbox-field">
+        <input type="checkbox" checked={state.tiers.not_chatted} disabled={syncing || !counts.not_chatted} onChange={(event) => setState((old) => ({ ...old, tiers: { ...old.tiers, not_chatted: event.target.checked } }))} />
+        <span>Also bring them in now as contact-only leads <strong>({counts.not_chatted || 0})</strong> ? No conversation yet.</span>
+      </label>
+    </div>}
+    {counts.missing_phone > 0 && <p className="wide">{counts.missing_phone} lead{counts.missing_phone === 1 ? " is" : "s are"} missing a phone number. Add one in Automation before syncing them.</p>}
+    <div className="wide">
+      <Button type="button" disabled={!selected || syncing} onClick={onSync}>{syncing ? "Syncing?" : `Sync ${selected} lead${selected === 1 ? "" : "s"}`}</Button>
+      {syncing && <p role="status">{state.progress?.total ? `${state.progress.delivered || 0} accepted; ${state.progress.processed || 0}/${state.progress.total} checked` : "Starting your selected sync?"}</p>}
+    </div>
+  </div>;
+}
 
 function VoiceSyncPanel({ state, setState, onSync, onView }) {
   if (state.stage === "loading") return <p>Checking Voice AI for waiting leads…</p>;

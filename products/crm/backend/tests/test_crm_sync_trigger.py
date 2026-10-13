@@ -279,5 +279,51 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/integrations/sync/automation/email/jobs/{job}",headers=self.admin_headers).status_code,400)
         get.assert_not_called()
 
+
+    @patch("routes.integrations.requests.get")
+    @patch("routes.integrations.requests.post")
+    def test_four_selection_previews_are_read_only_and_use_the_current_link(self, post, get):
+        from models import ActivityLog
+        counts={"hot":1,"warm":2,"cold":3,"unrated":4,"not_chatted":5,"total":15,"missing_phone":1}
+        get.return_value=self._mock_response(counts)
+        for channel in ("chatbot","whatsapp","instagram","messenger"):
+            with self.subTest(channel=channel):
+                response=self.client.get(f"/api/integrations/sync/automation/{channel}/summary",query_string={"tenant_id":"different-workspace"},headers=self.admin_headers)
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.get_json(),counts)
+                self.assertEqual(get.call_args.kwargs["params"],{"tenant_id":"tenant-abc","channel":channel})
+        post.assert_not_called()
+        self.assertEqual(ActivityLog.query.count(),0)
+
+    @patch("routes.integrations.requests.post")
+    def test_selected_groups_are_validated_and_forwarded_without_broadening(self, post):
+        post.return_value=self._mock_response({"job_id":"job","status":"queued","channel":"instagram","tiers":["hot","not_chatted"]})
+        result=self.client.post("/api/integrations/sync/automation/instagram",json={"tiers":["not_chatted","hot","hot"],"tenant_id":"another-tenant"},headers=self.admin_headers)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(post.call_args.kwargs["json"],{"tenant_id":"tenant-abc","background":True,"channel":"instagram","tiers":["hot","not_chatted"]})
+        post.reset_mock()
+        for tiers in ([],None,["not_called"],["invalid"],"hot",[1],[{}]):
+            with self.subTest(tiers=tiers):
+                self.assertEqual(self.client.post("/api/integrations/sync/automation/instagram",json={"tiers":tiers},headers=self.admin_headers).status_code,400)
+        post.assert_not_called()
+
+    @patch("routes.integrations.requests.get")
+    def test_selection_preview_requires_permission_and_a_link(self, get):
+        url="/api/integrations/sync/automation/instagram/summary"
+        self.assertEqual(self.client.get(url).status_code,401)
+        db.session.add(RolePermission(tenant_id=1,role="staff",page_key="leads",action="create",allowed=0));db.session.commit()
+        self.assertEqual(self.client.get(url,headers=self.staff_headers).status_code,403)
+        db.session.delete(TenantSyncSource.query.filter_by(source_system="chatbot").one());db.session.commit()
+        self.assertEqual(self.client.get(url,headers=self.admin_headers).status_code,409)
+        get.assert_not_called()
+
+    @patch("routes.integrations.requests.post")
+    def test_different_active_selection_returns_conflict_without_receiver_body(self, post):
+        post.return_value=self._mock_response({"detail":"private receiver content"},status_code=409)
+        result=self.client.post("/api/integrations/sync/automation/instagram",json={"tiers":["cold"]},headers=self.admin_headers)
+        self.assertEqual(result.status_code,409)
+        self.assertIn("different selection",result.get_json()["message"])
+        self.assertNotIn("private",result.get_data(as_text=True))
+
 if __name__ == "__main__":
     unittest.main()

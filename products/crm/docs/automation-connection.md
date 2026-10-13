@@ -54,42 +54,56 @@ The CRM labels/filter and sync button use Automation, retaining chatbot internal
 existing data/protocol compatibility. Source answers must satisfy CRM's custom requirements;
 missing mandatory custom fields are reported, never silently marked delivered.
 
-## Verification
-CRM: python -m unittest discover -s tests -p "test_*.py" from backend:
-495 tests, OK, 916.354 seconds. Automation: python -m pytest -q from backend:
-345 passed, 13 subtests passed (83.01 seconds). CRM frontend production build passed.
-The Automation frontend was unchanged. Local tests ran under Python 3.11; new
-Python 3.12 validation runs in CI only after an approved push.
+## Channel selection dialogs
+Each of the four CRM buttons opens a dialog matching the Voice AI layout, with
+Hot/Warm/Cold/Unrated counts and a separate No conversation yet option. The four
+scored groups default selected; No conversation yet defaults unselected. The
+primary button shows the selected eligible count before starting a background job.
 
-Coverage includes all four channel/tenant filters, older payloads without channel,
-independent jobs and same-channel duplicate clicks, unknown-channel rejection,
-CRM permissions/link checks, corrected phones, missing-phone counts, recovering an
-unqueued saved lead without requeueing rejected events, and Messenger/Instagram
-phone collection queuing without delivery. Migration 0036 was exercised using
-Alembic against disposable SQLite: existing job/state preserved, channel column,
-64-character active key and unique constraint verified. MySQL upgrade is checked
-as part of a separately approved deployment.
+The preview is read-only. It counts eligible existing pending/due-failed events
+plus eligible saved leads that do not yet have an outbox event, without creating
+jobs or queuing anything. Terminal events, future retry timestamps and live event
+claims are excluded. Phone-less, unqueued contacts are reported separately.
 
-## Proposed channel rollout (approval required)
-1. Review separate product-only diffs; push approval covers product/crm_latest and
-   product/web-chatbot separately. Both CI workflows test/build without deploying.
-2. Back up both databases and source/env directories; compare changed deployed files
-   against the reviewed parent commits. Wait for active sync jobs to finish before
-   restarting a backend. Preserve existing env, compose, proxy config and workspace links.
-3. Verify the existing shared integration and sync credentials match internally without
-   displaying their values. No new credentials or rotations are part of this change.
-4. Deploy Automation backend first under /opt/automation-stage-93ea40d. Build backend,
-   run Alembic through 0036_crm_sync_channels, recreate only backend. Verify health,
-   job schema/constraint and all four channel values in the sync request API schema.
-5. Deploy CRM backend/frontend under /opt/crm-test; rebuild/recreate those services,
-   verify health/login and the four-button bundle. Update both deployment markers.
-6. Preserve existing connections; do not create links or trigger any live lead sync as
-   a deployment check. Manual sync can prepare previously unqueued eligible leads;
-   accepted/rejected/gave_up outbox rows are not replayed or reset.
-7. Roll back CRM application code first, then Automation if necessary; retain additive
-   job/claim columns and their history. Schema downgrade requires a separately approved
-   manual plan. Never force-push either product.
+No conversation yet means no visitor Message exists for the saved conversation
+and tenant. It takes precedence over score, so the groups are disjoint. After the
+first visitor message the lead belongs to Hot/Warm/Cold/Unrated according to its
+current lead_score; agent welcome messages alone do not count as a conversation.
 
-Queue semantics: one stable capture event per lead, containing its captured snapshot
-and any summary available at enqueue time. Later edits do not rewrite existing events
-or create another event after acceptance. Delivery jobs start only on a manual request.
+Only selected groups are prepared/selected for delivery. Unchecked existing events
+remain untouched and unchecked unqueued leads remain local. Groups are evaluated
+when the worker snapshots its queue; later classification changes do not expand
+that snapshot. Existing payloads remain frozen. Contact-only imports do not promise
+automatic replacement of that snapshot with later conversation details.
+
+Migration 0037_crm_sync_tiers adds nullable tiers_json to CRM jobs. The normalized
+selection is persisted, forwarded to the worker and returned with job status.
+Same-channel duplicate clicks reuse a job only when their selections match;
+different active selections return 409. Legacy requests with no tiers retain their
+prior unfiltered behavior. Empty/unknown selections are rejected in both products.
+
+## Verification for the selection dialog change
+CRM full unittest suite: 506 tests OK (434.032 seconds). Automation full pytest
+suite: 353 passed, 18 subtests passed (35.54 seconds). CRM frontend build passed.
+Local runtime is Python 3.11; Python 3.12 validation is performed in CI only after
+an approved push. Disposable Alembic upgrade to 0037 preserved an existing job,
+its channel and status, leaving legacy selection NULL.
+
+The first Automation full runs exposed coarse-clock ties in existing chat tests
+on Windows: 1000 rapid utcnow calls produced one distinct timestamp. Fixture-only
+ordered timestamps were added to EngineBase and WhatsApp opt-out tests; explicit
+test timestamps are preserved. The uninstrumented full suite then passed. Production
+message handling/timestamps were unchanged.
+
+## Proposed rollout (approval required)
+1. Fetch current product branch tips and preserve teammate commits. Review separate
+   product diffs; push product/crm_latest and product/web-chatbot only after approval.
+2. Back up both databases and source/env directories. Compare live changed files,
+   preserve env/compose/proxy and links, and wait for active sync jobs before restart.
+3. Deploy Automation backend first, applying Alembic through 0037. Verify health,
+   stored selection column and authenticated summary route/schema without syncing leads.
+4. Deploy CRM backend/frontend, verify health/login and selection-dialog bundle,
+   then update deployment markers. Preserve existing workspace links and credentials.
+5. Do not initiate a live sync/replay as deployment validation. On code rollback,
+   restore CRM first, then Automation, retaining additive job/claim schema and history.
+   Never force-push either branch.

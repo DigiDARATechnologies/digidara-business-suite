@@ -34,6 +34,7 @@ CONNECT_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 # Voice AI's own per-call label; "unrated" = called but no hot/warm/cold label;
 # "not_called" = Voice AI customer never called (contact-only, opt-in).
 VOICE_TIERS = ("hot", "warm", "cold", "unrated", "not_called")
+AUTOMATION_TIERS = ("hot", "warm", "cold", "unrated", "not_chatted")
 AUTOMATION_CHANNELS = {"chatbot": "Chatbot", "whatsapp": "WhatsApp", "instagram": "Instagram", "messenger": "Messenger"}
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
@@ -597,6 +598,8 @@ def _trigger_product_sync(product_label, url, api_key, tenant_id, extra=None, ra
             headers={"X-Sync-Api-Key": api_key, "Content-Type": "application/json"},
             timeout=30,  # Voice AI drains its queue for up to ~8s per click
         )
+        if product_label == "Automation" and response.status_code == 409:
+            return jsonify({"message":"This channel is syncing a different selection. Wait for it to finish, then try again."}),409
         response.raise_for_status()
     except requests.RequestException as exc:
         current_app.logger.warning("%s sync trigger failed: %s", product_label, exc)
@@ -729,6 +732,14 @@ def sync_chatbot(channel=None):
     if not tenant_id:
         return jsonify({"message": "Automation is not connected. Connect it once from Settings first."}), 409
     extra = {"background": True}
+    payload = request.get_json(silent=True)
+    if payload is not None and not isinstance(payload, dict):
+        return jsonify({"message":"Invalid sync selection."}),400
+    if payload is not None and "tiers" in payload:
+        tiers = payload["tiers"]
+        if not isinstance(tiers,list) or not tiers or any(not isinstance(t,str) or t not in AUTOMATION_TIERS for t in tiers):
+            return jsonify({"message":"Choose at least one valid lead group."}),400
+        extra["tiers"] = [t for t in AUTOMATION_TIERS if t in tiers]
     if channel is not None:
         extra["channel"] = channel
     result = _trigger_product_sync("Automation", cfg["CHATBOT_SYNC_URL"], cfg["CHATBOT_SYNC_API_KEY"], tenant_id, extra=extra, raw=True)
@@ -1088,3 +1099,24 @@ def automation_sync_status(job_id, channel=None):
         return jsonify(result),200
     except (requests.RequestException, ValueError):
         return jsonify({"message":"Could not check Automation sync progress."}),502
+
+
+@bp.get("/sync/automation/<channel>/summary")
+@permission_required("leads", "create")
+def automation_sync_summary(channel):
+    if channel not in AUTOMATION_CHANNELS:
+        return jsonify({"message":"Unknown Automation sync channel."}),400
+    cfg = current_app.config
+    tenant_id = outbound_sync_tenant("chatbot")
+    if not tenant_id:
+        return jsonify({"message":"Automation is not connected."}),409
+    if not cfg.get("CHATBOT_SYNC_URL") or not cfg.get("CHATBOT_SYNC_API_KEY"):
+        return jsonify({"message":"Automation sync is not configured."}),503
+    try:
+        response = requests.get(cfg["CHATBOT_SYNC_URL"].rstrip("/") + "/summary",
+            params={"tenant_id":tenant_id,"channel":channel},
+            headers={"X-Sync-Api-Key":cfg["CHATBOT_SYNC_API_KEY"]},timeout=15)
+        response.raise_for_status()
+        return jsonify(response.json()),200
+    except (requests.RequestException,ValueError):
+        return jsonify({"message":"Could not check waiting Automation leads."}),502
