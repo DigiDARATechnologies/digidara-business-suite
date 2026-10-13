@@ -3642,3 +3642,22 @@ User approved three further fixes directly from the Call 123 investigation, agai
 ## 2026-10-13 ? Integration phase 1 safety
 - Fresh worktree based on origin/product/voice-ai 1011a57. Redacted webhook transport/HTTP/legacy display errors; blocked CRM delivery redirects (3xx are failures).
 - Focused outbox tests 26 passed; webhook tests 17 passed. No push/deploy/restart/rotation/replay. CRM companion preserves matched lead data and prepares nginx redaction. Full final suites follow phase 2.
+
+## 2026-10-13 ? Integration phase 2 reliable delivery
+- Explicit per-event receiver receipts are required; accepted+2xx alone marks delivered. Skipped/failed reasons are retained with embedded URLs redacted. CRM sync reports accepted/skipped/failed and authoritative created/updated.
+- Conditional token/lease claims on CRM outbox and webhook deliveries prevent concurrent workers claiming an active row. Result writes are token-fenced; expired leases can recover after a crash. Startup adds nullable claim columns.
+- Automatic webhook retry also considers queued/unattempted events for configured auto-send workspaces; third-party receivers now require the acceptance contract. Roll out CRM first and inventory historical webhook backlog.
+- Full local suite: 1123 tests, OK (skipped=1); the DB-backed integration test is opt-in. Focused: outbox 28, webhook 19, acceptance/claim 5 all passed. Local real CRM handler ? Voice parser contract check passed for create/replay/skipped.
+- No live MySQL migration, real concurrent MySQL sender test, nginx syntax/reload, push, deploy, restart, rotation, deletion, or replay performed. See CRM's deploy/reconciliation artifacts for required approvals. Tamil realtime model untouched.
+
+## 2026-10-13 - Integration review corrections (supersedes initial phase 2 policy)
+- CRM persists only accepted receipts; skipped/failed reservations are removed so original event IDs can be retried after configuration or data fixes. Added real custom-field configuration regression.
+- Voice CRM skipped -> rejected (manual requeue only); failed retries cap at eight -> gave_up. UI reports terminal states separately and retains reasons.
+- General webhooks require receipts only for /api/integrations/inbound/ targets; external URLs preserve 2xx success. Delivery/retry/manual send require auto-send and an outbox creation time strictly after webhook credential creation; no pre-configuration backfill. Disabled workspaces do not consume the retry tenant budget.
+- Exact Voice CI command/environment passed: 1129 tests, OK (skipped=1), 15.294 seconds. Tests cover capped failures, external compatibility and real selection-SQL history cutoff. No push/deploy/restart/rotation/deletion/replay.
+
+## 2026-10-13 - Restore manual webhook mode
+- Removed auto_send guards from shared delivery, send_now and waiting counts. Background retry and automatic call delivery still honor the switch; manual Send now works when disabled. Credential creation-time filtering stays shared and unchanged.
+- Added/updated SQL-backed coverage: auto_send=False exposes non-zero eligible waiting counts, send_now delivers only a post-credential event, retry_due skips the workspace, and older history stays excluded after enabling automatic mode.
+- Exact Voice CI command/environment rerun: 1129 tests, OK (skipped=1), 14.499 seconds. Initial fixture run lacked SQLite CONCAT compatibility; corrected the test adapter and reran the full suite successfully. CRM exact CI command is also being rerun as requested; recorded separately in CRM validation notes.
+- No push, deploy, restart, rotation, deletion or replay. Regenerate Voice phase 2 diff after amendment; preserve four product-scoped commits.

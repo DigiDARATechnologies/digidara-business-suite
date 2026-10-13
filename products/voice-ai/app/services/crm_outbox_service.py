@@ -18,10 +18,13 @@ import hmac
 import json
 import os
 import time
+import uuid
 from datetime import datetime
 from typing import Any
 
 import requests
+
+from app.services.delivery_acceptance import acceptance
 
 from app.services.tenant_credentials_service import (
     UnsafeEndpointError,
@@ -30,6 +33,7 @@ from app.services.tenant_credentials_service import (
 )
 
 SOURCE_SYSTEM = "voice_ai"
+MAX_ATTEMPTS = 8
 
 # Voice AI's own per-call label (call_logs.qualification). Anything other than
 # hot/warm/cold -- the 'unqualified' default, NULL, a call log that no longer
@@ -164,12 +168,40 @@ def _crm_signature(secret: str, timestamp: str, body: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
 
 
+def _claim_event(db: Any, event_id: int, tenant_id: int) -> str | None:
+    token = uuid.uuid4().hex
+    cursor = db.cursor()
+    cursor.execute(
+        """UPDATE crm_outbox_events SET claim_token=%s,claim_until=DATE_ADD(NOW(), INTERVAL 5 MINUTE)
+           WHERE id=%s AND tenant_id=%s AND status IN ('pending','failed')
+           AND (next_attempt_at IS NULL OR next_attempt_at<=NOW())
+           AND (claim_token IS NULL OR claim_until<=NOW())""", (token, event_id, tenant_id),
+    )
+    claimed = cursor.rowcount == 1
+    db.commit()  # Publish the claim before making any HTTP request.
+    return token if claimed else None
+
+
+def _record_failure(db: Any, event: dict, claim: str, reason: str) -> str:
+    """Cap retryable failures, retaining the last bounded/sanitized reason."""
+    cursor = db.cursor()
+    cursor.execute(
+        """UPDATE crm_outbox_events SET status=IF(attempt_count+1 >= %s,'gave_up','failed'),
+           attempt_count=attempt_count+1,last_error=%s,
+           next_attempt_at=IF(attempt_count >= %s,NULL,DATE_ADD(NOW(), INTERVAL LEAST(60, POW(2,attempt_count)) MINUTE)),
+           claim_token=NULL,claim_until=NULL WHERE id=%s AND claim_token=%s""",
+        (MAX_ATTEMPTS, reason, MAX_ATTEMPTS, event["id"], claim),
+    )
+    return "gave_up" if int(event.get("attempt_count") or 0) + 1 >= MAX_ATTEMPTS else "failed"
+
+
 def deliver_pending(
     db: Any,
     limit: int = 20,
     tenant_id: int | None = None,
     deadline: float | None = None,
     tiers: list[str] | None = None,
+    stats: dict | None = None,
 ) -> int:
     """Attempt pending events. Failures remain observable and retryable.
 
@@ -190,14 +222,14 @@ def deliver_pending(
         cursor.execute(
             f"""SELECT e.*, {TIER_SQL} AS tier FROM crm_outbox_events e
                LEFT JOIN call_logs c ON {CALL_JOIN_SQL}
-               WHERE e.status IN ('pending','failed')
+               WHERE e.status IN ('pending','failed') AND (e.claim_token IS NULL OR e.claim_until<=NOW())
                AND (e.next_attempt_at IS NULL OR e.next_attempt_at<=NOW()) AND e.tenant_id=%s{tier_filter}
                ORDER BY e.id LIMIT %s""",
             (tenant_id, *tier_params, limit),
         )
     else:
         cursor.execute(
-            """SELECT * FROM crm_outbox_events WHERE status IN ('pending','failed')
+            """SELECT * FROM crm_outbox_events WHERE status IN ('pending','failed') AND (claim_token IS NULL OR claim_until<=NOW())
                AND (next_attempt_at IS NULL OR next_attempt_at<=NOW()) ORDER BY id LIMIT %s""",
             (limit,),
         )
@@ -214,20 +246,23 @@ def deliver_pending(
             # configured for this tenant (endpoint + api_key + signing_secret
             # are all required by the CRM receiver).
             continue
+        claim = _claim_event(db, event["id"], int(event["tenant_id"]))
+        if not claim:
+            continue
+        if int(event.get("attempt_count") or 0) >= MAX_ATTEMPTS:
+            cursor.execute("""UPDATE crm_outbox_events SET status='gave_up',next_attempt_at=NULL,
+                              claim_token=NULL,claim_until=NULL WHERE id=%s AND claim_token=%s""", (event["id"], claim))
+            if stats is not None:
+                stats["gave_up"] += 1
+            db.commit()
+            continue
         try:
-            # Re-checked here, not just at save-time in set_credential: a
-            # hostname's DNS record can change between when a tenant admin
-            # saved it and this delivery attempt (DNS rebinding), and any
-            # endpoint saved before this validation existed was never
-            # checked at all. Never make the request without this passing.
             validate_safe_https_endpoint(endpoint)
-        except UnsafeEndpointError as exc:
-            cursor.execute(
-                """UPDATE crm_outbox_events SET status='failed',attempt_count=attempt_count+1,
-                   last_error=%s,next_attempt_at=DATE_ADD(NOW(), INTERVAL LEAST(60, POW(2,attempt_count)) MINUTE)
-                   WHERE id=%s""",
-                (f"UnsafeEndpointError: {str(exc)[:300]}", event["id"]),
-            )
+        except UnsafeEndpointError:
+            outcome = _record_failure(db, event, claim, "UnsafeEndpointError: Unsafe CRM destination")
+            if stats is not None:
+                stats[outcome] += 1
+            db.commit()
             continue
         if event.get("tier"):
             # Attach the call's current Voice AI label so CRM can use it as the
@@ -252,17 +287,32 @@ def deliver_pending(
         }
         try:
             response = requests.post(endpoint, data=body, headers=headers, timeout=10, allow_redirects=False)
-            if not 200 <= response.status_code < 300:
-                raise requests.HTTPError(f"HTTP {response.status_code}")
-            cursor.execute("UPDATE crm_outbox_events SET status='delivered', delivered_at=NOW(), last_error=NULL WHERE id=%s", (event["id"],))
-            delivered += 1
+            result_status, reason, result = acceptance(response, event["event_key"])
+            if result_status == "accepted":
+                if stats is not None:
+                    stats["accepted"] += 1
+                cursor.execute("""UPDATE crm_outbox_events SET status='delivered',delivered_at=NOW(),last_error=NULL,
+                                  claim_token=NULL,claim_until=NULL WHERE id=%s AND claim_token=%s""", (event["id"], claim))
+                recorded = cursor.rowcount == 1
+                delivered += int(recorded)
+                if recorded and stats is not None and not result.get("replayed"):
+                    stats["created"] += int(bool(result.get("created")))
+                    stats["updated"] += int(bool(result.get("updated")))
+            elif result_status == "skipped":
+                cursor.execute("""UPDATE crm_outbox_events SET status='rejected',attempt_count=attempt_count+1,
+                    last_error=%s,next_attempt_at=NULL,claim_token=NULL,claim_until=NULL
+                    WHERE id=%s AND claim_token=%s""", (f"skipped: {reason}", event["id"], claim))
+                if stats is not None:
+                    stats["rejected"] += 1
+            else:
+                outcome = _record_failure(db, event, claim, f"failed: {reason}")
+                if stats is not None:
+                    stats[outcome] += 1
         except Exception as exc:
-            cursor.execute(
-                """UPDATE crm_outbox_events SET status='failed',attempt_count=attempt_count+1,
-                   last_error=%s,next_attempt_at=DATE_ADD(NOW(), INTERVAL LEAST(60, POW(2,attempt_count)) MINUTE)
-                   WHERE id=%s""",
-                (f"{type(exc).__name__}: {str(exc)[:300]}", event["id"]),
-            )
+            outcome = _record_failure(db, event, claim, f"Transport error: {type(exc).__name__}")
+            if stats is not None:
+                stats[outcome] += 1
+        db.commit()  # Persist each result; crashes leave only the active claim to expire.
     db.commit()
     return delivered
 
@@ -341,8 +391,9 @@ def sync_tenant(
     if tiers is not None and NOT_CALLED in tiers:
         enqueue_uncalled_customers(db, tenant_id)
     delivered = 0
+    stats = {key: 0 for key in ("accepted", "rejected", "failed", "gave_up", "created", "updated")}
     while time.monotonic() < deadline:
-        sent = deliver_pending(db, limit=batch_size, tenant_id=tenant_id, deadline=deadline, tiers=tiers)
+        sent = deliver_pending(db, limit=batch_size, tenant_id=tenant_id, deadline=deadline, tiers=tiers, stats=stats)
         delivered += sent
         if sent == 0:
             break
@@ -351,4 +402,4 @@ def sync_tenant(
         cursor = db.cursor()
         cursor.execute(f"SELECT COUNT(*) AS waiting {UNCALLED_CUSTOMERS_SQL}", (tenant_id,))
         remaining += int((cursor.fetchone() or {}).get("waiting") or 0)
-    return {"delivered": delivered, "remaining": remaining}
+    return {"delivered": delivered, "remaining": remaining, **stats}

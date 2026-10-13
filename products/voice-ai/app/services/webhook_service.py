@@ -25,10 +25,14 @@ import hmac
 import json
 import secrets
 import time
+import uuid
+from urllib.parse import urlsplit
 from datetime import datetime
 from typing import Any
 
 import requests
+
+from app.services.delivery_acceptance import acceptance
 
 from app.services import crm_outbox_service as outbox
 from app.services.tenant_credentials_service import (
@@ -149,6 +153,8 @@ def public_delivery_error(error: str | None, status: int | None = None) -> str |
     """Old records may include bearer URLs or untrusted response bodies."""
     if not error:
         return None
+    if error.startswith(("skipped: ", "failed: ")) and "http" not in error.lower():
+        return error[:220]
     return f"HTTP {status}; delivery failed" if status else "Delivery failed; details redacted"
 
 
@@ -173,9 +179,14 @@ def _post(settings: dict, body_obj: dict) -> tuple[bool, int | None, str | None]
         response = requests.post(settings["url"], data=body, headers=headers, timeout=REQUEST_TIMEOUT, allow_redirects=False)
     except requests.RequestException as exc:
         return False, None, f"Transport error: {type(exc).__name__}"
-    if 200 <= response.status_code < 300:
+    if not urlsplit(settings["url"]).path.startswith("/api/integrations/inbound/"):
+        if 200 <= response.status_code < 300:
+            return True, response.status_code, None
+        return False, response.status_code, f"HTTP {response.status_code}; response body redacted"
+    status, reason, _result = acceptance(response, body_obj["event_id"])
+    if status == "accepted":
         return True, response.status_code, None
-    return False, response.status_code, f"HTTP {response.status_code}; response body redacted"
+    return False, response.status_code, f"{status}: {reason}"
 
 
 def send_test(db: Any, tenant_id: int) -> dict:
@@ -202,8 +213,21 @@ def send_test(db: Any, tenant_id: int) -> dict:
 # --------------------------------------------------------------------------- delivery tracking
 
 def _log(db: Any, tenant_id: int, event_id: int | None, status: str, http_status: int | None,
-         error: str | None, test: bool = False) -> None:
+         error: str | None, test: bool = False, claim: str | None = None) -> bool:
     cursor = db.cursor()
+    if claim is not None:
+        if status == "delivered":
+            cursor.execute("""UPDATE webhook_deliveries SET status='delivered',attempt_count=attempt_count+1,
+                response_code=%s,last_error=NULL,next_attempt_at=NULL,delivered_at=NOW(),claim_token=NULL,claim_until=NULL
+                WHERE tenant_id=%s AND outbox_event_id=%s AND claim_token=%s""", (http_status, tenant_id, event_id, claim))
+        else:
+            cursor.execute("""UPDATE webhook_deliveries SET status=IF(attempt_count+1 >= %s,'gave_up','failed'),
+                attempt_count=attempt_count+1,response_code=%s,last_error=%s,
+                next_attempt_at=DATE_ADD(NOW(), INTERVAL LEAST(60, POW(2,attempt_count)) MINUTE),claim_token=NULL,claim_until=NULL
+                WHERE tenant_id=%s AND outbox_event_id=%s AND claim_token=%s""", (MAX_ATTEMPTS, http_status, error, tenant_id, event_id, claim))
+        recorded = cursor.rowcount == 1
+        db.commit()
+        return recorded
     if event_id is None:
         cursor.execute(
             """INSERT INTO webhook_deliveries (tenant_id, outbox_event_id, is_test, status, attempt_count,
@@ -228,13 +252,29 @@ def _log(db: Any, tenant_id: int, event_id: int | None, status: str, http_status
             (tenant_id, event_id, http_status, error, MAX_ATTEMPTS),
         )
     db.commit()
+    return True
 
 
 # Outbox events not yet delivered to the webhook (and not given up / waiting a retry delay).
 _UNSENT_SQL = f"""FROM crm_outbox_events e
+    JOIN api_credentials a ON a.tenant_id=e.tenant_id AND a.provider='webhook' AND e.created_at>a.created_at
     LEFT JOIN call_logs c ON {outbox.CALL_JOIN_SQL}
     LEFT JOIN webhook_deliveries w ON w.outbox_event_id=e.id
-    WHERE e.tenant_id=%s AND (w.id IS NULL OR (w.status='failed' AND (w.next_attempt_at IS NULL OR w.next_attempt_at<=NOW())))"""
+    WHERE e.tenant_id=%s AND (w.claim_token IS NULL OR w.claim_until<=NOW()) AND (w.id IS NULL OR (w.status IN ('queued','failed') AND (w.next_attempt_at IS NULL OR w.next_attempt_at<=NOW())))"""
+
+
+def _claim_delivery(db: Any, tenant_id: int, event_id: int) -> str | None:
+    cursor = db.cursor()
+    cursor.execute("""INSERT IGNORE INTO webhook_deliveries (tenant_id,outbox_event_id,status,attempt_count)
+                      VALUES (%s,%s,'queued',0)""", (tenant_id, event_id))
+    token = uuid.uuid4().hex
+    cursor.execute("""UPDATE webhook_deliveries SET claim_token=%s,claim_until=DATE_ADD(NOW(), INTERVAL 5 MINUTE)
+                      WHERE tenant_id=%s AND outbox_event_id=%s AND status IN ('queued','failed')
+                      AND (next_attempt_at IS NULL OR next_attempt_at<=NOW())
+                      AND (claim_token IS NULL OR claim_until<=NOW())""", (token, tenant_id, event_id))
+    claimed = cursor.rowcount == 1
+    db.commit()
+    return token if claimed else None
 
 
 def _deliver(db: Any, tenant_id: int, settings: dict, extra_sql: str, params: tuple, deadline: float, limit: int = 50) -> int:
@@ -247,14 +287,20 @@ def _deliver(db: Any, tenant_id: int, settings: dict, extra_sql: str, params: tu
     for event in cursor.fetchall():
         if time.monotonic() >= deadline:
             break
+        claim = _claim_delivery(db, tenant_id, event["id"])
+        if not claim:
+            continue
         ok, status, error = _post(settings, _public_payload(event))
-        _log(db, tenant_id, event["id"], "delivered" if ok else "failed", status, error)
-        sent += 1 if ok else 0
+        recorded = _log(db, tenant_id, event["id"], "delivered" if ok else "failed", status, error, claim=claim)
+        sent += 1 if ok and recorded else 0
     return sent
 
 
 def waiting_by_tier(db: Any, tenant_id: int) -> dict[str, int]:
     """Leads not yet sent to the webhook, per Voice AI label (same tiers as CRM sync)."""
+    settings = get_settings(db, tenant_id)
+    if not settings:
+        return {**{tier: 0 for tier in outbox.ALL_TIERS}, "total": 0}
     cursor = db.cursor()
     cursor.execute(f"SELECT {outbox.TIER_SQL} AS tier, COUNT(*) AS waiting {_UNSENT_SQL} GROUP BY tier", (tenant_id,))
     counts = {tier: 0 for tier in outbox.ALL_TIERS}
@@ -293,19 +339,28 @@ def send_event_now(db: Any, tenant_id: int, event_key: str) -> bool:
 
 
 def retry_due(db: Any, max_tenants: int = 50) -> int:
-    """Retry loop (app/main.py): auto-send workspaces' failed deliveries that are due."""
+    """Recover unattempted events and due failures for auto-send workspaces."""
+    if max_tenants <= 0:
+        return 0
     cursor = db.cursor()
     cursor.execute(
-        """SELECT DISTINCT tenant_id FROM webhook_deliveries
-           WHERE status='failed' AND outbox_event_id IS NOT NULL AND next_attempt_at<=NOW() LIMIT %s""",
-        (max_tenants,),
+        """SELECT DISTINCT e.tenant_id FROM crm_outbox_events e
+           JOIN api_credentials a ON a.tenant_id=e.tenant_id AND a.provider='webhook' AND e.created_at>a.created_at
+           LEFT JOIN webhook_deliveries w ON w.outbox_event_id=e.id
+           WHERE (w.id IS NULL OR (w.status IN ('queued','failed') AND (w.next_attempt_at IS NULL OR w.next_attempt_at<=NOW())))
+           AND (w.claim_token IS NULL OR w.claim_until<=NOW()) ORDER BY e.tenant_id""",
+        (),
     )
     sent = 0
+    enabled_tenants = 0
     for row in cursor.fetchall():
         tenant_id = int(row["tenant_id"])
         settings = get_settings(db, tenant_id)
         if settings and settings["auto_send"]:
-            sent += _deliver(db, tenant_id, settings, " AND w.id IS NOT NULL", (), time.monotonic() + 20)
+            enabled_tenants += 1
+            sent += _deliver(db, tenant_id, settings, "", (), time.monotonic() + 20)
+            if enabled_tenants >= max_tenants:
+                break
     return sent
 
 

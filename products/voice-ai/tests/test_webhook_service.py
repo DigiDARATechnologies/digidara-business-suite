@@ -31,6 +31,7 @@ def _response(status=200, text=""):
     response = MagicMock()
     response.status_code = status
     response.text = text
+    response.json.return_value = {"results": [{"event_id": "voice.call.completed:11", "status": "accepted" if status == 200 else "failed", "reason": f"HTTP {status}"}]}
     return response
 
 
@@ -143,10 +144,12 @@ class DeliveryTests(unittest.TestCase):
     def test_each_attempt_is_logged_per_event(self):
         conn = MagicMock()
         conn.cursor.return_value.fetchall.return_value = [_event()]
+        conn.cursor.return_value.rowcount = 1
         with patch("app.services.webhook_service._post", return_value=(False, 503, "HTTP 503")), \
              patch("app.services.webhook_service._log") as log:
             self.assertEqual(svc._deliver(conn, 42, SETTINGS, "", (), deadline=float("inf")), 0)
-        log.assert_called_once_with(conn, 42, 11, "failed", 503, "HTTP 503")
+        self.assertEqual(log.call_args.args, (conn, 42, 11, "failed", 503, "HTTP 503"))
+        self.assertTrue(log.call_args.kwargs["claim"])
 
     def test_send_now_filters_by_label_and_queues_not_called_only_when_chosen(self):
         counts = {"hot": 0, "warm": 2, "cold": 0, "unrated": 0, "not_called": 0, "total": 2}
@@ -180,6 +183,101 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn("gave_up", sql)
         self.assertIn("POW(2, attempt_count)", sql)
         self.assertEqual(params[-1], svc.MAX_ATTEMPTS)
+
+    def test_retry_recovers_events_with_no_first_attempt(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [{"tenant_id": 42}]
+        with patch("app.services.webhook_service.get_settings", return_value=SETTINGS), patch("app.services.webhook_service._deliver", return_value=1) as deliver:
+            self.assertEqual(svc.retry_due(conn), 1)
+        sql = conn.cursor.return_value.execute.call_args.args[0]
+        self.assertIn("w.id IS NULL", sql)
+        self.assertIn("queued", sql)
+        self.assertEqual(deliver.call_args.args[3], "")
+
+    def test_bare_200_and_skipped_are_not_delivery(self):
+        r = _response()
+        r.json.return_value = {}
+        with patch("app.services.webhook_service._validate_url"), patch("app.services.webhook_service.requests.post", return_value=r):
+            self.assertFalse(svc._post({**SETTINGS, "url": "https://crm.example.com/api/integrations/inbound/token"}, svc._public_payload(_event()))[0])
+        r.status_code = 422
+        r.json.return_value = {"results": [{"event_id": "voice.call.completed:11", "status": "skipped", "reason": "Phone is required"}]}
+        with patch("app.services.webhook_service._validate_url"), patch("app.services.webhook_service.requests.post", return_value=r):
+            ok, _, error = svc._post({**SETTINGS, "url": "https://crm.example.com/api/integrations/inbound/token"}, svc._public_payload(_event()))
+        self.assertFalse(ok)
+        self.assertEqual(error, "skipped: Phone is required")
+
+    def test_external_target_accepts_bare_2xx_and_rejects_redirect(self):
+        r = _response()
+        r.json.side_effect = ValueError("empty body")
+        with patch("app.services.webhook_service._validate_url"), patch("app.services.webhook_service.requests.post", return_value=r):
+            self.assertTrue(svc._post(SETTINGS, svc._public_payload(_event()))[0])
+            r.status_code = 302
+            self.assertFalse(svc._post(SETTINGS, svc._public_payload(_event()))[0])
+        r.json.assert_not_called()
+
+    def test_manual_delivery_works_with_auto_send_off(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [_event()]
+        with patch("app.services.webhook_service._claim_delivery", return_value="claim"), patch("app.services.webhook_service._post", return_value=(True,200,None)) as post, patch("app.services.webhook_service._log", return_value=True):
+            self.assertEqual(svc._deliver(conn, 42, {**SETTINGS,"auto_send":False}, "", (), float("inf")), 1)
+        post.assert_called_once()
+        self.assertIn("e.created_at>a.created_at", conn.cursor.return_value.execute.call_args.args[0])
+
+    def test_disabled_tenants_do_not_consume_retry_budget(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [{"tenant_id": 41}, {"tenant_id": 42}]
+        with patch("app.services.webhook_service.get_settings", side_effect=[{**SETTINGS,"auto_send":False},SETTINGS]), patch("app.services.webhook_service._deliver", return_value=1) as deliver:
+            self.assertEqual(svc.retry_due(conn, max_tenants=1), 1)
+        self.assertEqual(deliver.call_args.args[1], 42)
+
+    def test_configuring_webhook_does_not_backfill_history(self):
+        # Exercise the real eligibility SQL against a disposable SQLite database.
+        # Only connector placeholders/MySQL string helpers are adapted.
+        import sqlite3
+        raw = sqlite3.connect(":memory:")
+        raw.row_factory = sqlite3.Row
+        raw.create_function("SUBSTRING_INDEX", 3, lambda s, sep, n: s.split(sep)[n] if n < 0 else sep.join(s.split(sep)[:n]))
+        raw.create_function("NOW", 0, lambda: "2026-10-13 12:00:00")
+        raw.create_function("CONCAT", -1, lambda *values: "".join(str(value) for value in values))
+        raw.executescript("""
+            CREATE TABLE crm_outbox_events(id INTEGER,tenant_id INTEGER,event_key TEXT,event_type TEXT,payload_json TEXT,created_at TEXT);
+            CREATE TABLE api_credentials(tenant_id INTEGER,provider TEXT,created_at TEXT);
+            CREATE TABLE call_logs(id INTEGER,tenant_id INTEGER,qualification TEXT,status TEXT,customer_id INTEGER);
+            CREATE TABLE customers(id INTEGER,tenant_id INTEGER,do_not_call INTEGER,phone TEXT);
+            CREATE TABLE webhook_deliveries(id INTEGER,tenant_id INTEGER,outbox_event_id INTEGER,status TEXT,claim_token TEXT,claim_until TEXT,next_attempt_at TEXT);
+            INSERT INTO api_credentials VALUES(42,'webhook','2026-10-13 10:00:00');
+        """)
+        class Cursor:
+            def execute(self, sql, params):
+                self.result = raw.execute(sql.replace("%s", "?"), params)
+            def fetchall(self):
+                return [dict(r) for r in self.result.fetchall()]
+            def fetchone(self):
+                row = self.result.fetchone()
+                return dict(row) if row else None
+        class Connection:
+            def cursor(self):
+                return Cursor()
+        event = _event()
+        raw.execute("INSERT INTO crm_outbox_events VALUES(?,?,?,?,?,?)", (11,42,event["event_key"],event["event_type"],event["payload_json"],"2026-10-12 09:00:00"))
+        settings = {**SETTINGS,"auto_send":False}
+        def record_delivery(db, tenant_id, event_id, status, code, error, **kwargs):
+            raw.execute("INSERT INTO webhook_deliveries VALUES(?,?,?,?,?,?,?)", (event_id,tenant_id,event_id,status,None,None,None))
+            return True
+        with patch("app.services.webhook_service.get_settings", return_value=settings), patch("app.services.webhook_service._claim_delivery", return_value="claim"), patch("app.services.webhook_service._log", side_effect=record_delivery), patch("app.services.webhook_service._post", return_value=(True,200,None)) as post:
+            self.assertEqual(svc.retry_due(Connection()), 0)
+            self.assertEqual(svc.waiting_by_tier(Connection(),42)["total"], 0)
+            post.assert_not_called()
+            raw.execute("INSERT INTO crm_outbox_events VALUES(?,?,?,?,?,?)", (12,42,"voice.call.completed:12",event["event_type"],event["payload_json"],"2026-10-13 11:00:00"))
+            self.assertEqual(svc.waiting_by_tier(Connection(),42)["unrated"], 1)
+            self.assertEqual(svc.retry_due(Connection()), 0)
+            post.assert_not_called()
+            self.assertEqual(svc.send_now(Connection(),42,["unrated"]), {"delivered":1,"remaining":0})
+            self.assertEqual(post.call_args.args[1]["event_id"], "voice.call.completed:12")
+            settings["auto_send"] = True
+            self.assertEqual(svc.retry_due(Connection()),0)  # Old history remains excluded.
+            self.assertEqual(post.call_count,1)
+        raw.close()
 
 
 if __name__ == "__main__":

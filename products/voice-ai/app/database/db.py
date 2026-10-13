@@ -844,6 +844,13 @@ def init_db():
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """)
 
+    cursor.execute("SHOW COLUMNS FROM crm_outbox_events")
+    outbox_columns = {row["Field"] for row in cursor.fetchall()}
+    if "claim_token" not in outbox_columns:
+        cursor.execute("ALTER TABLE crm_outbox_events ADD COLUMN claim_token CHAR(32) NULL")
+    if "claim_until" not in outbox_columns:
+        cursor.execute("ALTER TABLE crm_outbox_events ADD COLUMN claim_until DATETIME NULL")
+
     # Settings > Permissions: agent overrides of the default role access
     # (permissions_service). Only differences from the defaults are stored.
     cursor.execute("""
@@ -873,6 +880,13 @@ def init_db():
             INDEX idx_webhook_tenant (tenant_id, updated_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """)
+
+    cursor.execute("SHOW COLUMNS FROM webhook_deliveries")
+    webhook_columns = {row["Field"] for row in cursor.fetchall()}
+    if "claim_token" not in webhook_columns:
+        cursor.execute("ALTER TABLE webhook_deliveries ADD COLUMN claim_token CHAR(32) NULL")
+    if "claim_until" not in webhook_columns:
+        cursor.execute("ALTER TABLE webhook_deliveries ADD COLUMN claim_until DATETIME NULL")
 
     # Shared encrypted per-tenant credential envelope. Calendar OAuth relies
     # on this existing credential mechanism, so startup must create it too.

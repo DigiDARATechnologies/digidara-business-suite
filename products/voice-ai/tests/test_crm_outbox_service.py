@@ -129,6 +129,7 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
     def _deliver(self, event, post_side_effect=None):
         conn = MagicMock()
         conn.cursor.return_value.fetchall.return_value = [event]
+        conn.cursor.return_value.rowcount = 1
         with patch.object(
             crm_outbox_service, "resolve_crm_credentials",
             return_value=_resolved_credentials(),
@@ -139,6 +140,7 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
                 mock_post.side_effect = post_side_effect
             else:
                 mock_post.return_value = MagicMock(status_code=200)
+                mock_post.return_value.json.return_value = {"results": [{"event_id": event["event_key"], "status": "accepted"}]}
             delivered = crm_outbox_service.deliver_pending(conn)
         return delivered, mock_post, conn
 
@@ -198,8 +200,8 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
         )
         self.assertEqual(0, delivered)
         update_sql, update_params = conn.cursor.return_value.execute.call_args_list[-1].args
-        self.assertIn("status='failed'", update_sql)
-        self.assertIn("401 Client Error", update_params[0])
+        self.assertIn("'gave_up','failed'", update_sql)
+        self.assertIn("Transport error", update_params[1])
 
     @patch.dict("os.environ", {}, clear=True)
     def test_no_configuration_keeps_events_pending_for_later_retry(self):
@@ -208,6 +210,7 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
     def test_missing_api_key_keeps_events_pending(self):
         conn = MagicMock()
         conn.cursor.return_value.fetchall.return_value = [self._event("{}")]
+        conn.cursor.return_value.rowcount = 1
         with patch.object(
             crm_outbox_service, "resolve_crm_credentials",
             return_value={"endpoint": "https://crm.example.com/h", "api_key": "", "signing_secret": "s"},
@@ -223,6 +226,7 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
         must never be called for an unsafe destination."""
         conn = MagicMock()
         conn.cursor.return_value.fetchall.return_value = [self._event("{}")]
+        conn.cursor.return_value.rowcount = 1
         with patch.object(
             crm_outbox_service, "resolve_crm_credentials",
             return_value=_resolved_credentials(endpoint="https://169.254.169.254/hook"),
@@ -234,13 +238,60 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
         mock_post.assert_not_called()
         self.assertEqual(0, delivered)
         update_sql, update_params = conn.cursor.return_value.execute.call_args_list[-1].args
-        self.assertIn("status='failed'", update_sql)
-        self.assertIn("UnsafeEndpointError", update_params[0])
+        self.assertIn("'gave_up','failed'", update_sql)
+        self.assertIn("UnsafeEndpointError", update_params[1])
 
 
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class AcceptanceDeliveryTests(unittest.TestCase):
+    def test_skipped_is_not_delivered_and_reason_is_retained(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [{"id": 1, "tenant_id": 42, "event_key": "event", "payload_json": "{}"}]
+        conn.cursor.return_value.rowcount = 1
+        response = MagicMock(status_code=422)
+        response.json.return_value = {"results": [{"event_id": "event", "status": "skipped", "reason": "Phone is required"}]}
+        stats = {key: 0 for key in ("accepted", "rejected", "failed", "gave_up", "created", "updated")}
+        with patch("app.services.crm_outbox_service.resolve_crm_credentials", return_value=_resolved_credentials()), patch("app.services.crm_outbox_service.validate_safe_https_endpoint"), patch("requests.post", return_value=response):
+            self.assertEqual(crm_outbox_service.deliver_pending(conn, tenant_id=42, stats=stats), 0)
+        self.assertEqual(stats["rejected"], 1)
+        self.assertTrue(any("status='rejected'" in str(call.args) and "next_attempt_at=NULL" in str(call.args) for call in conn.cursor.return_value.execute.call_args_list))
+        self.assertTrue(any("Phone is required" in str(call.args) for call in conn.cursor.return_value.execute.call_args_list))
+
+    def test_retryable_failure_stops_at_max_attempts(self):
+        for count, expected in ((0, "failed"), (crm_outbox_service.MAX_ATTEMPTS - 1, "gave_up")):
+            conn = MagicMock()
+            conn.cursor.return_value.rowcount = 1
+            conn.cursor.return_value.fetchall.return_value = [{"id": 1, "tenant_id": 42, "event_key": "event", "payload_json": "{}", "attempt_count": count}]
+            response = MagicMock(status_code=503)
+            response.json.return_value = {"results": [{"event_id": "event", "status": "failed", "reason": "Temporary failure"}]}
+            stats = {key: 0 for key in ("accepted", "rejected", "failed", "gave_up", "created", "updated")}
+            with patch("app.services.crm_outbox_service.resolve_crm_credentials", return_value=_resolved_credentials()), patch("app.services.crm_outbox_service.validate_safe_https_endpoint"), patch("requests.post", return_value=response):
+                self.assertEqual(crm_outbox_service.deliver_pending(conn, tenant_id=42, stats=stats), 0)
+            self.assertEqual(stats[expected], 1)
+            sql, params = conn.cursor.return_value.execute.call_args.args
+            self.assertIn("'gave_up','failed'", sql)
+            self.assertEqual(params[0], crm_outbox_service.MAX_ATTEMPTS)
+            self.assertIn("Temporary failure", params[1])
+
+    def test_preexisting_failure_at_cap_is_not_sent_again(self):
+        conn = MagicMock()
+        conn.cursor.return_value.rowcount = 1
+        conn.cursor.return_value.fetchall.return_value = [{"id": 1, "tenant_id": 42, "event_key": "event", "payload_json": "{}", "attempt_count": crm_outbox_service.MAX_ATTEMPTS}]
+        with patch("app.services.crm_outbox_service.resolve_crm_credentials", return_value=_resolved_credentials()), patch("requests.post") as post:
+            self.assertEqual(crm_outbox_service.deliver_pending(conn, tenant_id=42), 0)
+        post.assert_not_called()
+        self.assertIn("status='gave_up'", conn.cursor.return_value.execute.call_args.args[0])
+
+    def test_concurrent_claim_loser_never_posts(self):
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [{"id": 1, "tenant_id": 42, "event_key": "event", "payload_json": "{}"}]
+        with patch("app.services.crm_outbox_service.resolve_crm_credentials", return_value=_resolved_credentials()), patch("app.services.crm_outbox_service.validate_safe_https_endpoint"), patch("app.services.crm_outbox_service._claim_event", return_value=None), patch("requests.post") as post:
+            self.assertEqual(crm_outbox_service.deliver_pending(conn, tenant_id=42), 0)
+        post.assert_not_called()
 
 
 class SyncTenantTests(unittest.TestCase):
@@ -249,20 +300,23 @@ class SyncTenantTests(unittest.TestCase):
     def test_keeps_sending_batches_until_the_queue_is_empty(self):
         with patch("app.services.crm_outbox_service.deliver_pending", side_effect=[20, 20, 3, 0]) as deliver,              patch("app.services.crm_outbox_service.count_waiting", return_value=0):
             result = crm_outbox_service.sync_tenant(MagicMock(), 42)
-        self.assertEqual(result, {"delivered": 43, "remaining": 0})
+        self.assertEqual(result["delivered"], 43)
+        self.assertEqual(result["remaining"], 0)
         self.assertEqual(deliver.call_count, 4)
         self.assertTrue(all(call.kwargs["tenant_id"] == 42 for call in deliver.call_args_list))
 
     def test_stops_when_a_batch_makes_no_progress_and_reports_what_is_left(self):
         with patch("app.services.crm_outbox_service.deliver_pending", return_value=0) as deliver,              patch("app.services.crm_outbox_service.count_waiting", return_value=7):
             result = crm_outbox_service.sync_tenant(MagicMock(), 42)
-        self.assertEqual(result, {"delivered": 0, "remaining": 7})
+        self.assertEqual(result["remaining"], 7)
+        self.assertEqual(result["delivered"], 0)
         deliver.assert_called_once()
 
     def test_stops_at_the_time_budget(self):
         with patch("app.services.crm_outbox_service.deliver_pending", return_value=20) as deliver,              patch("app.services.crm_outbox_service.count_waiting", return_value=60):
             result = crm_outbox_service.sync_tenant(MagicMock(), 42, time_budget=0)
-        self.assertEqual(result, {"delivered": 0, "remaining": 60})
+        self.assertEqual(result["remaining"], 60)
+        self.assertEqual(result["delivered"], 0)
         deliver.assert_not_called()
 
     def test_deadline_leaves_unstarted_events_untouched(self):
@@ -301,7 +355,9 @@ class TierFilterTests(unittest.TestCase):
             event = {"id": 5, "tenant_id": 42, "event_key": "voice.call.completed:5",
                      "payload_json": json.dumps({"name": "Priya"}), "tier": tier}
             conn.cursor.return_value.fetchall.return_value = [event]
+            conn.cursor.return_value.rowcount = 1
             response = MagicMock(status_code=200)
+            response.json.return_value = {"results": [{"event_id": event["event_key"], "status": "accepted"}]}
             response.raise_for_status.return_value = None
             with patch("app.services.crm_outbox_service.resolve_crm_credentials",
                        return_value={"endpoint": "https://crm.example.com/api/integrations/leads", "api_key": "k", "signing_secret": "s"}),                  patch("app.services.crm_outbox_service.validate_safe_https_endpoint"),                  patch("app.services.crm_outbox_service.requests.post", return_value=response) as post:
