@@ -14,6 +14,7 @@ class TenantSyncSource(db.Model):
     __tablename__ = "tenant_sync_sources"
     __table_args__ = (
         db.UniqueConstraint("source_system", "source_tenant_id", name="uq_tenant_sync_source"),
+        db.UniqueConstraint("crm_tenant_id", "source_system", name="uq_crm_tenant_sync_source"),
     )
 
     id = db.Column(db.Integer, primary_key=True)

@@ -1295,6 +1295,7 @@ CREATE TABLE IF NOT EXISTS tenant_sync_sources (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_tenant_sync_source (source_system, source_tenant_id),
+    UNIQUE KEY uq_crm_tenant_sync_source (crm_tenant_id, source_system),
     KEY idx_tenant_sync_sources_crm_tenant (crm_tenant_id),
     CONSTRAINT fk_tenant_sync_sources_tenant FOREIGN KEY (crm_tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -2095,3 +2096,14 @@ CREATE TABLE IF NOT EXISTS account_tokens (
     CONSTRAINT fk_account_tokens_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id),
     CONSTRAINT fk_account_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS integration_receipts (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ crm_tenant_id INT UNSIGNED NOT NULL,
+ source_system VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+ event_id VARCHAR(190) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+ result_json LONGTEXT NOT NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_integration_receipt_event (crm_tenant_id, source_system, event_id),
+ FOREIGN KEY (crm_tenant_id) REFERENCES tenants(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

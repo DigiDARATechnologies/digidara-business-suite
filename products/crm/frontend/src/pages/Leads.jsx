@@ -1131,11 +1131,12 @@ function VoiceSyncPanel({ state, setState, onSync, onView }) {
   if (state.stage === "loading") return <p>Checking Voice AI for waiting leads…</p>;
   if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p><Button type="button" variant="secondary" onClick={() => setState(null)}>Close</Button></div>;
   if (state.stage === "done") {
-    const { delivered, created, updated, remaining } = state.result;
+    const { delivered, created, updated, remaining, accepted = delivered, skipped = 0, rejected = skipped, gave_up = 0, failed = 0 } = state.result;
     return (
       <div className="form-grid">
         <p className="wide">
-          {delivered > 0 ? <>Synced <strong>{delivered}</strong> lead{delivered === 1 ? "" : "s"} from Voice AI — {created} new, {updated} updated (same caller again).</> : "No leads matched your selection."}
+          {delivered > 0 ? <>Synced <strong>{delivered}</strong> lead{delivered === 1 ? "" : "s"} from Voice AI — {created} new, {updated} updated (same caller again).</> : (rejected || failed || gave_up ? "No leads were accepted." : "No leads matched your selection.")}
+          <span role="status"> Accepted: <strong>{accepted}</strong>; Rejected: <strong>{rejected}</strong>; Failed: <strong>{failed}</strong>; Gave up: <strong>{gave_up}</strong>.</span>
           {remaining > 0 && <> <strong>{remaining}</strong> still waiting — open Sync Voice AI again to send them.</>}
         </p>
         <Button type="button" onClick={onView}>View Voice AI leads</Button>

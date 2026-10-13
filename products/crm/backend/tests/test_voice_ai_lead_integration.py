@@ -13,7 +13,7 @@ os.environ["JWT_SECRET_KEY"] = "test-voice-jwt-key-over-32-bytes!!"
 
 from app import create_app
 from extensions import db
-from models import ActivityLog, Lead, Tenant, TenantSyncSource
+from models import ActivityLog, IntegrationReceipt, Lead, Tenant, TenantSyncSource
 
 API_KEY = "voice-api-key"
 SIGNING_SECRET = "voice-signing-secret"
@@ -113,7 +113,7 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
     def test_duplicate_delivery_updates_same_lead(self, acknowledgement):
         first = self.post(self.voice_payload(summary="First call summary"))
         self.assertEqual(first.status_code, 201)
-        second = self.post(self.voice_payload(summary="Second call summary"))
+        second = self.post(self.voice_payload(event_id="voice.call.completed:2", external_id="voice-ai:call:2", summary="Second call summary"))
         self.assertEqual(second.status_code, 200)
         self.assertEqual(second.get_json()["created"], 0)
         self.assertEqual(second.get_json()["updated"], 1)
@@ -138,9 +138,69 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         self.assertIn("Wanted course fee", ActivityLog.query.filter_by(action="integration_note_added").one().meta)
         acknowledgement.assert_not_called()
 
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_event_replay_returns_original_receipt_without_updating(self, acknowledgement):
+        first = self.post(self.voice_payload()).get_json()
+        again = self.post(self.voice_payload(name="Changed", summary="Changed summary")).get_json()
+        self.assertEqual(again["results"][0]["status"], "accepted")
+        self.assertTrue(again["results"][0]["replayed"])
+        self.assertEqual(again["results"][0]["lead_id"], first["results"][0]["lead_id"])
+        self.assertEqual((again["created"], again["updated"]), (0, 0))
+        self.assertEqual(Lead.query.one().name, "Priya")
+        self.assertEqual(ActivityLog.query.filter_by(action="integration_lead_received").count(), 1)
+        self.assertEqual(IntegrationReceipt.query.count(), 1)
+        acknowledgement.assert_called_once()
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_missing_custom_field_can_be_redelivered_after_config_fix(self, acknowledgement):
+        from models import CompanySettings
+        from services.lead_customization_service import fresh_config
+        configuration = fresh_config()
+        field = {"key": "cf_required_course", "label": "Course Name", "type": "text", "visible": True, "required": True}
+        configuration["forms"][0]["fields"].append(field)
+        settings = CompanySettings(tenant_id=1, lead_customization_json=json.dumps(configuration))
+        db.session.add(settings)
+        db.session.commit()
+        first = self.post(self.voice_payload())
+        self.assertEqual(first.status_code, 422)
+        self.assertEqual(first.get_json()["results"][0]["reason"], "Course Name is required")
+        self.assertEqual(IntegrationReceipt.query.count(), 0)
+        field["required"] = False
+        settings.lead_customization_json = json.dumps(configuration)
+        db.session.commit()
+        second = self.post(self.voice_payload())
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(second.get_json()["results"][0]["status"], "accepted")
+        self.assertEqual(IntegrationReceipt.query.count(), 1)
+        acknowledgement.assert_called_once()
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_mixed_batch_returns_per_event_outcomes(self, acknowledgement):
+        response = self.post([self.voice_payload(), self.voice_payload(event_id="bad", external_id="bad", phone="")])
+        data = response.get_json()
+        self.assertEqual(data["counts"], {"accepted": 1, "skipped": 1, "failed": 0})
+        self.assertEqual([r["status"] for r in data["results"]], ["accepted", "skipped"])
+
+    @patch("routes.integrations._ingest_rows_unreceipted", side_effect=RuntimeError("sensitive database details"))
+    def test_failure_has_explicit_sanitized_result(self, _ingest):
+        response = self.post(self.voice_payload())
+        self.assertEqual(response.status_code, 503)
+        result = response.get_json()["results"][0]
+        self.assertEqual(result["status"], "failed")
+        self.assertNotIn("sensitive", result["reason"])
+        self.assertEqual(Lead.query.count(), 0)
+        self.assertEqual(IntegrationReceipt.query.count(), 0)
+
+    def test_database_enforces_one_source_workspace_per_crm_tenant(self):
+        from sqlalchemy.exc import IntegrityError
+        db.session.add(TenantSyncSource(crm_tenant_id=1, source_system="voice_ai", source_tenant_id="999"))
+        with self.assertRaises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
     def test_missing_phone_is_skipped(self):
         response = self.post(self.voice_payload(phone=""))
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 422)
         self.assertEqual(response.get_json()["skipped"][0]["reason"], "Phone is required")
         self.assertEqual(0, Lead.query.count())
 
@@ -203,7 +263,7 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
 
     def test_disallowed_source_system_is_skipped(self):
         response = self.post(self.voice_payload(source_system="fax", external_id="voice-ai:call:9"))
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 422)
         self.assertEqual(response.get_json()["skipped"][0]["reason"], "Source system is not allowed")
         self.assertEqual(0, Lead.query.count())
 

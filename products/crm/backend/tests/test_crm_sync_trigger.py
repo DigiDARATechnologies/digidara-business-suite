@@ -93,6 +93,7 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {
             "delivered": 3, "remaining": 0, "created": 0, "updated": 3,
+            "accepted": 3, "skipped": 0, "rejected": 0, "gave_up": 0, "failed": 0,
             "tiers": ["hot", "warm", "cold", "unrated"],
         })
         mocked_post.assert_called_once_with(
@@ -192,6 +193,14 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         items = self.client.get("/api/integrations/connections", headers=self.admin_headers).get_json()["items"]
         voice = next(item for item in items if item["source_system"] == "voice_ai")
         self.assertEqual(voice["last_sync"]["delivered"], 4)
+
+    @patch("routes.integrations.requests.post")
+    def test_sync_summary_reports_explicit_outcomes(self, mocked_post):
+        mocked_post.return_value = self._mock_response({"delivered": 2, "accepted": 2, "rejected": 3, "gave_up": 2, "failed": 1, "remaining": 4, "created": 1, "updated": 1})
+        response = self.client.post("/api/integrations/sync/voice-ai", headers=self.admin_headers)
+        result = response.get_json()
+        self.assertEqual({key: result[key] for key in ("accepted", "rejected", "gave_up", "failed", "created", "updated")},
+                         {"accepted": 2, "rejected": 3, "gave_up": 2, "failed": 1, "created": 1, "updated": 1})
 
 if __name__ == "__main__":
     unittest.main()

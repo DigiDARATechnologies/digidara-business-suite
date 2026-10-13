@@ -82,7 +82,7 @@ class InboundWebhookTestCase(unittest.TestCase):
     def test_missing_phone_is_skipped(self, _ack):
         path = self._generate()
         response = self.client.post(path, json={"name": "No Phone"})
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 422)
         self.assertEqual(response.get_json()["skipped"][0]["reason"], "Phone is required")
         self.assertEqual(Lead.query.count(), 0)
 
@@ -153,6 +153,30 @@ class InboundWebhookTestCase(unittest.TestCase):
         self.assertEqual((lead.name, lead.email, lead.status, lead.notes), ("Keep", "keep@example.com", "won", "Manual"))
         self.assertEqual((lead.assigned_to, lead.company, lead.business_requirement), (self.staff.id, "Keep company", "Keep requirement"))
         self.assertIn("New call", ActivityLog.query.filter_by(action="integration_note_added").one().meta)
+
+    def test_inbound_event_replay_is_not_a_second_update(self, _ack):
+        path = self._generate()
+        payload = {"event_id": "voice.call.completed:100", "lead": {"source": "voice_ai", "phone": "9888888888", "name": "First"}}
+        first = self.client.post(path, json=payload)
+        payload["lead"]["name"] = "Changed"
+        second = self.client.post(path, json=payload)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(Lead.query.one().name, "First")
+        self.assertTrue(second.get_json()["results"][0]["replayed"])
+        self.assertEqual(ActivityLog.query.filter_by(action="integration_lead_received").count(), 1)
+
+    def test_inbound_receipt_is_scoped_to_urls_workspace(self, _ack):
+        payload = {"event_id": "same-event", "phone": "9777777777"}
+        p1, p2 = self._generate(), self._generate(self.other_admin)
+        self.assertEqual(self.client.post(p1, json=payload).status_code, 201)
+        self.assertEqual(self.client.post(p2, json=payload).status_code, 201)
+        self.assertEqual(Lead.query.count(), 2)
+
+    def test_unknown_url_miss_limit_is_enforced(self, _ack):
+        statuses = [self.client.post("/api/integrations/inbound/invalid", json={"phone": "9888888888"}).status_code for _ in range(21)]
+        self.assertEqual(statuses[:20], [404] * 20)
+        self.assertEqual(statuses[20], 429)
 
     def test_sender_temperature_sets_the_lead_temperature(self, _ack):
         path = self._generate()

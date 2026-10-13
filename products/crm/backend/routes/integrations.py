@@ -344,6 +344,12 @@ def normalize_payload(data, inbound_webhook=False):
     for key, keys in aliases.items():
         if any(clean(data.get(alias)) for alias in keys) and lead.get(key) not in (None, ""):
             supplied.add(key)
+    if requested_source not in SOURCES:
+        supplied.discard("source")
+    if clean(data.get("lead_category") or data.get("category")).lower() not in CATEGORIES:
+        supplied.discard("lead_category")
+    if inbound_webhook:
+        supplied.discard("source_system")
     if lead["notes"]:
         supplied.add("notes")
     lead["_supplied"] = supplied
@@ -400,7 +406,7 @@ def resolve_crm_tenant(source_system, incoming_tenant_id):
     return None
 
 
-def _ingest_rows(rows, tenant_for, normalize=None):
+def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
     """Create/update leads for a batch of incoming rows -- shared by the signed
     product integration (/leads) and a workspace's incoming webhook. Only how
     the workspace is chosen differs (`tenant_for(fields, row)`); matching,
@@ -532,6 +538,11 @@ def _ingest_rows(rows, tenant_for, normalize=None):
     return created, updated, skipped, items, unlinked
 
 
+def _ingest_rows(rows, tenant_for, normalize=None):
+    from services.integration_receipt_service import ingest_with_receipts
+    return ingest_with_receipts(rows, tenant_for, _ingest_rows_unreceipted, normalize or normalize_payload)
+
+
 @bp.post("/leads")
 def receive_lead():
     error = verify_request()
@@ -543,7 +554,7 @@ def receive_lead():
     if not rows:
         return jsonify({"message": "At least one lead is required"}), 400
 
-    created, updated, skipped, items, unlinked = _ingest_rows(
+    created, updated, skipped, items, unlinked, results = _ingest_rows(
         rows,
         lambda fields, row: resolve_crm_tenant(
             fields["source_system"], row.get("tenant_id") if isinstance(row, dict) else None,
@@ -554,7 +565,7 @@ def receive_lead():
         # Non-2xx so the sender keeps the event queued instead of marking it
         # delivered -- nothing was stored, and nothing falls back to legacy.
         db.session.rollback()
-        return jsonify({"message": "Source workspace is not connected to a CRM workspace", "skipped": skipped}), 409
+        return jsonify({"message": "Source workspace is not connected to a CRM workspace", "skipped": skipped, "results": results}), 409
 
     try:
         db.session.commit()
@@ -562,7 +573,9 @@ def receive_lead():
         db.session.rollback()
         return jsonify({"message": "Duplicate external lead id received"}), 409
 
-    return jsonify({"created": created, "updated": updated, "skipped": skipped, "items": items}), 201 if created else 200
+    from services.integration_receipt_service import result_counts, result_http_status
+    return jsonify({"created": created, "updated": updated, "skipped": skipped, "items": items,
+                    "results": results, "counts": result_counts(results)}), result_http_status(created, results)
 
 
 def _trigger_product_sync(product_label, url, api_key, tenant_id, extra=None, raw=False):
@@ -634,10 +647,15 @@ def sync_voice_ai():
     created = max(0, voice_leads() - before)
     summary = {
         "delivered": delivered,
+        "accepted": int(result.get("accepted", delivered)),
+        "skipped": int(result.get("skipped") or 0),
+        "rejected": int(result.get("rejected", result.get("skipped") or 0)),
+        "gave_up": int(result.get("gave_up") or 0),
+        "failed": int(result.get("failed") or 0),
         "remaining": int(result.get("remaining") or 0),
-        "created": created,
+        "created": int(result.get("created", created)),
         # Same caller again -> CRM updates their existing lead (phone match).
-        "updated": max(0, delivered - created),
+        "updated": int(result.get("updated", max(0, delivered - created))),
         "tiers": extra.get("tiers") or [tier for tier in VOICE_TIERS if tier != "not_called"],
     }
     log_activity(current_user().id, "voice_ai_sync", "integration", None, "voice_ai", json.dumps(summary))
@@ -980,8 +998,10 @@ def receive_inbound_webhook(token):
     tenant = db.session.get(Tenant, hook.crm_tenant_id) if hook else None
     if not hook or not tenant or tenant.status != "active":
         # Repeated misses from one address are throttled harder (URL guessing).
-        _inbound_rate_limited("inbound_miss", address, 20)
+        limited = _inbound_rate_limited("inbound_miss", address, 20)
         db.session.commit()
+        if limited:
+            return jsonify({"message": "Too many requests"}), 429
         return jsonify({"message": "Unknown webhook URL"}), 404
     if _inbound_rate_limited("inbound_hook", str(hook.id), int(current_app.config.get("INBOUND_WEBHOOK_RATE_LIMIT") or 60)):
         db.session.commit()
@@ -994,10 +1014,13 @@ def receive_inbound_webhook(token):
     # Envelope senders (e.g. DigiDARA Voice AI's lead webhook) nest the lead
     # under "lead"; use it, and map Voice AI's "interest" to the service.
     rows = [
-        {**row["lead"], "service": row["lead"].get("service") or row["lead"].get("interest")}
+        {**row["lead"], "service": row["lead"].get("service") or row["lead"].get("interest"),
+         "_event_id": row.get("event_id"), "_receipt_source": "voice_ai" if row["lead"].get("source") == "voice_ai" else "webhook"}
         if isinstance(row, dict) and isinstance(row.get("lead"), dict) else row
         for row in rows
     ]
+    if len(rows) == 1 and isinstance(rows[0], dict) and not (rows[0].get("event_id") or rows[0].get("_event_id")):
+        rows[0] = {**rows[0], "_event_id": request.headers.get("Idempotency-Key")}
     rows = [row for row in rows if isinstance(row, dict)]
     if not rows:
         db.session.commit()
@@ -1006,7 +1029,7 @@ def receive_inbound_webhook(token):
         db.session.commit()
         return jsonify({"message": f"At most {INBOUND_MAX_ROWS} leads per request"}), 413
 
-    created, updated, skipped, items, _unlinked = _ingest_rows(
+    created, updated, skipped, items, _unlinked, results = _ingest_rows(
         rows,
         lambda fields, row: hook.crm_tenant_id,
         normalize=lambda row: normalize_payload(row, inbound_webhook=True),
@@ -1018,9 +1041,8 @@ def receive_inbound_webhook(token):
     except IntegrityError:
         db.session.rollback()
         return jsonify({"message": "Duplicate lead received"}), 409
+    from services.integration_receipt_service import result_counts, result_http_status
     return jsonify({
-        "created": created,
-        "updated": updated,
-        "skipped": skipped,
-        "lead_ids": [item["id"] for item in items],
-    }), 201 if created else 200
+        "created": created, "updated": updated, "skipped": skipped,
+        "lead_ids": [item["id"] for item in items], "results": results, "counts": result_counts(results),
+    }), result_http_status(created, results)

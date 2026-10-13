@@ -36,6 +36,7 @@ MYSQL_REQUIRED_TABLES = {
     "account_tokens",
     "tenants",
     "tenant_sync_sources",
+    "integration_receipts",
     "users",
     "role_permissions",
     "roles",

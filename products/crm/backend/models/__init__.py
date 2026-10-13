@@ -1,3 +1,4 @@
+from .integration_receipt import IntegrationReceipt
 from .tenant import Tenant
 from .tenant_sync_source import IntegrationConnectCode, TenantSyncSource
 from .inbound_webhook import InboundWebhook
@@ -78,6 +79,7 @@ __all__ = [
     "AuthRateLimit",
     "AuthSession",
     "Integration",
+    "IntegrationReceipt",
     "UserIdentity",
     "OAuthLoginTransaction",
     "OAuthSignupTransaction",
