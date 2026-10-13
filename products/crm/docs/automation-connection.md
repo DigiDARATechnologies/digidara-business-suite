@@ -107,3 +107,38 @@ message handling/timestamps were unchanged.
 5. Do not initiate a live sync/replay as deployment validation. On code rollback,
    restore CRM first, then Automation, retaining additive job/claim schema and history.
    Never force-push either branch.
+
+
+## Channel source labels and filters (prepared change)
+CRM retains the Automation channel in nullable leads.source_channel and sets source
+to chatbot, whatsapp, instagram or messenger for new channel-tagged imports.
+source_system stays chatbot: workspace linking, signatures, event receipts and
+external IDs retain their existing integration identity. website/widget/chatbot
+sender values all display as Chatbot. Only authenticated Automation integration
+payloads can supply this provenance; other integration channel fields are ignored.
+
+Source labels use known channel metadata throughout the table, mobile cards,
+pipeline and drawer. The filter contains the four channel labels once, plus the
+existing native/custom options and Automation (all channels) aggregate. Channel
+filters include matching native sources and matching channel-tagged imports, not
+other channels or unclassified legacy Automation rows. Tenant and role scopes
+remain enforced. An imported source absent from manual-source settings remains
+visible and can be retained when editing that existing lead.
+
+Older captured payloads and accepted receipts are not rewritten/replayed. Unknown
+legacy imports keep the Automation label. Read-only matching on the test server
+confirmed one existing Messenger import using exact CRM tenant/external ID and
+the linked Automation workspace/lead/outbox. A guarded label-only SQL backfill is
+prepared in the review artifact folder; it has not been executed.
+
+Before deploying, back up CRM database/source/env, apply
+backend/migrations/20261013_automation_source_channel.sql, copy reviewed files and
+rebuild backend/frontend. The bootstrap schema includes the same nullable column
+and idempotent upgrade call. Retain additive schema on code rollback. Preserve
+server env/compose/proxy and current workspace links. Push/deploy and the one-row
+backfill require approval; no live lead sync is needed or proposed.
+
+Validation: 511 CRM unittest tests passed; 28 focused receiver/filter tests passed.
+Frontend build and schema-contract checks passed. Manual SQL has not run on the
+live database. The historical backfill additionally requires the old generic
+source value chatbot, preventing replacement of a concurrent manual source edit.

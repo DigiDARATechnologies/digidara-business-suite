@@ -335,5 +335,71 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         self.assertEqual(IntegrationReceipt.query.count(),1)
         acknowledgement.assert_not_called()
 
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_automation_channels_are_stored_without_changing_integration_identity(self, ack):
+        db.session.add(TenantSyncSource(crm_tenant_id=1,source_system="chatbot",source_tenant_id="automation-uuid"));db.session.commit()
+        for index,(channel,expected) in enumerate((("website","chatbot"),("widget","chatbot"),("chatbot","chatbot"),("whatsapp","whatsapp"),("instagram","instagram"),("messenger","messenger"))):
+            with self.subTest(channel=channel):
+                payload={"source_system":"chatbot","source":"chatbot","channel":channel,"tenant_id":"automation-uuid","event_id":f"channel-event-{index}","external_id":f"chatbot:lead:{index}","name":"Test Lead","phone":f"919876540{index:02d}"}
+                response=self.post(payload)
+                self.assertIn(response.status_code,(200,201))
+                lead=Lead.query.filter_by(external_id=payload["external_id"]).one()
+                self.assertEqual((lead.source,lead.source_channel,lead.source_system),(expected,expected,"chatbot"))
+                self.assertEqual(lead.to_dict()["source_channel"],expected)
+                self.assertIsNone(lead.assigned_to)
+                self.post(payload)
+                self.assertEqual(Lead.query.filter_by(external_id=payload["external_id"]).count(),1)
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_legacy_channel_is_unknown_and_bad_channel_is_not_accepted(self, ack):
+        db.session.add(TenantSyncSource(crm_tenant_id=1,source_system="chatbot",source_tenant_id="automation-uuid"));db.session.commit()
+        payload={"source_system":"chatbot","source":"chatbot","tenant_id":"automation-uuid","event_id":"legacy-source-event","external_id":"chatbot:lead:legacy","name":"Legacy","phone":"919876543212"}
+        self.assertIn(self.post(payload).status_code,(200,201))
+        self.assertIsNone(Lead.query.one().source_channel)
+        bad={**payload,"channel":"unknown-platform","event_id":"bad-source-event","external_id":"chatbot:lead:bad","phone":"919876543213"}
+        self.assertEqual(self.post(bad).status_code,422)
+        self.assertEqual(Lead.query.count(),1)
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_channel_metadata_preserves_matched_lead_business_fields(self, ack):
+        db.session.add(TenantSyncSource(crm_tenant_id=1,source_system="chatbot",source_tenant_id="automation-uuid"))
+        lead=Lead(tenant_id=1,service="Existing enquiry",name="Existing",phone="919876543214",source="website",status="won",notes="Original notes",lead_category="internship",internship_name="Keep internship")
+        db.session.add(lead);db.session.commit()
+        payload={"source_system":"chatbot","source":"chatbot","channel":"messenger","tenant_id":"automation-uuid","event_id":"metadata-event","external_id":"chatbot:lead:metadata","phone":lead.phone,"notes":"New conversation summary"}
+        self.assertEqual(self.post(payload).status_code,200)
+        db.session.refresh(lead)
+        self.assertEqual((lead.source,lead.source_channel),("messenger","messenger"))
+        self.assertEqual((lead.status,lead.notes,lead.internship_name),("won","Original notes","Keep internship"))
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_other_integrations_cannot_forge_automation_channel(self, ack):
+        self.assertIn(self.post(self.voice_payload(channel="instagram",source_channel="instagram")).status_code,(200,201))
+        self.assertIsNone(Lead.query.one().source_channel)
+        self.assertEqual(Lead.query.one().source_system,"voice_ai")
+
+    def test_channel_filters_exclude_other_channels_unknown_imports_and_other_tenants(self):
+        from flask_jwt_extended import create_access_token
+        from models import User
+        user=User(name="Admin",email="channel-filters@example.com",role="admin",tenant_id=1,is_active=1)
+        user.set_password("TestPassw0rd!")
+        db.session.add(user);db.session.add(Tenant(id=2,name="Other",slug="other",status="active"));db.session.flush()
+        own={}
+        for channel in ("chatbot","whatsapp","instagram","messenger"):
+            lead=Lead(tenant_id=1,service="Channel enquiry",name=channel,phone=f"91987654{len(own):03d}",source=channel,source_system="chatbot",source_channel=channel)
+            db.session.add(lead);db.session.flush();own[channel]=lead.id
+        native=Lead(tenant_id=1,name="Native WhatsApp",service="Channel enquiry",phone="91987654998",source="whatsapp")
+        unknown=Lead(tenant_id=1,name="Unknown legacy import",service="Channel enquiry",phone="91987654997",source="chatbot",source_system="chatbot")
+        foreign=Lead(tenant_id=2,name="Foreign",service="Channel enquiry",phone="91987654996",source="instagram",source_system="chatbot",source_channel="instagram")
+        db.session.add_all([native,unknown,foreign]);db.session.commit()
+        headers={"Authorization":"Bearer "+create_access_token(identity=str(user.id))}
+        for channel in own:
+            response=self.client.get("/api/leads/",query_string={"source":channel},headers=headers)
+            self.assertEqual(response.status_code,200)
+            expected={own[channel]} | ({native.id} if channel=="whatsapp" else set())
+            self.assertEqual({lead["id"] for lead in response.get_json()["items"]},expected)
+        aggregate=self.client.get("/api/leads/",query_string={"source_system":"chatbot"},headers=headers)
+        self.assertEqual({lead["id"] for lead in aggregate.get_json()["items"]},set(own.values())|{unknown.id})
+
 if __name__ == "__main__":
     unittest.main()

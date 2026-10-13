@@ -174,6 +174,10 @@ export default function Leads() {
   const filterQueryKey = `${searchParams.toString()}|${view}`;
   const previousFilterQuery = useRef(filterQueryKey);
   const sources = activeSources(leadCustomization).map((item) => ({ value: item.key, label: item.label }));
+  const sourceFilters = sources.map((item) => ({ ...item, label: AUTOMATION_CHANNEL_LABELS[item.value] || item.label }));
+  for (const [value, label] of Object.entries(AUTOMATION_CHANNEL_LABELS)) {
+    if (!sourceFilters.some((item) => item.value === value)) sourceFilters.push({ value, label });
+  }
   const statuses = (leadCustomization.statuses || fallbackLeadCustomization.statuses).map((item) => item.key);
   const statusLabels = { ...statusLabelsDefault, ...labelMap(leadCustomization.statuses) };
   const configuredForms = leadCustomization.forms || fallbackLeadCustomization.forms;
@@ -771,7 +775,7 @@ export default function Leads() {
       <section className="lead-control-bar smart-lead-controls">
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
-          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sources.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}<option value={VOICE_AI_SOURCE}>Voice AI</option><option value={AUTOMATION_SOURCE}>Automation</option></select></label>
+          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}<option value={VOICE_AI_SOURCE}>Voice AI</option><option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>
           <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.filter((status) => status.key !== "won").map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
           <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
           <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
@@ -852,7 +856,7 @@ export default function Leads() {
             {leads.map((lead) => <article className="mobile-lead-card" onClick={() => openLead(lead)} key={lead.id}>
               <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header>
               <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></div>
-              <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources)}</dd></div><div><dt>Assigned Staff</dt><dd>{lead.assigned_name || "Unassigned"}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
+              <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</dd></div><div><dt>Assigned Staff</dt><dd>{lead.assigned_name || "Unassigned"}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
               <footer>{canBulkLead && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions">{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
             </article>)}
             {!leads.length && <div className="empty">No leads match these filters.</div>}
@@ -897,7 +901,7 @@ export default function Leads() {
                 <Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge>
               </div>
               <span>{interestName(lead)}</span>
-              <div className="pipeline-card-meta"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><small>{sourceLabel(lead.source, lead.source_system, sources)}</small></div>
+              <div className="pipeline-card-meta"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><small>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</small></div>
               <small>{lead.phone} · {lead.assigned_name || "Unassigned"}</small>
               {(configuredForms.find((item) => item.key === lead.lead_form_key)?.fields || []).filter((field) => field.key.startsWith("cf_") && field.show_detail !== false && lead[field.key] !== undefined).slice(0, 3).map((field) => <small className="kanban-custom-detail" key={field.key}>{field.label}: {fieldDisplay(field, lead[field.key])}</small>)}
               <small className="lead-created-time">Date and Time: <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></small>
@@ -947,7 +951,7 @@ export default function Leads() {
           <p><strong>Phone:</strong> {drawer.phone}</p>
           <p><strong>Gmail:</strong> {drawer.email || "-"}</p>
           <p><strong>Interest:</strong> {interestName(drawer)}</p>
-          <p><strong>Source:</strong> {sourceLabel(drawer.source, drawer.source_system, sources)}</p>
+          <p><strong>Source:</strong> {sourceLabel(drawer.source, drawer.source_system, sources, drawer.source_channel)}</p>
           <p><strong>Assigned Staff:</strong> {drawer.assigned_name || "Unassigned"}</p>
           {configuredLeadDetails(drawer, configuredForms).map((field) => <p key={field.key}><strong>{field.label}:</strong> {field.value}</p>)}
           <p><strong>WhatsApp marketing consent:</strong> {drawer.marketing_opt_in || drawer.whatsapp_opt_in ? "Granted" : "Pending"}</p>
@@ -1028,6 +1032,9 @@ function LeadForm({ form, set, save, saving, editing, onCancel, canConvert, canA
   const selectedForm = forms.find((item) => item.key === form.lead_form_key) || forms.find((item) => item.kind === form.lead_category) || forms[0];
   const visibleForms = editing ? forms.filter((item) => item.key === selectedForm?.key) : forms.filter((item) => item.enabled);
   const sourceChoices = activeSources(customization).map((item) => ({ value: item.key, label: item.label }));
+  if (editing && form.source && !sourceChoices.some((item) => item.value === form.source)) {
+    sourceChoices.push({ value: form.source, label: AUTOMATION_CHANNEL_LABELS[form.source] || sentenceCase(form.source) });
+  }
   const statusChoices = customization.statuses || fallbackLeadCustomization.statuses;
   const fields = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type");
   const chooseForm = (next) => {
@@ -1108,7 +1115,7 @@ function renderLeadCell(lead, key, sources, statusLabels, forms) {
   if (key === "name") return <><strong>{lead.name}</strong><small>{lead.email || "No email"} - {lead.phone}</small></>;
   if (key === "lead_category") return <Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, forms)}</Badge>;
   if (key === "service") return interestName(lead);
-  if (key === "source") return sourceLabel(lead.source, lead.source_system, sources);
+  if (key === "source") return sourceLabel(lead.source, lead.source_system, sources, lead.source_channel);
   if (key === "status") return <Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || sentenceCase(lead.status)}</Badge>;
   if (key === "tag") return <Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag || "-"}</Badge>;
   if (key === "created_at") return <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time>;
@@ -1162,7 +1169,7 @@ function smartFiltersFromSearch(searchParams) {
   const status = statusFromSearch(searchParams);
   return {
     search: searchParams.get("search") || "",
-    source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source_system") === "chatbot" ? AUTOMATION_SOURCE : searchParams.get("source") || "",
+    source: searchParams.get("source_system") === "voice_ai" ? VOICE_AI_SOURCE : searchParams.get("source") || (searchParams.get("source_system") === "chatbot" ? AUTOMATION_SOURCE : ""),
     status: status === "all" ? "" : status === "hot" ? "open" : status,
     created_from: searchParams.get("created_from") || "",
     created_to: searchParams.get("created_to") || "",
@@ -1179,6 +1186,7 @@ function categoryTabIcon(value) {
 // Voice AI leads are identified by source_system (their source is "inperson").
 const VOICE_AI_SOURCE = "__voice_ai";
 const AUTOMATION_SOURCE = "__automation";
+const AUTOMATION_CHANNEL_LABELS = { chatbot: "Chatbot", whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger" };
 const VOICE_TIER_LABELS = { hot: "Hot", warm: "Warm", cold: "Cold", unrated: "Unrated", not_called: "Not called yet" };
 
 function SyncSelectAll({ tiers, setState, available, disabled }) {
@@ -1283,10 +1291,10 @@ function VoiceSyncPanel({ state, setState, onSync, onView }) {
   );
 }
 
-function sourceLabel(value, sourceSystem, choices = fallbackLeadCustomization.sources.map((item) => ({ value: item.key, label: item.label }))) {
+function sourceLabel(value, sourceSystem, choices = fallbackLeadCustomization.sources.map((item) => ({ value: item.key, label: item.label })), sourceChannel = null) {
   if (sourceSystem === "google_form") return "Google Form";
   if (sourceSystem === "voice_ai") return "Voice AI";
-  if (sourceSystem === "chatbot") return "Automation";
+  if (sourceSystem === "chatbot") return AUTOMATION_CHANNEL_LABELS[sourceChannel] || "Automation";
   if (sourceSystem === "webhook") return "Webhook";
   return choices.find((item) => item.value === value)?.label || sentenceCase(value || "Unknown");
 }

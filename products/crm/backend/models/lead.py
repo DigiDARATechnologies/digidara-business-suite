@@ -66,6 +66,7 @@ class Lead(db.Model):
     ai_followup_stop_reason = db.Column(db.Text)
     ai_followup_stopped_at = db.Column(db.DateTime)
     source_system = db.Column(db.Text)
+    source_channel = db.Column(db.String(20))
     external_id = db.Column(db.Text)
     external_created_at = db.Column(db.DateTime)
     assigned_user = db.relationship("User", foreign_keys=[assigned_to])

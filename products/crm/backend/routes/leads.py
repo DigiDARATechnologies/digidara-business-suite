@@ -1,6 +1,6 @@
 from datetime import datetime, time, timedelta
 from flask import Blueprint, jsonify, request
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, and_
 from extensions import db
 from models import (
     AIFollowUpHistory, AIFollowUpPromptLog, ActivityLog, CampaignRecipient,
@@ -555,9 +555,16 @@ def list_leads():
         )
     if request.args.get("stage") == "open":
         q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
-    for key in ("status", "tag", "assigned_to", "source", "lead_category", "source_system"):
+    for key in ("status", "tag", "assigned_to", "lead_category", "source_system"):
         if request.args.get(key):
             q = q.filter(getattr(Lead, key) == request.args[key])
+    source = request.args.get("source")
+    if source in {"chatbot", "whatsapp", "instagram", "messenger"}:
+        q = q.filter(or_(
+            and_(Lead.source_system == "chatbot", Lead.source_channel == source),
+            and_(or_(Lead.source_system.is_(None), Lead.source_system != "chatbot"), Lead.source == source)))
+    elif source:
+        q = q.filter(Lead.source == source)
     if request.args.get("city"):
         q = q.filter(Lead.city.ilike(f"%{request.args['city']}%"))
     if request.args.get("service"):

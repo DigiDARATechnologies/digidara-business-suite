@@ -289,6 +289,7 @@ CREATE TABLE IF NOT EXISTS leads (
     ai_followup_stop_reason TEXT NULL,
     ai_followup_stopped_at DATETIME NULL,
     source_system        VARCHAR(40) NULL,
+    source_channel       VARCHAR(20) NULL,
     external_id          VARCHAR(190) NULL,
     external_created_at  DATETIME NULL,
     destination          VARCHAR(190) NULL,
@@ -1534,6 +1535,7 @@ CALL add_column_if_missing('company_settings', 'business_service_options', 'TEXT
 CALL add_column_if_missing('company_settings', 'employee_branch_options', 'TEXT NULL');
 CALL add_column_if_missing('company_settings', 'employee_department_options', 'TEXT NULL');
 CALL add_column_if_missing('company_settings', 'lead_customization_json', 'LONGTEXT NULL');
+CALL add_column_if_missing('leads', 'source_channel', 'VARCHAR(20) NULL');
 CALL add_column_if_missing('leads', 'lead_type', 'VARCHAR(120) NOT NULL DEFAULT ''Unclassified''');
 CALL add_column_if_missing('leads', 'lead_type_status', 'VARCHAR(30) NOT NULL DEFAULT ''pending''');
 CALL add_column_if_missing('leads', 'lead_type_error', 'VARCHAR(255) NULL');

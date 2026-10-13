@@ -19,7 +19,8 @@ from services.lead_identity_service import DuplicateLeadError, ensure_unique_lea
 
 bp = Blueprint("integrations", __name__, url_prefix="/api/integrations")
 
-SOURCES = {"website", "chatbot", "whatsapp", "email", "inperson"}
+SOURCES = {"website", "chatbot", "whatsapp", "instagram", "messenger", "email", "inperson"}
+AUTOMATION_SOURCE_CHANNELS = {"website":"chatbot", "widget":"chatbot", "chatbot":"chatbot", "whatsapp":"whatsapp", "instagram":"instagram", "messenger":"messenger"}
 SOURCE_SYSTEM_DEFAULTS = {"google_form": "website"}
 CATEGORIES = {"course", "internship", "business"}
 STATUSES = {"new", "contacted", "qualified", "won", "lost", "converted", "closed", "not_interested"}
@@ -328,6 +329,13 @@ def normalize_payload(data, inbound_webhook=False):
             assume_ist=source_system == "google_form",
         ),
     }
+    lead["source_channel"] = None
+    if source_system == "chatbot" and data.get("channel") not in (None, ""):
+        channel = clean(data["channel"]).lower()
+        if channel not in AUTOMATION_SOURCE_CHANNELS:
+            raise ValueError("Automation channel is not supported")
+        lead["source_channel"] = AUTOMATION_SOURCE_CHANNELS[channel]
+        lead["source"] = lead["source_channel"]
     if source_system == "voice_ai":
         # Voice AI call context (docs/integration/VOICE_TO_CRM_IMPLEMENTATION.md):
         # the caller's call summary/score/outcome are informational and belong
@@ -350,6 +358,8 @@ def normalize_payload(data, inbound_webhook=False):
         supplied.discard("source")
     if clean(data.get("lead_category") or data.get("category")).lower() not in CATEGORIES:
         supplied.discard("lead_category")
+    if clean(data.get("source_system") or data.get("source")).lower() == "chatbot" and clean(data.get("channel")).lower() in AUTOMATION_SOURCE_CHANNELS:
+        supplied.update({"source_channel", "source"})
     if inbound_webhook:
         supplied.discard("source_system")
     if lead["notes"]:
