@@ -750,7 +750,7 @@ export default function Leads() {
         {canCreateLead && <button type="button" className="lead-import-action" onClick={openImport}><IconFileImport size={16} />Import CSV</button>}
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={openVoiceSync}>Sync Voice AI</button>}
-        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("automation", "Automation")} disabled={syncingProduct === "automation"}>{syncingProduct === "automation" ? "Syncing..." : "Sync Chatbot"}</button>}
+        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("automation", "Automation")} disabled={syncingProduct === "automation"}>{syncingProduct === "automation" ? "Syncing..." : "Sync Automation"}</button>}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>
         {can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
