@@ -102,7 +102,12 @@ class AIPlannerUnavailable(RuntimeError):
 
 
 class AIQueryClarification(ValueError):
-    pass
+    """A safe follow-up question, optionally carrying an unfinished write plan."""
+
+    def __init__(self, message, pending_plan=None, missing_fields=None):
+        super().__init__(message)
+        self.pending_plan = pending_plan
+        self.missing_fields = list(missing_fields or [])
 
 
 def scoped_query(model):
@@ -1183,7 +1188,7 @@ def active_ai_model():
     if remembered:
         return remembered
     if current_app.config.get("OPENAI_API_KEY"):
-        return current_app.config.get("OPENAI_MODEL") or "gpt-5-mini"
+        return current_app.config.get("OPENAI_MODEL") or "gpt-5.5"
     return current_app.config.get("GROQ_MODEL")
 
 
@@ -1191,7 +1196,7 @@ def openai_json(system_prompt, payload):
     key = current_app.config.get("OPENAI_API_KEY")
     if not key:
         return None
-    model = current_app.config.get("OPENAI_MODEL") or "gpt-5-mini"
+    model = current_app.config.get("OPENAI_MODEL") or "gpt-5.5"
     response = requests.post(
         "https://api.openai.com/v1/responses",
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -1327,11 +1332,9 @@ def _mentioned_employee(prompt):
 def _command_record_id(model, label, prompt, context, name_field):
     direct = re.search(rf"\b{label}\s*(?:id\s*)?#?\s*(\d+)\b", str(prompt or ""), re.IGNORECASE)
     if direct:
-        return int(direct.group(1))
-    query = model.query.filter(model.tenant_id == current_tenant_id())
-    user = current_user()
-    if user.role != "admin" and model in {Lead, Task}:
-        query = query.filter(model.assigned_to == user.id)
+        record_id = int(direct.group(1))
+        return record_id if scoped_query(model).filter(model.id == record_id).first() else None
+    query = scoped_query(model)
     rows = query.order_by(model.id.desc()).limit(200).all()
     searchable = normalized_prompt(prompt)
     if re.search(r"\b(it|this|that|same)\b", searchable) and context:
@@ -1367,11 +1370,15 @@ def _lead_changes(prompt, creating=False):
     changes = {}
     if creating:
         name_match = re.search(
-            r"\b(?:add|create|register)\s+(?:a\s+|new\s+|the\s+)?lead(?:\s+(?:named|called))?\s+(.+?)(?=\s+(?:phone|number|mobile|email|company|service|course|internship|business|source|tag|status|city|assigned|with)\b|[,;.]|$)",
+            r"\b(?:add|create|register)\b.{0,35}?\blead\b(?:\s+(?:name(?:\s+is)?|named|called))?\s+(.+?)(?=\s+(?:and\s+)?(?:phone|phoe|phon|number|mobile|moblie|email|company|service|interested\s+in|course|internship|business|source|tag|status|city|assigned|with)\b|[,;.]|$)",
             str(prompt or ""), re.IGNORECASE,
         )
         if name_match:
-            changes["name"] = name_match.group(1).strip(" ,.;:'\"").title()
+            name_value = re.sub(r"\s+and$", "", name_match.group(1).strip(" ,.;:'\""), flags=re.IGNORECASE)
+            changes["name"] = name_value.title()
+        labelled_name = _label_value(prompt, "lead name", "name")
+        if labelled_name and not changes.get("name"):
+            changes["name"] = re.sub(r"\s+and$", "", labelled_name, flags=re.IGNORECASE).title()
     else:
         rename_match = re.search(
             r"\b(?:update|change|rename)\s+(?:the\s+)?(?:lead\s+name|name\s+(?:of\s+)?(?:the\s+)?lead(?:\s+(?:in|from|for))?)\s+.+?\s+to\s+(.+?)(?:[,;.]|$)",
@@ -1386,7 +1393,7 @@ def _lead_changes(prompt, creating=False):
     if email_match:
         changes["email"] = email_match.group(0).lower()
     field_aliases = {
-        "company": ("company",), "service": ("service",), "lead_category": ("lead category", "category"),
+        "company": ("company",), "service": ("interested in", "interest", "service"), "lead_category": ("lead category", "category"),
         "qualification": ("qualification",), "program_duration": ("program duration", "duration"),
         "course_name": ("course name", "course"), "internship_name": ("internship name", "internship"),
         "business_name": ("business name",), "business_requirement": ("business requirement", "requirement"),
@@ -1500,7 +1507,7 @@ def local_write_plan(prompt, context):
     if not entity:
         return None
     deleting = bool(re.search(r"\b(delete|remove)\b", normalized))
-    creating = bool(re.search(rf"\b(?:add|create|register|make|schedule)\s+(?:a\s+|new\s+|the\s+)?{entity}\b", normalized))
+    creating = bool(re.search(rf"\b(?:add|create|register|make|schedule)\b.{{0,35}}?\b{entity}\b", normalized))
     model, name_field = {"lead": (Lead, "name"), "task": (Task, "title"), "workflow": (WorkflowRule, "name")}[entity]
     record_id = None if creating else _command_record_id(model, entity, prompt, context, name_field)
     changes = _lead_changes(prompt, creating) if entity == "lead" else _task_changes(prompt, creating) if entity == "task" else _workflow_changes(prompt, creating)
@@ -1547,10 +1554,10 @@ def local_write_plan(prompt, context):
     if tool == "lead_create":
         missing.extend(field for field in ("name", "phone") if not changes.get(field))
     elif tool == "task_create" and not changes.get("title"):
-        missing.append("task title")
+        missing.append("title")
     elif tool == "workflow_create":
-        if not changes.get("name"): missing.append("workflow name")
-        if not changes.get("actions"): missing.append("workflow action")
+        if not changes.get("name"): missing.append("name")
+        if not changes.get("actions"): missing.append("actions")
     elif tool.endswith("_update") and not changes:
         missing.append("field and new value")
     target = scoped_query(model).filter(model.id == record_id).first() if record_id else None
@@ -1566,6 +1573,150 @@ def local_write_plan(prompt, context):
         "summary": summary,
         "tone": requested_tone(prompt), "planner": "local-write-fallback",
     }
+
+
+def _pending_write_from_context(context):
+    """Return only the caller's most recent unresolved write plan.
+
+    Conversation context is already tenant- and user-scoped. Restricting this
+    to the immediately preceding clarification prevents a later, unrelated
+    message from accidentally completing an old mutation.
+    """
+    if not context:
+        return None
+    latest = context[-1]
+    if latest.get("status") != "clarification":
+        return None
+    plan = latest.get("pending_write")
+    return dict(plan) if isinstance(plan, dict) and plan.get("tool") in TOOL_REGISTRY else None
+
+
+def _coerce_pending_value(field, value):
+    value = str(value or "").strip(" \t.,;:'\"")
+    prefixes = {
+        "name": ("lead name", "name"), "phone": ("phone number", "phone", "phoe number", "phoe", "mobile"),
+        "email": ("email id", "email"), "source": ("source",), "status": ("status",),
+        "city": ("city",), "notes": ("notes", "note"),
+        "service": ("interested in", "interest", "service", "course"),
+        "title": ("task title", "title"), "priority": ("priority",),
+    }
+    for prefix in prefixes.get(field, ()):
+        previous = value
+        value = re.sub(rf"^{re.escape(prefix)}\s*(?:is\b|[:=])?\s*", "", value, flags=re.IGNORECASE)
+        if value != previous:
+            break
+    value = value.strip(" \t.,;:'\"")
+    if not value:
+        return None
+    if field == "phone":
+        digits = re.sub(r"\D", "", value)
+        return digits or None
+    if field == "email":
+        match = re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", value)
+        return match.group(0).lower() if match else value.lower()
+    if field in {"source", "status", "lead_category", "related_type", "recurrence_rule", "trigger_type", "entity_type"}:
+        return normalized_prompt(value).replace(" ", "_")
+    if field == "priority":
+        return value.title()
+    if field in {"deal_value", "probability", "related_id", "dependency_task_id", "assigned_to"}:
+        number = re.search(r"\d+", value)
+        return int(number.group(0)) if number else value
+    if field in {"due_date", "reminder_at", "meeting_start", "meeting_end", "expected_close_date", "travel_date"}:
+        return _normalized_date_value(value)
+    return value
+
+
+def _configured_lead_choice(field, prompt):
+    """Resolve a configured status/source key from either its key or label."""
+    from services.lead_customization_service import config_for_tenant
+    config = config_for_tenant(current_tenant_id())
+    options = config.get("statuses", []) if field == "status" else config.get("sources", [])
+    normalized = normalized_prompt(prompt)
+    matches = []
+    for option in options:
+        if field == "source" and not option.get("active", True):
+            continue
+        for candidate in (option.get("key"), option.get("label")):
+            value = normalized_prompt(candidate)
+            if value and re.search(rf"(?<!\w){re.escape(value)}(?!\w)", normalized):
+                matches.append(option.get("key"))
+                break
+    unique = list(dict.fromkeys(item for item in matches if item))
+    return unique[0] if len(unique) == 1 else None
+
+
+def _lead_followup_changes(prompt, pending_changes):
+    """Extract an incomplete lead form reply without depending on punctuation."""
+    changes = _lead_changes(prompt, creating=True)
+    status = _configured_lead_choice("status", prompt)
+    source = _configured_lead_choice("source", prompt)
+    if status:
+        changes["status"] = status
+    if source:
+        changes["source"] = source
+
+    text = str(prompt or "").strip()
+    email_match = re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", text)
+    if email_match:
+        changes["email"] = email_match.group(0).lower()
+        if not pending_changes.get("city"):
+            after_email = text[email_match.end():]
+            city_match = re.match(
+                r"[\s,;:-]+([A-Za-z][A-Za-z .'-]{1,40}?)(?=\s+(?:he|she|they|interested|wants?|needs?|notes?)\b|[,;]|$)",
+                after_email, re.IGNORECASE,
+            )
+            if city_match:
+                changes["city"] = city_match.group(1).strip().title()
+    if not pending_changes.get("notes"):
+        note_match = re.search(
+            r"\b((?:he|she|they)\s+.+?)(?=\s+(?:website|chatbot|whatsapp|e-?mail|in\s+person|just\s+dial)\b|$)",
+            text, re.IGNORECASE,
+        )
+        if note_match:
+            changes["notes"] = note_match.group(1).strip(" ,.;")
+    return changes
+
+
+def _resume_pending_write(prompt, context):
+    """Merge a user's short follow-up into the prior unfinished CRUD plan."""
+    pending = _pending_write_from_context(context)
+    if not pending:
+        return None
+    normalized = normalized_prompt(prompt)
+    if re.search(r"\b(cancel|discard|never mind|nevermind|stop)\b", normalized):
+        return None
+    # A fresh explicit command replaces, rather than mutates, the old plan.
+    if re.search(rf"\b(?:{WRITE_VERBS})\b", normalized) and re.search(r"\b(lead|task|workflow|automation)\b", normalized):
+        return None
+
+    tool = str(pending.get("tool") or "")
+    creating = tool.endswith("_create")
+    if tool.startswith("lead_"):
+        extracted = _lead_followup_changes(prompt, pending.get("changes") or {}) if creating else _lead_changes(prompt, creating=False)
+    elif tool.startswith("task_") or tool == "meeting_schedule":
+        extracted = _task_changes(prompt, creating=creating)
+    elif tool.startswith("workflow_"):
+        extracted = _workflow_changes(prompt, creating=creating)
+    else:
+        return None
+
+    changes = {**(pending.get("changes") or {}), **extracted}
+    missing = [str(item) for item in pending.get("missing_fields") or []]
+    unresolved = [field for field in missing if changes.get(field) in (None, "", [])]
+    # Accept ordered comma/newline answers to the exact field list the bot
+    # just requested, while labelled values remain the preferred form.
+    if unresolved:
+        pieces = [item.strip() for item in re.split(r"[,;\n]+", str(prompt)) if item.strip()]
+        if len(pieces) == len(unresolved) and (len(pieces) > 1 or not extracted):
+            for field, value in zip(unresolved, pieces):
+                changes[field] = _coerce_pending_value(field, value)
+        elif len(unresolved) == 1 and not extracted and not re.search(r"\b(what|which|select|option|help)\b", normalized):
+            changes[unresolved[0]] = _coerce_pending_value(unresolved[0], prompt)
+
+    pending["changes"] = changes
+    pending["missing_fields"] = [field for field in missing if changes.get(field) in (None, "", [])]
+    pending["planner"] = "conversation-write-continuation"
+    return pending
 
 
 def _clean_action_missing(plan):
@@ -1695,7 +1846,16 @@ def conversation_context(conversation_id, prompt=None):
             memory = (json.loads(row.response_data or "{}") or {}).get("memory") or {}
         except (TypeError, ValueError):
             memory = {}
-        context.append({"question": row.prompt[:700], "answer": row.response[:1200], "memory": memory})
+        structured = {}
+        try:
+            structured = json.loads(row.response_data or "{}") or {}
+        except (TypeError, ValueError):
+            structured = {}
+        context.append({
+            "question": row.prompt[:700], "answer": row.response[:1200], "memory": memory,
+            "intent": row.intent, "status": row.status,
+            "pending_write": structured.get("pending_write"),
+        })
     return context
 
 
@@ -1724,11 +1884,36 @@ def response_blocks(answer, structured):
     return blocks
 
 
+def pending_write_question(missing_fields):
+    """Render exact tenant field labels and choices without an LLM rewrite."""
+    from services.lead_customization_service import all_entity_fields, config_for_tenant
+    config = config_for_tenant(current_tenant_id())
+    labels = {
+        field.get("key"): field.get("label") or str(field.get("key") or "").replace("_", " ").title()
+        for field in all_entity_fields(config, "leads")
+    }
+    items = []
+    for field in missing_fields:
+        label = labels.get(field, str(field).replace("_", " ").title())
+        if field == "status":
+            choices = [item.get("label") or item.get("key") for item in config.get("statuses", [])]
+            label += " (choose: " + ", ".join(str(item) for item in choices if item) + ")"
+        elif field == "source":
+            choices = [item.get("label") or item.get("key") for item in config.get("sources", []) if item.get("active", True)]
+            label += " (choose: " + ", ".join(str(item) for item in choices if item) + ")"
+        items.append(label)
+    return "Please provide: " + ", ".join(items) + "."
+
+
 def proposal_answer(plan, conversation_id):
     tool = str(plan.get("tool") or "").strip().lower()
     missing = [str(item) for item in (plan.get("missing_fields") or []) if str(item).strip()]
     if missing:
-        raise AIQueryClarification("Please provide: " + ", ".join(missing) + ".")
+        pending = {**plan, "missing_fields": missing}
+        raise AIQueryClarification(
+            "Please provide: " + ", ".join(field.replace("_", " ") for field in missing) + ".",
+            pending_plan=pending, missing_fields=missing,
+        )
     try:
         record_id = int(plan.get("record_id")) if plan.get("record_id") not in (None, "") else None
     except (TypeError, ValueError) as exc:
@@ -1741,6 +1926,13 @@ def proposal_answer(plan, conversation_id):
         return refusal, active_ai_model()
     if not tool.endswith("_create") and tool not in {"settings_update", "meeting_schedule"} and record_id is None:
         raise AIQueryClarification("Please identify the CRM record before I prepare this action.")
+    target_model = next((model for prefix, model in (
+        ("lead_", Lead), ("customer_", Customer), ("task_", Task),
+        ("campaign_", Campaign), ("workflow_", WorkflowRule), ("employee_", User),
+    ) if tool.startswith(prefix)), None)
+    if record_id is not None and target_model is not None:
+        if not scoped_query(target_model).filter(target_model.id == record_id).first():
+            raise AIQueryClarification("The record is unavailable in your authorized scope.")
     if tool in {"lead_convert_to_customer", "customer_create"}:
         lead_id = record_id if tool == "lead_convert_to_customer" else changes.get("lead_id")
         lead = scoped_query(Lead).filter(Lead.id == lead_id).first()
@@ -1765,7 +1957,27 @@ def proposal_answer(plan, conversation_id):
             else:
                 validate_custom_values(changes, config, "customers" if model == Customer else "tasks", existing=existing_record)
         except ValueError as exc:
-            raise AIQueryClarification(str(exc) + ". Please clarify the missing information or choose a configured value.") from exc
+            message = str(exc)
+            missing_keys = []
+            if tool.startswith("lead_") and message.startswith("Required lead fields:"):
+                from services.lead_customization_service import all_entity_fields
+                labels = [item.strip() for item in message.split(":", 1)[1].split(",") if item.strip()]
+                label_to_key = {
+                    str(field.get("label") or "").strip().casefold(): field.get("key")
+                    for field in all_entity_fields(config, "leads")
+                }
+                missing_keys = [label_to_key[label.casefold()] for label in labels if label.casefold() in label_to_key]
+            elif "valid Status" in message:
+                missing_keys = ["status"]
+                changes.pop("status", None)
+            elif "active Source" in message:
+                missing_keys = ["source"]
+                changes.pop("source", None)
+            pending = {**plan, "changes": changes, "missing_fields": missing_keys}
+            raise AIQueryClarification(
+                message + ". Please clarify the missing information or choose a configured value.",
+                pending_plan=pending, missing_fields=missing_keys,
+            ) from exc
         if changes.get("custom_fields") == {}:
             changes.pop("custom_fields")
     summary = str(plan.get("summary") or tool.replace("_", " ").title())[:500]
@@ -1878,10 +2090,26 @@ def combine_observations(prompt, observations, tone):
 
 
 def planned_database_answer(prompt, context, preplanned=None, finalize=True):
+    if preplanned is None and re.search(
+        r"\b(?:another|other|different)\s+(?:tenant|workspace|organization|organisation)\b|\bcross[- ]tenant\b",
+        normalized_prompt(prompt), re.IGNORECASE,
+    ):
+        answer = "I can only access data from your current CRM tenant. I cannot view or count records from another tenant."
+        observation = result(
+            answer, "Tenant access restricted", [], intent="permission_limited",
+            notes=["No records from another tenant were queried."], scope="Current tenant only",
+        )
+        observation["structured"]["blocks"] = response_blocks(answer, observation["structured"])
+        return observation, "local-security-boundary"
     social = social_reply(prompt, context) if preplanned is None else None
     if social:
         return social
+    continued_action = _resume_pending_write(prompt, context) if preplanned is None else None
+    if continued_action:
+        return proposal_answer(continued_action, None)
     local_action = local_write_plan(prompt, context) if preplanned is None else None
+    if local_action and local_action.get("missing_fields") and str(local_action.get("tool") or "").endswith("_create"):
+        return proposal_answer(local_action, None)
     complete_local_action = local_action if local_action and not local_action.get("missing_fields") else None
     plan = preplanned or complete_local_action or llm_json(PLANNER_SYSTEM_PROMPT, {
         "question": prompt,
@@ -2448,14 +2676,22 @@ def ask():
         status = "success"
     except AIQueryClarification as exc:
         text = str(exc)
-        clarification = llm_json(CLARIFICATION_SYSTEM_PROMPT, {"missing_information": text, "request": prompt}) or {}
-        text = str(clarification.get("question") or text)[:1000]
+        if exc.pending_plan and exc.missing_fields:
+            text = pending_write_question(exc.missing_fields)[:1000]
+        else:
+            clarification = llm_json(CLARIFICATION_SYSTEM_PROMPT, {"missing_information": text, "request": prompt}) or {}
+            text = str(clarification.get("question") or text)[:1000]
         structured = {
             "title": "I need one more detail", "metrics": [], "points": [], "sections": [],
             "table": {"columns": [], "rows": []}, "notes": [],
             "scope": "No records changed", "generated_at": datetime.now().isoformat(timespec="seconds"),
         }
-        structured["blocks"] = [{"type": "text", "content": text}, {"type": "clarification", "message": text, "missing_fields": []}]
+        if exc.pending_plan:
+            structured["pending_write"] = exc.pending_plan
+        structured["blocks"] = [
+            {"type": "text", "content": text},
+            {"type": "clarification", "message": text, "missing_fields": exc.missing_fields},
+        ]
         answer = {"answer": text, "structured": structured, "sources": "", "format": "clarification", "row_count": 0, "intent": "clarification"}
         model, status = active_ai_model(), "clarification"
     except PermissionError as exc:

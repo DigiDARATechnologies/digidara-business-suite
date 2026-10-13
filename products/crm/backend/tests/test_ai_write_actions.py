@@ -57,6 +57,27 @@ class AIWriteActionsTestCase(unittest.TestCase):
         db.session.commit()
         return action
 
+    def use_fresh_lead_config(self):
+        from models import CompanySettings
+        from services.lead_customization_service import fresh_config
+        db.session.add(CompanySettings(tenant_id=1, lead_customization_json=json.dumps(fresh_config())))
+        db.session.commit()
+
+    def use_strict_lead_config(self):
+        from models import CompanySettings
+        from services.lead_customization_service import FIELD_MAP, fresh_config
+        configuration = fresh_config()
+        form = configuration["forms"][0]
+        existing = {field["key"] for field in form["fields"]}
+        for key in ("email", "source", "status", "city", "notes", "service"):
+            if key not in existing:
+                form["fields"].append({**FIELD_MAP[key], "visible": True, "required": True, "placeholder": "", "options": []})
+            else:
+                next(field for field in form["fields"] if field["key"] == key)["required"] = True
+        configuration["form_fields"] = form["fields"]
+        db.session.add(CompanySettings(tenant_id=1, lead_customization_json=json.dumps(configuration)))
+        db.session.commit()
+
     # --- propose (via /ai-chat/ask with a mocked planner) -----------------
 
     @patch("routes.ai_copilot.llm_json")
@@ -141,6 +162,134 @@ class AIWriteActionsTestCase(unittest.TestCase):
         lead = Lead.query.filter_by(name="Vinitha", tenant_id=1).one()
         self.assertEqual(lead.phone, "7358237370")
         self.assertEqual(lead.city, "Chennai")
+
+    def test_lead_create_accepts_natural_new_lead_wording(self):
+        self.use_fresh_lead_config()
+        response = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "I need to add the new lead name Apple and phone number is 9345276614"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        action = AIActionLog.query.one()
+        self.assertEqual(action.tool, "lead_create")
+        self.assertEqual(json.loads(action.payload)["name"], "Apple")
+        self.assertEqual(json.loads(action.payload)["phone"], "9345276614")
+
+    def test_multiturn_lead_create_keeps_pending_intent(self):
+        self.use_fresh_lead_config()
+        first = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "I want to add a new fresh lead"},
+            headers=self.admin_headers,
+        )
+        first_data = first.get_json()
+        self.assertEqual(first.status_code, 200, first_data)
+        self.assertEqual(first_data["status"], "clarification")
+        self.assertEqual(
+            first_data["structured"]["pending_write"]["tool"], "lead_create",
+        )
+
+        second = self.client.post(
+            "/api/ai-chat/ask",
+            json={
+                "conversation_id": first_data["conversation_id"],
+                "prompt": "name is Apple, phone number is 9345276614",
+            },
+            headers=self.admin_headers,
+        )
+        self.assertEqual(second.status_code, 200, second.get_json())
+        action = AIActionLog.query.one()
+        self.assertEqual(action.tool, "lead_create")
+        self.assertEqual(json.loads(action.payload)["name"], "Apple")
+        self.assertEqual(json.loads(action.payload)["phone"], "9345276614")
+
+    def test_multiturn_strict_lead_form_understands_status_source_and_interest(self):
+        self.use_strict_lead_config()
+        first = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Create a new lead name is Cherry and phoe number is 9874563210"},
+            headers=self.admin_headers,
+        ).get_json()
+        self.assertIn("Status (choose: New", first["response"])
+        self.assertIn("Source (choose: Website", first["response"])
+
+        second_response = self.client.post(
+            "/api/ai-chat/ask",
+            json={
+                "conversation_id": first["conversation_id"],
+                "prompt": "status:new vini@gmail.com Chennai she is interested to join immediately whatsapp",
+            },
+            headers=self.admin_headers,
+        )
+        second = second_response.get_json()
+        self.assertEqual(second_response.status_code, 200, second)
+        self.assertEqual(second["structured"]["pending_write"]["missing_fields"], ["service"])
+        self.assertIn("Interested In", second["response"])
+
+        third_response = self.client.post(
+            "/api/ai-chat/ask",
+            json={"conversation_id": first["conversation_id"], "prompt": "Interested In Generative AI"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(third_response.status_code, 200, third_response.get_json())
+        action = AIActionLog.query.one()
+        changes = json.loads(action.payload)
+        self.assertEqual(changes["name"], "Cherry")
+        self.assertEqual(changes["phone"], "9874563210")
+        self.assertEqual(changes["status"], "new")
+        self.assertEqual(changes["source"], "whatsapp")
+        self.assertEqual(changes["email"], "vini@gmail.com")
+        self.assertEqual(changes["city"], "Chennai")
+        self.assertEqual(changes["service"], "Generative AI")
+        self.assertEqual(changes["notes"], "she is interested to join immediately")
+
+    def test_cross_tenant_question_is_refused_without_querying_records(self):
+        response = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "How many employees are in another tenant?"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        data = response.get_json()
+        self.assertEqual(data["intent"], "permission_limited")
+        self.assertIn("cannot view or count", data["response"].lower())
+        self.assertNotIn("3 employee", data["response"].lower())
+
+    def test_multiturn_task_create_accepts_a_plain_title_reply(self):
+        first = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Create a new task"},
+            headers=self.admin_headers,
+        ).get_json()
+        second = self.client.post(
+            "/api/ai-chat/ask",
+            json={"conversation_id": first["conversation_id"], "prompt": "Call Apple tomorrow"},
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(second.status_code, 200, second.get_json())
+        action = AIActionLog.query.one()
+        self.assertEqual(action.tool, "task_create")
+        self.assertEqual(json.loads(action.payload)["title"], "Call Apple tomorrow")
+
+    def test_pending_write_is_scoped_to_the_same_user_and_conversation(self):
+        first = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Create a new task"},
+            headers=self.admin_headers,
+        ).get_json()
+
+        unrelated = self.client.post(
+            "/api/ai-chat/ask",
+            json={"conversation_id": first["conversation_id"], "prompt": "Call Apple"},
+            headers=self.staff_headers,
+        )
+
+        self.assertEqual(unrelated.status_code, 404)
+        self.assertEqual(AIActionLog.query.count(), 0)
 
     def test_local_planner_updates_and_deletes_lead_by_exact_name(self):
         update = self.client.post(
@@ -254,6 +403,19 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(db.session.get(Task, task.id).priority, "Low")
         self.assertEqual(db.session.get(Task, task.id).status, "in_progress")
 
+        deleted = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": f"Delete task id {task.id}"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(deleted.status_code, 200, deleted.get_json())
+        delete_action = AIActionLog.query.filter_by(tool="task_delete", target_id=task.id).one()
+        confirmed_delete = self.client.post(
+            f"/api/ai-chat/actions/{delete_action.id}/confirm", headers=self.admin_headers,
+        )
+        self.assertEqual(confirmed_delete.status_code, 200, confirmed_delete.get_json())
+        self.assertIsNone(db.session.get(Task, task.id))
+
     def test_local_planner_creates_and_disables_workflow(self):
         proposed = self.client.post(
             "/api/ai-chat/ask",
@@ -274,6 +436,50 @@ class AIWriteActionsTestCase(unittest.TestCase):
         disable_action = AIActionLog.query.filter_by(tool="workflow_disable", target_id=workflow.id).one()
         self.assertEqual(self.client.post(f"/api/ai-chat/actions/{disable_action.id}/confirm", headers=self.admin_headers).status_code, 200)
         self.assertFalse(db.session.get(WorkflowRule, workflow.id).is_active)
+
+        edited = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Update workflow Qualified lead assignment description to Assign qualified leads"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(edited.status_code, 200, edited.get_json())
+        edit_action = AIActionLog.query.filter_by(tool="workflow_update", target_id=workflow.id).one()
+        self.assertEqual(self.client.post(f"/api/ai-chat/actions/{edit_action.id}/confirm", headers=self.admin_headers).status_code, 200)
+        self.assertEqual(db.session.get(WorkflowRule, workflow.id).description, "Assign qualified leads")
+
+        deleted = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Delete workflow Qualified lead assignment"},
+            headers=self.admin_headers,
+        )
+        self.assertEqual(deleted.status_code, 200, deleted.get_json())
+        delete_action = AIActionLog.query.filter_by(tool="workflow_delete", target_id=workflow.id).one()
+        self.assertEqual(self.client.post(f"/api/ai-chat/actions/{delete_action.id}/confirm", headers=self.admin_headers).status_code, 200)
+        self.assertIsNone(db.session.get(WorkflowRule, workflow.id))
+
+    def test_staff_cannot_mutate_another_users_workflow(self):
+        other = User(name="Other Staff", email="other-workflow@example.com", role="staff", is_active=1, tenant_id=1)
+        other.set_password("Staff@1234")
+        db.session.add(other)
+        db.session.add(RolePermission(tenant_id=1, role="staff", page_key="workflows", action="manage", allowed=1))
+        db.session.flush()
+        workflow = WorkflowRule(
+            tenant_id=1, created_by=other.id, name="Private workflow",
+            entity_type="lead", trigger_type="status_changed", actions="[]", is_active=1,
+        )
+        db.session.add(workflow)
+        db.session.commit()
+        action = self.make_pending_action(
+            "workflow_delete", "workflow", workflow.id, {}, self.staff.id,
+        )
+
+        response = self.client.post(
+            f"/api/ai-chat/actions/{action.id}/confirm", headers=self.staff_headers,
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIsNotNone(db.session.get(WorkflowRule, workflow.id))
+        self.assertEqual(db.session.get(AIActionLog, action.id).status, "failed")
 
     # --- confirm / cancel ---------------------------------------------------
 

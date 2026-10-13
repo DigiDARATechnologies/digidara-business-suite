@@ -75,7 +75,7 @@ CRM_CAMPAIGN_WEBHOOK_URL = os.getenv("CRM_CAMPAIGN_WEBHOOK_URL", "").strip()
 MARKETING_OPT_OUT_WORDS = {"stop", "unsubscribe", "cancel", "end", "quit", "opt out", "opt-out"}
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL   = "gpt-4o"
+OPENAI_MODEL   = os.getenv("OPENAI_MODEL", "gpt-5.5").strip() or "gpt-5.5"
 OPENAI_HOST    = "api.openai.com"
 
 OLLAMA_HOST  = os.getenv("OLLAMA_HOST",  "127.0.0.1")
@@ -647,22 +647,30 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 
 
 def call_openai(messages, max_tokens, temperature):
-    """OpenAI /v1/chat/completions primary LLM."""
+    """Call OpenAI's Responses API and return the generated text."""
     key = (OPENAI_API_KEY or "").strip()
     if not key:
         return None
+
+    response_input = [
+        {
+            "role": "developer" if message.get("role") == "system" else message.get("role", "user"),
+            "content": str(message.get("content") or ""),
+        }
+        for message in messages
+    ]
     payload = json.dumps({
-        "model"       : OPENAI_MODEL,
-        "messages"    : messages,
-        "max_tokens"  : max_tokens,
-        "temperature" : temperature,
+        "model": OPENAI_MODEL,
+        "input": response_input,
+        "max_output_tokens": max_tokens,
+        "store": False,
     }, ensure_ascii=False).encode("utf-8")
     try:
         log.info(f"OpenAI -> {OPENAI_MODEL} ({len(payload)} bytes)")
         conn = http.client.HTTPSConnection(OPENAI_HOST, timeout=90)
         conn.request(
             "POST",
-            "/v1/chat/completions",
+            "/v1/responses",
             payload,
             {
                 "Content-Type"   : "application/json",
@@ -678,9 +686,14 @@ def call_openai(messages, max_tokens, temperature):
             log.error(f"OpenAI HTTP {res.status}: {body[:500]}")
             return None
         data = json.loads(body)
-        choice = (data.get("choices") or [{}])[0]
-        msg = choice.get("message") or {}
-        reply = (msg.get("content") or "").strip()
+        reply_parts = []
+        for item in data.get("output") or []:
+            if item.get("type") != "message":
+                continue
+            for content in item.get("content") or []:
+                if content.get("type") == "output_text" and content.get("text"):
+                    reply_parts.append(str(content["text"]))
+        reply = "\n".join(reply_parts).strip()
         if reply:
             log.info(f"OpenAI reply: {len(reply)} chars")
         return reply if reply else None

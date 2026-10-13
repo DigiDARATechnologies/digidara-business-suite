@@ -285,6 +285,8 @@ def execute_action(action, user, tenant_id):
         db.session.add(rule); db.session.flush(); return rule
     if tool.startswith("workflow_"):
         rule = _record(WorkflowRule, tenant_id, record_id)
+        if user.role != "admin" and rule.created_by != user.id:
+            raise ToolError("The workflow is outside your scope.")
         if tool == "workflow_delete":
             from models import WorkflowRuleRun
             WorkflowRuleRun.query.filter_by(tenant_id=tenant_id, rule_id=rule.id).delete()

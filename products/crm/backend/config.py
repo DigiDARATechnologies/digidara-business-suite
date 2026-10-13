@@ -144,7 +144,7 @@ class Config:
     CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
     CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.5")
     OPENAI_TIMEOUT_SECONDS = max(5, min(int(os.getenv("OPENAI_TIMEOUT_SECONDS", "20")), 60))
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL = RETIRED_GROQ_MODELS.get(
