@@ -166,13 +166,15 @@ def _record_result(db: Session, event: CrmOutboxEvent, token: str, status: str, 
     return changed == 1 and status == "accepted"
 
 
-def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, deadline: float | None = None, stats: dict | None = None) -> int:
+def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, deadline: float | None = None, stats: dict | None = None, event_ids: list | None = None) -> int:
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     query = select(CrmOutboxEvent).where(CrmOutboxEvent.status.in_(["pending","failed"]),
         or_(CrmOutboxEvent.next_attempt_at.is_(None), CrmOutboxEvent.next_attempt_at <= now),
         or_(CrmOutboxEvent.claim_token.is_(None), CrmOutboxEvent.claim_until <= now))
     if tenant_id is not None:
         query = query.where(CrmOutboxEvent.tenant_id == tenant_id)
+    if event_ids is not None:
+        query = query.where(CrmOutboxEvent.id.in_(event_ids))
     events = db.scalars(query.order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id).limit(limit)).all()
     delivered = 0
     for event in events:
@@ -202,15 +204,21 @@ def deliver_pending(db: Session, limit: int = 20, tenant_id: str | None = None, 
     return delivered
 
 
-def sync_tenant(db: Session, tenant_id: str, time_budget: float = 8.0) -> dict:
+def sync_tenant(db: Session, tenant_id: str, progress=None) -> dict:
+    """Attempt the complete click-time queue once, without a time cutoff."""
     stats = {key:0 for key in ("accepted","rejected","failed","gave_up","created","updated")}
-    deadline = time.monotonic() + time_budget
+    event_ids = list(db.scalars(select(CrmOutboxEvent.id).where(
+        CrmOutboxEvent.tenant_id == tenant_id,
+        CrmOutboxEvent.status.in_(["pending","failed"])
+    ).order_by(CrmOutboxEvent.created_at, CrmOutboxEvent.id)).all())
     delivered = 0
-    while time.monotonic() < deadline:
-        sent = deliver_pending(db,tenant_id=tenant_id,deadline=deadline,stats=stats)
-        delivered += sent
-        if not sent:
-            break
+    if progress:
+        progress({"delivered":0,"processed":0,"total":len(event_ids),**stats})
+    for offset in range(0, len(event_ids), 20):
+        delivered += deliver_pending(db, tenant_id=tenant_id, stats=stats,
+                                     event_ids=event_ids[offset:offset + 20])
+        if progress:
+            progress({"delivered":delivered,"processed":min(offset + 20,len(event_ids)),"total":len(event_ids),**stats})
     from sqlalchemy import func
     remaining = db.scalar(select(func.count()).select_from(CrmOutboxEvent).where(CrmOutboxEvent.tenant_id == tenant_id,CrmOutboxEvent.status.in_(["pending","failed"])))
     return {"delivered":delivered,"remaining":int(remaining or 0),**stats}

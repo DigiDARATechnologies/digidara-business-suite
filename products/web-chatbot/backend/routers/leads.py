@@ -109,6 +109,7 @@ class SyncTriggerRequest(BaseModel):
     # there's no logged-in user session to infer a tenant from. Ignored
     # entirely on the normal user-session path.
     tenant_id: str | None = None
+    background: bool = False
 
 
 def _resolve_sync_tenant_id(
@@ -135,9 +136,11 @@ def sync_crm_now(
     x_sync_api_key: str | None = Header(default=None, alias="X-Sync-Api-Key"),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Manually deliver pending CRM events now -- there is no background
-    worker; delivery only ever happens when this is explicitly called."""
+    """Manually request delivery; CRM uses a tracked background job."""
     tenant_id = _resolve_sync_tenant_id(body, authorization, x_sync_api_key, db)
+    if body and body.background:
+        from crm_sync_job_service import start_job
+        return start_job(db,tenant_id)
     return sync_tenant(db,tenant_id)
 
 
@@ -310,3 +313,16 @@ def capture_lead(
         logger.exception("CRM outbox enqueue failed for lead in conversation %s", conversation.id)
 
     return LeadCaptureResponse(conversation_id=conversation.id)
+
+
+@router.get("/sync-crm/jobs/{job_id}")
+def sync_crm_status(job_id: str, tenant_id: str,
+                    x_sync_api_key: str | None = Header(default=None, alias="X-Sync-Api-Key"),
+                    db: Session = Depends(get_db)):
+    tenant_id = _resolve_sync_tenant_id(SyncTriggerRequest(tenant_id=tenant_id),None,x_sync_api_key,db)
+    from models import CrmSyncJob
+    from crm_sync_job_service import job_result
+    job = db.get(CrmSyncJob,job_id)
+    if not job or job.tenant_id != tenant_id:
+        raise HTTPException(404,"Sync job not found")
+    return job_result(job)

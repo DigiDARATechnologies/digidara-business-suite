@@ -14,8 +14,17 @@ Automation derives its UUID from the authenticated DB user. The link is stored O
 CRM; shared server credentials authenticate redeem/status/unlink. Codes cannot be redeemed
 for another product. Non-owners cannot manage Automation connections.
 
-Captured events are sent in batches within an eight-second soft budget, not a 20-event
-hard cap. Only matching explicit accepted receipts mark delivery/sync timestamps complete.
+A manual CRM click starts a persisted sync job and CRM polls its status. Delivery
+attempts the complete click-time queue once in internal batches of 20, with no
+elapsed-time or lead-count cutoff. Failed rows not yet due and leased rows remain
+waiting; rejected/gave_up rows are not automatically retried. New events captured
+after the click wait for the next sync. Duplicate clicks reuse the active tenant job.
+A server restart marks interrupted jobs failed and releases the active-job slot;
+a manual click resumes the remaining queue once event leases expire. The UI displays
+the interruption reason. No sync is started merely by capturing or linking.
+Migration 0035_crm_sync_jobs must run before starting the new backend.
+
+Only matching explicit accepted receipts mark delivery/sync timestamps complete.
 Skips become rejected and require approved manual requeue; retryable failures cap at eight
 attempts as gave_up. Per-event lease claims prevent concurrent active senders, and result
 writes are fenced by token. CRM accepted receipts prevent repeated lead mutations.

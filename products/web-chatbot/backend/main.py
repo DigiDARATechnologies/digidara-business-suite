@@ -29,7 +29,17 @@ from routers.usage import router as usage_router
 from routers.whatsapp import router as whatsapp_router
 from routers.widget import router as widget_router
 
-app = FastAPI(title="Digidara Business Suite API")
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def lifespan(app):
+    from crm_sync_job_service import recover_jobs
+    recover_jobs()
+    yield
+
+
+app = FastAPI(title="Digidara Business Suite API", lifespan=lifespan)
 
 # The public widget calls POST /api/chat and GET /api/widget/... from arbitrary customer websites,
 # so those paths must accept any origin. All other endpoints only allow the

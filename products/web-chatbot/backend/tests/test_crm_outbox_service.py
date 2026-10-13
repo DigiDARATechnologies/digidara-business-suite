@@ -82,6 +82,87 @@ class CrmOutboxServiceTests(unittest.TestCase):
         self.db.commit()
         return lead
 
+    def test_sync_continues_after_empty_batch_without_time_cutoff(self):
+        for i in range(45):
+            conversation = Conversation(tenant_id=self.tenant.id, agent_id=self.agent.id, channel="website", visitor_id=f"visitor-{i+2}")
+            self.db.add(conversation)
+            self.db.flush()
+            lead = self._lead(email=f"lead{i}@example.com", conversation_id=conversation.id)
+            crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)
+        with patch("crm_outbox_service.deliver_pending", return_value=0) as deliver:
+            result = crm_outbox_service.sync_tenant(self.db, self.tenant.id)
+        self.assertEqual(deliver.call_count, 3)
+        batches = [call.kwargs["event_ids"] for call in deliver.call_args_list]
+        self.assertEqual([len(batch) for batch in batches], [20,20,5])
+        self.assertEqual(len(set(sum(batches, []))), 45)
+        self.assertTrue(all("deadline" not in call.kwargs for call in deliver.call_args_list))
+        self.assertEqual(result["remaining"],45)
+        progress=MagicMock()
+        with patch("crm_outbox_service.deliver_pending",side_effect=[20,20,5]):
+            self.assertEqual(crm_outbox_service.sync_tenant(self.db,self.tenant.id,progress=progress)["delivered"],45)
+        self.assertEqual(progress.call_args.args[0]["processed"],45)
+        self.assertEqual(progress.call_args.args[0]["total"],45)
+
+        import crm_sync_job_service as jobs
+        from models import CrmSyncJob
+        with patch.dict(os.environ,{"CRM_INTEGRATION_URL":"https://crm.example.com/api/integrations/leads","CRM_INTEGRATION_API_KEY":API_KEY,"CRM_INTEGRATION_SIGNING_SECRET":SIGNING_SECRET}), patch("crm_credentials_service.socket.getaddrinfo",return_value=_SAFE_PUBLIC_ADDRINFO),patch("crm_outbox_service.httpx.post") as post,patch("crm_sync_job_service.SessionLocal",side_effect=lambda: Session(self.engine)),patch("crm_sync_job_service.Thread"):
+            post.return_value=MagicMock(status_code=201)
+            post.return_value.json.side_effect=lambda: {"results":[{"event_id":json.loads(post.call_args.kwargs["content"])["event_id"],"status":"accepted"}]}
+            job=jobs.start_job(self.db,self.tenant.id)
+            jobs.run_job(job["job_id"])
+            self.db.expire_all()
+            result=jobs.job_result(self.db.get(CrmSyncJob,job["job_id"]))
+        self.assertEqual(result["status"],"completed")
+        self.assertEqual(result["delivered"],45)
+        self.assertEqual(result["remaining"],0)
+        self.assertEqual(post.call_count,45)
+
+
+    def test_background_sync_reuses_active_job_and_stores_result(self):
+        import crm_sync_job_service as jobs
+        from models import CrmSyncJob
+        self.db.commit()
+        with patch("crm_sync_job_service.Thread") as thread:
+            first = jobs.start_job(self.db,self.tenant.id)
+            second = jobs.start_job(self.db,self.tenant.id)
+        self.assertEqual(first["job_id"],second["job_id"])
+        self.assertEqual(first["status"],"queued")
+        thread.assert_called_once()
+        expected = {"delivered":45,"remaining":0,"accepted":45}
+        with patch("crm_sync_job_service.SessionLocal",side_effect=lambda: Session(self.engine)), patch("crm_sync_job_service.sync_tenant",return_value=expected):
+            jobs.run_job(first["job_id"])
+        self.db.expire_all()
+        job = self.db.get(CrmSyncJob,first["job_id"])
+        self.assertEqual(jobs.job_result(job)["delivered"],45)
+        self.assertEqual(job.status,"completed")
+        self.assertIsNone(job.active_tenant)
+
+    def test_restart_marks_job_interrupted_without_automatic_delivery(self):
+        import crm_sync_job_service as jobs
+        from models import CrmSyncJob
+        self.db.commit()
+        with patch("crm_sync_job_service.Thread"):
+            result=jobs.start_job(self.db,self.tenant.id)
+        with patch("crm_sync_job_service.SessionLocal",side_effect=lambda: Session(self.engine)),patch("crm_sync_job_service.sync_tenant") as sync:
+            jobs.recover_jobs()
+        sync.assert_not_called()
+        self.db.expire_all()
+        job=self.db.get(CrmSyncJob,result["job_id"])
+        self.assertEqual(job.status,"failed")
+        self.assertIsNone(job.active_tenant)
+
+    def test_job_status_is_scoped_to_authenticated_source_tenant(self):
+        from models import CrmSyncJob
+        from routers.leads import sync_crm_status
+        job=CrmSyncJob(tenant_id=self.tenant.id,status="completed",result_json="{}")
+        other=Tenant(name="Other workspace")
+        self.db.add_all([job,other]);self.db.commit()
+        with patch.dict(os.environ,{"CRM_SYNC_TRIGGER_API_KEY":"job-test-key"}):
+            with self.assertRaises(HTTPException) as error:
+                sync_crm_status(job.id,other.id,"job-test-key",self.db)
+            self.assertEqual(error.exception.status_code,404)
+            self.assertEqual(sync_crm_status(job.id,self.tenant.id,"job-test-key",self.db)["status"],"completed")
+
     def test_enqueue_creates_a_pending_event_with_the_crm_contract_fields(self):
         lead = self._lead()
         event_id = crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)
