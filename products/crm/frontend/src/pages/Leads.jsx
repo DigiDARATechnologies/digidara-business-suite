@@ -1181,6 +1181,23 @@ const VOICE_AI_SOURCE = "__voice_ai";
 const AUTOMATION_SOURCE = "__automation";
 const VOICE_TIER_LABELS = { hot: "Hot", warm: "Warm", cold: "Cold", unrated: "Unrated", not_called: "Not called yet" };
 
+function SyncSelectAll({ tiers, setState, available, disabled }) {
+  const checkbox = useRef(null);
+  const all = available.every((tier) => Boolean(tiers[tier]));
+  const some = available.some((tier) => Boolean(tiers[tier]));
+  useEffect(() => {
+    if (checkbox.current) checkbox.current.indeterminate = some && !all;
+  }, [some, all]);
+  return <label className="wide checkbox-field">
+    <input ref={checkbox} type="checkbox" checked={all} disabled={disabled}
+      onChange={(event) => {
+        const selected = event.target.checked;
+        setState((old) => ({ ...old, tiers: Object.fromEntries(Object.keys(old.tiers).map((tier) => [tier, selected && available.includes(tier)])) }));
+      }} />
+    <span>Select all</span>
+  </label>;
+}
+
 function AutomationSyncPanel({ state, setState, onSync, onClose }) {
   if (state.stage === "loading") return <p>Checking {state.label} for waiting leads?</p>;
   if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p><Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>;
@@ -1198,6 +1215,8 @@ function AutomationSyncPanel({ state, setState, onSync, onClose }) {
   const syncing = state.stage === "syncing";
   return <div className="form-grid">
     <p className="wide">Choose which {state.label} leads to bring into CRM. Leads you leave out stay waiting in Automation for a later sync.</p>
+    <SyncSelectAll tiers={state.tiers} setState={setState} disabled={syncing}
+      available={["hot", "warm", "cold", "unrated", ...(counts.not_chatted > 0 ? ["not_chatted"] : [])]} />
     {[["hot", "Hot"], ["warm", "Warm"], ["cold", "Cold"], ["unrated", "Unrated"]].map(([tier, label]) => <label key={tier} className="checkbox-field">
       <input type="checkbox" checked={state.tiers[tier]} disabled={syncing} onChange={(event) => setState((old) => ({ ...old, tiers: { ...old.tiers, [tier]: event.target.checked } }))} />
       <span>{label} <strong>({counts[tier] || 0})</strong></span>
@@ -1206,7 +1225,7 @@ function AutomationSyncPanel({ state, setState, onSync, onClose }) {
       <p><strong>{counts.not_chatted || 0}</strong> {state.label} lead{counts.not_chatted === 1 ? " has" : "s have"} not sent a chat message yet. They join Hot, Warm, Cold or Unrated after their first message.</p>
       <label className="checkbox-field">
         <input type="checkbox" checked={state.tiers.not_chatted} disabled={syncing || !counts.not_chatted} onChange={(event) => setState((old) => ({ ...old, tiers: { ...old.tiers, not_chatted: event.target.checked } }))} />
-        <span>Also bring them in now as contact-only leads <strong>({counts.not_chatted || 0})</strong> ? No conversation yet.</span>
+        <span>Also bring them in now as contact-only leads <strong>({counts.not_chatted || 0})</strong> — No conversation yet.</span>
       </label>
     </div>}
     {counts.missing_phone > 0 && <p className="wide">{counts.missing_phone} lead{counts.missing_phone === 1 ? " is" : "s are"} missing a phone number. Add one in Automation before syncing them.</p>}
@@ -1240,6 +1259,8 @@ function VoiceSyncPanel({ state, setState, onSync, onView }) {
   return (
     <div className="form-grid">
       <p className="wide">Choose which Voice AI leads to bring into CRM. Leads you leave out stay waiting in Voice AI for a later sync.</p>
+      <SyncSelectAll tiers={state.tiers} setState={setState} disabled={state.stage === "syncing"}
+        available={["hot", "warm", "cold", "unrated", ...(counts.not_called > 0 ? ["not_called"] : [])]} />
       {Object.keys(VOICE_TIER_LABELS).filter((tier) => tier !== "not_called").map((tier) => (
         <label key={tier} className="checkbox-field">
           <input type="checkbox" checked={state.tiers[tier]} disabled={state.stage === "syncing"} onChange={(e) => setState((old) => ({ ...old, tiers: { ...old.tiers, [tier]: e.target.checked } }))} />
