@@ -76,6 +76,24 @@ class PayloadAndSigningTests(unittest.TestCase):
         self.assertIn("Webhook URL", error)
         post.assert_not_called()
 
+    def test_transport_error_does_not_leak_url_credentials(self):
+        import requests
+        with patch("app.services.webhook_service._validate_url"), patch("app.services.webhook_service.requests.post",
+             side_effect=requests.ConnectionError("https://user:password@host/secret-token?key=secret")):
+            ok, status, error = svc._post(SETTINGS, svc._public_payload(_event()))
+        self.assertFalse(ok)
+        self.assertEqual(error, "Transport error: ConnectionError")
+
+    def test_response_body_and_legacy_errors_are_redacted(self):
+        with patch("app.services.webhook_service._validate_url"), patch("app.services.webhook_service.requests.post", return_value=_response(500, "secret-token and password")):
+            _, _, error = svc._post(SETTINGS, svc._public_payload(_event()))
+        self.assertNotIn("secret-token", error)
+        conn = MagicMock()
+        conn.cursor.return_value.fetchall.return_value = [{"id": 1, "is_test": True, "status": "failed", "attempt_count": 1,
+            "response_code": 500, "last_error": "https://user:password@host/token?q=secret", "payload_json": None,
+            "updated_at": __import__("datetime").datetime.now(), "next_attempt_at": None}]
+        self.assertEqual(svc.recent_deliveries(conn, 42)[0]["error"], "HTTP 500; delivery failed")
+
 
 class SettingsTests(unittest.TestCase):
     def test_first_save_generates_and_returns_the_secret_once(self):

@@ -145,6 +145,13 @@ def _sign(secret: str, timestamp: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode("utf-8"), timestamp.encode("utf-8") + b"." + body, hashlib.sha256).hexdigest()
 
 
+def public_delivery_error(error: str | None, status: int | None = None) -> str | None:
+    """Old records may include bearer URLs or untrusted response bodies."""
+    if not error:
+        return None
+    return f"HTTP {status}; delivery failed" if status else "Delivery failed; details redacted"
+
+
 def _post(settings: dict, body_obj: dict) -> tuple[bool, int | None, str | None]:
     """One signed POST. Returns (ok, http_status, error). Never follows
     redirects (a redirect could point at an internal address)."""
@@ -165,10 +172,10 @@ def _post(settings: dict, body_obj: dict) -> tuple[bool, int | None, str | None]
     try:
         response = requests.post(settings["url"], data=body, headers=headers, timeout=REQUEST_TIMEOUT, allow_redirects=False)
     except requests.RequestException as exc:
-        return False, None, f"{type(exc).__name__}: {str(exc)[:200]}"
+        return False, None, f"Transport error: {type(exc).__name__}"
     if 200 <= response.status_code < 300:
         return True, response.status_code, None
-    return False, response.status_code, f"HTTP {response.status_code}: {(response.text or '')[:200]}"
+    return False, response.status_code, f"HTTP {response.status_code}; response body redacted"
 
 
 def send_test(db: Any, tenant_id: int) -> dict:
@@ -326,7 +333,7 @@ def recent_deliveries(db: Any, tenant_id: int, limit: int = 20) -> list[dict]:
             "status": row["status"],
             "attempts": row["attempt_count"],
             "response_code": row["response_code"],
-            "error": row["last_error"],
+            "error": public_delivery_error(row["last_error"], row["response_code"]),
             "at": (row.get("updated_at") or row.get("delivered_at")).isoformat() if (row.get("updated_at") or row.get("delivered_at")) else None,
             "next_attempt_at": row["next_attempt_at"].isoformat() if row.get("next_attempt_at") else None,
         })

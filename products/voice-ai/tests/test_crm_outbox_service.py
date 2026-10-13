@@ -138,7 +138,7 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
             if post_side_effect is not None:
                 mock_post.side_effect = post_side_effect
             else:
-                mock_post.return_value = MagicMock()
+                mock_post.return_value = MagicMock(status_code=200)
             delivered = crm_outbox_service.deliver_pending(conn)
         return delivered, mock_post, conn
 
@@ -147,6 +147,7 @@ class CrmOutboxDeliveryTests(unittest.TestCase):
         delivered, mock_post, _ = self._deliver(self._event(payload_json))
         self.assertEqual(1, delivered)
         kwargs = mock_post.call_args.kwargs
+        self.assertFalse(kwargs["allow_redirects"])
         headers = kwargs["headers"]
         self.assertEqual(API_KEY, headers["X-CRM-API-Key"])
         timestamp = headers["X-CRM-Timestamp"]
@@ -300,7 +301,7 @@ class TierFilterTests(unittest.TestCase):
             event = {"id": 5, "tenant_id": 42, "event_key": "voice.call.completed:5",
                      "payload_json": json.dumps({"name": "Priya"}), "tier": tier}
             conn.cursor.return_value.fetchall.return_value = [event]
-            response = MagicMock()
+            response = MagicMock(status_code=200)
             response.raise_for_status.return_value = None
             with patch("app.services.crm_outbox_service.resolve_crm_credentials",
                        return_value={"endpoint": "https://crm.example.com/api/integrations/leads", "api_key": "k", "signing_secret": "s"}),                  patch("app.services.crm_outbox_service.validate_safe_https_endpoint"),                  patch("app.services.crm_outbox_service.requests.post", return_value=response) as post:

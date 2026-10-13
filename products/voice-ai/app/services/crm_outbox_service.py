@@ -251,8 +251,9 @@ def deliver_pending(
             ).hexdigest(),
         }
         try:
-            response = requests.post(endpoint, data=body, headers=headers, timeout=10)
-            response.raise_for_status()
+            response = requests.post(endpoint, data=body, headers=headers, timeout=10, allow_redirects=False)
+            if not 200 <= response.status_code < 300:
+                raise requests.HTTPError(f"HTTP {response.status_code}")
             cursor.execute("UPDATE crm_outbox_events SET status='delivered', delivered_at=NOW(), last_error=NULL WHERE id=%s", (event["id"],))
             delivered += 1
         except Exception as exc:
