@@ -3,8 +3,10 @@
 ## User flow
 1. CRM admin: Settings > Connected Products > Automation > Generate connect code.
 2. Automation owner: dashboard > CRM connection > paste the code > Connect CRM.
-3. CRM user with leads/create permission: Leads > Sync Automation. Automation captures
-   locally; neither connecting nor capturing sends leads automatically.
+3. CRM user with leads/create permission: Leads > Sync Chatbot, Sync WhatsApp,
+   Sync Instagram, or Sync Messenger. Each button uses the same linked Automation
+   workspace and sends only the selected channel. Neither connecting nor capturing
+   sends leads automatically.
 4. Disconnect from either product. Missing/revoked links fail closed; there is no legacy
    tenant fallback, email auto-link, or cross-workspace source selection from the browser.
 
@@ -14,15 +16,34 @@ Automation derives its UUID from the authenticated DB user. The link is stored O
 CRM; shared server credentials authenticate redeem/status/unlink. Codes cannot be redeemed
 for another product. Non-owners cannot manage Automation connections.
 
-A manual CRM click starts a persisted sync job and CRM polls its status. Delivery
-attempts the complete click-time queue once in internal batches of 20, with no
+A manual CRM channel click starts a persisted sync job and CRM polls its status. Delivery
+attempts a snapshot of that channel's queue once in internal batches of 20, with no
 elapsed-time or lead-count cutoff. Failed rows not yet due and leased rows remain
 waiting; rejected/gave_up rows are not automatically retried. New events captured
-after the click wait for the next sync. Duplicate clicks reuse the active tenant job.
+after the delivery snapshot wait for the next sync. Duplicate clicks reuse the active
+tenant/channel job; another channel can run independently.
 A server restart marks interrupted jobs failed and releases the active-job slot;
 a manual click resumes the remaining queue once event leases expire. The UI displays
 the interruption reason. No sync is started merely by capturing or linking.
-Migration 0035_crm_sync_jobs must run before starting the new backend.
+Migrations through 0036_crm_sync_channels must run before starting the new backend.
+0036 adds the nullable job channel and widens the unique active-job key so it can
+hold workspace UUID plus channel. Existing general-sync jobs remain intact. Roll
+back application code while retaining the additive schema; 0036 requires manual
+schema rollback to preserve channel job history.
+
+Chatbot includes website/widget/chatbot lead channel values. The other three
+buttons match whatsapp, instagram, and messenger exactly. Queue queries join
+lead_id and tenant_id to the saved lead, so older payloads without channel metadata
+still work without payload rewrites. New payloads include channel metadata while
+retaining source_system=chatbot and the existing CRM integration identity.
+
+A manual channel sync prepares eligible saved leads that do not yet have an outbox
+row. It never requeues or rewrites existing accepted/rejected/gave_up events. This
+recovers an earlier enqueue failure or an eligible historical social lead only
+when the owner clicks Sync. Phone corrections in Automation also enqueue locally;
+Meta webhook paths and the shared chat-details service queue eligible social leads.
+Leads without a phone remain local, and the sync result reports missing_phone for
+the selected channel. Add a valid phone in Automation before syncing them.
 
 Only matching explicit accepted receipts mark delivery/sync timestamps complete.
 Skips become rejected and require approved manual requeue; retryable failures cap at eight
@@ -35,50 +56,40 @@ missing mandatory custom fields are reported, never silently marked delivered.
 
 ## Verification
 CRM: python -m unittest discover -s tests -p "test_*.py" from backend:
-489 tests, OK, 877.648 seconds. Focused integration tests: 46 passed.
-Automation: python -m pytest -q from backend: 333 passed, 5 subtests passed (70.70 seconds).
-Both frontend production builds passed (CRM 3.82 seconds; Automation Next typecheck/build).
-Local runtime: Python 3.11.0, Node 24.21.0. Automation CI specifies Python 3.12, so exact
-Python 3.12 execution remains a CI check after an approved push; no claim of that runtime.
-Alembic upgrade was also exercised on disposable SQLite: both claim columns added and an
-existing pending row preserved. MySQL migration/concurrency stress and live UI/login tests
-were not run. React review checked hook ordering, abortable initial fetch, owner gating,
-labels/alerts/button types, reused components and no client-side integration secrets.
+495 tests, OK, 916.354 seconds. Automation: python -m pytest -q from backend:
+345 passed, 13 subtests passed (83.01 seconds). CRM frontend production build passed.
+The Automation frontend was unchanged. Local tests ran under Python 3.11; new
+Python 3.12 validation runs in CI only after an approved push.
 
-## Approved rollout required (not performed)
-Read-only live check: Automation has 11 pending events and two tenant UUIDs. Its four
-shared CRM integration/sync environment keys are absent. No real tenant link was created,
-no event imported/requeued, and no credentials printed or changed.
+Coverage includes all four channel/tenant filters, older payloads without channel,
+independent jobs and same-channel duplicate clicks, unknown-channel rejection,
+CRM permissions/link checks, corrected phones, missing-phone counts, recovering an
+unqueued saved lead without requeueing rejected events, and Messenger/Instagram
+phone collection queuing without delivery. Migration 0036 was exercised using
+Alembic against disposable SQLite: existing job/state preserved, channel column,
+64-character active key and unique constraint verified. MySQL upgrade is checked
+as part of a separately approved deployment.
 
-1. Fetch both remote product tips; preserve teammate commits and review product-only diffs.
-   Push approval is required separately for product/crm_latest and product/web-chatbot.
-   CRM and Automation CI do not deploy.
-2. Back up CRM DB/code and Automation DB/code, compare changed files to current runtime.
-   Use existing deployment compose files, ports and env files; do not replace server configs.
-3. Securely configure Automation server environment (never put values in source/chat/logs):
-   CRM_INTEGRATION_URL=https://crm.digidaraaibusiness.com/api/integrations/leads;
-   CRM_INTEGRATION_API_KEY and CRM_INTEGRATION_SIGNING_SECRET match existing CRM operator
-   secrets; optional CRM_CONNECT_BASE_URL includes /api/integrations.
-   CRM_SYNC_TRIGGER_API_KEY must match CRM's CHATBOT_SYNC_API_KEY; reuse a configured value
-   or create one only with approval. Set CRM CHATBOT_SYNC_URL to the public Automation
-   /api/leads/sync-crm endpoint after verifying actual nginx routing. No token rotation is
-   implied. Container recreation is needed for changed environment values to take effect.
-4. Deploy CRM first into /opt/crm-test, with reviewed files/backups and selective rebuild.
-   Existing link/receipt tables and one-to-one index are reused; no new CRM SQL migration.
-   Check health/login page and update .deployed_commit only after success.
-5. Deploy Automation manually into /opt/automation-stage-93ea40d. Back up host MySQL database
-   automation first; apply Alembic 0034_crm_delivery_claims before using the new delivery
-   code, preserving existing pending rows. Rebuild selected backend/frontend under approved
-   restart scope. Verify health and claim columns and record the deployed SHA.
-6. Workspace admins generate/redeem a fresh code AFTER rollout. Do not guess which of the
-   two Automation workspaces should be linked; the logged-in owner selects their workspace.
-   Linking does not flush the 11 pending events. Review captured payloads/custom-field
-   requirements before an explicitly approved initial sync; new leads can trigger existing
-   CRM acknowledgement behavior. Never auto-requeue rejected/gave_up or replay accepted.
-7. Rollback uses backed-up code/env; keep additive claim columns unless a separate approved
-   schema rollback is needed. Neither product should be force-pushed.
+## Proposed channel rollout (approval required)
+1. Review separate product-only diffs; push approval covers product/crm_latest and
+   product/web-chatbot separately. Both CI workflows test/build without deploying.
+2. Back up both databases and source/env directories; compare changed deployed files
+   against the reviewed parent commits. Wait for active sync jobs to finish before
+   restarting a backend. Preserve existing env, compose, proxy config and workspace links.
+3. Verify the existing shared integration and sync credentials match internally without
+   displaying their values. No new credentials or rotations are part of this change.
+4. Deploy Automation backend first under /opt/automation-stage-93ea40d. Build backend,
+   run Alembic through 0036_crm_sync_channels, recreate only backend. Verify health,
+   job schema/constraint and all four channel values in the sync request API schema.
+5. Deploy CRM backend/frontend under /opt/crm-test; rebuild/recreate those services,
+   verify health/login and the four-button bundle. Update both deployment markers.
+6. Preserve existing connections; do not create links or trigger any live lead sync as
+   a deployment check. Manual sync can prepare previously unqueued eligible leads;
+   accepted/rejected/gave_up outbox rows are not replayed or reset.
+7. Roll back CRM application code first, then Automation if necessary; retain additive
+   job/claim columns and their history. Schema downgrade requires a separately approved
+   manual plan. Never force-push either product.
 
-Queue semantics retained: one stable capture event per lead. It contains the captured
-snapshot (including a conversation summary if present at enqueue time). Later source edits
-or newly generated summaries do not create a second event after acceptance. This change
-adds safe workspace linking/manual import, not two-way editing or automatic background sync.
+Queue semantics: one stable capture event per lead, containing its captured snapshot
+and any summary available at enqueue time. Later edits do not rewrite existing events
+or create another event after acceptance. Delivery jobs start only on a manual request.

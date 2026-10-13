@@ -115,7 +115,12 @@ export default function Leads() {
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
   const [syncingSources, setSyncingSources] = useState(false);
-  const [syncingProduct, setSyncingProduct] = useState("");
+  const [syncingAutomation, setSyncingAutomation] = useState({});
+  const automationSyncControllers = useRef({});
+  useEffect(() => {
+    const controllers = automationSyncControllers.current;
+    return () => Object.values(controllers).forEach((controller) => controller.abort());
+  }, []);
   const [voiceSync, setVoiceSync] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importFormKey, setImportFormKey] = useState("");
@@ -585,32 +590,46 @@ export default function Leads() {
       .finally(() => setSyncingSources(false));
   };
 
-  const syncProduct = (product, label) => {
-    setSyncingProduct(product);
-    api.post(`/integrations/sync/${product}`)
-      .then(async ({ data }) => {
-        if (product === "automation" && data.job_id) {
-          const jobId = data.job_id;
-          while (data.status === "queued" || data.status === "running") {
-            setToast({ type: "success", message: data.total ? `Syncing Automation: ${data.delivered || 0} accepted; ${data.processed || 0}/${data.total} checked` : "Syncing all pending Automation leads..." });
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-            ({ data } = await api.get(`/integrations/sync/automation/jobs/${jobId}`));
-          }
-          if (data.status === "failed") throw new Error(data.error || "Automation sync failed");
+  const syncAutomationChannel = async (channel, label) => {
+    if (automationSyncControllers.current[channel]) return;
+    const controller = new AbortController();
+    automationSyncControllers.current[channel] = controller;
+    setSyncingAutomation((old) => ({ ...old, [channel]: true }));
+    const url = `/integrations/sync/automation/${channel}`;
+    try {
+      let { data } = await api.post(url, {}, { signal: controller.signal });
+      if (data.job_id) {
+        const jobId = data.job_id;
+        while (data.status === "queued" || data.status === "running") {
+          if (controller.signal.aborted) return;
+          setToast({ type: "success", message: data.total
+            ? `Syncing ${label}: ${data.delivered || 0} accepted; ${data.processed || 0}/${data.total} checked`
+            : `Syncing pending ${label} leads...` });
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          ({ data } = await api.get(`${url}/jobs/${jobId}`, { signal: controller.signal }));
         }
-        const count = data.delivered ?? 0;
-        const remaining = data.remaining ?? 0;
-        const synced = count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}`;
-        const waiting = remaining > 0 ? ` · ${remaining} still waiting — click Sync again` : "";
-        const rejected = data.rejected || 0;
-        const failed = data.failed || 0;
-        const gaveUp = data.gave_up || 0;
-        const errors = rejected || failed || gaveUp ? `; ${rejected} rejected, ${failed} failed, ${gaveUp} gave up` : "";
-        setToast({ type: (remaining > 0 && count === 0) || rejected || failed || gaveUp ? "error" : "success", message: synced + waiting + errors });
-        if (count > 0) load();
-      })
-      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || error?.message || `${label} sync failed` }))
-      .finally(() => setSyncingProduct(""));
+        if (data.status === "failed") throw new Error(data.error || `${label} sync failed`);
+      }
+      const count = data.delivered ?? 0;
+      const remaining = data.remaining ?? 0;
+      const rejected = data.rejected || 0;
+      const failed = data.failed || 0;
+      const gaveUp = data.gave_up || 0;
+      const missingPhone = data.missing_phone || 0;
+      const synced = count > 0 ? `Synced ${count} lead${count === 1 ? "" : "s"} from ${label}` : `No new leads to sync from ${label}`;
+      const waiting = remaining > 0 ? ` ? ${remaining} waiting for retry or another active delivery` : "";
+      const errors = rejected || failed || gaveUp ? `; ${rejected} rejected, ${failed} failed, ${gaveUp} gave up` : "";
+      const incomplete = missingPhone ? `; ${missingPhone} missing a phone number ? add a phone in Automation to sync` : "";
+      setToast({ type: remaining || rejected || failed || gaveUp || missingPhone ? "error" : "success", message: synced + waiting + errors + incomplete });
+      if (count > 0) load();
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setToast({ type: "error", message: error?.response?.data?.message || error?.message || `${label} sync failed` });
+      }
+    } finally {
+      delete automationSyncControllers.current[channel];
+      if (!controller.signal.aborted) setSyncingAutomation((old) => ({ ...old, [channel]: false }));
+    }
   };
 
   const openVoiceSync = () => {
@@ -759,7 +778,11 @@ export default function Leads() {
         {canCreateLead && <button type="button" className="lead-import-action" onClick={openImport}><IconFileImport size={16} />Import CSV</button>}
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
         {can(user, "leads", "create") && <button type="button" onClick={openVoiceSync}>Sync Voice AI</button>}
-        {can(user, "leads", "create") && <button type="button" onClick={() => syncProduct("automation", "Automation")} disabled={syncingProduct === "automation"}>{syncingProduct === "automation" ? "Syncing..." : "Sync Automation"}</button>}
+        {can(user, "leads", "create") && [["chatbot", "Chatbot"], ["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["messenger", "Messenger"]].map(([channel, label]) => (
+          <button key={channel} type="button" title={`Sync ${label} leads from the connected Automation workspace`} onClick={() => syncAutomationChannel(channel, label)} disabled={Boolean(syncingAutomation[channel])}>
+            {syncingAutomation[channel] ? `Syncing ${label}...` : `Sync ${label}`}
+          </button>
+        ))}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>
         {can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>

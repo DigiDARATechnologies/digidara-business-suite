@@ -235,5 +235,49 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
         self.assertEqual(result.status_code,400)
         get.assert_not_called()
 
+
+    @patch("routes.integrations.requests.post")
+    def test_four_automation_buttons_forward_only_the_selected_channel(self, post):
+        for channel in ("chatbot","whatsapp","instagram","messenger"):
+            with self.subTest(channel=channel):
+                post.reset_mock()
+                post.return_value=self._mock_response({"job_id":"job","status":"queued","channel":channel})
+                result=self.client.post(f"/api/integrations/sync/automation/{channel}",json={"tenant_id":"another-tenant","channel":"email"},headers=self.admin_headers)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.get_json()["channel"],channel)
+                self.assertEqual(post.call_args.kwargs["json"],{"tenant_id":"tenant-abc","background":True,"channel":channel})
+                self.assertEqual(post.call_args.kwargs["headers"]["X-Sync-Api-Key"],"chatbot-sync-key")
+
+    @patch("routes.integrations.requests.post")
+    def test_unknown_or_unlinked_channel_never_triggers_delivery(self, post):
+        self.assertEqual(self.client.post("/api/integrations/sync/automation/email",headers=self.admin_headers).status_code,400)
+        db.session.delete(TenantSyncSource.query.filter_by(source_system="chatbot").one());db.session.commit()
+        for channel in ("chatbot","whatsapp","instagram","messenger"):
+            self.assertEqual(self.client.post(f"/api/integrations/sync/automation/{channel}",headers=self.admin_headers).status_code,409)
+        post.assert_not_called()
+
+    @patch("routes.integrations.requests.post")
+    def test_channel_sync_requires_lead_create_permission(self, post):
+        db.session.add(RolePermission(tenant_id=1,role="staff",page_key="leads",action="create",allowed=0))
+        db.session.commit()
+        for channel in ("chatbot","whatsapp","instagram","messenger"):
+            self.assertEqual(self.client.post(f"/api/integrations/sync/automation/{channel}").status_code,401)
+            self.assertEqual(self.client.post(f"/api/integrations/sync/automation/{channel}",headers=self.staff_headers).status_code,403)
+        post.assert_not_called()
+
+    @patch("routes.integrations.requests.get")
+    def test_channel_poll_reports_missing_phone_and_rejects_wrong_channel_job(self, get):
+        job="01234567-1234-1234-1234-012345678901"
+        get.return_value=self._mock_response({"status":"completed","channel":"instagram","delivered":2,"missing_phone":3})
+        result=self.client.get(f"/api/integrations/sync/automation/instagram/jobs/{job}",headers=self.admin_headers)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.get_json()["missing_phone"],3)
+        self.assertEqual(get.call_args.kwargs["params"],{"tenant_id":"tenant-abc"})
+        wrong=self.client.get(f"/api/integrations/sync/automation/messenger/jobs/{job}",headers=self.admin_headers)
+        self.assertEqual(wrong.status_code,404)
+        get.reset_mock()
+        self.assertEqual(self.client.get(f"/api/integrations/sync/automation/email/jobs/{job}",headers=self.admin_headers).status_code,400)
+        get.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
