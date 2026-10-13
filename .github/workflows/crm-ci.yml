@@ -144,7 +144,7 @@ jobs:
 
       - name: Smoke test frontend image
         run: |
-          docker run -d --name crm-frontend-smoke -p 15080:80 digidara-crm-frontend:ci
+          docker run -d --name crm-frontend-smoke -p 15080:8080 digidara-crm-frontend:ci
 
           ok=""
           for i in $(seq 1 15); do
