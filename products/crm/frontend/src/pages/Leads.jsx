@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck } from "@tabler/icons-react";
 import api from "../api/client";
+import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
@@ -628,15 +629,20 @@ export default function Leads() {
     setAutomationSync((old) => ({ ...old, stage: "syncing" }));
     const url = `/integrations/sync/automation/${channel}`;
     try {
-      let { data } = await api.post(url, { tiers: selected }, { signal: controller.signal });
+      let data;
+      if (automationSync.jobId) {
+        data = { job_id: automationSync.jobId, status: "running" };
+      } else {
+        ({ data } = await api.post(url, { tiers: selected }, { signal: controller.signal }));
+      }
       if (data.job_id) {
         const jobId = data.job_id;
-        while (data.status === "queued" || data.status === "running") {
-          if (controller.signal.aborted) return;
-          setAutomationSync((old) => old && { ...old, progress: data });
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-          ({ data } = await api.get(`${url}/jobs/${jobId}`, { signal: controller.signal }));
-        }
+        setAutomationSync((old) => old && { ...old, jobId });
+        data = await pollAutomationSync(data,
+          async () => (await api.get(`${url}/jobs/${jobId}`, { signal: controller.signal })).data,
+          (progress, reconnecting) => setAutomationSync((old) => old && { ...old, progress, reconnecting }),
+          { signal: controller.signal });
+        if (!data) return;
         if (data.status === "failed") throw new Error(data.error || `${label} sync failed`);
       }
       setAutomationSync((old) => old && { ...old, stage: "done", result: data });
@@ -1208,7 +1214,7 @@ function SyncSelectAll({ tiers, setState, available, disabled }) {
 
 function AutomationSyncPanel({ state, setState, onSync, onClose }) {
   if (state.stage === "loading") return <p>Checking {state.label} for waiting leads?</p>;
-  if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p><Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>;
+  if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p>{state.jobId && <><p className="wide">The sync may still be running. Check its progress without starting another sync.</p><Button type="button" onClick={onSync}>Check progress again</Button></>}<Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>;
   if (state.stage === "done") {
     const { delivered = 0, created = 0, updated = 0, accepted = delivered, rejected = 0, failed = 0, gave_up = 0, remaining = 0, remaining_selected = 0, missing_phone = 0 } = state.result;
     return <div className="form-grid">
@@ -1239,7 +1245,8 @@ function AutomationSyncPanel({ state, setState, onSync, onClose }) {
     {counts.missing_phone > 0 && <p className="wide">{counts.missing_phone} lead{counts.missing_phone === 1 ? " is" : "s are"} missing a phone number. Add one in Automation before syncing them.</p>}
     <div className="wide">
       <Button type="button" disabled={!selected || syncing} onClick={onSync}>{syncing ? "Syncing?" : `Sync ${selected} lead${selected === 1 ? "" : "s"}`}</Button>
-      {syncing && <p role="status">{state.progress?.total ? `${state.progress.delivered || 0} accepted; ${state.progress.processed || 0}/${state.progress.total} checked` : "Starting your selected sync?"}</p>}
+      {syncing && <p role="status">{state.progress?.total ? `${state.progress.accepted ?? state.progress.delivered ?? 0} accepted; ${state.progress.rejected || 0} rejected; ${state.progress.failed || 0} failed; ${state.progress.processed || 0}/${state.progress.total} checked` : "Starting your selected sync…"}</p>}
+      {syncing && state.reconnecting && <p role="status">Reconnecting to sync progress. Your sync can continue in the background.</p>}
     </div>
   </div>;
 }

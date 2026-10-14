@@ -152,6 +152,50 @@ class VoiceAILeadIntegrationTestCase(unittest.TestCase):
         acknowledgement.assert_called_once()
 
     @patch("routes.integrations.send_lead_acknowledgement")
+    def test_automation_native_course_maps_to_required_custom_select_both_channels(self, acknowledgement):
+        from models import CompanySettings
+        from services.lead_customization_service import fresh_config
+        configuration = fresh_config()
+        configuration["forms"][0]["fields"].append({"key":"cf_course", "label":"Course Name", "type":"select",
+            "visible":True, "required":True, "options":[{"key":"python", "label":"Python", "active":True}]})
+        db.session.add(CompanySettings(tenant_id=1,lead_customization_json=json.dumps(configuration)))
+        db.session.add(TenantSyncSource(crm_tenant_id=1,source_system="chatbot",source_tenant_id="automation"))
+        db.session.commit()
+        for n,channel in enumerate(("website","whatsapp")):
+            with self.subTest(channel=channel):
+                payload={"source_system":"chatbot", "tenant_id":"automation", "channel":channel,
+                         "event_id":f"migration-{channel}", "external_id":f"migration-{channel}",
+                         "name":"Imported", "phone":f"987654321{n}", "course_name":"Python"}
+                response=self.post(payload)
+                self.assertEqual(response.status_code,201,response.get_json())
+                self.assertEqual(response.get_json()["results"][0]["status"],"accepted")
+        self.assertEqual(Lead.query.count(),2)
+
+    @patch("routes.integrations.send_lead_acknowledgement")
+    def test_historical_import_form_accepts_incomplete_course_without_weakening_default(self, acknowledgement):
+        from models import CompanySettings
+        from services.lead_customization_service import fresh_config
+        from services.historical_import_form import with_historical_import_form
+        configuration=fresh_config()
+        configuration["forms"][0]["fields"].append({"key":"cf_course", "label":"Course Name", "type":"text", "required":True, "visible":True})
+        configuration=with_historical_import_form(configuration)
+        db.session.add(CompanySettings(tenant_id=1,lead_customization_json=json.dumps(configuration)))
+        db.session.add(TenantSyncSource(crm_tenant_id=1,source_system="chatbot",source_tenant_id="automation"))
+        db.session.commit()
+        for n,channel in enumerate(("website","whatsapp")):
+            payload={"source_system":"chatbot", "tenant_id":"automation", "channel":channel,
+                     "event_id":f"historical-{channel}", "external_id":f"historical-{channel}",
+                     "name":"Historical", "phone":f"987654320{n}", "notes":"Original historical note"}
+            self.assertEqual(self.post(payload).status_code,422)
+            payload["lead_form_key"]="historical_import"
+            response=self.post(payload)
+            self.assertEqual(response.status_code,201,response.get_json())
+            lead=Lead.query.filter_by(phone=payload["phone"]).one()
+            self.assertEqual(lead.lead_form_key,"historical_import")
+            self.assertIsNone(lead.course_name)
+            self.assertIn("Original historical note",lead.notes)
+
+    @patch("routes.integrations.send_lead_acknowledgement")
     def test_missing_custom_field_can_be_redelivered_after_config_fix(self, acknowledgement):
         from models import CompanySettings
         from services.lead_customization_service import fresh_config

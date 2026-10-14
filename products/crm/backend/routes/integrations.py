@@ -274,6 +274,33 @@ def _voice_call_notes(existing_notes, data):
     return "\n".join(parts) or None
 
 
+def automation_custom_values(fields, selected_form, supplied):
+    """Map explicit enquiry fields to exact tenant custom labels/options."""
+    if not isinstance(supplied, dict):
+        return supplied
+    values = dict(supplied)
+    for field in (selected_form or {}).get("fields", []):
+        key = field.get("key", "")
+        if not key.startswith("cf_") or key in values:
+            continue
+        native = canonical_field(field.get("label", ""))
+        if native not in {"course_name", "internship_name", "business_name", "business_requirement", "qualification", "program_duration", "city"}:
+            continue
+        value = fields.get(native)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        if field.get("type") == "select":
+            options = [o for o in field.get("options", []) if o.get("active", True) and
+                       value.strip().casefold() in {str(o.get("key", "")).casefold(), str(o.get("label", "")).strip().casefold()}]
+            if len(options) != 1:
+                continue
+            value = options[0]["key"]
+        elif field.get("type") not in {"text", "textarea"}:
+            continue
+        values[key] = value
+    return values
+
+
 def normalize_payload(data, inbound_webhook=False):
     source_system = "webhook" if inbound_webhook else clean(data.get("source_system") or data.get("source") or "whatsapp").lower()
     allowed_sources = current_app.config.get("INTEGRATION_ALLOWED_SOURCES") or ["whatsapp", "chatbot", "website"]
@@ -484,6 +511,14 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
         if preserve_existing and isinstance(custom_data["custom_fields"], dict):
             custom_data["custom_fields"] = {key: value for key, value in custom_data["custom_fields"].items() if value not in (None, "", [])}
         selected_form = form_for_key(configuration, (row.get("lead_form_key") if isinstance(row, dict) else None) or (lead.lead_form_key if lead else None), include_disabled=lead is not None)
+        if incoming_source == "chatbot" and row.get("lead_form_key") == "historical_import":
+            if lead is not None:
+                selected_form = form_for_key(configuration, lead.lead_form_key, include_disabled=True)
+            elif not selected_form or selected_form.get("key") != "historical_import":
+                skipped.append({"index": index, "reason": "Historical import form must be configured before replay"})
+                continue
+        if incoming_source == "chatbot":
+            custom_data["custom_fields"] = automation_custom_values(fields, selected_form, custom_data["custom_fields"])
         if configuration.get("business_neutral") and is_new:
             fields["lead_category"] = "generic"
             fields["service"] = (row.get("service") if isinstance(row, dict) else None) or "General enquiry"
