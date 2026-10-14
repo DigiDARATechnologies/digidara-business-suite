@@ -454,6 +454,22 @@ class CrmOutboxServiceTests(unittest.TestCase):
         self.assertNotIn("blank:", notes)
         self.assertNotIn("missing:", notes)
 
+    def test_historical_enquiry_fields_promoted_without_lifecycle_or_owner(self):
+        for channel in ("website", "whatsapp"):
+            with self.subTest(channel=channel):
+                lead = self._channel_lead(channel)
+                old = {"course_name": "Python", "lead_category": "course", "service": "Python enquiry",
+                       "status": "won", "assigned_to": 99}
+                lead.custom_fields = {"legacy_migration": {"migration":"old-crm-20261014", "old_crm_records": [old]}}
+                payload = crm_outbox_service._build_payload(self.tenant, lead)
+                self.assertEqual("Python", payload["course_name"])
+                self.assertEqual("historical_import", payload["lead_form_key"])
+                self.assertEqual("Python enquiry", payload["service"])
+                self.assertNotIn("status", payload)
+                self.assertNotIn("assigned_to", payload)
+                lead.custom_fields = {"legacy_migration": {"old_crm_records": [old, dict(old, course_name="Other")]}}
+                self.assertNotIn("course_name", crm_outbox_service._build_payload(self.tenant, lead))
+
     def test_lead_without_a_phone_is_not_enqueued(self):
         lead = self._lead(phone=None)
         event_id = crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)

@@ -171,7 +171,7 @@ def _build_notes(lead: Lead) -> str | None:
 
 def _build_payload(tenant: Tenant, lead: Lead) -> dict:
     external_id = f"chatbot:lead:{lead.id}"
-    return {
+    payload = {
         "event_id": f"chatbot.lead.captured:{lead.id}",
         "event_type": "chatbot.lead.captured",
         "source_system": SOURCE_SYSTEM,
@@ -186,6 +186,21 @@ def _build_payload(tenant: Tenant, lead: Lead) -> dict:
         "service": tenant.name or "Website Chat",
         "notes": _build_notes(lead),
     }
+    # Only promote unambiguous historical enquiry data; never choose one of
+    # several old opportunities or translate old owner/status IDs into CRM writes.
+    history = (lead.custom_fields or {}).get("legacy_migration")
+    if isinstance(history, dict) and history.get("migration") == "old-crm-20261014":
+        payload["lead_form_key"] = "historical_import"
+    records = history.get("old_crm_records", []) if isinstance(history, dict) else []
+    if isinstance(records, list) and len(records) == 1 and isinstance(records[0], dict):
+        old = records[0]
+        for key in ("lead_category", "course_name", "internship_name", "business_name",
+                    "business_requirement", "qualification", "program_duration", "city"):
+            if isinstance(old.get(key), str) and old[key].strip():
+                payload[key] = old[key].strip()
+        if isinstance(old.get("service"), str) and old["service"].strip():
+            payload["service"] = old["service"].strip()
+    return payload
 
 
 def enqueue_lead(db: Session, tenant: Tenant, lead: Lead) -> str | None:
