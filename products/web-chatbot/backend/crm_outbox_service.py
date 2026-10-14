@@ -152,9 +152,18 @@ def _build_notes(lead: Lead) -> str | None:
     already_covered = {(lead.name or "").strip(), (lead.email or "").strip(), (lead.phone or "").strip()}
     parts: list[str] = []
     for key, value in (lead.custom_fields or {}).items():
-        value = (value or "").strip() if isinstance(value, str) else value
-        if value and value not in already_covered:
-            parts.append(f"{key}: {value}")
+        if value is None:
+            continue
+        # JSON capture answers and historical CRM metadata can contain nested
+        # objects/lists. Serialize before set membership (dict/list are unhashable)
+        # and retain every value rather than dropping the migration history.
+        if isinstance(value, (dict, list)):
+            rendered = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True)
+        else:
+            rendered = str(value).strip()
+        if rendered and rendered not in already_covered:
+            label = "Legacy CRM migration history" if key == "legacy_migration" else key
+            parts.append(f"{label}: {rendered}")
     if lead.conversation_summary:
         parts.append("Conversation summary: " + lead.conversation_summary)
     return "\n".join(parts) or None

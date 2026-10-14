@@ -422,6 +422,38 @@ class CrmOutboxServiceTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(1, len(list(self.db.scalars(select(CrmOutboxEvent)))))
 
+    def test_migrated_chatbot_and_whatsapp_preserve_nested_history_on_enqueue(self):
+        import copy
+        history = {"source_id": 86, "source_table": "chat_users", "opportunity_conflict": True,
+                   "old_crm_records": [{"id": 9, "status": "won", "notes": "Original note — keep",
+                                        "assigned_to": 3}, {"id": 216, "status": "new"}],
+                   "message_clock_times": ["10:01", "10:02"]}
+        for channel in ("website", "whatsapp"):
+            with self.subTest(channel=channel):
+                lead = self._channel_lead(channel)
+                lead.custom_fields = {"legacy_migration": copy.deepcopy(history)}
+                self.db.commit()
+                event_id = crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)
+                self.db.flush()
+                payload = json.loads(self.db.get(CrmOutboxEvent, event_id).payload_json)
+                self.assertEqual(channel, payload["channel"])
+                prefix = "Legacy CRM migration history: "
+                self.assertTrue(payload["notes"].startswith(prefix))
+                self.assertEqual(history, json.loads(payload["notes"][len(prefix):]))
+                self.assertEqual(history, lead.custom_fields["legacy_migration"])
+                self.assertEqual(event_id, crm_outbox_service.enqueue_lead(self.db, self.tenant, lead))
+
+    def test_structured_custom_answers_and_false_zero_are_not_lost(self):
+        lead = self._lead(custom_fields={"choices": ["A", {"value": "B"}], "details": {"empty": None},
+                                         "count": 0, "consent": False, "blank": " ", "missing": None})
+        notes = crm_outbox_service._build_notes(lead)
+        self.assertIn('"value": "B"', notes)
+        self.assertIn('"empty": null', notes)
+        self.assertIn("count: 0", notes)
+        self.assertIn("consent: False", notes)
+        self.assertNotIn("blank:", notes)
+        self.assertNotIn("missing:", notes)
+
     def test_lead_without_a_phone_is_not_enqueued(self):
         lead = self._lead(phone=None)
         event_id = crm_outbox_service.enqueue_lead(self.db, self.tenant, lead)
