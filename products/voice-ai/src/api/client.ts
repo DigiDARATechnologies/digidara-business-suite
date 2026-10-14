@@ -62,7 +62,11 @@ export function getErrorMessage(error: unknown): string {
       if (messages.length) return messages.join(". ");
       return "Please correct the highlighted fields and try again.";
     }
-    return typeof detail === "string" ? detail : body?.error || body?.message || axiosError.message;
+    if (typeof detail === "string") return detail;
+    if (body?.error || body?.message) return (body.error || body.message) as string;
+    if (!axiosError.response) return "Can't reach DigiDARA right now. Check your internet connection and try again.";
+    if (axiosError.response.status >= 500) return "Something went wrong on our side. Please try again in a moment; if it keeps happening, contact DigiDARA support.";
+    return axiosError.message;
   }
   return error instanceof Error ? error.message : "Something went wrong";
 }

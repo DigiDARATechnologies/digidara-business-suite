@@ -12,7 +12,11 @@ PRO = next(plan for plan in PLAN_CATALOG if plan["code"] == "pro")
 
 def _db(*fetchone_values):
     db = MagicMock()
-    db.cursor.return_value.fetchone.side_effect = list(fetchone_values)
+    values = list(fetchone_values)
+    # plan_for_tenant reads the tenant's plan_code first, then the plan row.
+    if values and isinstance(values[0], dict) and "code" in values[0]:
+        values.insert(0, {"plan_code": values[0]["code"]})
+    db.cursor.return_value.fetchone.side_effect = values
     return db
 
 

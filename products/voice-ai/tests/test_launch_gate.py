@@ -71,3 +71,21 @@ class PendingSignupInsertTest(unittest.TestCase):
             )
         insert = next(c for c in cursor.execute.call_args_list if "INSERT INTO tenants" in c.args[0])
         self.assertEqual("pending_approval", insert.args[1][2])
+
+
+class PlanLookupTest(unittest.TestCase):
+    def test_plan_for_tenant_avoids_cross_collation_join(self):
+        from app.services import plan_service
+        cursor = MagicMock()
+        cursor.fetchone.side_effect = [{"plan_code": "pro"}, {"code": "pro", "campaign_limit": None}]
+        db = MagicMock(); db.cursor.return_value = cursor
+        self.assertEqual("pro", plan_service.plan_for_tenant(db, 7)["code"])
+        for call in cursor.execute.call_args_list:
+            self.assertNotIn("JOIN", call.args[0].upper())
+
+    def test_trial_tenant_has_no_paid_plan(self):
+        from app.services import plan_service
+        cursor = MagicMock(); cursor.fetchone.return_value = None
+        db = MagicMock(); db.cursor.return_value = cursor
+        self.assertIsNone(plan_service.plan_for_tenant(db, 7))
+        self.assertEqual(1, cursor.execute.call_count)

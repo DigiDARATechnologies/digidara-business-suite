@@ -29,11 +29,16 @@ class PlanLimitError(Exception):
 
 def plan_for_tenant(db: Any, tenant_id: int) -> Optional[dict]:
     cursor = db.cursor()
+    # Two lookups instead of a JOIN: tenants and plans use different column
+    # collations on the server, and comparing them raises MySQL error 1267.
     cursor.execute(
-        """SELECT p.* FROM tenants t JOIN plans p ON p.code=t.plan_code
-           WHERE t.id=%s AND t.subscription_status='active'""",
+        "SELECT plan_code FROM tenants WHERE id=%s AND subscription_status='active'",
         (tenant_id,),
     )
+    tenant = cursor.fetchone()
+    if not isinstance(tenant, dict) or not tenant.get("plan_code"):
+        return None
+    cursor.execute("SELECT * FROM plans WHERE code=%s", (tenant["plan_code"],))
     row = cursor.fetchone()
     return row if isinstance(row, dict) else None
 
