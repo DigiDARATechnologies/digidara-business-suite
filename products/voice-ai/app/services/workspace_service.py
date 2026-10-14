@@ -99,8 +99,9 @@ def create_workspace_with_admin(
             cursor.execute(
                 "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
                 "current_period_end,monthly_call_limit,monthly_minute_limit) "
-                "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s,%s)",
-                (tenant_name.strip(), slug, trial_days, trial_calls, entitlement_service.trial_minutes()),
+                "VALUES (%s,%s,'active',%s,NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s,%s)",
+                (tenant_name.strip(), slug, entitlement_service.new_workspace_status(), trial_days, trial_calls,
+                 entitlement_service.trial_minutes()),
             )
             tenant_id = int(cursor.lastrowid)
 
@@ -194,8 +195,9 @@ def find_or_create_user_via_google(db, *, email: str, full_name: str) -> dict:
         cursor.execute(
             "INSERT INTO tenants (name,slug,status,subscription_status,current_period_start,"
             "current_period_end,monthly_call_limit,monthly_minute_limit) "
-            "VALUES (%s,%s,'active','trialing',NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s,%s)",
-            (tenant_name, slug, trial_days, trial_calls, entitlement_service.trial_minutes()),
+            "VALUES (%s,%s,'active',%s,NOW(),DATE_ADD(NOW(),INTERVAL %s DAY),%s,%s)",
+            (tenant_name, slug, entitlement_service.new_workspace_status(), trial_days, trial_calls,
+             entitlement_service.trial_minutes()),
         )
         tenant_id = int(cursor.lastrowid)
         cursor.execute(

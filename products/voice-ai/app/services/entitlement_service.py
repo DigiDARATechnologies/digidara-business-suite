@@ -52,6 +52,20 @@ def trial_minutes() -> int:
     return _env_int("TRIAL_MINUTE_LIMIT", DEFAULT_TRIAL_MINUTE_LIMIT)
 
 
+PENDING_APPROVAL = "pending_approval"
+
+
+def signup_approval_required() -> bool:
+    """While SIGNUP_APPROVAL_REQUIRED is on, new self-service workspaces cannot
+    place calls until a DigiDARA admin approves them (pre-launch promotion)."""
+    return os.getenv("SIGNUP_APPROVAL_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def new_workspace_status() -> str:
+    """subscription_status for a newly created self-service workspace."""
+    return PENDING_APPROVAL if signup_approval_required() else "trialing"
+
+
 def _strict_period() -> bool:
     return os.getenv("ENTITLEMENT_STRICT_PERIOD", "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -86,6 +100,8 @@ def check_call_quota(db, tenant_id: int) -> Optional[str]:
     if not org:
         return "subscription_inactive"
     status = org.get("subscription_status")
+    if status == PENDING_APPROVAL:
+        return "approval_pending"
     if status not in ACTIVE_STATUSES:
         return "subscription_inactive"
 

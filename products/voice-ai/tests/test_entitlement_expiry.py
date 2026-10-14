@@ -115,16 +115,15 @@ class NewWorkspacesGetATrialTests(unittest.TestCase):
                 cursor.lastrowid = 3
 
         cursor.execute.side_effect = execute
-        with patch.object(workspace_service, "hash_password", return_value="hash"), patch.dict(os.environ, {"TRIAL_DAYS": "10", "TRIAL_CALL_LIMIT": "40"}):
+        with patch.object(workspace_service, "hash_password", return_value="hash"), patch.dict(os.environ, {"TRIAL_DAYS": "10", "TRIAL_CALL_LIMIT": "40", "SIGNUP_APPROVAL_REQUIRED": ""}):
             workspace_service.create_workspace_with_admin(
                 db, tenant_name="Acme", workspace_slug="acme", admin_name="A", admin_email="a@acme.example", admin_password="x" * 12,
             )
         insert = next(c for c in cursor.execute.call_args_list if "INSERT INTO tenants" in c.args[0])
         sql, params = insert.args
-        self.assertIn("'trialing'", sql)
         self.assertIn("current_period_end", sql)
         self.assertIn("DATE_ADD(NOW(),INTERVAL %s DAY)", sql)
-        self.assertEqual(("Acme", "acme", 10, 40, 50), params)  # + trial minutes
+        self.assertEqual(("Acme", "acme", "trialing", 10, 40, 50), params)  # + trial minutes
 
 
 if __name__ == "__main__":

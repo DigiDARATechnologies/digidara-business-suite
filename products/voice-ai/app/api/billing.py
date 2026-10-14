@@ -11,6 +11,7 @@ tenant-scoped router in this codebase.
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -125,10 +126,24 @@ def get_subscription(admin: dict = Depends(current_admin), db=Depends(get_db)):
     )
 
 
+def checkout_enabled() -> bool:
+    """Online checkout is off while Razorpay runs on test keys (a test card would
+    otherwise activate a real plan for free). BILLING_CHECKOUT_ENABLED overrides."""
+    flag = os.getenv("BILLING_CHECKOUT_ENABLED", "").strip().lower()
+    if flag:
+        return flag in {"1", "true", "yes", "on"}
+    return not (os.getenv("RAZORPAY_KEY_ID") or "").strip().startswith("rzp_test_")
+
+
+CHECKOUT_CLOSED_MESSAGE = "Online payment is opening soon. Please contact DigiDARA to upgrade your plan."
+
+
 @router.post("/checkout", response_model=CheckoutOut, summary="Start a Razorpay subscription checkout")
 def create_checkout(
     body: CheckoutRequest, admin: dict = Depends(current_admin), db=Depends(get_db)
 ):
+    if not checkout_enabled():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CHECKOUT_CLOSED_MESSAGE)
     cursor = db.cursor()
     cursor.execute(
         "SELECT razorpay_plan_id FROM plans WHERE code=%s AND is_active=TRUE", (body.plan_code,)

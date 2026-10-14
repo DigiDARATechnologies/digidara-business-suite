@@ -180,6 +180,15 @@ def start_outbound_call(
         }
 
     quota_block = entitlement_service.check_call_quota(db, tenant_id)
+    if quota_block == "approval_pending":
+        return {
+            "message": "Your workspace is awaiting approval from DigiDARA before it can place calls. We will contact you shortly.",
+            "provider": provider.name,
+            "provider_call_id": None,
+            "request_id": None,
+            "call_sid": None,
+            "status": "approval_pending",
+        }
     if quota_block == "subscription_inactive":
         return {
             "message": "This workspace's subscription is not active; call not placed.",
