@@ -38,9 +38,11 @@ class LeadSummaryTests(EngineBase):
         self.assertGreater(lead.summary_message_count, 0)
         summarize.assert_called_once()
         self.assertIn("Maldives for 2", summarize.call_args.args[0])
-        # the summary call is charged like any other
-        self.assertTrue(any(u.input_tokens == 120 for u in self.db.scalars(select(TokenUsage))))
-        self.assertLess(self.balance(), before)
+        # the summary call is logged, but it is background work, not a customer reply
+        summary_rows = [u for u in self.db.scalars(select(TokenUsage)) if u.input_tokens == 120]
+        self.assertEqual(1, len(summary_rows))
+        self.assertFalse(summary_rows[0].is_reply)
+        self.assertEqual(self.balance(), before)  # no pack replies spent during the trial
 
     def test_no_summary_before_any_contact_or_score(self):
         conv = self.conversation()

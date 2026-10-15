@@ -51,10 +51,10 @@ class HumanReplyTests(unittest.TestCase):
         res = self.client.post("/api/auth/signup", json={"business_name": name, "email": f"hr-{uuid.uuid4().hex}@example.com", "password": "Passw0rd!x"})
         headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
         tenant_id = self.client.get("/api/auth/tenant", headers=headers).json()["id"]
-        with SessionLocal() as db:  # Instagram/Messenger bots need the Pro plan
+        with SessionLocal() as db:  # three social channels need Premium
             from models import Tenant
             tenant = db.get(Tenant, tenant_id)
-            tenant.plan, tenant.subscription_status = "pro", "active"
+            tenant.plan, tenant.subscription_status = "premium", "active"
             db.commit()
         user_id = self.client.get("/api/auth/me", headers=headers)
         return headers, tenant_id, user_id.json().get("email")

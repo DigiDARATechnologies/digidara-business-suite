@@ -11,7 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from auth import AuthenticatedUser, current_user
-from billing_plans import TRIAL_TOKENS
+from billing_plans import TRIAL_REPLIES
+import billing_service
 from database import get_db
 from models import Agent, Conversation, Lead, Message, Tenant, TokenUsage
 
@@ -76,6 +77,7 @@ class OverviewOut(BaseModel):
     avg_tokens_per_reply: int
     # Rough days of credit left at the period's average daily burn; null when
     # there was no usage to extrapolate from.
+    unlimited: bool = False
     days_of_credit_left: int | None
     series: list[DayPoint]
     agents: list[AgentStats]
@@ -117,7 +119,8 @@ def overview(
     since = today - timedelta(days=days - 1)
     prev_since = since - timedelta(days=days)
 
-    balance = int(db.scalar(select(Tenant.token_balance).where(Tenant.id == tid)) or 0)
+    reply_state = billing_service.reply_status(db, tid)
+    balance = reply_state["left"] or 0  # AI replies left this month
 
     tokens_used = _tokens(db, tid, since)
     in_out = db.execute(
@@ -127,7 +130,12 @@ def overview(
             func.count(),
         ).where(TokenUsage.tenant_id == tid, TokenUsage.created_at >= since)
     ).one()
-    input_tokens, output_tokens, ai_replies = int(in_out[0]), int(in_out[1]), int(in_out[2])
+    replies_in_range = int(db.scalar(
+        select(func.count()).select_from(TokenUsage).where(
+            TokenUsage.tenant_id == tid, TokenUsage.created_at >= since, TokenUsage.is_reply.is_(True))
+    ) or 0)
+    input_tokens, output_tokens = int(in_out[0]), int(in_out[1])
+    ai_replies = replies_in_range
 
     conversations = _count(db, Conversation, tid, since)
     leads_total = _count(db, Lead, tid, since)
@@ -229,11 +237,12 @@ def overview(
 
     recent = db.scalars(select(Lead).where(Lead.tenant_id == tid).order_by(Lead.created_at.desc()).limit(5))
 
-    daily_burn = tokens_used / days if tokens_used else 0
+    daily_burn = ai_replies / days if ai_replies else 0  # replies per day
     return OverviewOut(
         days=days,
         balance_tokens=balance,
-        trial_tokens=TRIAL_TOKENS,
+        unlimited=reply_state["unlimited"],
+        trial_tokens=TRIAL_REPLIES,
         tokens_used=tokens_used,
         tokens_used_prev=_tokens(db, tid, prev_since, since),
         input_tokens=input_tokens,
@@ -248,7 +257,7 @@ def overview(
         won_leads=won,
         conversion_rate=round(won / all_leads * 100, 1) if all_leads else 0.0,
         avg_tokens_per_reply=round(tokens_used / ai_replies) if ai_replies else 0,
-        days_of_credit_left=int(balance // daily_burn) if daily_burn and balance > 0 else (0 if daily_burn else None),
+        days_of_credit_left=None if reply_state["unlimited"] else (int(balance // daily_burn) if daily_burn and balance > 0 else (0 if daily_burn else None)),
         series=series,
         agents=agent_stats,
         leads_by_stage=[CountItem(key=s, count=int(stage_counts.get(s, 0))) for s in STAGES],

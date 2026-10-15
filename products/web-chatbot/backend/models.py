@@ -1,12 +1,12 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.mysql import DATETIME as MySQLDateTime
 from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from billing_plans import TRIAL_TOKENS
+from billing_plans import TRIAL_DAYS, TRIAL_TOKENS
 from database import Base
 
 
@@ -30,12 +30,18 @@ class Tenant(Base):
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Safe to expose in a widget script; never use the internal tenant id publicly.
     widget_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, default=lambda: uuid.uuid4().hex)
-    # Prepaid AI credit, in tokens (input + output). Every AI call decrements
-    # it (billing_service.record_usage); at <= 0 the agents stop replying.
-    # New tenants start with the free trial grant.
+    # Carry-over pack replies (the column name predates selling replies instead
+    # of tokens). Used only after the month's plan replies run out
+    # (billing_service.record_usage).
     token_balance: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=TRIAL_TOKENS, server_default=str(TRIAL_TOKENS)
     )
+    # 14-day trial (Pro limits, TRIAL_REPLIES) for self-service signups.
+    trial_ends_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, default=lambda: datetime.utcnow() + timedelta(days=TRIAL_DAYS)
+    )
+    # Paid add-on: social channels beyond the plan's included ones.
+    extra_channel_slots: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
     users: Mapped[list["User"]] = relationship(back_populates="tenant")
@@ -208,6 +214,9 @@ class TokenUsage(Base):
     provider: Mapped[str] = mapped_column(String(20), nullable=False)
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    # True for an AI reply to a customer (counts against the plan's replies);
+    # False for background AI work such as lead summaries.
+    is_reply: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 

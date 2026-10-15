@@ -157,9 +157,13 @@ class EngineBehaviourTests(EngineBase):
                 patch("knowledge_service.embed_texts", side_effect=lambda t: [[0.1, 0.2] for _ in t]), \
                 fake_llm(completion("", tool_calls=[SAVE_LEAD], tokens=(100, 20)), completion("Saved, thanks!", tokens=(150, 30))):
             reply = ai_engine.generate_agent_reply(self.db, self.agent, conv, "I want the Maldives, call me", "website")
-        # rewrite (3+1) + tool round (100+20) + final (150+30)
-        self.assertEqual(4 + 120 + 180, before - self.balance())
-        self.assertEqual(3, len(list(self.db.scalars(select(TokenUsage)))))
+        # rewrite (3+1) + tool round (100+20) + final (150+30): every call is logged,
+        # but the customer got one reply, so exactly one row counts as a reply.
+        rows = list(self.db.scalars(select(TokenUsage)))
+        self.assertEqual(3, len(rows))
+        self.assertEqual(4 + 120 + 180, sum(r.input_tokens + r.output_tokens for r in rows))
+        self.assertEqual(1, sum(1 for r in rows if r.is_reply))
+        self.assertEqual(before, self.balance())  # trial replies, not pack replies
         self.assertEqual(304, reply.input_tokens + reply.output_tokens)
         self.assertEqual("retrieval", reply.mode)
 
@@ -173,6 +177,8 @@ class EngineBehaviourTests(EngineBase):
         self.assertEqual(2, len(message.retrieved_chunk_ids))
 
     def test_out_of_credit_skips_the_model_but_keeps_the_visitor_message(self):
+        from datetime import datetime, timedelta
+        self.tenant.trial_ends_at = datetime.utcnow() - timedelta(days=1)
         self.tenant.token_balance = 0
         self.db.commit()
         conv = self.conversation()
@@ -299,7 +305,9 @@ class StreamingEngineTests(EngineBase):
             events = list(ai_engine.stream_agent_reply(self.db, self.agent, conv, "hi", "website"))
         self.assertEqual(["delta", "delta", "done"], [e["type"] for e in events])
         self.assertEqual("Hello there", events[-1]["reply"].text)
-        self.assertEqual(60, before - self.balance())
+        rows = list(self.db.scalars(select(TokenUsage)))
+        self.assertEqual(60, sum(r.input_tokens + r.output_tokens for r in rows))
+        self.assertEqual(1, sum(1 for r in rows if r.is_reply))
         self.assertEqual("Hello there", self.db.scalar(select(Message).where(Message.sender == "agent")).text)
 
     def test_text_streamed_before_a_tool_call_is_reset(self):

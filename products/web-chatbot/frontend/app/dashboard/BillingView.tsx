@@ -21,8 +21,10 @@ const CHANNEL_NAMES: Record<string, string> = { website: "Website chat", whatsap
 
 function planPerks(plan: Plan): string[] {
   return [
-    `${formatCompact(plan.tokens)} AI tokens every month`,
-    plan.channels.map((c) => CHANNEL_NAMES[c] || c).join(" + "),
+    `${plan.replies.toLocaleString("en-IN")} AI replies every month`,
+    plan.social_channels >= 3
+      ? "Website chat + WhatsApp, Instagram & Messenger"
+      : `Website chat + ${plan.social_channels} channel${plan.social_channels === 1 ? "" : "s"} of your choice`,
     plan.documents == null ? "Unlimited knowledge documents" : `${plan.documents} knowledge documents`,
     "Lead capture + Sync to DigiDARA CRM",
     "Human handoff & replies",
@@ -30,11 +32,11 @@ function planPerks(plan: Plan): string[] {
 }
 import { fetchOverview, Overview } from "../../lib/overview";
 
-function perMillion(pack: Pack): string {
-  return formatInr(Math.round((pack.amount_paise / pack.tokens) * 1_000_000));
+function perReplyPrice(pack: Pack): string {
+  return `₹${(pack.amount_paise / 100 / pack.replies).toFixed(2)}`;
 }
 
-const PACK_PERKS = ["Never expires", "All channels & agents", "Instant top-up"];
+const PACK_PERKS = ["Never expires", "Used after your plan's monthly replies", "Instant top-up"];
 
 export default function BillingView({
   token,
@@ -76,7 +78,7 @@ export default function BillingView({
     try {
       const paid = await subscribePlan(token, plan, email);
       if (paid) {
-        setNotice({ ok: true, text: `Payment received — ${plan.label} activates in a moment and ${formatCompact(plan.tokens)} tokens are added.` });
+        setNotice({ ok: true, text: `Payment received — ${plan.label} activates in a moment with ${plan.replies.toLocaleString("en-IN")} AI replies a month.` });
         setTimeout(() => { reload(); onBalanceChange(); }, 4000);
       }
     } catch (e) {
@@ -104,7 +106,7 @@ export default function BillingView({
     try {
       const paid = await buyPack(token, pack, email);
       if (paid) {
-        setNotice({ ok: true, text: `Payment received — ${formatCompact(pack.tokens)} tokens added to your balance.` });
+        setNotice({ ok: true, text: `Payment received — ${pack.replies.toLocaleString("en-IN")} AI replies added.` });
         reload();
         onBalanceChange();
       }
@@ -124,13 +126,15 @@ export default function BillingView({
     );
   }
 
-  const balance = billing.balance_tokens;
-  const out = balance <= 0;
+  const balance = billing.balance_tokens; // AI replies left this month (plan + packs)
+  const unlimited = billing.unlimited;
+  const out = !unlimited && balance <= 0;
   const totalUsed = usage?.tokens_used ?? 0;
-  const pct = balance + totalUsed > 0 ? (Math.max(0, balance) / (Math.max(0, balance) + totalUsed)) * 100 : 100;
-  // Rough "what does this buy" figure, from the account's own average (or a
-  // typical ~1,500-token reply when there's no history yet).
-  const perReply = usage && usage.avg_tokens_per_reply > 0 ? usage.avg_tokens_per_reply : 1500;
+  const allowance = billing.reply_allowance ?? 0;
+  const planLeft = Math.max(0, allowance - billing.replies_used);
+  const pct = unlimited ? 100 : allowance + billing.pack_replies > 0 ? (balance / (allowance + billing.pack_replies)) * 100 : 0;
+  const slots = billing.channel_slots;
+  const extraChannel = formatInr(billing.extra_channel_price_paise);
 
   return (
     <div className="flex flex-col gap-5">
@@ -155,18 +159,26 @@ export default function BillingView({
             <span className="text-[10px] text-fg-3">remaining</span>
           </Ring>
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">Token credit balance</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-3">AI replies left this month</p>
             <p className={`mt-1 text-4xl font-black tabular-nums tracking-tight sm:text-5xl ${out ? "text-rose-600 dark:text-rose-300" : "text-fg"}`}>
-              {Math.max(0, balance).toLocaleString()}
-              <span className="ml-2 text-base font-semibold text-fg-3">tokens</span>
+              {unlimited ? "Unlimited" : Math.max(0, balance).toLocaleString("en-IN")}
+              {!unlimited && <span className="ml-2 text-base font-semibold text-fg-3">replies</span>}
             </p>
             <p className="mt-2 max-w-xl text-sm text-fg-2">
-              {out
-                ? "You're out of credits, so your agents aren't replying. Leads are still captured. Add credits below to resume instantly."
-                : usage?.days_of_credit_left != null
-                  ? `At your ${days}-day average this lasts about ${usage.days_of_credit_left} more day${usage.days_of_credit_left === 1 ? "" : "s"} — roughly ${Math.floor(balance / perReply).toLocaleString()} AI replies.`
-                  : `New accounts start with ${billing.trial_tokens.toLocaleString()} free tokens. Credits never expire — pay only for what you use.`}
+              {unlimited
+                ? "This workspace has no reply limit."
+                : out
+                  ? "You've used all your AI replies, so your agents aren't replying. Leads are still captured. Buy a reply pack or upgrade your plan to resume."
+                  : `${planLeft.toLocaleString("en-IN")} of ${allowance.toLocaleString("en-IN")} plan replies left this month` +
+                    (billing.pack_replies ? ` + ${billing.pack_replies.toLocaleString("en-IN")} pack replies` : "") +
+                    (billing.trial_ends_at ? ` · free trial ends ${new Date(billing.trial_ends_at + "Z").toLocaleDateString()}` : "") +
+                    ". Plan replies reset on the 1st of each month."}
             </p>
+            {slots != null && (
+              <p className="mt-1 text-xs text-fg-3">
+                Channels: website chat + {billing.channels_used} of {slots} social channel{slots === 1 ? "" : "s"} in use.
+              </p>
+            )}
           </div>
         </div>
       </Glass>
@@ -179,7 +191,7 @@ export default function BillingView({
             <p className="text-xs text-fg-3">
               {billing.subscription_status === "active"
                 ? `You're on ${billing.plans.find((p) => p.code === billing.plan)?.label ?? billing.plan}${billing.current_period_end ? ` · renews ${new Date(billing.current_period_end + "Z").toLocaleDateString()}` : ""}.`
-                : "Tokens are added every month. Prices exclude 18% GST."}
+                : "AI replies reset every month. Prices exclude 18% GST."}
             </p>
           </div>
           {billing.subscription_status === "active" && (
@@ -214,15 +226,30 @@ export default function BillingView({
         </div>
       </div>
 
+      {/* ── Extra channel add-on ── */}
+      <div className="rounded-2xl border border-line p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-base font-bold text-fg">
+            Extra channel <span className="ml-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Add-on</span>
+          </h3>
+          <p className="text-2xl font-black text-fg">{extraChannel}<span className="ml-1 text-sm font-semibold text-fg-3">/month per channel</span></p>
+        </div>
+        <ul className="mt-3 flex flex-col gap-1.5 text-xs text-fg-2">
+          <li>✓ Add WhatsApp, Instagram or Messenger without upgrading your plan</li>
+          <li>✓ Available on Starter and Pro</li>
+        </ul>
+        <p className="mt-3 text-xs text-fg-3">To add a channel, contact DigiDARA.</p>
+      </div>
+
       {/* ── Packs ── */}
       <div>
         <div className="mb-4">
-          <h3 className="text-base font-bold text-fg">Top up tokens</h3>
-          <p className="text-xs text-fg-3">One-time packs, on any plan. Never expire.</p>
+          <h3 className="text-base font-bold text-fg">Extra AI replies</h3>
+          <p className="text-xs text-fg-3">One-time packs, on any plan. Used after your plan&apos;s monthly replies run out. Never expire.</p>
         </div>
         {!billing.razorpay_configured && (
           <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-            Online payment is opening soon. To choose a plan or buy tokens, contact DigiDARA.
+            Online payment is opening soon. To choose a plan or buy replies, contact DigiDARA.
           </p>
         )}
         <div className="grid gap-5 pt-3 sm:grid-cols-3">
@@ -241,10 +268,8 @@ export default function BillingView({
               <div className="flex flex-1 flex-col rounded-[15px] bg-pack p-6">
                 <p className="text-sm font-semibold text-indigo-600 dark:text-indigo-300">{p.label}</p>
                 <p className="mt-3 text-4xl font-black tracking-tight text-fg">{formatInr(p.amount_paise)}</p>
-                <p className="mt-1 text-sm font-semibold text-fg-2">{p.tokens.toLocaleString()} tokens</p>
-                <p className="text-xs text-fg-3">
-                  ≈ {Math.floor(p.tokens / perReply).toLocaleString()} AI replies · {perMillion(p)} / 1M
-                </p>
+                <p className="mt-1 text-sm font-semibold text-fg-2">{p.replies.toLocaleString("en-IN")} AI replies</p>
+                <p className="text-xs text-fg-3">{perReplyPrice(p)} per reply</p>
                 <ul className="my-5 flex flex-col gap-2 text-xs text-fg-2">
                   {PACK_PERKS.map((perk) => (
                     <li key={perk} className="flex items-center gap-2">
@@ -266,7 +291,7 @@ export default function BillingView({
                   }`}
                 >
                   {buying === p.id && <Spinner />}
-                  {buying === p.id ? "Opening payment…" : "Buy credits"}
+                  {buying === p.id ? "Opening payment…" : !billing.razorpay_configured ? "Contact DigiDARA" : "Buy replies"}
                 </button>
               </div>
             </div>
@@ -369,7 +394,7 @@ export default function BillingView({
                 <tr>
                   <th className="pb-3 font-semibold">Date</th>
                   <th className="pb-3 font-semibold">Pack</th>
-                  <th className="pb-3 text-right font-semibold">Tokens</th>
+                  <th className="pb-3 text-right font-semibold">Replies</th>
                   <th className="pb-3 text-right font-semibold">Amount</th>
                   <th className="pb-3 text-right font-semibold">Status</th>
                 </tr>

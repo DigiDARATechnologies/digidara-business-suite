@@ -76,6 +76,6 @@ def refresh_lead_summary(
         return False
     lead.conversation_summary = text[:2000]
     lead.summary_message_count = total
-    record_usage(db, tenant_id=lead.tenant_id, agent_id=agent.id, conversation_id=conversation.id, usage=usage)
+    record_usage(db, tenant_id=lead.tenant_id, agent_id=agent.id, conversation_id=conversation.id, usage=usage, reply=False)
     db.commit()
     return True

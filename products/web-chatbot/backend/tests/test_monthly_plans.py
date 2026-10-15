@@ -1,4 +1,4 @@
-"""Monthly plans: channel gating, document limit, subscription webhook credits."""
+"""Monthly plans: AI replies, channel slots (+ paid extra channels), documents, subscription webhook."""
 import hashlib
 import hmac
 import json
@@ -39,22 +39,49 @@ class MonthlyPlanTests(unittest.TestCase):
         return self.client.post("/api/agents", json={"name": f"{channel} bot", "channel": channel, "tone": "x"}, headers=self.headers)
 
     def test_catalogue_matches_the_approved_prices(self):
-        self.assertEqual([(p["code"], p["amount_paise"] // 100, p["tokens"]) for p in PLANS],
-                         [("starter", 499, 1_000_000), ("pro", 1499, 4_000_000), ("premium", 3499, 12_000_000)])
+        self.assertEqual(
+            [(p["code"], p["amount_paise"] // 100, p["replies"], p["social_channels"], p["documents"]) for p in PLANS],
+            [("starter", 499, 1_500, 1, 20), ("pro", 1499, 6_000, 2, 100), ("premium", 3499, 20_000, 3, None)],
+        )
 
-    def test_starter_gets_website_and_whatsapp_but_not_instagram(self):
+    def _slots(self, extra):
+        with SessionLocal() as db:
+            db.get(Tenant, self.tenant_id).extra_channel_slots = extra
+            db.commit()
+
+    def test_starter_gets_website_plus_one_channel_of_choice(self):
+        self._set_plan("starter")
         self.assertEqual(self._agent("website").status_code, 201)
-        self.assertEqual(self._agent("whatsapp").status_code, 201)
-        response = self._agent("instagram")
+        self.assertEqual(self._agent("instagram").status_code, 201)  # any one channel, not just WhatsApp
+        response = self._agent("whatsapp")
         self.assertEqual(response.status_code, 402)
-        self.assertIn("Pro", response.json()["detail"])
+        self.assertIn("extra channel", response.json()["detail"])
 
-    def test_pro_unlocks_instagram_and_messenger(self):
-        self._set_plan("pro")
+    def test_a_paid_extra_channel_avoids_upgrading(self):
+        self._set_plan("starter")
+        self._slots(1)
         self.assertEqual(self._agent("instagram").status_code, 201)
         self.assertEqual(self._agent("messenger").status_code, 201)
+        self.assertEqual(self._agent("whatsapp").status_code, 402)
+
+    def test_trial_and_pro_get_two_channels_premium_all_three(self):
+        # a new signup is on the 14-day trial, which has Pro limits
+        self.assertEqual(self._agent("whatsapp").status_code, 201)
+        self.assertEqual(self._agent("instagram").status_code, 201)
+        self.assertEqual(self._agent("messenger").status_code, 402)
+        self._set_plan("premium")
+        self.assertEqual(self._agent("messenger").status_code, 201)
+
+    def test_legacy_workspace_is_unlimited(self):
+        with SessionLocal() as db:
+            tenant = db.get(Tenant, self.tenant_id)
+            tenant.plan, tenant.subscription_status = "legacy", "none"
+            db.commit()
+        for channel in ("whatsapp", "instagram", "messenger"):
+            self.assertEqual(self._agent(channel).status_code, 201)
 
     def test_document_limit_counts_new_names_only(self):
+        self._set_plan("starter")
         agent_id = self._agent("website").json()["id"]
         with SessionLocal() as db:
             for i in range(20):
@@ -77,18 +104,21 @@ class MonthlyPlanTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": WH_SECRET}):
             return self.client.post("/api/billing/webhook", content=body, headers={"X-Razorpay-Signature": sig, "Content-Type": "application/json"})
 
-    def test_each_paid_month_credits_the_plan_tokens_once(self):
+    def test_each_paid_month_activates_the_plan_replies_once(self):
+        import billing_service
         with SessionLocal() as db:
             before = db.get(Tenant, self.tenant_id).token_balance
         self._webhook("subscription.charged")
         self._webhook("subscription.charged")  # retried delivery
         with SessionLocal() as db:
             tenant = db.get(Tenant, self.tenant_id)
-            self.assertEqual(tenant.token_balance - before, 4_000_000)
             self.assertEqual((tenant.plan, tenant.subscription_status), ("pro", "active"))
-        self._webhook("subscription.charged", payment_id="pay_2")  # next month
-        with SessionLocal() as db:
-            self.assertEqual(db.get(Tenant, self.tenant_id).token_balance - before, 8_000_000)
+            # plan replies are a monthly allowance, not added to the pack-reply balance
+            self.assertEqual(tenant.token_balance, before)
+            self.assertEqual(billing_service.reply_allowance(tenant), 6_000)
+        data = self.client.get("/api/billing", headers=self.headers).json()
+        self.assertEqual(data["reply_allowance"], 6_000)
+        self.assertEqual(data["channel_slots"], 2)
 
     def test_billing_shows_plans_and_subscribing_needs_a_razorpay_plan(self):
         data = self.client.get("/api/billing", headers=self.headers).json()

@@ -94,7 +94,7 @@ def signup(
     if db.scalar(select(User).where(User.email == email)) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists")
 
-    tenant = Tenant(name=body.business_name, plan="free")
+    tenant = Tenant(name=body.business_name, plan="free")  # model default starts the 14-day trial
     db.add(tenant)
     db.flush()
 

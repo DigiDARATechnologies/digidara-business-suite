@@ -123,7 +123,7 @@ def _link_identity(db: Session, user: User, identity: dict) -> None:
 
 
 def _create_business(db: Session, business_name: str, email: str) -> User:
-    tenant = Tenant(name=business_name, plan="free")
+    tenant = Tenant(name=business_name, plan="free")  # model default starts the 14-day trial
     db.add(tenant)
     db.flush()
     # Google-only owners get an unusable random password; "Forgot password"

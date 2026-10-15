@@ -18,11 +18,11 @@ import uuid
 from datetime import datetime, timezone
 
 import httpx
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ai_client import ChatUsage
-from billing_plans import get_pack
+from billing_plans import TRIAL_REPLIES, get_pack, get_plan
 from email_client import send_email
 from models import BillingTransaction, Tenant, TokenUsage, User
 
@@ -59,18 +59,71 @@ def billing_enforced() -> bool:
     return os.environ.get("BILLING_ENFORCED", "1").strip().lower() not in ("0", "false", "off", "no")
 
 
+def month_start(now: datetime | None = None) -> datetime:
+    now = now or datetime.utcnow()
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def replies_used(db: Session, tenant_id: str, since: datetime | None = None) -> int:
+    """AI replies to customers this calendar month (lead summaries etc. excluded)."""
+    return int(db.scalar(
+        select(func.count()).select_from(TokenUsage).where(
+            TokenUsage.tenant_id == tenant_id, TokenUsage.is_reply.is_(True),
+            TokenUsage.created_at >= (since or month_start()),
+        )
+    ) or 0)
+
+
+def reply_allowance(tenant: Tenant | None) -> int | None:
+    """This month's plan replies (None = unlimited)."""
+    if tenant is None:
+        return 0
+    if tenant.plan == "legacy":
+        return None
+    if tenant.subscription_status == "active":
+        plan = get_plan(tenant.plan)
+        return plan["replies"] if plan else 0
+    if tenant.trial_ends_at and tenant.trial_ends_at > datetime.utcnow():
+        return TRIAL_REPLIES
+    return 0
+
+
+def reply_status(db: Session, tenant_id: str) -> dict:
+    """Plan replies used/left this month plus carry-over pack replies."""
+    tenant = db.get(Tenant, tenant_id)
+    allowance = reply_allowance(tenant)
+    used = replies_used(db, tenant_id)
+    credits = max(0, int(getattr(tenant, "token_balance", 0) or 0))
+    if allowance is None:
+        return {"unlimited": True, "allowance": None, "used": used, "credits": credits, "left": None}
+    return {"unlimited": False, "allowance": allowance, "used": used, "credits": credits,
+            "left": max(0, allowance - used) + credits}
+
+
+def replies_left(db: Session, tenant_id: str) -> int | None:
+    return reply_status(db, tenant_id)["left"]
+
+
 def has_credit(db: Session, tenant_id: str) -> bool:
-    return not billing_enforced() or get_balance(db, tenant_id) > 0
+    if not billing_enforced():
+        return True
+    left = replies_left(db, tenant_id)
+    return left is None or left > 0
 
 
-def record_usage(db: Session, *, tenant_id: str, agent_id: str, conversation_id: str, usage: ChatUsage) -> None:
-    """Log one AI call and charge it to the tenant. Does NOT commit -- the
-    caller's own commit makes the usage row and the charge land atomically
-    with the message it paid for.
+def record_usage(
+    db: Session, *, tenant_id: str, agent_id: str, conversation_id: str, usage: ChatUsage, reply: bool = True,
+) -> None:
+    """Log one AI call. A customer reply uses one of the month's plan replies,
+    or one pack reply once those are used up. Does NOT commit -- the caller's
+    own commit makes the usage row and the charge land with the message.
     """
     total = int(usage.input_tokens) + int(usage.output_tokens)
     if total <= 0:
         return
+    tenant = db.get(Tenant, tenant_id)
+    allowance = reply_allowance(tenant)
+    used_before = replies_used(db, tenant_id) if reply else 0
     db.add(
         TokenUsage(
             tenant_id=tenant_id,
@@ -79,12 +132,20 @@ def record_usage(db: Session, *, tenant_id: str, agent_id: str, conversation_id:
             provider="openai",
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
+            is_reply=reply,
         )
     )
-    before = get_balance(db, tenant_id)
-    # Atomic in SQL so concurrent chats can't lose each other's decrements.
-    db.execute(update(Tenant).where(Tenant.id == tenant_id).values(token_balance=Tenant.token_balance - total))
-    if billing_enforced() and before > 0 and before - total <= 0:
+    if not reply or allowance is None:
+        return
+    credits = max(0, int(getattr(tenant, "token_balance", 0) or 0))
+    left_before = max(0, allowance - used_before) + credits
+    if used_before >= allowance:
+        # Plan replies are used up: spend a pack reply. Atomic in SQL so
+        # concurrent chats can't lose each other's decrements.
+        db.execute(update(Tenant).where(Tenant.id == tenant_id).values(token_balance=Tenant.token_balance - 1))
+        credits -= 1
+    left_after = max(0, allowance - used_before - 1) + max(0, credits)
+    if billing_enforced() and left_before > 0 and left_after <= 0:
         _notify_out_of_credit(db, tenant_id)
 
 
@@ -97,10 +158,10 @@ def _notify_out_of_credit(db: Session, tenant_id: str) -> None:
     try:
         send_email(
             to=owner.email,
-            subject="Your Digidara agents are out of token credits",
+            subject="Your DigiDARA agents have used all their AI replies",
             body=(
-                "Your token credits have run out, so your AI agents have stopped replying.\n\n"
-                f"Add credits here to resume instantly: {base}/dashboard\n"
+                "Your AI replies for this month have run out, so your AI agents have stopped replying.\n\n"
+                f"Buy a reply pack or upgrade your plan to resume instantly: {base}/dashboard\n"
                 "(open Billing in the sidebar)."
             ),
         )
@@ -154,7 +215,7 @@ def create_order(db: Session, tenant_id: str, pack_id: str) -> BillingTransactio
     tx = BillingTransaction(
         tenant_id=tenant_id,
         pack_id=pack["id"],
-        tokens=pack["tokens"],
+        tokens=pack["replies"],  # column predates replies: holds the pack's replies
         amount_paise=pack["amount_paise"],
         status="created",
         razorpay_order_id=order_id,

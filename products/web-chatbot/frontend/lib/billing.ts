@@ -1,7 +1,7 @@
 export type Pack = {
   id: string;
   label: string;
-  tokens: number;
+  replies: number;
   amount_paise: number;
   popular: boolean;
 };
@@ -10,15 +10,25 @@ export type Plan = {
   code: string;
   label: string;
   amount_paise: number;
-  tokens: number;
-  channels: string[];
+  replies: number;
+  social_channels: number;
   documents: number | null;
   popular: boolean;
 };
 
 export type BillingInfo = {
+  /** AI replies left this month (plan replies left + pack replies); 0 when unlimited. */
   balance_tokens: number;
-  trial_tokens: number;
+  unlimited: boolean;
+  replies_used: number;
+  reply_allowance: number | null;
+  pack_replies: number;
+  trial_replies: number;
+  trial_days: number;
+  trial_ends_at: string | null;
+  channel_slots: number | null;
+  channels_used: number;
+  extra_channel_price_paise: number;
   razorpay_configured: boolean;
   razorpay_key_id: string | null;
   packs: Pack[];
@@ -108,7 +118,7 @@ export async function subscribePlan(token: string, plan: Plan, email: string | u
       key: sub.key_id,
       subscription_id: sub.subscription_id,
       name: "Digidara",
-      description: `${plan.label} plan · ${formatCompact(plan.tokens)} tokens/month`,
+      description: `${plan.label} plan · ${plan.replies.toLocaleString("en-IN")} AI replies/month`,
       prefill: { email },
       theme: { color: "#6366f1" },
       handler: () => resolve(true),
@@ -140,7 +150,7 @@ export async function buyPack(token: string, pack: Pack, email: string | undefin
       amount: order.amount_paise,
       currency: order.currency,
       name: "Digidara",
-      description: `${pack.label} pack · ${formatCompact(pack.tokens)} tokens`,
+      description: `${pack.label} · AI reply pack`,
       prefill: { email },
       theme: { color: "#6366f1" },
       handler: (response: RazorpayResponse) => {

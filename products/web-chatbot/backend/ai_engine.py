@@ -315,8 +315,12 @@ def _finalize(
             retrieved_chunk_ids=p.knowledge.chunk_ids or None,
         )
     )
-    for usage in usages:
-        record_usage(db, tenant_id=p.tenant.id, agent_id=p.agent.id, conversation_id=p.conversation.id, usage=usage)
+    # One customer reply may take several AI calls (query rewrite, tool rounds);
+    # all are logged, but only the last one counts as the reply.
+    billed = [u for u in usages if int(u.input_tokens) + int(u.output_tokens) > 0]
+    for i, usage in enumerate(billed):
+        record_usage(db, tenant_id=p.tenant.id, agent_id=p.agent.id, conversation_id=p.conversation.id,
+                     usage=usage, reply=i == len(billed) - 1)
     db.commit()
 
     for action in p.tool_ctx.after_commit:

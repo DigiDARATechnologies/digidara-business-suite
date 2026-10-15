@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 import billing_service
 from auth import AuthenticatedUser, current_user
-from billing_plans import PACKS, PLANS, TRIAL_TOKENS
+from billing_plans import EXTRA_CHANNEL_PAISE, PACKS, PLANS, TRIAL_DAYS, TRIAL_REPLIES
+import plan_service
 import subscription_service
 from models import Tenant
 from database import get_db
@@ -22,7 +23,7 @@ logger = logging.getLogger("digidara.billing")
 class PackOut(BaseModel):
     id: str
     label: str
-    tokens: int
+    replies: int
     amount_paise: int
     popular: bool = False
 
@@ -31,15 +32,26 @@ class PlanOut(BaseModel):
     code: str
     label: str
     amount_paise: int
-    tokens: int
-    channels: list[str]
+    replies: int
+    social_channels: int
     documents: int | None
     popular: bool = False
 
 
 class BillingOut(BaseModel):
+    # AI replies left this month (plan replies left + pack replies). Named
+    # balance_tokens for older clients; 0 when unlimited (see `unlimited`).
     balance_tokens: int
-    trial_tokens: int
+    unlimited: bool = False
+    replies_used: int = 0
+    reply_allowance: int | None = None
+    pack_replies: int = 0
+    trial_replies: int = TRIAL_REPLIES
+    trial_days: int = TRIAL_DAYS
+    trial_ends_at: str | None = None
+    channel_slots: int | None = None
+    channels_used: int = 0
+    extra_channel_price_paise: int = EXTRA_CHANNEL_PAISE
     razorpay_configured: bool
     razorpay_key_id: str | None
     packs: list[PackOut]
@@ -96,9 +108,16 @@ class TransactionOut(BaseModel):
 @router.get("", response_model=BillingOut)
 def get_billing(user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)) -> BillingOut:
     tenant = db.get(Tenant, user.tenant_id)
+    replies = billing_service.reply_status(db, user.tenant_id)
     return BillingOut(
-        balance_tokens=billing_service.get_balance(db, user.tenant_id),
-        trial_tokens=TRIAL_TOKENS,
+        balance_tokens=replies["left"] or 0,
+        unlimited=replies["unlimited"],
+        replies_used=replies["used"],
+        reply_allowance=replies["allowance"],
+        pack_replies=replies["credits"],
+        trial_ends_at=tenant.trial_ends_at.isoformat() if tenant and plan_service.trial_active(tenant) else None,
+        channel_slots=plan_service.channel_slots(tenant),
+        channels_used=plan_service.social_channels_used(db, user.tenant_id),
         razorpay_configured=billing_service.is_configured() and billing_service.checkout_enabled(),
         razorpay_key_id=billing_service.razorpay_key_id(),
         packs=[PackOut(**p) for p in PACKS],

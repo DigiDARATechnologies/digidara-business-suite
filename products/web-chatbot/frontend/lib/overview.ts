@@ -27,6 +27,7 @@ export type RecentLead = {
 export type Overview = {
   days: number;
   balance_tokens: number;
+  unlimited?: boolean;
   trial_tokens: number;
   tokens_used: number;
   tokens_used_prev: number;

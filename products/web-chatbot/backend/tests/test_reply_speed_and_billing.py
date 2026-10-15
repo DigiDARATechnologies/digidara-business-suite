@@ -69,7 +69,10 @@ class DeferredSummaryTests(EngineBase):
 
 class BillingSwitchTests(EngineBase):
     def set_balance(self, value):
-        self.db.execute(update(Tenant).where(Tenant.id == self.tenant.id).values(token_balance=value))
+        """Pack replies = value, with the trial over (so no plan replies left)."""
+        from datetime import datetime, timedelta
+        self.db.execute(update(Tenant).where(Tenant.id == self.tenant.id).values(
+            token_balance=value, trial_ends_at=datetime.utcnow() - timedelta(days=1)))
         self.db.commit()
 
     def test_enforced_by_default_at_zero_balance(self):
