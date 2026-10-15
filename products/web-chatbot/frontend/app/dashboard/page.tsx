@@ -400,7 +400,7 @@ export default function DashboardPage() {
       <div className="flex min-h-screen min-w-0 flex-1 flex-col md:pl-64">
 
         {/* Top bar */}
-        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-xl sm:px-6">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-xl sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -461,7 +461,7 @@ export default function DashboardPage() {
                   <path d="M10 2a8 8 0 100 16 8 8 0 000-16zm.75 4a.75.75 0 00-1.5 0v3.25H6a.75.75 0 000 1.5h3.25V14a.75.75 0 001.5 0v-3.25H14a.75.75 0 000-1.5h-3.25V6z" />
                 </svg>
                 <span className={`text-xs font-semibold ${balance <= 0 ? "text-red-600" : "text-indigo-600"}`}>
-                  {balance <= 0 ? "Out of credits" : `${formatCompact(balance)} tokens left`}
+                  {balance === Infinity ? "Unlimited tokens" : balance <= 0 ? "Out of tokens" : `${formatCompact(balance)} tokens left`}
                 </span>
               </button>
             )}
