@@ -38,7 +38,8 @@ class BillingTests(unittest.TestCase):
         self.client = TestClient(app)
         self.env = mock.patch.dict(
             os.environ,
-            {"RAZORPAY_KEY_ID": KEY_ID, "RAZORPAY_KEY_SECRET": KEY_SECRET, "RAZORPAY_WEBHOOK_SECRET": WH_SECRET},
+            {"RAZORPAY_KEY_ID": KEY_ID, "RAZORPAY_KEY_SECRET": KEY_SECRET, "RAZORPAY_WEBHOOK_SECRET": WH_SECRET,
+             "BILLING_CHECKOUT_ENABLED": "true"},
         )
         self.env.start()
         self.token, self.tenant_id = self._signup()

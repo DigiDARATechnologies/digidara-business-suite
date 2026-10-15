@@ -204,3 +204,15 @@ def mark_order_paid(db: Session, *, order_id: str, payment_id: str, tenant_id: s
     db.execute(update(Tenant).where(Tenant.id == tx.tenant_id).values(token_balance=Tenant.token_balance + tx.tokens))
     db.commit()
     return True
+
+
+def checkout_enabled() -> bool:
+    """Online checkout is off while Razorpay runs on test keys (a test card would
+    otherwise activate a real plan for free). BILLING_CHECKOUT_ENABLED overrides."""
+    flag = os.getenv("BILLING_CHECKOUT_ENABLED", "").strip().lower()
+    if flag:
+        return flag in {"1", "true", "yes", "on"}
+    return not os.environ.get("RAZORPAY_KEY_ID", "").strip().startswith("rzp_test_")
+
+
+CHECKOUT_CLOSED_MESSAGE = "Online payment is opening soon. Please contact DigiDARA to upgrade your plan."

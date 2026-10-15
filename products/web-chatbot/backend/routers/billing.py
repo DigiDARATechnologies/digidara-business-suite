@@ -113,6 +113,8 @@ def get_billing(user: AuthenticatedUser = Depends(current_user), db: Session = D
 def subscribe(
     body: SubscribeRequest, user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)
 ) -> SubscribeOut:
+    if not billing_service.checkout_enabled():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=billing_service.CHECKOUT_CLOSED_MESSAGE)
     tenant = db.get(Tenant, user.tenant_id)
     if tenant.subscription_status in ("active", "past_due"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cancel your current plan before choosing another.")
@@ -144,6 +146,8 @@ def cancel(user: AuthenticatedUser = Depends(current_user), db: Session = Depend
 def create_order(
     body: OrderRequest, user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)
 ) -> OrderOut:
+    if not billing_service.checkout_enabled():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=billing_service.CHECKOUT_CLOSED_MESSAGE)
     try:
         tx = billing_service.create_order(db, user.tenant_id, body.pack_id)
     except ValueError:
