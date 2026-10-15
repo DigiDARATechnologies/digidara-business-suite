@@ -3,7 +3,19 @@ import { Tenant, User, SaaSPlan, TenantSubscription, WebhookEvent } from '../../
 import billingAdapter from '../../services/billing/providers/RazorpayAdapter.js';
 import sequelize from '../../config/db.js';
 
+// Online checkout is off while Razorpay runs on test keys (a test card would
+// otherwise activate a real plan for free). BILLING_CHECKOUT_ENABLED overrides.
+export const checkoutEnabled = () => {
+  const flag = (process.env.BILLING_CHECKOUT_ENABLED || '').trim().toLowerCase();
+  if (flag) return ['1', 'true', 'yes', 'on'].includes(flag);
+  return !(process.env.RAZORPAY_KEY_ID || '').trim().startsWith('rzp_test_');
+};
+export const CHECKOUT_CLOSED_MESSAGE = 'Online payment is opening soon. Please contact DigiDARA to upgrade your plan.';
+
 export const checkout = asyncHandler(async (req, res) => {
+  if (!checkoutEnabled()) {
+    return res.status(503).json({ success: false, message: CHECKOUT_CLOSED_MESSAGE });
+  }
   const { planId } = req.body;
   const tenant = req.tenant;
   
