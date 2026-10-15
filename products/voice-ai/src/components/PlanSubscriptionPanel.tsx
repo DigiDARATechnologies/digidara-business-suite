@@ -130,7 +130,6 @@ export function PlanSubscriptionPanel() {
           <ul>
             <li>Your own Indian calling number for your campaigns</li>
             <li>Available on every plan; add as many as you need</li>
-            <li>Without one, calls go out on the shared DigiDARA number</li>
           </ul>
           <p className="text-sm text-slate-500">To add a number, contact DigiDARA.</p>
         </article>

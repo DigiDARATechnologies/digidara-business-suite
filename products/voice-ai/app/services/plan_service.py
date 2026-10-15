@@ -111,5 +111,5 @@ def check_phone_number_available(db: Any, tenant_id: int) -> None:
         rupees = phone_number_price_paise() // 100
         raise PlanLimitError(
             f"A dedicated calling number is an add-on at Rs {rupees}/month. "
-            "Contact DigiDARA to add one; until then your calls use the shared number."
+            "Contact DigiDARA to add one."
         )
