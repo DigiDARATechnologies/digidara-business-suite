@@ -22,9 +22,6 @@ function planFeatures(plan: Plan): string[] {
     plan.overage_paise_per_min ? `Extra minutes ₹${plan.overage_paise_per_min / 100}/min` : "",
     `${plan.seat_limit} team users`,
     plan.campaign_limit == null ? "Unlimited campaigns & bulk calling" : `${plan.campaign_limit} campaign`,
-    plan.phone_number_price_paise
-      ? `Shared calling number · own number +₹${plan.phone_number_price_paise / 100}/month each`
-      : "Shared calling number",
     "English + Tamil",
   ].filter(Boolean);
 }
@@ -95,6 +92,7 @@ export function PlanSubscriptionPanel() {
   }
 
   const activePlanCode = subscription.data?.plan_code;
+  const numberPrice = plans.data?.find((plan) => plan.phone_number_price_paise)?.phone_number_price_paise ?? null;
   const status = subscription.data?.subscription_status;
   // One live subscription per workspace: other plans can be chosen after cancelling.
   const hasLivePlan = status === "active" || status === "past_due";
@@ -122,6 +120,21 @@ export function PlanSubscriptionPanel() {
         </div>
       ) : null}
       <p className="text-xs text-slate-500">Prices exclude 18% GST.</p>
+      {numberPrice ? (
+        <article className="plan-card addon-card" aria-label="Dedicated phone number add-on">
+          <h3>Dedicated phone number<span className="plan-badge">Add-on</span></h3>
+          <p className="plan-price">
+            {formatPrice(numberPrice)}
+            <span className="text-sm text-slate-500"> per number</span>
+          </p>
+          <ul>
+            <li>Your own Indian calling number for your campaigns</li>
+            <li>Available on every plan; add as many as you need</li>
+            <li>Without one, calls go out on the shared DigiDARA number</li>
+          </ul>
+          <p className="text-sm text-slate-500">To add a number, contact DigiDARA.</p>
+        </article>
+      ) : null}
       <div className="plan-grid">
         {(plans.data || []).map((plan) => {
           const isCurrent = plan.code === activePlanCode && status === "active";
