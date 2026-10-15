@@ -16,7 +16,8 @@ on:
 
 concurrency:
   group: crm-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run that may be deploying; superseded PR runs can go.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -166,3 +167,33 @@ jobs:
       - name: Stop frontend smoke container
         if: always()
         run: docker rm -f crm-frontend-smoke || true
+
+  deploy:
+    name: Deploy to test server
+    needs: [backend, frontend, docker]
+    # Only pushes (or manual runs) of product/crm_latest deploy; PRs never do.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/product/crm_latest'
+    runs-on: [self-hosted, digidara-test]
+    timeout-minutes: 30
+    concurrency:
+      group: crm-deploy
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+        with: {clean: true}
+      - name: Deploy, smoke test, roll back on failure
+        run: sudo /usr/local/bin/deploy-crm.sh "${GITHUB_SHA}" "${GITHUB_WORKSPACE}/products/crm"
+      - name: Deployed service diagnostics
+        if: failure()
+        run: |
+          docker ps -a --filter name=crm-test --format 'table {{.Names}}\t{{.Status}}' || true
+          docker logs --tail 150 crm-test-backend 2>&1 || true
+      - name: Summary
+        if: always()
+        run: |
+          echo "## CRM deploy" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA: ${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Server VERSION: $(cat /opt/crm-test/VERSION 2>/dev/null || echo unknown)" >> "$GITHUB_STEP_SUMMARY"
