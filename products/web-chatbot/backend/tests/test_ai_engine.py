@@ -163,7 +163,7 @@ class EngineBehaviourTests(EngineBase):
         self.assertEqual(3, len(rows))
         self.assertEqual(4 + 120 + 180, sum(r.input_tokens + r.output_tokens for r in rows))
         self.assertEqual(1, sum(1 for r in rows if r.is_reply))
-        self.assertEqual(before, self.balance())  # trial replies, not pack replies
+        self.assertEqual(before, self.balance())  # trial plan tokens, not pack tokens
         self.assertEqual(304, reply.input_tokens + reply.output_tokens)
         self.assertEqual("retrieval", reply.mode)
 

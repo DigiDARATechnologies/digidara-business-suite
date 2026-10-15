@@ -42,7 +42,7 @@ class LeadSummaryTests(EngineBase):
         summary_rows = [u for u in self.db.scalars(select(TokenUsage)) if u.input_tokens == 120]
         self.assertEqual(1, len(summary_rows))
         self.assertFalse(summary_rows[0].is_reply)
-        self.assertEqual(self.balance(), before)  # no pack replies spent during the trial
+        self.assertEqual(self.balance(), before)  # trial plan tokens are used before pack tokens
 
     def test_no_summary_before_any_contact_or_score(self):
         conv = self.conversation()

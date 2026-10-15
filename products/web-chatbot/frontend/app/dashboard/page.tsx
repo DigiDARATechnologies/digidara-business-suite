@@ -365,7 +365,7 @@ export default function DashboardPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className={`block truncate text-xs font-semibold ${view === "billing" ? "text-white" : ""}`}>Billing &amp; usage</span>
-                <span className="block truncate text-[10px] text-white/55">Plan, AI replies and channels</span>
+                <span className="block truncate text-[10px] text-white/55">Plan, AI tokens and channels</span>
               </span>
               {balance !== null && (
                 <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${balance <= 0 ? "bg-red-500/20 text-red-300" : view === "billing" ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"}`}>

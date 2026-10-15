@@ -18,7 +18,7 @@ from sqlalchemy import select
 import billing_service
 from ai_client import ChatUsage
 from fakes import completion
-from billing_plans import PACKS, TRIAL_REPLIES, TRIAL_TOKENS
+from billing_plans import PACKS, TRIAL_PLAN_TOKENS, TRIAL_TOKENS
 from datetime import datetime, timedelta
 from database import SessionLocal
 from main import app
@@ -65,7 +65,7 @@ class BillingTests(unittest.TestCase):
         finally:
             db.close()
 
-    def _order(self, pack="replies_1k", token=None):
+    def _order(self, pack="tokens_2m", token=None):
         order_id = f"order_{uuid.uuid4().hex[:14]}"
         fake = mock.Mock()
         fake.json.return_value = {"id": order_id}
@@ -79,10 +79,10 @@ class BillingTests(unittest.TestCase):
         res = self.client.get("/api/billing", headers=self._h())
         self.assertEqual(res.status_code, 200)
         body = res.json()
-        # a new signup is on the 14-day trial: TRIAL_REPLIES plan replies, no pack replies
-        self.assertEqual(body["balance_tokens"], TRIAL_REPLIES)
-        self.assertEqual(body["reply_allowance"], TRIAL_REPLIES)
-        self.assertEqual(body["pack_replies"], 0)
+        # a new signup is on the 14-day trial: TRIAL_PLAN_TOKENS plan tokens, no pack tokens
+        self.assertEqual(body["balance_tokens"], TRIAL_PLAN_TOKENS)
+        self.assertEqual(body["token_allowance"], TRIAL_PLAN_TOKENS)
+        self.assertEqual(body["pack_tokens"], 0)
         self.assertIsNotNone(body["trial_ends_at"])
         self.assertTrue(body["razorpay_configured"])
         self.assertEqual([p["id"] for p in body["packs"]], [p["id"] for p in PACKS])
@@ -92,10 +92,10 @@ class BillingTests(unittest.TestCase):
 
     # ---- orders
     def test_order_price_and_tokens_come_from_the_server_pack(self):
-        res, order_id, post = self._order("replies_5k")
+        res, order_id, post = self._order("tokens_10m")
         self.assertEqual(res.status_code, 200)
         sent = post.call_args.kwargs["json"]
-        pack = next(p for p in PACKS if p["id"] == "replies_5k")
+        pack = next(p for p in PACKS if p["id"] == "tokens_10m")
         self.assertEqual(sent["amount"], pack["amount_paise"])
         self.assertEqual(sent["notes"]["tenant_id"], self.tenant_id)
         self.assertEqual(res.json()["order_id"], order_id)
@@ -106,7 +106,7 @@ class BillingTests(unittest.TestCase):
 
     def test_orders_unavailable_without_keys(self):
         with mock.patch.dict(os.environ, {"RAZORPAY_KEY_ID": "", "RAZORPAY_KEY_SECRET": ""}):
-            res = self.client.post("/api/billing/orders", json={"pack_id": "replies_1k"}, headers=self._h())
+            res = self.client.post("/api/billing/orders", json={"pack_id": "tokens_2m"}, headers=self._h())
         self.assertEqual(res.status_code, 503)
 
     # ---- verify
@@ -118,13 +118,13 @@ class BillingTests(unittest.TestCase):
         )
 
     def test_valid_payment_credits_once_and_is_idempotent(self):
-        _, order_id, _ = self._order("replies_1k")
+        _, order_id, _ = self._order("tokens_2m")
         pay = f"pay_{uuid.uuid4().hex[:14]}"
         sig = _sig(KEY_SECRET, f"{order_id}|{pay}".encode())
         first = self._verify(order_id, pay, sig)
         self.assertEqual(first.status_code, 200)
         self.assertTrue(first.json()["credited"])
-        expected = TRIAL_TOKENS + next(p for p in PACKS if p["id"] == "replies_1k")["replies"]
+        expected = TRIAL_TOKENS + next(p for p in PACKS if p["id"] == "tokens_2m")["tokens"]
         self.assertEqual(self._balance(), expected)
         again = self._verify(order_id, pay, sig)
         self.assertFalse(again.json()["credited"])
@@ -156,11 +156,11 @@ class BillingTests(unittest.TestCase):
         )
 
     def test_webhook_credits_and_does_not_double_credit_with_checkout(self):
-        _, order_id, _ = self._order("replies_1k")
+        _, order_id, _ = self._order("tokens_2m")
         pay = f"pay_{uuid.uuid4().hex[:14]}"
         event = {"event": "payment.captured", "payload": {"payment": {"entity": {"id": pay, "order_id": order_id}}}}
         self.assertEqual(self._webhook(event).status_code, 200)
-        expected = TRIAL_TOKENS + 1_000  # pack replies
+        expected = TRIAL_TOKENS + 2_000_000  # pack tokens
         self.assertEqual(self._balance(), expected)
         self._webhook(event)
         self._verify(order_id, pay, _sig(KEY_SECRET, f"{order_id}|{pay}".encode()))
@@ -212,28 +212,29 @@ class BillingTests(unittest.TestCase):
         finally:
             db.close()
 
-    def test_a_reply_uses_one_plan_reply_and_logs_its_tokens(self):
+    def test_a_reply_uses_plan_tokens_first(self):
         agent_id = self._agent()
         res, _ = self._chat(agent_id)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(self._balance(), 0)  # trial replies are used first; pack replies untouched
+        self.assertEqual(self._balance(), 0)  # trial tokens are used first; pack tokens untouched
         db = SessionLocal()
         try:
+            self.assertEqual(billing_service.tokens_used(db, self.tenant_id), 500)
             self.assertEqual(billing_service.replies_used(db, self.tenant_id), 1)
             rows = db.scalars(select(TokenUsage).where(TokenUsage.agent_id == agent_id)).all()
             self.assertEqual(sum(r.input_tokens + r.output_tokens for r in rows), 500)
         finally:
             db.close()
 
-    def test_pack_replies_are_spent_once_plan_replies_run_out(self):
+    def test_pack_tokens_are_spent_once_plan_tokens_run_out(self):
         agent_id = self._agent()
         self._end_trial()
-        self._set_balance(5)
+        self._set_balance(5_000)
         res, _ = self._chat(agent_id)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(self._balance(), 4)
+        self.assertEqual(self._balance(), 4_500)
 
-    def test_no_ai_call_and_402_for_owner_when_out_of_replies(self):
+    def test_no_ai_call_and_402_for_owner_when_out_of_tokens(self):
         agent_id = self._agent()
         self._end_trial()
         self._set_balance(0)
@@ -241,10 +242,10 @@ class BillingTests(unittest.TestCase):
         self.assertEqual(res.status_code, 402)
         gen.assert_not_called()
 
-    def test_record_usage_notifies_owner_once_when_replies_run_out(self):
+    def test_record_usage_notifies_owner_once_when_tokens_run_out(self):
         agent_id = self._agent()
         self._end_trial()
-        self._set_balance(2)
+        self._set_balance(700)
         db = SessionLocal()
         try:
             conv = Conversation(tenant_id=self.tenant_id, agent_id=agent_id, channel="test", visitor_id="v")
@@ -258,7 +259,7 @@ class BillingTests(unittest.TestCase):
                     db.flush()
             db.commit()
             self.assertEqual(send.call_count, 1)
-            self.assertEqual(db.scalar(select(Tenant.token_balance).where(Tenant.id == self.tenant_id)), -1)
+            self.assertEqual(db.scalar(select(Tenant.token_balance).where(Tenant.id == self.tenant_id)), -350)
         finally:
             db.close()
 
@@ -287,7 +288,7 @@ class BillingTests(unittest.TestCase):
         self.assertEqual(len(body["series"]), 7)
         mine = next(a for a in body["agents"] if a["agent_id"] == agent_id)
         self.assertEqual((mine["input_tokens"], mine["output_tokens"]), (400, 100))
-        self.assertEqual(body["balance_tokens"], TRIAL_REPLIES - 1)
+        self.assertEqual(body["balance_tokens"], TRIAL_PLAN_TOKENS - 500)
         self.assertEqual(body["ai_replies"], 1)
 
         other_token, _ = self._signup()

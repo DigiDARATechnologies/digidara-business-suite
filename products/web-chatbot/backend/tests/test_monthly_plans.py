@@ -1,4 +1,4 @@
-"""Monthly plans: AI replies, channel slots (+ paid extra channels), documents, subscription webhook."""
+"""Monthly plans: AI tokens, channel slots (+ paid extra channels), documents, subscription webhook."""
 import hashlib
 import hmac
 import json
@@ -40,8 +40,8 @@ class MonthlyPlanTests(unittest.TestCase):
 
     def test_catalogue_matches_the_approved_prices(self):
         self.assertEqual(
-            [(p["code"], p["amount_paise"] // 100, p["replies"], p["social_channels"], p["documents"]) for p in PLANS],
-            [("starter", 499, 1_500, 1, 20), ("pro", 1499, 6_000, 2, 100), ("premium", 3499, 20_000, 3, None)],
+            [(p["code"], p["amount_paise"] // 100, p["tokens"], p["social_channels"], p["documents"]) for p in PLANS],
+            [("starter", 499, 3_000_000, 1, 20), ("pro", 1499, 12_000_000, 2, 100), ("premium", 2999, 40_000_000, 3, None)],
         )
 
     def _slots(self, extra):
@@ -104,7 +104,7 @@ class MonthlyPlanTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": WH_SECRET}):
             return self.client.post("/api/billing/webhook", content=body, headers={"X-Razorpay-Signature": sig, "Content-Type": "application/json"})
 
-    def test_each_paid_month_activates_the_plan_replies_once(self):
+    def test_each_paid_month_activates_the_plan_tokens_once(self):
         import billing_service
         with SessionLocal() as db:
             before = db.get(Tenant, self.tenant_id).token_balance
@@ -113,11 +113,11 @@ class MonthlyPlanTests(unittest.TestCase):
         with SessionLocal() as db:
             tenant = db.get(Tenant, self.tenant_id)
             self.assertEqual((tenant.plan, tenant.subscription_status), ("pro", "active"))
-            # plan replies are a monthly allowance, not added to the pack-reply balance
+            # plan tokens are a monthly allowance, not added to the pack-token balance
             self.assertEqual(tenant.token_balance, before)
-            self.assertEqual(billing_service.reply_allowance(tenant), 6_000)
+            self.assertEqual(billing_service.token_allowance(tenant), 12_000_000)
         data = self.client.get("/api/billing", headers=self.headers).json()
-        self.assertEqual(data["reply_allowance"], 6_000)
+        self.assertEqual(data["token_allowance"], 12_000_000)
         self.assertEqual(data["channel_slots"], 2)
 
     def test_billing_shows_plans_and_subscribing_needs_a_razorpay_plan(self):

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 import billing_service
 from auth import AuthenticatedUser, current_user
-from billing_plans import EXTRA_CHANNEL_PAISE, PACKS, PLANS, TRIAL_DAYS, TRIAL_REPLIES
+from billing_plans import EXTRA_CHANNEL_PAISE, PACKS, PLANS, TRIAL_DAYS, TRIAL_PLAN_TOKENS
 import plan_service
 import subscription_service
 from models import Tenant
@@ -23,7 +23,7 @@ logger = logging.getLogger("digidara.billing")
 class PackOut(BaseModel):
     id: str
     label: str
-    replies: int
+    tokens: int
     amount_paise: int
     popular: bool = False
 
@@ -32,21 +32,20 @@ class PlanOut(BaseModel):
     code: str
     label: str
     amount_paise: int
-    replies: int
+    tokens: int
     social_channels: int
     documents: int | None
     popular: bool = False
 
 
 class BillingOut(BaseModel):
-    # AI replies left this month (plan replies left + pack replies). Named
-    # balance_tokens for older clients; 0 when unlimited (see `unlimited`).
+    # Tokens left this month (plan tokens left + pack tokens); 0 when unlimited.
     balance_tokens: int
     unlimited: bool = False
-    replies_used: int = 0
-    reply_allowance: int | None = None
-    pack_replies: int = 0
-    trial_replies: int = TRIAL_REPLIES
+    tokens_used: int = 0
+    token_allowance: int | None = None
+    pack_tokens: int = 0
+    trial_tokens: int = TRIAL_PLAN_TOKENS
     trial_days: int = TRIAL_DAYS
     trial_ends_at: str | None = None
     channel_slots: int | None = None
@@ -108,13 +107,13 @@ class TransactionOut(BaseModel):
 @router.get("", response_model=BillingOut)
 def get_billing(user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)) -> BillingOut:
     tenant = db.get(Tenant, user.tenant_id)
-    replies = billing_service.reply_status(db, user.tenant_id)
+    tokens = billing_service.token_status(db, user.tenant_id)
     return BillingOut(
-        balance_tokens=replies["left"] or 0,
-        unlimited=replies["unlimited"],
-        replies_used=replies["used"],
-        reply_allowance=replies["allowance"],
-        pack_replies=replies["credits"],
+        balance_tokens=tokens["left"] or 0,
+        unlimited=tokens["unlimited"],
+        tokens_used=tokens["used"],
+        token_allowance=tokens["allowance"],
+        pack_tokens=tokens["credits"],
         trial_ends_at=tenant.trial_ends_at.isoformat() if tenant and plan_service.trial_active(tenant) else None,
         channel_slots=plan_service.channel_slots(tenant),
         channels_used=plan_service.social_channels_used(db, user.tenant_id),

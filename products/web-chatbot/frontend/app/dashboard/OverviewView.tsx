@@ -79,8 +79,8 @@ export default function OverviewView({
   const unlimited = Boolean(data.unlimited);
   const out = !unlimited && data.balance_tokens <= 0;
   const low = !out && data.days_of_credit_left !== null && data.days_of_credit_left <= 7;
-  // balance_tokens = AI replies left this month (plan + packs)
-  const remainingPct = unlimited ? 100 : data.balance_tokens + data.ai_replies > 0 ? (Math.max(0, data.balance_tokens) / (Math.max(0, data.balance_tokens) + data.ai_replies)) * 100 : 100;
+  // balance_tokens = tokens left this month (plan + packs)
+  const remainingPct = unlimited ? 100 : data.balance_tokens + data.tokens_used > 0 ? (Math.max(0, data.balance_tokens) / (Math.max(0, data.balance_tokens) + data.tokens_used)) * 100 : 100;
   const meta = METRICS.find((m) => m.id === metric)!;
   const points = data.series.map((p) => ({ date: p.date, value: p[metric] }));
   const hasData = data.conversations + data.leads + data.tokens_used > 0;
@@ -95,7 +95,7 @@ export default function OverviewView({
         <div className="relative flex flex-col items-start gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-6">
             <Ring percent={remainingPct}>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-3">AI replies</span>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-3">AI tokens</span>
               <span className={`text-2xl font-black tabular-nums ${out ? "text-rose-600 dark:text-rose-300" : "text-fg"}`}>
                 {unlimited ? "∞" : out ? "0" : formatCompact(data.balance_tokens)}
               </span>
@@ -112,9 +112,9 @@ export default function OverviewView({
               </h2>
               <p className="mt-1.5 max-w-md text-sm text-fg-2">
                 {out
-                  ? "You've used all your AI replies. Leads are still captured, but no AI replies go out until you buy a reply pack or upgrade."
+                  ? "You've used all your AI tokens. Leads are still captured, but no AI replies go out until you buy a token pack or upgrade."
                   : low
-                    ? `AI replies are running low — about ${data.days_of_credit_left} day${data.days_of_credit_left === 1 ? "" : "s"} left at your current pace.`
+                    ? `AI tokens are running low — about ${data.days_of_credit_left} day${data.days_of_credit_left === 1 ? "" : "s"} left at your current pace.`
                     : hasData
                       ? `In the last ${data.days} days. ${data.days_of_credit_left !== null ? `Credits should last ~${data.days_of_credit_left} more days.` : ""}`
                       : "Create an agent, connect a channel and send a test message — live numbers will appear here."}

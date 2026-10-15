@@ -30,13 +30,12 @@ class Tenant(Base):
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Safe to expose in a widget script; never use the internal tenant id publicly.
     widget_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, default=lambda: uuid.uuid4().hex)
-    # Carry-over pack replies (the column name predates selling replies instead
-    # of tokens). Used only after the month's plan replies run out
+    # Carry-over pack tokens. Used only after the month's plan tokens run out
     # (billing_service.record_usage).
     token_balance: Mapped[int] = mapped_column(
         BigInteger, nullable=False, default=TRIAL_TOKENS, server_default=str(TRIAL_TOKENS)
     )
-    # 14-day trial (Pro limits, TRIAL_REPLIES) for self-service signups.
+    # 14-day trial (Pro limits, TRIAL_PLAN_TOKENS) for self-service signups.
     trial_ends_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True, default=lambda: datetime.utcnow() + timedelta(days=TRIAL_DAYS)
     )
@@ -214,8 +213,8 @@ class TokenUsage(Base):
     provider: Mapped[str] = mapped_column(String(20), nullable=False)
     input_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
-    # True for an AI reply to a customer (counts against the plan's replies);
-    # False for background AI work such as lead summaries.
+    # True for the AI call that produced a customer reply; False for the other
+    # calls (query rewrite, tool rounds, lead summaries). Reporting only.
     is_reply: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 

@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from auth import AuthenticatedUser, current_user
-from billing_plans import TRIAL_REPLIES
+from billing_plans import TRIAL_PLAN_TOKENS
 import billing_service
 from database import get_db
 from models import Agent, Conversation, Lead, Message, Tenant, TokenUsage
@@ -119,8 +119,8 @@ def overview(
     since = today - timedelta(days=days - 1)
     prev_since = since - timedelta(days=days)
 
-    reply_state = billing_service.reply_status(db, tid)
-    balance = reply_state["left"] or 0  # AI replies left this month
+    reply_state = billing_service.token_status(db, tid)
+    balance = reply_state["left"] or 0  # tokens left this month (plan + packs)
 
     tokens_used = _tokens(db, tid, since)
     in_out = db.execute(
@@ -237,12 +237,12 @@ def overview(
 
     recent = db.scalars(select(Lead).where(Lead.tenant_id == tid).order_by(Lead.created_at.desc()).limit(5))
 
-    daily_burn = ai_replies / days if ai_replies else 0  # replies per day
+    daily_burn = tokens_used / days if tokens_used else 0  # tokens per day
     return OverviewOut(
         days=days,
         balance_tokens=balance,
         unlimited=reply_state["unlimited"],
-        trial_tokens=TRIAL_REPLIES,
+        trial_tokens=TRIAL_PLAN_TOKENS,
         tokens_used=tokens_used,
         tokens_used_prev=_tokens(db, tid, prev_since, since),
         input_tokens=input_tokens,

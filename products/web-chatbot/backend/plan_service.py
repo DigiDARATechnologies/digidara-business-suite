@@ -1,6 +1,6 @@
 """Monthly Automation plans and their limits (revised pricing, Oct 2026).
 
-Plans sell capacity: AI replies per month (billing_service), knowledge
+Plans sell capacity: AI tokens per month (billing_service), knowledge
 documents, and how many social channels (WhatsApp / Instagram / Messenger) a
 workspace may run on top of website chat. Extra channels are a paid add-on
 (tenants.extra_channel_slots), so nobody has to upgrade just for one channel.

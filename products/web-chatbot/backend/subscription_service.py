@@ -85,7 +85,7 @@ def handle_event(db: Session, event: dict) -> str:
         tenant.current_period_end = period_end
         tenant.razorpay_subscription_id = sub.get("id")
         db.add(BillingTransaction(
-            tenant_id=tenant.id, pack_id=f"plan:{plan['code']}", tokens=plan["replies"],
+            tenant_id=tenant.id, pack_id=f"plan:{plan['code']}", tokens=plan["tokens"],
             amount_paise=plan["amount_paise"], status="paid",
             razorpay_order_id=f"sub:{payment['id']}", razorpay_payment_id=payment["id"],
             paid_at=datetime.now(timezone.utc),
@@ -95,8 +95,8 @@ def handle_event(db: Session, event: dict) -> str:
         except IntegrityError:
             db.rollback()
             return "duplicate"  # this month was already credited
-        # The plan's replies are a monthly allowance (billing_service.reply_allowance),
-        # so nothing is added to the pack-reply balance here.
+        # The plan's tokens are a monthly allowance (billing_service.token_allowance),
+        # so nothing is added to the pack-token balance here.
         db.commit()
         return "credited"
 

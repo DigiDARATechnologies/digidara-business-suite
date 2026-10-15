@@ -40,11 +40,11 @@ class ChatApiBase(unittest.TestCase):
         self.agent_id = agent["id"]
 
     def balance(self):
-        """AI replies left (plan replies left this month + pack replies)."""
+        """Tokens left (plan tokens left this month + pack tokens)."""
         import billing_service
         db = SessionLocal()
         try:
-            return billing_service.replies_left(db, self.tenant_id)
+            return billing_service.tokens_left(db, self.tenant_id)
         finally:
             db.close()
 
@@ -88,7 +88,7 @@ class TestChatSimulationTests(ChatApiBase):
         before = self.balance()
         with fake_llm(completion("hi", tokens=(300, 50))):
             self.client.post("/api/chat", json=self.dashboard(), headers=self.headers)
-        self.assertEqual(1, before - self.balance())  # the owner test chat uses one reply
+        self.assertEqual(350, before - self.balance())  # the owner test chat uses tokens too
 
     def test_public_visitors_cannot_pick_their_channel_or_see_debug_info(self):
         with fake_llm(completion("hello!")) as llm:
@@ -138,7 +138,7 @@ class StreamEndpointTests(ChatApiBase):
         self.assertEqual(["delta", "delta", "delta", "done"], [e["type"] for e in events])
         self.assertEqual("Hello there", events[-1]["reply"])
         self.assertTrue(events[-1]["conversation_id"])
-        self.assertEqual(1, before - self.balance())  # the streamed reply uses one reply
+        self.assertEqual(50, before - self.balance())  # usage from the stream is billed
         db = SessionLocal()
         try:
             texts = [(m.sender, m.text) for m in db.scalars(select(Message).where(Message.tenant_id == self.tenant_id).order_by(Message.created_at))]
