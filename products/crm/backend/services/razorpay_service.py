@@ -28,6 +28,18 @@ def key_id() -> str:
     return _env("RAZORPAY_KEY_ID")
 
 
+def checkout_enabled() -> bool:
+    """Online checkout is off while Razorpay runs on test keys (a test card would
+    otherwise activate a real plan for free). BILLING_CHECKOUT_ENABLED overrides."""
+    flag = os.getenv("BILLING_CHECKOUT_ENABLED", "").strip().lower()
+    if flag:
+        return flag in {"1", "true", "yes", "on"}
+    return not key_id().startswith("rzp_test_")
+
+
+CHECKOUT_CLOSED_MESSAGE = "Online payment is opening soon. Please contact DigiDARA to upgrade your plan."
+
+
 def configured() -> bool:
     return bool(key_id() and _env("RAZORPAY_KEY_SECRET"))
 

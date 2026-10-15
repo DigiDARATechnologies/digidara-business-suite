@@ -72,6 +72,8 @@ def subscription():
 @bp.post("/checkout")
 @admin_required
 def checkout():
+    if not razorpay_service.checkout_enabled():
+        return jsonify({"message": razorpay_service.CHECKOUT_CLOSED_MESSAGE}), 503
     code = (request.get_json(silent=True) or {}).get("plan_code")
     if code not in plan_service.PLANS:
         return jsonify({"message": "Unknown plan"}), 400
