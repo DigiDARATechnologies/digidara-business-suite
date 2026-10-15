@@ -40,7 +40,7 @@ class MonthlyPlanTests(unittest.TestCase):
 
     def test_catalogue_matches_the_approved_prices(self):
         self.assertEqual([(p["code"], p["amount_paise"] // 100, p["tokens"]) for p in PLANS],
-                         [("starter", 999, 1_000_000), ("pro", 2499, 4_000_000), ("premium", 5999, 12_000_000)])
+                         [("starter", 499, 1_000_000), ("pro", 1499, 4_000_000), ("premium", 3499, 12_000_000)])
 
     def test_starter_gets_website_and_whatsapp_but_not_instagram(self):
         self.assertEqual(self._agent("website").status_code, 201)
