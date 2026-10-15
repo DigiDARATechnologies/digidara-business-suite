@@ -21,7 +21,7 @@ function planFeatures(plan: Plan): string[] {
     minutes ? `${minutes.toLocaleString("en-IN")} AI call minutes/mo (₹${rate}/min)` : `${plan.monthly_call_limit.toLocaleString("en-IN")} calls/mo`,
     plan.overage_paise_per_min ? `Extra minutes ₹${plan.overage_paise_per_min / 100}/min` : "",
     `${plan.seat_limit} team users`,
-    plan.campaign_limit == null ? "Unlimited campaigns & bulk calling" : `${plan.campaign_limit} campaign`,
+    plan.campaign_limit == null ? "Unlimited campaigns & bulk calling" : `${plan.campaign_limit} campaign · no bulk calling`,
     "English + Tamil",
   ].filter(Boolean);
 }

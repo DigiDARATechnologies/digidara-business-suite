@@ -14,9 +14,10 @@ PRO = next(plan for plan in PLAN_CATALOG if plan["code"] == "pro")
 def _db(*fetchone_values):
     db = MagicMock()
     values = list(fetchone_values)
-    # plan_for_tenant reads the tenant's plan_code first, then the plan row.
+    # limits_for_tenant reads the tenant's plan_code + status (a plan dict here
+    # stands for "an active subscription to that plan").
     if values and isinstance(values[0], dict) and "code" in values[0]:
-        values.insert(0, {"plan_code": values[0]["code"]})
+        values[0] = {"plan_code": values[0]["code"], "subscription_status": "active"}
     db.cursor.return_value.fetchone.side_effect = values
     return db
 
@@ -87,9 +88,31 @@ class LimitTests(unittest.TestCase):
         with patch.dict(os.environ, {"PHONE_NUMBER_PRICE_PAISE": "24900"}):
             self.assertEqual(plan_service.phone_number_price_paise(), 24_900)
 
-    def test_trial_and_legacy_workspaces_are_not_limited_here(self):
-        plan_service.check_seat_available(_db(None), 42)
-        plan_service.check_campaign_available(_db(None), 42)
+    def test_trial_gets_pro_limits_and_legacy_is_unlimited(self):
+        trial = {"plan_code": "professional", "subscription_status": "trialing"}
+        with self.assertRaises(PlanLimitError):
+            plan_service.check_seat_available(_db(trial, {"total": 5}), 42)
+        plan_service.check_campaign_available(_db(trial, {"total": 9}), 42)
+        plan_service.check_bulk_calling_available(_db(trial), 42)
+        legacy = {"plan_code": "legacy", "subscription_status": "trialing"}
+        plan_service.check_seat_available(_db(legacy), 42)
+        plan_service.check_campaign_available(_db(legacy), 42)
+
+    def test_ended_trial_falls_back_to_starter(self):
+        ended = {"plan_code": "professional", "subscription_status": "expired"}
+        with self.assertRaises(PlanLimitError):
+            plan_service.check_campaign_available(_db(ended, {"total": 1}), 42)
+
+    def test_bulk_calling_needs_pro(self):
+        with self.assertRaises(PlanLimitError):
+            plan_service.check_bulk_calling_available(_db(STARTER), 42)
+        plan_service.check_bulk_calling_available(_db(PRO), 42)
+
+    def test_legacy_workspace_is_never_quota_blocked(self):
+        org = {"plan_code": "legacy", "subscription_status": "trialing", "monthly_call_limit": 100,
+               "monthly_minute_limit": None, "current_period_start": None,
+               "current_period_end": datetime.utcnow() - timedelta(days=1)}
+        self.assertIsNone(entitlement_service.check_call_quota(_db(org), 42))
 
 
 if __name__ == "__main__":

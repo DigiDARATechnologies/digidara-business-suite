@@ -15,12 +15,13 @@ from typing import Any, Optional
 
 PLAN_CATALOG: list[dict[str, Any]] = [
     {"code": "starter", "name": "Starter", "price_inr_paise": 149_900, "monthly_minute_limit": 250,
-     "overage_paise_per_min": 700, "seat_limit": 2, "campaign_limit": 1, "phone_number_limit": 0, "sort_order": 1},
+     "overage_paise_per_min": 700, "seat_limit": 2, "campaign_limit": 1, "bulk_calling": False, "phone_number_limit": 0, "sort_order": 1},
     {"code": "pro", "name": "Pro", "price_inr_paise": 499_900, "monthly_minute_limit": 1_000,
-     "overage_paise_per_min": 600, "seat_limit": 5, "campaign_limit": None, "phone_number_limit": 0, "sort_order": 2},
+     "overage_paise_per_min": 600, "seat_limit": 5, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 2},
     {"code": "premium", "name": "Premium", "price_inr_paise": 1_299_900, "monthly_minute_limit": 3_000,
-     "overage_paise_per_min": 500, "seat_limit": 20, "campaign_limit": None, "phone_number_limit": 0, "sort_order": 3},
+     "overage_paise_per_min": 500, "seat_limit": 20, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 3},
 ]
+PLANS = {plan["code"]: plan for plan in PLAN_CATALOG}
 RETIRED_CODES = ("growth", "scale")
 
 
@@ -44,6 +45,34 @@ def plan_for_tenant(db: Any, tenant_id: int) -> Optional[dict]:
     return row if isinstance(row, dict) else None
 
 
+LEGACY_PLAN_CODE = "legacy"
+TRIAL_STATUSES = {"trialing", "pending_approval"}
+
+
+def limits_for_tenant(db: Any, tenant_id: int) -> Optional[dict]:
+    """The plan whose limits apply to this workspace, or None for unlimited.
+
+    - plan_code 'legacy' (workspaces from before billing): unlimited.
+    - an active subscription: that plan.
+    - a trial (or a trial awaiting approval): Pro features; its minutes are
+      capped separately by the trial minute limit.
+    - anything else (ended trial, cancelled, unpaid): Starter limits.
+    """
+    cursor = db.cursor()
+    cursor.execute("SELECT plan_code, subscription_status FROM tenants WHERE id=%s", (tenant_id,))
+    tenant = cursor.fetchone()
+    if not isinstance(tenant, dict):
+        return None
+    code, status = tenant.get("plan_code"), tenant.get("subscription_status")
+    if code == LEGACY_PLAN_CODE:
+        return None
+    if status == "active" and code in PLANS:
+        return PLANS[code]
+    if status in TRIAL_STATUSES:
+        return PLANS["pro"]
+    return PLANS["starter"]
+
+
 def minutes_used(db: Any, tenant_id: int, since: datetime) -> int:
     """Billable minutes: each call rounded up to the next whole minute."""
     cursor = db.cursor()
@@ -63,7 +92,7 @@ def _limit(plan: Optional[dict], key: str) -> Optional[int]:
 
 
 def check_seat_available(db: Any, tenant_id: int) -> None:
-    limit = _limit(plan_for_tenant(db, tenant_id), "seat_limit")
+    limit = _limit(limits_for_tenant(db, tenant_id), "seat_limit")
     if limit is None:
         return
     cursor = db.cursor()
@@ -73,13 +102,19 @@ def check_seat_available(db: Any, tenant_id: int) -> None:
 
 
 def check_campaign_available(db: Any, tenant_id: int) -> None:
-    limit = _limit(plan_for_tenant(db, tenant_id), "campaign_limit")
+    limit = _limit(limits_for_tenant(db, tenant_id), "campaign_limit")
     if limit is None:
         return
     cursor = db.cursor()
     cursor.execute("SELECT COUNT(*) AS total FROM campaigns WHERE tenant_id=%s", (tenant_id,))
     if int((cursor.fetchone() or {}).get("total") or 0) >= limit:
         raise PlanLimitError(f"Your plan includes {limit} campaign{'s' if limit != 1 else ''}. Upgrade to Pro for unlimited campaigns.")
+
+
+def check_bulk_calling_available(db: Any, tenant_id: int) -> None:
+    plan = limits_for_tenant(db, tenant_id)
+    if plan is not None and not plan.get("bulk_calling"):
+        raise PlanLimitError("Bulk calling is available on the Pro and Premium plans. Upgrade your plan to use it.")
 
 
 def phone_number_price_paise() -> int:

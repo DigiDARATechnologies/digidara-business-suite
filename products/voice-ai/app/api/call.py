@@ -543,6 +543,11 @@ def run_sheet(
     db: pymysql.Connection = Depends(get_db)
 ):
     tenant_id = admin["tenant_id"]
+    from app.services import plan_service
+    try:
+        plan_service.check_bulk_calling_available(db, tenant_id)
+    except plan_service.PlanLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=str(exc)) from exc
     campaign = campaign_service.get_campaign_by_id(
         db, request_data.campaign_id, tenant_id
     )
@@ -582,6 +587,11 @@ async def run_upload(
     db: pymysql.Connection = Depends(get_db),
 ):
     tenant_id = admin["tenant_id"]
+    from app.services import plan_service
+    try:
+        plan_service.check_bulk_calling_available(db, tenant_id)
+    except plan_service.PlanLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=str(exc)) from exc
     campaign = campaign_service.get_campaign_by_id(db, campaign_id, tenant_id)
     if not campaign:
         raise HTTPException(
