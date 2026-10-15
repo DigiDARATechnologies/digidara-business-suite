@@ -165,7 +165,7 @@ export default function PlanBilling() {
                     {features(plan).map((f) => <li key={f}>{f}</li>)}
                   </ul>
                   <Button disabled={isCurrent || live || !sub?.online_payment || busy !== null} onClick={() => choose(plan)}>
-                    {isCurrent ? "Current plan" : busy === plan.code ? "Opening checkout…" : live ? "Cancel current plan to switch" : `Choose ${plan.name}`}
+                    {isCurrent ? "Current plan" : busy === plan.code ? "Opening checkout…" : !sub?.online_payment ? "Contact DigiDARA to subscribe" : live ? "Cancel current plan to switch" : `Choose ${plan.name}`}
                   </Button>
                 </CardContent>
               </Card>

@@ -68,7 +68,7 @@ def subscription():
             success=True, status=current["status"], plan_code=current["plan_code"], read_only=current["read_only"],
             period_end=current["period_end"].isoformat() if current["period_end"] else None,
             limits=current["limits"], usage={"employees": plan_service.employee_count(cursor, g.tenant_id)},
-            online_payment=_configured(),
+            online_payment=_configured() and checkout_enabled(),
         )
     finally:
         cursor.close()
