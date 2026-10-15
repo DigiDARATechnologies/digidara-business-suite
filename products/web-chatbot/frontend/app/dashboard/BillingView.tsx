@@ -206,7 +206,7 @@ export default function BillingView({
                   onClick={() => handleSubscribe(plan)}
                   className="mt-auto rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {current ? "Current plan" : buying === `plan:${plan.code}` ? "Opening checkout…" : locked ? "Cancel current plan to switch" : `Choose ${plan.label}`}
+                  {current ? "Current plan" : buying === `plan:${plan.code}` ? "Opening checkout…" : !billing.razorpay_configured ? "Contact DigiDARA to subscribe" : locked ? "Cancel current plan to switch" : `Choose ${plan.label}`}
                 </button>
               </div>
             );
@@ -222,7 +222,7 @@ export default function BillingView({
         </div>
         {!billing.razorpay_configured && (
           <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-            Online payments aren&apos;t enabled on this server yet (Razorpay keys missing), so purchases are disabled.
+            Online payment is opening soon. To choose a plan or buy tokens, contact DigiDARA.
           </p>
         )}
         <div className="grid gap-5 pt-3 sm:grid-cols-3">

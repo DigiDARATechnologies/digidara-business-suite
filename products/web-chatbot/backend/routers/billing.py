@@ -99,7 +99,7 @@ def get_billing(user: AuthenticatedUser = Depends(current_user), db: Session = D
     return BillingOut(
         balance_tokens=billing_service.get_balance(db, user.tenant_id),
         trial_tokens=TRIAL_TOKENS,
-        razorpay_configured=billing_service.is_configured(),
+        razorpay_configured=billing_service.is_configured() and billing_service.checkout_enabled(),
         razorpay_key_id=billing_service.razorpay_key_id(),
         packs=[PackOut(**p) for p in PACKS],
         plans=[PlanOut(**p) for p in PLANS],
