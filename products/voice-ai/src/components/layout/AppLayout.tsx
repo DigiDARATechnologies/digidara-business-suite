@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { AssistantChat } from "../AssistantChat";
+import { MinutesExhaustedBanner } from "../MinutesExhaustedBanner";
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -50,6 +51,7 @@ export function AppLayout() {
             </div>
           </nav>
         )}
+        <MinutesExhaustedBanner />
         <Outlet />
       </main>
       <AssistantChat />

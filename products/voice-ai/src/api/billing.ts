@@ -19,7 +19,46 @@ export interface Usage {
   plan_code: string;
   minutes_used: number;
   minute_limit: number | null;
+  topup_minutes?: number;
   period_start: string;
+}
+
+export interface MinutePack {
+  minutes: number;
+  price_paise: number;
+  rate_paise: number;
+}
+
+interface MinutePacks {
+  packs: MinutePack[];
+  checkout_enabled: boolean;
+}
+
+interface MinutePackCheckout {
+  razorpay_order_id: string;
+  razorpay_key_id: string;
+  amount_paise: number;
+  minutes: number;
+}
+
+/** Minutes left this month (plan + paid packs); null when the workspace has no minute cap. */
+export function minutesLeft(usage: Usage | undefined): number | null {
+  if (!usage || !usage.minute_limit) return null;
+  return Math.max(0, usage.minute_limit + (usage.topup_minutes ?? 0) - usage.minutes_used);
+}
+
+export function useMinutePacks() {
+  return useQuery({
+    queryKey: ["billing", "minute-packs"],
+    queryFn: async () => (await api.get<MinutePacks>("/billing/minute-packs")).data,
+  });
+}
+
+export function useBuyMinutePack() {
+  return useMutation({
+    mutationFn: async (minutes: number) =>
+      (await api.post<MinutePackCheckout>("/billing/minute-packs/checkout", { minutes })).data,
+  });
 }
 
 export interface Subscription {
@@ -42,6 +81,8 @@ export function useUsage() {
   return useQuery({
     queryKey: ["billing", "usage"],
     queryFn: async () => (await api.get<Usage>("/billing/usage")).data,
+    // Admin-only endpoint: agents simply get no usage data (no retries, no noise).
+    retry: false,
   });
 }
 

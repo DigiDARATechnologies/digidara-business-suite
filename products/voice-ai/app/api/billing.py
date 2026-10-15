@@ -42,7 +42,30 @@ class UsageOut(BaseModel):
     plan_code: str
     minutes_used: int
     minute_limit: Optional[int] = None
+    topup_minutes: int = 0
     period_start: str
+
+
+class MinutePackOut(BaseModel):
+    minutes: int
+    price_paise: int
+    rate_paise: int
+
+
+class MinutePacksOut(BaseModel):
+    packs: list[MinutePackOut]
+    checkout_enabled: bool
+
+
+class MinutePackCheckoutIn(BaseModel):
+    minutes: int
+
+
+class MinutePackCheckoutOut(BaseModel):
+    razorpay_order_id: str
+    razorpay_key_id: str
+    amount_paise: int
+    minutes: int
 
 
 class SubscriptionOut(BaseModel):
@@ -103,8 +126,44 @@ def get_usage(admin: dict = Depends(current_admin), db=Depends(get_db)):
         "plan_code": org.get("plan_code") or "",
         "minutes_used": plan_service.minutes_used(db, admin["tenant_id"], since),
         "minute_limit": org.get("monthly_minute_limit"),
+        "topup_minutes": plan_service.topup_minutes(db, admin["tenant_id"], since),
         "period_start": since.isoformat(),
     }
+
+
+@router.get("/minute-packs", response_model=MinutePacksOut, summary="Extra-minute packs for this workspace")
+def list_minute_packs(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services import plan_service
+
+    return {"packs": plan_service.minute_packs(db, admin["tenant_id"]), "checkout_enabled": checkout_enabled()}
+
+
+@router.post("/minute-packs/checkout", response_model=MinutePackCheckoutOut, summary="Buy an extra-minute pack")
+def buy_minute_pack(body: MinutePackCheckoutIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services import plan_service
+
+    if not checkout_enabled():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CHECKOUT_CLOSED_MESSAGE)
+    pack = next((p for p in plan_service.minute_packs(db, admin["tenant_id"]) if p["minutes"] == body.minutes), None)
+    if pack is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "That minutes pack is not available for your plan.")
+    try:
+        order = razorpay_service.create_order(
+            pack["price_paise"], f"minutes-{admin['tenant_id']}-{pack['minutes']}",
+            {"product": "voice-ai", "kind": "minute_pack", "tenant_id": str(admin["tenant_id"]),
+             "minutes": str(pack["minutes"])},
+        )
+    except razorpay_service.RazorpayNotConfiguredError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CHECKOUT_CLOSED_MESSAGE) from exc
+    cursor = db.cursor()
+    cursor.execute(
+        "INSERT INTO minute_topups (tenant_id,minutes,amount_paise,status,source,razorpay_order_id) "
+        "VALUES (%s,%s,%s,'pending','razorpay',%s)",
+        (admin["tenant_id"], pack["minutes"], pack["price_paise"], order["id"]),
+    )
+    db.commit()
+    return {"razorpay_order_id": order["id"], "razorpay_key_id": razorpay_service.key_id(),
+            "amount_paise": pack["price_paise"], "minutes": pack["minutes"]}
 
 
 @router.get("/subscription", response_model=SubscriptionOut, summary="This tenant's current subscription state")
@@ -298,6 +357,18 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
             "VALUES (%s,%s,%s,NOW())",
             (event_id, event_type, json.dumps(payload)),
         )
+
+    # Extra-minute pack paid: credit it once (the row only moves pending -> paid).
+    if event_type in ("order.paid", "payment.captured") and isinstance(payload.get("payload"), dict):
+        payment = payload["payload"].get("payment", {}).get("entity", {}) or {}
+        order = payload["payload"].get("order", {}).get("entity", {}) or {}
+        order_id = order.get("id") or payment.get("order_id")
+        if order_id:
+            cursor.execute(
+                "UPDATE minute_topups SET status='paid', paid_at=NOW() "
+                "WHERE razorpay_order_id=%s AND status='pending'",
+                (order_id,),
+            )
 
     entity = (
         payload.get("payload", {}).get("subscription", {}).get("entity", {})

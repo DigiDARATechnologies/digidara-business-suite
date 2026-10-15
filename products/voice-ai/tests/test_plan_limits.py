@@ -39,11 +39,11 @@ class MinuteQuotaTests(unittest.TestCase):
         return org
 
     def test_minutes_left_allows_the_call(self):
-        with patch("app.services.plan_service.minutes_used", return_value=499):
+        with patch("app.services.plan_service.minutes_used", return_value=499), patch("app.services.plan_service.topup_minutes", return_value=0):
             self.assertIsNone(entitlement_service.check_call_quota(_db(self._org()), 42))
 
     def test_used_up_minutes_block_the_call(self):
-        with patch("app.services.plan_service.minutes_used", return_value=500):
+        with patch("app.services.plan_service.minutes_used", return_value=500), patch("app.services.plan_service.topup_minutes", return_value=0):
             self.assertEqual(entitlement_service.check_call_quota(_db(self._org()), 42), "quota_exceeded")
 
     def test_workspace_without_minutes_still_counts_calls(self):

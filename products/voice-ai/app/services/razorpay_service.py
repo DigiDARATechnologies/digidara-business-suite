@@ -59,6 +59,11 @@ def create_subscription(razorpay_plan_id: str, customer_id: str, total_count: in
     })
 
 
+def create_order(amount_paise: int, receipt: str, notes: dict[str, Any]) -> dict[str, Any]:
+    """One-time payment (extra-minute pack)."""
+    return _client().order.create({"amount": amount_paise, "currency": "INR", "receipt": receipt, "notes": notes})
+
+
 def cancel_subscription(razorpay_subscription_id: str, cancel_at_cycle_end: bool = True) -> dict[str, Any]:
     return _client().subscription.cancel(
         razorpay_subscription_id, {"cancel_at_cycle_end": 1 if cancel_at_cycle_end else 0}

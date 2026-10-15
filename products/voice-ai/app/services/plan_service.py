@@ -73,6 +73,30 @@ def limits_for_tenant(db: Any, tenant_id: int) -> Optional[dict]:
     return PLANS["starter"]
 
 
+MINUTE_PACK_SIZES = (100, 500, 1000)
+
+
+def minute_packs(db: Any, tenant_id: int) -> list[dict]:
+    """Extra-minute packs for this workspace, priced at its plan's extra-minute
+    rate. Empty for unlimited (legacy) workspaces, which never run out."""
+    plan = limits_for_tenant(db, tenant_id)
+    if plan is None or not plan.get("overage_paise_per_min"):
+        return []
+    rate = int(plan["overage_paise_per_min"])
+    return [{"minutes": m, "price_paise": m * rate, "rate_paise": rate} for m in MINUTE_PACK_SIZES]
+
+
+def topup_minutes(db: Any, tenant_id: int, since: datetime) -> int:
+    """Minutes from paid packs bought in the current period (they expire with it)."""
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT COALESCE(SUM(minutes),0) AS total FROM minute_topups "
+        "WHERE tenant_id=%s AND status='paid' AND paid_at>=%s",
+        (tenant_id, since),
+    )
+    return int((cursor.fetchone() or {}).get("total") or 0)
+
+
 def minutes_used(db: Any, tenant_id: int, since: datetime) -> int:
     """Billable minutes: each call rounded up to the next whole minute."""
     cursor = db.cursor()

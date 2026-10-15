@@ -989,6 +989,21 @@ def init_db():
                WHERE provisioned_number IS NOT NULL GROUP BY tenant_id) a ON a.tenant_id=t.id
            SET t.phone_number_slots=a.n WHERE t.phone_number_slots < a.n"""
     )
+    # Extra-minute packs: one-time top-ups that add to the current month only.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS minute_topups (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            minutes INT NOT NULL,
+            amount_paise INT NOT NULL DEFAULT 0,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            source VARCHAR(20) NOT NULL DEFAULT 'razorpay',
+            razorpay_order_id VARCHAR(64) NULL UNIQUE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            paid_at DATETIME NULL,
+            INDEX idx_minute_topups_tenant (tenant_id, status, paid_at)
+        )
+    """)
     from app.services.plan_service import PLAN_CATALOG, RETIRED_CODES
     for plan in PLAN_CATALOG:
         # A Razorpay plan's amount is fixed: if our price changed, its old

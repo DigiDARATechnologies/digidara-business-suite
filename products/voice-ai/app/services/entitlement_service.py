@@ -120,7 +120,10 @@ def check_call_quota(db, tenant_id: int) -> Optional[str]:
     if minute_limit and minute_limit > 0:
         from app.services.plan_service import minutes_used
 
-        return "quota_exceeded" if minutes_used(db, tenant_id, period_start) >= minute_limit else None
+        from app.services.plan_service import topup_minutes
+
+        allowance = minute_limit + topup_minutes(db, tenant_id, period_start)
+        return "quota_exceeded" if minutes_used(db, tenant_id, period_start) >= allowance else None
 
     limit = org.get("monthly_call_limit")
     if not limit or limit <= 0:

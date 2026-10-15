@@ -1,7 +1,9 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
-import { Plan, useCancelSubscription, useCheckout, usePlans, useSubscription, useUsage } from "../api/billing";
+import {
+  Plan, minutesLeft, useBuyMinutePack, useCancelSubscription, useCheckout, useMinutePacks, usePlans, useSubscription, useUsage,
+} from "../api/billing";
 import { Button } from "./ui/Button";
 
 declare global {
@@ -41,7 +43,41 @@ export function PlanSubscriptionPanel() {
   const cancelSubscription = useCancelSubscription();
   // Every hook runs before the loading return below (React needs the same hooks each render).
   const usage = useUsage();
+  const minutePacks = useMinutePacks();
+  const buyPack = useBuyMinutePack();
   const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
+  const [buyingPack, setBuyingPack] = useState<number | null>(null);
+
+  async function buyMinutes(minutes: number) {
+    setBuyingPack(minutes);
+    try {
+      const data = await buyPack.mutateAsync(minutes);
+      if (!window.Razorpay) {
+        toast.error("Payment widget failed to load. Please refresh and try again.");
+        return;
+      }
+      const user = currentUser();
+      new window.Razorpay({
+        key: data.razorpay_key_id,
+        order_id: data.razorpay_order_id,
+        amount: data.amount_paise,
+        currency: "INR",
+        name: "DigiDARA Technologies",
+        description: `${data.minutes} extra AI call minutes`,
+        prefill: { name: user.full_name, email: user.email },
+        theme: { color: "#0057c2" },
+        handler: () => {
+          toast.success("Payment received — your extra minutes are added within a minute.");
+          [3000, 10000, 30000, 60000].forEach((delay) => setTimeout(() => usage.refetch(), delay));
+        },
+        modal: { ondismiss: () => setBuyingPack(null) },
+      }).open();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setBuyingPack(null);
+    }
+  }
 
   async function subscribe(planCode: string) {
     setCheckingOutPlan(planCode);
@@ -111,17 +147,29 @@ export function PlanSubscriptionPanel() {
           {subscription.data.cancel_at_period_end && " · cancels at period end"}
         </p>
       )}
-      {usage.data?.minute_limit ? (
-        <div className="usage-meter" aria-label="Minutes used this month">
-          <div className="usage-meter-label">
-            <span>AI call minutes this month</span>
-            <b>{usage.data.minutes_used.toLocaleString("en-IN")} / {usage.data.minute_limit.toLocaleString("en-IN")}</b>
+      {usage.data?.minute_limit ? (() => {
+        const allowance = usage.data.minute_limit + (usage.data.topup_minutes ?? 0);
+        const out = minutesLeft(usage.data) === 0;
+        return (
+          <div className={`usage-meter${out ? " usage-meter-out" : ""}`} aria-label="Minutes used this month">
+            <div className="usage-meter-label">
+              <span>
+                AI call minutes this month
+                {usage.data.topup_minutes ? ` (includes ${usage.data.topup_minutes.toLocaleString("en-IN")} extra)` : ""}
+              </span>
+              <b>{usage.data.minutes_used.toLocaleString("en-IN")} / {allowance.toLocaleString("en-IN")}</b>
+            </div>
+            <div className="usage-meter-track">
+              <i style={{ width: `${Math.min(100, (usage.data.minutes_used / allowance) * 100)}%` }} />
+            </div>
+            {out && (
+              <p className="usage-meter-note">
+                All minutes used — calls are paused. Buy extra minutes below or upgrade your plan to keep calling.
+              </p>
+            )}
           </div>
-          <div className="usage-meter-track">
-            <i style={{ width: `${Math.min(100, (usage.data.minutes_used / usage.data.minute_limit) * 100)}%` }} />
-          </div>
-        </div>
-      ) : null}
+        );
+      })() : null}
       <p className="text-xs text-slate-500">Prices exclude 18% GST.</p>
       {!onlinePayment && (
         <p className="text-sm text-slate-500">
@@ -140,6 +188,33 @@ export function PlanSubscriptionPanel() {
             <li>Available on every plan; add as many as you need</li>
           </ul>
           <p className="text-sm text-slate-500">To add a number, contact DigiDARA.</p>
+        </article>
+      ) : null}
+      {minutePacks.data?.packs.length ? (
+        <article className="plan-card addon-card" aria-label="Extra minutes">
+          <h3>Extra minutes<span className="plan-badge">Top-up</span></h3>
+          <p className="text-sm text-slate-500">
+            One-time packs at ₹{minutePacks.data.packs[0].rate_paise / 100}/min for your plan. Added to this month's
+            minutes; unused extra minutes end with the month.
+          </p>
+          <div className="minute-pack-row">
+            {minutePacks.data.packs.map((pack) => (
+              <Button
+                key={pack.minutes}
+                variant="secondary"
+                disabled={!minutePacks.data?.checkout_enabled || buyingPack !== null}
+                onClick={() => buyMinutes(pack.minutes)}
+                title={minutePacks.data?.checkout_enabled ? undefined : "Online payment is opening soon"}
+              >
+                {buyingPack === pack.minutes
+                  ? "Opening checkout…"
+                  : `${pack.minutes.toLocaleString("en-IN")} min · ₹${(pack.price_paise / 100).toLocaleString("en-IN")}`}
+              </Button>
+            ))}
+          </div>
+          {!minutePacks.data.checkout_enabled && (
+            <p className="text-sm text-slate-500">To buy extra minutes, contact DigiDARA.</p>
+          )}
         </article>
       ) : null}
       <div className="plan-grid">
