@@ -18,13 +18,13 @@ from typing import Any, Optional
 TRIAL_DAYS = 14
 
 PLAN_CATALOG: list[dict[str, Any]] = [
-    {"code": "starter", "name": "Starter", "price_paise": 149_900, "users": 3, "extra_user_paise": 29_900,
+    {"code": "starter", "name": "Starter", "price_paise": 99_900, "users": 3, "extra_user_paise": 29_900,
      "workflows": 0, "sources": 1, "campaigns": False, "ai_followups": False, "ai_chat": False,
      "custom_roles": False, "support": "Email", "sort_order": 1},
-    {"code": "pro", "name": "Pro", "price_paise": 399_900, "users": 10, "extra_user_paise": 29_900,
+    {"code": "pro", "name": "Pro", "price_paise": 249_900, "users": 10, "extra_user_paise": 29_900,
      "workflows": 10, "sources": None, "campaigns": True, "ai_followups": True, "ai_chat": False,
      "custom_roles": False, "support": "Email + chat", "sort_order": 2},
-    {"code": "premium", "name": "Premium", "price_paise": 899_900, "users": 25, "extra_user_paise": 24_900,
+    {"code": "premium", "name": "Premium", "price_paise": 599_900, "users": 25, "extra_user_paise": 24_900,
      "workflows": None, "sources": None, "campaigns": True, "ai_followups": True, "ai_chat": True,
      "custom_roles": True, "support": "Priority + onboarding call", "sort_order": 3},
 ]

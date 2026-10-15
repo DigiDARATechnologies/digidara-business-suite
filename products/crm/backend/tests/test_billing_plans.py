@@ -52,7 +52,7 @@ class BillingTestCase(unittest.TestCase):
 
     def test_catalogue_matches_the_approved_prices(self):
         table = {p["code"]: (p["price_paise"] // 100, p["users"]) for p in plan_service.PLAN_CATALOG}
-        self.assertEqual(table, {"starter": (1499, 3), "pro": (3999, 10), "premium": (8999, 25)})
+        self.assertEqual(table, {"starter": (999, 3), "pro": (2499, 10), "premium": (5999, 25)})
 
     def test_every_rule_points_at_a_real_route(self):
         endpoints = {rule.endpoint for rule in self.app.url_map.iter_rules()}
