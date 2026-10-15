@@ -21,6 +21,18 @@ def _key(name):
     return (os.getenv(f"BILLING_{name}") or os.getenv(name) or "").strip()
 
 
+def checkout_enabled() -> bool:
+    """Online checkout is off while Razorpay runs on test keys (a test card would
+    otherwise activate a real plan for free). BILLING_CHECKOUT_ENABLED overrides."""
+    flag = os.getenv("BILLING_CHECKOUT_ENABLED", "").strip().lower()
+    if flag:
+        return flag in {"1", "true", "yes", "on"}
+    return not _key("RAZORPAY_KEY_ID").startswith("rzp_test_")
+
+
+CHECKOUT_CLOSED_MESSAGE = "Online payment is opening soon. Please contact DigiDARA to upgrade your plan."
+
+
 def _configured():
     return bool(_key("RAZORPAY_KEY_ID") and _key("RAZORPAY_KEY_SECRET"))
 
@@ -68,6 +80,8 @@ def checkout():
     denied = _admin_only()
     if denied:
         return denied
+    if not checkout_enabled():
+        return jsonify(success=False, error=CHECKOUT_CLOSED_MESSAGE, message=CHECKOUT_CLOSED_MESSAGE), 503
     code = (request.get_json(silent=True) or {}).get("plan_code")
     if code not in plan_service.PLANS:
         return jsonify(success=False, error="Unknown plan"), 400
