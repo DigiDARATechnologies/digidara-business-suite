@@ -17,11 +17,11 @@ from typing import Any, Optional
 TRIAL_DAYS = 14
 
 PLAN_CATALOG: list[dict[str, Any]] = [
-    {"code": "starter", "name": "Starter", "price_paise": 99_900, "employees": 25, "extra_employee_paise": 4_000,
+    {"code": "starter", "name": "Starter", "price_paise": 49_900, "employees": 25, "extra_employee_paise": 4_000,
      "payroll": False, "exit": False, "integrations": False, "sort_order": 1},
-    {"code": "pro", "name": "Pro", "price_paise": 249_900, "employees": 50, "extra_employee_paise": 5_000,
+    {"code": "pro", "name": "Pro", "price_paise": 149_900, "employees": 50, "extra_employee_paise": 5_000,
      "payroll": True, "exit": True, "integrations": False, "sort_order": 2},
-    {"code": "premium", "name": "Premium", "price_paise": 599_900, "employees": 100, "extra_employee_paise": 6_000,
+    {"code": "premium", "name": "Premium", "price_paise": 349_900, "employees": 100, "extra_employee_paise": 6_000,
      "payroll": True, "exit": True, "integrations": True, "sort_order": 3},
 ]
 PLANS = {plan["code"]: plan for plan in PLAN_CATALOG}

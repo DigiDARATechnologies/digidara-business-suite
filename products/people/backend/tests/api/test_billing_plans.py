@@ -21,7 +21,7 @@ def _tenant(code="starter", status="active", days=20):
 
 def test_catalogue_matches_the_approved_prices():
     table = {p["code"]: (p["price_paise"] // 100, p["employees"]) for p in plan_service.PLAN_CATALOG}
-    assert table == {"starter": (999, 25), "pro": (2499, 50), "premium": (5999, 100)}
+    assert table == {"starter": (499, 25), "pro": (1499, 50), "premium": (3499, 100)}
 
 
 def test_existing_tenants_are_legacy_and_unlimited():
