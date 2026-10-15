@@ -82,6 +82,30 @@ jobs:
         with: {clean: true}
       - name: Deploy, smoke test, roll back on failure
         run: sudo /usr/local/bin/deploy-voice-ai.sh "${GITHUB_SHA}" "${GITHUB_WORKSPACE}/products/voice-ai"
+      - name: Refresh business-domain frontend
+        # voiceai.digidaraaibusiness.com is served by the hand-run container
+        # voice-business-frontend (127.0.0.1:15174), which the deploy script
+        # does not touch. Re-point it at the freshly built frontend image, but
+        # only when that image actually changed; keep the previous one as a
+        # rollback tag and restore it if the new container is not healthy.
+        run: |
+          set -eu
+          docker inspect voice-business-frontend >/dev/null 2>&1 || { echo "voice-business-frontend not present; skipping"; exit 0; }
+          new_image="$(docker inspect -f '{{.Image}}' voice-ai-test-frontend)"
+          old_image="$(docker inspect -f '{{.Image}}' voice-business-frontend)"
+          if [ "$new_image" = "$old_image" ]; then echo "business frontend already current"; exit 0; fi
+          docker tag "$old_image" voice-business-frontend:previous
+          docker tag "$new_image" voice-business-frontend:crm-theme
+          docker rm -f voice-business-frontend >/dev/null
+          docker run -d --name voice-business-frontend --restart unless-stopped -p 127.0.0.1:15174:80 voice-business-frontend:crm-theme >/dev/null
+          for i in $(seq 1 20); do
+            curl -fsS -o /dev/null http://127.0.0.1:15174/ && { echo "business frontend refreshed"; exit 0; }
+            sleep 2
+          done
+          echo "::error::new business frontend did not respond; rolling back"
+          docker rm -f voice-business-frontend >/dev/null
+          docker run -d --name voice-business-frontend --restart unless-stopped -p 127.0.0.1:15174:80 voice-business-frontend:previous >/dev/null
+          exit 1
       - name: Deployed service diagnostics
         if: failure()
         run: |
