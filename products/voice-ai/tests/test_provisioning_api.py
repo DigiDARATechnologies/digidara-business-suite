@@ -172,3 +172,19 @@ class SearchAndBuyNumberTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Paid number slots are covered in test_plan_limits; these tests exercise the
+# provisioning flow itself, so the slot check is stubbed out for the module.
+_slot_patch = None
+
+
+def setUpModule():
+    global _slot_patch
+    from unittest.mock import patch as _patch
+    _slot_patch = _patch("app.services.plan_service.check_phone_number_available", return_value=None)
+    _slot_patch.start()
+
+
+def tearDownModule():
+    _slot_patch.stop()

@@ -38,7 +38,7 @@ class ListPlansAndSubscriptionTests(unittest.TestCase):
         cursor.fetchall.return_value = [{"code": "starter", "name": "Starter"}]
 
         result = billing.list_plans(admin={"tenant_id": 1}, db=db)
-        self.assertEqual([{"code": "starter", "name": "Starter"}], result)
+        self.assertEqual([{"code": "starter", "name": "Starter", "phone_number_price_paise": 29900}], result)
         self.assertIn("WHERE is_active=TRUE", cursor.execute.call_args.args[0])
 
     def test_get_subscription_combines_org_and_latest_subscription_row(self):

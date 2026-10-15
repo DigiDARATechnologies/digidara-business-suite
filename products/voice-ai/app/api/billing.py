@@ -34,6 +34,7 @@ class PlanOut(BaseModel):
     seat_limit: int
     campaign_limit: Optional[int] = None
     phone_number_limit: Optional[int] = None
+    phone_number_price_paise: Optional[int] = None
 
 
 class UsageOut(BaseModel):
@@ -78,7 +79,9 @@ def list_plans(admin: dict = Depends(current_admin), db=Depends(get_db)):
         "seat_limit,campaign_limit,phone_number_limit "
         "FROM plans WHERE is_active=TRUE ORDER BY sort_order, price_inr_paise ASC"
     )
-    return cursor.fetchall()
+    from app.services.plan_service import phone_number_price_paise
+    number_price = phone_number_price_paise()
+    return [{**row, "phone_number_price_paise": number_price} for row in cursor.fetchall()]
 
 
 @router.get("/usage", response_model=UsageOut, summary="Minutes used this month against the plan")

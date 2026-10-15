@@ -979,6 +979,16 @@ def init_db():
     ):
         if column not in plan_columns:
             cursor.execute(f"ALTER TABLE plans ADD COLUMN {column} {ddl}")
+    # Dedicated numbers are a paid add-on: a tenant may hold as many as it has
+    # paid slots. Existing numbers are grandfathered in as slots.
+    cursor.execute("SHOW COLUMNS FROM tenants LIKE 'phone_number_slots'")
+    if not cursor.fetchone():
+        cursor.execute("ALTER TABLE tenants ADD COLUMN phone_number_slots INT NOT NULL DEFAULT 0")
+    cursor.execute(
+        """UPDATE tenants t JOIN (SELECT tenant_id, COUNT(*) n FROM plivo_compliance_applications
+               WHERE provisioned_number IS NOT NULL GROUP BY tenant_id) a ON a.tenant_id=t.id
+           SET t.phone_number_slots=a.n WHERE t.phone_number_slots < a.n"""
+    )
     from app.services.plan_service import PLAN_CATALOG, RETIRED_CODES
     for plan in PLAN_CATALOG:
         # A Razorpay plan's amount is fixed: if our price changed, its old

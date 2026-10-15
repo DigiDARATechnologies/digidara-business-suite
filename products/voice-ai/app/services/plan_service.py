@@ -10,15 +10,16 @@ minute/call allowance on the tenant row, exactly as before.
 from __future__ import annotations
 
 from datetime import datetime
+import os
 from typing import Any, Optional
 
 PLAN_CATALOG: list[dict[str, Any]] = [
     {"code": "starter", "name": "Starter", "price_inr_paise": 149_900, "monthly_minute_limit": 250,
      "overage_paise_per_min": 700, "seat_limit": 2, "campaign_limit": 1, "phone_number_limit": 0, "sort_order": 1},
     {"code": "pro", "name": "Pro", "price_inr_paise": 499_900, "monthly_minute_limit": 1_000,
-     "overage_paise_per_min": 600, "seat_limit": 5, "campaign_limit": None, "phone_number_limit": 1, "sort_order": 2},
+     "overage_paise_per_min": 600, "seat_limit": 5, "campaign_limit": None, "phone_number_limit": 0, "sort_order": 2},
     {"code": "premium", "name": "Premium", "price_inr_paise": 1_299_900, "monthly_minute_limit": 3_000,
-     "overage_paise_per_min": 500, "seat_limit": 20, "campaign_limit": None, "phone_number_limit": 3, "sort_order": 3},
+     "overage_paise_per_min": 500, "seat_limit": 20, "campaign_limit": None, "phone_number_limit": 0, "sort_order": 3},
 ]
 RETIRED_CODES = ("growth", "scale")
 
@@ -81,18 +82,34 @@ def check_campaign_available(db: Any, tenant_id: int) -> None:
         raise PlanLimitError(f"Your plan includes {limit} campaign{'s' if limit != 1 else ''}. Upgrade to Pro for unlimited campaigns.")
 
 
+def phone_number_price_paise() -> int:
+    """Monthly price of one dedicated calling number (Plivo charges us ~Rs 200)."""
+    try:
+        return max(0, int(os.getenv("PHONE_NUMBER_PRICE_PAISE", "").strip() or 29_900))
+    except ValueError:
+        return 29_900
+
+
+def phone_number_slots(db: Any, tenant_id: int) -> int:
+    cursor = db.cursor()
+    cursor.execute("SELECT phone_number_slots FROM tenants WHERE id=%s", (tenant_id,))
+    row = cursor.fetchone() or {}
+    return int(row.get("phone_number_slots") or 0)
+
+
 def check_phone_number_available(db: Any, tenant_id: int) -> None:
-    plan = plan_for_tenant(db, tenant_id)
-    limit = _limit(plan, "phone_number_limit")
-    if limit is None:
-        return
-    if limit == 0:
-        raise PlanLimitError("Starter uses the shared calling number. Upgrade to Pro to get your own number.")
+    """Dedicated numbers are a paid monthly add-on on every plan, trials included:
+    a workspace may hold only as many numbers as it has paid slots."""
+    slots = phone_number_slots(db, tenant_id)
     cursor = db.cursor()
     cursor.execute(
         "SELECT COUNT(*) AS total FROM plivo_compliance_applications "
         "WHERE tenant_id=%s AND provisioned_number IS NOT NULL",
         (tenant_id,),
     )
-    if int((cursor.fetchone() or {}).get("total") or 0) >= limit:
-        raise PlanLimitError(f"Your plan includes {limit} calling number{'s' if limit != 1 else ''}. Upgrade to add more.")
+    if int((cursor.fetchone() or {}).get("total") or 0) >= slots:
+        rupees = phone_number_price_paise() // 100
+        raise PlanLimitError(
+            f"A dedicated calling number is an add-on at Rs {rupees}/month. "
+            "Contact DigiDARA to add one; until then your calls use the shared number."
+        )

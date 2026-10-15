@@ -11,6 +11,7 @@ export interface Plan {
   seat_limit: number;
   campaign_limit: number | null;
   phone_number_limit: number | null;
+  phone_number_price_paise?: number | null;
 }
 
 export interface Usage {

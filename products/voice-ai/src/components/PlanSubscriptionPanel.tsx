@@ -22,7 +22,9 @@ function planFeatures(plan: Plan): string[] {
     plan.overage_paise_per_min ? `Extra minutes ₹${plan.overage_paise_per_min / 100}/min` : "",
     `${plan.seat_limit} team users`,
     plan.campaign_limit == null ? "Unlimited campaigns & bulk calling" : `${plan.campaign_limit} campaign`,
-    plan.phone_number_limit ? `${plan.phone_number_limit} own calling number${plan.phone_number_limit > 1 ? "s" : ""}` : "Shared calling number",
+    plan.phone_number_price_paise
+      ? `Shared calling number · own number +₹${plan.phone_number_price_paise / 100}/month each`
+      : "Shared calling number",
     "English + Tamil",
   ].filter(Boolean);
 }

@@ -1,4 +1,5 @@
 """Approved launch plans: catalogue, minute quota and seat/campaign/number limits."""
+import os
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
@@ -68,17 +69,27 @@ class LimitTests(unittest.TestCase):
             plan_service.check_campaign_available(_db(STARTER, {"total": 1}), 42)
         plan_service.check_campaign_available(_db(PRO), 42)
 
-    def test_starter_uses_the_shared_number_and_pro_gets_one(self):
+    def test_numbers_are_a_paid_add_on_on_every_plan(self):
+        # fetchone: tenant slots row, then provisioned-number count
+        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"phone_number_slots": 0}, {"total": 0}]
         with self.assertRaises(PlanLimitError):
-            plan_service.check_phone_number_available(_db(STARTER), 42)
-        plan_service.check_phone_number_available(_db(PRO, {"total": 0}), 42)
+            plan_service.check_phone_number_available(db, 42)
+        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"phone_number_slots": 1}, {"total": 0}]
+        plan_service.check_phone_number_available(db, 42)
+        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"phone_number_slots": 1}, {"total": 1}]
         with self.assertRaises(PlanLimitError):
-            plan_service.check_phone_number_available(_db(PRO, {"total": 1}), 42)
+            plan_service.check_phone_number_available(db, 42)
+
+    def test_no_plan_includes_a_number_and_price_is_configurable(self):
+        self.assertEqual([p["phone_number_limit"] for p in PLAN_CATALOG], [0, 0, 0])
+        with patch.dict(os.environ, {"PHONE_NUMBER_PRICE_PAISE": ""}):
+            self.assertEqual(plan_service.phone_number_price_paise(), 29_900)
+        with patch.dict(os.environ, {"PHONE_NUMBER_PRICE_PAISE": "24900"}):
+            self.assertEqual(plan_service.phone_number_price_paise(), 24_900)
 
     def test_trial_and_legacy_workspaces_are_not_limited_here(self):
         plan_service.check_seat_available(_db(None), 42)
         plan_service.check_campaign_available(_db(None), 42)
-        plan_service.check_phone_number_available(_db(None), 42)
 
 
 if __name__ == "__main__":
