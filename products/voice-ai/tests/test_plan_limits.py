@@ -23,10 +23,10 @@ def _db(*fetchone_values):
 class CatalogueTests(unittest.TestCase):
     def test_prices_and_allowances_match_the_approved_plan(self):
         table = {p["code"]: (p["price_inr_paise"] // 100, p["monthly_minute_limit"], p["seat_limit"]) for p in PLAN_CATALOG}
-        self.assertEqual(table, {"starter": (2499, 500, 2), "pro": (7999, 2000, 5), "premium": (19999, 6000, 20)})
+        self.assertEqual(table, {"starter": (1499, 250, 2), "pro": (4999, 1000, 5), "premium": (12999, 3000, 20)})
 
     def test_overage_rates(self):
-        self.assertEqual([p["overage_paise_per_min"] for p in PLAN_CATALOG], [600, 500, 400])
+        self.assertEqual([p["overage_paise_per_min"] for p in PLAN_CATALOG], [700, 600, 500])
 
 
 class MinuteQuotaTests(unittest.TestCase):

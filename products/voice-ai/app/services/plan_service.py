@@ -13,12 +13,12 @@ from datetime import datetime
 from typing import Any, Optional
 
 PLAN_CATALOG: list[dict[str, Any]] = [
-    {"code": "starter", "name": "Starter", "price_inr_paise": 249_900, "monthly_minute_limit": 500,
-     "overage_paise_per_min": 600, "seat_limit": 2, "campaign_limit": 1, "phone_number_limit": 0, "sort_order": 1},
-    {"code": "pro", "name": "Pro", "price_inr_paise": 799_900, "monthly_minute_limit": 2_000,
-     "overage_paise_per_min": 500, "seat_limit": 5, "campaign_limit": None, "phone_number_limit": 1, "sort_order": 2},
-    {"code": "premium", "name": "Premium", "price_inr_paise": 1_999_900, "monthly_minute_limit": 6_000,
-     "overage_paise_per_min": 400, "seat_limit": 20, "campaign_limit": None, "phone_number_limit": 3, "sort_order": 3},
+    {"code": "starter", "name": "Starter", "price_inr_paise": 149_900, "monthly_minute_limit": 250,
+     "overage_paise_per_min": 700, "seat_limit": 2, "campaign_limit": 1, "phone_number_limit": 0, "sort_order": 1},
+    {"code": "pro", "name": "Pro", "price_inr_paise": 499_900, "monthly_minute_limit": 1_000,
+     "overage_paise_per_min": 600, "seat_limit": 5, "campaign_limit": None, "phone_number_limit": 1, "sort_order": 2},
+    {"code": "premium", "name": "Premium", "price_inr_paise": 1_299_900, "monthly_minute_limit": 3_000,
+     "overage_paise_per_min": 500, "seat_limit": 20, "campaign_limit": None, "phone_number_limit": 3, "sort_order": 3},
 ]
 RETIRED_CODES = ("growth", "scale")
 
