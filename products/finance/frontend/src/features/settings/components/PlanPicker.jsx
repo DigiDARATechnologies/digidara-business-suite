@@ -73,13 +73,13 @@ export default function PlanPicker({ currentSlug, currentStatus }) {
                 disabled={current || onPaidPlan || !onlinePayment || busy !== null}
                 className="rounded-xl bg-fuchsia-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-fuchsia-700 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {current ? 'Current plan' : busy === plan.slug ? 'Opening checkout…' : onPaidPlan ? 'Cancel current plan to switch' : `Choose ${plan.name}`}
+                {current ? 'Current plan' : busy === plan.slug ? 'Opening checkout…' : !onlinePayment ? 'Contact DigiDARA to subscribe' : onPaidPlan ? 'Cancel current plan to switch' : `Choose ${plan.name}`}
               </button>
             </div>
           );
         })}
       </div>
-      {!onlinePayment && plans.length > 0 && <p className="mt-4 text-xs text-slate-500">Online payment isn't enabled on this server yet.</p>}
+      {!onlinePayment && plans.length > 0 && <p className="mt-4 text-xs text-slate-500">Online payment is opening soon. To choose a plan, contact DigiDARA.</p>}
     </section>
   );
 }

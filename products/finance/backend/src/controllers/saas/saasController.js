@@ -4,6 +4,7 @@ import TenantSubscription from '../../models/TenantSubscription.js';
 import SaaSPlan from '../../models/SaaSPlan.js';
 import FeatureEntitlement from '../../models/FeatureEntitlement.js';
 import UsageCounter from '../../models/UsageCounter.js';
+import { checkoutEnabled } from '../billing/billingController.js';
 
 export const getSubscription = asyncHandler(async (req, res) => {
   const tenantId = req.tenant.id;
@@ -210,6 +211,6 @@ export const getPlans = asyncHandler(async (req, res) => {
       price: Number(p.price), currency: p.currency, billingInterval: p.billingInterval,
       limits: Object.fromEntries(entitlements.filter((e) => e.planId === p.id).map((e) => [e.featureKey, e.hardLimit])),
     })),
-    onlinePayment: paid.some((p) => Boolean(process.env[`RAZORPAY_PLAN_${p.slug.toUpperCase()}`])),
+    onlinePayment: checkoutEnabled() && paid.some((p) => Boolean(process.env[`RAZORPAY_PLAN_${p.slug.toUpperCase()}`])),
   });
 });
