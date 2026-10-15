@@ -132,7 +132,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
               <ul>{features(plan).map((item) => <li key={item}>{item}</li>)}</ul>
               {isCurrent ? <Button variant="secondary" disabled>Current plan</Button> : isAdmin ? (
                 <Button disabled={!!busy || live || !sub.online_payment} onClick={() => subscribe(plan.code)}>
-                  {busy === plan.code ? "Opening checkout..." : live ? "Cancel current plan to switch" : `Choose ${plan.name}`}
+                  {busy === plan.code ? "Opening checkout..." : !sub.online_payment ? "Contact DigiDARA to subscribe" : live ? "Cancel current plan to switch" : `Choose ${plan.name}`}
                 </Button>
               ) : <small className="credential-note">Ask an admin to change the plan.</small>}
             </Card>

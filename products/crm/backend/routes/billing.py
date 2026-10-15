@@ -65,7 +65,7 @@ def subscription():
         "period_end": current["period_end"].isoformat() if current["period_end"] else None,
         "limits": current["limits"],
         "usage": plan_service.usage(tenant.id),
-        "online_payment": razorpay_service.configured(),
+        "online_payment": razorpay_service.configured() and razorpay_service.checkout_enabled(),
     })
 
 
