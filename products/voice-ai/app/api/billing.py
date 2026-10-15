@@ -35,6 +35,7 @@ class PlanOut(BaseModel):
     campaign_limit: Optional[int] = None
     phone_number_limit: Optional[int] = None
     phone_number_price_paise: Optional[int] = None
+    checkout_enabled: bool = True
 
 
 class UsageOut(BaseModel):
@@ -81,7 +82,8 @@ def list_plans(admin: dict = Depends(current_admin), db=Depends(get_db)):
     )
     from app.services.plan_service import phone_number_price_paise
     number_price = phone_number_price_paise()
-    return [{**row, "phone_number_price_paise": number_price} for row in cursor.fetchall()]
+    online = checkout_enabled()
+    return [{**row, "phone_number_price_paise": number_price, "checkout_enabled": online} for row in cursor.fetchall()]
 
 
 @router.get("/usage", response_model=UsageOut, summary="Minutes used this month against the plan")

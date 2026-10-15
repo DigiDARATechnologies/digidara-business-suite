@@ -92,6 +92,9 @@ export function PlanSubscriptionPanel() {
   }
 
   const activePlanCode = subscription.data?.plan_code;
+  // Online payment is closed while Razorpay runs on test keys: show how to
+  // subscribe instead of a button that can only fail.
+  const onlinePayment = plans.data?.[0]?.checkout_enabled !== false;
   const numberPrice = plans.data?.find((plan) => plan.phone_number_price_paise)?.phone_number_price_paise ?? null;
   const status = subscription.data?.subscription_status;
   // One live subscription per workspace: other plans can be chosen after cancelling.
@@ -120,6 +123,11 @@ export function PlanSubscriptionPanel() {
         </div>
       ) : null}
       <p className="text-xs text-slate-500">Prices exclude 18% GST.</p>
+      {!onlinePayment && (
+        <p className="text-sm text-slate-500">
+          Online payment is opening soon. To choose a plan or add a number, contact DigiDARA.
+        </p>
+      )}
       {numberPrice ? (
         <article className="plan-card addon-card" aria-label="Dedicated phone number add-on">
           <h3>Dedicated phone number<span className="plan-badge">Add-on</span></h3>
@@ -144,7 +152,11 @@ export function PlanSubscriptionPanel() {
               <ul>
                 {planFeatures(plan).map((feature) => <li key={feature}>{feature}</li>)}
               </ul>
-              {isCurrent ? (
+              {!onlinePayment && !isCurrent ? (
+                <Button variant="secondary" disabled title="Online payment is opening soon">
+                  Contact DigiDARA to subscribe
+                </Button>
+              ) : isCurrent ? (
                 <Button variant="secondary" disabled>
                   Current plan
                 </Button>
