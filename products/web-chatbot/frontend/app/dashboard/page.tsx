@@ -236,7 +236,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Nav */}
-        <div className="flex-1 overflow-y-auto p-3">
+        <div className="sidebar-scroll flex-1 overflow-y-auto p-3">
           <nav className="mb-4 flex flex-col gap-1">
             <button
               type="button"

@@ -66,7 +66,7 @@ export default function AdminShell({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3">
+        <div className="sidebar-scroll flex-1 overflow-y-auto p-3">
           <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/50">Manage</p>
           <nav className="flex flex-col gap-1">
             {NAV.map((item) => {
