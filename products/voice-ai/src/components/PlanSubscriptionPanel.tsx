@@ -136,96 +136,72 @@ export function PlanSubscriptionPanel() {
   // One live subscription per workspace: other plans can be chosen after cancelling.
   const hasLivePlan = status === "active" || status === "past_due";
 
+  const limit = usage.data?.minute_limit ?? null;
+  const extra = usage.data?.topup_minutes ?? 0;
+  const used = usage.data?.minutes_used ?? 0;
+  const allowance = limit ? limit + extra : null;
+  const left = minutesLeft(usage.data);
+  const out = left === 0;
+  const pct = allowance ? Math.max(0, Math.min(100, ((allowance - used) / allowance) * 100)) : 100;
+  const planName = plans.data?.find((plan) => plan.code === activePlanCode)?.name;
+  const statusLine =
+    status === "active"
+      ? `You're on ${planName ?? activePlanCode}${subscription.data?.current_period_end ? ` · renews ${new Date(subscription.data.current_period_end).toLocaleDateString()}` : ""}${subscription.data?.cancel_at_period_end ? " · cancels at period end" : ""}`
+      : status === "trialing"
+        ? "Free trial"
+        : status === "pending_approval"
+          ? "Awaiting approval from DigiDARA"
+          : status
+            ? `Status: ${status}`
+            : "";
+
   return (
-    <section className="panel">
-      <h2>Plan &amp; subscription</h2>
-      {subscription.data && (
-        <p className="text-sm text-slate-500">
-          Current status: <b>{status}</b>
-          {subscription.data.current_period_end &&
-            ` · renews ${new Date(subscription.data.current_period_end).toLocaleDateString()}`}
-          {subscription.data.cancel_at_period_end && " · cancels at period end"}
-        </p>
-      )}
-      {usage.data?.minute_limit ? (() => {
-        const allowance = usage.data.minute_limit + (usage.data.topup_minutes ?? 0);
-        const out = minutesLeft(usage.data) === 0;
-        return (
-          <div className={`usage-meter${out ? " usage-meter-out" : ""}`} aria-label="Minutes used this month">
-            <div className="usage-meter-label">
-              <span>
-                AI call minutes this month
-                {usage.data.topup_minutes ? ` (includes ${usage.data.topup_minutes.toLocaleString("en-IN")} extra)` : ""}
-              </span>
-              <b>{usage.data.minutes_used.toLocaleString("en-IN")} / {allowance.toLocaleString("en-IN")}</b>
-            </div>
-            <div className="usage-meter-track">
-              <i style={{ width: `${Math.min(100, (usage.data.minutes_used / allowance) * 100)}%` }} />
-            </div>
-            {out && (
-              <p className="usage-meter-note">
-                All minutes used — calls are paused. Buy extra minutes below or upgrade your plan to keep calling.
-              </p>
-            )}
-          </div>
-        );
-      })() : null}
-      <p className="text-xs text-slate-500">Prices exclude 18% GST.</p>
+    <section className="billing-page">
+      {/* ── Minutes hero ── */}
+      <div className={`billing-hero${out ? " billing-hero-out" : ""}`}>
+        <div className="billing-ring" style={{ ["--pct" as string]: `${pct}%` }} aria-hidden>
+          <span>{allowance ? `${Math.round(pct)}%` : "∞"}</span>
+          <small>{allowance ? "remaining" : "unlimited"}</small>
+        </div>
+        <div>
+          <p className="billing-eyebrow">AI call minutes left this month</p>
+          <p className="billing-big">
+            {allowance ? (left ?? 0).toLocaleString("en-IN") : "Unlimited"}
+            {allowance ? <span> of {allowance.toLocaleString("en-IN")} min</span> : null}
+          </p>
+          <p className="billing-sub">
+            {out
+              ? "All minutes used — calls are paused. Buy extra minutes or upgrade your plan to keep calling."
+              : allowance
+                ? `${used.toLocaleString("en-IN")} min used${extra ? ` · includes ${extra.toLocaleString("en-IN")} extra minutes` : ""}. Plan minutes reset on the 1st of each month.`
+                : "This workspace has no minute limit."}
+          </p>
+          {statusLine && <p className="billing-status">{statusLine}</p>}
+        </div>
+      </div>
+
       {!onlinePayment && (
-        <p className="text-sm text-slate-500">
-          Online payment is opening soon. To choose a plan or add a number, contact DigiDARA.
-        </p>
+        <p className="billing-notice">Online payment is opening soon. To choose a plan, buy minutes or add a number, contact DigiDARA.</p>
       )}
-      {numberPrice ? (
-        <article className="plan-card addon-card" aria-label="Dedicated phone number add-on">
-          <h3>Dedicated phone number<span className="plan-badge">Add-on</span></h3>
-          <p className="plan-price">
-            {formatPrice(numberPrice)}
-            <span className="text-sm text-slate-500"> per number</span>
-          </p>
-          <ul>
-            <li>Your own Indian calling number for your campaigns</li>
-            <li>Available on every plan; add as many as you need</li>
-          </ul>
-          <p className="text-sm text-slate-500">To add a number, contact DigiDARA.</p>
-        </article>
-      ) : null}
-      {minutePacks.data?.packs.length ? (
-        <article className="plan-card addon-card" aria-label="Extra minutes">
-          <h3>Extra minutes<span className="plan-badge">Top-up</span></h3>
-          <p className="text-sm text-slate-500">
-            One-time packs at ₹{minutePacks.data.packs[0].rate_paise / 100}/min for your plan. Added to this month's
-            minutes; unused extra minutes end with the month.
-          </p>
-          <div className="minute-pack-row">
-            {minutePacks.data.packs.map((pack) => (
-              <Button
-                key={pack.minutes}
-                variant="secondary"
-                disabled={!minutePacks.data?.checkout_enabled || buyingPack !== null}
-                onClick={() => buyMinutes(pack.minutes)}
-                title={minutePacks.data?.checkout_enabled ? undefined : "Online payment is opening soon"}
-              >
-                {buyingPack === pack.minutes
-                  ? "Opening checkout…"
-                  : `${pack.minutes.toLocaleString("en-IN")} min · ₹${(pack.price_paise / 100).toLocaleString("en-IN")}`}
-              </Button>
-            ))}
-          </div>
-          {!minutePacks.data.checkout_enabled && (
-            <p className="text-sm text-slate-500">To buy extra minutes, contact DigiDARA.</p>
-          )}
-        </article>
-      ) : null}
-      <div className="plan-grid">
+
+      {/* ── Monthly plans ── */}
+      <div className="billing-section-head">
+        <h3>Monthly plans</h3>
+        <p>Prices exclude 18% GST.</p>
+      </div>
+      <div className="billing-grid">
         {(plans.data || []).map((plan) => {
           const isCurrent = plan.code === activePlanCode && status === "active";
+          const popular = plan.code === "pro";
           return (
-            <article className="plan-card" key={plan.code}>
-              <h3>{plan.name}{plan.code === "pro" && <span className="plan-badge">Recommended</span>}</h3>
-              <p className="plan-price">{formatPrice(plan.price_inr_paise)}</p>
+            <article className={`billing-card${popular ? " billing-card-popular" : ""}`} key={plan.code}>
+              {popular && <span className="billing-ribbon">Recommended</span>}
+              <p className="billing-card-name">{plan.name}</p>
+              <p className="billing-card-price">
+                ₹{(plan.price_inr_paise / 100).toLocaleString("en-IN")}<span>/month</span>
+              </p>
               <ul>
-                {planFeatures(plan).map((feature) => <li key={feature}>{feature}</li>)}
+                {planFeatures(plan).map((feature) => <li key={feature}>✓ {feature}</li>)}
               </ul>
               {!onlinePayment && !isCurrent ? (
                 <Button variant="secondary" disabled title="Online payment is opening soon">
@@ -249,10 +225,69 @@ export function PlanSubscriptionPanel() {
         })}
       </div>
       {status === "active" && !subscription.data?.cancel_at_period_end && (
-        <Button variant="ghost" className="mt-4" onClick={cancel} disabled={cancelSubscription.isPending}>
+        <Button variant="ghost" className="mt-2" onClick={cancel} disabled={cancelSubscription.isPending}>
           Cancel subscription
         </Button>
       )}
+
+      {/* ── Extra minutes (below the plans) ── */}
+      {minutePacks.data?.packs.length ? (
+        <>
+          <div className="billing-section-head">
+            <h3>Top up minutes</h3>
+            <p>
+              One-time packs at ₹{minutePacks.data.packs[0].rate_paise / 100}/min for your plan. Added to this month&apos;s
+              minutes; unused extra minutes end with the month.
+            </p>
+          </div>
+          <div className="billing-grid">
+            {minutePacks.data.packs.map((pack, i) => (
+              <article className={`billing-card${i === 1 ? " billing-card-popular" : ""}`} key={pack.minutes}>
+                {i === 1 && <span className="billing-ribbon">Most popular</span>}
+                <p className="billing-card-name">{pack.minutes.toLocaleString("en-IN")} minutes</p>
+                <p className="billing-card-price">₹{(pack.price_paise / 100).toLocaleString("en-IN")}</p>
+                <ul>
+                  <li>✓ ₹{pack.rate_paise / 100} per minute</li>
+                  <li>✓ Calls resume instantly</li>
+                  <li>✓ English + Tamil</li>
+                </ul>
+                <Button
+                  variant={i === 1 ? "primary" : "secondary"}
+                  disabled={!minutePacks.data?.checkout_enabled || buyingPack !== null}
+                  onClick={() => buyMinutes(pack.minutes)}
+                  title={minutePacks.data?.checkout_enabled ? undefined : "Online payment is opening soon"}
+                >
+                  {buyingPack === pack.minutes ? "Opening checkout…" : minutePacks.data?.checkout_enabled ? "Buy minutes" : "Contact DigiDARA"}
+                </Button>
+              </article>
+            ))}
+          </div>
+        </>
+      ) : null}
+
+      {/* ── Add-ons ── */}
+      {numberPrice ? (
+        <>
+          <div className="billing-section-head">
+            <h3>Add-ons</h3>
+          </div>
+          <article className="billing-addon" aria-label="Dedicated phone number add-on">
+            <div>
+              <p className="billing-card-name">
+                Dedicated phone number <span className="plan-badge">Add-on</span>
+              </p>
+              <ul>
+                <li>✓ Your own Indian calling number for your campaigns</li>
+                <li>✓ Available on every plan; add as many as you need</li>
+              </ul>
+              <p className="billing-sub">To add a number, contact DigiDARA.</p>
+            </div>
+            <p className="billing-card-price">
+              {formatPrice(numberPrice).replace("/mo", "")}<span>/month per number</span>
+            </p>
+          </article>
+        </>
+      ) : null}
     </section>
   );
 }
