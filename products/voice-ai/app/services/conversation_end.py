@@ -97,7 +97,7 @@ def farewell_instruction(language: str) -> str:
         return (
             "The customer has clearly ended the conversation. Give one short, warm "
             "Tamil/Tanglish farewell such as 'சரிங்க, நேரம் ஒதுக்கி பேசினதுக்கு "
-            "ரொம்ப நன்றி. நல்ல நாளா இருக்கட்டும், பைங்க.' Do not ask a question, "
+            "ரொம்ப நன்றி. நல்ல நாளா இருக்கட்டும்.' Do not ask a question, "
             "restart the sales pitch, introduce yourself, or add new information. "
             + INTERESTED_NEXT_STEP_TA
         )

@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import re
 from typing import Awaitable, Callable, Optional
 
 import httpx
@@ -41,6 +42,20 @@ SAMPLE_RATE = 8000
 # 100 ms of 8 kHz mu-law per frame forwarded to the call.
 FRAME_BYTES = 800
 REQUEST_TIMEOUT_SECONDS = 10.0
+
+
+_PLUS_RE = re.compile(r"(\d)\s*\+")
+_SLASH_RE = re.compile(r"\s*/\s*")
+
+
+def clean_for_google(text: str) -> str:
+    """Symbols Google reads literally (call 341: "120+" became the maths word
+    "கூடல்", "&" the formal "மற்றும்"). Only the Google path uses this."""
+    text = _PLUS_RE.sub(r"\1 plus", text)
+    text = text.replace("&", " and ")
+    text = _SLASH_RE.sub(", ", text)
+    text = text.replace("…", ".").replace("—", ", ").replace("–", ", ")
+    return re.sub(r"\s{2,}", " ", text).strip()
 
 
 def _setting(name: str, default: str = "") -> str:
@@ -149,7 +164,7 @@ class GoogleSpeechSession:
     async def speak(self, text: str) -> None:
         if self._stopped or not self.should_continue():
             return
-        spoken = to_speakable(text).strip()
+        spoken = clean_for_google(to_speakable(text))
         if not spoken:
             return
         if self._client is None:

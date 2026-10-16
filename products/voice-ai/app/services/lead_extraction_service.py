@@ -83,19 +83,28 @@ def extract_lead_fields(conversation_text: str) -> Dict[str, Any]:
         "qualification": "unqualified",
     }
 
-    if client is None or not conversation_text or not conversation_text.strip():
+    if not conversation_text or not conversation_text.strip():
         return default
 
+    messages = [
+        {"role": "system", "content": EXTRACTION_PROMPT},
+        {"role": "user", "content": conversation_text},
+    ]
     try:
-        response = client.chat.completions.create(
-            model=ANALYSIS_MODEL,
-            messages=[
-                {"role": "system", "content": EXTRACTION_PROMPT},
-                {"role": "user", "content": conversation_text},
-            ],
-            temperature=0.1,
-        )
-        raw = response.choices[0].message.content or "{}"
+        raw = None
+        if client is not None:
+            try:
+                response = client.chat.completions.create(
+                    model=ANALYSIS_MODEL, messages=messages, temperature=0.1,
+                )
+                raw = response.choices[0].message.content or "{}"
+            except Exception as exc:
+                # Call 341 (2026-10-16): Groq's tokens-per-minute limit (429)
+                # left the lead record empty. Use OpenAI instead.
+                print(f"[LeadExtraction] Groq failed, using OpenAI: {type(exc).__name__}: {str(exc)[:160]}")
+        if raw is None:
+            from app.services.groq_service import _chat_completion_via_openai
+            raw = _chat_completion_via_openai(messages) or "{}"
         parsed = json.loads(_strip_json_fences(raw))
 
         result = {**default, **{k: v for k, v in parsed.items() if k in default}}

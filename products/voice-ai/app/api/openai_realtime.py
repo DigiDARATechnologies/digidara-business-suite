@@ -83,6 +83,7 @@ from app.services.elevenlabs_tts_service import (
     elevenlabs_tts_enabled,
 )
 from app.services.google_tts_service import GoogleSpeechSession, google_tts_enabled
+from app.services.cut_reply import continuation_instruction, is_backchannel
 
 
 def response_scoped_tts_enabled() -> bool:
@@ -310,6 +311,12 @@ def interleave_knowledge(results: list) -> str:
     return "\n".join(merged)
 
 
+NO_CHECK_PROMISE_RULE = (
+    "Never say you will check, look up or find out something later; you cannot. "
+    "If a detail is not in your knowledge, say the counsellor will confirm it."
+)
+
+
 MULTI_QUESTION_RULE = (
     "The caller asked several things at once. Answer each part that the "
     "reference or your business knowledge covers, briefly and in order; only "
@@ -328,6 +335,8 @@ def _validated_turn_instruction(
         language, transcript, turn_knowledge,
         previous_answer=previous_answer, customer=customer,
     )
+    # Call 341: "இதை தெளிவாகப் பார்ப்பேன்" -- a promise it cannot keep.
+    instruction += "\n" + NO_CHECK_PROMISE_RULE
     if language == "tamil":
         instruction += "\n" + tamil_register_instruction(transcript)
         if re.search(r"\bAI\b", transcript or ""):
@@ -1517,6 +1526,9 @@ async def openai_realtime(
                     or call_lifecycle_state in ("ENDING", "ENDED")
                 )
 
+            # Last reply cut off by the caller (see app/services/cut_reply.py).
+            cut_reply_state: dict = {}
+
             def trim_interrupted_transcript(response_id: Optional[str]) -> None:
                 """Cut an interrupted reply's saved line to roughly what was played."""
                 index = transcript_line_index.pop(response_id or "", None)
@@ -1530,6 +1542,7 @@ async def openai_realtime(
                 if heard != full:
                     transcript_lines[index] = f"assistant: {heard}"
                     schedule_persist()
+                    cut_reply_state.update(heard=heard, full=spoken)
 
             async def confirm_barge_in(item_id: str) -> None:
                 """Stop playback quickly after a short, credible caller-speech window."""
@@ -2405,6 +2418,12 @@ async def openai_realtime(
                     )
                     if question_parts and not offering:
                         turn_instruction_text += "\n" + MULTI_QUESTION_RULE
+                    if cut_reply_state and not offering and is_backchannel(transcript):
+                        turn_instruction_text += "\n" + continuation_instruction(
+                            response_language, cut_reply_state.get("heard", ""), cut_reply_state.get("full", ""),
+                        )
+                        timing["cut_reply_continued"] = True
+                    cut_reply_state.clear()
                     if offering:
                         retention["pending_text"] = None
                         retention["veto_used"] = True  # the offer is being made now

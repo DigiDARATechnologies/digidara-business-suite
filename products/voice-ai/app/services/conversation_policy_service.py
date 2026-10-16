@@ -672,11 +672,28 @@ def build_response_instruction(
         # Call 236 (2026-10-05): after "சரிங்க" the full office address was
         # read out a second time -- the generic "answer the latest question"
         # instruction made the model re-answer the previous one.
+        # Call 341 (2026-10-16): the AI asked "anything else?" and, after the
+        # caller's "ok", asked it again. Don't repeat a question just asked.
+        already_asked = bool(re.search(
+            r"வேற ஏதாவது|வேறு ஏதாவது|anything else|any other question", previous_answer or "", re.IGNORECASE,
+        ))
         if language == "tamil":
+            if already_asked:
+                return (
+                    "Customer 'சரி/ok' சொன்னாங்க; நீ ஏற்கனவே 'வேற ஏதாவது?' கேட்டுட்டே. அதை திரும்ப "
+                    "கேட்காதே. 'சரிங்க, நம்ம counselor உங்களுக்கு call பண்ணுவாங்க.' மாதிரி ஒரு short "
+                    "sentence சொல்லிட்டு call-ஐ முடிக்க தயாராக இரு."
+                )
             return (
                 "Customer 'சரி/ok' மட்டும் சொல்லிருக்காங்க. நீ சொன்ன பதிலை திரும்ப "
                 "சொல்லாதே. 'வேற ஏதாவது தெரிஞ்சுக்கணுமா?' மாதிரி ஒரு short "
                 "sentence மட்டும் சொல்லு."
+            )
+        if already_asked:
+            return (
+                "The customer said ok after you already asked if they need anything else. "
+                "Do not ask it again; say one short closing sentence such as 'Great, our "
+                "counsellor will call you.'"
             )
         return (
             "The customer only acknowledged (ok/sure). Do not repeat your "
