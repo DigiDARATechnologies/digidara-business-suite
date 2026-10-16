@@ -1,6 +1,6 @@
 import { Activity, BarChart3, Bot, BookOpen, Building2, CreditCard, Flame, Megaphone, PhoneCall, Settings, Sheet, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
-import { isDigidaraWorkspace } from "../../utils/workspace";
+import { isKnowledgeBaseOwner } from "../../utils/workspace";
 import { isAgent } from "../../utils/role";
 import { allows, useMyPermissions } from "../../api/permissions";
 import { usePlatformAccess } from "../../api/platform";
@@ -15,7 +15,7 @@ const groups = [
 ];
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const showDigidaraOnlyLinks = isDigidaraWorkspace();
+  const showDigidaraOnlyLinks = isKnowledgeBaseOwner();
   const platformAccess = usePlatformAccess();
   const agent = isAgent();
   const permissions = useMyPermissions().data?.permissions;

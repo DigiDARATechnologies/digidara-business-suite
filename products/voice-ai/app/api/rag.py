@@ -12,6 +12,8 @@ they return a clear error message explaining the situation rather than a
 
 from typing import List, Optional
 
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
@@ -19,9 +21,16 @@ from app.api.auth import current_admin
 from app.services import rag_service
 from app.services.knowledge_base import REQUIRED_COLLECTIONS, OPTIONAL_COLLECTIONS
 
-# tenants.id=1 is seeded as a fixed row (app/database/db.py init_db())
-# and is always DigiDARA's own workspace — never a customer's.
+# tenants.id=1 is the original seeded DigiDARA row; its calls still use the
+# built-in DigiDARA seed knowledge (memory_kb). Who may EDIT that shared
+# knowledge base is separate: KNOWLEDGE_BASE_OWNER_TENANT_IDS (default "42",
+# DigiDARA's real workspace).
 DIGIDARA_TENANT_ID = 1
+
+
+def knowledge_base_owner_tenant_ids() -> set[int]:
+    raw = os.getenv("KNOWLEDGE_BASE_OWNER_TENANT_IDS", "42")
+    return {int(x) for x in raw.replace(" ", "").split(",") if x.isdigit()}
 
 
 def _require_digidara_workspace(admin: dict = Depends(current_admin)) -> dict:
@@ -30,7 +39,7 @@ def _require_digidara_workspace(admin: dict = Depends(current_admin)) -> dict:
     tenant's — restricted to DigiDARA's own workspace. Customer
     tenants manage their own live-call content at
     /tenant-knowledge-base instead."""
-    if admin.get("tenant_id") != DIGIDARA_TENANT_ID:
+    if int(admin.get("tenant_id") or 0) not in knowledge_base_owner_tenant_ids():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This knowledge base belongs to the DigiDARA workspace only.",

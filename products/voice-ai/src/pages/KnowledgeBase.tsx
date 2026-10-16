@@ -8,13 +8,13 @@ import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Modal } from "../components/ui/Modal";
 import { Skeleton } from "../components/ui/Skeleton";
-import { isDigidaraWorkspace } from "../utils/workspace";
+import { isKnowledgeBaseOwner } from "../utils/workspace";
 import "./KnowledgeBase.css";
 
 const COLLECTIONS = ["company", "courses", "internships", "services", "products", "career", "contact", "enrollment", "pricing", "founder", "faq", "case_studies", "policies"];
 
 export function KnowledgeBase() {
-  const allowed = isDigidaraWorkspace();
+  const allowed = isKnowledgeBaseOwner();
 
   // Hooks must run unconditionally on every render (Rules of Hooks) — the
   // workspace check below only affects what gets rendered, and `enabled`
