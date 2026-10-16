@@ -318,6 +318,19 @@ def interleave_knowledge(results: list) -> str:
     return "\n".join(merged)
 
 
+def turn_instruction_mode() -> str:
+    """'instructions' (default, unchanged) or 'item' (cache-friendly).
+
+    In 'instructions' mode each reply's guidance is appended to the full
+    instructions, which sit BEFORE the conversation history -- so every turn
+    the whole history after it is billed at the uncached rate (call costs,
+    2026-10-16: ~16k text tokens per call minute, ~37% uncached). In 'item'
+    mode the guidance is a system message appended after the history.
+    """
+    value = (os.getenv("OPENAI_TURN_INSTRUCTION_MODE") or "instructions").split("#", 1)[0].strip().lower()
+    return "item" if value == "item" else "instructions"
+
+
 NO_CHECK_PROMISE_RULE = (
     "Never say you will check, look up or find out something later; you cannot. "
     "Never describe your own thinking (e.g. 'I'll think through this'); just answer. "
@@ -1304,6 +1317,8 @@ async def openai_realtime(
     tts_finalizes_pending = 0
     # Characters sent to the external voice (ElevenLabs/Sarvam) -- what it bills on.
     tts_characters = 0
+    # System notes added for one reply in 'item' turn-instruction mode.
+    pending_turn_notes: list = []
     tts_queue_drained = asyncio.Event()
     tts_queue_drained.set()
 
@@ -2474,20 +2489,38 @@ async def openai_realtime(
                         retention["veto_used"] = True  # the offer is being made now
                         turn_instruction_text += "\n" + RETENTION_INSTRUCTION
                     retry_context["instruction"] = turn_instruction_text
+                    turn_response_body = {
+                        "output_modalities": response_output_modalities(
+                            response_language
+                        ),
+                        "metadata": {
+                            "validated_input_item_id": item_id,
+                            "latest_turn_id": str(turn_id),
+                            "intent": latest_intent,
+                            "turn_gate_profile": turn_gate_profile,
+                        },
+                    }
+                    if turn_instruction_mode() == "item":
+                        note_id = f"tn_{turn_id}_{int(time.monotonic() * 1000) % 100000000}"[:32]
+                        script_rule = TAMIL_SCRIPT_ONLY_RULE if response_language == "tamil" else ""
+                        await openai_ws.send(json.dumps({
+                            "type": "conversation.item.create",
+                            "item": {
+                                "id": note_id,
+                                "type": "message",
+                                "role": "system",
+                                "content": [{
+                                    "type": "input_text",
+                                    "text": f"FOR THIS REPLY:\n{turn_instruction_text}{script_rule}",
+                                }],
+                            },
+                        }))
+                        pending_turn_notes.append(note_id)
+                    else:
+                        turn_response_body["instructions"] = with_session_instructions(turn_instruction_text)
                     await openai_ws.send(json.dumps({
                         "type": "response.create",
-                        "response": {
-                            "output_modalities": response_output_modalities(
-                                response_language
-                            ),
-                            "metadata": {
-                                "validated_input_item_id": item_id,
-                                "latest_turn_id": str(turn_id),
-                                "intent": latest_intent,
-                                "turn_gate_profile": turn_gate_profile,
-                            },
-                            "instructions": with_session_instructions(turn_instruction_text),
-                        },
+                        "response": turn_response_body,
                     }))
                     schedule_thinking_filler(
                         item_id, transcript,
@@ -3677,6 +3710,13 @@ async def openai_realtime(
                         schedule_persist()
                         done_reply_id = response.get("id") or current_response_id
                         current_response_id = None
+                        while pending_turn_notes:
+                            # The note served this reply only; drop it so old
+                            # guidance never stacks up in the conversation.
+                            await openai_ws.send(json.dumps({
+                                "type": "conversation.item.delete",
+                                "item_id": pending_turn_notes.pop(0),
+                            }))
                         if pending_tool_call is not None and not final_farewell_requested:
                             tool_call_id, tool_reason = pending_tool_call
                             pending_tool_call = None
@@ -3914,8 +3954,18 @@ async def openai_realtime(
                                    'call_log',%s,'success')""",
                         (row["tenant_id"], token_quantity, cost, str(row["id"])),
                     )
+                    in_text = int(usage_totals.get("input_text") or 0)
+                    cached_text = int(usage_totals.get("cached_input_text") or 0)
+                    print(
+                        "[Usage] openai tokens | "
+                        f"call_log={row['id']} turn_instruction_mode={turn_instruction_mode()} "
+                        f"input_text={in_text} cached_text={cached_text} "
+                        f"cached_text_pct={(100 * cached_text / in_text) if in_text else 0:.0f} "
+                        f"input_audio={usage_totals.get('input_audio')} cached_audio={usage_totals.get('cached_input_audio')} "
+                        f"output_text={usage_totals.get('output_text')} cost_usd={float(cost):.4f}"
+                    )
                     tts_provider = str(runtime_metadata.get("tts_provider") or "").lower()
-                    if tts_provider in {"sarvam", "elevenlabs"}:
+                    if tts_provider in {"sarvam", "elevenlabs", "google"}:
                         cur.execute(
                             """INSERT INTO shared_service_usage
                                (tenant_id,provider,service,operation,quantity,unit,

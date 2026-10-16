@@ -83,7 +83,7 @@ def list_tenants(admin: dict = Depends(current_platform_admin), db=Depends(get_d
     last_ever = {int(r["tenant_id"]): r["last_call"] for r in cur.fetchall() or []}
     cur.execute(
         "SELECT tenant_id, COALESCE(SUM(estimated_cost_usd),0) usd FROM shared_service_usage "
-        "WHERE created_at >= %s AND provider='elevenlabs' GROUP BY tenant_id", (month,),
+        "WHERE created_at >= %s AND service='speech_synthesis' GROUP BY tenant_id", (month,),
     )
     voice_usd = {int(r["tenant_id"]): float(r["usd"]) for r in cur.fetchall() or []}
     cur.execute("SELECT tenant_id, MAX(last_login_at) last_login FROM app_users GROUP BY tenant_id")
