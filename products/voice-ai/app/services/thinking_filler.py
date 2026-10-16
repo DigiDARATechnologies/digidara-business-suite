@@ -27,7 +27,7 @@ from app.services.elevenlabs_tts_service import (
 
 FILLERS: Dict[str, Tuple[str, ...]] = {
     "tamil": ("ம்ம்.", "ம்ம், ஓகே.", "ஒரு நிமிஷம்."),
-    "english": ("Okay.", "Sure.", "Let me check."),
+    "english": ("Okay.", "Sure.", "One moment."),
 }
 
 # How long after the reply was requested to wait before playing a filler: if

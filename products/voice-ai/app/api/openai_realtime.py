@@ -320,6 +320,7 @@ def interleave_knowledge(results: list) -> str:
 
 NO_CHECK_PROMISE_RULE = (
     "Never say you will check, look up or find out something later; you cannot. "
+    "Never describe your own thinking (e.g. 'I'll think through this'); just answer. "
     "If a detail is not in your knowledge, say the counsellor will confirm it."
 )
 
@@ -1573,7 +1574,15 @@ async def openai_realtime(
                     return
                 if farewell_is_playing():
                     return
-                if greeting_item_id is not None and current_response_id == greeting_item_id:
+                # Call 350 (2026-10-16): with an external voice, OpenAI marks the
+                # greeting reply done as soon as its TEXT is written -- before the
+                # audio plays -- so keying immunity on current_response_id ended
+                # it before the caller heard a word. greeting_completed is set
+                # once the greeting audio has had time to play.
+                if greeting_item_id is not None and (
+                    current_response_id == greeting_item_id
+                    or (external_voice_tts_enabled() and not greeting_completed.is_set())
+                ):
                     # The opening greeting always plays out in full: a
                     # customer's very first sound (a stray word, a cough, an
                     # early "hello") should never cut it off, no matter how

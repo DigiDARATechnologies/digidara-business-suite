@@ -46,3 +46,19 @@ class SourceGuardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Call350Tests(unittest.TestCase):
+    def setUp(self):
+        import inspect
+        from app.api import openai_realtime
+        self.src = inspect.getsource(openai_realtime)
+
+    def test_greeting_immunity_lasts_until_its_audio_has_played(self):
+        self.assertIn("or (external_voice_tts_enabled() and not greeting_completed.is_set())", self.src)
+
+    def test_no_self_narration_and_no_check_filler(self):
+        from app.api.openai_realtime import NO_CHECK_PROMISE_RULE
+        from app.services.thinking_filler import FILLERS
+        self.assertIn("Never describe your own thinking", NO_CHECK_PROMISE_RULE)
+        self.assertNotIn("Let me check.", FILLERS["english"])

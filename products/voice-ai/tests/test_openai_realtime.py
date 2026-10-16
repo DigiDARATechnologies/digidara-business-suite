@@ -464,7 +464,7 @@ class LanguageFlowTests(unittest.TestCase):
         barge_in_end = source.index("async def play_sarvam_chunk_to_plivo(")
         barge_in_body = source[barge_in_start:barge_in_end]
         guard_index = barge_in_body.index(
-            "if greeting_item_id is not None and current_response_id == greeting_item_id:"
+            "or (external_voice_tts_enabled() and not greeting_completed.is_set())"
         )
         credibility_index = barge_in_body.index("if not is_credible_barge_in(")
         self.assertLess(guard_index, credibility_index)
