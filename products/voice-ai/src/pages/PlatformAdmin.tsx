@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
+import toast from "react-hot-toast";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { PlatformTenant, usePlatformAccess, usePlatformTenant, usePlatformTenants } from "../api/platform";
+import { getErrorMessage } from "../api/client";
+import { PlatformTenant, usePlatformAccess, usePlatformAction, usePlatformTenant, usePlatformTenants } from "../api/platform";
+import { Button } from "../components/ui/Button";
 
 const fmtDate = (v: unknown) => (v ? new Date(String(v) + (String(v).endsWith("Z") ? "" : "Z")).toLocaleDateString() : "—");
 const fmtDateTime = (v: unknown) => (v ? new Date(String(v) + (String(v).endsWith("Z") ? "" : "Z")).toLocaleString() : "—");
@@ -23,6 +26,14 @@ function Gate({ children }: { children: JSX.Element }) {
 
 export function PlatformTenants() {
   const q = usePlatformTenants();
+  const action = usePlatformAction();
+  const approve = async (tenantId: number) => {
+    try {
+      toast.success((await action.mutateAsync({ kind: "approve", tenantId })).message);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const rows = useMemo(() => {
@@ -95,7 +106,12 @@ export function PlatformTenants() {
                         <tr key={t.id}>
                           <td>{t.id}</td>
                           <td><Link to={`/platform/${t.id}`} className="platform-link">{t.name}</Link><small>{t.slug}</small></td>
-                          <td><span className={`platform-pill platform-pill-${st.tone}`}>{st.text}</span></td>
+                          <td>
+                            <span className={`platform-pill platform-pill-${st.tone}`}>{st.text}</span>
+                            {t.subscription_status === "pending_approval" && (
+                              <Button variant="secondary" className="platform-mini" disabled={action.isPending} onClick={() => approve(t.id)}>Approve</Button>
+                            )}
+                          </td>
                           <td>{fmtDate(t.trial_or_period_end)}</td>
                           <td>{t.minutes_this_month}{allowance ? ` / ${allowance}` : " / ∞"}</td>
                           <td>{t.calls_this_month}</td>
@@ -148,6 +164,72 @@ function Section({ title, headers, rows }: { title: string; headers: [string, st
   );
 }
 
+function Actions({ tenantId, pending, slots }: { tenantId: number; pending: boolean; slots: Record<string, unknown>[] }) {
+  const action = usePlatformAction();
+  const [minutes, setMinutes] = useState(100);
+  const [note, setNote] = useState("");
+  const [months, setMonths] = useState(1);
+  const run = async (args: Parameters<typeof action.mutateAsync>[0], confirmText?: string) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    try {
+      toast.success((await action.mutateAsync(args)).message);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+  const active = slots.filter((s) => s.status === "active");
+  return (
+    <section className="panel platform-actions">
+      <h2>Actions</h2>
+      <div className="platform-action-row">
+        <div>
+          <b>Signup</b>
+          <p>{pending ? "Waiting for approval — calls are blocked until approved." : "Not waiting for approval."}</p>
+        </div>
+        <Button disabled={!pending || action.isPending} onClick={() => run({ kind: "approve", tenantId })}>Approve &amp; start trial</Button>
+      </div>
+      <div className="platform-action-row">
+        <div>
+          <b>Add minutes</b>
+          <p>Paid to DigiDARA directly. Added to this month only.</p>
+        </div>
+        <div className="platform-inline">
+          <input className="field" type="number" min={1} max={100000} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+          <input className="field" placeholder="Note (optional, e.g. UPI ref)" maxLength={120} value={note} onChange={(e) => setNote(e.target.value)} />
+          <Button disabled={action.isPending || !(minutes > 0)} onClick={() => run({ kind: "minutes", tenantId, minutes, note }, `Add ${minutes} minutes to this workspace for this month?`)}>Add minutes</Button>
+        </div>
+      </div>
+      <div className="platform-action-row">
+        <div>
+          <b>Dedicated number slot</b>
+          <p>₹299/month each, paid to DigiDARA. The owner is reminded 3 days before it lapses; then the number is released.</p>
+        </div>
+        <div className="platform-inline">
+          <select className="field" value={months} onChange={(e) => setMonths(Number(e.target.value))}>
+            {[1, 2, 3, 6, 12].map((m) => <option key={m} value={m}>{m} month{m > 1 ? "s" : ""}</option>)}
+          </select>
+          <Button disabled={action.isPending} onClick={() => run({ kind: "grantSlot", tenantId, months }, `Grant a new number slot for ${months} month(s)?`)}>Grant new slot</Button>
+        </div>
+      </div>
+      {active.length > 0 && (
+        <div className="platform-slot-list">
+          {active.map((s) => (
+            <div className="platform-slot" key={String(s.id)}>
+              <span>Slot #{String(s.id)} · {String(s.source)} · {s.paid_until ? `paid until ${fmtDate(s.paid_until)}` : "never expires"}</span>
+              {s.source === "manual" && (
+                <span className="platform-inline">
+                  <Button variant="secondary" disabled={action.isPending} onClick={() => run({ kind: "renewSlot", tenantId, slotId: Number(s.id), months }, `Renew slot #${s.id} by ${months} month(s)?`)}>Renew {months} mo</Button>
+                  <Button variant="ghost" disabled={action.isPending} onClick={() => run({ kind: "endSlot", tenantId, slotId: Number(s.id) }, `End slot #${s.id} now? If the workspace has more numbers than slots, its newest number is released in Plivo.`)}>End now</Button>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function PlatformTenantDetailPage() {
   const id = Number(useParams().id);
   const q = usePlatformTenant(id);
@@ -180,6 +262,7 @@ export function PlatformTenantDetailPage() {
                 <div className="platform-stat" key={label}><span>{label}</span><b>{value}</b></div>
               ))}
             </section>
+            <Actions tenantId={id} pending={t.subscription_status === "pending_approval"} slots={q.data.number_slots} />
             <Section title="Usage by month" headers={[["month", "Month"], ["calls", "Calls"], ["minutes", "Minutes"], ["english_calls", "English"], ["tamil_calls", "Tamil"], ["openai_usd", "OpenAI (USD)"]]} rows={q.data.usage_by_month} />
             <Section title="Team" headers={[["full_name", "Name"], ["email", "Email"], ["role_code", "Role"], ["is_active", "Active"], ["last_login_at", "Last login"], ["created_at", "Added"]]} rows={q.data.users} />
             <Section title="Campaigns" headers={[["campaign_name", "Name"], ["status", "Status"], ["call_direction", "Direction"], ["created_at", "Created"]]} rows={q.data.campaigns} />

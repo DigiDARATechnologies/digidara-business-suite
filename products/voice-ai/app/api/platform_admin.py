@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from app.api.auth import current_admin
 from app.database.db import get_db
@@ -181,3 +182,109 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
         "usage_by_month": months, "recent_calls": recent_calls, "subscriptions": subscriptions,
         "minute_topups": topups, "number_slots": slots, "numbers": numbers,
     }
+
+
+# ---------------------------------------------------------------- actions
+# Each is recorded in the target workspace's audit log with the DigiDARA admin as actor.
+
+class MinutesIn(BaseModel):
+    minutes: int = Field(gt=0, le=100_000)
+    note: str = Field(default="", max_length=120)
+
+
+class SlotIn(BaseModel):
+    months: int = Field(default=1, ge=1, le=24)
+
+
+def _target(db, tenant_id: int) -> dict:
+    cur = db.cursor()
+    cur.execute("SELECT id, subscription_status FROM tenants WHERE id=%s", (tenant_id,))
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Workspace not found")
+    return row
+
+
+def _log(db, tenant_id: int, admin: dict, action: str, resource: str) -> None:
+    cur = db.cursor()
+    cur.execute(
+        "INSERT INTO audit_logs (tenant_id,actor_user_id,action,resource_type,resource_id,result) "
+        "VALUES (%s,%s,%s,'platform_admin',%s,'success')",
+        (tenant_id, admin["id"], action, resource[:120]),
+    )
+
+
+@router.post("/tenants/{tenant_id}/approve")
+def approve_signup(tenant_id: int, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Start a pending workspace's free trial (14 days, trial minutes) from today."""
+    from app.services import entitlement_service
+
+    row = _target(db, tenant_id)
+    if row["subscription_status"] != entitlement_service.PENDING_APPROVAL:
+        raise HTTPException(409, "This workspace is not waiting for approval.")
+    days, _calls = entitlement_service.trial_terms()
+    minutes = entitlement_service.trial_minutes()
+    cur = db.cursor()
+    cur.execute(
+        "UPDATE tenants SET subscription_status='trialing', current_period_start=UTC_TIMESTAMP(), "
+        "current_period_end=DATE_ADD(UTC_TIMESTAMP(), INTERVAL %s DAY), monthly_minute_limit=%s, monthly_call_limit=0 "
+        "WHERE id=%s",
+        (days, minutes, tenant_id),
+    )
+    _log(db, tenant_id, admin, "signup_approved", f"trial {days}d / {minutes} min")
+    db.commit()
+    return {"message": f"Approved: {days}-day trial with {minutes} minutes started."}
+
+
+@router.post("/tenants/{tenant_id}/minutes")
+def add_minutes(tenant_id: int, body: MinutesIn, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Add paid-to-DigiDARA minutes for this month (a manual top-up)."""
+    _target(db, tenant_id)
+    cur = db.cursor()
+    cur.execute(
+        "INSERT INTO minute_topups (tenant_id, minutes, amount_paise, status, source, paid_at) "
+        "VALUES (%s,%s,0,'paid','manual',UTC_TIMESTAMP())",
+        (tenant_id, body.minutes),
+    )
+    _log(db, tenant_id, admin, "minutes_added", f"{body.minutes} min {body.note}".strip())
+    db.commit()
+    return {"message": f"Added {body.minutes} minutes for this month."}
+
+
+@router.post("/tenants/{tenant_id}/number-slots")
+def grant_number_slot(tenant_id: int, body: SlotIn, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    from app.services import number_slot_service
+
+    _target(db, tenant_id)
+    out = number_slot_service.grant_manual(db, tenant_id, months=body.months)
+    _log(db, tenant_id, admin, "number_slot_granted", f"slot {out['slot_id']} x{body.months} month(s)")
+    db.commit()
+    return {"message": f"Number slot #{out['slot_id']} paid until {out['paid_until']:%d %b %Y}."}
+
+
+@router.post("/tenants/{tenant_id}/number-slots/{slot_id}/renew")
+def renew_number_slot(tenant_id: int, slot_id: int, body: SlotIn, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    from app.services import number_slot_service
+
+    _target(db, tenant_id)
+    try:
+        out = number_slot_service.grant_manual(db, tenant_id, months=body.months, slot_id=slot_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    _log(db, tenant_id, admin, "number_slot_renewed", f"slot {slot_id} x{body.months} month(s)")
+    db.commit()
+    return {"message": f"Number slot #{slot_id} paid until {out['paid_until']:%d %b %Y}."}
+
+
+@router.post("/tenants/{tenant_id}/number-slots/{slot_id}/end")
+def end_number_slot(tenant_id: int, slot_id: int, admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    from app.services import number_slot_service
+
+    cur = db.cursor()
+    cur.execute("SELECT id FROM number_slots WHERE id=%s AND tenant_id=%s AND status='active'", (slot_id, tenant_id))
+    if not cur.fetchone():
+        raise HTTPException(404, "Active number slot not found.")
+    released = number_slot_service.end_slot(db, slot_id)
+    _log(db, tenant_id, admin, "number_slot_ended", f"slot {slot_id}; released {', '.join(released) or 'none'}")
+    db.commit()
+    return {"message": f"Slot #{slot_id} ended." + (f" Released {', '.join(released)}." if released else "")}
