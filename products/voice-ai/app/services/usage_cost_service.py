@@ -135,6 +135,8 @@ def estimate_openai_cost_usd(
 TTS_USD_PER_1K_CHARS = {
     "elevenlabs": ("ELEVENLABS_USD_PER_1K_CHARS", "0.22"),
     "sarvam": ("SARVAM_USD_PER_1K_CHARS", "0.02"),
+    # Google Chirp 3 HD list price ~$30 / 1M chars; override if your voice tier differs.
+    "google": ("GOOGLE_TTS_USD_PER_1K_CHARS", "0.03"),
 }
 
 

@@ -57,6 +57,7 @@ from app.services.sarvam_tts_service import (
     resolve_sarvam_speaker,
     sarvam_tts_enabled,
 )
+from app.services.google_tts_service import GoogleSpeechSession, google_tts_enabled
 from app.services.elevenlabs_tts_service import (
     ElevenLabsSpeechSession,
     elevenlabs_tts_enabled,
@@ -203,9 +204,9 @@ async def _generate_greeting(
     _pending_greetings[correlation_id] = result
     openai_requested = False
     tts_requested = False
-    tts_provider = "elevenlabs" if elevenlabs_tts_enabled() else "sarvam"
+    tts_provider = "google" if google_tts_enabled() else "elevenlabs" if elevenlabs_tts_enabled() else "sarvam"
     try:
-        if not (sarvam_tts_enabled() or elevenlabs_tts_enabled()):
+        if not (sarvam_tts_enabled() or elevenlabs_tts_enabled() or google_tts_enabled()):
             # OpenAI's own native audio streams progressively as it
             # generates -- unlike an external TTS bridge, it doesn't need
             # this workaround, and buffering its audio deltas here would
@@ -227,7 +228,9 @@ async def _generate_greeting(
         async def on_chunk(raw_bytes: bytes) -> None:
             result.audio_chunks.append(raw_bytes)
 
-        if elevenlabs_tts_enabled():
+        if google_tts_enabled():
+            sarvam_session = GoogleSpeechSession(on_chunk, lambda: True)
+        elif elevenlabs_tts_enabled():
             sarvam_session = ElevenLabsSpeechSession(on_chunk, lambda: True)
         else:
             sarvam_session = SarvamSpeechSession(on_chunk, lambda: True)

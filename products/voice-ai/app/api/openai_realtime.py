@@ -82,6 +82,21 @@ from app.services.elevenlabs_tts_service import (
     ElevenLabsSpeechSession,
     elevenlabs_tts_enabled,
 )
+from app.services.google_tts_service import GoogleSpeechSession, google_tts_enabled
+
+
+def response_scoped_tts_enabled() -> bool:
+    """Providers whose session is opened per response and closed at its end
+    (ElevenLabs, Google) rather than kept open for the whole call (Sarvam)."""
+    return elevenlabs_tts_enabled() or google_tts_enabled()
+
+
+def external_tts_provider_name() -> str:
+    if google_tts_enabled():
+        return "google"
+    if elevenlabs_tts_enabled():
+        return "elevenlabs"
+    return "sarvam"
 from app.services.usage_cost_service import (
     COST_ESTIMATION_VERSION,
     estimate_openai_cost_usd,
@@ -544,7 +559,7 @@ def external_voice_tts_enabled() -> bool:
     OpenAI still transcribes and reasons over the call, but never generates
     the audio played to a caller when this setting is enabled.
     """
-    return elevenlabs_tts_enabled()
+    return elevenlabs_tts_enabled() or google_tts_enabled()
 
 
 def resolve_runtime_metadata(
@@ -558,7 +573,9 @@ def resolve_runtime_metadata(
     must not change a live call's recorded provenance by editing environment
     configuration while it is in progress.
     """
-    if elevenlabs_tts_enabled():
+    if google_tts_enabled():
+        audio_provider = "google"
+    elif elevenlabs_tts_enabled():
         audio_provider = "elevenlabs"
     else:
         audio_provider = "openai"
@@ -1818,7 +1835,12 @@ async def openai_realtime(
                         playback_item_id=playback_item_id or response_id,
                     )
 
-                if elevenlabs_tts_enabled():
+                if google_tts_enabled():
+                    session = GoogleSpeechSession(
+                        on_chunk=on_chunk, should_continue=should_continue,
+                        language=response_language,
+                    )
+                elif elevenlabs_tts_enabled():
                     session = ElevenLabsSpeechSession(
                         on_chunk=on_chunk, should_continue=should_continue,
                         language=response_language,
@@ -1846,7 +1868,7 @@ async def openai_realtime(
                 # that context, and a close/reconnect is explicit and safe at
                 # the response boundary.
                 if (
-                    elevenlabs_tts_enabled()
+                    response_scoped_tts_enabled()
                     and sarvam_session is not None
                     and sarvam_session_response_id != response_id
                 ):
@@ -1917,7 +1939,7 @@ async def openai_realtime(
                                 item.item_id_for_marks, item.response_id_for_marks,
                             )
                             if (
-                                elevenlabs_tts_enabled()
+                                response_scoped_tts_enabled()
                                 and sarvam_session is not None
                                 and sarvam_session_response_id == item.response_id_for_marks
                             ):
@@ -1974,7 +1996,7 @@ async def openai_realtime(
                             print(f"[Sarvam TTS] retry failed; retaining sentence failure in telemetry | error={exc2}")
                             if item.timing_item_id:
                                 timing_for(item.timing_item_id)["tts_failure"] = {
-                                    "provider": "elevenlabs" if elevenlabs_tts_enabled() else "sarvam",
+                                    "provider": external_tts_provider_name(),
                                     "response_id": item.response_id,
                                     "playback_item_id": item.playback_item_id,
                                     "reason": str(exc2),
@@ -2123,7 +2145,7 @@ async def openai_realtime(
                     schedule_persist("assistant", answer_text, None)
                     recent_assistant_text = answer_text
                 await send_final_playback_checkpoint(qa_item_id, qa_item_id)
-                if elevenlabs_tts_enabled():
+                if response_scoped_tts_enabled():
                     await session.finish()
                     sarvam_session = None
                     sarvam_session_response_id = None
