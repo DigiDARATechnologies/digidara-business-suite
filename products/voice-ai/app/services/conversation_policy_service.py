@@ -64,7 +64,9 @@ _ENGLISH_LANGUAGE_WORDS = (
     # oblique/locative case changes the trailing "ம்" to "த்" ("in English"
     # becomes "ஆங்கிலத்தில்"/"ஆங்கிலத்துல", not "ஆங்கிலம்ல"), so matching the
     # stem catches every inflected form instead of only the dictionary word.
-    "english", "இங்கிலீஷ்", "ஆங்கில",
+    # Call 346: "கென் வீ டாக் இன் இங்கிலிஷ்" (short i) was missed; the stem
+    # "இங்கில" covers இங்கிலீஷ் and இங்கிலிஷ்.
+    "english", "இங்கில", "இங்லீஷ்", "ஆங்கில",
 )
 _TAMIL_LANGUAGE_WORDS = ("tamil", "தமிழ்")
 
@@ -527,7 +529,7 @@ def classify_intent(text: str, language: str = "english") -> str:
         verb in value
         for verb in (
             "speak", "talk", "continue", "பேச", "சொல்", "pesu", "pesa",
-            "sollu", "solu",
+            "sollu", "solu", "டாக்", "ஸ்பீக்",
         )
     ):
         return "language_switch"

@@ -258,6 +258,13 @@ def _greeting_instruction(
             "language and keeping the business name as written: "
             f"{receptionist_greeting}. Do not mention an "
             "outbound campaign or assume the caller's enquiry."
+            # Call 344 (2026-10-16): the Tamil greeting first came out in
+            # English, was held back and regenerated -- a slower first hello.
+            + (
+                " Write it in Tamil script (Tanglish words like AI or course are fine); "
+                "every sentence must be mostly Tamil."
+                if language == "tamil" else ""
+            )
             + (
                 # Call 229: the configured greeting already ended "How can I
                 # help you today?", and this added a second "how can I help?".
@@ -1509,10 +1516,15 @@ async def openai_realtime(
                 has_unplayed_audio = bool(
                     response_item_id and sent_ms > response_audio_played_ms
                 )
+                # Call 346: the timer started while Google was still voicing
+                # the reply (text done, audio not sent yet) and counted the
+                # AI's own speech as caller silence.
+                voice_work_pending = tts_finalizes_pending > 0 or not sarvam_speak_queue.empty()
                 return not (
                     response_in_progress
                     or active_input_item_id
                     or has_unplayed_audio
+                    or voice_work_pending
                     or customer_requested_end
                     or graceful_hangup_started
                 )
@@ -1833,19 +1845,31 @@ async def openai_realtime(
                 originally opened for response A.
                 """
 
+                # Call 346 (2026-10-16): a session pre-opened at
+                # response.created had no reply ids, so its audio was never
+                # tied to its reply -- Plivo's played marks were ignored, the
+                # next caller turn "interrupted" audio that had finished, and
+                # barge-in could not stop it. acquire_sarvam_session() fills
+                # these in before the first sentence is spoken.
+                ctx = {
+                    "response_id": response_id,
+                    "timing_item_id": timing_item_id,
+                    "playback_item_id": playback_item_id,
+                }
+
                 def should_continue() -> bool:
                     return (
                         bool(stream_sid)
                         and not suppress_response_audio
-                        and response_id not in interrupted_response_ids
+                        and ctx["response_id"] not in interrupted_response_ids
                     )
 
                 async def on_chunk(raw_bytes: bytes) -> None:
                     await play_sarvam_chunk_to_plivo(
                         raw_bytes,
-                        response_id=response_id,
-                        timing_item_id=timing_item_id,
-                        playback_item_id=playback_item_id or response_id,
+                        response_id=ctx["response_id"],
+                        timing_item_id=ctx["timing_item_id"],
+                        playback_item_id=ctx["playback_item_id"] or ctx["response_id"],
                     )
 
                 if google_tts_enabled():
@@ -1862,8 +1886,18 @@ async def openai_realtime(
                     session = SarvamSpeechSession(
                         on_chunk=on_chunk, should_continue=should_continue,
                     )
+                session.bridge_ctx = ctx
                 await session.start()
                 return session
+
+            def bind_session_to_reply(session, response_id, timing_item_id, playback_item_id) -> None:
+                ctx = getattr(session, "bridge_ctx", None)
+                if ctx is not None and response_scoped_tts_enabled():
+                    ctx.update(
+                        response_id=response_id,
+                        timing_item_id=timing_item_id,
+                        playback_item_id=playback_item_id,
+                    )
 
             async def acquire_sarvam_session(
                 response_id: Optional[str] = None,
@@ -1889,11 +1923,13 @@ async def openai_realtime(
                     sarvam_session = None
                     sarvam_session_response_id = None
                 if sarvam_session is not None:
+                    bind_session_to_reply(sarvam_session, response_id, timing_item_id, playback_item_id)
                     return sarvam_session
                 if sarvam_session_task is not None:
                     task, sarvam_session_task = sarvam_session_task, None
                     sarvam_session = await task
                     sarvam_session_response_id = response_id
+                    bind_session_to_reply(sarvam_session, response_id, timing_item_id, playback_item_id)
                     return sarvam_session
                 sarvam_session = await new_sarvam_session(
                     response_id, timing_item_id, playback_item_id,
@@ -2869,7 +2905,11 @@ async def openai_realtime(
                         )
                         mark_timing_item_id = playback_timing_item_ids.get(mark_item_id or "")
                         if (mark_timing_item_id or mark_item_id == greeting_item_id) and played_ms is not None:
+                            was_playing = response_audio_played_ms < response_audio_sent_bytes // PCMU_BYTES_PER_MILLISECOND
                             response_audio_played_ms = max(response_audio_played_ms, played_ms)
+                            if was_playing and response_audio_played_ms >= response_audio_sent_bytes // PCMU_BYTES_PER_MILLISECOND:
+                                # Reply finished playing: the caller's silence starts now.
+                                note_assistant_state_change()
                             # Fix 1 (telemetry only): Plivo's playedStream
                             # event confirms audio reached Plivo's own
                             # playback pipeline for this stream position --

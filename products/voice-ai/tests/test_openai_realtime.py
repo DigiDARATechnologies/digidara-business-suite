@@ -879,8 +879,8 @@ class LanguageFlowTests(unittest.TestCase):
         new_sarvam_index = source.index("async def new_sarvam_session(")
         acquire_index = source.index("async def acquire_sarvam_session(")
         new_sarvam_body = source[new_sarvam_index:acquire_index]
-        self.assertIn("response_id not in interrupted_response_ids", new_sarvam_body)
-        self.assertIn("playback_item_id=playback_item_id or response_id", new_sarvam_body)
+        self.assertIn('ctx["response_id"] not in interrupted_response_ids', new_sarvam_body)
+        self.assertIn('playback_item_id=ctx["playback_item_id"] or ctx["response_id"]', new_sarvam_body)
 
         created_index = source.index('elif kind == "response.created":')
         next_kind_index = source.index('elif kind == "input_audio_buffer.speech_started":')
