@@ -2,7 +2,8 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
 import {
-  Plan, minutesLeft, useBuyMinutePack, useCancelSubscription, useCheckout, useMinutePacks, usePlans, useSubscription, useUsage,
+  Plan, minutesLeft, useBuyMinutePack, useBuyNumberSlot, useCancelNumberSlot, useCancelSubscription, useCheckout,
+  useMinutePacks, useNumberSlots, usePlans, useSubscription, useUsage,
 } from "../api/billing";
 import { Button } from "./ui/Button";
 
@@ -47,6 +48,48 @@ export function PlanSubscriptionPanel() {
   const buyPack = useBuyMinutePack();
   const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
   const [buyingPack, setBuyingPack] = useState<number | null>(null);
+  const numberSlots = useNumberSlots();
+  const buyNumber = useBuyNumberSlot();
+  const cancelNumber = useCancelNumberSlot();
+  const [buyingNumber, setBuyingNumber] = useState(false);
+
+  async function addNumber() {
+    setBuyingNumber(true);
+    try {
+      const data = await buyNumber.mutateAsync();
+      if (!window.Razorpay) {
+        toast.error("Payment widget failed to load. Please refresh and try again.");
+        return;
+      }
+      const user = currentUser();
+      new window.Razorpay({
+        key: data.razorpay_key_id,
+        subscription_id: data.razorpay_subscription_id,
+        name: "DigiDARA Technologies",
+        description: "Dedicated calling number (monthly)",
+        prefill: { name: user.full_name, email: user.email },
+        theme: { color: "#0057c2" },
+        handler: () => {
+          toast.success("Payment received — your number slot is ready in a minute. Then pick a number on the Calling Number page.");
+          [4000, 15000, 30000].forEach((delay) => setTimeout(() => numberSlots.refetch(), delay));
+        },
+        modal: { ondismiss: () => setBuyingNumber(false) },
+      }).open();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setBuyingNumber(false);
+    }
+  }
+
+  async function stopNumber(slotId: number) {
+    try {
+      const res = await cancelNumber.mutateAsync(slotId);
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  }
 
   async function buyMinutes(minutes: number) {
     setBuyingPack(minutes);
@@ -279,8 +322,41 @@ export function PlanSubscriptionPanel() {
               <ul>
                 <li>✓ Your own Indian calling number for your campaigns</li>
                 <li>✓ Available on every plan; add as many as you need</li>
+                <li>✓ Billed monthly; if it is not renewed, the number is released</li>
               </ul>
-              <p className="billing-sub">To add a number, contact DigiDARA.</p>
+              {numberSlots.data && (
+                <div className="number-slot-list">
+                  <p className="billing-sub">
+                    {numberSlots.data.live_slots
+                      ? `${numberSlots.data.numbers_used} of ${numberSlots.data.live_slots} paid number${numberSlots.data.live_slots === 1 ? "" : "s"} in use.`
+                      : "No dedicated number yet."}
+                  </p>
+                  {numberSlots.data.slots.filter((slot) => slot.status === "active").map((slot) => (
+                    <div className="number-slot" key={slot.id}>
+                      <span>
+                        Number slot #{slot.id} ·{" "}
+                        {slot.source === "legacy"
+                          ? "included"
+                          : slot.paid_until
+                            ? `${slot.cancel_at_period_end ? "ends" : slot.source === "razorpay" ? "renews" : "paid until"} ${new Date(slot.paid_until + "Z").toLocaleDateString()}`
+                            : "active"}
+                      </span>
+                      {slot.source === "razorpay" && !slot.cancel_at_period_end && (
+                        <Button variant="ghost" onClick={() => stopNumber(slot.id)} disabled={cancelNumber.isPending}>
+                          Cancel
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {numberSlots.data?.checkout_enabled ? (
+                <Button onClick={addNumber} disabled={buyingNumber}>
+                  {buyingNumber ? "Opening checkout…" : "Add a number"}
+                </Button>
+              ) : (
+                <p className="billing-sub">To add a number, contact DigiDARA.</p>
+              )}
             </div>
             <p className="billing-card-price">
               {formatPrice(numberPrice).replace("/mo", "")}<span>/month per number</span>

@@ -989,6 +989,48 @@ def init_db():
                WHERE provisioned_number IS NOT NULL GROUP BY tenant_id) a ON a.tenant_id=t.id
            SET t.phone_number_slots=a.n WHERE t.phone_number_slots < a.n"""
     )
+    # Paid dedicated-number slots (app/services/number_slot_service.py).
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS number_slots (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            source VARCHAR(20) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            razorpay_subscription_id VARCHAR(64) NULL UNIQUE,
+            paid_until DATETIME NULL,
+            cancel_at_period_end TINYINT(1) NOT NULL DEFAULT 0,
+            reminder_sent_at DATETIME NULL,
+            ended_at DATETIME NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_number_slots_tenant (tenant_id, status)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS addon_plans (
+            code VARCHAR(40) PRIMARY KEY,
+            price_inr_paise INT NOT NULL,
+            razorpay_plan_id VARCHAR(64) NULL
+        )
+    """)
+    from app.services.plan_service import phone_number_price_paise
+    number_price = phone_number_price_paise()
+    cursor.execute(
+        "INSERT INTO addon_plans (code, price_inr_paise) VALUES ('phone_number', %s) "
+        "ON DUPLICATE KEY UPDATE razorpay_plan_id=IF(price_inr_paise<>VALUES(price_inr_paise),NULL,razorpay_plan_id), "
+        "price_inr_paise=VALUES(price_inr_paise)",
+        (number_price,),
+    )
+    # Slots counted on tenants.phone_number_slots before number_slots existed
+    # become never-expiring 'legacy' slots, once.
+    cursor.execute(
+        "SELECT id, phone_number_slots FROM tenants t WHERE phone_number_slots > 0 "
+        "AND NOT EXISTS (SELECT 1 FROM number_slots s WHERE s.tenant_id=t.id)"
+    )
+    for legacy in cursor.fetchall() or []:
+        for _ in range(int(legacy["phone_number_slots"])):
+            cursor.execute(
+                "INSERT INTO number_slots (tenant_id, source, status) VALUES (%s, 'legacy', 'active')", (legacy["id"],)
+            )
     # Extra-minute packs: one-time top-ups that add to the current month only.
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS minute_topups (

@@ -495,3 +495,6 @@ body { background: var(--page); -webkit-font-smoothing: antialiased; }
   padding: 22px 24px; border-radius: var(--radius-lg); background: var(--surface);
   border: 1px solid var(--line); border-left: 4px solid var(--accent); box-shadow: var(--shadow);
 }
+
+.number-slot-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.number-slot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; color: var(--ink); }

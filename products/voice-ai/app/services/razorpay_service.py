@@ -47,7 +47,8 @@ def create_customer(name: str, email: str) -> dict[str, Any]:
     return _client().customer.create({"name": name, "email": email, "fail_existing": "0"})
 
 
-def create_subscription(razorpay_plan_id: str, customer_id: str, total_count: int = 120) -> dict[str, Any]:
+def create_subscription(razorpay_plan_id: str, customer_id: str, total_count: int = 120,
+                        notes: dict[str, Any] | None = None) -> dict[str, Any]:
     """total_count=120 (~10 years of monthly cycles) -- Razorpay subscriptions
     require a finite count; cancellation is handled via cancel_subscription,
     not by letting this run out."""
@@ -55,7 +56,7 @@ def create_subscription(razorpay_plan_id: str, customer_id: str, total_count: in
         "plan_id": razorpay_plan_id,
         "customer_notify": 1,
         "total_count": total_count,
-        "notes": {"razorpay_customer_id": customer_id},
+        "notes": {"razorpay_customer_id": customer_id, **(notes or {})},
     })
 
 

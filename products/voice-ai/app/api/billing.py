@@ -131,6 +131,101 @@ def get_usage(admin: dict = Depends(current_admin), db=Depends(get_db)):
     }
 
 
+class NumberSlotOut(BaseModel):
+    id: int
+    source: str
+    status: str
+    paid_until: Optional[str] = None
+    cancel_at_period_end: bool = False
+
+
+class NumberSlotsOut(BaseModel):
+    price_paise: int
+    live_slots: int
+    numbers_used: int
+    slots: list[NumberSlotOut]
+    checkout_enabled: bool
+
+
+class NumberCheckoutOut(BaseModel):
+    razorpay_subscription_id: str
+    razorpay_key_id: str
+
+
+@router.get("/numbers", response_model=NumberSlotsOut, summary="Paid dedicated-number slots")
+def list_number_slots(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services import number_slot_service as slots
+    from app.services.plan_service import phone_number_price_paise
+
+    rows = slots.list_slots(db, admin["tenant_id"])
+    return {
+        "price_paise": phone_number_price_paise(),
+        "live_slots": slots.live_slot_count(db, admin["tenant_id"]),
+        "numbers_used": len(slots.numbers_held(db, admin["tenant_id"])),
+        "slots": [
+            {"id": r["id"], "source": r["source"], "status": r["status"],
+             "paid_until": r["paid_until"].isoformat() if r.get("paid_until") else None,
+             "cancel_at_period_end": bool(r.get("cancel_at_period_end"))}
+            for r in rows
+        ],
+        "checkout_enabled": checkout_enabled(),
+    }
+
+
+@router.post("/numbers/checkout", response_model=NumberCheckoutOut, summary="Buy a dedicated-number slot (monthly)")
+def buy_number_slot(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services import number_slot_service as slots
+
+    if not checkout_enabled():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CHECKOUT_CLOSED_MESSAGE)
+    cursor = db.cursor()
+    cursor.execute("SELECT razorpay_plan_id FROM addon_plans WHERE code='phone_number'")
+    plan = cursor.fetchone()
+    if not plan or not plan.get("razorpay_plan_id"):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Number add-on is not yet available for online payment.")
+    cursor.execute("SELECT razorpay_customer_id, name FROM tenants WHERE id=%s", (admin["tenant_id"],))
+    org = cursor.fetchone()
+    customer_id = org.get("razorpay_customer_id")
+    try:
+        if not customer_id:
+            customer_id = razorpay_service.create_customer(name=org["name"], email=admin["email"])["id"]
+            cursor.execute("UPDATE tenants SET razorpay_customer_id=%s WHERE id=%s", (customer_id, admin["tenant_id"]))
+        subscription = razorpay_service.create_subscription(
+            plan["razorpay_plan_id"], customer_id,
+            notes={"product": "voice-ai", "kind": "phone_number", "tenant_id": str(admin["tenant_id"])},
+        )
+    except razorpay_service.RazorpayNotConfiguredError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, CHECKOUT_CLOSED_MESSAGE) from exc
+    slots.record_checkout(db, admin["tenant_id"], subscription["id"])
+    _audit(db, admin["tenant_id"], admin["id"], "number_slot_checkout_started", subscription["id"])
+    db.commit()
+    return {"razorpay_subscription_id": subscription["id"], "razorpay_key_id": razorpay_service.key_id()}
+
+
+@router.post("/numbers/{slot_id}/cancel", summary="Cancel a number slot at the end of its paid month")
+def cancel_number_slot(slot_id: int, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services import number_slot_service as slots
+
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT id, source, razorpay_subscription_id FROM number_slots WHERE id=%s AND tenant_id=%s AND status='active'",
+        (slot_id, admin["tenant_id"]),
+    )
+    row = cursor.fetchone()
+    if not row:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Number slot not found.")
+    if row["source"] != "razorpay":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This number was arranged with DigiDARA; contact DigiDARA to stop it.")
+    try:
+        razorpay_service.cancel_subscription(row["razorpay_subscription_id"], cancel_at_cycle_end=True)
+    except razorpay_service.RazorpayNotConfiguredError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    slots.mark_cancel_requested(db, slot_id)
+    _audit(db, admin["tenant_id"], admin["id"], "number_slot_cancel_requested", row["razorpay_subscription_id"])
+    db.commit()
+    return {"message": "The number stays active until the end of the paid month, then it is released."}
+
+
 @router.get("/minute-packs", response_model=MinutePacksOut, summary="Extra-minute packs for this workspace")
 def list_minute_packs(admin: dict = Depends(current_admin), db=Depends(get_db)):
     from app.services import plan_service
@@ -376,6 +471,13 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
     )
     razorpay_subscription_id = entity.get("id")
     razorpay_status = entity.get("status")
+    # Number add-on subscriptions are tracked in number_slots, not plans.
+    if razorpay_subscription_id and (entity.get("notes") or {}).get("kind") == "phone_number":
+        from app.services import number_slot_service
+
+        number_slot_service.apply_razorpay_event(db, entity)
+        db.commit()
+        return {"status": "processed"}
     if razorpay_subscription_id and razorpay_status:
         cursor.execute(
             "UPDATE subscriptions SET status=%s, "

@@ -150,10 +150,10 @@ def phone_number_price_paise() -> int:
 
 
 def phone_number_slots(db: Any, tenant_id: int) -> int:
-    cursor = db.cursor()
-    cursor.execute("SELECT phone_number_slots FROM tenants WHERE id=%s", (tenant_id,))
-    row = cursor.fetchone() or {}
-    return int(row.get("phone_number_slots") or 0)
+    """Live paid number slots (number_slot_service)."""
+    from app.services.number_slot_service import live_slot_count
+
+    return live_slot_count(db, tenant_id)
 
 
 def check_phone_number_available(db: Any, tenant_id: int) -> None:
@@ -170,5 +170,5 @@ def check_phone_number_available(db: Any, tenant_id: int) -> None:
         rupees = phone_number_price_paise() // 100
         raise PlanLimitError(
             f"A dedicated calling number is an add-on at Rs {rupees}/month. "
-            "Contact DigiDARA to add one."
+            "Add one in Usage & Billing (or contact DigiDARA) first."
         )

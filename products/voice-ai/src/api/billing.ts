@@ -114,3 +114,44 @@ export function useCancelSubscription() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: SUBSCRIPTION_KEY }),
   });
 }
+
+export interface NumberSlot {
+  id: number;
+  source: "razorpay" | "manual" | "legacy";
+  status: string;
+  paid_until: string | null;
+  cancel_at_period_end: boolean;
+}
+
+export interface NumberSlots {
+  price_paise: number;
+  live_slots: number;
+  numbers_used: number;
+  slots: NumberSlot[];
+  checkout_enabled: boolean;
+}
+
+const NUMBERS_KEY = ["billing", "numbers"] as const;
+
+export function useNumberSlots() {
+  return useQuery({
+    queryKey: NUMBERS_KEY,
+    queryFn: async () => (await api.get<NumberSlots>("/billing/numbers")).data,
+    retry: false,
+  });
+}
+
+export function useBuyNumberSlot() {
+  return useMutation({
+    mutationFn: async () =>
+      (await api.post<{ razorpay_subscription_id: string; razorpay_key_id: string }>("/billing/numbers/checkout")).data,
+  });
+}
+
+export function useCancelNumberSlot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (slotId: number) => (await api.post<{ message: string }>(`/billing/numbers/${slotId}/cancel`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: NUMBERS_KEY }),
+  });
+}

@@ -169,6 +169,29 @@ async def lifespan(app: FastAPI):
 
     threading.Thread(target=_webhook_retry_loop, daemon=True).start()
 
+    # Dedicated numbers: remind owners before a manual slot lapses, end lapsed
+    # slots and release numbers that have no paid slot left. Hourly.
+    def _number_slot_loop():
+        import time as _time
+
+        from app.database.db import get_db_connection
+        from app.services import number_slot_service
+
+        while True:
+            _time.sleep(3600)
+            try:
+                conn = get_db_connection()
+                try:
+                    result = number_slot_service.run_daily_upkeep(conn)
+                    if result["reminded"] or result["ended"] or result["released"]:
+                        print(f"[Numbers] upkeep: {result}")
+                finally:
+                    conn.close()
+            except Exception as err:
+                print(f"[Numbers] upkeep failed: {type(err).__name__}")
+
+    threading.Thread(target=_number_slot_loop, daemon=True).start()
+
     yield
 
 

@@ -72,12 +72,12 @@ class LimitTests(unittest.TestCase):
 
     def test_numbers_are_a_paid_add_on_on_every_plan(self):
         # fetchone: tenant slots row, then provisioned-number count
-        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"phone_number_slots": 0}, {"total": 0}]
+        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"total": 0}, {"total": 0}]
         with self.assertRaises(PlanLimitError):
             plan_service.check_phone_number_available(db, 42)
-        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"phone_number_slots": 1}, {"total": 0}]
+        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"total": 1}, {"total": 0}]
         plan_service.check_phone_number_available(db, 42)
-        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"phone_number_slots": 1}, {"total": 1}]
+        db = MagicMock(); db.cursor.return_value.fetchone.side_effect = [{"total": 1}, {"total": 1}]
         with self.assertRaises(PlanLimitError):
             plan_service.check_phone_number_available(db, 42)
 
