@@ -4,9 +4,12 @@ Embedded Signup and the Cloud API send/receive flow.
 Reference: https://developers.facebook.com/docs/whatsapp/embedded-signup
            https://developers.facebook.com/docs/whatsapp/cloud-api
 """
+import logging
 import os
 
 import httpx
+
+logger = logging.getLogger("digidara.whatsapp")
 
 GRAPH_API_VERSION = os.environ.get("META_GRAPH_API_VERSION", "v21.0")
 GRAPH_BASE = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
@@ -81,21 +84,42 @@ def fetch_display_phone_number(phone_number_id: str, access_token: str) -> str |
     return resp.json().get("display_phone_number")
 
 
-def subscribe_app_to_waba(waba_id: str, access_token: str) -> None:
-    """Tell Meta to deliver this WhatsApp Business Account's message events
-    to our app's webhook. Best-effort and intentionally swallows failures —
-    a test number may already be subscribed, or subscription may need to
-    happen from the Meta dashboard directly; either way this must not block
-    saving the connection.
+def subscribe_app_to_waba(
+    waba_id: str,
+    access_token: str,
+    *,
+    override_callback_uri: str | None = None,
+    verify_token: str | None = None,
+) -> None:
+    """Tell Meta to deliver this WhatsApp Business Account's message events to a webhook.
+
+    Default (our own Meta app): subscribes the app that owns `access_token`. Best-effort, a test
+    number may already be subscribed, so a failure only logs a warning and must not block saving.
+
+    With `override_callback_uri` (the customer connects a token from THEIR OWN Meta app): Meta
+    otherwise sends this account's messages to that app's webhook, never ours. The override points
+    this one account at our URL instead, so a failure raises WhatsAppAPIError -- without it no
+    message would ever reach us.
     """
+    payload: dict[str, str] = {}
+    if override_callback_uri:
+        payload = {"override_callback_uri": override_callback_uri, "verify_token": verify_token or ""}
     try:
-        httpx.post(
+        resp = httpx.post(
             f"{GRAPH_BASE}/{waba_id}/subscribed_apps",
             params={"access_token": access_token},
+            json=payload or None,
             timeout=_TIMEOUT,
         )
-    except httpx.HTTPError:
-        pass
+    except httpx.HTTPError as exc:
+        if override_callback_uri:
+            raise WhatsAppAPIError(f"Could not reach Meta to subscribe the account: {exc}") from exc
+        logger.warning("WhatsApp subscribe_app_to_waba network error for waba %s: %s", waba_id, exc)
+        return
+    if resp.status_code >= 400:
+        if override_callback_uri:
+            raise WhatsAppAPIError(f"Meta refused to route this account's messages to us: {resp.text[:300]}")
+        logger.warning("WhatsApp subscribe_app_to_waba refused for waba %s: %s", waba_id, resp.text[:300])
 
 
 def send_whatsapp_text(*, phone_number_id: str, access_token: str, to: str, text: str) -> None:

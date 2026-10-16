@@ -17,6 +17,8 @@ export type WhatsAppConnectInput = {
   display_phone_number?: string;
   code?: string;
   access_token?: string;
+  /** Only when the token belongs to the customer's own Meta app. */
+  app_secret?: string;
 };
 
 function apiUrl(path: string): string {

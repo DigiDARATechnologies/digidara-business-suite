@@ -436,6 +436,9 @@ class WhatsAppConnectRequest(BaseModel):
     phone_number_id: str = Field(min_length=1, max_length=64)
     waba_id: str = Field(min_length=1, max_length=64)
     display_phone_number: str | None = Field(default=None, max_length=32)
+    # Only for a manual token that belongs to the customer's OWN Meta app: its app secret lets us
+    # verify the webhooks Meta signs with it, and tells us to route the account's messages to us.
+    app_secret: str | None = Field(default=None, max_length=128)
 
     @model_validator(mode="after")
     def check_exactly_one_credential(self) -> "WhatsAppConnectRequest":
@@ -443,6 +446,8 @@ class WhatsAppConnectRequest(BaseModel):
             raise ValueError("Provide either 'code' (Embedded Signup) or 'access_token' (manual/test).")
         if self.code and self.access_token:
             raise ValueError("Provide only one of 'code' or 'access_token', not both.")
+        if self.app_secret and not self.access_token:
+            raise ValueError("'app_secret' only applies together with a manual 'access_token'.")
         return self
 
 

@@ -316,11 +316,18 @@ function WhatsAppPanel({ token, agent, onConnected, onDisconnected, onBack }: { 
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showTestMode, setShowTestMode] = useState(false);
+  const manualFormRef = useRef<HTMLFormElement>(null);
+
+  // The manual form renders below the fold; bring it into view when opened.
+  useEffect(() => {
+    if (showTestMode) manualFormRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [showTestMode]);
 
   const [testPhoneNumberId, setTestPhoneNumberId] = useState("");
   const [testWabaId, setTestWabaId] = useState("");
   const [testAccessToken, setTestAccessToken] = useState("");
   const [testDisplayNumber, setTestDisplayNumber] = useState("");
+  const [testAppSecret, setTestAppSecret] = useState("");
 
   function refresh() {
     setLoading(true);
@@ -362,10 +369,12 @@ function WhatsAppPanel({ token, agent, onConnected, onDisconnected, onBack }: { 
         phone_number_id: testPhoneNumberId.trim(),
         waba_id: testWabaId.trim(),
         display_phone_number: testDisplayNumber.trim() || undefined,
+        app_secret: testAppSecret.trim() || undefined,
       });
       setConnection(updated);
       // Don't leave a pasted secret sitting in component state longer than needed.
       setTestAccessToken("");
+      setTestAppSecret("");
       setTestPhoneNumberId("");
       setTestWabaId("");
       setTestDisplayNumber("");
@@ -521,15 +530,21 @@ function WhatsAppPanel({ token, agent, onConnected, onDisconnected, onBack }: { 
                 onClick={() => setShowTestMode((v) => !v)}
                 className="self-center text-[11px] font-medium text-slate-400 underline-offset-2 transition hover:text-slate-600 hover:underline"
               >
-                {showTestMode ? "Hide advanced options" : "Advanced: connect with a test number"}
+                {showTestMode ? "Hide manual setup" : "Already have a Phone number ID and access token? Connect manually"}
               </button>
             </div>
 
             {showTestMode && (
-              <form onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 lg:col-span-5">
+              <form ref={manualFormRef} onSubmit={handleTestConnect} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 lg:col-span-5">
                 <p className="text-xs text-slate-500">
-                  For developers: in the Meta App Dashboard open <strong>WhatsApp → API Setup</strong> and copy the test number&apos;s
-                  Phone number ID, WhatsApp Business Account ID and temporary access token.
+                  Already use the WhatsApp Cloud API? Paste your existing <strong>Phone number ID</strong>,{" "}
+                  <strong>WhatsApp Business Account ID</strong> and access token (Meta Business Settings → WhatsApp accounts, or
+                  WhatsApp → API Setup in your Meta app).
+                </p>
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 ring-1 ring-amber-200">
+                  Use a <strong>permanent System User token</strong> with <code>whatsapp_business_messaging</code> and{" "}
+                  <code>whatsapp_business_management</code>. Temporary tokens from API Setup expire in about 24 hours and the
+                  agent will stop replying.
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
@@ -541,16 +556,24 @@ function WhatsAppPanel({ token, agent, onConnected, onDisconnected, onBack }: { 
                     <Input id="wa-test-waba-id" type="text" required value={testWabaId} onChange={(e) => setTestWabaId(e.target.value)} placeholder="e.g. 123456789012345" />
                   </div>
                   <div>
-                    <Label htmlFor="wa-test-token">Temporary access token</Label>
+                    <Label htmlFor="wa-test-token">Access token (permanent)</Label>
                     <Input id="wa-test-token" type="password" required value={testAccessToken} onChange={(e) => setTestAccessToken(e.target.value)} placeholder="EAAG..." />
                   </div>
                   <div>
                     <Label htmlFor="wa-test-display">Display number (optional)</Label>
                     <Input id="wa-test-display" type="text" value={testDisplayNumber} onChange={(e) => setTestDisplayNumber(e.target.value)} placeholder="+1 555 000 0000" />
                   </div>
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="wa-test-app-secret">App secret (only if the token is from your own Meta app)</Label>
+                    <Input id="wa-test-app-secret" type="password" value={testAppSecret} onChange={(e) => setTestAppSecret(e.target.value)} placeholder="Meta App Dashboard → App settings → Basic → App secret" />
+                    <p className="mt-1 text-xs text-slate-400">
+                      Leave empty if the token came from our app. If you use your own Meta app, paste its App secret: we then route this number&apos;s
+                      messages to us and verify them with it. Without it, your own app&apos;s webhook receives the messages and nothing shows up here.
+                    </p>
+                  </div>
                 </div>
                 <Button type="submit" variant="secondary" loading={connecting} className="self-start">
-                  {connecting ? "Connecting..." : "Connect test number"}
+                  {connecting ? "Connecting..." : "Connect with my credentials"}
                 </Button>
               </form>
             )}

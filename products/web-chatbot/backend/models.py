@@ -434,6 +434,9 @@ class WhatsAppConnection(Base):
     waba_id: Mapped[str] = mapped_column(String(64), nullable=False)
     # Fernet-encrypted (see crypto_utils.py) — never store or log in plaintext.
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    # Fernet-encrypted secret of the customer's OWN Meta app, set only when the customer connects a
+    # token from their own app: Meta signs that account's webhooks with it instead of our META_APP_SECRET.
+    app_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     display_phone_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 

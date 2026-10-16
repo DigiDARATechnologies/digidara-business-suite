@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import logging
 import os
 
@@ -60,6 +61,18 @@ def _is_opted_out(db: Session, tenant_id: str, visitor_number: str) -> bool:
 
 WEBHOOK_VERIFY_TOKEN = os.environ.get("WHATSAPP_WEBHOOK_VERIFY_TOKEN", "")
 META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
+# Full public URL of /webhooks/whatsapp. Optional: derived from the incoming request when unset.
+WEBHOOK_PUBLIC_URL = os.environ.get("WHATSAPP_WEBHOOK_PUBLIC_URL", "")
+
+
+def _public_webhook_url(request: Request) -> str:
+    if WEBHOOK_PUBLIC_URL:
+        return WEBHOOK_PUBLIC_URL
+    url = request.url.replace(path="/webhooks/whatsapp", query="")
+    # Behind the reverse proxy the app sees plain http; Meta only accepts an https callback.
+    if url.hostname not in ("localhost", "127.0.0.1"):
+        url = url.replace(scheme="https")
+    return str(url)
 
 
 # --------------------------------------------------------------------------
@@ -75,6 +88,7 @@ META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
 def connect_whatsapp(
     agent_id: str,
     body: WhatsAppConnectRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(current_user),
 ) -> WhatsAppConnectionOut:
@@ -100,13 +114,24 @@ def connect_whatsapp(
         display_number = body.display_phone_number or fetch_display_phone_number(
             body.phone_number_id, access_token
         )
-        subscribe_app_to_waba(body.waba_id, access_token)
+        if body.app_secret:
+            # The token belongs to the customer's own Meta app, whose webhook is not ours: point this
+            # one WhatsApp account at our webhook so its messages reach us.
+            subscribe_app_to_waba(
+                body.waba_id,
+                access_token,
+                override_callback_uri=_public_webhook_url(request),
+                verify_token=WEBHOOK_VERIFY_TOKEN,
+            )
+        else:
+            subscribe_app_to_waba(body.waba_id, access_token)
     except WhatsAppAPIError as exc:
         logger.error("WhatsApp connect failed for agent %s: %s", agent.id, exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
     try:
         encrypted = encrypt_token(access_token)
+        encrypted_secret = encrypt_token(body.app_secret) if body.app_secret else None
     except EncryptionNotConfigured as exc:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
 
@@ -115,6 +140,7 @@ def connect_whatsapp(
         connection.phone_number_id = body.phone_number_id
         connection.waba_id = body.waba_id
         connection.access_token = encrypted
+        connection.app_secret = encrypted_secret
         connection.display_phone_number = display_number
     else:
         connection = WhatsAppConnection(
@@ -123,6 +149,7 @@ def connect_whatsapp(
             phone_number_id=body.phone_number_id,
             waba_id=body.waba_id,
             access_token=encrypted,
+            app_secret=encrypted_secret,
             display_phone_number=display_number,
         )
         db.add(connection)
@@ -204,10 +231,44 @@ def _verify_meta_signature(raw_body: bytes, signature_header: str | None) -> boo
     return hmac.compare_digest(expected, provided)
 
 
+def _verify_own_app_signature(db: Session, raw_body: bytes, signature_header: str | None) -> bool:
+    """Accept a call signed with a customer's OWN Meta app secret (bring-your-own-app connections).
+
+    Only when every message in the payload is for one phone number, and only against that number's
+    own stored secret: a customer's secret can never authorise events for anyone else's number.
+    """
+    if not signature_header or not signature_header.startswith("sha256="):
+        return False
+    try:
+        payload = json.loads(raw_body)
+        phone_ids = {
+            change["value"]["metadata"]["phone_number_id"]
+            for entry in payload.get("entry", [])
+            for change in entry.get("changes", [])
+            if isinstance(change.get("value"), dict) and change["value"].get("metadata", {}).get("phone_number_id")
+        }
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+    if len(phone_ids) != 1:
+        return False
+    connection = db.scalar(select(WhatsAppConnection).where(WhatsAppConnection.phone_number_id == phone_ids.pop()))
+    if connection is None or not connection.app_secret:
+        return False
+    try:
+        secret = decrypt_token(connection.app_secret)
+    except Exception:  # noqa: BLE001 -- an undecryptable secret must simply fail verification
+        return False
+    expected = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_header.split("=", 1)[1])
+
+
 @router.post("/webhooks/whatsapp", status_code=status.HTTP_200_OK)
 async def receive_webhook(request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     raw_body = await request.body()
-    if not _verify_meta_signature(raw_body, request.headers.get("X-Hub-Signature-256")):
+    signature = request.headers.get("X-Hub-Signature-256")
+    if not _verify_meta_signature(raw_body, signature) and not await run_in_threadpool(
+        _verify_own_app_signature, db, raw_body, signature
+    ):
         logger.warning("Rejected WhatsApp webhook call with invalid/missing signature.")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
 
