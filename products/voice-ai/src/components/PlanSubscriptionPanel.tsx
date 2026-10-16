@@ -355,7 +355,9 @@ export function PlanSubscriptionPanel() {
                   {buyingNumber ? "Opening checkout…" : "Add a number"}
                 </Button>
               ) : (
-                <p className="billing-sub">To add a number, contact DigiDARA.</p>
+                <Button variant="secondary" disabled title="Online payment is opening soon">
+                  Contact DigiDARA
+                </Button>
               )}
             </div>
             <p className="billing-card-price">
