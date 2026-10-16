@@ -13,6 +13,7 @@ from app.database.db import get_db, init_db
 from app.services.rate_limiter import limiter
 from app.api import customer, campaign, lead_score
 from app.api.data_privacy import router as data_privacy_router
+from app.api.platform_admin import router as platform_admin_router
 from app.api.call import router as call_router
 from app.api.chat import assistant_router, router as chat_router
 from app.api.notifications import router as notifications_router
@@ -289,6 +290,7 @@ app.include_router(billing_router)
 app.include_router(receptionists_router)
 app.include_router(calendar_router)
 app.include_router(data_privacy_router)
+app.include_router(platform_admin_router)
 
 
 @app.get("/health", include_in_schema=False)
