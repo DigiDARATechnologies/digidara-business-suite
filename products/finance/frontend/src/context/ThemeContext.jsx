@@ -106,6 +106,7 @@ export const ThemeProvider = ({ children }) => {
 
     root.dataset.theme = theme.mode;
     root.dataset.accent = theme.accent;
+    root.classList.toggle('dark', theme.mode === 'dark');
     Object.entries(palette).forEach(([key, value]) => {
       root.style.setProperty(key, value);
     });

@@ -278,12 +278,12 @@ export default function Login() {
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5 flex-1">
+          <form onSubmit={handleSubmit} className="flex-1 space-y-5">
             
             {/* Email Input */}
-            <div className="relative flex flex-col gap-1.5">
-              <label htmlFor="email" className="text-xs font-bold text-slate-700">Email Address</label>
-              <div className="relative">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="email" className="block text-xs font-bold leading-5 text-slate-700">Email Address</label>
+              <div className="relative min-w-0">
                 <div className={`absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none transition-colors ${focusedField === 'email' ? 'text-[var(--purple-600)]' : 'text-slate-400'}`}>
                   <FiMail size={18} />
                 </div>
@@ -296,16 +296,16 @@ export default function Login() {
                   onChange={handleChange}
                   onFocus={() => setFocusedField('email')}
                   onBlur={() => setFocusedField(null)}
-                  className="w-full pl-11 pr-4 h-[52px] bg-white/90 border border-[#ECE6FF] rounded-[12px] text-[#111827] focus:outline-none focus:ring-2 focus:ring-[var(--purple-500)] focus:border-[var(--purple-600)] transition-all font-medium placeholder-slate-400 shadow-sm text-sm"
+                  className="block h-[52px] w-full min-w-0 rounded-[12px] border border-[#ECE6FF] bg-white/90 py-0 pl-11 pr-4 text-sm font-medium leading-5 text-[#111827] shadow-sm transition-all placeholder-slate-400 focus:border-[var(--purple-600)] focus:outline-none focus:ring-2 focus:ring-[var(--purple-500)]"
                   placeholder="name@company.com"
                 />
               </div>
             </div>
 
             {/* Password Input */}
-            <div className="relative flex flex-col gap-1.5">
-              <label htmlFor="password" className="text-xs font-bold text-slate-700">Password</label>
-              <div className="relative">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <label htmlFor="password" className="block text-xs font-bold leading-5 text-slate-700">Password</label>
+              <div className="relative min-w-0">
                 <div className={`absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none transition-colors ${focusedField === 'password' ? 'text-[var(--purple-600)]' : 'text-slate-400'}`}>
                   <FiLock size={18} />
                 </div>
@@ -318,7 +318,7 @@ export default function Login() {
                   onChange={handleChange}
                   onFocus={() => setFocusedField('password')}
                   onBlur={() => setFocusedField(null)}
-                  className="w-full pl-11 pr-12 h-[52px] bg-white/90 border border-[#ECE6FF] rounded-[12px] text-[#111827] focus:outline-none focus:ring-2 focus:ring-[var(--purple-500)] focus:border-[var(--purple-600)] transition-all font-medium placeholder-slate-400 shadow-sm text-sm"
+                  className="block h-[52px] w-full min-w-0 rounded-[12px] border border-[#ECE6FF] bg-white/90 py-0 pl-11 pr-12 text-sm font-medium leading-5 text-[#111827] shadow-sm transition-all placeholder-slate-400 focus:border-[var(--purple-600)] focus:outline-none focus:ring-2 focus:ring-[var(--purple-500)]"
                   placeholder="••••••••"
                 />
                 <button
@@ -333,8 +333,8 @@ export default function Login() {
             </div>
 
             {/* Remember Me & Forgot Password */}
-            <div className="flex items-center justify-between pt-1 pb-3">
-              <div className="flex items-center gap-2 group cursor-pointer">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-1 pb-3">
+              <div className="group flex min-w-0 items-center gap-2 cursor-pointer">
                 <input
                   id="remember"
                   type="checkbox"
@@ -344,7 +344,7 @@ export default function Login() {
                   Remember me
                 </label>
               </div>
-              <a href="mailto:senthilkumar@digidaratechnologies.com?subject=DigiDARA%20Finance%20password%20reset%20request" className="text-sm font-semibold text-[var(--purple-600)] hover:text-[var(--purple-950)] transition-colors">
+              <a href="mailto:senthilkumar@digidaratechnologies.com?subject=DigiDARA%20Finance%20password%20reset%20request" className="text-sm font-semibold leading-5 text-[var(--purple-600)] transition-colors hover:text-[var(--purple-950)]">
                 Forgot password?
               </a>
             </div>

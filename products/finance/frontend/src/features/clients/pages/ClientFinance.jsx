@@ -200,7 +200,7 @@ export default function ClientFinance() {
           { id: "total_collected", title: "Collected Amount", value: inr(totalCollected), helper: `${collectionProgress}% of invoiced amount`, meta: "Received", icon: FiTrendingUp, card: "border-emerald-200 bg-[linear-gradient(135deg,#ECFDF5_0%,#FFFFFF_58%,#D1FAE5_100%)]", accent: "bg-emerald-500", iconTone: "bg-emerald-600 text-white shadow-emerald-200" },
           { id: "unbilled_contract", title: "Yet To Invoice", value: inr(totalUnbilledContract), helper: "Contract value not invoiced yet", meta: "Pending invoice", icon: FiBriefcase, card: "border-amber-200 bg-[linear-gradient(135deg,#FFFBEB_0%,#FFFFFF_58%,#FEF3C7_100%)]", accent: "bg-amber-500", iconTone: "bg-amber-500 text-white shadow-amber-200" },
         ].map(({ id, title, value, helper, meta, icon: Icon, card, accent, iconTone }) => (
-          <button key={id} type="button" onClick={() => setActiveCardModal(id)} className={`group relative min-h-[148px] overflow-hidden rounded-2xl border p-4 text-left shadow-[0_12px_30px_rgba(15,23,42,0.08)] transition hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(15,23,42,0.14)] ${card}`}>
+          <button key={id} type="button" onClick={() => setActiveCardModal(id)} className={`group relative flex h-full min-h-[148px] min-w-0 flex-col overflow-hidden rounded-2xl border p-4 text-left shadow-[0_12px_30px_rgba(15,23,42,0.08)] transition hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(15,23,42,0.14)] ${card}`}>
             <span className={`absolute inset-x-0 top-0 h-1 ${accent}`} aria-hidden="true" />
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -210,8 +210,8 @@ export default function ClientFinance() {
               </div>
               <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl shadow-lg ${iconTone}`}><Icon size={20} aria-hidden="true" /></span>
             </div>
-            <div className="mt-4 flex items-center justify-between gap-3">
-              <p className="min-w-0 text-xs font-bold text-slate-500">{helper}</p>
+            <div className="mt-auto flex min-h-8 items-end justify-between gap-3 pt-4">
+              <p className="min-w-0 break-words text-xs font-bold leading-4 text-slate-500">{helper}</p>
               <span className="shrink-0 text-[10px] font-black uppercase text-violet-700 opacity-0 transition group-hover:opacity-100">Details</span>
             </div>
           </button>
@@ -265,27 +265,27 @@ export default function ClientFinance() {
               return (
                 <tr key={client.id} className="transition-colors hover:bg-[var(--accent-100)]/35">
                   <td className="px-4 py-4 align-top">
-                    <div className="rounded-xl bg-slate-50/80 p-3">
+                    <div className="min-w-0 rounded-xl bg-slate-50/80 p-3">
                       <p className="break-words text-base font-black text-slate-950">{client.clientName}</p>
                       <p className="mt-1 break-words text-xs font-semibold text-slate-600">{client.email}</p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <p className="inline-flex max-w-full rounded-lg bg-white px-2 py-1 text-xs font-bold text-slate-600"><span className="truncate">{client.company || "Company not recorded"}</span></p>
-                        <p className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2 py-1 text-xs font-bold text-sky-700"><FiCalendar size={12} aria-hidden="true" /> Added {readableDate(client.createdAt)}</p>
+                      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+                        <p className="inline-flex min-w-0 max-w-full rounded-lg bg-white px-2 py-1 text-xs font-bold text-slate-600"><span className="truncate">{client.company || "Company not recorded"}</span></p>
+                        <p className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-50 px-2 py-1 text-xs font-bold text-sky-700"><FiCalendar size={12} aria-hidden="true" /> Added {readableDate(client.createdAt)}</p>
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-4 align-top">
-                    <div className="rounded-xl bg-cyan-50/70 p-3">
-                      <div className="grid gap-2 text-xs font-semibold text-slate-600 sm:grid-cols-2">
-                        <span>Contract value <strong className="block text-sm text-slate-900">{inr(client.amount)}</strong></span>
-                        <span>Invoiced <strong className="block text-sm text-cyan-800">{inr(client.finance.billedAmount)}</strong></span>
-                        <span>Yet to invoice <strong className="block text-sm text-amber-700">{inr(unbilledContract)}</strong></span>
-                        <span>Outstanding <strong className="block text-sm text-rose-700">{inr(client.finance.outstandingAmount)}</strong></span>
+                    <div className="min-w-0 rounded-xl bg-cyan-50/70 p-3">
+                      <div className="grid min-w-0 grid-cols-2 items-start gap-x-4 gap-y-3 text-xs font-semibold text-slate-600">
+                        <span className="flex min-w-0 flex-col gap-1">Contract value <strong className="num-tabular break-words text-sm leading-5 text-slate-900">{inr(client.amount)}</strong></span>
+                        <span className="flex min-w-0 flex-col gap-1">Invoiced <strong className="num-tabular break-words text-sm leading-5 text-cyan-800">{inr(client.finance.billedAmount)}</strong></span>
+                        <span className="flex min-w-0 flex-col gap-1">Yet to invoice <strong className="num-tabular break-words text-sm leading-5 text-amber-700">{inr(unbilledContract)}</strong></span>
+                        <span className="flex min-w-0 flex-col gap-1">Outstanding <strong className="num-tabular break-words text-sm leading-5 text-rose-700">{inr(client.finance.outstandingAmount)}</strong></span>
                       </div>
                       <div className="mt-3">
-                        <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wide text-slate-500">
+                        <div className="grid grid-cols-2 gap-2 text-[11px] font-black uppercase leading-4 tracking-wide text-slate-500">
                           <span>{percent(client.finance.billedAmount, client.amount)}% invoiced</span>
-                          <span>{percent(client.finance.collectedAmount, client.finance.billedAmount)}% collected</span>
+                          <span className="text-right">{percent(client.finance.collectedAmount, client.finance.billedAmount)}% collected</span>
                         </div>
                         <div className="mt-1 h-2 overflow-hidden rounded-full bg-white">
                           <div className="h-full rounded-full bg-cyan-500" style={{ width: `${Math.min(100, percent(client.finance.billedAmount, client.amount))}%` }} />
@@ -294,16 +294,18 @@ export default function ClientFinance() {
                     </div>
                   </td>
                   <td className="px-4 py-4 align-top">
-                    <div className="rounded-xl bg-violet-50/80 p-3 text-xs font-semibold text-slate-600">
-                      <p><strong className="text-sm text-slate-950">{client.finance.invoiceCount}</strong> total invoices</p>
-                      <p className="mt-1">{client.finance.paidInvoiceCount} paid</p>
-                      <p>{client.finance.unpaidInvoiceCount} open</p>
-                      <p className="text-rose-700">{client.finance.overdueInvoiceCount} overdue</p>
+                    <div className="min-w-0 rounded-xl bg-violet-50/80 p-3 text-xs font-semibold text-slate-600">
+                      <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2">
+                        <p className="min-w-0 leading-4"><strong className="num-tabular block text-sm leading-5 text-slate-950">{client.finance.invoiceCount}</strong> total invoices</p>
+                        <p className="min-w-0 leading-4"><strong className="num-tabular block text-sm leading-5 text-slate-950">{client.finance.paidInvoiceCount}</strong> paid</p>
+                        <p className="min-w-0 leading-4"><strong className="num-tabular block text-sm leading-5 text-slate-700">{client.finance.unpaidInvoiceCount}</strong> open</p>
+                        <p className="min-w-0 leading-4 text-rose-700"><strong className="num-tabular block text-sm leading-5">{client.finance.overdueInvoiceCount}</strong> overdue</p>
+                      </div>
                     </div>
                   </td>
-                  <td className="px-4 py-4 align-top"><StatusBadge status={client.status} /></td>
+                  <td className="px-4 py-4 align-top"><div className="flex min-h-10 items-start"><StatusBadge status={client.status} /></div></td>
                   <td className="px-4 py-4 align-top">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex items-center justify-end gap-2">
                       <button className="rounded-lg p-2 text-slate-500 hover:bg-sky-50 hover:text-sky-700" onClick={() => setViewClient(client)} title="View"><FiEye /></button>
                       <button className="rounded-lg p-2 text-slate-500 hover:bg-[var(--purple-100)] hover:text-[var(--purple-700)]" onClick={() => { setEditingClient(client); setFormOpen(true); }} title="Edit"><FiEdit2 /></button>
                       <button className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700" onClick={() => { setDeleteTarget(client); setDeleteReason(""); }} title={isAdmin ? "Delete" : "Admin permission required"}><FiTrash2 /></button>

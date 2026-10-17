@@ -349,7 +349,7 @@ export default function ProjectList() {
         })()}
       </Modal>
 
-      <Modal isOpen={formOpen} onClose={() => setFormOpen(false)} title={editingProject ? "Edit Project" : "Add Project"}>
+      <Modal isOpen={formOpen} onClose={() => setFormOpen(false)} title={editingProject ? "Edit Project" : "Add Project"} modalClassName="project-form-modal">
         <ProjectForm initialData={editingProject} onSubmit={handleSave} onCancel={() => setFormOpen(false)} />
       </Modal>
 

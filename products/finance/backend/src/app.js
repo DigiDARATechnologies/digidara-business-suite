@@ -3,12 +3,14 @@ import cors from 'cors';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import cookieParser from 'cookie-parser';
 import sequelize from './config/db.js';
 import requestId from './middleware/requestId.js';
 
-// Load environment variables from the parent directory
-dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
+// Load environment variables from the backend directory, regardless of where
+// the server command was invoked from.
+dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.env') });
 
 // Initialize the Express app
 const app = express();

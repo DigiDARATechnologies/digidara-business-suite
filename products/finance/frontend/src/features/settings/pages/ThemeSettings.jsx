@@ -55,7 +55,7 @@ function ThemeSettings() {
               key={value}
               type="button"
               onClick={() => handleModeChange(value)}
-              className={`relative flex flex-col items-center justify-center gap-3 rounded-[20px] border-2 p-6 transition-all duration-200 ${
+              className={`theme-mode-preview theme-mode-preview--${value} relative flex flex-col items-center justify-center gap-3 rounded-[20px] border-2 p-6 transition-all duration-200 ${
                 mode === value ? "border-[var(--purple-600)] bg-[#ECE6FB] shadow-sm" : "border-[var(--border)] bg-white hover:border-[#BEB3D4] hover:bg-[var(--purple-50)]"
               }`}
             >
@@ -64,10 +64,10 @@ function ThemeSettings() {
                   <FiCheck className="text-white" size={11} strokeWidth={3} />
                 </div>
               )}
-              <Icon size={28} className={mode === value ? "text-[var(--purple-600)]" : "text-slate-400"} />
+              <Icon size={28} className={`theme-mode-preview__icon ${mode === value ? "text-[var(--purple-600)]" : "text-slate-400"}`} />
               <div className="text-center">
-                <span className={`block text-sm font-black ${mode === value ? "text-[var(--purple-950)]" : "text-slate-700"}`}>{label}</span>
-                <span className="text-xs font-medium text-slate-400">{sub}</span>
+                <span className={`theme-mode-preview__label block text-sm font-black ${mode === value ? "text-[var(--purple-950)]" : "text-slate-700"}`}>{label}</span>
+                <span className="theme-mode-preview__description text-xs font-medium text-slate-400">{sub}</span>
               </div>
             </button>
           ))}
@@ -90,7 +90,7 @@ function ThemeSettings() {
               </button>
             ))}
           </div>
-          <p className="mt-3 text-xs font-medium text-slate-400">Selected: <span className="font-bold capitalize text-slate-600">{accent}</span></p>
+          <p className="mt-3 text-xs font-medium text-slate-400">Selected: <span className="theme-selected-accent font-bold capitalize text-slate-600">{accent}</span></p>
         </div>
 
         {message && (

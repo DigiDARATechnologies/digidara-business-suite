@@ -109,28 +109,28 @@ export default function AIInsightsPanel({ onInsightsLoaded, onExport, exportDisa
       {insights && <>
         {error && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"><span>Refresh failed. The last verified result remains visible.</span><div className="flex gap-2"><button type="button" onClick={() => loadInsights(true)} className="font-black underline">Retry</button><button type="button" onClick={() => setError("")} className="font-black underline">Use last result</button></div></div>}
 
-        <section aria-labelledby="verified-metrics-title">
+        <section className="dashboard-verified-section" aria-labelledby="verified-metrics-title">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-            <div><p className="text-xs font-semibold text-[#5B3FE6]">AI insight - verified signals</p><h2 id="verified-metrics-title" className="mt-0.5 text-lg font-bold text-[#171725]">Current financial state</h2></div>
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Calculated from verified records</p>
+            <div><p className="dashboard-verified-eyebrow text-xs font-semibold text-[#5B3FE6]">AI insight - verified signals</p><h2 id="verified-metrics-title" className="dashboard-verified-title mt-0.5 text-lg font-bold text-[#171725]">Current financial state</h2></div>
+            <p className="dashboard-verified-note inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-500"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Calculated from verified records</p>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {metricCards(displayMetrics).map(({ id, label, value, note, meta, icon: Icon, iconTone, card, accent }) => {
               const isOpen = openMetric === id;
               return (
-                <button key={id} type="button" onClick={() => setOpenMetric(isOpen ? "" : id)} className={`group relative min-h-[148px] overflow-hidden rounded-2xl border p-4 text-left shadow-[0_12px_30px_rgba(15,23,42,0.08)] transition hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(15,23,42,0.14)] ${card}`} aria-expanded={isOpen}>
+                <button key={id} type="button" onClick={() => setOpenMetric(isOpen ? "" : id)} className={`dashboard-kpi-card group relative min-h-[148px] overflow-hidden rounded-2xl border p-4 text-left shadow-[0_12px_30px_rgba(15,23,42,0.08)] transition hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(15,23,42,0.14)] ${card}`} aria-expanded={isOpen}>
                   <span className={`absolute inset-x-0 top-0 h-1 ${accent}`} aria-hidden="true" />
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <span className="inline-flex rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-slate-500 shadow-sm">{meta}</span>
-                      <p className="mt-3 text-sm font-black text-slate-600">{label}</p>
-                      <p className="num-tabular mt-1 break-words text-[28px] font-black leading-tight text-slate-950">{value}</p>
+                      <span className="dashboard-kpi-meta inline-flex rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-slate-500 shadow-sm">{meta}</span>
+                      <p className="dashboard-kpi-title mt-3 text-sm font-black text-slate-600">{label}</p>
+                      <p className="dashboard-kpi-value num-tabular mt-1 break-words text-[28px] font-black leading-tight text-slate-950">{value}</p>
                     </div>
                     <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl shadow-lg ${iconTone}`}><Icon size={20} aria-hidden="true" /></span>
                   </div>
                   <div className="mt-4 flex items-center justify-between gap-3">
-                    <p className="min-w-0 truncate text-xs font-bold text-slate-500">{note}</p>
-                    <span className="shrink-0 text-[10px] font-black uppercase text-violet-700">{isOpen ? "Hide details" : "View details"}</span>
+                    <p className="dashboard-kpi-note min-w-0 truncate text-xs font-bold text-slate-500">{note}</p>
+                    <span className="dashboard-kpi-link shrink-0 text-[10px] font-black uppercase text-violet-700">{isOpen ? "Hide details" : "View details"}</span>
                   </div>
                   {isOpen && (
                     <div className="mt-4 border-t border-white/80 pt-3">
@@ -146,27 +146,27 @@ export default function AIInsightsPanel({ onInsightsLoaded, onExport, exportDisa
 
         <div className="grid items-stretch gap-4">
 
-          <article className="flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
+          <article className="dashboard-decision-engine flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
-              <div className="flex items-center gap-2 text-violet-700"><FiTarget /><div><p className="text-[10px] font-black uppercase tracking-[0.12em] text-violet-600">AI decision engine</p><h2 className="text-sm font-black text-slate-950">Next best action</h2></div></div>
+              <div className="flex items-center gap-2 text-violet-700"><FiTarget /><div><p className="dashboard-decision-eyebrow text-[10px] font-black uppercase tracking-[0.12em] text-violet-600">AI decision engine</p><h2 className="dashboard-decision-title text-sm font-black text-slate-950">Next best action</h2></div></div>
               <span className="rounded-full bg-rose-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-rose-700">{action.priority} priority</span>
             </div>
             <div className="grid flex-1 content-start gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
               <div className="min-w-0">
-                <p className="text-xs font-black uppercase tracking-wide text-slate-500">Recommended action</p>
-                <h3 className="mt-2 text-2xl font-black leading-8 text-slate-950">{action.title}</h3>
+                <p className="dashboard-decision-label text-xs font-black uppercase tracking-wide text-slate-500">Recommended action</p>
+                <h3 className="dashboard-decision-action mt-2 text-2xl font-black leading-8 text-slate-950">{action.title}</h3>
                 <div className="mt-4 rounded-xl border border-violet-100 bg-violet-50 p-4">
-                  <p className="text-base font-black leading-6 text-[#3F1D73]">{crispAction(action.workflow)}</p>
+                  <p className="dashboard-decision-copy text-base font-black leading-6 text-[#3F1D73]">{crispAction(action.workflow)}</p>
                 </div>
               </div>
               <div className="rounded-xl border border-violet-100 bg-violet-50 p-3 lg:text-right">
-                <p className="text-xs font-black uppercase tracking-wide text-violet-700">Verified exposure</p>
-                <p className="num-tabular mt-1 break-words text-lg font-black text-slate-950">{action.verifiedExposure}</p>
+                <p className="dashboard-decision-exposure-label text-xs font-black uppercase tracking-wide text-violet-700">Verified exposure</p>
+                <p className="dashboard-decision-exposure-value num-tabular mt-1 break-words text-lg font-black text-slate-950">{action.verifiedExposure}</p>
               </div>
             </div>
             <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-3 sm:px-5">
               <Link to={action.route} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#674BD8] px-4 text-sm font-black text-white hover:bg-[#5A3FC8]">{action.actionLabel}<FiArrowRight /></Link>
-              <p className="flex items-center gap-1 text-xs text-slate-500"><FiClock /> Updated {timeLabel(insights.generatedAt)}</p>
+              <p className="dashboard-decision-updated flex items-center gap-1 text-xs text-slate-500"><FiClock /> Updated {timeLabel(insights.generatedAt)}</p>
             </div>
           </article>
         </div>

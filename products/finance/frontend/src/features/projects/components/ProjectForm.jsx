@@ -88,13 +88,13 @@ function ProjectForm({ initialData, onSubmit, onCancel }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex h-full flex-col space-y-4">
+    <form onSubmit={handleSubmit} className="project-form-fields flex h-full min-w-0 flex-col space-y-4">
       {serverError && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-800">{serverError}</div>}
 
       <div className="flex-1 space-y-4">
         <FormInput label="Project Name" name="projectName" value={formData.projectName} onChange={handleChange} required placeholder="e.g. Mobile App Redesign" error={errors.projectName} />
 
-        <div className="rounded-2xl border border-sky-100 bg-sky-50/70 p-4">
+        <div className="project-form-client-panel min-w-0 rounded-2xl border border-sky-100 bg-sky-50/70 p-4">
           <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">
             Linked Client <span className="text-rose-500">*</span>
           </label>
@@ -103,7 +103,7 @@ function ProjectForm({ initialData, onSubmit, onCancel }) {
             value={formData.clientId}
             onChange={handleChange}
             disabled={loadingLists}
-            className="h-11 w-full rounded-xl border border-[var(--border)] bg-white px-3 text-sm font-bold text-slate-800 outline-none focus:border-[var(--purple-950)] focus:ring-2 focus:ring-[var(--purple-950)]/20"
+            className="h-11 w-full min-w-0 rounded-xl border border-[var(--border)] bg-white px-3 text-sm font-bold leading-5 text-slate-800 outline-none focus:border-[var(--purple-950)] focus:ring-2 focus:ring-[var(--purple-950)]/20"
           >
             <option value="">{loadingLists ? 'Loading clients...' : 'Choose linked client'}</option>
             {clients.map((client) => (
@@ -113,14 +113,14 @@ function ProjectForm({ initialData, onSubmit, onCancel }) {
             ))}
           </select>
           {errors.clientId && <span className="mt-1 block text-xs font-medium text-rose-600">{errors.clientId}</span>}
-          <p className="mt-2 text-[11px] font-semibold text-slate-500">Projects are now linked only with client accounts.</p>
+          <p className="project-form-helper mt-2 text-[11px] font-semibold text-slate-500">Projects are now linked only with client accounts.</p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormInput label="Start Date" type="date" name="startDate" value={formData.startDate} onChange={handleChange} required error={errors.startDate} />
           <div>
             <FormInput label="End Date (Optional)" type="date" name="endDate" value={formData.endDate} onChange={handleChange} error={errors.endDate} />
-            <span className="text-[11px] font-medium text-slate-400">Leave blank if ongoing</span>
+            <span className="project-form-helper block text-[11px] font-medium text-slate-400">Leave blank if ongoing</span>
           </div>
         </div>
 

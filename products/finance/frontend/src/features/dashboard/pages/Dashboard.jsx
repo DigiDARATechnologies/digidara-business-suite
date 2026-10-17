@@ -485,7 +485,7 @@ export default function Dashboard() {
       ) : (
         <>
           <div className="grid items-stretch gap-4 xl:grid-cols-2">
-            <section className="flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-violet-100 bg-violet-50/60 shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
+            <section className="dashboard-light-surface dashboard-light-surface--violet flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-violet-100 bg-violet-50/60 shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
                 <div className="flex items-center gap-2 text-violet-700">
                   <FiRepeat />
@@ -509,7 +509,7 @@ export default function Dashboard() {
                 <Link to="/subscriptions" className="inline-flex items-center gap-2 text-xs font-black text-violet-700">View subscriptions <FiArrowRight /></Link>
               </div>
             </section>
-            {studentsModuleEnabled && <section className="flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-emerald-100 bg-emerald-50/60 shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
+            {studentsModuleEnabled && <section className="dashboard-light-surface dashboard-light-surface--emerald flex h-full min-h-[230px] flex-col overflow-hidden rounded-[18px] border border-emerald-100 bg-emerald-50/60 shadow-[0_14px_34px_-26px_rgba(15,23,42,0.45)]">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:px-5">
                 <div className="flex items-center gap-2 text-emerald-700">
                   <FiUsers />
@@ -539,7 +539,7 @@ export default function Dashboard() {
             <p className="text-xs font-semibold text-slate-500">Quick view of the records behind the dashboard.</p>
           </div>
           <div className="grid items-start gap-5 xl:grid-cols-12">
-          <ChartCard title={movementTitle} description={chartCaption} actions={movementActions} className="xl:col-span-7">
+          <ChartCard title={movementTitle} description={chartCaption} actions={movementActions} className="dashboard-light-surface xl:col-span-7">
             {hasEnoughHistory ? (
               <>
                 <div className="h-72">
@@ -569,12 +569,12 @@ export default function Dashboard() {
           </ChartCard>
 
           <div className="grid gap-4 xl:col-span-5">
-            <section className="overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-sm">
+            <section className="dashboard-light-surface overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div className="flex items-center gap-2"><FiFileText className="text-violet-700" /><div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Collections</p><h2 className="text-sm font-black text-slate-950">Recent invoices</h2></div></div><Link to="/invoice" className="text-xs font-black text-violet-700">View all</Link></div>
               <div>{recentInvoices.length ? recentInvoices.map((invoice) => <Link to={`/invoice/${invoice.id}`} key={invoice.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-b border-slate-100 px-4 py-3 last:border-b-0 hover:bg-slate-50"><div className="min-w-0"><p className="truncate text-sm font-black text-slate-950">{invoice.invoiceNumber}</p><p className="mt-1 text-xs font-semibold text-slate-500">{dateLabel(invoice.issueDate)}</p></div><div className="text-right"><StatusBadge status={invoice.paymentStatus} /><p className="num-tabular mt-1 text-sm font-black text-slate-950">{inr(invoice.amount)}</p></div></Link>) : <div className="px-5 py-7"><EmptyState title="No invoices yet" description="Create an invoice to begin tracking billing activity." /></div>}</div>
             </section>
 
-            <section className="overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-sm">
+            <section className="dashboard-light-surface overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div className="flex items-center gap-2"><FiTrendingDown className="text-rose-700" /><div><p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Costs</p><h2 className="text-sm font-black text-slate-950">Latest expenses</h2></div></div><Link to="/expenses" className="text-xs font-black text-violet-700">View all</Link></div>
               <div>{latestExpenses.length ? latestExpenses.map((expense) => <div key={expense.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-b border-slate-100 px-4 py-3 last:border-b-0"><div className="min-w-0"><p className="truncate text-sm font-black capitalize text-slate-950">{expense.category}</p><p className="mt-1 text-xs font-semibold text-slate-500">{dateLabel(expense.expenseDate)} - {expense.expenseType || "Expense"}</p></div><p className="num-tabular text-right text-sm font-black text-rose-700">{inr(expense.amount)}</p></div>) : <div className="p-5"><EmptyState title="No expenses recorded" description="Recorded expenses will appear here as finance activity is added." /></div>}</div>
             </section>

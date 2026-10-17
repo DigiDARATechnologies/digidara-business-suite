@@ -1,0 +1,740 @@
+/* theme-fixes.css – comprehensive dark-mode text visibility & surface fixes */
+
+/* ============================================================
+   1. PRIMARY & SECONDARY TYPOGRAPHY IN DARK MODE
+   ============================================================ */
+
+/* High-emphasis text (Headings, primary values, invoice numbers, titles, student/client names) */
+[data-theme="dark"] .text-slate-950,
+.dark .text-slate-950,
+[data-theme="dark"] .text-slate-900,
+.dark .text-slate-900,
+[data-theme="dark"] .text-slate-800,
+.dark .text-slate-800,
+[data-theme="dark"] .text-gray-950,
+.dark .text-gray-950,
+[data-theme="dark"] .text-gray-900,
+.dark .text-gray-900,
+[data-theme="dark"] .text-gray-800,
+.dark .text-gray-800,
+[data-theme="dark"] .text-black,
+.dark .text-black,
+[data-theme="dark"] [class*="text-[#171725]"],
+.dark [class*="text-[#171725]"],
+[data-theme="dark"] [class*="text-[#1E1C25]"],
+.dark [class*="text-[#1E1C25]"],
+[data-theme="dark"] [class*="text-[#1e1c25]"],
+.dark [class*="text-[#1e1c25]"],
+[data-theme="dark"] [class*="text-[#172033]"],
+.dark [class*="text-[#172033]"],
+[data-theme="dark"] [class*="text-[#17162E]"],
+.dark [class*="text-[#17162E]"],
+[data-theme="dark"] .authenticated-app h1,
+.dark .authenticated-app h1,
+[data-theme="dark"] .authenticated-app h2,
+.dark .authenticated-app h2,
+[data-theme="dark"] .authenticated-app h3,
+.dark .authenticated-app h3,
+[data-theme="dark"] .authenticated-app h4,
+.dark .authenticated-app h4,
+[data-theme="dark"] .authenticated-app h5,
+.dark .authenticated-app h5,
+[data-theme="dark"] .authenticated-app h6,
+.dark .authenticated-app h6 {
+  color: #ffffff !important;
+}
+
+/* Medium-emphasis text (Subtitles, field labels, table headers, card titles, descriptions) */
+[data-theme="dark"] .text-slate-700,
+.dark .text-slate-700,
+[data-theme="dark"] .text-slate-600,
+.dark .text-slate-600,
+[data-theme="dark"] .text-gray-700,
+.dark .text-gray-700,
+[data-theme="dark"] .text-gray-600,
+.dark .text-gray-600,
+[data-theme="dark"] [class*="text-[#4F5563]"],
+.dark [class*="text-[#4F5563]"],
+[data-theme="dark"] [class*="text-[#555B69]"],
+.dark [class*="text-[#555B69]"],
+[data-theme="dark"] [class*="text-[#5D6270]"],
+.dark [class*="text-[#5D6270]"],
+[data-theme="dark"] [class*="text-[#334155]"],
+.dark [class*="text-[#334155]"] {
+  color: #cbd5e1 !important;
+}
+
+/* Low-emphasis / Muted text (Helper text, metadata, timestamps, placeholders) */
+[data-theme="dark"] .text-slate-500,
+.dark .text-slate-500,
+[data-theme="dark"] .text-slate-400,
+.dark .text-slate-400,
+[data-theme="dark"] .text-gray-500,
+.dark .text-gray-500,
+[data-theme="dark"] .text-gray-400,
+.dark .text-gray-400,
+[data-theme="dark"] [class*="text-[#646A78]"],
+.dark [class*="text-[#646A78]"],
+[data-theme="dark"] [class*="text-[#898390]"],
+.dark [class*="text-[#898390]"],
+[data-theme="dark"] [class*="text-[#737987]"],
+.dark [class*="text-[#737987]"],
+[data-theme="dark"] [class*="text-[#696474]"],
+.dark [class*="text-[#696474]"] {
+  color: #94a3b8 !important;
+}
+
+/* ============================================================
+   2. SEMANTIC STATUS TEXT COLORS (Vibrant in Dark Mode)
+   ============================================================ */
+[data-theme="dark"] .text-emerald-700,
+.dark .text-emerald-700,
+[data-theme="dark"] .text-emerald-600,
+.dark .text-emerald-600,
+[data-theme="dark"] .text-emerald-800,
+.dark .text-emerald-800,
+[data-theme="dark"] .text-green-700,
+.dark .text-green-700,
+[data-theme="dark"] .text-green-600,
+.dark .text-green-600,
+[data-theme="dark"] .text-green-800,
+.dark .text-green-800,
+[data-theme="dark"] [class*="text-[#126B50]"],
+.dark [class*="text-[#126B50]"],
+[data-theme="dark"] [class*="text-[#16805F]"],
+.dark [class*="text-[#16805F]"] {
+  color: #4ade80 !important; /* lively green */
+}
+
+[data-theme="dark"] .text-amber-700,
+.dark .text-amber-700,
+[data-theme="dark"] .text-amber-600,
+.dark .text-amber-600,
+[data-theme="dark"] .text-amber-800,
+.dark .text-amber-800,
+[data-theme="dark"] .text-yellow-700,
+.dark .text-yellow-700,
+[data-theme="dark"] .text-yellow-600,
+.dark .text-yellow-600,
+[data-theme="dark"] .text-yellow-800,
+.dark .text-yellow-800,
+[data-theme="dark"] [class*="text-[#94600F]"],
+.dark [class*="text-[#94600F]"],
+[data-theme="dark"] [class*="text-[#B7791F]"],
+.dark [class*="text-[#B7791F]"] {
+  color: #fbbf24 !important; /* lively amber */
+}
+
+[data-theme="dark"] .text-rose-700,
+.dark .text-rose-700,
+[data-theme="dark"] .text-rose-600,
+.dark .text-rose-600,
+[data-theme="dark"] .text-rose-800,
+.dark .text-rose-800,
+[data-theme="dark"] .text-red-700,
+.dark .text-red-700,
+[data-theme="dark"] .text-red-600,
+.dark .text-red-600,
+[data-theme="dark"] .text-red-800,
+.dark .text-red-800,
+[data-theme="dark"] [class*="text-[#B52F42]"],
+.dark [class*="text-[#B52F42]"],
+[data-theme="dark"] [class*="text-[#C74455]"],
+.dark [class*="text-[#C74455]"] {
+  color: #f87171 !important; /* lively rose */
+}
+
+[data-theme="dark"] .text-sky-700,
+.dark .text-sky-700,
+[data-theme="dark"] .text-sky-600,
+.dark .text-sky-600,
+[data-theme="dark"] .text-sky-800,
+.dark .text-sky-800,
+[data-theme="dark"] .text-blue-700,
+.dark .text-blue-700,
+[data-theme="dark"] .text-blue-600,
+.dark .text-blue-600,
+[data-theme="dark"] [class*="text-[#315DAF]"],
+.dark [class*="text-[#315DAF]"],
+[data-theme="dark"] [class*="text-[#3F6FCA]"],
+.dark [class*="text-[#3F6FCA]"],
+[data-theme="dark"] [class*="text-[#4169B7]"],
+.dark [class*="text-[#4169B7]"],
+[data-theme="dark"] [class*="text-[#547ED6]"],
+.dark [class*="text-[#547ED6]"] {
+  color: #38bdf8 !important; /* lively sky blue */
+}
+
+[data-theme="dark"] .text-violet-700,
+.dark .text-violet-700,
+[data-theme="dark"] .text-violet-600,
+.dark .text-violet-600,
+[data-theme="dark"] .text-violet-800,
+.dark .text-violet-800,
+[data-theme="dark"] .text-purple-700,
+.dark .text-purple-700,
+[data-theme="dark"] .text-purple-600,
+.dark .text-purple-600,
+[data-theme="dark"] [class*="text-[#4B30BD]"],
+.dark [class*="text-[#4B30BD]"],
+[data-theme="dark"] [class*="text-[#5B3FE6]"],
+.dark [class*="text-[#5B3FE6]"],
+[data-theme="dark"] [class*="text-[#6D4AFF]"],
+.dark [class*="text-[#6D4AFF]"],
+[data-theme="dark"] [class*="text-[#3F1D73]"],
+.dark [class*="text-[#3F1D73]"] {
+  color: #c084fc !important; /* lively purple/violet */
+}
+
+[data-theme="dark"] .text-cyan-700,
+.dark .text-cyan-700,
+[data-theme="dark"] .text-cyan-800,
+.dark .text-cyan-800 {
+  color: #22d3ee !important; /* lively cyan */
+}
+
+[data-theme="dark"] .text-teal-700,
+.dark .text-teal-700,
+[data-theme="dark"] .text-teal-800,
+.dark .text-teal-800 {
+  color: #2dd4bf !important; /* lively teal */
+}
+
+/* ============================================================
+   3. METRIC CARDS & STAT CARDS (Clear Dark Surface)
+   ============================================================ */
+/* Remove light gradients and apply dark-mode card surfaces */
+[data-theme="dark"] .grid > button.rounded-2xl,
+.dark .grid > button.rounded-2xl,
+[data-theme="dark"] .dashboard-kpi-card,
+.dark .dashboard-kpi-card,
+[data-theme="dark"] button[class*="bg-[linear-gradient"],
+.dark button[class*="bg-[linear-gradient"],
+[data-theme="dark"] div[class*="bg-[linear-gradient"],
+.dark div[class*="bg-[linear-gradient"],
+[data-theme="dark"] a[class*="bg-[linear-gradient"],
+.dark a[class*="bg-[linear-gradient"],
+[data-theme="dark"] [class*="bg-[linear-gradient"],
+.dark [class*="bg-[linear-gradient"] {
+  background-image: none !important;
+  background-color: var(--theme-surface) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35) !important;
+}
+
+[data-theme="dark"] .grid > button.rounded-2xl:hover,
+.dark .grid > button.rounded-2xl:hover,
+[data-theme="dark"] .dashboard-kpi-card:hover,
+.dark .dashboard-kpi-card:hover,
+[data-theme="dark"] button[class*="bg-[linear-gradient"]:hover,
+.dark button[class*="bg-[linear-gradient"]:hover {
+  background-color: rgba(48, 23, 102, 0.95) !important;
+  border-color: rgba(255, 255, 255, 0.25) !important;
+}
+
+/* Card titles and values */
+[data-theme="dark"] .grid > button.rounded-2xl .num-tabular,
+.dark .grid > button.rounded-2xl .num-tabular,
+[data-theme="dark"] .grid > button.rounded-2xl .text-slate-950,
+.dark .grid > button.rounded-2xl .text-slate-950,
+[data-theme="dark"] .dashboard-kpi-value,
+.dark .dashboard-kpi-value {
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] .grid > button.rounded-2xl .text-slate-600,
+.dark .grid > button.rounded-2xl .text-slate-600,
+[data-theme="dark"] .dashboard-kpi-title,
+.dark .dashboard-kpi-title {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .grid > button.rounded-2xl .text-slate-500,
+.dark .grid > button.rounded-2xl .text-slate-500,
+[data-theme="dark"] .dashboard-kpi-note,
+.dark .dashboard-kpi-note {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .grid > button.rounded-2xl span[class*="bg-white"],
+.dark .grid > button.rounded-2xl span[class*="bg-white"],
+[data-theme="dark"] .dashboard-kpi-meta,
+.dark .dashboard-kpi-meta {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  color: #e2e8f0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-theme="dark"] .dashboard-kpi-link,
+.dark .dashboard-kpi-link {
+  color: #c084fc !important;
+}
+
+/* ============================================================
+   4. DATA TABLES (Headers, Rows, Dividers, Hover)
+   ============================================================ */
+/* Table Header strip */
+[data-theme="dark"] thead,
+.dark thead,
+[data-theme="dark"] thead[class*="bg-[#F0F1F6]"],
+.dark thead[class*="bg-[#F0F1F6]"],
+[data-theme="dark"] [class*="bg-[#F0F1F6]"],
+.dark [class*="bg-[#F0F1F6]"] {
+  background-color: rgba(20, 11, 44, 0.95) !important;
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] table thead th,
+.dark table thead th {
+  color: #cbd5e1 !important;
+  font-weight: 700 !important;
+  background-color: transparent !important;
+}
+
+/* Table Body Cells */
+[data-theme="dark"] table tbody td,
+.dark table tbody td {
+  color: #f8fafc !important;
+}
+
+/* Row dividers */
+[data-theme="dark"] table th,
+.dark table th,
+[data-theme="dark"] table td,
+.dark table td,
+[data-theme="dark"] .divide-slate-100 > * + *,
+.dark .divide-slate-100 > * + *,
+[data-theme="dark"] .divide-slate-200 > * + *,
+.dark .divide-slate-200 > * + * {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Row Hover */
+[data-theme="dark"] tbody tr:hover,
+.dark tbody tr:hover,
+[data-theme="dark"] tr[class*="hover:bg-"]:hover,
+.dark tr[class*="hover:bg-"]:hover {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+}
+
+/* ============================================================
+   5. TABLE CELL INNER CARDS (Student Details, Fee Position, Clients, Projects)
+   ============================================================ */
+/* Nested card boxes inside table cells (Student details, Fee position, Clients, Projects) */
+[data-theme="dark"] table td div[class*="bg-slate-50"],
+.dark table td div[class*="bg-slate-50"],
+[data-theme="dark"] table td div[class*="bg-slate-100"],
+.dark table td div[class*="bg-slate-100"],
+[data-theme="dark"] tbody td div[class*="rounded-xl"],
+.dark tbody td div[class*="rounded-xl"] {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+
+/* Tinted cards inside table cells */
+[data-theme="dark"] table td div[class*="bg-violet-50"],
+.dark table td div[class*="bg-violet-50"],
+[data-theme="dark"] tbody td div[class*="bg-violet-50"],
+.dark tbody td div[class*="bg-violet-50"] {
+  background-color: rgba(124, 58, 237, 0.12) !important;
+  border: 1px solid rgba(168, 144, 255, 0.18) !important;
+}
+
+[data-theme="dark"] table td div[class*="bg-emerald-50"],
+.dark table td div[class*="bg-emerald-50"],
+[data-theme="dark"] tbody td div[class*="bg-emerald-50"],
+.dark tbody td div[class*="bg-emerald-50"] {
+  background-color: rgba(16, 185, 129, 0.10) !important;
+  border: 1px solid rgba(52, 211, 153, 0.18) !important;
+}
+
+[data-theme="dark"] table td div[class*="bg-cyan-50"],
+.dark table td div[class*="bg-cyan-50"],
+[data-theme="dark"] tbody td div[class*="bg-cyan-50"],
+.dark tbody td div[class*="bg-cyan-50"] {
+  background-color: rgba(6, 182, 212, 0.10) !important;
+  border: 1px solid rgba(34, 211, 238, 0.18) !important;
+}
+
+[data-theme="dark"] table td div[class*="bg-sky-50"],
+.dark table td div[class*="bg-sky-50"],
+[data-theme="dark"] tbody td div[class*="bg-sky-50"],
+.dark tbody td div[class*="bg-sky-50"] {
+  background-color: rgba(14, 165, 233, 0.10) !important;
+  border: 1px solid rgba(56, 189, 248, 0.18) !important;
+}
+
+[data-theme="dark"] table td div[class*="bg-amber-50"],
+.dark table td div[class*="bg-amber-50"],
+[data-theme="dark"] tbody td div[class*="bg-amber-50"],
+.dark tbody td div[class*="bg-amber-50"] {
+  background-color: rgba(245, 158, 11, 0.10) !important;
+  border: 1px solid rgba(251, 191, 36, 0.18) !important;
+}
+
+[data-theme="dark"] table td div[class*="bg-rose-50"],
+.dark table td div[class*="bg-rose-50"],
+[data-theme="dark"] tbody td div[class*="bg-rose-50"],
+.dark tbody td div[class*="bg-rose-50"] {
+  background-color: rgba(244, 63, 94, 0.10) !important;
+  border: 1px solid rgba(248, 113, 113, 0.18) !important;
+}
+
+/* Nested pills and white badges inside table cells */
+[data-theme="dark"] table td [class*="bg-white"],
+.dark table td [class*="bg-white"],
+[data-theme="dark"] tbody td [class*="bg-white"],
+.dark tbody td [class*="bg-white"],
+[data-theme="dark"] table td [class*="bg-white/"],
+.dark table td [class*="bg-white/"],
+[data-theme="dark"] tbody td [class*="bg-white/"],
+.dark tbody td [class*="bg-white/"] {
+  background-color: rgba(255, 255, 255, 0.09) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #f8fafc !important;
+}
+
+/* Specific text visibility inside table cells */
+[data-theme="dark"] table td .text-slate-950,
+.dark table td .text-slate-950,
+[data-theme="dark"] table td .text-slate-900,
+.dark table td .text-slate-900,
+[data-theme="dark"] table td .text-slate-800,
+.dark table td .text-slate-800,
+[data-theme="dark"] table td strong,
+.dark table td strong {
+  color: #ffffff !important;
+}
+
+[data-theme="dark"] table td .text-slate-700,
+.dark table td .text-slate-700,
+[data-theme="dark"] table td .text-slate-600,
+.dark table td .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] table td .text-slate-500,
+.dark table td .text-slate-500,
+[data-theme="dark"] table td .text-slate-400,
+.dark table td .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+/* Progress bar container and track inside table cells */
+[data-theme="dark"] table td div.h-1\.5[class*="bg-white"],
+.dark table td div.h-1\.5[class*="bg-white"],
+[data-theme="dark"] table td div.h-2[class*="bg-white"],
+.dark table td div.h-2[class*="bg-white"],
+[data-theme="dark"] tbody div[class*="rounded-full"][class*="bg-white"],
+.dark tbody div[class*="rounded-full"][class*="bg-white"] {
+  background-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+/* Table action buttons */
+[data-theme="dark"] table td button,
+.dark table td button {
+  color: #cbd5e1 !important;
+}
+[data-theme="dark"] table td button:hover,
+.dark table td button:hover {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+}
+
+/* ============================================================
+   6. CONTAINERS & LIGHT-SURFACE WRAPPERS ACROSS ALL PAGES
+   ============================================================ */
+/* Opacity modified background containers (e.g. bg-white/80, bg-slate-50/80, bg-violet-50/60, etc.) */
+[data-theme="dark"] [class*="bg-white/"],
+.dark [class*="bg-white/"] {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+[data-theme="dark"] [class*="bg-slate-50/"],
+.dark [class*="bg-slate-50/"],
+[data-theme="dark"] [class*="bg-slate-100/"],
+.dark [class*="bg-slate-100/"] {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-theme="dark"] [class*="bg-violet-50/"],
+.dark [class*="bg-violet-50/"],
+[data-theme="dark"] [class*="bg-violet-100/"],
+.dark [class*="bg-violet-100/"],
+[data-theme="dark"] [class*="bg-purple-50/"],
+.dark [class*="bg-purple-50/"],
+[data-theme="dark"] [class*="bg-indigo-50/"],
+.dark [class*="bg-indigo-50/"] {
+  background-color: rgba(124, 58, 237, 0.12) !important;
+  border-color: rgba(168, 144, 255, 0.18) !important;
+}
+
+[data-theme="dark"] [class*="bg-emerald-50/"],
+.dark [class*="bg-emerald-50/"],
+[data-theme="dark"] [class*="bg-emerald-100/"],
+.dark [class*="bg-emerald-100/"],
+[data-theme="dark"] [class*="bg-green-50/"],
+.dark [class*="bg-green-50/"] {
+  background-color: rgba(16, 185, 129, 0.10) !important;
+  border-color: rgba(52, 211, 153, 0.18) !important;
+}
+
+[data-theme="dark"] [class*="bg-cyan-50/"],
+.dark [class*="bg-cyan-50/"],
+[data-theme="dark"] [class*="bg-cyan-100/"],
+.dark [class*="bg-cyan-100/"] {
+  background-color: rgba(6, 182, 212, 0.10) !important;
+  border-color: rgba(34, 211, 238, 0.18) !important;
+}
+
+[data-theme="dark"] [class*="bg-sky-50/"],
+.dark [class*="bg-sky-50/"],
+[data-theme="dark"] [class*="bg-sky-100/"],
+.dark [class*="bg-sky-100/"],
+[data-theme="dark"] [class*="bg-blue-50/"],
+.dark [class*="bg-blue-50/"] {
+  background-color: rgba(14, 165, 233, 0.10) !important;
+  border-color: rgba(56, 189, 248, 0.18) !important;
+}
+
+[data-theme="dark"] [class*="bg-amber-50/"],
+.dark [class*="bg-amber-50/"],
+[data-theme="dark"] [class*="bg-amber-100/"],
+.dark [class*="bg-amber-100/"],
+[data-theme="dark"] [class*="bg-yellow-50/"],
+.dark [class*="bg-yellow-50/"] {
+  background-color: rgba(245, 158, 11, 0.10) !important;
+  border-color: rgba(251, 191, 36, 0.18) !important;
+}
+
+[data-theme="dark"] [class*="bg-rose-50/"],
+.dark [class*="bg-rose-50/"],
+[data-theme="dark"] [class*="bg-rose-100/"],
+.dark [class*="bg-rose-100/"],
+[data-theme="dark"] [class*="bg-red-50/"],
+.dark [class*="bg-red-50/"] {
+  background-color: rgba(244, 63, 94, 0.10) !important;
+  border-color: rgba(248, 113, 113, 0.18) !important;
+}
+
+/* Standard solid light backgrounds */
+[data-theme="dark"] .bg-white,
+.dark .bg-white,
+[data-theme="dark"] .bg-gray-50,
+.dark .bg-gray-50,
+[data-theme="dark"] .bg-slate-100,
+.dark .bg-slate-100,
+[data-theme="dark"] .bg-gray-100,
+.dark .bg-gray-100,
+[data-theme="dark"] .bg-slate-50,
+.dark .bg-slate-50,
+[data-theme="dark"] [class*="bg-[#FAF9FC]"],
+.dark [class*="bg-[#FAF9FC]"],
+[data-theme="dark"] [class*="bg-[#F8F9FC]"],
+.dark [class*="bg-[#F8F9FC]"],
+[data-theme="dark"] [class*="bg-[#F8FAFC]"],
+.dark [class*="bg-[#F8FAFC]"],
+[data-theme="dark"] [class*="bg-[#F7F3FF]"],
+.dark [class*="bg-[#F7F3FF]"],
+[data-theme="dark"] [class*="bg-[#F6F7FB]"],
+.dark [class*="bg-[#F6F7FB]"] {
+  background-color: var(--theme-surface) !important;
+}
+
+/* General card and section wrappers */
+[data-theme="dark"] .rounded-xl,
+.dark .rounded-xl,
+[data-theme="dark"] .rounded-2xl,
+.dark .rounded-2xl,
+[data-theme="dark"] .card,
+.dark .card {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+/* ============================================================
+   7. BADGES, CHIPS & STATUS PILLS
+   ============================================================ */
+[data-theme="dark"] .bg-sky-50,
+.dark .bg-sky-50,
+[data-theme="dark"] .bg-sky-100,
+.dark .bg-sky-100,
+[data-theme="dark"] [class*="bg-[#EAF0FC]"],
+.dark [class*="bg-[#EAF0FC]"],
+[data-theme="dark"] [class*="bg-[#E8EFFB]"],
+.dark [class*="bg-[#E8EFFB]"] {
+  background-color: rgba(56, 189, 248, 0.16) !important;
+  border-color: rgba(56, 189, 248, 0.25) !important;
+}
+
+[data-theme="dark"] .bg-violet-50,
+.dark .bg-violet-50,
+[data-theme="dark"] .bg-violet-100,
+.dark .bg-violet-100,
+[data-theme="dark"] [class*="bg-[#EBE7FF]"],
+.dark [class*="bg-[#EBE7FF]"],
+[data-theme="dark"] [class*="bg-[#F5F3FF]"],
+.dark [class*="bg-[#F5F3FF]"] {
+  background-color: rgba(168, 85, 247, 0.16) !important;
+  border-color: rgba(168, 85, 247, 0.25) !important;
+}
+
+[data-theme="dark"] .bg-emerald-50,
+.dark .bg-emerald-50,
+[data-theme="dark"] .bg-emerald-100,
+.dark .bg-emerald-100,
+[data-theme="dark"] .bg-green-50,
+.dark .bg-green-50,
+[data-theme="dark"] .bg-green-100,
+.dark .bg-green-100,
+[data-theme="dark"] [class*="bg-[#EAF7F2]"],
+.dark [class*="bg-[#EAF7F2]"],
+[data-theme="dark"] [class*="bg-[#ECFDF5]"],
+.dark [class*="bg-[#ECFDF5]"] {
+  background-color: rgba(52, 211, 153, 0.16) !important;
+  border-color: rgba(52, 211, 153, 0.25) !important;
+}
+
+[data-theme="dark"] .bg-amber-50,
+.dark .bg-amber-50,
+[data-theme="dark"] .bg-amber-100,
+.dark .bg-amber-100,
+[data-theme="dark"] .bg-yellow-50,
+.dark .bg-yellow-50,
+[data-theme="dark"] .bg-yellow-100,
+.dark .bg-yellow-100,
+[data-theme="dark"] [class*="bg-[#FFF7E8]"],
+.dark [class*="bg-[#FFF7E8]"],
+[data-theme="dark"] [class*="bg-[#FFFBEB]"],
+.dark [class*="bg-[#FFFBEB]"] {
+  background-color: rgba(251, 191, 36, 0.16) !important;
+  border-color: rgba(251, 191, 36, 0.25) !important;
+}
+
+[data-theme="dark"] .bg-rose-50,
+.dark .bg-rose-50,
+[data-theme="dark"] .bg-rose-100,
+.dark .bg-rose-100,
+[data-theme="dark"] .bg-red-50,
+.dark .bg-red-50,
+[data-theme="dark"] .bg-red-100,
+.dark .bg-red-100,
+[data-theme="dark"] [class*="bg-[#FFF1F2]"],
+.dark [class*="bg-[#FFF1F2]"],
+[data-theme="dark"] [class*="bg-[#FFE4E6]"],
+.dark [class*="bg-[#FFE4E6]"] {
+  background-color: rgba(248, 113, 113, 0.16) !important;
+  border-color: rgba(248, 113, 113, 0.25) !important;
+}
+
+[data-theme="dark"] .bg-cyan-50,
+.dark .bg-cyan-50,
+[data-theme="dark"] .bg-cyan-100,
+.dark .bg-cyan-100 {
+  background-color: rgba(34, 211, 238, 0.16) !important;
+  border-color: rgba(34, 211, 238, 0.25) !important;
+}
+
+[data-theme="dark"] .bg-purple-100,
+.dark .bg-purple-100 {
+  background-color: rgba(168, 85, 247, 0.2) !important;
+  border-color: rgba(168, 85, 247, 0.3) !important;
+}
+
+/* ============================================================
+   8. FORM INPUTS, SELECTS, DATE PICKERS
+   ============================================================ */
+[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+.dark input:not([type="checkbox"]):not([type="radio"]),
+[data-theme="dark"] textarea,
+.dark textarea,
+[data-theme="dark"] select,
+.dark select {
+  color: var(--theme-input-text) !important;
+  background-color: var(--theme-input-bg) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color-scheme: dark !important;
+}
+
+[data-theme="dark"] select option,
+.dark select option {
+  background-color: #1a103d !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] ::placeholder,
+.dark ::placeholder {
+  color: var(--theme-placeholder) !important;
+}
+
+/* ============================================================
+   9. MODALS & DIALOGS
+   ============================================================ */
+[data-theme="dark"] [role="dialog"],
+.dark [role="dialog"],
+[data-theme="dark"] .modal,
+.dark .modal {
+  background-color: rgba(28, 15, 61, 0.98) !important;
+  color: #f8fafc !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+[data-theme="dark"] [role="dialog"] > div:first-child,
+.dark [role="dialog"] > div:first-child,
+[data-theme="dark"] [role="dialog"] .border-b,
+.dark [role="dialog"] .border-b {
+  background-color: rgba(20, 11, 44, 0.96) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-theme="dark"] [role="dialog"] h2,
+.dark [role="dialog"] h2 {
+  color: #ffffff !important;
+}
+
+/* ============================================================
+   10. CHARTS & RECHARTS
+   ============================================================ */
+[data-theme="dark"] .recharts-cartesian-axis-tick text,
+.dark .recharts-cartesian-axis-tick text {
+  fill: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .recharts-cartesian-grid line,
+.dark .recharts-cartesian-grid line {
+  stroke: rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-theme="dark"] .recharts-default-tooltip,
+.dark .recharts-default-tooltip {
+  background-color: rgba(20, 11, 44, 0.96) !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+  color: #f8fafc !important;
+}
+
+/* ============================================================
+   11. BORDERS & SHADOWS
+   ============================================================ */
+[data-theme="dark"] .border-slate-100,
+.dark .border-slate-100,
+[data-theme="dark"] .border-slate-200,
+.dark .border-slate-200,
+[data-theme="dark"] .border-sky-200,
+.dark .border-sky-200,
+[data-theme="dark"] .border-emerald-200,
+.dark .border-emerald-200,
+[data-theme="dark"] .border-amber-200,
+.dark .border-amber-200,
+[data-theme="dark"] .border-rose-200,
+.dark .border-rose-200,
+[data-theme="dark"] .border-violet-200,
+.dark .border-violet-200,
+[data-theme="dark"] .border-cyan-200,
+.dark .border-cyan-200,
+[data-theme="dark"] [class*="border-[#D9DCE6]"],
+.dark [class*="border-[#D9DCE6]"],
+[data-theme="dark"] [class*="border-[#DDD7E8]"],
+.dark [class*="border-[#DDD7E8]"] {
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}

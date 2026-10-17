@@ -1,0 +1,21 @@
+/* Fix missing calendar icon for native date inputs */
+
+/* Undo global appearance:none for date inputs */
+input[type="date"] {
+  -webkit-appearance: auto;
+  -moz-appearance: auto;
+  appearance: auto;
+}
+
+/* Ensure the calendar picker indicator is visible in dark mode */
+@media (prefers-color-scheme: dark) {
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+  }
+}
+
+/* Optional slight padding to keep icon away from edge */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  padding-right: 0.5rem;
+}
+

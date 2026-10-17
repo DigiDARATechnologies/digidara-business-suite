@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { FiX } from 'react-icons/fi';
 
-function Modal({ isOpen, onClose, title, children }) {
+function Modal({ isOpen, onClose, title, children, modalClassName = '' }) {
   // Prevent body scrolling when modal is open
   useEffect(() => {
     if (isOpen) {
@@ -27,7 +27,7 @@ function Modal({ isOpen, onClose, title, children }) {
 
       {/* Modal Card */}
       <div 
-        className="relative my-auto flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#DDD7E8] bg-white shadow-[0_24px_70px_rgba(30,28,37,0.2)] animate-slide-up"
+        className={`relative my-auto flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#DDD7E8] bg-white shadow-[0_24px_70px_rgba(30,28,37,0.2)] animate-slide-up ${modalClassName}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"

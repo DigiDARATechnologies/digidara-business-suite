@@ -1,5 +1,6 @@
 import asyncHandler from '../../middleware/asyncHandler.js';
 import { Tenant, User, SaaSPlan, TenantSubscription, WebhookEvent } from '../../models/associations.js';
+import billingService from '../../services/billing/BillingService.js';
 import billingAdapter from '../../services/billing/providers/RazorpayAdapter.js';
 import sequelize from '../../config/db.js';
 
@@ -18,7 +19,8 @@ export const checkout = asyncHandler(async (req, res) => {
   }
   const { planId } = req.body;
   const tenant = req.tenant;
-  
+  const user = req.user;
+
   if (!planId) {
     return res.status(400).json({ success: false, message: 'Plan ID is required' });
   }
@@ -27,39 +29,20 @@ export const checkout = asyncHandler(async (req, res) => {
   if (!plan || !plan.active || Number(plan.price) <= 0) {
     return res.status(404).json({ success: false, message: 'Plan not found' });
   }
-  const providerPlanId = process.env[`RAZORPAY_PLAN_${plan.slug.toUpperCase()}`];
-  if (!providerPlanId) {
-    return res.status(503).json({ success: false, message: 'This plan is not available for online payment yet.' });
-  }
+
+  // Ensure no active paid subscription
   const current = await TenantSubscription.findOne({ where: { tenantId: tenant.id }, include: [{ model: SaaSPlan, as: 'plan' }] });
   if (current && current.status === 'ACTIVE' && Number(current.plan?.price) > 0) {
     return res.status(409).json({ success: false, message: 'Cancel your current plan before choosing another.' });
   }
 
-  // Create customer if not exists
-  let customerId = tenant.providerCustomerId;
-  if (!customerId) {
-    customerId = await billingAdapter.createCustomer(tenant, req.user);
-    await tenant.update({ providerCustomerId: customerId });
-  }
-
-  // Create the provider subscription and remember which plan it is for, so
-  // the "subscription.charged" webhook can find and activate it.
-  const sub = await billingAdapter.createSubscription(customerId, providerPlanId);
-  if (current) {
-    await current.update({ providerSubscriptionId: sub.subscriptionId, pendingPlanId: plan.id });
-  } else {
-    await TenantSubscription.create({
-      tenantId: tenant.id, planId: plan.id, pendingPlanId: plan.id, status: 'TRIALING',
-      startDate: new Date(), providerSubscriptionId: sub.subscriptionId,
-    });
-  }
+  const result = await billingService.startCheckout(tenant.id, user.id, plan.id);
 
   res.json({
     success: true,
-    subscriptionId: sub.subscriptionId,
-    status: sub.status,
-    url: sub.url
+    subscriptionId: result.subscriptionId,
+    status: result.status,
+    url: result.url,
   });
 });
 

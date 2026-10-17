@@ -3,7 +3,7 @@ import React from "react";
 export default function ActionButton({ children, icon: Icon, variant = "primary", className = "", ...props }) {
   const variants = {
     primary: "bg-[var(--product-primary)] text-white shadow-[0_5px_14px_rgba(91,63,230,0.24)] hover:bg-[var(--product-primary-strong)]",
-    secondary: "border border-[var(--product-border)] bg-white text-[var(--product-text)] shadow-sm hover:border-[#AEB3C0] hover:bg-[#F8F9FC]",
+    secondary: "border border-[var(--product-border)] bg-[var(--product-surface-light)] text-[var(--product-text-on-light)] shadow-sm hover:border-[#AEB3C0] hover:bg-[#F8F9FC]",
     danger: "border border-[#E9BBC2] bg-[#FFF1F3] text-[#B52F42] hover:bg-[#FBE4E7]",
     warning: "border border-[#E8CB93] bg-[#FFF7E8] text-[#94600F] hover:bg-[#FDEED1]",
     success: "border border-[#A9D7C8] bg-[#EAF7F2] text-[#126B50] hover:bg-[#DDF1E9]",

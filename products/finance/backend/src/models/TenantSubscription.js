@@ -22,9 +22,9 @@ const TenantSubscription = sequelize.define('TenantSubscription', {
     onDelete: 'RESTRICT',
   },
   status: {
-    type: DataTypes.ENUM('ACTIVE', 'TRIALING', 'PASTDUE', 'CANCELLED', 'EXPIRED'),
+    type: DataTypes.ENUM('PENDING', 'ACTIVE', 'TRIALING', 'PASTDUE', 'CANCELLED', 'EXPIRED'),
     allowNull: false,
-    defaultValue: 'ACTIVE',
+    defaultValue: 'PENDING',
   },
   startDate: {
     type: DataTypes.DATE,

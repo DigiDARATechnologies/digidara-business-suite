@@ -14,7 +14,7 @@ export default function AICommandHeader({ headline, onExport, exportDisabled }) 
   const name = user?.username || "Admin";
 
   return (
-    <header className="relative overflow-hidden rounded-[22px] border border-slate-200 bg-[#101828] px-4 py-5 text-white shadow-[0_22px_55px_-35px_rgba(16,24,40,0.75)] sm:px-6 sm:py-6">
+    <header className="dashboard-command-header relative overflow-hidden rounded-[22px] border border-slate-200 bg-[#101828] px-4 py-5 text-white shadow-[0_22px_55px_-35px_rgba(16,24,40,0.75)] sm:px-6 sm:py-6">
       <div className="pointer-events-none absolute inset-y-0 right-0 w-2/5 bg-[linear-gradient(135deg,rgba(91,63,230,0.16),rgba(22,128,95,0.16))]" />
       <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
         <div className="min-w-0 max-w-4xl">
@@ -26,7 +26,7 @@ export default function AICommandHeader({ headline, onExport, exportDisabled }) 
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">{headline || "Building a decision-ready view from your latest finance records..."}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          <button type="button" onClick={onExport} disabled={exportDisabled} className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 bg-white px-3 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-slate-100 disabled:opacity-50"><FiDownload /> Export data</button>
+          <button type="button" onClick={onExport} disabled={exportDisabled} className="dashboard-export-button inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 bg-white px-3 text-xs font-semibold text-slate-950 shadow-sm transition hover:bg-slate-100 disabled:opacity-50"><FiDownload /> Export data</button>
         </div>
       </div>
     </header>

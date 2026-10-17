@@ -1,8 +1,10 @@
 import { Sequelize } from 'sequelize';
 import dotenv from 'dotenv';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
-dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
+// Keep database configuration aligned with the backend server environment.
+dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.env') });
 
 // Initialize Sequelize instance with connection parameters
 const sequelize = new Sequelize(

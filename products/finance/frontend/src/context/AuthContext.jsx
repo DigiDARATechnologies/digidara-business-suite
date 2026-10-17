@@ -50,6 +50,25 @@ export const AuthProvider = ({ children }) => {
     return () => { active = false; };
   }, []);
 
+const resolveAuthErrorMessage = (requestError, fallback) => {
+  if (requestError.response?.data?.message) {
+    return requestError.response.data.message;
+  }
+  if (requestError.code === 'ECONNABORTED') {
+    return 'The finance server took too long to respond.';
+  }
+  if (requestError.response?.status === 503) {
+    return 'The finance service is temporarily unavailable. Please try again shortly.';
+  }
+  if (requestError.response?.status >= 500) {
+    return 'The finance server encountered an internal error. Please try again later.';
+  }
+  if (!requestError.response) {
+    return 'Cannot connect to the finance server. Check the API URL and backend status.';
+  }
+  return fallback;
+};
+
   const login = async (email, password) => {
     setLoading(true);
     setError(null);
@@ -61,8 +80,10 @@ export const AuthProvider = ({ children }) => {
       setInitializing(false);
       return { success: true };
     } catch (requestError) {
-      const message = requestError.response?.data?.message
-        || (requestError.code === 'ECONNABORTED' ? 'The finance server took too long to respond.' : 'Cannot connect to the finance server. Check the API URL and backend status.');
+      const message = resolveAuthErrorMessage(
+        requestError,
+        'Cannot connect to the finance server. Check the API URL and backend status.'
+      );
       setError(message);
       return { success: false, message };
     } finally {
@@ -81,8 +102,10 @@ export const AuthProvider = ({ children }) => {
       setInitializing(false);
       return { success: true };
     } catch (requestError) {
-      const message = requestError.response?.data?.message
-        || (requestError.code === 'ECONNABORTED' ? 'The finance server took too long to respond.' : 'Google login failed. Please try again.');
+      const message = resolveAuthErrorMessage(
+        requestError,
+        'Google login failed. Please try again.'
+      );
       setError(message);
       return { success: false, message };
     } finally {
@@ -101,8 +124,10 @@ export const AuthProvider = ({ children }) => {
       setInitializing(false);
       return { success: true };
     } catch (requestError) {
-      const message = requestError.response?.data?.message
-        || (requestError.code === 'ECONNABORTED' ? 'The finance server took too long to respond.' : 'Registration failed. Check the details and try again.');
+      const message = resolveAuthErrorMessage(
+        requestError,
+        'Registration failed. Check the details and try again.'
+      );
       setError(message);
       return { success: false, message };
     } finally {
