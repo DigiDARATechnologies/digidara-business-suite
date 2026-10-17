@@ -18,14 +18,14 @@ def _db(*rows):
 
 
 class PackCatalogueTests(unittest.TestCase):
-    def test_packs_use_the_plan_extra_minute_rate(self):
+    def test_packs_use_one_price_list(self):
         db = _db({"plan_code": "starter", "subscription_status": "active"})
         packs = plan_service.minute_packs(db, 7)
-        self.assertEqual([(p["minutes"], p["price_paise"]) for p in packs], [(100, 70_000), (500, 350_000), (1000, 700_000)])
+        self.assertEqual([(p["minutes"], p["price_paise"]) for p in packs], [(100, 90_000), (500, 400_000), (1000, 750_000)])
 
-    def test_trial_packs_use_pro_rate_and_legacy_has_none(self):
+    def test_trial_gets_the_same_packs_and_legacy_has_none(self):
         trial = plan_service.minute_packs(_db({"plan_code": "professional", "subscription_status": "trialing"}), 7)
-        self.assertEqual(trial[0]["rate_paise"], 600)
+        self.assertEqual(trial[0]["rate_paise"], 900)
         self.assertEqual(plan_service.minute_packs(_db({"plan_code": "legacy", "subscription_status": "trialing"}), 7), [])
 
 
@@ -72,11 +72,11 @@ class CheckoutTests(unittest.TestCase):
                 patch.object(billing.razorpay_service, "create_order", return_value={"id": "order_X"}) as create, \
                 patch.object(billing.razorpay_service, "key_id", return_value="rzp_test_x"):
             out = billing.buy_minute_pack(billing.MinutePackCheckoutIn(minutes=500), admin={"tenant_id": 7}, db=db)
-        self.assertEqual(create.call_args.args[0], 300_000)
+        self.assertEqual(create.call_args.args[0], 400_000)
         self.assertEqual(out["razorpay_order_id"], "order_X")
         insert = db.cursor.return_value.execute.call_args_list[-1].args
         self.assertIn("INSERT INTO minute_topups", insert[0])
-        self.assertEqual(insert[1], (7, 500, 300_000, "order_X"))
+        self.assertEqual(insert[1], (7, 500, 400_000, "order_X"))
 
 
 if __name__ == "__main__":

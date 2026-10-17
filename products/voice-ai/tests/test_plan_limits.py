@@ -25,10 +25,10 @@ def _db(*fetchone_values):
 class CatalogueTests(unittest.TestCase):
     def test_prices_and_allowances_match_the_approved_plan(self):
         table = {p["code"]: (p["price_inr_paise"] // 100, p["monthly_minute_limit"], p["seat_limit"]) for p in PLAN_CATALOG}
-        self.assertEqual(table, {"starter": (1499, 250, 2), "pro": (4999, 1000, 5), "premium": (12999, 3000, 20)})
+        self.assertEqual(table, {"starter": (1499, 200, 2), "pro": (4999, 700, 5), "premium": (12999, 1900, 20)})
 
     def test_overage_rates(self):
-        self.assertEqual([p["overage_paise_per_min"] for p in PLAN_CATALOG], [700, 600, 500])
+        self.assertEqual([p["overage_paise_per_min"] for p in PLAN_CATALOG], [900, 800, 750])
 
 
 class MinuteQuotaTests(unittest.TestCase):
@@ -50,8 +50,8 @@ class MinuteQuotaTests(unittest.TestCase):
         db = _db(self._org(monthly_minute_limit=None, monthly_call_limit=100), {"total": 100})
         self.assertEqual(entitlement_service.check_call_quota(db, 42), "quota_exceeded")
 
-    def test_trial_gets_fifty_minutes(self):
-        self.assertEqual(entitlement_service.trial_minutes(), 50)
+    def test_trial_gets_thirty_minutes(self):
+        self.assertEqual(entitlement_service.trial_minutes(), 30)
 
     def test_minutes_round_each_call_up(self):
         db = _db({"minutes": 3})

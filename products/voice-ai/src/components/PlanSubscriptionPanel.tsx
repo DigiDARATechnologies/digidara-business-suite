@@ -279,7 +279,7 @@ export function PlanSubscriptionPanel() {
           <div className="billing-section-head">
             <h3>Top up minutes</h3>
             <p>
-              One-time packs at ₹{minutePacks.data.packs[0].rate_paise / 100}/min for your plan. Added to this month&apos;s
+              One-time packs — bigger packs cost less per minute. Added to this month&apos;s
               minutes; unused extra minutes end with the month.
             </p>
           </div>

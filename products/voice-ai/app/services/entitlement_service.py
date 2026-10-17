@@ -32,7 +32,7 @@ from typing import Optional
 ACTIVE_STATUSES = {"active", "trialing"}
 DEFAULT_TRIAL_DAYS = 14
 DEFAULT_TRIAL_CALL_LIMIT = 100
-DEFAULT_TRIAL_MINUTE_LIMIT = 50
+DEFAULT_TRIAL_MINUTE_LIMIT = 30
 
 
 def _env_int(name: str, default: int) -> int:
@@ -48,7 +48,7 @@ def trial_terms() -> tuple:
 
 
 def trial_minutes() -> int:
-    """AI call minutes in a new workspace's free trial (launch pricing: 50)."""
+    """AI call minutes in a new workspace's free trial (30 since the 2026-10-17 pricing review)."""
     return _env_int("TRIAL_MINUTE_LIMIT", DEFAULT_TRIAL_MINUTE_LIMIT)
 
 

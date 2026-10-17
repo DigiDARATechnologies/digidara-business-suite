@@ -14,12 +14,12 @@ import os
 from typing import Any, Optional
 
 PLAN_CATALOG: list[dict[str, Any]] = [
-    {"code": "starter", "name": "Starter", "price_inr_paise": 149_900, "monthly_minute_limit": 250,
-     "overage_paise_per_min": 700, "seat_limit": 2, "campaign_limit": 1, "bulk_calling": False, "phone_number_limit": 0, "sort_order": 1},
-    {"code": "pro", "name": "Pro", "price_inr_paise": 499_900, "monthly_minute_limit": 1_000,
-     "overage_paise_per_min": 600, "seat_limit": 5, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 2},
-    {"code": "premium", "name": "Premium", "price_inr_paise": 1_299_900, "monthly_minute_limit": 3_000,
-     "overage_paise_per_min": 500, "seat_limit": 20, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 3},
+    {"code": "starter", "name": "Starter", "price_inr_paise": 149_900, "monthly_minute_limit": 200,
+     "overage_paise_per_min": 900, "seat_limit": 2, "campaign_limit": 1, "bulk_calling": False, "phone_number_limit": 0, "sort_order": 1},
+    {"code": "pro", "name": "Pro", "price_inr_paise": 499_900, "monthly_minute_limit": 700,
+     "overage_paise_per_min": 800, "seat_limit": 5, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 2},
+    {"code": "premium", "name": "Premium", "price_inr_paise": 1_299_900, "monthly_minute_limit": 1_900,
+     "overage_paise_per_min": 750, "seat_limit": 20, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 3},
 ]
 PLANS = {plan["code"]: plan for plan in PLAN_CATALOG}
 RETIRED_CODES = ("growth", "scale")
@@ -73,17 +73,23 @@ def limits_for_tenant(db: Any, tenant_id: int) -> Optional[dict]:
     return PLANS["starter"]
 
 
-MINUTE_PACK_SIZES = (100, 500, 1000)
+# Pricing review 2026-10-17 (option A): plans keep their prices with fewer
+# minutes, and packs have one price list for every plan -- the old packs at
+# the plan's Rs 5-7/min rate cost more to serve than they earned.
+MINUTE_PACKS = ((100, 90_000), (500, 400_000), (1000, 750_000))  # (minutes, price in paise)
+MINUTE_PACK_SIZES = tuple(minutes for minutes, _ in MINUTE_PACKS)
 
 
 def minute_packs(db: Any, tenant_id: int) -> list[dict]:
-    """Extra-minute packs for this workspace, priced at its plan's extra-minute
-    rate. Empty for unlimited (legacy) workspaces, which never run out."""
+    """Extra-minute packs for this workspace. Empty for unlimited (legacy)
+    workspaces, which never run out."""
     plan = limits_for_tenant(db, tenant_id)
     if plan is None or not plan.get("overage_paise_per_min"):
         return []
-    rate = int(plan["overage_paise_per_min"])
-    return [{"minutes": m, "price_paise": m * rate, "rate_paise": rate} for m in MINUTE_PACK_SIZES]
+    return [
+        {"minutes": m, "price_paise": price, "rate_paise": price // m}
+        for m, price in MINUTE_PACKS
+    ]
 
 
 def topup_minutes(db: Any, tenant_id: int, since: datetime) -> int:

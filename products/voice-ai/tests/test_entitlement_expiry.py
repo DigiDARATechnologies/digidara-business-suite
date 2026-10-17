@@ -123,7 +123,7 @@ class NewWorkspacesGetATrialTests(unittest.TestCase):
         sql, params = insert.args
         self.assertIn("current_period_end", sql)
         self.assertIn("DATE_ADD(NOW(),INTERVAL %s DAY)", sql)
-        self.assertEqual(("Acme", "acme", "trialing", 10, 40, 50), params)  # + trial minutes
+        self.assertEqual(("Acme", "acme", "trialing", 10, 40, 30), params)  # + trial minutes
 
 
 if __name__ == "__main__":
