@@ -1,11 +1,18 @@
 from datetime import datetime
 
-from models import MessageLog, Task
+from extensions import db
+from models import MessageLog, Task, Tenant
+from services import plan_service
 from services.ai_service import classify_lead, classify_lead_type
 from services.ai_followup_schedule_service import schedule_next_followup, test_mode_enabled
 
 
 VALID_TEMPERATURES = {"hot", "warm", "cold"}
+
+
+def scoring_available(lead):
+    tenant = db.session.get(Tenant, lead.tenant_id) if lead.tenant_id else None
+    return tenant is not None and plan_service.available(tenant, "ai_scoring")
 
 
 def lead_scoring_signature(lead):
@@ -24,6 +31,8 @@ def lead_scoring_signature(lead):
 
 def score_and_apply_lead(lead):
     """Classify a lead and persist the complete scoring result on the model."""
+    if not scoring_available(lead):
+        return {"skipped": True, "reason": "AI scoring is not available on this workspace plan"}
     messages = MessageLog.query.filter_by(tenant_id=lead.tenant_id, recipient_type="lead", recipient_id=lead.id).all() if lead.id else []
     open_tasks = Task.query.filter(
         (Task.tenant_id == lead.tenant_id) &
@@ -54,7 +63,9 @@ def score_and_apply_lead(lead):
 
 
 def classify_and_apply_lead_type(lead):
-    result = classify_lead_type(lead.notes)
+    if not scoring_available(lead):
+        return {"skipped": True, "reason": "AI classification is not available on this workspace plan"}
+    result = classify_lead_type(lead.notes, tenant_id=lead.tenant_id)
     lead.lead_type = result["lead_type"]
     lead.lead_type_status = result["status"]
     lead.lead_type_error = result["error"]
@@ -63,6 +74,8 @@ def classify_and_apply_lead_type(lead):
 
 
 def rescore_if_changed(lead, previous_signature=None, force=False):
+    if not scoring_available(lead):
+        return False
     if force or previous_signature is None or lead_scoring_signature(lead) != previous_signature:
         score_and_apply_lead(lead)
         return True

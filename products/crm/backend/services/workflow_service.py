@@ -1,9 +1,10 @@
 import json
 from extensions import db
-from models import MessageLog, User, WorkflowRule, WorkflowRuleRun
+from models import MessageLog, Tenant, User, WorkflowRule, WorkflowRuleRun
 from routes.utils import log_activity
 from services.email_service import send_email
 from services.notification_service import notify_user_and_admins
+from services import plan_service
 from services.whatsapp_service import send_whatsapp
 
 
@@ -137,6 +138,9 @@ def record_run(rule, lead, status, detail):
 
 
 def run_lead_workflows(lead, old_status, new_status, actor_user):
+    tenant = db.session.get(Tenant, lead.tenant_id)
+    if tenant is None or not plan_service.available(tenant, "workflows"):
+        return
     rules = WorkflowRule.query.filter_by(
         tenant_id=lead.tenant_id,
         entity_type="lead",

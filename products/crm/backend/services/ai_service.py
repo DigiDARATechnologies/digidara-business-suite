@@ -3,6 +3,8 @@ import re
 from datetime import datetime
 from flask import current_app
 
+from services.billing_usage_service import record_usage
+
 
 STRONG_NEGATIVE_NOTE_PATTERNS = (
     r"\bnot interested\b",
@@ -179,6 +181,10 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1,
         )
+        record_usage(
+            getattr(lead, "tenant_id", None), "ai", "lead_scoring", external_id=getattr(chat, "id", None),
+            metadata={"model": model},
+        )
         content = chat.choices[0].message.content.strip()
         match = re.search(r"\{.*\}", content, re.DOTALL)
         data = json.loads(match.group(0) if match else content)
@@ -226,7 +232,7 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
         return fallback
 
 
-def classify_lead_type(notes):
+def classify_lead_type(notes, tenant_id=None):
     """Classify the enquiry text without changing the original notes."""
     text = str(notes or "").strip()
     if not text:
@@ -246,6 +252,10 @@ def classify_lead_type(notes):
         )
         chat = client.chat.completions.create(
             model=model, messages=[{"role": "user", "content": prompt}], temperature=0.1,
+        )
+        record_usage(
+            tenant_id, "ai", "lead_type_classification", external_id=getattr(chat, "id", None),
+            metadata={"model": model},
         )
         content = chat.choices[0].message.content.strip()
         match = re.search(r"\{.*\}", content, re.DOTALL)
@@ -280,6 +290,10 @@ def summarize_communication(recipient, messages, channel="Mixed"):
                 model=model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.2,
+            )
+            record_usage(
+                getattr(recipient, "tenant_id", None), "ai", "communication_summary",
+                external_id=getattr(chat, "id", None), metadata={"model": model},
             )
             data = json.loads(chat.choices[0].message.content)
             return {
@@ -352,6 +366,10 @@ def generate_followup_message(lead, context, settings, variation_index=0, templa
                 model=model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.7,
+            )
+            record_usage(
+                getattr(lead, "tenant_id", None), "ai", "followup_generation", external_id=getattr(chat, "id", None),
+                metadata={"model": model},
             )
             text = chat.choices[0].message.content.strip()
             return {"message": text, "prompt": prompt, "model": model, "status": "success", "error": None}

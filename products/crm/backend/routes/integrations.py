@@ -16,6 +16,8 @@ from routes.utils import LEGACY_TENANT_ID, admin_required, current_tenant_id, cu
 from services.lead_acknowledgement_service import send_lead_acknowledgement
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.lead_identity_service import DuplicateLeadError, ensure_unique_lead_identity, find_lead_by_identity
+from services import plan_service
+from services.billing_usage_service import record_usage
 
 bp = Blueprint("integrations", __name__, url_prefix="/api/integrations")
 
@@ -457,6 +459,7 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
     skipped = []
     items = []
     unlinked = 0
+    tenant_access = {}
 
     for index, row in enumerate(rows):
         try:
@@ -470,6 +473,14 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
             if fields["source_system"] in LINK_REQUIRED_SOURCES:
                 unlinked += 1
             skipped.append({"index": index, "reason": "Source tenant is not mapped to a CRM workspace"})
+            continue
+        if resolved_tenant_id not in tenant_access:
+            tenant = db.session.get(Tenant, resolved_tenant_id)
+            tenant_access[resolved_tenant_id] = bool(
+                tenant and tenant.status == "active" and plan_service.available(tenant, "sources")
+            )
+        if not tenant_access[resolved_tenant_id]:
+            skipped.append({"index": index, "reason": "CRM workspace plan is inactive or does not allow connected sources"})
             continue
 
         if fields["source_system"] == "google_form":
@@ -762,7 +773,14 @@ def call_lead_via_voice_ai(lead_id):
         return jsonify({"message": "Could not reach Voice AI.", "detail": str(exc)[:300]}), 502
 
     log_activity(current_user().id, "voice_ai_call_triggered", "lead", lead.id, lead.name)
-    return jsonify(response.json()), 200
+    response_data = response.json()
+    external_id = response_data.get("call_id") or response_data.get("id") if isinstance(response_data, dict) else None
+    record_usage(
+        current_tenant_id(), "voice_ai", "call_started", external_id=external_id,
+        metadata={"lead_id": lead.id},
+    )
+    db.session.commit()
+    return jsonify(response_data), 200
 
 
 @bp.post("/sync/automation")
@@ -851,6 +869,11 @@ def create_connect_code(product):
     source_system = CONNECTABLE_SOURCES.get(product)
     if not source_system:
         return jsonify({"message": "Unknown product"}), 404
+    if source_system == "voice_ai":
+        try:
+            plan_service.check(db.session.get(Tenant, current_tenant_id()), "feature", "voice_webhooks")
+        except plan_service.PlanLimitError as exc:
+            return jsonify({"message": str(exc), "code": exc.code}), 402
     if TenantSyncSource.query.filter_by(crm_tenant_id=current_tenant_id(), source_system=source_system).first():
         return jsonify({"message": "A workspace is already connected. Disconnect it first."}), 409
     now = datetime.utcnow()
@@ -919,13 +942,26 @@ def redeem_connect_code():
     if other and other.source_tenant_id != source_tenant_id:
         return jsonify({"message": "That CRM workspace is already connected to a different workspace."}), 409
 
+    tenant = db.session.get(Tenant, record.crm_tenant_id)
+    if tenant is None or not plan_service.available(tenant, "sources"):
+        return jsonify({"message": "This CRM workspace plan cannot connect lead sources."}), 402
+    if source_system == "voice_ai":
+        try:
+            plan_service.check(tenant, "feature", "voice_webhooks")
+        except plan_service.PlanLimitError as exc:
+            return jsonify({"message": str(exc), "code": exc.code}), 402
+    if not existing:
+        try:
+            plan_service.check(tenant, "limit", "sources")
+        except plan_service.PlanLimitError as exc:
+            return jsonify({"message": str(exc), "code": exc.code}), 402
+
     mapping = existing or TenantSyncSource(
         crm_tenant_id=record.crm_tenant_id, source_system=source_system, source_tenant_id=source_tenant_id,
     )
     mapping.source_tenant_name = clean(data.get("source_tenant_name"))[:190] or None
     db.session.add(mapping)
     record.used_at = now
-    tenant = db.session.get(Tenant, record.crm_tenant_id)
     db.session.add(ActivityLog(
         user_id=None, action="integration_connected", entity_type="integration",
         entity_name=f"{source_system}:{mapping.source_tenant_name or source_tenant_id}",
@@ -1026,8 +1062,15 @@ def inbound_webhook_status():
 @admin_required
 def generate_inbound_webhook():
     """Create or regenerate this workspace's URL. The previous URL stops working."""
+    tenant = db.session.get(Tenant, current_tenant_id())
+    existing_hook = InboundWebhook.query.filter_by(crm_tenant_id=current_tenant_id()).first()
+    if not existing_hook:
+        try:
+            plan_service.check(tenant, "limit", "sources")
+        except plan_service.PlanLimitError as exc:
+            return jsonify({"message": str(exc), "code": exc.code}), 402
     token = secrets.token_urlsafe(32)
-    hook = InboundWebhook.query.filter_by(crm_tenant_id=current_tenant_id()).first()
+    hook = existing_hook
     if not hook:
         hook = InboundWebhook(crm_tenant_id=current_tenant_id())
         db.session.add(hook)
@@ -1073,6 +1116,9 @@ def receive_inbound_webhook(token):
         if limited:
             return jsonify({"message": "Too many requests"}), 429
         return jsonify({"message": "Unknown webhook URL"}), 404
+    if not plan_service.available(tenant, "sources"):
+        db.session.commit()
+        return jsonify({"message": "This workspace plan is inactive."}), 402
     if _inbound_rate_limited("inbound_hook", str(hook.id), int(current_app.config.get("INBOUND_WEBHOOK_RATE_LIMIT") or 60)):
         db.session.commit()
         return jsonify({"message": "Too many requests"}), 429

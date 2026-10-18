@@ -122,6 +122,29 @@ services:
       - crm-net
       - digidara-shared-net
 
+  # Periodically reconciles each tenant's approved WhatsApp templates with
+  # Meta. The script isolates credentials and rows by tenant; failed tenants
+  # are reported without stopping future polling cycles.
+  template-sync-worker:
+    <<: *app-security
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: shared-mysql
+      DB_PORT: "3306"
+      DB_NAME: digidara_crm12
+    command:
+      - sh
+      - -c
+      - while true; do timeout -k 10s 300s python run_template_sync.py; result=$$?; if [ "$$result" -ne 0 ]; then echo "template sync batch exited with status $$result" >&2; fi; sleep "$${TEMPLATE_SYNC_POLL_SECONDS:-900}"; done
+    networks:
+      - crm-net
+      - digidara-shared-net
+
 networks:
   crm-net:
     driver: bridge

@@ -44,6 +44,23 @@ def configured() -> bool:
     return bool(key_id() and _env("RAZORPAY_KEY_SECRET"))
 
 
+def checkout_ready() -> bool:
+    return configured() and checkout_enabled()
+
+
+def checkout_unavailable_reason() -> str | None:
+    if not configured():
+        return "Online payment is not configured on this server."
+    if not checkout_enabled():
+        return "Online payment is disabled for the configured Razorpay environment."
+    return None
+
+
+def test_upgrade_enabled() -> bool:
+    flag = os.getenv("BILLING_TEST_UPGRADE_ENABLED", "").strip().lower()
+    return flag in {"1", "true", "yes", "on"} and not configured()
+
+
 def _call(method: str, path: str, payload: dict | None = None) -> dict[str, Any]:
     if not configured():
         raise RazorpayError("Online payment is not configured on this server.")
@@ -77,6 +94,20 @@ def create_subscription(plan_id: str, customer_id: str, notes: dict[str, str]) -
     return _call("POST", "/subscriptions", {
         "plan_id": plan_id, "customer_notify": 1, "total_count": 120,
         "notes": {**notes, "razorpay_customer_id": customer_id},
+    })
+
+
+def update_subscription(subscription_id: str, plan_id: str) -> dict[str, Any]:
+    """Move an active subscription to another plan immediately.
+
+    Razorpay applies its own proration and returns an error for payment methods
+    that do not support subscription updates; callers surface that error rather
+    than granting CRM access locally.
+    """
+    return _call("PATCH", f"/subscriptions/{subscription_id}", {
+        "plan_id": plan_id,
+        "schedule_change_at": "now",
+        "customer_notify": True,
     })
 
 

@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+from html import escape
 import ipaddress
 import re
 import secrets
@@ -40,8 +41,11 @@ from models import (
     WhatsAppTemplateTrigger,
 )
 from permissions import permission_role, serialize_permissions
+from services.email_service import send_email
 from services.whatsapp_service import send_whatsapp_template
 from services.integration_service import integration_config
+from services.super_admin_service import is_super_admin
+from services.tenant_welcome_service import send_first_login_welcome
 from services.google_oidc import (
     GoogleOidcError,
     authorization_url as google_authorization_url,
@@ -295,6 +299,7 @@ def auth_user(user):
     role = Role.query.filter_by(tenant_id=user.tenant_id, key=data["permission_role"]).first()
     data["role_label"] = role.label if role else ("Administrator" if data["permission_role"] == "admin" else "Staff")
     data["permissions"] = serialize_permissions(user.role, user.tenant_id)
+    data["is_super_admin"] = is_super_admin(user)
     return data
 
 
@@ -317,6 +322,14 @@ def masked_phone(phone):
     return f"******{digits[-4:]}" if len(digits) >= 4 else "your registered number"
 
 
+def masked_email(email):
+    local, separator, domain = str(email or "").strip().partition("@")
+    if not separator or not local or not domain:
+        return "your registered email address"
+    visible = local[:1]
+    return f"{visible}{'*' * max(3, min(8, len(local) - 1))}@{domain}"
+
+
 def otp_digest(challenge_id, otp):
     # Derive a purpose-specific key so OTP digests and Flask session signing do
     # not use the same key material directly. The challenge ID prevents the
@@ -332,9 +345,16 @@ def new_otp():
 
 def otp_response(challenge):
     wait_seconds = max(0, current_app.config["LOGIN_OTP_RESEND_SECONDS"] - int((datetime.utcnow() - challenge.last_sent_at).total_seconds()))
+    channel = challenge.delivery_channel or "whatsapp"
+    destination_hint = challenge.recipient_hint or (
+        masked_email(challenge.user.email) if channel == "email" else masked_phone(challenge.user.phone)
+    )
     return {
         "otp_required": True,
         "challenge_id": challenge.id,
+        "delivery_channel": channel,
+        "destination_hint": destination_hint,
+        # Kept for older frontend clients while they migrate to destination_hint.
         "phone_hint": masked_phone(challenge.user.phone),
         "expires_in": max(0, int((challenge.expires_at - datetime.utcnow()).total_seconds())),
         "resend_in": wait_seconds,
@@ -354,7 +374,7 @@ def send_login_otp(challenge, otp):
     if isinstance(url_button_enabled, str):
         url_button_enabled = url_button_enabled.strip().lower() in {"1", "true", "yes", "on"}
     kwargs = {"tenant_id": challenge.tenant_id} if approved else {}
-    return send_whatsapp_template(
+    result = send_whatsapp_template(
         whatsapp_recipient(challenge.user.phone),
         template_name,
         language,
@@ -362,6 +382,33 @@ def send_login_otp(challenge, otp):
         [otp] if url_button_enabled else None,
         **kwargs,
     )
+    if result.get("ok") or not result.get("skipped"):
+        return {
+            **result,
+            "delivery_channel": "whatsapp",
+            "recipient_hint": masked_phone(challenge.user.phone),
+        }
+
+    # A tenant without WhatsApp credentials can still protect manual staff
+    # login by sending the same short-lived challenge from its configured
+    # Gmail account to the employee email collected during staff creation.
+    ttl_minutes = max(1, int(current_app.config["LOGIN_OTP_TTL_SECONDS"] / 60))
+    email_result = send_email(
+        challenge.user.email,
+        "Your DigiDARA CRM login code",
+        (
+            f"<p>Hello {escape(challenge.user.name or 'there')},</p>"
+            f"<p>Your DigiDARA CRM login code is <strong>{escape(otp)}</strong>.</p>"
+            f"<p>This code expires in {ttl_minutes} minute{'s' if ttl_minutes != 1 else ''}. "
+            "If you did not try to sign in, you can ignore this email.</p>"
+        ),
+        tenant_id=challenge.tenant_id,
+    )
+    return {
+        **email_result,
+        "delivery_channel": "email",
+        "recipient_hint": masked_email(challenge.user.email),
+    }
 
 
 def meta_message_id(result):
@@ -382,6 +429,14 @@ def issue_tokens(user, auth_session=None):
         )
         db.session.add(auth_session)
         user.last_login = now
+        if user.role != "admin":
+            from services.notification_service import notify_admins
+            notify_admins(
+                user.tenant_id,
+                "staff_login",
+                "Staff signed in",
+                f"{user.name} signed in to the CRM.",
+            )
 
     claims = {
         "session_policy": current_app.config["JWT_SESSION_POLICY"],
@@ -537,8 +592,9 @@ def complete_google_signup(transaction, now):
         slug = tenant_slug(transaction.organization_name)
 
     tenant = Tenant(name=transaction.organization_name, slug=slug, status="active")
-    from services.plan_service import start_trial
+    from services.plan_service import apply_verified_company_exemption, start_trial
     start_trial(tenant)
+    apply_verified_company_exemption(tenant, email, verified=True, is_admin=True)
     db.session.add(tenant)
     db.session.flush()
     from services.tenant_role_service import ensure_system_roles
@@ -592,6 +648,7 @@ def complete_google_signup(transaction, now):
         current_app.logger.warning("Google tenant signup rejected: concurrent identity conflict")
         return no_store_redirect(frontend_signup_url("google_signup_conflict"))
 
+    send_first_login_welcome(user)
     current_app.logger.info("Google tenant signup succeeded tenant_id=%s user_id=%s", tenant.id, user.id)
     response = redirect(f"{current_app.config['CRM_FRONTEND_URL'].rstrip('/')}/dashboard")
     set_access_cookies(response, payload["access_token"])
@@ -841,6 +898,7 @@ def google_callback():
         current_app.logger.warning("Google login denied: concurrent identity conflict tenant_id=%s", tenant.id)
         return google_error_redirect(transaction, "google_identity_conflict")
 
+    send_first_login_welcome(user)
     current_app.logger.info("Google login succeeded tenant_id=%s user_id=%s", tenant.id, user.id)
     response = redirect(f"{current_app.config['CRM_FRONTEND_URL'].rstrip('/')}{transaction.return_path}")
     set_access_cookies(response, payload["access_token"])
@@ -905,6 +963,7 @@ def login():
     if not user.otp_enabled:
         payload = issue_tokens(user)
         db.session.commit()
+        send_first_login_welcome(user)
         return authenticated_response(payload)
 
     if not phone_digits(user.phone):
@@ -928,6 +987,7 @@ def login():
         last_sent_at=now,
         send_attempts=1,
         delivery_status="sending",
+        delivery_channel="whatsapp",
         tenant_id=user.tenant_id,
     )
     otp = new_otp()
@@ -936,12 +996,14 @@ def login():
     db.session.commit()
 
     result = send_login_otp(challenge, otp)
+    challenge.delivery_channel = result.get("delivery_channel") or "whatsapp"
+    challenge.recipient_hint = result.get("recipient_hint")
     if not result.get("ok"):
         challenge.delivery_status = "failed"
         challenge.consumed_at = datetime.utcnow()
         db.session.commit()
         current_app.logger.error("Login OTP delivery failed for user %s: %s", user.id, result.get("error") or result.get("data"))
-        return jsonify({"message": "We could not send the login OTP. Check the WhatsApp integration and try again."}), 503
+        return jsonify({"message": "We could not send the login OTP. Configure WhatsApp or Gmail in Settings and try again."}), 503
 
     challenge.delivery_status = "sent"
     challenge.meta_message_id = meta_message_id(result)
@@ -1045,6 +1107,7 @@ def verify_otp():
     challenge.consumed_at = now
     payload = issue_tokens(challenge.user)
     db.session.commit()
+    send_first_login_welcome(challenge.user)
     return authenticated_response(payload)
 
 
@@ -1073,11 +1136,13 @@ def resend_otp():
     db.session.commit()
 
     result = send_login_otp(challenge, otp)
+    challenge.delivery_channel = result.get("delivery_channel") or challenge.delivery_channel or "whatsapp"
+    challenge.recipient_hint = result.get("recipient_hint") or challenge.recipient_hint
     if not result.get("ok"):
         challenge.delivery_status = "failed"
         db.session.commit()
         current_app.logger.error("Login OTP resend failed for user %s: %s", challenge.user_id, result.get("error") or result.get("data"))
-        return jsonify({"message": "We could not resend the login OTP. Check the WhatsApp integration and try again."}), 503
+        return jsonify({"message": "We could not resend the login OTP. Configure WhatsApp or Gmail in Settings and try again."}), 503
     challenge.delivery_status = "sent"
     challenge.meta_message_id = meta_message_id(result)
     db.session.commit()
@@ -1127,11 +1192,14 @@ def change_password():
     if not user.check_password(data.get("current_password", "")):
         return jsonify({"message": "Current password is incorrect"}), 400
     new_password = str(data.get("new_password") or "")
-    if len(new_password) < 8:
-        return jsonify({"message": "Password must contain at least 8 characters"}), 400
+    if len(new_password) < 8 or len(new_password) > 128:
+        return jsonify({"message": "Password must contain at least 8 and no more than 128 characters"}), 400
+    confirmation = data.get("new_password_confirmation")
+    if confirmation is not None and new_password != str(confirmation):
+        return jsonify({"message": "New passwords do not match"}), 400
     user.set_password(new_password)
     db.session.commit()
-    return jsonify({"message": "Password changed"})
+    return jsonify({"message": "Password updated successfully"})
 
 
 @bp.post("/refresh")

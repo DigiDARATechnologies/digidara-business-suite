@@ -2,7 +2,7 @@
 -- and per-workspace plan state. Back up first. Idempotent (safe to re-run).
 --
 -- Existing workspaces become plan_code/subscription_status 'legacy' (unlimited)
--- so nobody is locked out; new signups start a 14-day trial in the app.
+-- so nobody is locked out; new signups start a 3-day trial in the app.
 SET NAMES utf8mb4;
 
 SET @has_plan = (SELECT COUNT(*) FROM information_schema.COLUMNS
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS crm_payment_events (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO crm_plans (code, name, price_paise) VALUES
-    ('starter', 'Starter', 149900),
+    ('starter', 'Basic', 149900),
     ('pro', 'Pro', 399900),
     ('premium', 'Premium', 899900)
 ON DUPLICATE KEY UPDATE

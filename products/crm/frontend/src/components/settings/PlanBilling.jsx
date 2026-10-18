@@ -3,30 +3,67 @@ import api from "../../api/client";
 import Badge from "../UI/Badge.jsx";
 import Button from "../UI/Button.jsx";
 import Card from "../UI/Card.jsx";
+import { useAuth } from "../../context/AuthContext.jsx";
+import { nextPlanCode, planName } from "../../planAccess.js";
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const STATUS_LABELS = {
   legacy: ["Unlimited (early workspace)", "teal"],
-  trialing: ["Free trial", "amber"],
+  exempt: ["Internal company access", "teal"],
+  trialing: ["3-day free trial", "amber"],
   active: ["Active", "teal"],
+  testing: ["Testing only", "amber"],
   past_due: ["Payment due", "red"],
   expired: ["Ended — choose a plan", "red"],
   cancelled: ["Cancelled", "red"],
   halted: ["Payment failed", "red"],
 };
 
-function features(plan) {
-  return [
-    `${plan.users} users included · extra user ${rupees(plan.extra_user_paise)}/mo`,
-    "Leads, pipeline, tasks, calendar, customers",
-    plan.campaigns ? "WhatsApp & email campaigns + templates" : "WhatsApp & Gmail manual sends",
-    plan.ai_followups ? "AI follow-ups & lead scoring" : null,
-    plan.workflows === 0 ? null : plan.workflows == null ? "Unlimited workflow automation" : `${plan.workflows} workflow rules`,
-    plan.sources == null ? "Connect Voice AI, Automation & webhooks" : `${plan.sources} connected lead source`,
-    plan.ai_chat ? "AI Chat on your CRM data" : null,
-    plan.custom_roles ? "Custom roles & permissions" : null,
-    `${plan.support} support`,
-  ].filter(Boolean);
+const UPGRADE_LABELS = {
+  ai_chat: "AI chat requires the Premium plan.",
+  ai_followups: "AI follow-ups require the Pro or Premium plan.",
+  workflows: "Workflow automation requires the Pro or Premium plan.",
+  campaigns: "Campaigns require the Pro or Premium plan.",
+};
+
+function planPresentation(plan) {
+  if (plan.code === "starter") return {
+    heading: null,
+    items: [
+      "Leads, customers & staff assignment",
+      "Pipeline, tasks & calendar",
+      "Dashboard & standard reports",
+      "Search, filters & duplicate detection",
+      "CSV import / export",
+      "Lead field customization",
+      "Basic admin / staff permissions",
+      "Manual WhatsApp & email sending",
+      "1 connected lead source",
+      "Email support",
+    ],
+  };
+  if (plan.code === "pro") return {
+    heading: "Everything in Basic, plus:",
+    items: [
+      "WhatsApp & email campaigns",
+      "AI Hot / Warm / Cold classification",
+      "Automated AI follow-ups & scoring",
+      "3 connected lead sources (total)",
+      "10 workflow rules",
+      "Webhooks & Voice AI integration",
+      "Email + chat support",
+    ],
+  };
+  return {
+    heading: "Everything in Pro, plus:",
+    items: [
+      "10 connected lead sources (total)",
+      "50 workflow rules (total)",
+      "AI chat on permitted CRM data",
+      "Custom roles & permissions",
+      "Priority support + onboarding call",
+    ],
+  };
 }
 
 function loadCheckoutScript() {
@@ -41,12 +78,18 @@ function loadCheckoutScript() {
 }
 
 export default function PlanBilling({ isAdmin, setToast }) {
+  const { refreshSubscription } = useAuth();
   const [plans, setPlans] = useState([]);
   const [sub, setSub] = useState(null);
   const [busy, setBusy] = useState("");
+  const [extraUsers, setExtraUsers] = useState({});
 
   const load = () => Promise.all([api.get("/billing/plans"), api.get("/billing/subscription")])
-    .then(([planResponse, subResponse]) => { setPlans(planResponse.data.plans); setSub(subResponse.data); })
+    .then(([planResponse, subResponse]) => {
+      setPlans(planResponse.data.plans);
+      setSub(subResponse.data);
+      refreshSubscription().catch(() => {});
+    })
     .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not load billing" }));
 
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -54,7 +97,13 @@ export default function PlanBilling({ isAdmin, setToast }) {
   const subscribe = async (code) => {
     setBusy(code);
     try {
-      const { data } = await api.post("/billing/checkout", { plan_code: code });
+      if (["active", "past_due"].includes(sub?.status)) {
+        const { data } = await api.post("/billing/upgrade", { plan_code: code, extra_users: Number(extraUsers[code] || 0) });
+        setToast({ type: "success", message: data.message || "Your plan has been upgraded." });
+        await load();
+        return;
+      }
+      const { data } = await api.post("/billing/checkout", { plan_code: code, extra_users: Number(extraUsers[code] || 0) });
       await loadCheckoutScript();
       new window.Razorpay({
         key: data.razorpay_key_id,
@@ -66,6 +115,20 @@ export default function PlanBilling({ isAdmin, setToast }) {
       }).open();
     } catch (error) {
       setToast({ type: "error", message: error?.response?.data?.message || error.message || "Checkout failed" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const enableTestPremium = async () => {
+    if (!window.confirm("Enable Premium for testing? This access will stop when Razorpay is configured.")) return;
+    setBusy("premium-test");
+    try {
+      const { data } = await api.post("/billing/test-upgrade", { plan_code: "premium" });
+      setToast({ type: "success", message: data.message });
+      await load();
+    } catch (error) {
+      setToast({ type: "error", message: error?.response?.data?.message || "Could not enable Premium test access" });
     } finally {
       setBusy("");
     }
@@ -88,21 +151,46 @@ export default function PlanBilling({ isAdmin, setToast }) {
   if (!sub) return <Card><p>Loading plan…</p></Card>;
   const [statusLabel, tone] = STATUS_LABELS[sub.status] || [sub.status, "amber"];
   const current = plans.find((plan) => plan.code === sub.plan_code);
-  const live = sub.status === "active" || sub.status === "past_due";
+  const live = ["active", "past_due", "testing"].includes(sub.status);
+  const paidLive = ["active", "past_due"].includes(sub.status);
+  const nextUpgrade = nextPlanCode(sub);
   const meters = [
     ["Users", sub.usage.users, sub.limits.users],
     ["Workflow rules", sub.usage.workflows, sub.limits.workflows],
     ["Connected lead sources", sub.usage.sources, sub.limits.sources],
   ];
+  const providerUsage = sub.provider_usage?.services || {};
+  const requestedUpgrade = new URLSearchParams(window.location.search).get("upgrade");
+  const requestedPlan = new URLSearchParams(window.location.search).get("upgrade_plan");
+  const requestedExtraUsers = Math.max(0, Math.min(100, Number(new URLSearchParams(window.location.search).get("extra_users")) || 0));
+  const highlightedUpgrade = requestedPlan === nextUpgrade ? requestedPlan : nextUpgrade;
+  const providerMeters = [
+    ["WhatsApp messages", providerUsage.whatsapp?.units || 0],
+    ["AI requests", providerUsage.ai?.units || 0],
+    ["Voice AI calls started", providerUsage.voice_ai?.units || 0],
+  ];
 
   return (
     <div className="settings-stack">
+      {UPGRADE_LABELS[requestedUpgrade] && (
+        <div className="access-denied" role="status">
+          <strong>Upgrade required</strong>
+          <span>{UPGRADE_LABELS[requestedUpgrade]} Your Basic CRM data and features remain available.</span>
+        </div>
+      )}
+      {isAdmin && !sub.online_payment && (
+        <div className="access-denied" role="status">
+          <strong>Premium checkout is unavailable</strong>
+          <span>{sub.online_payment_message || "Online payment is not available on this server."} {sub.test_upgrade_enabled ? "Testing-only Premium access is available below." : "Your current plan remains active; Premium access is granted only after a verified upgrade."}</span>
+        </div>
+      )}
       <Card>
         <div className="integration-head">
           <div>
-            <h2>{sub.status === "legacy" ? "Early workspace" : `${current?.name || "Pro"} ${sub.status === "trialing" ? "trial" : "plan"}`}</h2>
+            <h2>{sub.status === "legacy" ? "Early workspace" : sub.status === "exempt" ? "DigiDARA internal workspace" : `${current?.name || "Pro"} ${sub.status === "trialing" ? "trial" : "plan"}`}</h2>
             <p>
               {sub.status === "legacy" && "Your workspace predates billing and has unlimited access. Choose a plan whenever you're ready."}
+              {sub.status === "exempt" && "This verified company workspace has full access without purchasing a plan."}
               {sub.status === "trialing" && sub.period_end && `Trial ends ${new Date(sub.period_end + "Z").toLocaleDateString()} — Pro features included.`}
               {live && sub.period_end && `Renews ${new Date(sub.period_end + "Z").toLocaleDateString()}.`}
               {sub.read_only && "Your workspace is read-only until you choose a plan below."}
@@ -119,27 +207,96 @@ export default function PlanBilling({ isAdmin, setToast }) {
             </div>
           ))}
         </div>
-        {live && isAdmin && <Button variant="secondary" disabled={busy === "cancel"} onClick={cancel}>{busy === "cancel" ? "Cancelling..." : "Cancel plan"}</Button>}
+        <h3>Separate provider usage ({sub.provider_usage?.period || "current month"})</h3>
+        <div className="billing-meters">
+          {providerMeters.map(([label, used]) => (
+            <div key={label}><span>{label}</span><strong>{used}</strong></div>
+          ))}
+        </div>
+        <small className="credential-note">
+          WhatsApp, AI and Voice AI provider usage is outside the plan price.
+          {sub.provider_usage?.total_charge_paise > 0 ? ` Current configured usage charge: ${rupees(sub.provider_usage.total_charge_paise)}.` : " Usage rates are awaiting final approval."}
+        </small>
+        {paidLive && isAdmin && <Button variant="secondary" disabled={busy === "cancel"} onClick={cancel}>{busy === "cancel" ? "Cancelling..." : "Cancel plan"}</Button>}
       </Card>
+
+      {requestedExtraUsers > 0 && current && (
+        <Card className="extra-user-billing-card">
+          <div>
+            <span>EXTRA CRM ACCESS</span>
+            <h2>Add employees to your {current.name} plan</h2>
+            <p>Your plan includes {current.users} users including the admin. Additional users cost {rupees(current.extra_user_paise)} per user/month.</p>
+          </div>
+          <label>
+            <span>Extra users</span>
+            <select value={extraUsers[sub.plan_code] || requestedExtraUsers} onChange={(event) => setExtraUsers((old) => ({ ...old, [sub.plan_code]: Number(event.target.value) }))}>
+              <option value="1">1 user</option>
+              <option value="2">2 users</option>
+            </select>
+          </label>
+          <div className="extra-user-total">
+            <span>Additional monthly cost</span>
+            <strong>{rupees(current.extra_user_paise * Number(extraUsers[sub.plan_code] || requestedExtraUsers))}</strong>
+          </div>
+          {isAdmin ? <Button onClick={() => setToast({ type: "info", message: "Extra-user billing is ready. Payment and seat activation will be enabled when Razorpay is connected." })}>Add {extraUsers[sub.plan_code] || requestedExtraUsers} extra user{Number(extraUsers[sub.plan_code] || requestedExtraUsers) === 1 ? "" : "s"}</Button> : <small className="credential-note">Ask an admin to add paid users.</small>}
+        </Card>
+      )}
+
+      <section className="billing-catalog-head">
+        <div>
+          <span>CRM PLAN ACCESS</span>
+          <h2>Choose the right plan for your workspace</h2>
+          <p>{nextUpgrade ? `Your next available upgrade is ${planName(nextUpgrade)}. Review its features below.` : "Features and limits below match the finalized DigiDARA CRM plan structure."}</p>
+        </div>
+      </section>
 
       <div className="billing-plans">
         {plans.map((plan) => {
           const isCurrent = live && plan.code === sub.plan_code;
+          const seatCount = Number(extraUsers[plan.code] || 0);
+          const totalPrice = plan.price_paise + seatCount * plan.extra_user_paise;
+          const presentation = planPresentation(plan);
+          const isUpgradeTarget = plan.code === nextUpgrade;
           return (
-            <Card key={plan.code} className={`billing-plan ${plan.code === "pro" ? "recommended" : ""}`}>
+            <Card key={plan.code} className={`billing-plan ${plan.code === "pro" ? "recommended" : ""} ${plan.code === highlightedUpgrade ? "upgrade-target" : ""}`}>
               <div className="integration-head"><div><h2>{plan.name}</h2></div>{plan.code === "pro" && <Badge tone="teal">Recommended</Badge>}</div>
-              <p className="billing-price">{rupees(plan.price_paise)}<small>/month</small></p>
-              <ul>{features(plan).map((item) => <li key={item}>{item}</li>)}</ul>
-              {isCurrent ? <Button variant="secondary" disabled>Current plan</Button> : isAdmin ? (
-                <Button disabled={!!busy || live || !sub.online_payment} onClick={() => subscribe(plan.code)}>
-                  {busy === plan.code ? "Opening checkout..." : !sub.online_payment ? "Contact DigiDARA to subscribe" : live ? "Cancel current plan to switch" : `Choose ${plan.name}`}
+              <p className="billing-price">{rupees(totalPrice)}<small>/month</small></p>
+              <p><strong>{plan.users} users including admin</strong><br />Extra user: {rupees(plan.extra_user_paise)} / month</p>
+              {presentation.heading && <h3>{presentation.heading}</h3>}
+              <ul>{presentation.items.map((item) => <li key={item}>{item}</li>)}</ul>
+              {isUpgradeTarget && isAdmin && <label className="credential-note">Extra users
+                <input type="number" min="0" max="100" value={seatCount} disabled={!!busy || !sub.online_payment}
+                  onChange={(event) => setExtraUsers((old) => ({ ...old, [plan.code]: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))} />
+              </label>}
+              {isCurrent ? <Button variant="secondary" disabled>Current plan</Button> : isUpgradeTarget && isAdmin ? (
+                <Button disabled={!!busy} onClick={() => {
+                  if (sub.test_upgrade_enabled && plan.code === "premium") {
+                    enableTestPremium();
+                    return;
+                  }
+                  if (!sub.online_payment) {
+                    window.location.assign("/support");
+                    return;
+                  }
+                  subscribe(plan.code);
+                }}>
+                  {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? (paidLive ? "Upgrading plan..." : "Opening checkout...") : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Premium access" : sub.online_payment ? `Upgrade to ${plan.name}` : "Contact support to upgrade"}
                 </Button>
-              ) : <small className="credential-note">Ask an admin to change the plan.</small>}
+              ) : isUpgradeTarget ? <small className="credential-note">Ask an admin to upgrade to {plan.name}.</small> : null}
             </Card>
           );
         })}
       </div>
-      <small className="credential-note">Prices exclude 18% GST. Annual billing (12 months for the price of 10) is available on request.</small>
+      <div className="billing-policy-grid">
+        <Card className="billing-policy-card">
+          <span className="billing-policy-icon" aria-hidden="true">₹</span>
+          <div>
+            <h3>Billing & access</h3>
+            <p>WhatsApp, AI and Voice AI provider usage is charged separately. Workflow execution limits will be finalized separately. Integrations are available only when verified working.</p>
+          </div>
+        </Card>
+      </div>
+      <small className="credential-note billing-footnote">Prices exclude 18% GST. Annual billing (12 months for the price of 10) is available on request.</small>
     </div>
   );
 }

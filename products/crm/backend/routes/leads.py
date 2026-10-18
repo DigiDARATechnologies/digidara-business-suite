@@ -734,7 +734,9 @@ def bulk_update():
             if lead.assigned_to != assignee.id:
                 lead.assigned_to = assignee.id
                 send_lead_assignment_notification(lead, assignee)
-    log_activity(current_user().id, "leads_bulk_updated", "lead", None, f"{len(rows)} leads affected")
+    bulk_action = "leads_status_updated" if action == "status" else "leads_bulk_updated"
+    bulk_detail = f"New status: {data.get('value')}" if action == "status" else None
+    log_activity(current_user().id, bulk_action, "lead", None, f"{len(rows)} leads affected", bulk_detail)
     db.session.commit()
     return jsonify({"updated": len(rows)})
 
@@ -914,7 +916,17 @@ def update(id):
     elif lead.status == "won":
         convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
     run_lead_workflows(lead, old_status, lead.status, current_user())
-    log_activity(current_user().id, "lead_updated", "lead", lead.id, lead.name)
+    if old_status != lead.status:
+        log_activity(
+            current_user().id,
+            "lead_status_updated",
+            "lead",
+            lead.id,
+            lead.name,
+            f"{old_status} -> {lead.status}",
+        )
+    else:
+        log_activity(current_user().id, "lead_updated", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict())
 

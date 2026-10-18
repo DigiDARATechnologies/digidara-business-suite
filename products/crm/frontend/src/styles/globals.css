@@ -58,6 +58,8 @@
 :root[data-theme="dark"] .sidebar { background: linear-gradient(180deg, #101a2b, #0d1727); border-color: var(--border); box-shadow: 14px 0 34px rgba(0,0,0,.25); }
 :root[data-theme="dark"] .topbar { background: rgba(11,18,32,.86); }
 :root[data-theme="dark"] .search, :root[data-theme="dark"] .sidebar footer, :root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea { background: var(--surface2); color: var(--text); }
+:root[data-theme="dark"] input::placeholder, :root[data-theme="dark"] textarea::placeholder { color: #aaa0bd; opacity: 1; }
+:root[data-theme="dark"] input:disabled, :root[data-theme="dark"] select:disabled, :root[data-theme="dark"] textarea:disabled { color: #b9aecb; opacity: .78; }
 .theme-toggle { flex: 0 0 auto; }
 .owner-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:14px 2px; border-bottom:1px solid var(--border); }
 .owner-row:last-child { border-bottom:0; }
@@ -116,6 +118,19 @@ h1, h2, h3, p { margin-top: 0; }
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   align-items: start;
   min-height: 100vh;
+}
+
+/* Match the density of a browser at 90% while the browser itself remains at
+   100%. CSS zoom performs its own layout compensation; forcing an enlarged
+   width pushes right-aligned actions outside the viewport. */
+@media (min-width: 1101px) {
+  .shell {
+    zoom: .9;
+  }
+
+  .shell .sidebar {
+    height: 111.111vh;
+  }
 }
 
 .shell > main { width: 100%; min-width: 0; }
@@ -595,7 +610,6 @@ main { min-width: 0; }
 @media (max-width: 560px) {
   :root { --topbar-h: 68px; }
   .kpi-grid { grid-template-columns: 1fr; }
-  .topbar .avatar, .topbar-profile-photo { display: none; }
   .topbar { gap: 8px; padding: 0 10px; }
   .page-title h1 { font-size: 21px; }
   .page-title span { font-size: 12px; }

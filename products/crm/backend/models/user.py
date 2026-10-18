@@ -30,6 +30,7 @@ class User(db.Model):
     is_active = db.Column(db.Integer, default=1)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_login = db.Column(db.DateTime)
+    welcome_email_sent_at = db.Column(db.DateTime)
     otp_secret = db.Column(db.Text)
     otp_enabled = db.Column(db.Integer, default=1)
     email_verified_at = db.Column(db.DateTime)
@@ -38,6 +39,8 @@ class User(db.Model):
     terms_accepted_at = db.Column(db.DateTime)
     privacy_accepted_at = db.Column(db.DateTime)
     consent_version = db.Column(db.String(30))
+    onboarding_state_json = db.Column(db.Text, default='{"version": 1}')
+    onboarding_completed_at = db.Column(db.DateTime)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password, method="pbkdf2:sha256")

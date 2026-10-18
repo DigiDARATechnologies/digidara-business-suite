@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { fieldApplies, fieldDisplay } from "../../utils/customFields.js";
 
 export function CustomField({ field, value, onChange, disabled = false }) {
@@ -13,7 +14,7 @@ export function CustomField({ field, value, onChange, disabled = false }) {
   } else if (field.type === "checkbox") control = <input type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />;
   else if (field.type === "textarea") control = <textarea {...common} rows={3} />;
   else control = <input {...common} type={{ number: "number", currency: "number", date: "date", datetime: "datetime-local" }[field.type] || "text"} step={field.type === "currency" ? "0.01" : field.type === "number" ? "any" : undefined} />;
-  return <label className={`field ${field.type === "textarea" ? "wide" : ""}`}><span>{field.label}{field.required ? " *" : ""}</span>{control}{field.help_text && <small>{field.help_text}</small>}</label>;
+  return <label className={`field custom-field custom-field-${field.type} ${field.type === "textarea" ? "wide" : ""}`}><span>{field.label}{field.required ? " *" : ""}</span>{control}{field.help_text && <small>{field.help_text}</small>}</label>;
 }
 
 export default function CustomFields({ fields = [], values = {}, onChange, details = false, disabled = false }) {
@@ -22,6 +23,11 @@ export default function CustomFields({ fields = [], values = {}, onChange, detai
   return fields.filter((field) => fieldApplies(field, values, fields)).map((field) => {
     const heading = field.section && section !== field.section;
     section = field.section;
-    return <div key={field.key} className={field.type === "textarea" ? "wide" : ""}>{heading && <h4>{field.section}</h4>}<CustomField field={field} value={values[field.key]} onChange={(value) => onChange(field.key, value)} disabled={disabled} /></div>;
+    return <Fragment key={field.key}>
+      {heading && <h4 className="custom-field-section wide">{field.section}</h4>}
+      <div className={`custom-field-cell ${field.type === "textarea" ? "wide" : ""}`}>
+        <CustomField field={field} value={values[field.key]} onChange={(value) => onChange(field.key, value)} disabled={disabled} />
+      </div>
+    </Fragment>;
   });
 }

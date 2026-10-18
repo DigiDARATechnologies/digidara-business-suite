@@ -1,4 +1,4 @@
-import { IconBell, IconCalendarStats, IconCamera, IconCheck, IconChecks, IconMenu2, IconMoon, IconSearch, IconSun, IconX } from "@tabler/icons-react";
+import { IconBell, IconCalendarStats, IconCamera, IconCheck, IconChecks, IconEye, IconEyeOff, IconLock, IconMenu2, IconMoon, IconSearch, IconSun, IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import api from "../../api/client.js";
@@ -6,6 +6,7 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { sentenceCase } from "../../utils/text.js";
 import ProfileAvatar from "./ProfileAvatar.jsx";
 import Toast from "../UI/Toast.jsx";
+import Modal from "../UI/Modal.jsx";
 import { readProfileImage } from "../../utils/profileImage.js";
 import { can } from "../../permissions.js";
 
@@ -22,6 +23,7 @@ const titles = {
   reports: ["Reports", "Conversion, demand, sources and team accountability"],
   employees: ["Employees", "Team access, departments and permissions"],
   settings: ["Settings", "Company profile and business integrations"],
+  "super-admin": ["DigiDARA Super Admin", "Tenants, subscriptions and platform access"],
 };
 
 export default function Topbar({ onMenuClick, navigationOpen = false }) {
@@ -40,8 +42,14 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   const [notificationFilter, setNotificationFilter] = useState("all");
   const notifyRef = useRef(null);
   const profileInputRef = useRef(null);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [profileUploading, setProfileUploading] = useState(false);
   const [profileToast, setProfileToast] = useState(null);
+  const [passwordForm, setPasswordForm] = useState({ current_password: "", new_password: "", password_confirmation: "" });
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showPasswordConfirmation, setShowPasswordConfirmation] = useState(false);
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -138,6 +146,39 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
     }
   };
 
+  const changePassword = async (event) => {
+    event.preventDefault();
+    if (passwordForm.new_password !== passwordForm.password_confirmation) {
+      setProfileToast({ type: "error", message: "New passwords do not match." });
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      const { data } = await api.post("/auth/change-password", {
+        current_password: passwordForm.current_password,
+        new_password: passwordForm.new_password,
+        new_password_confirmation: passwordForm.password_confirmation,
+      });
+      setPasswordForm({ current_password: "", new_password: "", password_confirmation: "" });
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowPasswordConfirmation(false);
+      setProfileToast({ type: "success", message: data.message || "Password updated successfully." });
+    } catch (error) {
+      setProfileToast({ type: "error", message: error.response?.data?.message || "Password could not be updated." });
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const closeProfile = () => {
+    setProfileOpen(false);
+    setPasswordForm({ current_password: "", new_password: "", password_confirmation: "" });
+    setShowCurrentPassword(false);
+    setShowNewPassword(false);
+    setShowPasswordConfirmation(false);
+  };
+
   return (
     <header className="topbar">
       <button className="icon-btn mobile-menu-button" type="button" onClick={onMenuClick} aria-label="Open CRM navigation" aria-expanded={navigationOpen} aria-controls="crm-navigation"><IconMenu2 size={20} /></button>
@@ -200,11 +241,40 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
           </div>
         </div>}
       </div>}
-      <button className="topbar-profile-photo" type="button" onClick={() => profileInputRef.current?.click()} disabled={profileUploading} title={profileUploading ? "Uploading profile photo..." : "Upload profile photo"} aria-label="Upload profile photo"><ProfileAvatar user={user} /><IconCamera className="topbar-profile-camera" size={13} aria-hidden="true" /></button>
+      <button className="topbar-profile-photo" type="button" onClick={() => setProfileOpen(true)} title="View my profile" aria-label="View my profile"><ProfileAvatar user={user} /><IconCamera className="topbar-profile-camera" size={13} aria-hidden="true" /></button>
       <input ref={profileInputRef} className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadProfilePhoto} />
+      <Modal open={profileOpen} title="My profile" onClose={closeProfile}>
+        <div className="profile-dialog">
+          <section className="profile-dialog-hero">
+            <ProfileAvatar user={user} className="profile-dialog-avatar" />
+            <div><h3>{user.name}</h3><p>{user.role_label || "CRM user"} · {user.tenant?.name || "CRM workspace"}</p><button className="btn ghost" type="button" disabled={profileUploading} onClick={() => profileInputRef.current?.click()}><IconCamera size={16} />{profileUploading ? "Uploading..." : "Change profile photo"}</button></div>
+          </section>
+          <dl className="profile-detail-grid">
+            <div><dt>Full name</dt><dd>{user.name || "—"}</dd></div>
+            <div><dt>Login ID</dt><dd>{user.login_id || "—"}</dd></div>
+            <div><dt>Email address</dt><dd>{user.email || "—"}</dd></div>
+            <div><dt>Phone number</dt><dd>{user.phone || "—"}</dd></div>
+            <div><dt>Role</dt><dd>{user.role_label || user.role || "—"}</dd></div>
+            <div><dt>Department</dt><dd>{user.department || "—"}</dd></div>
+            <div><dt>Branch</dt><dd>{user.branch || "—"}</dd></div>
+            <div><dt>Last login</dt><dd>{user.last_login ? new Date(user.last_login).toLocaleString("en-IN") : "First session"}</dd></div>
+          </dl>
+          <form className="profile-password-form" onSubmit={changePassword}>
+            <div className="profile-password-heading"><IconLock size={19} /><div><h3>Reset password</h3><p>Use your current password to securely create a new one.</p></div></div>
+            <PasswordField label="Current password" value={passwordForm.current_password} visible={showCurrentPassword} onToggle={() => setShowCurrentPassword((value) => !value)} onChange={(value) => setPasswordForm((current) => ({ ...current, current_password: value }))} autoComplete="current-password" />
+            <PasswordField label="New password" value={passwordForm.new_password} visible={showNewPassword} onToggle={() => setShowNewPassword((value) => !value)} onChange={(value) => setPasswordForm((current) => ({ ...current, new_password: value }))} autoComplete="new-password" />
+            <PasswordField label="Confirm new password" value={passwordForm.password_confirmation} visible={showPasswordConfirmation} onToggle={() => setShowPasswordConfirmation((value) => !value)} onChange={(value) => setPasswordForm((current) => ({ ...current, password_confirmation: value }))} autoComplete="new-password" />
+            <button className="btn primary profile-password-submit" disabled={passwordSaving || passwordForm.new_password.length < 8} type="submit">{passwordSaving ? "Updating password..." : "Update password"}</button>
+          </form>
+        </div>
+      </Modal>
       <Toast toast={profileToast} />
     </header>
   );
+}
+
+function PasswordField({ label, value, visible, onToggle, onChange, autoComplete }) {
+  return <label className="profile-password-field"><span>{label}</span><div><input type={visible ? "text" : "password"} minLength={8} maxLength={128} autoComplete={autoComplete} value={value} onChange={(event) => onChange(event.target.value)} required /><button type="button" onClick={onToggle} aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}>{visible ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>;
 }
 
 function NotificationContent({ item }) {

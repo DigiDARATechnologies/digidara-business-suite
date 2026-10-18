@@ -24,7 +24,10 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
-        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.add(Tenant(
+            id=1, name="Test Tenant", slug="test-tenant", status="active",
+            plan_code="premium", subscription_status="active",
+        ))
         db.session.flush()
 
         self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
@@ -74,6 +77,52 @@ class AIWriteActionsTestCase(unittest.TestCase):
                 form["fields"].append({**FIELD_MAP[key], "visible": True, "required": True, "placeholder": "", "options": []})
             else:
                 next(field for field in form["fields"] if field["key"] == key)["required"] = True
+        configuration["form_fields"] = form["fields"]
+        db.session.add(CompanySettings(tenant_id=1, lead_customization_json=json.dumps(configuration)))
+        db.session.commit()
+
+    def use_course_lead_config(self):
+        from models import CompanySettings
+        from services.lead_customization_service import FIELD_MAP, fresh_config
+        configuration = fresh_config()
+        form = configuration["forms"][0]
+        form["fields"].append({
+            **FIELD_MAP["course_name"],
+            "visible": True,
+            "required": True,
+            "placeholder": "Course name",
+            "options": [],
+        })
+        configuration["form_fields"] = form["fields"]
+        db.session.add(CompanySettings(tenant_id=1, lead_customization_json=json.dumps(configuration)))
+        db.session.commit()
+
+    def use_custom_course_lead_config(self):
+        from models import CompanySettings
+        from services.lead_customization_service import fresh_config
+        configuration = fresh_config()
+        form = configuration["forms"][0]
+        form["fields"].append({
+            "key": "cf_course_choice",
+            "label": "Course Name",
+            "type": "select",
+            "active": True,
+            "visible": True,
+            "required": True,
+            "help_text": "",
+            "placeholder": "Choose course",
+            "section": "",
+            "default": None,
+            "options": [
+                {"key": "opt_data_science_analytics", "label": "Data Science and Data Analytics", "active": True},
+                {"key": "opt_python", "label": "Python", "active": True},
+            ],
+            "show_detail": True,
+            "show_table": False,
+            "show_filter": False,
+            "use_for_categories": False,
+            "condition": None,
+        })
         configuration["form_fields"] = form["fields"]
         db.session.add(CompanySettings(tenant_id=1, lead_customization_json=json.dumps(configuration)))
         db.session.commit()
@@ -177,6 +226,25 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(json.loads(action.payload)["name"], "Apple")
         self.assertEqual(json.loads(action.payload)["phone"], "9345276614")
 
+    def test_lead_create_treats_configured_values_case_insensitively(self):
+        self.use_fresh_lead_config()
+        response = self.client.post(
+            "/api/ai-chat/ask",
+            json={
+                "prompt": (
+                    "I need to add the new lead name Rajee and phone number is 9087654321 "
+                    "source is WeBsItE status is NeW"
+                ),
+            },
+            headers=self.admin_headers,
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["status"], "awaiting_confirmation", response.get_json())
+        changes = json.loads(AIActionLog.query.one().payload)
+        self.assertEqual(changes["source"], "website")
+        self.assertEqual(changes["status"], "new")
+
     def test_multiturn_lead_create_keeps_pending_intent(self):
         self.use_fresh_lead_config()
         first = self.client.post(
@@ -204,6 +272,78 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(action.tool, "lead_create")
         self.assertEqual(json.loads(action.payload)["name"], "Apple")
         self.assertEqual(json.loads(action.payload)["phone"], "9345276614")
+
+    def test_multiturn_lead_create_accepts_plain_name_phone_and_course(self):
+        """Regression: an unlabelled course answer must not enter a clarification loop."""
+        self.use_course_lead_config()
+        first = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "I need to add a new lead"},
+            headers=self.admin_headers,
+        ).get_json()
+        self.assertEqual(first["structured"]["pending_write"]["missing_fields"], ["name", "phone"])
+
+        second = self.client.post(
+            "/api/ai-chat/ask",
+            json={
+                "conversation_id": first["conversation_id"],
+                "prompt": "rajee,9087654321",
+            },
+            headers=self.admin_headers,
+        ).get_json()
+        self.assertEqual(second["structured"]["pending_write"]["missing_fields"], ["course_name"])
+
+        third_response = self.client.post(
+            "/api/ai-chat/ask",
+            json={
+                "conversation_id": first["conversation_id"],
+                "prompt": "dAtA sCiEnCe AnD dAtA aNaLyTiCs",
+            },
+            headers=self.admin_headers,
+        )
+        third = third_response.get_json()
+        self.assertEqual(third_response.status_code, 200, third)
+        self.assertEqual(third["status"], "awaiting_confirmation", third)
+        action = AIActionLog.query.one()
+        self.assertEqual(json.loads(action.payload), {
+            "name": "rajee",
+            "phone": "9087654321",
+            "course_name": "dAtA sCiEnCe AnD dAtA aNaLyTiCs",
+        })
+
+    def test_multiturn_custom_dropdown_recovers_from_invalid_value(self):
+        self.use_custom_course_lead_config()
+        first = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "I need to add the new lead name Apple and phone number is 9345276614"},
+            headers=self.admin_headers,
+        ).get_json()
+        self.assertEqual(first["structured"]["pending_write"]["missing_fields"], ["cf_course_choice"], first)
+        self.assertIn("Data Science and Data Analytics", first["response"])
+
+        invalid = self.client.post(
+            "/api/ai-chat/ask",
+            json={"conversation_id": first["conversation_id"], "prompt": "Unknown Course"},
+            headers=self.admin_headers,
+        ).get_json()
+        self.assertEqual(invalid["structured"]["pending_write"]["missing_fields"], ["cf_course_choice"])
+        self.assertNotIn("cf_course_choice", invalid["structured"]["pending_write"]["changes"].get("custom_fields", {}))
+
+        final_response = self.client.post(
+            "/api/ai-chat/ask",
+            json={
+                "conversation_id": first["conversation_id"],
+                "prompt": "dAtA sCiEnCe AnD dAtA aNaLyTiCs",
+            },
+            headers=self.admin_headers,
+        )
+        final = final_response.get_json()
+        self.assertEqual(final_response.status_code, 200, final)
+        self.assertEqual(final["status"], "awaiting_confirmation", final)
+        self.assertEqual(
+            json.loads(AIActionLog.query.one().payload)["custom_fields"]["cf_course_choice"],
+            "opt_data_science_analytics",
+        )
 
     def test_multiturn_strict_lead_form_understands_status_source_and_interest(self):
         self.use_strict_lead_config()
@@ -611,7 +751,10 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertFalse(capabilities.get_json()["auto_execute_safe_writes"])
 
     def test_confirm_never_crosses_tenant_boundary(self):
-        db.session.add(Tenant(id=2, name="Other Tenant", slug="other-tenant", status="active"))
+        db.session.add(Tenant(
+            id=2, name="Other Tenant", slug="other-tenant", status="active",
+            plan_code="premium", subscription_status="active",
+        ))
         db.session.flush()
         outsider = User(name="Other", email="other-tenant@example.com", role="staff", is_active=1, tenant_id=2)
         outsider.set_password("Staff@1234")

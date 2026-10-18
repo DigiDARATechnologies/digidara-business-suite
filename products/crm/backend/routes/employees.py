@@ -7,10 +7,11 @@ from extensions import db
 from models import (
     AIFollowUpHistory, AIInteraction, ActivityLog, Batch, Campaign, CommunicationSummary,
     Customer, CustomerDocument, CustomerNote, Lead, LoginOtpChallenge, MeetingInvite,
-    MessageLog, Notification, Role, RolePermission, SavedView, Task, User, WorkflowRule,
+    MessageLog, Notification, Role, RolePermission, SavedView, Task, Tenant, User, WorkflowRule,
 )
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
 from services.notification_service import notify_user_and_admins
+from services import plan_service
 from .utils import admin_required, current_tenant_id, current_user, permission_required, tenant_get_or_404, update_model, validate_profile_image
 
 bp = Blueprint("employees", __name__, url_prefix="/api/employees")
@@ -87,6 +88,17 @@ def save_role_permissions(key, permissions=None, template="staff"):
 def valid_role_or_error(value):
     role = role_for(value)
     return role, None if role else (jsonify({"message": "Select an active CRM role."}), 400)
+
+
+def custom_role_plan_error(role):
+    if role.is_system:
+        return None
+    tenant = db.session.get(Tenant, current_tenant_id())
+    try:
+        plan_service.check(tenant, "feature", "custom_roles")
+    except plan_service.PlanLimitError as exc:
+        return jsonify({"message": str(exc), "code": exc.code}), 402
+    return None
 
 
 def delete_employee_records(user_id, tenant_id):
@@ -167,6 +179,9 @@ def create_role():
 @admin_required
 def update_role(key):
     role = Role.query.filter_by(tenant_id=current_tenant_id(), key=key).first_or_404()
+    plan_error = custom_role_plan_error(role)
+    if plan_error:
+        return plan_error
     data = request.get_json() or {}
     if role.is_system and any(field in data for field in ("label", "description", "is_active")):
         return jsonify({"message": "System role identity cannot be changed."}), 400
@@ -224,6 +239,9 @@ def create_employee():
     role, error = valid_role_or_error(data.get("role"))
     if error:
         return error
+    plan_error = custom_role_plan_error(role)
+    if plan_error:
+        return plan_error
     if current_user().role != "admin" and role.key != "staff":
         return jsonify({"message": "Only an administrator can assign elevated or custom roles."}), 403
     email = data.get("email", "").strip().lower()
@@ -261,6 +279,12 @@ def update(id):
     active_flag_error = normalize_active_flag(data)
     if active_flag_error:
         return active_flag_error
+    if not user.is_active and data.get("is_active") == 1:
+        tenant = db.session.get(Tenant, user.tenant_id)
+        try:
+            plan_service.check(tenant, "limit", "users")
+        except plan_service.PlanLimitError as exc:
+            return jsonify({"message": str(exc), "code": exc.code}), 402
     deactivates_user = data.get("is_active") == 0
     if user.id == actor.id and (deactivates_user or ("role" in data and permission_role(data["role"]) != permission_role(user.role))):
         return jsonify({"message": "You cannot deactivate or change your own role."}), 400
@@ -268,6 +292,9 @@ def update(id):
         role, error = valid_role_or_error(data["role"])
         if error:
             return error
+        plan_error = custom_role_plan_error(role)
+        if plan_error:
+            return plan_error
         if actor.role != "admin" and permission_role(role.key) != permission_role(user.role):
             return jsonify({"message": "Only an administrator can change CRM roles."}), 403
         data["role"] = role.key

@@ -14,6 +14,7 @@ from models import (
 )
 from permissions import has_permission
 from services.ai_tool_registry import TOOL_REGISTRY, ToolError, capability_payload, execute_action, validate_proposal, tenant_field_catalog
+from services.billing_usage_service import record_usage
 from .utils import current_tenant_id, current_user, log_activity, permission_required
 
 bp = Blueprint("ai_chat", __name__, url_prefix="/api/ai-chat")
@@ -1220,6 +1221,10 @@ def openai_json(system_prompt, payload):
         if part.get("type") == "output_text"
     )
     result = parse_llm_json(content)
+    record_usage(
+        current_tenant_id(), "ai", "ai_chat_request", external_id=body.get("id"),
+        metadata={"provider": "openai", "model": model},
+    )
     remember_ai_model(model)
     return result
 
@@ -1256,6 +1261,10 @@ def llm_json(system_prompt, payload):
                     reasoning_format="hidden",
                 )
                 result = parse_llm_json(completion.choices[0].message.content)
+                record_usage(
+                    current_tenant_id(), "ai", "ai_chat_request", external_id=getattr(completion, "id", None),
+                    metadata={"provider": "groq", "model": model},
+                )
                 remember_ai_model(model)
                 return result
             except json.JSONDecodeError:
@@ -1598,6 +1607,12 @@ def _coerce_pending_value(field, value):
         "email": ("email id", "email"), "source": ("source",), "status": ("status",),
         "city": ("city",), "notes": ("notes", "note"),
         "service": ("interested in", "interest", "service", "course"),
+        "course_name": ("course name", "course"),
+        "internship_name": ("internship name", "internship"),
+        "business_name": ("business name", "company name"),
+        "business_requirement": ("business requirement", "requirement", "service"),
+        "qualification": ("qualification",),
+        "program_duration": ("program duration", "duration"),
         "title": ("task title", "title"), "priority": ("priority",),
     }
     for prefix in prefixes.get(field, ()):
@@ -1608,6 +1623,23 @@ def _coerce_pending_value(field, value):
     value = value.strip(" \t.,;:'\"")
     if not value:
         return None
+    if field not in {"status", "source"}:
+        from services.lead_customization_service import all_entity_fields, config_for_tenant
+        definition = next(
+            (item for item in all_entity_fields(config_for_tenant(current_tenant_id())) if item.get("key") == field),
+            None,
+        )
+        if definition and definition.get("type") in {"select", "multiselect"}:
+            requested = normalized_prompt(value)
+            for option in definition.get("options") or []:
+                if isinstance(option, dict):
+                    if not option.get("active", True):
+                        continue
+                    for candidate in (option.get("key"), option.get("label")):
+                        if requested == normalized_prompt(candidate):
+                            return option.get("key")
+                elif requested == normalized_prompt(option):
+                    return str(option)
     if field == "phone":
         digits = re.sub(r"\D", "", value)
         return digits or None
@@ -1677,6 +1709,20 @@ def _lead_followup_changes(prompt, pending_changes):
     return changes
 
 
+def _pending_change_value(changes, field):
+    if str(field).startswith("cf_"):
+        custom = changes.get("custom_fields")
+        return custom.get(field) if isinstance(custom, dict) else None
+    return changes.get(field)
+
+
+def _set_pending_change(changes, field, value):
+    if str(field).startswith("cf_"):
+        changes.setdefault("custom_fields", {})[field] = value
+    else:
+        changes[field] = value
+
+
 def _resume_pending_write(prompt, context):
     """Merge a user's short follow-up into the prior unfinished CRUD plan."""
     pending = _pending_write_from_context(context)
@@ -1702,19 +1748,25 @@ def _resume_pending_write(prompt, context):
 
     changes = {**(pending.get("changes") or {}), **extracted}
     missing = [str(item) for item in pending.get("missing_fields") or []]
-    unresolved = [field for field in missing if changes.get(field) in (None, "", [])]
+    unresolved = [field for field in missing if _pending_change_value(changes, field) in (None, "", [])]
+    confirmation_only = bool(re.fullmatch(
+        r"(?:yes|yeah|yep|correct|confirmed?|okay|ok|sure|proceed|use (?:it|that)|"
+        r"(?:yes[ ,]+)?(?:that|this|it) is (?:the )?correct(?: value| name| course name)?)\.?",
+        normalized,
+        re.IGNORECASE,
+    ))
     # Accept ordered comma/newline answers to the exact field list the bot
     # just requested, while labelled values remain the preferred form.
     if unresolved:
         pieces = [item.strip() for item in re.split(r"[,;\n]+", str(prompt)) if item.strip()]
         if len(pieces) == len(unresolved) and (len(pieces) > 1 or not extracted):
             for field, value in zip(unresolved, pieces):
-                changes[field] = _coerce_pending_value(field, value)
-        elif len(unresolved) == 1 and not extracted and not re.search(r"\b(what|which|select|option|help)\b", normalized):
-            changes[unresolved[0]] = _coerce_pending_value(unresolved[0], prompt)
+                _set_pending_change(changes, field, _coerce_pending_value(field, value))
+        elif len(unresolved) == 1 and not extracted and not confirmation_only and not re.search(r"\b(what|which|select|option|help)\b", normalized):
+            _set_pending_change(changes, unresolved[0], _coerce_pending_value(unresolved[0], prompt))
 
     pending["changes"] = changes
-    pending["missing_fields"] = [field for field in missing if changes.get(field) in (None, "", [])]
+    pending["missing_fields"] = [field for field in missing if _pending_change_value(changes, field) in (None, "", [])]
     pending["planner"] = "conversation-write-continuation"
     return pending
 
@@ -1888,21 +1940,100 @@ def pending_write_question(missing_fields):
     """Render exact tenant field labels and choices without an LLM rewrite."""
     from services.lead_customization_service import all_entity_fields, config_for_tenant
     config = config_for_tenant(current_tenant_id())
-    labels = {
-        field.get("key"): field.get("label") or str(field.get("key") or "").replace("_", " ").title()
-        for field in all_entity_fields(config, "leads")
-    }
+    definitions = {field.get("key"): field for field in all_entity_fields(config, "leads")}
     items = []
     for field in missing_fields:
-        label = labels.get(field, str(field).replace("_", " ").title())
+        definition = definitions.get(field) or {}
+        label = definition.get("label") or str(field).replace("_", " ").title()
         if field == "status":
             choices = [item.get("label") or item.get("key") for item in config.get("statuses", [])]
             label += " (choose: " + ", ".join(str(item) for item in choices if item) + ")"
         elif field == "source":
             choices = [item.get("label") or item.get("key") for item in config.get("sources", []) if item.get("active", True)]
             label += " (choose: " + ", ".join(str(item) for item in choices if item) + ")"
+        elif definition.get("type") in {"select", "multiselect"}:
+            choices = []
+            for option in definition.get("options") or []:
+                if isinstance(option, dict):
+                    if option.get("active", True):
+                        choices.append(option.get("label") or option.get("key"))
+                elif option not in (None, ""):
+                    choices.append(option)
+            if choices:
+                label += " (choose: " + ", ".join(str(item) for item in choices) + ")"
         items.append(label)
     return "Please provide: " + ", ".join(items) + "."
+
+
+def _validation_missing_field(config, entity, message, changes):
+    """Turn tenant-form validation errors back into an actionable chat slot."""
+    from services.lead_customization_service import all_entity_fields
+
+    definitions = {
+        str(field.get("label") or "").strip().casefold(): field
+        for field in all_entity_fields(config, entity)
+        if str(field.get("label") or "").strip()
+    }
+    lowered = str(message or "").strip().casefold()
+    matched = next(
+        (
+            field
+            for label, field in sorted(definitions.items(), key=lambda item: len(item[0]), reverse=True)
+            if label and re.search(rf"(?<!\w){re.escape(label)}(?!\w)", lowered)
+        ),
+        None,
+    )
+    if not matched:
+        return None
+    key = matched.get("key")
+    if not key:
+        return None
+    changes.pop(key, None)
+    custom = changes.get("custom_fields")
+    if isinstance(custom, dict):
+        custom.pop(key, None)
+        if not custom:
+            changes.pop("custom_fields", None)
+    return key
+
+
+def _canonicalize_tenant_choices(config, entity, changes):
+    """Resolve configured keys and labels without treating letter case as data."""
+    from services.lead_customization_service import all_entity_fields
+
+    def canonical_choice(value, options):
+        if not isinstance(value, str):
+            return value
+        requested = normalized_prompt(value)
+        for option in options or []:
+            if isinstance(option, dict):
+                if not option.get("active", True):
+                    continue
+                for candidate in (option.get("key"), option.get("label")):
+                    if requested == normalized_prompt(candidate):
+                        return option.get("key")
+            elif requested == normalized_prompt(option):
+                return str(option)
+        return value
+
+    if entity == "leads":
+        for field, options in (("status", config.get("statuses")), ("source", config.get("sources"))):
+            if field in changes:
+                changes[field] = canonical_choice(changes[field], options)
+
+    custom = changes.get("custom_fields")
+    for definition in all_entity_fields(config, entity):
+        if definition.get("type") not in {"select", "multiselect"}:
+            continue
+        key = definition.get("key")
+        container = custom if str(key).startswith("cf_") and isinstance(custom, dict) else changes
+        if key not in container:
+            continue
+        value = container[key]
+        if definition.get("type") == "multiselect" and isinstance(value, list):
+            container[key] = [canonical_choice(item, definition.get("options")) for item in value]
+        else:
+            container[key] = canonical_choice(value, definition.get("options"))
 
 
 def proposal_answer(plan, conversation_id):
@@ -1948,6 +2079,8 @@ def proposal_answer(plan, conversation_id):
         from services.lead_customization_service import config_for_tenant, validate_custom_values, validate_manual_lead
         config = config_for_tenant(current_tenant_id())
         model = Lead if tool.startswith("lead_") else Customer if tool.startswith("customer_") else Task
+        entity = "leads" if model == Lead else "customers" if model == Customer else "tasks"
+        _canonicalize_tenant_choices(config, entity, changes)
         existing_record = scoped_query(model).filter(model.id == record_id).first() if record_id else None
         if record_id and not existing_record:
             raise AIQueryClarification("The record is unavailable in your authorized scope.")
@@ -1955,7 +2088,7 @@ def proposal_answer(plan, conversation_id):
             if tool.startswith("lead_"):
                 validate_manual_lead(changes, config, existing=existing_record)
             else:
-                validate_custom_values(changes, config, "customers" if model == Customer else "tasks", existing=existing_record)
+                validate_custom_values(changes, config, entity, existing=existing_record)
         except ValueError as exc:
             message = str(exc)
             missing_keys = []
@@ -1973,6 +2106,10 @@ def proposal_answer(plan, conversation_id):
             elif "active Source" in message:
                 missing_keys = ["source"]
                 changes.pop("source", None)
+            else:
+                invalid_key = _validation_missing_field(config, entity, message, changes)
+                if invalid_key:
+                    missing_keys = [invalid_key]
             pending = {**plan, "changes": changes, "missing_fields": missing_keys}
             raise AIQueryClarification(
                 message + ". Please clarify the missing information or choose a configured value.",

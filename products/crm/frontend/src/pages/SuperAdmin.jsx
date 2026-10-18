@@ -1,0 +1,176 @@
+import { useEffect, useMemo, useState } from "react";
+import { IconBuilding, IconCalendarPlus, IconSearch, IconShieldCheck, IconUsers } from "@tabler/icons-react";
+import api from "../api/client";
+import Badge from "../components/UI/Badge.jsx";
+import Button from "../components/UI/Button.jsx";
+import Card from "../components/UI/Card.jsx";
+import Toast from "../components/UI/Toast.jsx";
+
+const PLAN_NAMES = { starter: "Basic", pro: "Pro", premium: "Premium" };
+const STATUS_TONES = { active: "teal", trialing: "amber", exempt: "teal", expired: "red", cancelled: "red", halted: "red", past_due: "amber" };
+
+function localDateTime(value) {
+  if (!value) return "";
+  const date = new Date(`${value}${/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? "" : "Z"}`);
+  if (Number.isNaN(date.getTime())) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+function apiDateTime(value) {
+  return value ? new Date(value).toISOString() : null;
+}
+
+function draftFor(tenant) {
+  return {
+    plan_code: tenant.plan_code === "premium" || tenant.plan_code === "pro" ? tenant.plan_code : "starter",
+    subscription_status: tenant.billing_exempt ? "active" : (tenant.stored_subscription_status || "active"),
+    current_period_end: localDateTime(tenant.current_period_end),
+    extra_user_count: tenant.extra_user_count || 0,
+    billing_exempt: Boolean(tenant.billing_exempt),
+    billing_exemption_reason: tenant.billing_exemption_reason || "Granted by DigiDARA Super Admin",
+  };
+}
+
+export default function SuperAdmin() {
+  const [tenants, setTenants] = useState([]);
+  const [plans, setPlans] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState("");
+  const [toast, setToast] = useState(null);
+
+  const load = async (keepId = selectedId) => {
+    try {
+      const { data } = await api.get("/super-admin/tenants");
+      setTenants(data.tenants || []);
+      setPlans(data.plans || []);
+      const selected = (data.tenants || []).find((tenant) => tenant.id === keepId) || data.tenants?.[0] || null;
+      setSelectedId(selected?.id || null);
+      setDraft(selected ? draftFor(selected) : null);
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Could not load tenants." });
+    }
+  };
+
+  useEffect(() => { load(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selected = tenants.find((tenant) => tenant.id === selectedId) || null;
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    if (!needle) return tenants;
+    return tenants.filter((tenant) => [tenant.name, tenant.slug, tenant.plan_code, tenant.subscription_status, ...tenant.emails.map((user) => user.email)]
+      .some((value) => String(value || "").toLowerCase().includes(needle)));
+  }, [search, tenants]);
+
+  const chooseTenant = (tenant) => {
+    setSelectedId(tenant.id);
+    setDraft(draftFor(tenant));
+  };
+
+  const update = async (payload, operation = "save") => {
+    if (!selected) return;
+    setBusy(operation);
+    try {
+      const { data } = await api.patch(`/super-admin/tenants/${selected.id}`, payload);
+      setTenants((rows) => rows.map((tenant) => tenant.id === data.tenant.id ? data.tenant : tenant));
+      setDraft(draftFor(data.tenant));
+      setToast({ type: "success", message: data.message });
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Tenant access could not be updated." });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const save = (event) => {
+    event.preventDefault();
+    update({
+      plan_code: draft.plan_code,
+      subscription_status: draft.subscription_status,
+      current_period_end: apiDateTime(draft.current_period_end),
+      extra_user_count: Number(draft.extra_user_count || 0),
+      billing_exempt: draft.billing_exempt,
+      billing_exemption_reason: draft.billing_exemption_reason,
+    });
+  };
+
+  const extend = (days) => {
+    const currentEnd = selected.current_period_end ? new Date(`${selected.current_period_end}Z`) : new Date();
+    const start = currentEnd > new Date() ? currentEnd : new Date();
+    start.setUTCDate(start.getUTCDate() + days);
+    update({ subscription_status: "active", current_period_end: start.toISOString() }, `extend-${days}`);
+  };
+
+  const expire = () => update({ subscription_status: "expired", current_period_end: new Date().toISOString(), billing_exempt: false }, "expire");
+  const toggleTenant = () => update({ tenant_status: selected.tenant_status === "active" ? "suspended" : "active" }, "tenant-status");
+
+  const totalEmails = tenants.reduce((total, tenant) => total + tenant.emails.length, 0);
+  const activeTenants = tenants.filter((tenant) => tenant.tenant_status === "active").length;
+  const trials = tenants.filter((tenant) => tenant.subscription_status === "trialing").length;
+
+  return <div className="page super-admin-page">
+    <section className="super-admin-hero">
+      <div><span>DIGIDARA INTERNAL</span><h2>Tenant access control</h2><p>Manage every CRM workspace, registered account, plan and expiration from one protected console.</p></div>
+      <Badge tone="teal"><IconShieldCheck size={16} /> Super Admin</Badge>
+    </section>
+
+    <div className="super-admin-summary">
+      <Card><IconBuilding /><span>All tenants</span><strong>{tenants.length}</strong></Card>
+      <Card><IconShieldCheck /><span>Active tenants</span><strong>{activeTenants}</strong></Card>
+      <Card><IconCalendarPlus /><span>Trials</span><strong>{trials}</strong></Card>
+      <Card><IconUsers /><span>Registered emails</span><strong>{totalEmails}</strong></Card>
+    </div>
+
+    <div className="super-admin-layout">
+      <Card className="tenant-directory">
+        <div className="tenant-directory-head"><div><h2>Tenants and emails</h2><span>{filtered.length} workspace{filtered.length === 1 ? "" : "s"}</span></div><label><IconSearch size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search company or email" /></label></div>
+        <div className="tenant-list">
+          {filtered.map((tenant) => <button type="button" className={tenant.id === selectedId ? "active" : ""} onClick={() => chooseTenant(tenant)} key={tenant.id}>
+            <div><strong>{tenant.name}</strong><span>{tenant.slug}</span></div>
+            <div className="tenant-list-meta"><Badge tone={tenant.tenant_status === "active" ? "teal" : "red"}>{tenant.tenant_status}</Badge><span>{PLAN_NAMES[tenant.plan_code] || tenant.plan_code}</span><span>{tenant.emails.length} email{tenant.emails.length === 1 ? "" : "s"}</span></div>
+          </button>)}
+          {!filtered.length && <div className="empty">No tenant or email matches your search.</div>}
+        </div>
+      </Card>
+
+      {selected && draft && <div className="tenant-admin-detail">
+        <Card>
+          <div className="tenant-admin-title"><div><span>Workspace #{selected.id}</span><h2>{selected.name}</h2><p>{selected.slug}</p></div><div><Badge tone={selected.tenant_status === "active" ? "teal" : "red"}>{selected.tenant_status}</Badge><Badge tone={STATUS_TONES[selected.subscription_status] || "amber"}>{selected.subscription_status}</Badge></div></div>
+          <form className="tenant-plan-form" onSubmit={save}>
+            <label><span>CRM plan</span><select value={draft.plan_code} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, plan_code: event.target.value })}>{plans.map((plan) => <option value={plan.code} key={plan.code}>{plan.name}</option>)}</select></label>
+            <label><span>Access status</span><select value={draft.subscription_status} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, subscription_status: event.target.value })}><option value="trialing">Trial</option><option value="active">Active</option><option value="past_due">Payment due</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="halted">Payment failed</option></select></label>
+            <label><span>Expiration</span><input type="datetime-local" value={draft.current_period_end} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, current_period_end: event.target.value })} /></label>
+            <label><span>Extra users</span><input type="number" min="0" max="1000" value={draft.extra_user_count} onChange={(event) => setDraft({ ...draft, extra_user_count: event.target.value })} /></label>
+            <label className="tenant-exemption"><input type="checkbox" checked={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, billing_exempt: event.target.checked })} /><span><strong>Internal-company exemption</strong><small>Grants full Premium access without expiration.</small></span></label>
+            {draft.billing_exempt && <label className="wide"><span>Exemption reason</span><input value={draft.billing_exemption_reason} onChange={(event) => setDraft({ ...draft, billing_exemption_reason: event.target.value })} /></label>}
+            <div className="tenant-plan-actions wide"><Button disabled={Boolean(busy)}>{busy === "save" ? "Saving..." : "Save plan & access"}</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(3)}>Extend 3 days</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(30)}>Extend 30 days</Button><button type="button" className="danger-btn" disabled={Boolean(busy) || selected.billing_exempt} onClick={expire}>Expire now</button></div>
+          </form>
+          <div className="tenant-suspension"><div><strong>Workspace login access</strong><span>Suspending immediately prevents every account in this tenant from signing in.</span></div><Button variant="secondary" type="button" disabled={Boolean(busy)} onClick={toggleTenant}>{selected.tenant_status === "active" ? "Suspend tenant" : "Reactivate tenant"}</Button></div>
+        </Card>
+
+        <div className="tenant-admin-metrics">
+          <Card><span>Users</span><strong>{selected.usage.users}{selected.limits.users == null ? "" : ` / ${selected.limits.users}`}</strong><small>{selected.extra_user_count} extra</small></Card>
+          <Card><span>Workflows</span><strong>{selected.usage.workflows}{selected.limits.workflows == null ? "" : ` / ${selected.limits.workflows}`}</strong></Card>
+          <Card><span>Lead sources</span><strong>{selected.usage.sources}{selected.limits.sources == null ? "" : ` / ${selected.limits.sources}`}</strong></Card>
+          <Card><span>Provider charges</span><strong>₹{((selected.provider_usage.total_charge_paise || 0) / 100).toLocaleString("en-IN")}</strong><small>{selected.provider_usage.period}</small></Card>
+        </div>
+
+        <Card>
+          <div className="tenant-detail-section"><div><h2>Registered emails</h2><span>{selected.emails.length} account{selected.emails.length === 1 ? "" : "s"}</span></div></div>
+          <div className="tenant-email-table">
+            {selected.emails.map((account) => <div key={account.id}><div><strong>{account.name}</strong><span>{account.email}</span></div><span>{account.role}</span><Badge tone={account.is_active ? "teal" : "red"}>{account.is_active ? "Active" : "Inactive"}</Badge><span>{account.email_verified ? "Verified" : "Unverified"}</span></div>)}
+            {!selected.emails.length && <div className="empty">No registered emails.</div>}
+          </div>
+        </Card>
+
+        <div className="tenant-usage-grid">
+          <Card><h3>Provider usage · {selected.provider_usage.period}</h3>{Object.entries(selected.provider_usage.services).map(([service, value]) => <div key={service}><span>{service.replaceAll("_", " ")}</span><strong>{value.units}</strong><small>₹{(value.charge_paise / 100).toLocaleString("en-IN")}</small></div>)}</Card>
+          <Card><h3>Payment / subscription record</h3>{selected.payment ? <><div><span>Status</span><strong>{selected.payment.status}</strong></div><div><span>Plan</span><strong>{PLAN_NAMES[selected.payment.plan_code] || selected.payment.plan_code}</strong></div><div><span>Subscription ID</span><strong>{selected.payment.razorpay_subscription_id || "Not linked"}</strong></div><div><span>Customer ID</span><strong>{selected.payment.razorpay_customer_id || "Not linked"}</strong></div></> : <div className="empty">No payment subscription record.</div>}</Card>
+        </div>
+      </div>}
+    </div>
+    <Toast toast={toast} />
+  </div>;
+}

@@ -9,9 +9,10 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import Tenant, User
-from models.billing import CrmPaymentEvent, CrmPlan, CrmSubscription
+from models.billing import CrmPaymentEvent, CrmPlan, CrmPlanVariant, CrmSubscription
 from routes.utils import admin_required, current_tenant_id, current_user, log_activity, login_required
 from services import plan_service, razorpay_service
+from services.billing_usage_service import month_summary
 
 bp = Blueprint("billing", __name__, url_prefix="/api/billing")
 
@@ -43,7 +44,7 @@ def _enforce_plan():
 def _plan_dict(plan):
     return {key: plan[key] for key in (
         "code", "name", "price_paise", "users", "extra_user_paise", "workflows", "sources",
-        "campaigns", "ai_followups", "ai_chat", "custom_roles", "support",
+        "campaigns", "ai_scoring", "ai_followups", "voice_webhooks", "ai_chat", "custom_roles", "support",
     )}
 
 
@@ -65,39 +66,182 @@ def subscription():
         "period_end": current["period_end"].isoformat() if current["period_end"] else None,
         "limits": current["limits"],
         "usage": plan_service.usage(tenant.id),
-        "online_payment": razorpay_service.configured() and razorpay_service.checkout_enabled(),
+        "online_payment": razorpay_service.checkout_ready(),
+        "online_payment_message": razorpay_service.checkout_unavailable_reason(),
+        "test_upgrade_enabled": razorpay_service.test_upgrade_enabled(),
+        "extra_user_count": max(0, int(getattr(tenant, "extra_user_count", 0) or 0)),
+        "provider_usage": month_summary(tenant.id),
+    })
+
+
+@bp.post("/test-upgrade")
+@admin_required
+def test_upgrade():
+    """Temporarily enable Premium for an explicitly configured test server."""
+    if not razorpay_service.test_upgrade_enabled():
+        return jsonify({"message": "Testing upgrades are disabled on this server."}), 403
+    payload = request.get_json(silent=True) or {}
+    if payload.get("plan_code") != "premium":
+        return jsonify({"message": "Only Premium test access is supported."}), 400
+    tenant = db.session.get(Tenant, current_tenant_id())
+    tenant.plan_code = "premium"
+    tenant.subscription_status = "testing"
+    tenant.current_period_end = None
+    tenant.extra_user_count = 0
+    log_activity(current_user().id, "billing_test_premium_enabled", "subscription", None, "premium")
+    db.session.commit()
+    return jsonify({
+        "message": "Premium test access is enabled. It will be disabled automatically when Razorpay is configured.",
+        "plan_code": "premium",
+        "status": "testing",
     })
 
 
 @bp.post("/checkout")
 @admin_required
 def checkout():
-    if not razorpay_service.checkout_enabled():
+    if not razorpay_service.checkout_ready():
         return jsonify({"message": razorpay_service.CHECKOUT_CLOSED_MESSAGE}), 503
-    code = (request.get_json(silent=True) or {}).get("plan_code")
+    payload = request.get_json(silent=True) or {}
+    code = payload.get("plan_code")
     if code not in plan_service.PLANS:
         return jsonify({"message": "Unknown plan"}), 400
+    try:
+        extra_users = int(payload.get("extra_users") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"message": "Extra users must be a whole number"}), 400
+    if extra_users < 0 or extra_users > 100:
+        return jsonify({"message": "Extra users must be between 0 and 100"}), 400
     plan_row = CrmPlan.query.filter_by(code=code, is_active=True).first()
-    if not plan_row or not plan_row.razorpay_plan_id:
+    if not plan_row:
         return jsonify({"message": "This plan is not available for online payment yet."}), 503
     tenant = db.session.get(Tenant, current_tenant_id())
     if tenant.subscription_status in {"active", "past_due"}:
         return jsonify({"message": "Cancel your current plan before choosing another."}), 409
     user = current_user()
     try:
+        razorpay_plan_id = plan_row.razorpay_plan_id
+        if extra_users:
+            catalog = plan_service.PLANS[code]
+            price_paise = catalog["price_paise"] + extra_users * catalog["extra_user_paise"]
+            variant = CrmPlanVariant.query.filter_by(
+                plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+            ).first()
+            if not variant:
+                created_plan = razorpay_service.create_plan(
+                    f"{code}-plus-{extra_users}-users", f"{catalog['name']} + {extra_users} extra users", price_paise,
+                )
+                variant = CrmPlanVariant(
+                    plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+                    razorpay_plan_id=created_plan["id"],
+                )
+                db.session.add(variant)
+                db.session.commit()
+            razorpay_plan_id = variant.razorpay_plan_id
+        if not razorpay_plan_id:
+            return jsonify({"message": "This plan is not available for online payment yet."}), 503
         customer = razorpay_service.create_customer(tenant.name, user.email)
         sub = razorpay_service.create_subscription(
-            plan_row.razorpay_plan_id, customer["id"], {"product": "crm", "tenant_id": str(tenant.id), "plan_code": code},
+            razorpay_plan_id, customer["id"], {
+                "product": "crm", "tenant_id": str(tenant.id), "plan_code": code,
+                "extra_user_count": str(extra_users),
+            },
         )
     except razorpay_service.RazorpayError as exc:
         return jsonify({"message": str(exc)}), 502
     db.session.add(CrmSubscription(
         tenant_id=tenant.id, plan_code=code, razorpay_subscription_id=sub["id"],
         razorpay_customer_id=customer["id"], status=sub.get("status", "created"),
+        extra_user_count=extra_users,
     ))
     log_activity(user.id, "billing_checkout_started", "subscription", None, code)
     db.session.commit()
-    return jsonify({"razorpay_subscription_id": sub["id"], "razorpay_key_id": razorpay_service.key_id(), "plan_code": code})
+    return jsonify({"razorpay_subscription_id": sub["id"], "razorpay_key_id": razorpay_service.key_id(),
+                    "plan_code": code, "extra_user_count": extra_users})
+
+
+@bp.post("/upgrade")
+@admin_required
+def upgrade():
+    """Upgrade an existing paid subscription without cancelling CRM access."""
+    if not razorpay_service.checkout_ready():
+        return jsonify({"message": razorpay_service.CHECKOUT_CLOSED_MESSAGE}), 503
+    payload = request.get_json(silent=True) or {}
+    code = payload.get("plan_code")
+    if code not in plan_service.PLANS:
+        return jsonify({"message": "Unknown plan"}), 400
+    try:
+        extra_users = int(payload.get("extra_users") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"message": "Extra users must be a whole number"}), 400
+    if extra_users < 0 or extra_users > 100:
+        return jsonify({"message": "Extra users must be between 0 and 100"}), 400
+
+    tenant = db.session.get(Tenant, current_tenant_id())
+    current = plan_service.state(tenant)
+    order = {plan["code"]: plan["sort_order"] for plan in plan_service.PLAN_CATALOG}
+    if current["status"] not in {"active", "past_due"}:
+        return jsonify({"message": "Only an active paid subscription can be upgraded."}), 409
+    if order.get(code, 0) <= order.get(current["plan_code"], 0):
+        return jsonify({"message": "Choose a plan above your current plan."}), 409
+
+    subscription_row = CrmSubscription.query.filter(
+        CrmSubscription.tenant_id == tenant.id,
+        CrmSubscription.status.in_(["active", "authenticated", "pending"]),
+    ).order_by(CrmSubscription.id.desc()).first()
+    if not subscription_row or not subscription_row.razorpay_subscription_id:
+        return jsonify({"message": "The active subscription could not be found. Contact support before upgrading."}), 409
+
+    plan_row = CrmPlan.query.filter_by(code=code, is_active=True).first()
+    if not plan_row:
+        return jsonify({"message": "This plan is not available for online payment yet."}), 503
+    razorpay_plan_id = plan_row.razorpay_plan_id
+    if extra_users:
+        catalog = plan_service.PLANS[code]
+        price_paise = catalog["price_paise"] + extra_users * catalog["extra_user_paise"]
+        variant = CrmPlanVariant.query.filter_by(
+            plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+        ).first()
+        if not variant:
+            try:
+                created_plan = razorpay_service.create_plan(
+                    f"{code}-plus-{extra_users}-users", f"{catalog['name']} + {extra_users} extra users", price_paise,
+                )
+            except razorpay_service.RazorpayError as exc:
+                return jsonify({"message": str(exc)}), 502
+            variant = CrmPlanVariant(
+                plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+                razorpay_plan_id=created_plan["id"],
+            )
+            db.session.add(variant)
+            db.session.flush()
+        razorpay_plan_id = variant.razorpay_plan_id
+    if not razorpay_plan_id:
+        return jsonify({"message": "This plan is not available for online payment yet."}), 503
+
+    try:
+        changed = razorpay_service.update_subscription(subscription_row.razorpay_subscription_id, razorpay_plan_id)
+    except razorpay_service.RazorpayError as exc:
+        return jsonify({"message": str(exc)}), 502
+
+    remote_status = changed.get("status") or subscription_row.status
+    period_end = datetime.utcfromtimestamp(changed["current_end"]) if changed.get("current_end") else tenant.current_period_end
+    subscription_row.plan_code = code
+    subscription_row.extra_user_count = extra_users
+    subscription_row.status = remote_status
+    subscription_row.current_period_end = period_end
+    tenant.plan_code = code
+    tenant.subscription_status = "active" if remote_status in _GRANTS_PLAN else _STATUS.get(remote_status, tenant.subscription_status)
+    tenant.current_period_end = period_end
+    tenant.extra_user_count = extra_users
+    log_activity(current_user().id, "billing_plan_upgraded", "subscription", subscription_row.id, code)
+    db.session.add_all([subscription_row, tenant])
+    db.session.commit()
+    return jsonify({
+        "message": f"Your workspace is now on the {plan_service.PLANS[code]['name']} plan.",
+        "plan_code": code,
+        "status": tenant.subscription_status,
+    })
 
 
 @bp.post("/cancel")
@@ -146,6 +290,7 @@ def webhook():
         tenant.plan_code = sub.plan_code
         tenant.subscription_status = "active"
         tenant.current_period_end = period_end
+        tenant.extra_user_count = max(0, int(sub.extra_user_count or 0))
     elif status in _STATUS and tenant.plan_code == sub.plan_code:
         other_active = CrmSubscription.query.filter(
             CrmSubscription.tenant_id == tenant.id, CrmSubscription.status == "active", CrmSubscription.id != sub.id,

@@ -28,6 +28,8 @@ from routes.tasks import bp as tasks_bp
 from routes.workflows import bp as workflows_bp
 from routes.billing import bp as billing_bp
 from routes.whatsapp_templates import bp as whatsapp_templates_bp
+from routes.super_admin import bp as super_admin_bp
+from routes.onboarding import bp as onboarding_bp
 from permissions import PERMISSION_PAGES, PERMISSION_ROLES, default_allowed
 from models import AuthSession, Role
 
@@ -456,10 +458,15 @@ def ensure_user_access_columns(app):
         "login_id": "TEXT",
         "branch": "TEXT",
         "avatar_url": "TEXT",
+        "welcome_email_sent_at": "DATETIME",
+        "email_verified_at": "DATETIME",
+        "email_verification_required": "INTEGER NOT NULL DEFAULT 0",
         "signup_method": "TEXT NOT NULL DEFAULT 'admin_created'",
         "terms_accepted_at": "DATETIME",
         "privacy_accepted_at": "DATETIME",
         "consent_version": "TEXT",
+        "onboarding_state_json": "TEXT",
+        "onboarding_completed_at": "DATETIME",
     }
     with app.app_context():
         if is_sqlite(app):
@@ -498,14 +505,41 @@ def ensure_user_access_columns(app):
                 "login_id": "VARCHAR(80) NULL",
                 "branch": "VARCHAR(100) NULL",
                 "avatar_url": "MEDIUMTEXT NULL",
+                "welcome_email_sent_at": "DATETIME(6) NULL",
+                "email_verified_at": "DATETIME(6) NULL",
+                "email_verification_required": "TINYINT(1) NOT NULL DEFAULT 0",
                 "signup_method": "VARCHAR(30) NOT NULL DEFAULT 'admin_created'",
                 "terms_accepted_at": "DATETIME(6) NULL",
                 "privacy_accepted_at": "DATETIME(6) NULL",
                 "consent_version": "VARCHAR(30) NULL",
+                "onboarding_state_json": "TEXT NULL",
+                "onboarding_completed_at": "DATETIME(6) NULL",
             }
             for name, kind in mysql_columns.items():
                 if name not in existing:
                     db.session.execute(text(f"ALTER TABLE users ADD COLUMN {name} {kind}"))
+            signup_existing = set(db.session.execute(text("""
+                SELECT COLUMN_NAME
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'oauth_signup_transactions'
+            """)).scalars().all())
+            signup_columns = {
+                "consent_version": "VARCHAR(30) NOT NULL DEFAULT '2026-09-29'",
+                "consent_accepted_at": "DATETIME(6) NULL",
+            }
+            for name, kind in signup_columns.items():
+                if name not in signup_existing:
+                    db.session.execute(text(f"ALTER TABLE oauth_signup_transactions ADD COLUMN {name} {kind}"))
+            db.session.execute(text("""
+                UPDATE oauth_signup_transactions
+                SET consent_accepted_at = COALESCE(consent_accepted_at, created_at)
+                WHERE consent_accepted_at IS NULL
+            """))
+            db.session.execute(text("""
+                ALTER TABLE oauth_signup_transactions
+                MODIFY COLUMN consent_accepted_at DATETIME(6) NOT NULL
+            """))
             has_index = db.session.execute(text("""
                 SELECT 1
                 FROM information_schema.STATISTICS
@@ -755,7 +789,7 @@ def create_app():
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
         workflows_bp, integrations_bp, external_sources_bp,
-        whatsapp_templates_bp, billing_bp,
+        whatsapp_templates_bp, billing_bp, super_admin_bp, onboarding_bp,
     ]:
         app.register_blueprint(bp)
 

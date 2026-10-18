@@ -36,6 +36,22 @@ def notification_href(notification, user):
         return "/tasks"
     if notification.type == "employee_created":
         return "/employees"
+    if notification.type == "staff_login":
+        return "/employees"
+    if notification.type and notification.type.startswith("admin_activity_"):
+        entity = notification.type.removeprefix("admin_activity_")
+        return {
+            "lead": "/leads",
+            "customer": "/customers",
+            "task": "/tasks",
+            "campaign": "/campaigns",
+            "workflow_rule": "/workflows",
+            "settings": "/settings",
+            "role": "/settings",
+            "subscription": "/settings",
+            "integration": "/settings",
+            "ai_interaction": "/ai-chat",
+        }.get(entity)
     return None
 
 

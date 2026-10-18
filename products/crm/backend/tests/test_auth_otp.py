@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -86,6 +87,26 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertIn("at least 8", rejected.get_json()["message"])
         self.assertTrue(staff.check_password("Staff@1234"))
 
+    def test_staff_can_change_own_password_with_confirmation(self):
+        staff = User.query.filter_by(login_id="staff").one()
+        headers = {"Authorization": f"Bearer {create_access_token(identity=str(staff.id))}"}
+        mismatch = self.client.post("/api/auth/change-password", json={
+            "current_password": "Staff@1234",
+            "new_password": "Updated@1234",
+            "new_password_confirmation": "Different@1234",
+        }, headers=headers)
+        self.assertEqual(mismatch.status_code, 400)
+        self.assertTrue(staff.check_password("Staff@1234"))
+
+        changed = self.client.post("/api/auth/change-password", json={
+            "current_password": "Staff@1234",
+            "new_password": "Updated@1234",
+            "new_password_confirmation": "Updated@1234",
+        }, headers=headers)
+        self.assertEqual(changed.status_code, 200)
+        self.assertTrue(staff.check_password("Updated@1234"))
+        self.assertFalse(staff.check_password("Staff@1234"))
+
     def test_login_uses_workspace_to_disambiguate_same_identifier_across_tenants(self):
         db.session.add(Tenant(id=2, name="Other Company", slug="other-company", status="active"))
         other_staff = User(
@@ -155,14 +176,19 @@ class LoginOtpTestCase(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 202)
-        challenge_id = response.get_json()["challenge_id"]
-        self.assertNotIn("access_token", response.get_json())
+        response_data = response.get_json()
+        challenge_id = response_data["challenge_id"]
+        self.assertNotIn("access_token", response_data)
+        self.assertEqual(response_data["delivery_channel"], "whatsapp")
+        self.assertEqual(response_data["destination_hint"], "******9579")
         self.assertEqual(captured["to"], "916369979579")
         self.assertEqual(captured["template"], "staff_login_otp")
         self.assertEqual(len(captured["otp"]), 6)
         self.assertEqual(captured["url_button_otp"], captured["otp"])
         challenge = db.session.get(LoginOtpChallenge, challenge_id)
         self.assertEqual(challenge.delivery_status, "sent")
+        self.assertEqual(challenge.delivery_channel, "whatsapp")
+        self.assertEqual(challenge.recipient_hint, "******9579")
         self.assertEqual(challenge.send_attempts, 1)
         self.assertEqual(challenge.meta_message_id, "wamid.test-login")
 
@@ -187,6 +213,46 @@ class LoginOtpTestCase(unittest.TestCase):
             "otp": captured["otp"],
         })
         self.assertEqual(reused.status_code, 401)
+
+    @patch("routes.auth.send_email")
+    @patch("routes.auth.send_whatsapp_template")
+    def test_unconfigured_whatsapp_sends_login_otp_to_employee_email(self, send_template, send_email):
+        send_template.return_value = {
+            "ok": False,
+            "skipped": True,
+            "error": "WhatsApp credentials are not configured.",
+        }
+        send_email.return_value = {"ok": True}
+
+        with patch("routes.auth.new_otp", return_value="123456"):
+            response = self.client.post("/api/auth/login", json={
+                "email": "admin",
+                "password": "Admin@1234",
+                "login_type": "admin",
+            })
+
+        self.assertEqual(response.status_code, 202)
+        data = response.get_json()
+        self.assertEqual(data["delivery_channel"], "email")
+        self.assertEqual(data["destination_hint"], "a****@digidaratechnologies.com")
+        send_email.assert_called_once()
+        args, kwargs = send_email.call_args
+        self.assertEqual(args[0], "admin@digidaratechnologies.com")
+        self.assertIn("login code", args[1].lower())
+        self.assertIn("123456", args[2])
+        self.assertEqual(kwargs["tenant_id"], 1)
+
+        challenge = db.session.get(LoginOtpChallenge, data["challenge_id"])
+        self.assertEqual(challenge.delivery_status, "sent")
+        self.assertEqual(challenge.delivery_channel, "email")
+        self.assertEqual(challenge.recipient_hint, "a****@digidaratechnologies.com")
+
+        verified = self.client.post("/api/auth/verify-otp", json={
+            "challenge_id": data["challenge_id"],
+            "otp": "123456",
+        })
+        self.assertEqual(verified.status_code, 200)
+        self.assertTrue(verified.get_json()["authenticated"])
 
     @patch("routes.auth.send_whatsapp_template")
     def test_repeated_login_reuses_challenge_and_sends_only_once(self, send_template):
@@ -351,6 +417,50 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertIsNotNone(self.access_cookie())
         self.assertIsNotNone(self.refresh_cookie())
         send_template.assert_not_called()
+
+    @patch("services.tenant_welcome_service.configured", return_value=True)
+    @patch("services.tenant_welcome_service.send_account_email")
+    def test_tenant_owner_receives_branded_welcome_email_only_once(self, send_account_email, _configured):
+        user = User.query.filter_by(login_id="admin").one()
+        user.otp_enabled = 0
+        user.email_verified_at = datetime.utcnow()
+        db.session.commit()
+        credentials = {
+            "email": "admin",
+            "password": "Admin@1234",
+            "login_type": "admin",
+        }
+
+        first = self.client.post("/api/auth/login", json=credentials)
+        second = self.client.post("/api/auth/login", json=credentials)
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        send_account_email.assert_called_once()
+        args, kwargs = send_account_email.call_args
+        self.assertEqual(args[0], user.email)
+        self.assertIn("Welcome to DigiDARA CRM", args[1])
+        self.assertIn("warm welcome", args[2])
+        self.assertIn("Open your CRM workspace", kwargs["html"])
+        self.assertIsNotNone(db.session.get(User, user.id).welcome_email_sent_at)
+
+    @patch("services.tenant_welcome_service.configured", return_value=True)
+    @patch("services.tenant_welcome_service.send_account_email", side_effect=OSError("SMTP unavailable"))
+    def test_welcome_email_failure_does_not_block_first_login(self, _send_account_email, _configured):
+        user = User.query.filter_by(login_id="admin").one()
+        user.otp_enabled = 0
+        user.email_verified_at = datetime.utcnow()
+        db.session.commit()
+
+        response = self.client.post("/api/auth/login", json={
+            "email": "admin",
+            "password": "Admin@1234",
+            "login_type": "admin",
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["authenticated"])
+        self.assertIsNone(db.session.get(User, user.id).welcome_email_sent_at)
 
     def test_admin_login_rejects_staff_accounts(self):
         response = self.client.post("/api/auth/login", json={

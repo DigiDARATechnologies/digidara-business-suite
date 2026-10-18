@@ -28,6 +28,7 @@ class CrmSubscription(db.Model):
     razorpay_customer_id = db.Column(db.String(64), nullable=True)
     status = db.Column(db.String(30), nullable=False, default="created")
     current_period_end = db.Column(db.DateTime, nullable=True)
+    extra_user_count = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -41,3 +42,43 @@ class CrmPaymentEvent(db.Model):
     event_id = db.Column(db.String(80), nullable=False, unique=True)
     event_type = db.Column(db.String(80), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class CrmPlanVariant(db.Model):
+    """Cached Razorpay plan for a base plan plus recurring extra seats."""
+
+    __tablename__ = "crm_plan_variants"
+
+    id = db.Column(db.Integer, primary_key=True)
+    plan_code = db.Column(db.String(40), nullable=False)
+    extra_user_count = db.Column(db.Integer, nullable=False)
+    price_paise = db.Column(db.Integer, nullable=False)
+    razorpay_plan_id = db.Column(db.String(64), nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("plan_code", "extra_user_count", "price_paise", name="uq_crm_plan_variant"),
+    )
+
+
+class CrmUsageEvent(db.Model):
+    """Auditable provider usage that is billed separately from the CRM plan."""
+
+    __tablename__ = "crm_usage_events"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    service = db.Column(db.String(30), nullable=False)
+    usage_type = db.Column(db.String(50), nullable=False)
+    units = db.Column(db.Numeric(12, 4), nullable=False, default=1)
+    provider_cost_paise = db.Column(db.Integer, nullable=False, default=0)
+    customer_charge_paise = db.Column(db.Integer, nullable=False, default=0)
+    external_id = db.Column(db.String(190), nullable=True)
+    metadata_json = db.Column(db.Text, nullable=True)
+    occurred_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("tenant_id", "service", "external_id", name="uq_crm_usage_external"),
+        db.Index("idx_crm_usage_tenant_date", "tenant_id", "occurred_at"),
+    )

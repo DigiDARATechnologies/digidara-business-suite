@@ -50,8 +50,12 @@ class TenantIsolationTestCase(unittest.TestCase):
         db.drop_all()
         db.create_all()
 
-        db.session.add(Tenant(id=1, name="Tenant A", slug="tenant-a", status="active"))
-        db.session.add(Tenant(id=2, name="Tenant B", slug="tenant-b", status="active"))
+        # These isolation tests exercise every paid feature, including
+        # Premium-only AI chat, so the fixture must explicitly own Premium.
+        db.session.add(Tenant(id=1, name="Tenant A", slug="tenant-a", status="active",
+                              plan_code="premium", subscription_status="active"))
+        db.session.add(Tenant(id=2, name="Tenant B", slug="tenant-b", status="active",
+                              plan_code="premium", subscription_status="active"))
         db.session.flush()
 
         self.admin_a = User(name="Admin A", email="admin@a.example", role="admin", is_active=1, tenant_id=1)

@@ -19,6 +19,7 @@ import { activeSources, fallbackLeadCustomization, fieldValue, labelMap } from "
 import CustomFields, { CustomField } from "../components/shared/CustomFields.jsx";
 import CustomFilters from "../components/shared/CustomFilters.jsx";
 import { defaultValues, fieldApplies, fieldDisplay, applicableValues } from "../utils/customFields.js";
+import { planAllowsFeature } from "../planAccess.js";
 
 const KANBAN_INITIAL_RECORDS = 10;
 const statusLabelsDefault = {
@@ -108,7 +109,10 @@ function formatLeadCreatedAt(value) {
 }
 
 export default function Leads() {
-  const { user } = useAuth();
+  const { user, subscription } = useAuth();
+  const hasAIScoring = planAllowsFeature(subscription, "ai_scoring");
+  const hasAIFollowups = planAllowsFeature(subscription, "ai_followups");
+  const hasVoiceAI = planAllowsFeature(subscription, "voice_webhooks");
   const [searchParams, setSearchParams] = useSearchParams();
   const [leads, setLeads] = useState([]);
   const [overview, setOverview] = useState({ total: 0, forms: {}, statuses: {} });
@@ -520,7 +524,11 @@ export default function Leads() {
     api.get(`/leads/${lead.id}/timeline`)
       .then(({ data }) => setLeadTimeline(data))
       .catch(() => setLeadTimeline([]));
-    loadFollowups(lead.id);
+    if (hasAIFollowups) loadFollowups(lead.id);
+    else {
+      setFollowupData({ history: [] });
+      setFollowupDraft("");
+    }
   };
 
   const loadFollowups = (leadId) => {
@@ -771,7 +779,7 @@ export default function Leads() {
       <section className="lead-workspace-head">
         <div><span>Lead workspace</span><h2>{leadCustomization.business_neutral ? "Leads and opportunities" : "Course, internship and project enquiries"}</h2><p>Move every enquiry from first contact to a clear outcome.</p></div>
         <div className="lead-workspace-total"><strong>{overview.total}</strong><span>Total leads</span></div>
-        {canCreateLead && <Button onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
+        {canCreateLead && <Button type="button" className="btn primary lead-add-button" onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
       </section>
 
       <nav className="lead-segment-tabs" aria-label="Lead category">
@@ -781,7 +789,7 @@ export default function Leads() {
       <section className="lead-control-bar smart-lead-controls">
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
-          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}<option value={VOICE_AI_SOURCE}>Voice AI</option><option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>
+          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}{hasVoiceAI && <option value={VOICE_AI_SOURCE}>Voice AI</option>}<option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>
           <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.filter((status) => status.key !== "won").map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
           <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
           <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
@@ -800,14 +808,14 @@ export default function Leads() {
       <div className="lead-utility-actions">
         {canCreateLead && <button type="button" className="lead-import-action" onClick={openImport}><IconFileImport size={16} />Import CSV</button>}
         {can(user, "leads", "create") && <button type="button" onClick={syncConnectedSources} disabled={syncingSources}>{syncingSources ? "Synchronizing..." : "Sync connected sources"}</button>}
-        {can(user, "leads", "create") && <button type="button" onClick={openVoiceSync}>Sync Voice AI</button>}
+        {hasVoiceAI && can(user, "leads", "create") && <button type="button" onClick={openVoiceSync}>Sync Voice AI</button>}
         {can(user, "leads", "create") && [["chatbot", "Chatbot"], ["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["messenger", "Messenger"]].map(([channel, label]) => (
           <button key={channel} type="button" title={`Sync ${label} leads from the connected Automation workspace`} onClick={() => openAutomationSync(channel, label)} disabled={Boolean(syncingAutomation[channel])}>
             {syncingAutomation[channel] ? `Syncing ${label}...` : `Sync ${label}`}
           </button>
         ))}
         <button type="button" onClick={findDuplicates}>Find duplicates</button>
-        {can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
+        {hasAIScoring && can(user, "leads", "classify") && <button type="button" onClick={scoreAll}>AI rescore</button>}
       </div>
       {searchParams.get("source_system") === "voice_ai" && <div className="filter-chip-row"><Badge tone="teal">Showing Voice AI leads</Badge> <button type="button" className="link-btn" onClick={() => { const next = new URLSearchParams(searchParams); next.delete("source_system"); setSearchParams(next); }}>Show all leads</button></div>}
 
@@ -968,20 +976,20 @@ export default function Leads() {
           {drawer.lead_category === "internship" && <p><strong>Internship Duration:</strong> {drawer.program_duration || "-"}</p>}
           {drawer.lead_category === "business" && <p><strong>Client / Company:</strong> {drawer.business_name || drawer.company || "-"}</p>}
           <p><strong>Notes:</strong> {drawer.notes || "-"}</p>
-          <Badge tone="teal">AI {drawer.ai_score || "not scored"}</Badge>
+          {hasAIScoring && <><Badge tone="teal">AI {drawer.ai_score || "not scored"}</Badge>
           <p>{drawer.ai_reason}</p>
           {drawer.ai_score_factors && <p><strong>Score Factors:</strong> {drawer.ai_score_factors}</p>}
           {drawer.ai_next_best_action && <p><strong>Next Best Action:</strong> {drawer.ai_next_best_action}</p>}
-          {drawer.ai_scored_at && <p><strong>Scored At:</strong> {drawer.ai_scored_at.slice(0, 16).replace("T", " ")}</p>}
+          {drawer.ai_scored_at && <p><strong>Scored At:</strong> {drawer.ai_scored_at.slice(0, 16).replace("T", " ")}</p>}</>}
           <div className="drawer-actions">
             {can(user, "leads", "update") && <Button onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}
-            {can(user, "communication", "send") && drawer.phone && <Button onClick={() => callViaVoiceAI(drawer)} disabled={callingLeadId === drawer.id}>{callingLeadId === drawer.id ? "Calling..." : "Call via Voice AI"}</Button>}
-            {can(user, "leads", "classify") && <Button onClick={() => classify(drawer)}>AI Classify</Button>}
+            {hasVoiceAI && can(user, "communication", "send") && drawer.phone && <Button onClick={() => callViaVoiceAI(drawer)} disabled={callingLeadId === drawer.id}>{callingLeadId === drawer.id ? "Calling..." : "Call via Voice AI"}</Button>}
+            {hasAIScoring && can(user, "leads", "classify") && <Button onClick={() => classify(drawer)}>AI Classify</Button>}
             {can(user, "leads", "delete") && <button className="danger-btn" onClick={() => remove(drawer)}>Delete</button>}
           </div>
-          <div className="customer-section relation-list">
+          {hasAIFollowups && <div className="customer-section relation-list">
             <h3>AI follow-up automation</h3>
             <div className="customer-facts">
               <div><span>Status</span><strong>{drawer.ai_followup_enabled ? "Active" : "Paused"}</strong></div>
@@ -1003,7 +1011,7 @@ export default function Leads() {
               <span>{item.sent_at || item.created_at}</span>
               <p>{item.edited_message || item.generated_message || item.skip_reason || "-"}</p>
             </div>)}
-          </div>
+          </div>}
           <div className="customer-section timeline-list">
             <h3>Lead timeline</h3>
             {leadTimeline.map((item, index) => <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{item.timestamp || "-"}</span><p>{item.body || "-"}</p></div>)}

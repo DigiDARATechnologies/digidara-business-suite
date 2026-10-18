@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from flask import Blueprint, jsonify, request
 from extensions import db
-from models import Customer, Lead, MeetingInvite, MessageLog, Notification, Task, User
+from models import Customer, Lead, MeetingInvite, MessageLog, Task, User
 from permissions import has_permission
 from services.email_service import send_email
 from services.notification_service import notify_user_and_admins
@@ -109,7 +109,13 @@ def send_task_reminder(task):
     if not assignee:
         return False
     body = task_reminder_message(task, assignee)
-    db.session.add(Notification(user_id=assignee.id, type="task_reminder", title="Task reminder", body=body, tenant_id=task.tenant_id))
+    notify_user_and_admins(
+        assignee.id,
+        task.tenant_id,
+        "task_reminder",
+        "Task reminder",
+        body,
+    )
     result = send_whatsapp(assignee.phone, body)
     db.session.add(MessageLog(
         recipient_type="employee",
@@ -133,7 +139,13 @@ def send_meeting_invite(task):
     whatsapp_result = send_whatsapp(assignee.phone, body)
     email_result = send_email(assignee.email, f"Meeting invite - {task.title}", f"<p>{body}</p>")
     status = "sent" if whatsapp_result.get("ok") or email_result.get("ok") else "skipped" if whatsapp_result.get("skipped") and email_result.get("skipped") else "failed"
-    db.session.add(Notification(user_id=assignee.id, type="meeting_invite", title="Meeting invite", body=body, tenant_id=task.tenant_id))
+    notify_user_and_admins(
+        assignee.id,
+        task.tenant_id,
+        "meeting_invite",
+        "Meeting invite",
+        body,
+    )
     db.session.add(MessageLog(
         recipient_type="employee",
         recipient_id=assignee.id,

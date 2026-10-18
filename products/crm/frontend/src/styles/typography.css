@@ -97,9 +97,8 @@
 }
 
 /*
- * Match every authenticated workspace page to the compact Leads hierarchy.
- * Shell deliberately omits this class on /settings so its established editor
- * typography and control density remain untouched.
+ * Match every authenticated workspace page, including Settings, to the compact
+ * Leads hierarchy while preserving each component's spacing and layout.
  */
 .content.lead-font-scale :where(h1, h2) {
   font-size: 21px;
@@ -139,6 +138,31 @@
 .content.lead-font-scale :where(td) {
   font-size: 14px;
   line-height: 1.45;
+}
+
+/* Settings uses an extra-dense scale because its editors contain many controls. */
+.content.lead-font-scale .settings-page :where(h1, h2) {
+  font-size: 19px;
+}
+
+.content.lead-font-scale .settings-page :where(.card, .modal, .drawer) h2 {
+  font-size: 15px;
+}
+
+.content.lead-font-scale .settings-page :where(h3) {
+  font-size: 14px;
+}
+
+.content.lead-font-scale .settings-page :where(h4, h5, h6) {
+  font-size: 12px;
+}
+
+.content.lead-font-scale .settings-page :where(p, li, dd, input, textarea, select, option, button, .btn, [role="button"], [role="tab"], [role="menuitem"], label, td) {
+  font-size: 12px;
+}
+
+.content.lead-font-scale .settings-page :where(th, small, time, figcaption, [role="tooltip"]) {
+  font-size: 10px;
 }
 
 @media (max-width: 640px) {

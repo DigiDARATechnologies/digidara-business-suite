@@ -17,8 +17,9 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
 from models import Tenant, User, WorkflowRule
-from models.billing import CrmSubscription
+from models.billing import CrmPlan, CrmSubscription, CrmUsageEvent
 from services import plan_service
+from services.billing_usage_service import record_usage
 
 
 class BillingTestCase(unittest.TestCase):
@@ -51,32 +52,65 @@ class BillingTestCase(unittest.TestCase):
         db.session.commit()
 
     def test_catalogue_matches_the_approved_prices(self):
-        table = {p["code"]: (p["price_paise"] // 100, p["users"]) for p in plan_service.PLAN_CATALOG}
-        self.assertEqual(table, {"starter": (999, 3), "pro": (2499, 10), "premium": (5999, 25)})
+        table = {
+            p["code"]: (p["name"], p["price_paise"] // 100, p["users"], p["sources"], p["workflows"])
+            for p in plan_service.PLAN_CATALOG
+        }
+        self.assertEqual(table, {
+            "starter": ("Basic", 999, 3, 1, 0),
+            "pro": ("Pro", 2499, 10, 3, 10),
+            "premium": ("Premium", 5999, 25, 10, 50),
+        })
 
     def test_every_rule_points_at_a_real_route(self):
         endpoints = {rule.endpoint for rule in self.app.url_map.iter_rules()}
         self.assertEqual(set(plan_service.ENDPOINT_RULES) - endpoints, set())
 
-    def test_existing_workspaces_are_legacy_and_unlimited(self):
+    def test_uninitialized_workspace_gets_a_bounded_pro_trial(self):
         current = plan_service.state(self.tenant)
-        self.assertEqual(current["status"], "legacy")
-        self.assertIsNone(current["limits"]["users"])
-        self.assertTrue(current["limits"]["ai_chat"])
+        self.assertEqual(current["status"], "trialing")
+        self.assertFalse(current["read_only"])
+        self.assertEqual(current["limits"]["users"], 10)
+        self.assertFalse(current["limits"]["ai_chat"])
+        self.assertIsNotNone(current["period_end"])
 
-    def test_new_workspace_gets_a_14_day_pro_trial(self):
+    def test_internal_exemption_is_unlimited_and_never_expires(self):
+        self.tenant.billing_exempt = True
+        self.tenant.billing_exemption_reason = "Verified DigiDARA company workspace"
+        self.tenant.subscription_status = "expired"
+        self.tenant.current_period_end = datetime.utcnow() - timedelta(days=1)
+        current = plan_service.state(self.tenant)
+        self.assertEqual((current["status"], current["read_only"], current["limits"]["users"]), ("exempt", False, None))
+
+    def test_expired_plan_is_unavailable_to_background_workers(self):
+        self._plan("pro", status="active", ends_in_days=-1)
+        self.assertFalse(plan_service.available(self.tenant, "workflows"))
+        self.assertFalse(plan_service.available(self.tenant, "campaigns"))
+        self.assertFalse(plan_service.available(self.tenant, "ai_scoring"))
+
+    def test_new_workspace_gets_a_3_day_pro_trial(self):
         tenant = Tenant(name="New", slug="new", status="active")
         plan_service.start_trial(tenant)
         current = plan_service.state(tenant)
         self.assertEqual((current["status"], current["limits"]["users"], current["limits"]["campaigns"]), ("trialing", 10, True))
-        self.assertAlmostEqual((tenant.current_period_end - datetime.utcnow()).days, 13, delta=1)
+        remaining = tenant.current_period_end - datetime.utcnow()
+        self.assertGreater(remaining.total_seconds(), 2 * 24 * 60 * 60)
+        self.assertLessEqual(remaining.total_seconds(), 3 * 24 * 60 * 60)
 
     def test_starter_blocks_pro_features_with_402(self):
         self._plan("starter")
+        for path in ("/api/workflows/", "/api/campaigns/", "/api/ai-followups/workbench", "/api/ai-chat/conversations"):
+            response = self.client.get(path, headers=self.headers)
+            self.assertEqual(response.status_code, 402, path)
+            self.assertEqual(response.get_json()["code"], "upgrade_required", path)
         response = self.client.post("/api/workflows/", json={"name": "x"}, headers=self.headers)
         self.assertEqual(response.status_code, 402)
         self.assertEqual(response.get_json()["code"], "upgrade_required")
         response = self.client.post("/api/ai-chat/ask", json={"prompt": "hi"}, headers=self.headers)
+        self.assertEqual(response.status_code, 402)
+        response = self.client.post("/api/integrations/leads/1/call", headers=self.headers)
+        self.assertEqual(response.status_code, 402)
+        response = self.client.post("/api/integrations/inbound-webhook", headers=self.headers)
         self.assertEqual(response.status_code, 402)
 
     def test_pro_workflow_limit_is_ten(self):
@@ -86,6 +120,60 @@ class BillingTestCase(unittest.TestCase):
         db.session.commit()
         with self.assertRaises(plan_service.PlanLimitError):
             plan_service.check(self.tenant, "limit", "workflows")
+
+    def test_paid_extra_users_extend_only_the_user_limit(self):
+        self._plan("starter")
+        self.tenant.extra_user_count = 2
+        current = plan_service.state(self.tenant)
+        self.assertEqual(current["limits"]["users"], 5)
+        self.assertEqual(current["limits"]["sources"], 1)
+
+    @patch("services.razorpay_service.checkout_ready", return_value=True)
+    @patch("services.razorpay_service.update_subscription")
+    def test_active_pro_subscription_can_upgrade_to_premium(self, update_subscription, _checkout_ready):
+        self._plan("pro")
+        db.session.add(CrmPlan(code="premium", name="Premium", price_paise=599_900,
+                               razorpay_plan_id="plan_premium", is_active=True))
+        db.session.add(CrmSubscription(tenant_id=7, plan_code="pro", razorpay_subscription_id="sub_pro",
+                                       status="active", current_period_end=self.tenant.current_period_end))
+        db.session.commit()
+        update_subscription.return_value = {
+            "id": "sub_pro", "status": "active", "current_end": int(self.tenant.current_period_end.timestamp()),
+        }
+
+        response = self.client.post("/api/billing/upgrade", headers=self.headers,
+                                    json={"plan_code": "premium", "extra_users": 0})
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        db.session.refresh(self.tenant)
+        self.assertEqual(self.tenant.plan_code, "premium")
+        self.assertTrue(plan_service.state(self.tenant)["limits"]["ai_chat"])
+        update_subscription.assert_called_once_with("sub_pro", "plan_premium")
+
+    @patch("services.razorpay_service.test_upgrade_enabled", return_value=True)
+    def test_admin_can_enable_testing_only_premium(self, _test_upgrade_enabled):
+        self._plan("pro", status="trialing")
+
+        response = self.client.post(
+            "/api/billing/test-upgrade",
+            headers=self.headers,
+            json={"plan_code": "premium"},
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        db.session.refresh(self.tenant)
+        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "testing"))
+        self.assertTrue(plan_service.state(self.tenant)["limits"]["ai_chat"])
+
+    @patch("services.razorpay_service.configured", return_value=True)
+    def test_razorpay_configuration_revokes_testing_only_premium(self, _configured):
+        self.tenant.plan_code = "premium"
+        self.tenant.subscription_status = "testing"
+
+        current = plan_service.state(self.tenant)
+
+        self.assertEqual((current["plan_code"], current["status"]), ("pro", "trialing"))
+        self.assertFalse(current["limits"]["ai_chat"])
 
     def test_user_limit(self):
         self._plan("starter")
@@ -103,8 +191,15 @@ class BillingTestCase(unittest.TestCase):
 
     def test_subscription_endpoint_reports_limits_and_usage(self):
         self._plan("pro")
+        record_usage(7, "whatsapp", "message", external_id="wamid.1")
+        record_usage(7, "whatsapp", "message", external_id="wamid.1")
+        record_usage(7, "ai", "lead_scoring")
+        db.session.commit()
         data = self.client.get("/api/billing/subscription", headers=self.headers).get_json()
         self.assertEqual((data["plan_code"], data["limits"]["users"], data["usage"]["users"]), ("pro", 10, 1))
+        self.assertEqual(data["provider_usage"]["services"]["whatsapp"]["units"], 1)
+        self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
+        self.assertEqual(CrmUsageEvent.query.count(), 2)
 
     def _webhook(self, body):
         raw = json.dumps(body).encode()
@@ -114,7 +209,7 @@ class BillingTestCase(unittest.TestCase):
 
     @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
     def test_paid_webhook_activates_the_plan_once(self):
-        db.session.add(CrmSubscription(tenant_id=7, plan_code="premium", razorpay_subscription_id="sub_1"))
+        db.session.add(CrmSubscription(tenant_id=7, plan_code="premium", razorpay_subscription_id="sub_1", extra_user_count=3))
         db.session.commit()
         end = int((datetime.utcnow() + timedelta(days=30)).timestamp())
         body = {"id": "evt_1", "event": "subscription.activated",
@@ -122,7 +217,7 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual(self._webhook(body).get_json()["status"], "processed")
         self.assertEqual(self._webhook(body).get_json()["status"], "duplicate")
         tenant = db.session.get(Tenant, 7)
-        self.assertEqual((tenant.plan_code, tenant.subscription_status), ("premium", "active"))
+        self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.extra_user_count), ("premium", "active", 3))
 
     @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
     def test_webhook_with_bad_signature_is_rejected(self):

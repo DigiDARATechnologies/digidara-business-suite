@@ -35,9 +35,12 @@ CREATE TABLE IF NOT EXISTS tenants (
     name       VARCHAR(190) NOT NULL,
     slug       VARCHAR(190) NOT NULL,
     status     VARCHAR(20) NOT NULL DEFAULT 'active',
-    plan_code  VARCHAR(40) NOT NULL DEFAULT 'legacy',
-    subscription_status VARCHAR(30) NOT NULL DEFAULT 'legacy',
+    plan_code  VARCHAR(40) NOT NULL DEFAULT 'pro',
+    subscription_status VARCHAR(30) NOT NULL DEFAULT 'trialing',
     current_period_end DATETIME NULL,
+    billing_exempt TINYINT(1) NOT NULL DEFAULT 0,
+    billing_exemption_reason VARCHAR(190) NULL,
+    extra_user_count INT NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -83,6 +86,7 @@ CREATE TABLE IF NOT EXISTS users (
     is_active       TINYINT(1) NOT NULL DEFAULT 1,
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_login      DATETIME NULL,
+    welcome_email_sent_at DATETIME NULL,
     otp_secret      VARCHAR(255) NULL,
     otp_enabled     TINYINT(1) NOT NULL DEFAULT 1,
     email_verified_at DATETIME NULL,
@@ -91,6 +95,8 @@ CREATE TABLE IF NOT EXISTS users (
     terms_accepted_at DATETIME(6) NULL,
     privacy_accepted_at DATETIME(6) NULL,
     consent_version VARCHAR(30) NULL,
+    onboarding_state_json TEXT NULL,
+    onboarding_completed_at DATETIME(6) NULL,
 
     PRIMARY KEY (id),
     KEY idx_users_tenant (tenant_id),
@@ -114,6 +120,8 @@ CREATE TABLE IF NOT EXISTS login_otp_challenges (
     last_sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     send_attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
     delivery_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+      delivery_channel VARCHAR(20) NOT NULL DEFAULT 'whatsapp',
+      recipient_hint VARCHAR(190) NULL,
     meta_message_id VARCHAR(190) NULL,
     consumed_at  DATETIME NULL,
     created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1322,6 +1330,7 @@ CREATE TABLE IF NOT EXISTS crm_subscriptions (
     razorpay_customer_id     VARCHAR(64) NULL,
     status                   VARCHAR(30) NOT NULL DEFAULT 'created',
     current_period_end       DATETIME NULL,
+    extra_user_count         INT NOT NULL DEFAULT 0,
     created_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -1329,6 +1338,18 @@ CREATE TABLE IF NOT EXISTS crm_subscriptions (
     UNIQUE KEY uq_crm_subscriptions_rzp (razorpay_subscription_id),
     KEY idx_crm_subscriptions_tenant (tenant_id),
     CONSTRAINT fk_crm_subscriptions_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_plan_variants (
+    id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    plan_code        VARCHAR(40) NOT NULL,
+    extra_user_count INT NOT NULL,
+    price_paise      INT NOT NULL,
+    razorpay_plan_id VARCHAR(64) NOT NULL,
+    created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_plan_variant (plan_code, extra_user_count, price_paise),
+    UNIQUE KEY uq_crm_plan_variant_rzp (razorpay_plan_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS crm_payment_events (
@@ -1339,6 +1360,24 @@ CREATE TABLE IF NOT EXISTS crm_payment_events (
 
     PRIMARY KEY (id),
     UNIQUE KEY uq_crm_payment_events (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_usage_events (
+    id                    INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    tenant_id             INT UNSIGNED NOT NULL,
+    service               VARCHAR(30) NOT NULL,
+    usage_type            VARCHAR(50) NOT NULL,
+    units                 DECIMAL(12,4) NOT NULL DEFAULT 1,
+    provider_cost_paise   INT NOT NULL DEFAULT 0,
+    customer_charge_paise INT NOT NULL DEFAULT 0,
+    external_id           VARCHAR(190) NULL,
+    metadata_json         LONGTEXT NULL,
+    occurred_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_crm_usage_external (tenant_id, service, external_id),
+    KEY idx_crm_usage_tenant_date (tenant_id, occurred_at),
+    CONSTRAINT fk_crm_usage_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS inbound_webhooks (
@@ -1562,16 +1601,21 @@ CALL add_column_if_missing('users', 'otp_secret', 'VARCHAR(255) NULL');
 CALL add_column_if_missing('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('users', 'avatar_url', 'MEDIUMTEXT NULL');
 CALL add_column_if_missing('users', 'email_verified_at', 'DATETIME NULL');
+CALL add_column_if_missing('users', 'welcome_email_sent_at', 'DATETIME NULL');
 CALL add_column_if_missing('users', 'email_verification_required', 'TINYINT(1) NOT NULL DEFAULT 0');
 CALL add_column_if_missing('users', 'signup_method', 'VARCHAR(30) NOT NULL DEFAULT ''admin_created''');
 CALL add_column_if_missing('users', 'terms_accepted_at', 'DATETIME(6) NULL');
 CALL add_column_if_missing('users', 'privacy_accepted_at', 'DATETIME(6) NULL');
 CALL add_column_if_missing('users', 'consent_version', 'VARCHAR(30) NULL');
+CALL add_column_if_missing('users', 'onboarding_state_json', 'TEXT NULL');
+CALL add_column_if_missing('users', 'onboarding_completed_at', 'DATETIME(6) NULL');
 CALL add_column_if_missing('oauth_signup_transactions', 'consent_version', 'VARCHAR(30) NOT NULL DEFAULT ''2026-09-29''');
 CALL add_column_if_missing('oauth_signup_transactions', 'consent_accepted_at', 'DATETIME(6) NULL');
 CALL modify_column_if_exists('users', 'otp_enabled', 'TINYINT(1) NOT NULL DEFAULT 1');
 CALL add_column_if_missing('login_otp_challenges', 'send_attempts', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0');
 CALL add_column_if_missing('login_otp_challenges', 'delivery_status', 'VARCHAR(20) NOT NULL DEFAULT ''pending''');
+CALL add_column_if_missing('login_otp_challenges', 'delivery_channel', 'VARCHAR(20) NOT NULL DEFAULT ''whatsapp''');
+CALL add_column_if_missing('login_otp_challenges', 'recipient_hint', 'VARCHAR(190) NULL');
 CALL add_column_if_missing('login_otp_challenges', 'meta_message_id', 'VARCHAR(190) NULL');
 CALL add_index_if_missing(
     'login_otp_challenges',

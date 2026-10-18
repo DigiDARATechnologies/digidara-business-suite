@@ -4,6 +4,7 @@ import Shell from "./components/Layout/Shell.jsx";
 import { useAuth } from "./context/AuthContext.jsx";
 import { can } from "./permissions.js";
 import { clearSession } from "./api/client.js";
+import { pageRequiresPlan, planAllowsPage } from "./planAccess.js";
 
 const AIChat = lazy(() => import("./pages/AIChat.jsx"));
 const AIFollowups = lazy(() => import("./pages/AIFollowups.jsx"));
@@ -24,13 +25,19 @@ const Signup = lazy(() => import("./pages/Signup.jsx"));
 const Tasks = lazy(() => import("./pages/Tasks.jsx"));
 const Workflows = lazy(() => import("./pages/Workflows.jsx"));
 const WhatsAppMessages = lazy(() => import("./pages/WhatsAppMessages.jsx"));
+const SuperAdmin = lazy(() => import("./pages/SuperAdmin.jsx"));
 
-function PrivateRoute({ children, page }) {
-  const { user, loading } = useAuth();
+function PrivateRoute({ children, page, superAdmin = false }) {
+  const { user, loading, subscription, planLoading } = useAuth();
   if (loading) return <div className="boot">Loading Digidara CRM...</div>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.email_verification_required && !user.email_verified_at) return <Navigate to="/account/verify" replace />;
+  if (superAdmin && !user.is_super_admin) return <Navigate to="/dashboard" replace />;
   if (page && !can(user, page)) return <Shell><div className="access-denied"><strong>Access denied</strong><span>You do not have permission to open this page.</span><Link to="/dashboard">Back to dashboard</Link></div></Shell>;
+  if (pageRequiresPlan(page) && planLoading) return <div className="boot">Checking your CRM plan...</div>;
+  if (pageRequiresPlan(page) && !planAllowsPage(subscription, page)) {
+    return <Navigate to={`/settings?tab=billing&upgrade=${encodeURIComponent(page)}`} replace />;
+  }
   return <Shell>{children}</Shell>;
 }
 
@@ -112,6 +119,7 @@ export default function App() {
           <Route path="/reports" element={<PrivateRoute page="reports"><Reports /></PrivateRoute>} />
           <Route path="/employees" element={<PrivateRoute page="employees"><Employees /></PrivateRoute>} />
           <Route path="/settings" element={<PrivateRoute page="settings"><Settings /></PrivateRoute>} />
+          <Route path="/super-admin" element={<PrivateRoute superAdmin><SuperAdmin /></PrivateRoute>} />
         </Routes>
       </Suspense>
     </AppErrorBoundary>

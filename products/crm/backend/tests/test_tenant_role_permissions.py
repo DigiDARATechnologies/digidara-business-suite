@@ -23,8 +23,8 @@ class TenantRolePermissionsTest(unittest.TestCase):
         db.drop_all()
         db.create_all()
         db.session.add_all([
-            Tenant(id=1, name="One", slug="one", status="active"),
-            Tenant(id=2, name="Two", slug="two", status="active"),
+            Tenant(id=1, name="One", slug="one", status="active", plan_code="premium", subscription_status="active"),
+            Tenant(id=2, name="Two", slug="two", status="active", plan_code="premium", subscription_status="active"),
         ])
         db.session.flush()
         self.admins = []
@@ -105,6 +105,46 @@ class TenantRolePermissionsTest(unittest.TestCase):
         payload = auth_user(self.staff[1])
         self.assertEqual(payload["role_label"], "Reviewer 2")
         self.assertTrue(payload["permissions"]["reports"]["view"])
+
+    def test_created_role_is_assignable_during_onboarding_and_controls_login_access(self):
+        role_response = self.client.post("/api/employees/roles", headers=self.headers(self.admins[0]), json={
+            "label": "Sales Reviewer",
+            "description": "Reviews leads without changing them",
+            "permissions": {
+                "dashboard": {"view": True},
+                "leads": {"view": True, "create": False, "update": False},
+                "reports": {"view": True, "export": False},
+            },
+        })
+        self.assertEqual(role_response.status_code, 201)
+        self.assertEqual(role_response.get_json()["key"], "sales_reviewer")
+
+        employee_response = self.client.post("/api/employees", headers=self.headers(self.admins[0]), json={
+            "name": "New Reviewer",
+            "phone": "+919000000099",
+            "email": "new-reviewer@example.com",
+            "branch": "Main",
+            "department": "Sales",
+            "role": "sales_reviewer",
+            "password": "Password@123",
+            "confirm_password": "Password@123",
+        })
+        self.assertEqual(employee_response.status_code, 201)
+        self.assertEqual(employee_response.get_json()["role_key"], "sales_reviewer")
+
+        roles_response = self.client.get("/api/employees/roles", headers=self.headers(self.admins[0]))
+        role_keys = [role["key"] for role in roles_response.get_json()["roles"]]
+        self.assertIn("sales_reviewer", role_keys)
+
+        from routes.auth import auth_user
+        employee = User.query.filter_by(tenant_id=1, email="new-reviewer@example.com").one()
+        login_payload = auth_user(employee)
+        self.assertEqual(login_payload["permission_role"], "sales_reviewer")
+        self.assertEqual(login_payload["role_label"], "Sales Reviewer")
+        self.assertTrue(login_payload["permissions"]["leads"]["view"])
+        self.assertFalse(login_payload["permissions"]["leads"]["update"])
+        self.assertTrue(login_payload["permissions"]["reports"]["view"])
+        self.assertFalse(login_payload["permissions"]["reports"]["export"])
 
     def test_backfill_preserves_custom_users_and_tenant_permissions(self):
         from backfill_tenant_roles import backfill_tenant_roles

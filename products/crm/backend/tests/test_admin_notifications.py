@@ -6,11 +6,13 @@ os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 os.environ["SECRET_KEY"] = "test-admin-notification-secret"
 os.environ["JWT_SECRET_KEY"] = "test-admin-notification-jwt-secret"
 
+from flask import g
 from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
 from models import Notification, Tenant, User
+from routes.utils import log_activity
 from services.notification_service import notify_user_and_admins
 
 
@@ -79,6 +81,40 @@ class AdminNotificationTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.get_json()), 1)
         self.assertEqual(response.get_json()[0]["title"], "New task")
+
+    def test_staff_activity_reaches_admins_without_entering_staff_inbox(self):
+        with self.app.test_request_context():
+            g.tenant_id = 1
+            log_activity(self.staff.id, "lead_created", "lead", 42, "Prospect One")
+            db.session.commit()
+
+        recipients = {
+            row.user_id
+            for row in Notification.query.filter_by(type="admin_activity_lead", tenant_id=1).all()
+        }
+        self.assertEqual(recipients, {self.admin_one.id, self.admin_two.id})
+        self.assertNotIn(self.staff.id, recipients)
+        self.assertEqual(Notification.query.filter_by(tenant_id=2).count(), 0)
+
+    def test_successful_staff_login_notifies_tenant_admins_once(self):
+        self.staff.login_id = "staff"
+        self.staff.otp_enabled = 0
+        db.session.commit()
+
+        response = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Password@123",
+            "login_type": "staff",
+            "tenant_slug": "tenant-one",
+        })
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        recipients = {
+            row.user_id
+            for row in Notification.query.filter_by(type="staff_login", tenant_id=1).all()
+        }
+        self.assertEqual(recipients, {self.admin_one.id, self.admin_two.id})
+        self.assertNotIn(self.staff.id, recipients)
 
 
 if __name__ == "__main__":

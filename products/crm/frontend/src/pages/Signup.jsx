@@ -71,7 +71,15 @@ export default function Signup() {
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
   async function startGoogleSignup() {
-    if (!googleEnabled || busy || form.organization_name.trim().length < 2 || !form.accepted_terms) return;
+    if (!googleEnabled || busy) return;
+    if (form.organization_name.trim().length < 2) {
+      setToast({ type: "error", message: "Please enter your company name before continuing with Google." });
+      return;
+    }
+    if (!form.accepted_terms) {
+      setToast({ type: "error", message: "Please agree to the Terms of Service and Privacy Policy before continuing with Google." });
+      return;
+    }
     setBusy("google");
     try {
       const { data } = await api.post("/auth/google/signup/start", { organization_name: form.organization_name, accepted_terms: true });
@@ -116,7 +124,7 @@ export default function Signup() {
         <div className="signup-form-mark"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /></div>
         <span className="signup-step">YOUR PRIVATE CRM WORKSPACE</span><h2>Create your account</h2><p>Set up your DigiDARA account and company workspace.</p>
         <label className="signup-company-field"><span>Company name</span><div><input autoComplete="organization" value={form.organization_name} onChange={(event) => setField("organization_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Acme Technologies" required autoFocus /><IconCheck size={18} className={form.organization_name.trim().length >= 2 ? "valid" : ""} /></div></label>
-        <button className="signup-google-alternative" type="button" onClick={startGoogleSignup} disabled={!googleEnabled || Boolean(busy) || form.organization_name.trim().length < 2 || !form.accepted_terms}><GoogleIcon /><span>{busy === "google" ? "Opening Google..." : googleEnabled ? "Continue with Google" : "Google signup unavailable"}</span></button>
+        <button className="signup-google-alternative" type="button" onClick={startGoogleSignup} disabled={!googleEnabled || Boolean(busy)}><GoogleIcon /><span>{busy === "google" ? "Opening Google..." : googleEnabled ? "Continue with Google" : "Google signup unavailable"}</span></button>
         <div className="signup-separator"><span>or continue with email</span></div>
         <div className="signup-field-grid">
           <label className="signup-company-field"><span>Full name</span><div><input autoComplete="name" value={form.full_name} onChange={(event) => setField("full_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Priya Sharma" required /></div></label>

@@ -58,5 +58,12 @@ if __name__ == "__main__":
     application = create_app()
     with application.app_context():
         tenant_ids = [row[0] for row in db.session.query(Integration.tenant_id).filter_by(type="whatsapp", is_active=True).distinct().all()]
-        results = [reconcile_tenant(tenant_id) for tenant_id in tenant_ids]
+        results = []
+        for tenant_id in tenant_ids:
+            try:
+                results.append(reconcile_tenant(tenant_id))
+            except Exception as exc:  # keep other tenants syncing after one failure
+                db.session.rollback()
+                application.logger.exception("WhatsApp template reconciliation failed for tenant %s", tenant_id)
+                results.append({"tenant_id": tenant_id, "ok": False, "error": str(exc)})
         application.logger.info("WhatsApp template reconciliation: %s", results)

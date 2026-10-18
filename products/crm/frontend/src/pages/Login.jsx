@@ -98,7 +98,7 @@ export default function Login() {
         if (result.otp_required) {
           setChallenge(result);
           setResendIn(result.resend_in || 0);
-          setToast({ type: "success", message: `OTP sent to ${result.phone_hint}` });
+          setToast({ type: "success", message: `OTP sent to ${result.destination_hint || result.phone_hint}` });
         } else navigate("/dashboard");
       }
     } catch (error) {
@@ -140,7 +140,7 @@ export default function Login() {
     <section><div className="login-mark company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Digidara Technologies" /></div><h1>DigiDARA CRM</h1><p>The operating system for course enquiries, internships, client projects and team execution.</p>{["Live business overview", "Lead and customer management", "Tasks, campaigns and communication", "Database-connected AI Chat"].map((item) => <span key={item}>{item}</span>)}</section>
     <form onSubmit={submit} className="login-card" autoComplete="off">
       <small>SECURE WORKSPACE</small><h2>{challenge ? "Verify your login" : "Welcome back"}</h2>
-      <p>{challenge ? `Enter the 6-digit OTP sent to WhatsApp number ${challenge.phone_hint}.` : googleStatus.tenant ? `Sign in to ${googleStatus.tenant.name}.` : `Sign in to the ${loginType === "admin" ? "administrator" : "staff"} workspace.`}</p>
+      <p>{challenge ? `Enter the 6-digit OTP sent to your ${challenge.delivery_channel === "email" ? "email address" : "WhatsApp number"} ${challenge.destination_hint || challenge.phone_hint}.` : googleStatus.tenant ? `Sign in to ${googleStatus.tenant.name}.` : `Sign in to the ${loginType === "admin" ? "administrator" : "staff"} workspace.`}</p>
       {challenge ? <><label>One-time password<input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required autoFocus /></label><Button disabled={loading || otp.length !== 6}>{loading ? "Verifying..." : "Verify and sign in"}</Button><div className="otp-actions"><button type="button" onClick={backToLogin}>Back to login</button><button type="button" onClick={resend} disabled={loading || resendIn > 0}>{resendIn > 0 ? `Resend in ${resendIn}s` : "Resend OTP"}</button></div></> : <>
         <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : googleStatus.enabled ? "Continue with Google" : "Google sign-in unavailable"}</button><div className="login-separator"><span>or use your CRM credentials</span></div>
         <div className="seg" aria-label="Login type"><button type="button" aria-pressed={loginType === "admin"} onClick={() => chooseLoginType("admin")}>Admin Login</button><button type="button" aria-pressed={loginType === "staff"} onClick={() => chooseLoginType("staff")}>Staff Login</button></div>

@@ -7,6 +7,7 @@ from extensions import db
 from models import CompanySettings
 from routes.utils import current_tenant_id
 from services.integration_service import integration_config
+from services.billing_usage_service import record_usage
 
 
 def whatsapp_recipient(value):
@@ -203,7 +204,8 @@ def upload_whatsapp_media(file_stream, mime_type, filename):
 
 
 def send_whatsapp(to, body, tenant_id=None):
-    token, phone_number_id, api_url = whatsapp_credentials(tenant_id)
+    resolved_tenant_id = tenant_id or current_tenant_id()
+    token, phone_number_id, api_url = whatsapp_credentials(resolved_tenant_id)
     recipient = whatsapp_recipient(to)
     if not recipient:
         return {"ok": False, "skipped": True, "error": "Recipient phone number is required.", "recipient_phone": recipient, "transport": "text"}
@@ -213,13 +215,20 @@ def send_whatsapp(to, body, tenant_id=None):
     payload = {"messaging_product": "whatsapp", "to": recipient, "type": "text", "text": {"body": body}}
     try:
         res = requests.post(url, json=payload, headers={"Authorization": f"Bearer {token}"}, timeout=15)
-        return {**safe_response(res), "recipient_phone": recipient, "transport": "text"}
+        result = {**safe_response(res), "recipient_phone": recipient, "transport": "text"}
+        if result.get("ok"):
+            record_usage(
+                resolved_tenant_id, "whatsapp", "message", external_id=provider_message_id(result),
+                metadata={"transport": "text"},
+            )
+        return result
     except requests.RequestException as exc:
         return {"ok": False, "error": str(exc), "recipient_phone": recipient, "transport": "text"}
 
 
 def send_whatsapp_template(to, template_name, language_code, body_params=None, url_button_params=None, header_media_id=None, tenant_id=None):
-    token, phone_number_id, api_url = whatsapp_credentials(tenant_id)
+    resolved_tenant_id = tenant_id or current_tenant_id()
+    token, phone_number_id, api_url = whatsapp_credentials(resolved_tenant_id)
     recipient = whatsapp_recipient(to)
     if not recipient:
         return {"ok": False, "skipped": True, "error": "Recipient phone number is required.", "recipient_phone": recipient, "transport": "template", "template_name": template_name}
@@ -262,7 +271,13 @@ def send_whatsapp_template(to, template_name, language_code, body_params=None, u
     url = f"{api_url}/{phone_number_id}/messages"
     try:
         res = requests.post(url, json=payload, headers={"Authorization": f"Bearer {token}"}, timeout=15)
-        return {**safe_response(res), "recipient_phone": recipient, "transport": "template", "template_name": template_name}
+        result = {**safe_response(res), "recipient_phone": recipient, "transport": "template", "template_name": template_name}
+        if result.get("ok"):
+            record_usage(
+                resolved_tenant_id, "whatsapp", "template_message", external_id=provider_message_id(result),
+                metadata={"transport": "template", "template_name": template_name},
+            )
+        return result
     except requests.RequestException as exc:
         return {"ok": False, "error": str(exc), "recipient_phone": recipient, "transport": "template", "template_name": template_name}
 

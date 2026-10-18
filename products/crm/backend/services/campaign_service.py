@@ -9,11 +9,12 @@ from flask import current_app
 from sqlalchemy import and_, or_
 
 from extensions import db
-from models import ActivityLog, Campaign, CampaignRecipient, CompanySettings, Lead, MessageEvent, MessageLog, User
+from models import ActivityLog, Campaign, CampaignRecipient, CompanySettings, Lead, MessageEvent, MessageLog, Tenant, User
 from routes.utils import current_tenant_id
 from services.ai_followup_service import cancel_followups
 from services.integration_service import configured_agency_id
 from services.notification_service import notify_user_and_admins
+from services import plan_service
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp_template, whatsapp_recipient
 
 
@@ -330,7 +331,11 @@ def process_due_campaigns(limit=None):
         CampaignRecipient.error_message: "Worker stopped while awaiting Meta; reconcile before retrying.",
     }, synchronize_session=False)
     db.session.commit()
+    eligible_tenant_ids = [tenant.id for tenant in Tenant.query.all() if plan_service.available(tenant, "campaigns", now=now)]
+    if not eligible_tenant_ids:
+        return {"processed": 0, "campaigns": 0}
     due = Campaign.query.filter(
+        Campaign.tenant_id.in_(eligible_tenant_ids),
         Campaign.status.in_(["queued", "sending", "scheduled"]),
         or_(Campaign.scheduled_at.is_(None), Campaign.scheduled_at <= now),
     ).order_by(Campaign.created_at).all()

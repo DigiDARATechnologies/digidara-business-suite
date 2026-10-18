@@ -1,24 +1,24 @@
 import { IconCheck, IconCopy, IconExternalLink, IconPhoto, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import LeadCustomizationEditor from "../components/settings/LeadCustomizationEditor.jsx";
-import EntityFieldEditor from "../components/settings/CustomFieldEditor.jsx";
 import WhatsAppTemplateManager from "../components/settings/WhatsAppTemplateManager.jsx";
 import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import PlanBilling from "../components/settings/PlanBilling.jsx";
+import { planAllowsFeature } from "../planAccess.js";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
   ["integrations", "Company & Integrations", "Identity and delivery channels"],
   ["whatsapp_templates", "WhatsApp Templates", "Create, submit and automate messages"],
   ["employee_setup", "Employee Setup", "Branches and departments"],
-  ["options", "Lead Options", "Courses and business choices"],
   ["lead_customization", "Fields and Forms", "Configure your CRM from scratch"],
   ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards"],
   ["permissions", "Permissions", "Role-based page and action access"],
@@ -26,24 +26,36 @@ const TABS = [
 ];
 
 export default function Settings() {
-  const { user, updateTenantBranding } = useAuth();
+  const location = useLocation();
+  const { user, subscription, planLoading, updateTenantBranding } = useAuth();
   const [tab, setTab] = useState(new URLSearchParams(window.location.search).get("tab") || "integrations");
-  const [fieldEntity, setFieldEntity] = useState("leads");
   const [form, setForm] = useState({});
   const [integrations, setIntegrations] = useState({});
   const [integrationDraft, setIntegrationDraft] = useState({});
   const [permissionConfig, setPermissionConfig] = useState({ roles: [], pages: [], permissions: {} });
   const [selectedRole, setSelectedRole] = useState("staff");
-  const [newOption, setNewOption] = useState({ courses: "", internships: "", services: "" });
   const [employeeOptions, setEmployeeOptions] = useState({ branches: [], departments: [] });
   const [newEmployeeOption, setNewEmployeeOption] = useState({ branches: "", departments: "" });
   const [saving, setSaving] = useState("");
   const [toast, setToast] = useState(null);
   const mayUpdate = can(user, "settings", "update");
   const mayManage = can(user, "settings", "manage");
+  const hasCustomRoles = planAllowsFeature(subscription, "custom_roles");
   const [workspaceCodeCopied, setWorkspaceCodeCopied] = useState(false);
   const [leadCustomization, setLeadCustomization] = useState(null);
   const [savedLeadCustomization, setSavedLeadCustomization] = useState(null);
+
+  useEffect(() => {
+    const requestedTab = new URLSearchParams(location.search).get("tab");
+    if (requestedTab && TABS.some(([key]) => key === requestedTab)) setTab(requestedTab);
+  }, [location.search]);
+
+  useEffect(() => {
+    if (planLoading) return;
+    const blocked = (tab === "ai_followups" && !planAllowsFeature(subscription, "ai_followups"))
+      || (tab === "whatsapp_templates" && !planAllowsFeature(subscription, "campaigns"));
+    if (blocked) setTab("billing");
+  }, [tab, planLoading, subscription]);
 
   const load = async () => {
     try {
@@ -224,58 +236,6 @@ export default function Settings() {
     }
   }
 
-  const courses = parseOptions(form.course_name_options);
-  const internships = parseOptions(form.internship_name_options);
-  const services = parseOptions(form.business_service_options);
-  const optionConfig = {
-    courses: { title: "Courses", hint: "Academic programmes offered to learners", field: "course_name_options", placeholder: "Example: Data Analytics", items: courses },
-    internships: { title: "Internships", hint: "Practical training tracks", field: "internship_name_options", placeholder: "Example: UI/UX Internship", items: internships },
-    services: { title: "Client Projects", hint: "Services available to business clients", field: "business_service_options", placeholder: "Example: Mobile App Development", items: services },
-  };
-  async function saveLeadOption(key, values, message) {
-    const config = optionConfig[key];
-    setSaving("options");
-    try {
-      const { data } = await api.put("/settings/company", { [config.field]: values.join("\n") });
-      setForm((old) => ({ ...old, [config.field]: data[config.field] }));
-      try {
-        const customization = await api.get("/settings/lead-customization");
-        setLeadCustomization(customization.data);
-        setSavedLeadCustomization(customization.data);
-      } catch {
-        // The option is already saved; the lead form fetches fresh settings when opened.
-      }
-      setToast({ type: "success", message });
-      return true;
-    } catch (error) {
-      notifyError(error, "Lead option could not be saved", setToast);
-      return false;
-    } finally {
-      setSaving("");
-    }
-  }
-
-  const addOption = async (key, event) => {
-    event.preventDefault();
-    const config = optionConfig[key];
-    const value = newOption[key].trim();
-    if (!value) return;
-    if (config.items.some((item) => item.toLowerCase() === value.toLowerCase())) {
-      setToast({ type: "error", message: "That option already exists" });
-      return;
-    }
-    const saved = await saveLeadOption(key, [...config.items, value], `${value} added`);
-    if (saved) setNewOption((old) => ({ ...old, [key]: "" }));
-  };
-  const removeOption = async (key, value) => {
-    const config = optionConfig[key];
-    if (config.items.length === 1 && key !== "courses") {
-      setToast({ type: "error", message: "Keep at least one option in each business line" });
-      return;
-    }
-    await saveLeadOption(key, config.items.filter((item) => item !== value), `${value} removed`);
-  };
-
   async function saveEmployeeOptions(key, values, message) {
     setSaving(`employee_${key}`);
     try {
@@ -312,7 +272,13 @@ export default function Settings() {
     saveEmployeeOptions(key, employeeOptions[key].filter((item) => item !== value), `${value} deleted from employee setup`);
   }
 
-  const selectedRoleInfo = permissionConfig.roles.find((role) => role.key === selectedRole);
+  const visiblePermissionRoles = hasCustomRoles ? permissionConfig.roles : permissionConfig.roles.filter((role) => role.is_system);
+  const selectedRoleInfo = visiblePermissionRoles.find((role) => role.key === selectedRole);
+  useEffect(() => {
+    if (visiblePermissionRoles.length && !selectedRoleInfo) {
+      setSelectedRole(visiblePermissionRoles.find((role) => role.key === "staff")?.key || visiblePermissionRoles[0].key);
+    }
+  }, [visiblePermissionRoles, selectedRoleInfo]);
   const rolePermissions = permissionConfig.permissions?.[selectedRole] || {};
   const isAdminRole = selectedRole === "admin";
   const enabledPages = useMemo(
@@ -355,7 +321,15 @@ export default function Settings() {
     }
   };
 
-  const visibleTabs = TABS.filter(([key]) => key !== "permissions" || mayManage);
+  const hasCampaigns = planAllowsFeature(subscription, "campaigns");
+  const hasAIFollowups = planAllowsFeature(subscription, "ai_followups");
+  const hasVoiceWebhooks = planAllowsFeature(subscription, "voice_webhooks");
+  const visibleTabs = TABS.filter(([key]) => {
+    if (key === "permissions" && !mayManage) return false;
+    if (key === "whatsapp_templates" && !hasCampaigns) return false;
+    if (key === "ai_followups" && !hasAIFollowups) return false;
+    return true;
+  });
   const [startTime = "09:00", endTime = "18:00"] = String(form.ai_followup_business_hours || "09:00-18:00").split("-");
   const workingDays = String(form.ai_followup_working_days || "").split(",");
 
@@ -370,12 +344,12 @@ export default function Settings() {
         <div className="settings-health">
           <StatusPill good={integrations.whatsapp?.configured} label="WhatsApp" />
           <StatusPill good={integrations.gmail?.configured} label="Gmail" />
-          <StatusPill good={form.ai_followups_enabled} label="AI follow-ups" />
+          {!planLoading && hasAIFollowups && <StatusPill good={form.ai_followups_enabled} label="AI follow-ups" />}
         </div>
       </section>
 
       <nav className="settings-nav" aria-label="Settings sections">
-        {visibleTabs.filter(([key]) => key !== "options" || !leadCustomization?.business_neutral).map(([key, label, description]) => (
+        {visibleTabs.map(([key, label, description]) => (
           <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
             <strong>{label}</strong><span>{description}</span>
           </button>
@@ -441,29 +415,9 @@ export default function Settings() {
             </IntegrationCard>
           </div>
 
-          <ConnectedProducts isAdmin={user?.role === "admin"} setToast={setToast} />
-          {user?.role === "admin" && <InboundWebhookCard setToast={setToast} />}
+          <ConnectedProducts isAdmin={user?.role === "admin"} includeVoiceAI={hasVoiceWebhooks} setToast={setToast} />
+          {user?.role === "admin" && hasVoiceWebhooks && <InboundWebhookCard setToast={setToast} />}
         </div>
-      )}
-
-      {tab === "options" && (
-        <Card>
-          <SettingsHead title="Lead Options" description="Keep only the choices your team actually sells. Additions and removals save immediately and feed lead forms and business reporting." />
-          <div className="lead-option-grid">
-            {Object.entries(optionConfig).map(([key, config]) => (
-              <section className="option-editor" key={key}>
-                <div className="option-editor-head"><div><h3>{config.title}</h3><p>{config.hint}</p></div><Badge tone="teal">{config.items.length}</Badge></div>
-                <form className="option-add" onSubmit={(event) => addOption(key, event)}>
-                  <input disabled={!mayUpdate || saving === "options"} placeholder={config.placeholder} value={newOption[key]} onChange={(e) => setNewOption((old) => ({ ...old, [key]: e.target.value }))} />
-                  {mayUpdate && <Button disabled={saving === "options"}>{saving === "options" ? "Saving..." : "Add"}</Button>}
-                </form>
-                <div className="option-list">
-                  {config.items.map((item) => <div key={item}><span>{item}</span>{mayUpdate && <button type="button" disabled={saving === "options"} aria-label={`Remove ${item}`} onClick={() => removeOption(key, item)}>×</button>}</div>)}
-                </div>
-              </section>
-            ))}
-          </div>
-        </Card>
       )}
 
       {tab === "whatsapp_templates" && <Card><WhatsAppTemplateManager /></Card>}
@@ -494,8 +448,7 @@ export default function Settings() {
 
       {tab === "lead_customization" && leadCustomization && (
         <Card className="lead-customization-card">
-          <div className="segmented">{["leads", "customers", "tasks"].map((entity) => <button type="button" key={entity} className={fieldEntity === entity ? "active" : ""} onClick={() => setFieldEntity(entity)}>{entity[0].toUpperCase() + entity.slice(1)}</button>)}</div>
-          {fieldEntity === "leads" ? <LeadCustomizationEditor
+          <LeadCustomizationEditor
             value={leadCustomization}
             savedValue={savedLeadCustomization}
             onChange={setLeadCustomization}
@@ -504,7 +457,7 @@ export default function Settings() {
             onRestore={restoreLeadCustomization}
             saving={saving === "lead_customization"}
             canEdit={mayUpdate && user.role === "admin"}
-          /> : <><div className="card-head"><h2>{fieldEntity === "customers" ? "Customer" : "Task"} fields</h2><Button disabled={!mayUpdate || user.role !== "admin" || Boolean(saving)} onClick={() => saveLeadCustomization()}>Publish fields</Button></div><EntityFieldEditor fields={leadCustomization.entities?.[fieldEntity]?.fields || []} disabled={!mayUpdate || user.role !== "admin"} onChange={(fields) => setLeadCustomization({ ...leadCustomization, entities: { ...leadCustomization.entities, [fieldEntity]: { fields } } })} /></>}
+          />
         </Card>
       )}
 
@@ -555,9 +508,9 @@ export default function Settings() {
       {tab === "permissions" && mayManage && (
         <div className="permission-workspace">
           <aside className="role-selector">
-            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3><p>Permissions apply to every active user assigned to that role.</p></div>
+            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3><p>Permissions apply to every active user assigned to that role.</p>{user?.role === "admin" && <Link className="btn primary role-settings-add" to="/employees?tab=roles">+ Add role{hasCustomRoles ? "" : " · Premium"}</Link>}</div>
             <div className="role-selector-list">
-              {permissionConfig.roles.map((role) => (
+              {visiblePermissionRoles.map((role) => (
                 <button key={role.key} className={selectedRole === role.key ? "active" : ""} onClick={() => setSelectedRole(role.key)}>
                   <span><strong>{role.label}</strong><small>{role.user_count || 0} user{role.user_count === 1 ? "" : "s"}</small></span>
                   <Badge tone={role.key === "admin" ? "teal" : role.is_active ? "amber" : "red"}>{role.key === "admin" ? "Protected" : role.is_active ? "Active" : "Inactive"}</Badge>
@@ -636,7 +589,7 @@ function IntegrationCard({ title, description, state, saving, onSave, canSave, c
   );
 }
 
-function ConnectedProducts({ isAdmin, setToast }) {
+function ConnectedProducts({ isAdmin, includeVoiceAI, setToast }) {
   const [connections, setConnections] = useState([]);
   const loadConnections = async () => {
     try {
@@ -649,7 +602,7 @@ function ConnectedProducts({ isAdmin, setToast }) {
   useEffect(() => { loadConnections(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <Card>
     <SettingsHead title="Connected Products" description="Link each workspace once, then sync its leads from the CRM Leads page." />
-    {[{ product: "voice-ai", source: "voice_ai", label: "Voice AI" }, { product: "automation", source: "chatbot", label: "Automation" }].map((item) =>
+    {[...(includeVoiceAI ? [{ product: "voice-ai", source: "voice_ai", label: "Voice AI" }] : []), { product: "automation", source: "chatbot", label: "Automation" }].map((item) =>
       <ProductConnection key={item.product} {...item} connection={connections.find((c) => c.source_system === item.source)} isAdmin={isAdmin} setToast={setToast} reload={loadConnections} />
     )}
   </Card>;
@@ -770,10 +723,6 @@ function InboundWebhookCard({ setToast }) {
 
 function StatusPill({ good, label }) {
   return <span className={good ? "good" : ""}><i />{label}: {good ? "On" : "Off"}</span>;
-}
-
-function parseOptions(value) {
-  return String(value || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
 }
 
 function isHttpUrl(value) {

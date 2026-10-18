@@ -23,7 +23,10 @@ function rememberTenant(user) {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [subscription, setSubscription] = useState(null);
+  const [planLoading, setPlanLoading] = useState(true);
   const userSyncRef = useRef(null);
+  const planSyncRef = useRef(null);
 
   const refreshCurrentUser = useCallback(() => {
     if (userSyncRef.current) return userSyncRef.current;
@@ -35,6 +38,17 @@ export function AuthProvider({ children }) {
       userSyncRef.current = null;
     });
     return userSyncRef.current;
+  }, []);
+
+  const refreshSubscription = useCallback(() => {
+    if (planSyncRef.current) return planSyncRef.current;
+    planSyncRef.current = api.get("/billing/subscription").then(({ data }) => {
+      setSubscription(data);
+      return data;
+    }).finally(() => {
+      planSyncRef.current = null;
+    });
+    return planSyncRef.current;
   }, []);
 
   useEffect(() => {
@@ -50,8 +64,21 @@ export function AuthProvider({ children }) {
   }, [refreshCurrentUser]);
 
   useEffect(() => {
+    if (!user?.id) {
+      setSubscription(null);
+      setPlanLoading(false);
+      return;
+    }
+    setPlanLoading(true);
+    refreshSubscription().catch(() => setSubscription(null)).finally(() => setPlanLoading(false));
+  }, [user?.id, user?.tenant?.id, refreshSubscription]);
+
+  useEffect(() => {
     if (!user?.id) return undefined;
-    const sync = () => refreshCurrentUser().catch(() => {});
+    const sync = () => {
+      refreshCurrentUser().catch(() => {});
+      refreshSubscription().catch(() => {});
+    };
     const onVisible = () => { if (document.visibilityState === "visible") sync(); };
     window.addEventListener("focus", sync);
     window.addEventListener("crm:permissions-invalidated", sync);
@@ -63,7 +90,7 @@ export function AuthProvider({ children }) {
       document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(timer);
     };
-  }, [user?.id, refreshCurrentUser]);
+  }, [user?.id, refreshCurrentUser, refreshSubscription]);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -196,10 +223,11 @@ export function AuthProvider({ children }) {
     } finally {
       clearSession();
       setUser(null);
+      setSubscription(null);
       setLoading(false);
     }
   }
 
-  const value = useMemo(() => ({ user, loading, login, verifyOtp, resendOtp, refreshCurrentUser, updateTenantBranding, updateCurrentUser, logout, isAdmin: user?.role === "admin" }), [user, loading, refreshCurrentUser]);
+  const value = useMemo(() => ({ user, loading, subscription, planLoading, login, verifyOtp, resendOtp, refreshCurrentUser, refreshSubscription, updateTenantBranding, updateCurrentUser, logout, isAdmin: user?.role === "admin" }), [user, loading, subscription, planLoading, refreshCurrentUser, refreshSubscription]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

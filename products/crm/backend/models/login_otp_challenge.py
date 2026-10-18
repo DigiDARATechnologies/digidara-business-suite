@@ -16,6 +16,8 @@ class LoginOtpChallenge(db.Model):
     last_sent_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     send_attempts = db.Column(db.Integer, nullable=False, default=0)
     delivery_status = db.Column(db.String(20), nullable=False, default="pending")
+    delivery_channel = db.Column(db.String(20), nullable=False, default="whatsapp")
+    recipient_hint = db.Column(db.String(190))
     meta_message_id = db.Column(db.String(190))
     consumed_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)

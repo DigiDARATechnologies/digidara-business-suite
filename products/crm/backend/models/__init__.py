@@ -2,7 +2,7 @@ from .integration_receipt import IntegrationReceipt
 from .tenant import Tenant
 from .tenant_sync_source import IntegrationConnectCode, TenantSyncSource
 from .inbound_webhook import InboundWebhook
-from .billing import CrmPaymentEvent, CrmPlan, CrmSubscription
+from .billing import CrmPaymentEvent, CrmPlan, CrmPlanVariant, CrmSubscription, CrmUsageEvent
 from .user import User
 from .lead import Lead
 from .customer import Customer
@@ -43,6 +43,8 @@ __all__ = [
     "CrmPlan",
     "CrmSubscription",
     "CrmPaymentEvent",
+    "CrmPlanVariant",
+    "CrmUsageEvent",
     "User",
     "Lead",
     "Customer",

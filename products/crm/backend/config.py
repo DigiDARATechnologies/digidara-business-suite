@@ -156,6 +156,11 @@ class Config:
         for value in os.getenv("GROQ_FALLBACK_MODELS", "qwen/qwen3.6-27b,openai/gpt-oss-20b").split(",")
         if value.strip()
     ]
+    # Provider usage is outside the CRM subscription. Keep rates at zero until
+    # finance approves customer-facing per-unit prices (all values are paise).
+    CRM_USAGE_WHATSAPP_PAISE_PER_MESSAGE = os.getenv("CRM_USAGE_WHATSAPP_PAISE_PER_MESSAGE", "0")
+    CRM_USAGE_AI_PAISE_PER_REQUEST = os.getenv("CRM_USAGE_AI_PAISE_PER_REQUEST", "0")
+    CRM_USAGE_VOICE_PAISE_PER_CALL = os.getenv("CRM_USAGE_VOICE_PAISE_PER_CALL", "0")
     AI_CHAT_MAX_CONVERSATIONS = int(os.getenv("AI_CHAT_MAX_CONVERSATIONS", "30"))
     AI_CHAT_MAX_MESSAGES_PER_CONVERSATION = int(os.getenv("AI_CHAT_MAX_MESSAGES_PER_CONVERSATION", "50"))
     # Tenant/user-scoped conversation memory. Relevant older turns are
@@ -208,7 +213,7 @@ class Config:
     CRM_ACCOUNT_SMTP_FROM_EMAIL = os.getenv("CRM_ACCOUNT_SMTP_FROM_EMAIL", "")
     CRM_SELF_SERVICE_SIGNUP_ENABLED = os.getenv("CRM_SELF_SERVICE_SIGNUP_ENABLED", "1") == "1"
     SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "")
-    CRM_SUPPORT_EMAIL = os.getenv("CRM_SUPPORT_EMAIL", "")
+    CRM_SUPPORT_EMAIL = os.getenv("CRM_SUPPORT_EMAIL") or "support@digidaratechnologies.com"
     CRM_POLICIES_APPROVED = os.getenv("CRM_POLICIES_APPROVED", "0") == "1"
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

@@ -7,7 +7,7 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
-from models import AIFollowUpHistory, AIFollowUpPromptLog, AIFollowUpTemplate, ActivityLog, CompanySettings, Customer, Lead, MessageLog, Task, User
+from models import AIFollowUpHistory, AIFollowUpPromptLog, AIFollowUpTemplate, ActivityLog, CompanySettings, Customer, Lead, MessageLog, Task, Tenant, User
 from services.ai_followup_schedule_service import schedule_next_followup, test_mode_enabled
 from services.ai_followup_service import DEFAULT_TEMPLATE_BODIES, SEQUENCE_LENGTH, SUCCESS_STATUSES, automation_stop_reason, cancel_followups, effective_sequence_limit, history_recipient, next_sequence_step, provider_details, render_template, seed_sequence_templates, successful_sequence_count
 from services.ai_service import generate_followup_message
@@ -16,6 +16,7 @@ from services.followup_run_lock import followup_run_lock
 from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
 from services.operational_template_service import rendered_body, template_for_trigger
+from services import plan_service
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
@@ -449,7 +450,11 @@ def process_due_followups(limit=25, actor_id=None):
 
 def _process_due_followups_unlocked(limit, actor_id):
     now = datetime.utcnow()
-    query = Lead.query.filter(Lead.ai_followup_enabled == 1, Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)
+    eligible_tenant_ids = [tenant.id for tenant in Tenant.query.all() if plan_service.available(tenant, "ai_followups", now=now)]
+    if not eligible_tenant_ids:
+        return {"sent": 0, "skipped": 0, "failed": 0, "generated": 0, "claimed": 0}
+    query = Lead.query.filter(Lead.tenant_id.in_(eligible_tenant_ids), Lead.ai_followup_enabled == 1,
+                              Lead.status.in_(ACTIVE_STATUSES), Lead.ai_next_followup_at <= now)
     actor = db.session.get(User, actor_id) if actor_id else None
     if actor_id is not None and (actor is None or not actor.is_active):
         raise ValueError("An active workspace user is required")

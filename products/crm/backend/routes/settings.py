@@ -6,11 +6,12 @@ from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, jsonify, request
 from extensions import db
-from models import CompanySettings, Lead, RolePermission, Tenant, User
+from models import CompanySettings, Lead, Role, RolePermission, Tenant, User
 from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
 from services.whatsapp_service import whatsapp_credentials, whatsapp_meta_config
+from services import plan_service
 from services.lead_customization_service import config_for_tenant, default_config, fresh_config, preserve_definitions, sync_managed_options, validate_config
 from .utils import admin_required, current_tenant_id, current_user, login_required, log_activity, permission_required
 
@@ -455,6 +456,9 @@ def save_role_permissions(role_key, pages):
     role_keys = {role["key"] for role in role_definitions(include_inactive=True)}
     if role_key not in role_keys:
         raise ValueError("Role not found")
+    role = Role.query.filter_by(tenant_id=current_tenant_id(), key=role_key).first()
+    if role and not role.is_system:
+        plan_service.check(db.session.get(Tenant, current_tenant_id()), "feature", "custom_roles")
     user = current_user()
     for page in PERMISSION_PAGES:
         page_key = page["key"]
@@ -479,6 +483,8 @@ def save_role_permission_set(role_key):
         save_role_permissions(role_key, data.get("permissions") or {})
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 404
+    except plan_service.PlanLimitError as exc:
+        return jsonify({"message": str(exc), "code": exc.code}), 402
     user = current_user()
     log_activity(user.id, "updated role permissions", "role", None, role_key)
     db.session.commit()
@@ -494,5 +500,8 @@ def save_permissions():
             save_role_permissions(role_key, pages)
         except ValueError:
             continue
+        except plan_service.PlanLimitError as exc:
+            db.session.rollback()
+            return jsonify({"message": str(exc), "code": exc.code}), 402
     db.session.commit()
     return jsonify(permission_response())

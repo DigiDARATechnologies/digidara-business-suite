@@ -76,10 +76,18 @@ def complete():
         if not isinstance(password,str) or not 8<=len(password)<=128 or password!=data.get('password_confirmation'): return jsonify({'message':'Use matching passwords between 8 and 128 characters.'}),400
     row,user=consume(purpose)
     if not row: db.session.rollback();return jsonify({'message':'This link is invalid, expired or already used.'}),400
+    tenant=db.session.get(Tenant,user.tenant_id)
+    if purpose=='invite':
+        from services import plan_service
+        try: plan_service.check(tenant,'limit','users')
+        except plan_service.PlanLimitError as exc: db.session.rollback();return jsonify({'message':str(exc),'code':exc.code}),402
     if purpose in ('reset','invite'):
         user.set_password(password)
         AuthSession.query.filter_by(user_id=user.id,revoked_at=None).update({'revoked_at':datetime.utcnow(),'revoke_reason':purpose},synchronize_session=False)
-    if purpose in ('verify','invite'): user.email_verified_at=datetime.utcnow();user.email_verification_required=False
+    if purpose in ('verify','invite'):
+        user.email_verified_at=datetime.utcnow();user.email_verification_required=False
+        from services.plan_service import apply_verified_company_exemption
+        apply_verified_company_exemption(tenant,user.email,verified=True,is_admin=user.role=='admin' and user.signup_method!='invite')
     if purpose=='invite':
         role='staff' if user.role=='employee' else user.role
         if not Role.query.filter_by(tenant_id=user.tenant_id,key=role,is_active=1).first(): db.session.rollback();return jsonify({'message':'This invitation is no longer available.'}),400
@@ -90,7 +98,7 @@ def complete():
 @bp.post('/employees/invitations')
 @permission_required('employees','create')
 def invite():
-    from routes.employees import valid_role_or_error,make_login_id
+    from routes.employees import custom_role_plan_error,valid_role_or_error,make_login_id
     actor=current_user();data=request.get_json(silent=True) or {};email=str(data.get('email') or '').strip().lower()
     from routes.auth import EMAIL_PATTERN, normalized_signup_phone
     phone=normalized_signup_phone(data.get("phone"))
@@ -99,6 +107,8 @@ def invite():
     if retry: return jsonify({'message':'Too many invitation requests.'}),429
     role,error=valid_role_or_error(data.get('role','staff'))
     if error: return error
+    plan_error=custom_role_plan_error(role)
+    if plan_error: return plan_error
     if actor.role!='admin' and role.key!='staff': return jsonify({'message':'Only administrators can invite elevated roles.'}),403
     if not configured(): return jsonify({'message':'Account email is temporarily unavailable.'}),503
     if User.query.filter_by(email=email).first(): return jsonify({'message':'An account already exists with this email.'}),409
@@ -120,4 +130,13 @@ def resend_invite(user_id):
 
 @bp.get('/public/support')
 def support():
-    return jsonify({'email':current_app.config.get('CRM_SUPPORT_EMAIL') or current_app.config.get('CRM_ACCOUNT_SMTP_FROM_EMAIL') or current_app.config.get('CRM_ACCOUNT_SMTP_USER') or current_app.config.get('SMTP_FROM_EMAIL') or current_app.config.get('SMTP_USER') or '', 'policies_approved':bool(current_app.config.get('CRM_POLICIES_APPROVED')), 'signup_open':bool(current_app.config.get('CRM_SELF_SERVICE_SIGNUP_ENABLED',True)), 'signup_open':bool(current_app.config.get('CRM_SELF_SERVICE_SIGNUP_ENABLED',True))})
+    return jsonify({
+        'email': current_app.config.get('CRM_SUPPORT_EMAIL')
+        or current_app.config.get('CRM_ACCOUNT_SMTP_FROM_EMAIL')
+        or current_app.config.get('CRM_ACCOUNT_SMTP_USER')
+        or current_app.config.get('SMTP_FROM_EMAIL')
+        or current_app.config.get('SMTP_USER')
+        or 'support@digidaratechnologies.com',
+        'policies_approved': bool(current_app.config.get('CRM_POLICIES_APPROVED')),
+        'signup_open': bool(current_app.config.get('CRM_SELF_SERVICE_SIGNUP_ENABLED', True)),
+    })

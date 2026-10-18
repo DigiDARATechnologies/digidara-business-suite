@@ -188,8 +188,9 @@ def update_model(model, data, allowed):
 
 
 def log_activity(user_id, action, entity_type=None, entity_id=None, entity_name=None, meta=None):
+    tenant_id = current_tenant_id()
     db.session.add(ActivityLog(
-        tenant_id=current_tenant_id(),
+        tenant_id=tenant_id,
         user_id=user_id,
         action=action,
         entity_type=entity_type,
@@ -197,3 +198,9 @@ def log_activity(user_id, action, entity_type=None, entity_id=None, entity_name=
         entity_name=entity_name,
         meta=meta,
     ))
+    # Activity history remains the durable audit trail. Administrators also
+    # receive a private inbox copy so tenant-wide changes are visible without
+    # exposing those events to unrelated staff accounts.
+    from services.notification_service import notify_admin_activity
+    notification_detail = meta if action in {"lead_status_updated", "leads_status_updated"} else None
+    notify_admin_activity(user_id, tenant_id, action, entity_type, entity_name, notification_detail)

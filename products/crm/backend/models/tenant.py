@@ -9,10 +9,14 @@ class Tenant(db.Model):
     name = db.Column(db.Text, nullable=False)
     slug = db.Column(db.String(190), nullable=False, unique=True)
     status = db.Column(db.String(20), nullable=False, default="active")
-    # Billing (services/plan_service): "legacy" = pre-billing workspace, unlimited.
-    plan_code = db.Column(db.String(40), nullable=False, default="legacy")
-    subscription_status = db.Column(db.String(30), nullable=False, default="legacy")
+    # Signup persists the exact trial end; these defaults also protect tenants
+    # created by trusted imports/tests that bypass the normal signup service.
+    plan_code = db.Column(db.String(40), nullable=False, default="pro")
+    subscription_status = db.Column(db.String(30), nullable=False, default="trialing")
     current_period_end = db.Column(db.DateTime, nullable=True)
+    billing_exempt = db.Column(db.Boolean, nullable=False, default=False)
+    billing_exemption_reason = db.Column(db.String(190), nullable=True)
+    extra_user_count = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

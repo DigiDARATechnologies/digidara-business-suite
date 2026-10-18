@@ -1,0 +1,93 @@
+import os
+import unittest
+from datetime import datetime, timedelta
+
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
+os.environ["SECRET_KEY"] = "test-super-admin-secret-key-over-32"
+os.environ["JWT_SECRET_KEY"] = "test-super-admin-jwt-key-over-32"
+
+from flask_jwt_extended import create_access_token
+
+from app import create_app
+from extensions import db
+from models import Tenant, User
+from models.billing import CrmSubscription
+from services.billing_usage_service import record_usage
+
+
+class SuperAdminTestCase(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app()
+        self.app.config.update(TESTING=True)
+        self.context = self.app.app_context()
+        self.context.push()
+        db.drop_all()
+        db.create_all()
+        internal = Tenant(id=1, name="DigiDARA", slug="digidara", status="active",
+                          plan_code="premium", subscription_status="exempt", billing_exempt=True)
+        customer = Tenant(id=2, name="Customer Co", slug="customer-co", status="active",
+                          plan_code="starter", subscription_status="active")
+        db.session.add_all([internal, customer])
+        db.session.flush()
+        self.super_admin = User(tenant_id=1, name="Internal Admin", email="digidaratechnologies@gmail.com",
+                                role="admin", is_active=1, email_verified_at=datetime.utcnow(), password_hash="x")
+        self.customer_admin = User(tenant_id=2, name="Customer", email="customer@example.com",
+                                   role="admin", is_active=1, email_verified_at=datetime.utcnow(), password_hash="x")
+        db.session.add_all([self.super_admin, self.customer_admin])
+        db.session.flush()
+        db.session.add(CrmSubscription(tenant_id=2, plan_code="starter", status="active"))
+        record_usage(2, "ai", "request")
+        db.session.commit()
+        self.client = self.app.test_client()
+        self.super_headers = {"Authorization": f"Bearer {create_access_token(identity=str(self.super_admin.id))}"}
+        self.customer_headers = {"Authorization": f"Bearer {create_access_token(identity=str(self.customer_admin.id))}"}
+
+    def tearDown(self):
+        db.session.remove()
+        db.drop_all()
+        self.context.pop()
+
+    def test_only_verified_internal_admin_can_list_all_tenants_and_emails(self):
+        denied = self.client.get("/api/super-admin/tenants", headers=self.customer_headers)
+        self.assertEqual(denied.status_code, 403)
+        response = self.client.get("/api/super-admin/tenants", headers=self.super_headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual({row["name"] for row in payload["tenants"]}, {"DigiDARA", "Customer Co"})
+        customer = next(row for row in payload["tenants"] if row["id"] == 2)
+        self.assertEqual(customer["emails"][0]["email"], "customer@example.com")
+        self.assertEqual(customer["payment"]["plan_code"], "starter")
+
+    def test_super_admin_can_change_plan_expiration_extra_users_and_suspend(self):
+        end = datetime.utcnow() + timedelta(days=45)
+        response = self.client.patch("/api/super-admin/tenants/2", headers=self.super_headers, json={
+            "plan_code": "pro", "subscription_status": "active",
+            "current_period_end": end.isoformat(), "extra_user_count": 4,
+            "tenant_status": "suspended",
+        })
+        self.assertEqual(response.status_code, 200)
+        tenant = db.session.get(Tenant, 2)
+        self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.extra_user_count, tenant.status),
+                         ("pro", "active", 4, "suspended"))
+
+    def test_super_admin_can_grant_and_remove_exemption(self):
+        response = self.client.patch("/api/super-admin/tenants/2", headers=self.super_headers,
+                                     json={"billing_exempt": True, "billing_exemption_reason": "Partner workspace"})
+        self.assertEqual(response.status_code, 200)
+        tenant = db.session.get(Tenant, 2)
+        self.assertTrue(tenant.billing_exempt)
+        self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.current_period_end), ("premium", "exempt", None))
+        response = self.client.patch("/api/super-admin/tenants/2", headers=self.super_headers,
+                                     json={"billing_exempt": False, "plan_code": "starter", "subscription_status": "active"})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(db.session.get(Tenant, 2).billing_exempt)
+
+    def test_super_admin_cannot_suspend_own_internal_tenant(self):
+        response = self.client.patch("/api/super-admin/tenants/1", headers=self.super_headers,
+                                     json={"tenant_status": "suspended"})
+        self.assertEqual(response.status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

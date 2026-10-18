@@ -25,7 +25,10 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
-        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.add(Tenant(
+            id=1, name="Test Tenant", slug="test-tenant", status="active",
+            plan_code="premium", subscription_status="active",
+        ))
         db.session.flush()
         user = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         user.set_password("Admin@1234")

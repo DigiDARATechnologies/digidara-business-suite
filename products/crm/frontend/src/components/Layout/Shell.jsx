@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar.jsx";
 import Topbar from "./Topbar.jsx";
+import OnboardingGuide from "../onboarding/OnboardingGuide.jsx";
 
 export default function Shell({ children }) {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const location = useLocation();
-  const usesSettingsTypography = location.pathname === "/settings" || location.pathname.startsWith("/settings/");
 
   useEffect(() => { setNavigationOpen(false); }, [location.pathname]);
   useEffect(() => {
@@ -24,6 +24,7 @@ export default function Shell({ children }) {
   return <div className={`shell ${navigationOpen ? "navigation-open" : ""}`}>
     <Sidebar open={navigationOpen} onClose={() => setNavigationOpen(false)} />
     <button className="sidebar-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavigationOpen(false)} />
-    <main><Topbar navigationOpen={navigationOpen} onMenuClick={() => setNavigationOpen(true)} /><div className={`content${usesSettingsTypography ? "" : " lead-font-scale"}`}>{children}</div></main>
+    <main><Topbar navigationOpen={navigationOpen} onMenuClick={() => setNavigationOpen(true)} /><div className="content lead-font-scale">{children}</div></main>
+    <OnboardingGuide />
   </div>;
 }
