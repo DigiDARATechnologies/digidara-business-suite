@@ -12,6 +12,7 @@ import { Skeleton } from "../components/ui/Skeleton";
 import type { CallLog } from "../types";
 import { formatDuration } from "../utils/formatDuration";
 import { callFullSummary, callQuickSummary } from "../utils/callSummary";
+import { inboundCallerLabel } from "../utils/callHeading";
 import { isLiveStatus, normalizedStatus, statusTone } from "../utils/statusBadge";
 import "./Calls.css";
 
@@ -55,6 +56,10 @@ export function Calls() {
     (customers.data || []).forEach((c) => map.set(c.id, c.name));
     return map;
   }, [customers.data]);
+  const customerPhones = useMemo(() => new Map((customers.data || []).map((c) => [c.id, c.phone])), [customers.data]);
+  const customerLabel = (log: CallLog, fallback: string) => inboundCallerLabel(
+    log.call_direction, customerPhones.get(log.customer_id || 0), fallback,
+  );
 
   const filtered = useMemo(() => {
     return logs
@@ -66,6 +71,7 @@ export function Calls() {
           callFullSummary(log),
           callQuickSummary(log),
           log.customer_id ? (customerMap.get(log.customer_id) || "") : "",
+          log.call_direction === "inbound" ? customerPhones.get(log.customer_id || 0) || "" : "",
         ]
           .join(" ")
           .toLowerCase();
@@ -83,7 +89,7 @@ export function Calls() {
         const tb = parsed(b.created_at)?.getTime() || 0;
         return tb - ta;
       });
-  }, [logs, search, statusFilter, directionFilter, alertsOnly, from, to, customerMap]);
+  }, [logs, search, statusFilter, directionFilter, alertsOnly, from, to, customerMap, customerPhones]);
 
   const uniqueStatuses = useMemo(
     () => Array.from(new Set(logs.map((log) => normalizedStatus(log.status, log.call_status)))).sort(),
@@ -127,7 +133,7 @@ export function Calls() {
               <span className="live-dot" />
               <span>
                 <strong className="block text-sm font-bold text-slate-900">
-                  {log.customer_id ? (customerMap.get(log.customer_id) || `Call #${log.id}`) : `Call #${log.id}`}
+                  {customerLabel(log, log.customer_id ? (customerMap.get(log.customer_id) || `Call #${log.id}`) : `Call #${log.id}`)}
                 </strong>
                 <small className="text-xs font-semibold text-amber-700">
                   LIVE · <LiveDuration createdAt={log.created_at} />
@@ -224,7 +230,7 @@ export function Calls() {
                   onClick={() => navigate(`/calls/${log.id}`)}
                 >
                   <td className="font-semibold text-slate-900">
-                    {log.customer_id ? (customerMap.get(log.customer_id) || `#${log.customer_id}`) : "--"}
+                    {customerLabel(log, log.customer_id ? (customerMap.get(log.customer_id) || `#${log.customer_id}`) : "--")}
                   </td>
                   <td>
                     <Badge tone={log.call_direction === "inbound" ? "blue" : "gray"}>
@@ -289,7 +295,7 @@ export function Calls() {
                 </span>
               </div>
               <p className="mt-2 font-semibold text-slate-900">
-                {log.customer_id ? (customerMap.get(log.customer_id) || `Call #${log.id}`) : `Call #${log.id}`}
+                {customerLabel(log, log.customer_id ? (customerMap.get(log.customer_id) || `Call #${log.id}`) : `Call #${log.id}`)}
               </p>
               <p className="mt-1 truncate text-xs text-slate-500">{callQuickSummary(log)}</p>
             </button>
@@ -370,7 +376,7 @@ export function Calls() {
               <div>
                 <p className="label">Customer</p>
                 <p className="font-semibold text-slate-900">
-                  {selected.customer_id ? (customerMap.get(selected.customer_id) || `#${selected.customer_id}`) : "--"}
+                  {customerLabel(selected, selected.customer_id ? (customerMap.get(selected.customer_id) || `#${selected.customer_id}`) : "--")}
                 </p>
               </div>
               <div>

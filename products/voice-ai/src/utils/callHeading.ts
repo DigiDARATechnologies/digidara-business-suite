@@ -1,3 +1,7 @@
+export function inboundCallerLabel(direction: string | null | undefined, phone: string | null | undefined, fallback: string): string {
+  return direction === "inbound" ? phone?.trim() || fallback : fallback;
+}
+
 export function callHeading(
   call: { id: number; call_direction?: string | null },
   customer?: { name?: string | null; phone?: string | null },
