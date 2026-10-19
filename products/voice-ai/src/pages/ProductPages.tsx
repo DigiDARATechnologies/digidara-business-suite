@@ -14,6 +14,7 @@ import type { LeadTier } from "../utils/leads";
 import { buildCallListFile } from "../utils/callQueue";
 import { Modal } from "../components/ui/Modal";
 import { callFullSummary } from "../utils/callSummary";
+import { callHeading } from "../utils/callHeading";
 import { isLiveStatus } from "../utils/statusBadge";
 import type { CallDirection, CampaignPayload, CallLog } from "../types";
 import { createAdmin } from "../api/auth";
@@ -147,6 +148,7 @@ export function LiveOperations(){const calls=useCallLogs(2000);const customers=u
 export function CallDetail(){
   const {id}=useParams();
   const q=useCallLog(id);
+  const customer=useCustomer(q.data?.customer_id || undefined);
   const [audio,setAudio]=useState("");
   const [audioError,setAudioError]=useState("");
   if(q.isLoading)return <Loading/>;
@@ -157,7 +159,11 @@ export function CallDetail(){
     catch(e){setAudioError(getErrorMessage(e))}
   }
   return <>
-    <Header title={`Call ${x.provider_call_id||x.call_sid||`#${x.id}`}`} description="Two-sided transcript, complete recording, outcome and measured provider usage."/>
+    <Header title={callHeading(x,customer.data)} description="Two-sided transcript, complete recording, outcome and measured provider usage."/>
+    <details className="mb-4 text-sm text-slate-500">
+      <summary className="cursor-pointer">Technical details</summary>
+      <p className="mt-2 break-all">Call ID: <span className="select-all font-mono">{x.provider_call_id||x.call_sid||`#${x.id}`}</span></p>
+    </details>
     <section className="metric-grid">
       <Metric label="Status" value={x.call_status||x.status||"—"} icon={Phone}/>
       <Metric label="Duration" value={`${x.duration||0}s`} icon={Clock3}/>
