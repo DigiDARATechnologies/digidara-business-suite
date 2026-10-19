@@ -14,7 +14,7 @@ from routes.account import issue_account_token
 
 class AccountLifecycleTest(unittest.TestCase):
  def setUp(self):
-  self.app=create_app();self.app.config.update(TESTING=True,SMTP_HOST='mail.example.invalid',SMTP_USER='sender@example.invalid',SMTP_PASS='fake',CRM_FRONTEND_URL='https://crm.example.invalid')
+  self.app=create_app();self.app.config.update(TESTING=True,SMTP_HOST='mail.example.invalid',SMTP_USER='sender@example.invalid',SMTP_PASS='fake',CRM_SUPPORT_EMAIL='sender@example.invalid',CRM_FRONTEND_URL='https://crm.example.invalid')
   self.ctx=self.app.app_context();self.ctx.push();db.drop_all();db.create_all()
   for tid in (1,2):
    db.session.add(Tenant(id=tid,name=str(tid),slug=str(tid)));db.session.flush();db.session.add(Role(tenant_id=tid,key='staff',label='Staff',is_system=1))
