@@ -49,6 +49,8 @@ sarvamai==0.1.30
 # Google Sheets and service-account integration
 gspread==6.2.1
 google-auth==2.56.2
+# Google's live streaming TTS RPC is gRPC, not the existing REST/httpx endpoint.
+google-cloud-texttospeech==2.38.0
 
 # ORM scaffolding (legacy models - not used by the active raw-SQL path)
 sqlalchemy==2.0.51

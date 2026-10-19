@@ -82,7 +82,7 @@ from app.services.elevenlabs_tts_service import (
     ElevenLabsSpeechSession,
     elevenlabs_tts_enabled,
 )
-from app.services.google_tts_service import GoogleSpeechSession, google_tts_enabled
+from app.services.google_tts_service import GoogleSpeechSession, GoogleTTSError, google_tts_enabled
 from app.services.cut_reply import continuation_instruction, is_backchannel
 
 
@@ -2051,6 +2051,21 @@ async def openai_realtime(
                         )
                         await session.speak(item.text)
                     except Exception as exc:
+                        if isinstance(exc, GoogleTTSError) and exc.audio_started:
+                            # A streamed sentence is already partly audible.
+                            # Replaying it through retry/backup duplicates speech.
+                            if item.timing_item_id:
+                                timing_for(item.timing_item_id)["tts_failure"] = {
+                                    "provider": "google", "reason": str(exc),
+                                    "retry_count": 0, "final_status": "partial_audio_error",
+                                }
+                                timing_for(item.timing_item_id).setdefault("terminal_status", "provider_error")
+                            if sarvam_session is not None:
+                                await sarvam_session.stop()
+                            sarvam_session = None
+                            sarvam_session_response_id = None
+                            print("[Google TTS] partial streaming audio failed; sentence not replayed")
+                            continue
                         # Same reasoning/backoff as before this refactor --
                         # only WHERE this runs (a dedicated worker instead
                         # of inline in from_openai()) has changed.
@@ -2066,6 +2081,19 @@ async def openai_realtime(
                             )
                             await session.speak(item.text)
                         except Exception as exc2:
+                            if isinstance(exc2, GoogleTTSError) and exc2.audio_started:
+                                if item.timing_item_id:
+                                    timing_for(item.timing_item_id)["tts_failure"] = {
+                                        "provider": "google", "reason": str(exc2),
+                                        "retry_count": 1, "final_status": "partial_audio_error",
+                                    }
+                                    timing_for(item.timing_item_id).setdefault("terminal_status", "provider_error")
+                                if sarvam_session is not None:
+                                    await sarvam_session.stop()
+                                sarvam_session = None
+                                sarvam_session_response_id = None
+                                print("[Google TTS] partial streaming retry failed; sentence not replayed")
+                                continue
                             print(f"[Sarvam TTS] retry failed; retaining sentence failure in telemetry | error={exc2}")
                             if item.timing_item_id:
                                 timing_for(item.timing_item_id)["tts_failure"] = {

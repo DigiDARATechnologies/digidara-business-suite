@@ -8,13 +8,11 @@ Mirrors ElevenLabsSpeechSession's public interface (on_chunk,
 should_continue, start()/speak()/finish()/stop()) so the realtime call
 pipeline and the greeting pre-generation can hold either object.
 
-Google's synthesize endpoint is request/response, not a socket: each
-speak() is one HTTPS request for one sentence (sentences already arrive one
-at a time from the realtime bridge), returning 8 kHz mu-law -- the format
-Plivo plays -- so no transcoding is needed. Audio is forwarded in small
-frames and should_continue() is checked between frames, so a barge-in
-stops playback within ~100 ms even though the sentence was synthesized
-whole.
+Live speak() uses Google's bidirectional streaming RPC for each sentence,
+forwarding headerless 8 kHz mu-law audio as responses arrive. The existing
+sentence queue is unchanged. A gRPC channel is reused across sentences;
+each RPC has a finite input and deadline. The REST helper remains available
+for callers that explicitly need a completed audio buffer.
 
 Settings:
   GOOGLE_TTS_API_KEY            API key with the Cloud Text-to-Speech API enabled
@@ -95,7 +93,36 @@ def strip_wav_header(audio: bytes) -> bytes:
 
 
 class GoogleTTSError(Exception):
-    pass
+    def __init__(self, message: str, *, audio_started: bool = False):
+        super().__init__(message)
+        self.audio_started = audio_started
+
+
+def _streaming_client():
+    # Lazy imports keep the other providers independent of Google SDK startup.
+    from google.api_core.client_options import ClientOptions
+    from google.cloud import texttospeech_v1 as tts
+    return tts.TextToSpeechAsyncClient(
+        client_options=ClientOptions(api_key=_setting("GOOGLE_TTS_API_KEY")),
+    )
+
+
+async def _streaming_requests(text: str, language: str):
+    from google.cloud import texttospeech_v1 as tts
+    request = build_request(text, language)
+    audio = request["audioConfig"]
+    config = tts.StreamingSynthesizeConfig(
+        voice=tts.VoiceSelectionParams(
+            name=request["voice"]["name"], language_code=request["voice"]["languageCode"],
+        ),
+        streaming_audio_config=tts.StreamingAudioConfig(
+            audio_encoding=tts.AudioEncoding.MULAW,
+            sample_rate_hertz=SAMPLE_RATE,
+            **({"speaking_rate": audio["speakingRate"]} if "speakingRate" in audio else {}),
+        ),
+    )
+    yield tts.StreamingSynthesizeRequest(streaming_config=config)
+    yield tts.StreamingSynthesizeRequest(input=tts.StreamingSynthesisInput(text=text))
 
 
 def build_request(text: str, language: str) -> dict:
@@ -148,7 +175,8 @@ class GoogleSpeechSession:
         self.on_chunk = on_chunk
         self.should_continue = should_continue
         self.language = language
-        self._client: Optional[httpx.AsyncClient] = None
+        self._client = None
+        self._speak_task: Optional[asyncio.Task] = None
         self._stopped = False
 
     @property
@@ -158,8 +186,9 @@ class GoogleSpeechSession:
     async def start(self) -> None:
         if not _setting("GOOGLE_TTS_API_KEY"):
             raise GoogleTTSError("GOOGLE_TTS_API_KEY is not set")
-        # One keep-alive HTTPS client per session avoids a TLS handshake per sentence.
-        self._client = httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS)
+        if self._stopped or self._client is not None:
+            return
+        self._client = _streaming_client()
 
     async def speak(self, text: str) -> None:
         if self._stopped or not self.should_continue():
@@ -169,12 +198,49 @@ class GoogleSpeechSession:
             return
         if self._client is None:
             await self.start()
-        audio = await synthesize_mulaw(spoken, self.language, client=self._client)
-        for i in range(0, len(audio), FRAME_BYTES):
-            if self._stopped or not self.should_continue():
-                return
-            await self.on_chunk(audio[i:i + FRAME_BYTES])
-            await asyncio.sleep(0)
+        task = asyncio.create_task(self._stream_sentence(spoken))
+        self._speak_task = task
+        try:
+            await task
+        except asyncio.CancelledError:
+            if not self._stopped:
+                raise
+        finally:
+            if self._speak_task is task:
+                self._speak_task = None
+
+    async def _stream_sentence(self, text: str) -> None:
+        stream = None
+        audio_started = False
+        try:
+            stream = await self._client.streaming_synthesize(
+                requests=_streaming_requests(text, self.language),
+                timeout=REQUEST_TIMEOUT_SECONDS, retry=None,
+            )
+            async for response in stream:
+                audio = response.audio_content
+                for i in range(0, len(audio), FRAME_BYTES):
+                    if self._stopped or not self.should_continue():
+                        return
+                    # Set before the callback: a transport error may occur after
+                    # the caller has already received some audio.
+                    audio_started = True
+                    await self.on_chunk(audio[i:i + FRAME_BYTES])
+                    await asyncio.sleep(0)
+            if not audio_started and not self._stopped and self.should_continue():
+                raise GoogleTTSError("Google streaming TTS returned no audio")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Google errors can contain request details/API keys. The caller's
+            # existing recovery logger must receive a safe error string.
+            raise GoogleTTSError(
+                f"Google streaming TTS failed ({type(exc).__name__})",
+                audio_started=audio_started,
+            ) from None
+        finally:
+            if stream is not None:
+                stream.cancel()
 
     async def finish(self) -> None:
         await self._close()
@@ -184,9 +250,13 @@ class GoogleSpeechSession:
         await self._close()
 
     async def _close(self) -> None:
+        task = self._speak_task
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         client, self._client = self._client, None
         if client is not None:
             try:
-                await client.aclose()
+                await client.transport.close()
             except Exception:
                 pass
