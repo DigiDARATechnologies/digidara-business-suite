@@ -94,16 +94,16 @@ export default function PlanBilling({ isAdmin, setToast }) {
 
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const subscribe = async (code) => {
+  const subscribe = async (code, selectedExtraUsers = Number(extraUsers[code] || 0)) => {
     setBusy(code);
     try {
       if (["active", "past_due"].includes(sub?.status)) {
-        const { data } = await api.post("/billing/upgrade", { plan_code: code, extra_users: Number(extraUsers[code] || 0) });
+        const { data } = await api.post("/billing/upgrade", { plan_code: code, extra_users: Number(selectedExtraUsers) });
         setToast({ type: "success", message: data.message || "Your plan has been upgraded." });
         await load();
         return;
       }
-      const { data } = await api.post("/billing/checkout", { plan_code: code, extra_users: Number(extraUsers[code] || 0) });
+      const { data } = await api.post("/billing/checkout", { plan_code: code, extra_users: Number(selectedExtraUsers) });
       await loadCheckoutScript();
       new window.Razorpay({
         key: data.razorpay_key_id,
@@ -115,6 +115,19 @@ export default function PlanBilling({ isAdmin, setToast }) {
       }).open();
     } catch (error) {
       setToast({ type: "error", message: error?.response?.data?.message || error.message || "Checkout failed" });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const addSeats = async (additionalUsers) => {
+    setBusy("seats");
+    try {
+      const { data } = await api.post("/billing/seats", { additional_users: Number(additionalUsers) });
+      setToast({ type: "success", message: data.message || "Employee seats added." });
+      await load();
+    } catch (error) {
+      setToast({ type: "error", message: error?.response?.data?.message || "Could not add employee seats" });
     } finally {
       setBusy("");
     }
@@ -172,6 +185,18 @@ export default function PlanBilling({ isAdmin, setToast }) {
 
   return (
     <div className="settings-stack">
+      {sub.payment_test_mode && (
+        <div className="access-denied" role="status">
+          <strong>Razorpay Test Mode</strong>
+          <span>{sub.payment_test_amount_paise ? `Every plan and employee-seat checkout is ${rupees(sub.payment_test_amount_paise)}. ` : "Test payments are enabled. "}No real money is charged.</span>
+        </div>
+      )}
+      {sub.payment_live_validation_mode && (
+        <div className="access-denied" role="alert">
+          <strong>LIVE ₹1 validation</strong>
+          <span>This is a real recurring Razorpay payment of {rupees(sub.payment_live_validation_amount_paise)}. Disable validation mode and replace the Razorpay plan IDs before accepting customers.</span>
+        </div>
+      )}
       {UPGRADE_LABELS[requestedUpgrade] && (
         <div className="access-denied" role="status">
           <strong>Upgrade required</strong>
@@ -238,7 +263,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
             <span>Additional monthly cost</span>
             <strong>{rupees(current.extra_user_paise * Number(extraUsers[sub.plan_code] || requestedExtraUsers))}</strong>
           </div>
-          {isAdmin ? <Button onClick={() => setToast({ type: "info", message: "Extra-user billing is ready. Payment and seat activation will be enabled when Razorpay is connected." })}>Add {extraUsers[sub.plan_code] || requestedExtraUsers} extra user{Number(extraUsers[sub.plan_code] || requestedExtraUsers) === 1 ? "" : "s"}</Button> : <small className="credential-note">Ask an admin to add paid users.</small>}
+          {isAdmin ? <Button disabled={!!busy || !sub.online_payment} onClick={() => paidLive ? addSeats(extraUsers[sub.plan_code] || requestedExtraUsers) : subscribe(sub.plan_code, extraUsers[sub.plan_code] || requestedExtraUsers)}>{busy === "seats" ? "Adding seats..." : paidLive ? `Add ${extraUsers[sub.plan_code] || requestedExtraUsers} extra user${Number(extraUsers[sub.plan_code] || requestedExtraUsers) === 1 ? "" : "s"}` : `Choose ${current.name} with extra users`}</Button> : <small className="credential-note">Ask an admin to add paid users.</small>}
         </Card>
       )}
 
@@ -252,11 +277,12 @@ export default function PlanBilling({ isAdmin, setToast }) {
 
       <div className="billing-plans">
         {plans.map((plan) => {
-          const isCurrent = live && plan.code === sub.plan_code;
-          const seatCount = Number(extraUsers[plan.code] || 0);
+          const isCurrent = ["active", "past_due", "testing"].includes(sub.status) && plan.code === sub.plan_code;
+          const seatCount = Number(extraUsers[plan.code] ?? (plan.code === sub.plan_code ? requestedExtraUsers : 0));
           const totalPrice = plan.price_paise + seatCount * plan.extra_user_paise;
           const presentation = planPresentation(plan);
           const isUpgradeTarget = plan.code === nextUpgrade;
+          const canChoosePlan = isAdmin && (paidLive ? isUpgradeTarget : !["exempt", "testing"].includes(sub.status));
           return (
             <Card key={plan.code} className={`billing-plan ${plan.code === "pro" ? "recommended" : ""} ${plan.code === highlightedUpgrade ? "upgrade-target" : ""}`}>
               <div className="integration-head"><div><h2>{plan.name}</h2></div>{plan.code === "pro" && <Badge tone="teal">Recommended</Badge>}</div>
@@ -264,11 +290,11 @@ export default function PlanBilling({ isAdmin, setToast }) {
               <p><strong>{plan.users} users including admin</strong><br />Extra user: {rupees(plan.extra_user_paise)} / month</p>
               {presentation.heading && <h3>{presentation.heading}</h3>}
               <ul>{presentation.items.map((item) => <li key={item}>{item}</li>)}</ul>
-              {isUpgradeTarget && isAdmin && <label className="credential-note">Extra users
+              {canChoosePlan && <label className="credential-note">Extra users
                 <input type="number" min="0" max="100" value={seatCount} disabled={!!busy || !sub.online_payment}
                   onChange={(event) => setExtraUsers((old) => ({ ...old, [plan.code]: Math.max(0, Math.min(100, Number(event.target.value) || 0)) }))} />
               </label>}
-              {isCurrent ? <Button variant="secondary" disabled>Current plan</Button> : isUpgradeTarget && isAdmin ? (
+              {isCurrent ? <Button variant="secondary" disabled>Current plan</Button> : canChoosePlan ? (
                 <Button disabled={!!busy} onClick={() => {
                   if (sub.test_upgrade_enabled && plan.code === "premium") {
                     enableTestPremium();
@@ -278,9 +304,9 @@ export default function PlanBilling({ isAdmin, setToast }) {
                     window.location.assign("/support");
                     return;
                   }
-                  subscribe(plan.code);
+                  subscribe(plan.code, seatCount);
                 }}>
-                  {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? (paidLive ? "Upgrading plan..." : "Opening checkout...") : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Premium access" : sub.online_payment ? `Upgrade to ${plan.name}` : "Contact support to upgrade"}
+                  {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? (paidLive ? "Upgrading plan..." : "Opening checkout...") : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Premium access" : sub.online_payment ? `${sub.payment_test_mode ? "Test" : sub.payment_live_validation_mode ? "Live validate" : paidLive ? "Upgrade to" : "Choose"} ${plan.name}${sub.payment_test_amount_paise ? ` · ${rupees(sub.payment_test_amount_paise)}` : sub.payment_live_validation_amount_paise ? ` · ${rupees(sub.payment_live_validation_amount_paise)}` : ""}` : "Contact support to upgrade"}
                 </Button>
               ) : isUpgradeTarget ? <small className="credential-note">Ask an admin to upgrade to {plan.name}.</small> : null}
             </Card>

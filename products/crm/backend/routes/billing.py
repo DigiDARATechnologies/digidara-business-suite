@@ -68,6 +68,10 @@ def subscription():
         "usage": plan_service.usage(tenant.id),
         "online_payment": razorpay_service.checkout_ready(),
         "online_payment_message": razorpay_service.checkout_unavailable_reason(),
+        "payment_test_mode": razorpay_service.test_mode(),
+        "payment_test_amount_paise": razorpay_service.checkout_amount_paise(0) if razorpay_service.test_mode() else None,
+        "payment_live_validation_mode": razorpay_service.live_validation_mode(),
+        "payment_live_validation_amount_paise": razorpay_service.checkout_amount_paise(0) if razorpay_service.live_validation_mode() else None,
         "test_upgrade_enabled": razorpay_service.test_upgrade_enabled(),
         "extra_user_count": max(0, int(getattr(tenant, "extra_user_count", 0) or 0)),
         "provider_usage": month_summary(tenant.id),
@@ -124,15 +128,16 @@ def checkout():
         if extra_users:
             catalog = plan_service.PLANS[code]
             price_paise = catalog["price_paise"] + extra_users * catalog["extra_user_paise"]
+            provider_price_paise = razorpay_service.checkout_amount_paise(price_paise)
             variant = CrmPlanVariant.query.filter_by(
-                plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+                plan_code=code, extra_user_count=extra_users, price_paise=provider_price_paise,
             ).first()
             if not variant:
                 created_plan = razorpay_service.create_plan(
                     f"{code}-plus-{extra_users}-users", f"{catalog['name']} + {extra_users} extra users", price_paise,
                 )
                 variant = CrmPlanVariant(
-                    plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+                    plan_code=code, extra_user_count=extra_users, price_paise=provider_price_paise,
                     razorpay_plan_id=created_plan["id"],
                 )
                 db.session.add(variant)
@@ -199,8 +204,9 @@ def upgrade():
     if extra_users:
         catalog = plan_service.PLANS[code]
         price_paise = catalog["price_paise"] + extra_users * catalog["extra_user_paise"]
+        provider_price_paise = razorpay_service.checkout_amount_paise(price_paise)
         variant = CrmPlanVariant.query.filter_by(
-            plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+            plan_code=code, extra_user_count=extra_users, price_paise=provider_price_paise,
         ).first()
         if not variant:
             try:
@@ -210,7 +216,7 @@ def upgrade():
             except razorpay_service.RazorpayError as exc:
                 return jsonify({"message": str(exc)}), 502
             variant = CrmPlanVariant(
-                plan_code=code, extra_user_count=extra_users, price_paise=price_paise,
+                plan_code=code, extra_user_count=extra_users, price_paise=provider_price_paise,
                 razorpay_plan_id=created_plan["id"],
             )
             db.session.add(variant)
@@ -241,6 +247,80 @@ def upgrade():
         "message": f"Your workspace is now on the {plan_service.PLANS[code]['name']} plan.",
         "plan_code": code,
         "status": tenant.subscription_status,
+    })
+
+
+@bp.post("/seats")
+@admin_required
+def add_seats():
+    """Add recurring employee seats to the current paid subscription."""
+    if not razorpay_service.checkout_ready():
+        return jsonify({"message": razorpay_service.CHECKOUT_CLOSED_MESSAGE}), 503
+    payload = request.get_json(silent=True) or {}
+    try:
+        additional_users = int(payload.get("additional_users") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"message": "Additional users must be a whole number"}), 400
+    if additional_users < 1 or additional_users > 100:
+        return jsonify({"message": "You can add between 1 and 100 users at a time"}), 400
+
+    tenant = db.session.get(Tenant, current_tenant_id())
+    current = plan_service.state(tenant)
+    if current["status"] not in {"active", "past_due"}:
+        return jsonify({"message": "Employee seats can be added only to an active paid plan."}), 409
+    code = current["plan_code"]
+    total_extra_users = max(0, int(getattr(tenant, "extra_user_count", 0) or 0)) + additional_users
+    if total_extra_users > 100:
+        return jsonify({"message": "A plan can have at most 100 extra users"}), 400
+
+    subscription_row = CrmSubscription.query.filter(
+        CrmSubscription.tenant_id == tenant.id,
+        CrmSubscription.status.in_(["active", "authenticated", "pending"]),
+    ).order_by(CrmSubscription.id.desc()).first()
+    if not subscription_row or not subscription_row.razorpay_subscription_id:
+        return jsonify({"message": "The active subscription could not be found. Contact support before adding users."}), 409
+
+    catalog = plan_service.PLANS[code]
+    price_paise = catalog["price_paise"] + total_extra_users * catalog["extra_user_paise"]
+    provider_price_paise = razorpay_service.checkout_amount_paise(price_paise)
+    variant = CrmPlanVariant.query.filter_by(
+        plan_code=code, extra_user_count=total_extra_users, price_paise=provider_price_paise,
+    ).first()
+    try:
+        if not variant:
+            created_plan = razorpay_service.create_plan(
+                f"{code}-plus-{total_extra_users}-users",
+                f"{catalog['name']} + {total_extra_users} extra users",
+                price_paise,
+            )
+            variant = CrmPlanVariant(
+                plan_code=code, extra_user_count=total_extra_users, price_paise=provider_price_paise,
+                razorpay_plan_id=created_plan["id"],
+            )
+            db.session.add(variant)
+            db.session.flush()
+        changed = razorpay_service.update_subscription(
+            subscription_row.razorpay_subscription_id, variant.razorpay_plan_id,
+        )
+    except razorpay_service.RazorpayError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 502
+
+    remote_status = changed.get("status") or subscription_row.status
+    period_end = datetime.utcfromtimestamp(changed["current_end"]) if changed.get("current_end") else tenant.current_period_end
+    subscription_row.extra_user_count = total_extra_users
+    subscription_row.status = remote_status
+    subscription_row.current_period_end = period_end
+    tenant.extra_user_count = total_extra_users
+    tenant.current_period_end = period_end
+    tenant.subscription_status = "active" if remote_status in _GRANTS_PLAN else _STATUS.get(remote_status, tenant.subscription_status)
+    log_activity(current_user().id, "billing_employee_seats_added", "subscription", subscription_row.id, str(additional_users))
+    db.session.add_all([subscription_row, tenant])
+    db.session.commit()
+    return jsonify({
+        "message": f"{additional_users} employee seat{'s' if additional_users != 1 else ''} added successfully.",
+        "extra_user_count": total_extra_users,
+        "user_limit": catalog["users"] + total_extra_users,
     })
 
 

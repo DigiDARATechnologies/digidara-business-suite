@@ -28,6 +28,36 @@ def key_id() -> str:
     return _env("RAZORPAY_KEY_ID")
 
 
+def test_mode() -> bool:
+    return key_id().startswith("rzp_test_")
+
+
+def live_validation_mode() -> bool:
+    """Explicit opt-in for a real low-value production validation payment."""
+    flag = os.getenv("BILLING_LIVE_VALIDATION_ENABLED", "").strip().lower()
+    return key_id().startswith("rzp_live_") and flag in {"1", "true", "yes", "on"}
+
+
+def checkout_amount_paise(catalog_amount_paise: int) -> int:
+    """Return the amount sent to Razorpay.
+
+    A fixed low amount is supported only with Razorpay test keys. This keeps
+    the catalogue and production prices unchanged while allowing every plan
+    and seat combination to be exercised end-to-end.
+    """
+    raw = ""
+    if test_mode():
+        raw = os.getenv("BILLING_TEST_AMOUNT_PAISE", "").strip()
+    elif live_validation_mode():
+        raw = os.getenv("BILLING_LIVE_VALIDATION_AMOUNT_PAISE", "").strip()
+    if not raw:
+        return catalog_amount_paise
+    try:
+        return max(100, int(raw))
+    except ValueError:
+        return catalog_amount_paise
+
+
 def checkout_enabled() -> bool:
     """Online checkout is off while Razorpay runs on test keys (a test card would
     otherwise activate a real plan for free). BILLING_CHECKOUT_ENABLED overrides."""
@@ -81,7 +111,7 @@ def _call(method: str, path: str, payload: dict | None = None) -> dict[str, Any]
 def create_plan(code: str, name: str, amount_paise: int) -> dict[str, Any]:
     return _call("POST", "/plans", {
         "period": "monthly", "interval": 1,
-        "item": {"name": f"DigiDARA CRM {name}", "amount": amount_paise, "currency": "INR"},
+        "item": {"name": f"DigiDARA CRM {name}", "amount": checkout_amount_paise(amount_paise), "currency": "INR"},
         "notes": {"product": "crm", "plan_code": code},
     })
 

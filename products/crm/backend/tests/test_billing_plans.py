@@ -150,8 +150,30 @@ class BillingTestCase(unittest.TestCase):
         self.assertTrue(plan_service.state(self.tenant)["limits"]["ai_chat"])
         update_subscription.assert_called_once_with("sub_pro", "plan_premium")
 
+    @patch("services.razorpay_service.checkout_ready", return_value=True)
+    @patch("services.razorpay_service.update_subscription")
+    @patch("services.razorpay_service.create_plan")
+    def test_active_plan_can_add_recurring_employee_seats(self, create_plan, update_subscription, _checkout_ready):
+        self._plan("starter")
+        db.session.add(CrmSubscription(tenant_id=7, plan_code="starter", razorpay_subscription_id="sub_basic",
+                                       status="active", current_period_end=self.tenant.current_period_end))
+        db.session.commit()
+        create_plan.return_value = {"id": "plan_basic_plus_2"}
+        update_subscription.return_value = {
+            "id": "sub_basic", "status": "active", "current_end": int(self.tenant.current_period_end.timestamp()),
+        }
+
+        response = self.client.post("/api/billing/seats", headers=self.headers, json={"additional_users": 2})
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        db.session.refresh(self.tenant)
+        self.assertEqual((self.tenant.extra_user_count, response.get_json()["user_limit"]), (2, 5))
+        create_plan.assert_called_once_with("starter-plus-2-users", "Basic + 2 extra users", 159_700)
+        update_subscription.assert_called_once_with("sub_basic", "plan_basic_plus_2")
+
     @patch("services.razorpay_service.test_upgrade_enabled", return_value=True)
-    def test_admin_can_enable_testing_only_premium(self, _test_upgrade_enabled):
+    @patch("services.razorpay_service.configured", return_value=False)
+    def test_admin_can_enable_testing_only_premium(self, _configured, _test_upgrade_enabled):
         self._plan("pro", status="trialing")
 
         response = self.client.post(
