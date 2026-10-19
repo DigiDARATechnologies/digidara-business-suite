@@ -454,6 +454,15 @@ def download_document(id, document_id):
 def update(id):
     customer = scoped().filter_by(id=id).first_or_404()
     data = request.get_json() or {}
+    for field in ("name", "phone", "service"):
+        if field in data and not str(data[field] or "").strip():
+            return jsonify({"message": f"{field.replace('_', ' ').title()} is required."}), 400
+    for field in ("name", "phone", "email", "company", "service", "notes"):
+        if field in data:
+            value = data[field]
+            data[field] = value.strip() if isinstance(value, str) else value
+    if "status" in data and data["status"] not in {"active", "followup", "inactive"}:
+        return jsonify({"message": "Select a valid relationship status."}), 400
     error = validate_customer_references(data, customer.tenant_id)
     if error:
         return jsonify({"message": error}), 400
@@ -462,10 +471,14 @@ def update(id):
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
     update_model(customer, data, ALLOWED)
-    apply_custom_values(customer, {"custom_fields": data["custom_fields"]})
+    if "custom_fields" in data:
+        apply_custom_values(customer, {"custom_fields": data["custom_fields"]})
     normalize_rating(customer)
-    if data.get("last_contact"):
-        customer.last_contact = parse_date(data["last_contact"])
+    if "last_contact" in data:
+        try:
+            customer.last_contact = parse_date(data["last_contact"]) if data["last_contact"] else None
+        except (TypeError, ValueError):
+            return jsonify({"message": "Last contacted must be a valid date."}), 400
     log_activity(current_user().id, "customer_updated", "customer", customer.id, customer.name)
     db.session.commit()
     return jsonify(customer.to_dict())

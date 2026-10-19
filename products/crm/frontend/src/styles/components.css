@@ -3398,6 +3398,11 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
 .list-pagination button { display: inline-flex; min-height: 36px; align-items: center; gap: 5px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); color: var(--text); font-weight: 900; }
 .list-pagination button:disabled { opacity: .45; }
 .customer-update-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.customer-edit-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.customer-edit-head h3 { margin: 0; }
+.customer-edit-form { padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface2); }
+.customer-edit-form .wide { grid-column: 1 / -1; }
+.customer-edit-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .next-action { padding: 14px; border-left: 4px solid var(--teal); border-radius: 8px; background: var(--teal-light); }
 .next-action p { margin: 5px 0 0; color: var(--text); }
 .customer-section h3 { margin: 8px 0 2px; color: var(--ink); font-size: 14px; }

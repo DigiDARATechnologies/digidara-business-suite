@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconChevronLeft, IconChevronRight, IconDownload, IconSearch } from "@tabler/icons-react";
+import { IconChevronLeft, IconChevronRight, IconDownload, IconEdit, IconSearch } from "@tabler/icons-react";
 import { useSearchParams } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
@@ -43,11 +43,18 @@ export default function Customers() {
   const [toast, setToast] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [configuration, setConfiguration] = useState(null);
-  const [customValues, setCustomValues] = useState({});
+  const [editingCustomer, setEditingCustomer] = useState(false);
+  const [editForm, setEditForm] = useState({});
+  const [savingCustomer, setSavingCustomer] = useState(false);
+  const [assignees, setAssignees] = useState([]);
   const customerFields = configuration?.entities?.customers?.fields || [];
+  const canAssignCustomer = can(user, "leads", "assign");
   const customFilterKey = JSON.stringify(Object.entries(filters).filter(([key]) => key.startsWith("cf_")));
   useEffect(() => { api.get("/settings/lead-customization").then(({ data }) => setConfiguration(data)).catch(() => setToast({ type: "error", message: "Could not load customer fields" })); }, []);
-  useEffect(() => { setCustomValues((customer360?.customer || selected)?.custom_fields || {}); }, [customer360, selected]);
+  useEffect(() => {
+    if (!canAssignCustomer) return;
+    api.get("/leads/assignees").then(({ data }) => setAssignees(data)).catch(() => setToast({ type: "error", message: "Could not load staff list" }));
+  }, [canAssignCustomer]);
 
   const load = () => {
     setLoading(true);
@@ -96,10 +103,53 @@ export default function Customers() {
       .finally(() => setExporting(false));
   };
 
-  const updateCustomer = (changes) => {
-    api.put(`/customers/${current.id}`, changes)
-      .then(() => { setToast({ type: "success", message: "Customer updated" }); reload360(); load(); })
-      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Customer update failed" }));
+  const startCustomerEdit = () => {
+    setEditForm({
+      name: current.name || "",
+      phone: current.phone || "",
+      email: current.email || "",
+      company: current.company || "",
+      service: current.service || "",
+      value: current.value ?? 0,
+      status: current.status || "active",
+      assigned_to: current.assigned_to ? String(current.assigned_to) : "",
+      last_contact: current.last_contact || "",
+      rating: current.rating ? String(current.rating) : "",
+      notes: current.notes || "",
+      custom_fields: { ...(current.custom_fields || {}) },
+    });
+    setEditingCustomer(true);
+  };
+
+  const saveCustomer = (event) => {
+    event.preventDefault();
+    if (savingCustomer) return;
+    setSavingCustomer(true);
+    const payload = {
+      name: editForm.name?.trim(),
+      phone: editForm.phone?.trim(),
+      email: editForm.email?.trim() || null,
+      company: editForm.company?.trim() || null,
+      service: editForm.service?.trim(),
+      value: Number(editForm.value || 0),
+      status: editForm.status,
+      last_contact: editForm.last_contact || null,
+      rating: editForm.rating ? Number(editForm.rating) : null,
+      notes: editForm.notes?.trim() || null,
+      custom_fields: applicableValues(customerFields, editForm.custom_fields || {}),
+    };
+    if (canAssignCustomer) payload.assigned_to = editForm.assigned_to ? Number(editForm.assigned_to) : null;
+    api.put(`/customers/${current.id}`, payload)
+      .then(({ data }) => {
+        setCustomer360((old) => old ? { ...old, customer: data } : old);
+        setSelected(data);
+        setEditingCustomer(false);
+        setToast({ type: "success", message: "Customer details saved to the database" });
+        load();
+        reload360();
+      })
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Customer update failed" }))
+      .finally(() => setSavingCustomer(false));
   };
 
   const addNote = (event) => {
@@ -176,7 +226,7 @@ export default function Customers() {
     </div>
     {pagination.pages > 1 && <div className="list-pagination"><span>{pagination.total} customers</span><div><button disabled={filters.page <= 1} onClick={() => setFilter({ page: filters.page - 1 })}><IconChevronLeft size={16} />Previous</button><strong>Page {filters.page} of {pagination.pages}</strong><button disabled={filters.page >= pagination.pages} onClick={() => setFilter({ page: filters.page + 1 })}>Next<IconChevronRight size={16} /></button></div></div>}
 
-    <Drawer open={Boolean(selected)} title={current?.name || "Customer"} onClose={() => setSelected(null)}>
+    <Drawer open={Boolean(selected)} title={current?.name || "Customer"} onClose={() => { setEditingCustomer(false); setSelected(null); }}>
       {selected && <div className="customer-360">
         {loading360 && <div className="skeleton table-skeleton" />}
         {!loading360 && current && <>
@@ -187,10 +237,26 @@ export default function Customers() {
           {tab360 === "overview" && <div className="customer-section">
             <div className="customer-metrics"><div><strong>{customer360?.health?.open_tasks || 0}</strong><span>Open tasks</span></div><div><strong>{customer360?.health?.overdue_tasks || 0}</strong><span>Overdue</span></div><div><strong>{customer360?.health?.message_count || 0}</strong><span>Messages</span></div></div>
             <div className="next-action"><strong>Next action</strong><p>{customer360?.ai_summary?.next_action || "No pending action"}</p></div>
-            {can(user, "customers", "update") && <div className="customer-update-grid"><label className="field"><span>Relationship status</span><select value={current.status} onChange={(event) => updateCustomer({ status: event.target.value })}><option value="active">Active</option><option value="followup">Follow-up needed</option><option value="inactive">Inactive</option></select></label><label className="field"><span>Last contacted</span><input type="date" value={current.last_contact || ""} onChange={(event) => updateCustomer({ last_contact: event.target.value })} /></label></div>}
-            <p><strong>Relationship notes:</strong> {current.notes || "No relationship summary added."}</p>
-            <CustomFields fields={customerFields} values={current.custom_fields || {}} details />
-            {can(user, "customers", "update") && customerFields.some((field) => field.active !== false) && <form className="form-grid" onSubmit={(event) => { event.preventDefault(); updateCustomer({ custom_fields: applicableValues(customerFields, customValues) }); }}><CustomFields fields={customerFields} values={customValues} onChange={(key, value) => setCustomValues((old) => ({ ...old, [key]: value }))} /><Button>Save customer fields</Button></form>}
+            <div className="customer-edit-head"><h3>Customer details</h3>{can(user, "customers", "update") && !editingCustomer && <Button variant="secondary" type="button" onClick={startCustomerEdit}><IconEdit size={16} />Edit all fields</Button>}</div>
+            {editingCustomer ? <form className="form-grid customer-edit-form" onSubmit={saveCustomer}>
+              <label className="field"><span>Name *</span><input value={editForm.name || ""} onChange={(event) => setEditForm((old) => ({ ...old, name: event.target.value }))} required /></label>
+              <label className="field"><span>Phone *</span><input value={editForm.phone || ""} onChange={(event) => setEditForm((old) => ({ ...old, phone: event.target.value }))} required /></label>
+              <label className="field"><span>Email</span><input type="email" value={editForm.email || ""} onChange={(event) => setEditForm((old) => ({ ...old, email: event.target.value }))} /></label>
+              <label className="field"><span>Company</span><input value={editForm.company || ""} onChange={(event) => setEditForm((old) => ({ ...old, company: event.target.value }))} /></label>
+              <label className="field"><span>Service *</span><input value={editForm.service || ""} onChange={(event) => setEditForm((old) => ({ ...old, service: event.target.value }))} required /></label>
+              <label className="field"><span>Customer value</span><input type="number" min="0" step="1" value={editForm.value ?? 0} onChange={(event) => setEditForm((old) => ({ ...old, value: event.target.value }))} /></label>
+              <label className="field"><span>Relationship status</span><select value={editForm.status || "active"} onChange={(event) => setEditForm((old) => ({ ...old, status: event.target.value }))}><option value="active">Active</option><option value="followup">Follow-up needed</option><option value="inactive">Inactive</option></select></label>
+              <label className="field"><span>Last contacted</span><input type="date" value={editForm.last_contact || ""} onChange={(event) => setEditForm((old) => ({ ...old, last_contact: event.target.value }))} /></label>
+              <label className="field"><span>Rating</span><select value={editForm.rating || ""} onChange={(event) => setEditForm((old) => ({ ...old, rating: event.target.value }))}><option value="">Not rated</option>{[1, 2, 3, 4, 5].map((rating) => <option value={rating} key={rating}>{rating} / 5</option>)}</select></label>
+              {canAssignCustomer && <label className="field"><span>Assigned staff</span><select value={editForm.assigned_to || ""} onChange={(event) => setEditForm((old) => ({ ...old, assigned_to: event.target.value }))}><option value="">Unassigned</option>{current.assigned_to && !assignees.some((staff) => staff.id === current.assigned_to) && <option value={current.assigned_to}>{current.assigned_name || "Current assignee"}</option>}{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label>}
+              <label className="field wide"><span>Relationship notes</span><textarea value={editForm.notes || ""} onChange={(event) => setEditForm((old) => ({ ...old, notes: event.target.value }))} /></label>
+              {customerFields.some((field) => field.active !== false) && <div className="wide"><CustomFields fields={customerFields} values={editForm.custom_fields || {}} onChange={(key, value) => setEditForm((old) => ({ ...old, custom_fields: { ...(old.custom_fields || {}), [key]: value } }))} /></div>}
+              <div className="wide customer-edit-actions"><Button type="submit" disabled={savingCustomer}>{savingCustomer ? "Saving..." : "Save all changes"}</Button><Button variant="secondary" type="button" disabled={savingCustomer} onClick={() => setEditingCustomer(false)}>Cancel</Button></div>
+            </form> : <>
+              <div className="customer-update-grid"><div><span>Relationship status</span><strong>{current.status === "followup" ? "Follow-up needed" : sentenceCase(current.status)}</strong></div><div><span>Last contacted</span><strong>{current.last_contact ? formatDate(current.last_contact) : "Never"}</strong></div><div><span>Rating</span><strong>{current.rating ? `${current.rating} / 5` : "Not rated"}</strong></div><div><span>Customer value</span><strong>{Number(current.value || 0).toLocaleString("en-IN")}</strong></div></div>
+              <p><strong>Relationship notes:</strong> {current.notes || "No relationship summary added."}</p>
+              <CustomFields fields={customerFields} values={current.custom_fields || {}} details />
+            </>}
           </div>}
 
           {tab360 === "activity" && <div className="customer-section timeline-list">{(customer360?.timeline || []).map((item, index) => <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{formatDateTime(item.timestamp)}</span><p>{item.body || "-"}</p></div>)}{!customer360?.timeline?.length && <div className="empty compact-empty">No activity yet.</div>}</div>}

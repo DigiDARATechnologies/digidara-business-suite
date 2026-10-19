@@ -131,9 +131,31 @@ class TenantFieldsTests(unittest.TestCase):
         db.session.add(lead); db.session.flush()
         customer = Customer(tenant_id=1, lead_id=lead.id, name=lead.name, phone=lead.phone, service="General")
         db.session.add(customer); db.session.commit()
-        response = self.client.put(f"/api/customers/{customer.id}", headers=self.headers_a, json={"custom_fields": {"cf_contract": "ABC"}})
+        response = self.client.put(f"/api/customers/{customer.id}", headers=self.headers_a, json={
+            "name": "Updated Customer", "phone": "9876543299", "email": "customer@example.com",
+            "company": "Example Company", "service": "Managed service", "value": 12500,
+            "status": "followup", "assigned_to": self.admin_a.id, "last_contact": "2026-10-19",
+            "notes": "Database-backed relationship notes", "rating": 4,
+            "custom_fields": {"cf_contract": "ABC"},
+        })
         self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(response.get_json()["custom_fields"]["cf_contract"], "ABC")
+        saved = response.get_json()
+        self.assertEqual(saved["name"], "Updated Customer")
+        self.assertEqual(saved["phone"], "9876543299")
+        self.assertEqual(saved["email"], "customer@example.com")
+        self.assertEqual(saved["company"], "Example Company")
+        self.assertEqual(saved["service"], "Managed service")
+        self.assertEqual(saved["value"], 12500)
+        self.assertEqual(saved["status"], "followup")
+        self.assertEqual(saved["assigned_to"], self.admin_a.id)
+        self.assertEqual(saved["last_contact"], "2026-10-19")
+        self.assertEqual(saved["notes"], "Database-backed relationship notes")
+        self.assertEqual(saved["rating"], 4)
+        self.assertEqual(saved["custom_fields"]["cf_contract"], "ABC")
+        partial = self.client.put(f"/api/customers/{customer.id}", headers=self.headers_a, json={"status": "active", "last_contact": None})
+        self.assertEqual(partial.status_code, 200, partial.get_json())
+        self.assertIsNone(partial.get_json()["last_contact"])
+        self.assertEqual(partial.get_json()["custom_fields"]["cf_contract"], "ABC")
         self.assertIn("ABC", self.client.get("/api/customers/export", headers=self.headers_a).get_data(as_text=True))
 
     def test_legacy_config_not_overwritten(self):
