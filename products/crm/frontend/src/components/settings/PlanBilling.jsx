@@ -5,6 +5,7 @@ import Button from "../UI/Button.jsx";
 import Card from "../UI/Card.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { nextPlanCode, planName } from "../../planAccess.js";
+import { RAZORPAY_PAYMENT_PAGE_URL } from "../../paymentPage.js";
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const STATUS_LABELS = {
@@ -274,6 +275,19 @@ export default function PlanBilling({ isAdmin, setToast }) {
           <p>{nextUpgrade ? `Your next available upgrade is ${planName(nextUpgrade)}. Review its features below.` : "Features and limits below match the finalized DigiDARA CRM plan structure."}</p>
         </div>
       </section>
+
+      {isAdmin && (
+        <Card className="razorpay-payment-page-card">
+          <div>
+            <span>RAZORPAY SECURE PAYMENT</span>
+            <h2>Pay on DigiDARA's hosted payment page</h2>
+            <p>Use this option when DigiDARA has asked you to make a payment. Workspace plan changes are applied after payment confirmation.</p>
+          </div>
+          <a className="btn primary" href={RAZORPAY_PAYMENT_PAGE_URL} target="_blank" rel="noopener noreferrer">
+            Open secure payment page
+          </a>
+        </Card>
+      )}
 
       <div className="billing-plans">
         {plans.map((plan) => {

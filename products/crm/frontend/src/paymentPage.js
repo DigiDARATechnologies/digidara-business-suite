@@ -1,0 +1,5 @@
+const DEFAULT_RAZORPAY_PAYMENT_PAGE_URL = "https://rzp.io/rzp/teY8VIb";
+
+export const RAZORPAY_PAYMENT_PAGE_URL = (
+  import.meta.env.VITE_RAZORPAY_PAYMENT_PAGE_URL || DEFAULT_RAZORPAY_PAYMENT_PAGE_URL
+).trim();

@@ -4981,6 +4981,14 @@ input[type="radio"]:focus {
 @media (max-width: 1050px) { .billing-plans { grid-template-columns: 1fr; } .billing-plan { min-height: 0; } }
 @media (max-width: 1050px) { .extra-user-billing-card { grid-template-columns: 1fr 1fr; } .extra-user-billing-card > div:first-child { grid-column: 1 / -1; } }
 @media (max-width: 620px) { .extra-user-billing-card { grid-template-columns: 1fr; } .extra-user-billing-card > div:first-child { grid-column: 1; } }
+
+.razorpay-payment-page-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-color: rgba(46, 42, 107, .22); background: linear-gradient(135deg, rgba(46, 42, 107, .08), rgba(39, 174, 96, .06)); }
+.razorpay-payment-page-card > div { max-width: 680px; }
+.razorpay-payment-page-card span { color: var(--primary); font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+.razorpay-payment-page-card h2 { margin: 6px 0; }
+.razorpay-payment-page-card p { margin: 0; color: var(--text-muted); }
+.razorpay-payment-page-card > a { flex: 0 0 auto; text-decoration: none; }
+@media (max-width: 720px) { .razorpay-payment-page-card { align-items: stretch; flex-direction: column; } .razorpay-payment-page-card > a { width: 100%; } }
 .sidebar-plan-link {
   margin: 10px 16px;
   padding: 12px;
