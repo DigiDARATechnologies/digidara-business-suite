@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconBuilding, IconCalendarPlus, IconSearch, IconShieldCheck, IconUsers } from "@tabler/icons-react";
+import { IconBuilding, IconCalendarPlus, IconRecycle, IconRestore, IconSearch, IconShieldCheck, IconTrash, IconUsers } from "@tabler/icons-react";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
@@ -34,19 +34,25 @@ function draftFor(tenant) {
 
 export default function SuperAdmin() {
   const [tenants, setTenants] = useState([]);
+  const [deletedTenants, setDeletedTenants] = useState([]);
   const [plans, setPlans] = useState([]);
+  const [view, setView] = useState("active");
   const [selectedId, setSelectedId] = useState(null);
   const [draft, setDraft] = useState(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState("");
   const [toast, setToast] = useState(null);
 
-  const load = async (keepId = selectedId) => {
+  const load = async (mode = view, keepId = selectedId) => {
     try {
       const { data } = await api.get("/super-admin/tenants");
-      setTenants(data.tenants || []);
+      const activeRows = data.tenants || [];
+      const deletedRows = data.deleted_tenants || [];
+      setTenants(activeRows);
+      setDeletedTenants(deletedRows);
       setPlans(data.plans || []);
-      const selected = (data.tenants || []).find((tenant) => tenant.id === keepId) || data.tenants?.[0] || null;
+      const rows = mode === "recycle" ? deletedRows : activeRows;
+      const selected = rows.find((tenant) => tenant.id === keepId) || rows[0] || null;
       setSelectedId(selected?.id || null);
       setDraft(selected ? draftFor(selected) : null);
     } catch (error) {
@@ -54,19 +60,29 @@ export default function SuperAdmin() {
     }
   };
 
-  useEffect(() => { load(null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load("active", null); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selected = tenants.find((tenant) => tenant.id === selectedId) || null;
+  const visibleTenants = view === "recycle" ? deletedTenants : tenants;
+  const selected = visibleTenants.find((tenant) => tenant.id === selectedId) || null;
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) return tenants;
-    return tenants.filter((tenant) => [tenant.name, tenant.slug, tenant.plan_code, tenant.subscription_status, ...tenant.emails.map((user) => user.email)]
+    if (!needle) return visibleTenants;
+    return visibleTenants.filter((tenant) => [tenant.name, tenant.slug, tenant.plan_code, tenant.subscription_status, ...tenant.emails.map((user) => user.email)]
       .some((value) => String(value || "").toLowerCase().includes(needle)));
-  }, [search, tenants]);
+  }, [search, visibleTenants]);
 
   const chooseTenant = (tenant) => {
     setSelectedId(tenant.id);
     setDraft(draftFor(tenant));
+  };
+
+  const changeView = (mode) => {
+    setView(mode);
+    setSearch("");
+    const rows = mode === "recycle" ? deletedTenants : tenants;
+    const first = rows[0] || null;
+    setSelectedId(first?.id || null);
+    setDraft(first ? draftFor(first) : null);
   };
 
   const update = async (payload, operation = "save") => {
@@ -106,7 +122,51 @@ export default function SuperAdmin() {
   const expire = () => update({ subscription_status: "expired", current_period_end: new Date().toISOString(), billing_exempt: false }, "expire");
   const toggleTenant = () => update({ tenant_status: selected.tenant_status === "active" ? "suspended" : "active" }, "tenant-status");
 
-  const totalEmails = tenants.reduce((total, tenant) => total + tenant.emails.length, 0);
+  const recycleTenant = async () => {
+    if (!selected || !window.confirm(`Move ${selected.name} to the Recycle Bin? Every user in this workspace will immediately lose CRM access.`)) return;
+    setBusy("recycle");
+    try {
+      const { data } = await api.delete(`/super-admin/tenants/${selected.id}`);
+      setToast({ type: "success", message: data.message });
+      await load("active", null);
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be moved to the Recycle Bin." });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const restoreTenant = async () => {
+    if (!selected) return;
+    setBusy("restore");
+    try {
+      const { data } = await api.post(`/super-admin/tenants/${selected.id}/restore`);
+      setToast({ type: "success", message: data.message });
+      await load("recycle", null);
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be restored." });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const permanentlyDeleteTenant = async () => {
+    if (!selected) return;
+    const confirmation = window.prompt(`This permanently deletes ${selected.name}, all users and all CRM data. This cannot be undone. Type ${selected.slug} to continue.`);
+    if (confirmation === null) return;
+    setBusy("permanent-delete");
+    try {
+      const { data } = await api.delete(`/super-admin/tenants/${selected.id}/permanent`, { data: { confirm_slug: confirmation.trim() } });
+      setToast({ type: "success", message: data.message });
+      await load("recycle", null);
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Tenant could not be permanently deleted." });
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const totalEmails = [...tenants, ...deletedTenants].reduce((total, tenant) => total + tenant.emails.length, 0);
   const activeTenants = tenants.filter((tenant) => tenant.tenant_status === "active").length;
   const trials = tenants.filter((tenant) => tenant.subscription_status === "trialing").length;
 
@@ -117,25 +177,51 @@ export default function SuperAdmin() {
     </section>
 
     <div className="super-admin-summary">
-      <Card><IconBuilding /><span>All tenants</span><strong>{tenants.length}</strong></Card>
+      <Card><IconBuilding /><span>Current tenants</span><strong>{tenants.length}</strong></Card>
       <Card><IconShieldCheck /><span>Active tenants</span><strong>{activeTenants}</strong></Card>
       <Card><IconCalendarPlus /><span>Trials</span><strong>{trials}</strong></Card>
+      <Card><IconRecycle /><span>Recycle bin</span><strong>{deletedTenants.length}</strong></Card>
       <Card><IconUsers /><span>Registered emails</span><strong>{totalEmails}</strong></Card>
     </div>
 
     <div className="super-admin-layout">
       <Card className="tenant-directory">
-        <div className="tenant-directory-head"><div><h2>Tenants and emails</h2><span>{filtered.length} workspace{filtered.length === 1 ? "" : "s"}</span></div><label><IconSearch size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search company or email" /></label></div>
+        <div className="tenant-directory-head">
+          <div><h2>{view === "recycle" ? "Recycle Bin" : "Tenants and emails"}</h2><span>{filtered.length} workspace{filtered.length === 1 ? "" : "s"}</span></div>
+          <div className="tenant-directory-tabs">
+            <button type="button" className={view === "active" ? "active" : ""} onClick={() => changeView("active")}><IconBuilding size={16} /> Tenants</button>
+            <button type="button" className={view === "recycle" ? "active" : ""} onClick={() => changeView("recycle")}><IconRecycle size={16} /> Recycle Bin <span>{deletedTenants.length}</span></button>
+          </div>
+          <label><IconSearch size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search company or email" /></label>
+        </div>
         <div className="tenant-list">
           {filtered.map((tenant) => <button type="button" className={tenant.id === selectedId ? "active" : ""} onClick={() => chooseTenant(tenant)} key={tenant.id}>
             <div><strong>{tenant.name}</strong><span>{tenant.slug}</span></div>
             <div className="tenant-list-meta"><Badge tone={tenant.tenant_status === "active" ? "teal" : "red"}>{tenant.tenant_status}</Badge><span>{PLAN_NAMES[tenant.plan_code] || tenant.plan_code}</span><span>{tenant.emails.length} email{tenant.emails.length === 1 ? "" : "s"}</span></div>
           </button>)}
-          {!filtered.length && <div className="empty">No tenant or email matches your search.</div>}
+          {!filtered.length && <div className="empty">{view === "recycle" ? "The Recycle Bin is empty." : "No tenant or email matches your search."}</div>}
         </div>
       </Card>
 
-      {selected && draft && <div className="tenant-admin-detail">
+      {selected && view === "recycle" ? <div className="tenant-admin-detail">
+        <Card className="tenant-recycle-detail">
+          <div className="tenant-admin-title"><div><span>Deleted workspace #{selected.id}</span><h2>{selected.name}</h2><p>{selected.slug}</p></div><Badge tone="red">In Recycle Bin</Badge></div>
+          <div className="tenant-delete-warning">
+            <IconTrash size={24} />
+            <div><strong>CRM access is blocked</strong><span>All tenant data is preserved until you restore the workspace or permanently delete it.</span><small>Moved here {selected.deleted_at ? new Date(`${selected.deleted_at}Z`).toLocaleString("en-IN") : "recently"}</small></div>
+          </div>
+          <div className="tenant-recycle-actions">
+            <Button type="button" disabled={Boolean(busy)} onClick={restoreTenant}><IconRestore size={17} /> {busy === "restore" ? "Restoring..." : "Restore tenant"}</Button>
+            <button type="button" className="danger-btn" disabled={Boolean(busy)} onClick={permanentlyDeleteTenant}><IconTrash size={17} /> {busy === "permanent-delete" ? "Deleting..." : "Delete permanently"}</button>
+          </div>
+        </Card>
+        <Card>
+          <div className="tenant-detail-section"><div><h2>Preserved accounts</h2><span>{selected.emails.length} account{selected.emails.length === 1 ? "" : "s"}</span></div></div>
+          <div className="tenant-email-table">
+            {selected.emails.map((account) => <div key={account.id}><div><strong>{account.name}</strong><span>{account.email}</span></div><span>{account.role}</span><Badge tone="red">Blocked</Badge><span>{account.email_verified ? "Verified" : "Unverified"}</span></div>)}
+          </div>
+        </Card>
+      </div> : selected && draft && <div className="tenant-admin-detail">
         <Card>
           <div className="tenant-admin-title"><div><span>Workspace #{selected.id}</span><h2>{selected.name}</h2><p>{selected.slug}</p></div><div><Badge tone={selected.tenant_status === "active" ? "teal" : "red"}>{selected.tenant_status}</Badge><Badge tone={STATUS_TONES[selected.subscription_status] || "amber"}>{selected.subscription_status}</Badge></div></div>
           <form className="tenant-plan-form" onSubmit={save}>
@@ -148,6 +234,7 @@ export default function SuperAdmin() {
             <div className="tenant-plan-actions wide"><Button disabled={Boolean(busy)}>{busy === "save" ? "Saving..." : "Save plan & access"}</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(3)}>Extend 3 days</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(30)}>Extend 30 days</Button><button type="button" className="danger-btn" disabled={Boolean(busy) || selected.billing_exempt} onClick={expire}>Expire now</button></div>
           </form>
           <div className="tenant-suspension"><div><strong>Workspace login access</strong><span>Suspending immediately prevents every account in this tenant from signing in.</span></div><Button variant="secondary" type="button" disabled={Boolean(busy)} onClick={toggleTenant}>{selected.tenant_status === "active" ? "Suspend tenant" : "Reactivate tenant"}</Button></div>
+          <div className="tenant-delete-zone"><div><strong>Move tenant to Recycle Bin</strong><span>CRM access will stop immediately. All data remains available for restoration until permanently deleted.</span></div><button type="button" className="danger-btn" disabled={Boolean(busy)} onClick={recycleTenant}><IconTrash size={17} /> {busy === "recycle" ? "Moving..." : "Delete tenant"}</button></div>
         </Card>
 
         <div className="tenant-admin-metrics">

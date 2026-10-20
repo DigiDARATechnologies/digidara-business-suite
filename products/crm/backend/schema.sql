@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     billing_exempt TINYINT(1) NOT NULL DEFAULT 0,
     billing_exemption_reason VARCHAR(190) NULL,
     extra_user_count INT NOT NULL DEFAULT 0,
+    deleted_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -1616,6 +1617,7 @@ CALL add_column_if_missing('company_settings', 'ai_followup_stop_after_no_respon
 CALL add_column_if_missing('company_settings', 'ai_followup_preferred_channel', 'VARCHAR(40) NOT NULL DEFAULT ''WhatsApp''');
 CALL add_column_if_missing('company_settings', 'ai_followup_llm_model', 'VARCHAR(120) NOT NULL DEFAULT ''llama3-8b-8192''');
 
+CALL add_column_if_missing('tenants', 'deleted_at', 'DATETIME NULL');
 CALL add_column_if_missing('users', 'login_id', 'VARCHAR(80) NULL');
 CALL add_column_if_missing('users', 'branch', 'VARCHAR(100) NULL');
 CALL add_column_if_missing('users', 'phone', 'VARCHAR(40) NULL');

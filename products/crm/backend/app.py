@@ -184,6 +184,24 @@ def ensure_payment_page_intent_table(app):
         db.session.commit()
 
 
+def ensure_tenant_recycle_bin_columns(app):
+    """Add soft-delete metadata without requiring downtime during rollout."""
+    with app.app_context():
+        if is_sqlite(app):
+            existing = {row[1] for row in db.session.execute(text("PRAGMA table_info(tenants)")).all()}
+            if "deleted_at" not in existing:
+                db.session.execute(text("ALTER TABLE tenants ADD COLUMN deleted_at DATETIME NULL"))
+        else:
+            existing = set(db.session.execute(text("""
+                SELECT COLUMN_NAME
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tenants'
+            """)).scalars().all())
+            if "deleted_at" not in existing:
+                db.session.execute(text("ALTER TABLE tenants ADD COLUMN deleted_at DATETIME NULL AFTER extra_user_count"))
+        db.session.commit()
+
+
 def remove_legacy_course_defaults():
     legacy = {"genai course", "python full stack", "ai training"}
     rows = db.session.execute(text("SELECT id, course_name_options FROM company_settings")).mappings().all()
@@ -848,6 +866,7 @@ def create_app():
         ensure_company_settings_columns(app)
         ensure_lead_integration_columns(app)
         ensure_user_access_columns(app)
+    ensure_tenant_recycle_bin_columns(app)
     ensure_payment_page_intent_table(app)
     ensure_ai_chat_columns(app)
     ensure_ai_followup_columns(app)

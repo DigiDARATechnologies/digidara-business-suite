@@ -142,8 +142,10 @@ def update_subscription(subscription_id: str, plan_id: str) -> dict[str, Any]:
     })
 
 
-def cancel_subscription(subscription_id: str) -> dict[str, Any]:
-    return _call("POST", f"/subscriptions/{subscription_id}/cancel", {"cancel_at_cycle_end": 1})
+def cancel_subscription(subscription_id: str, cancel_at_cycle_end: bool = True) -> dict[str, Any]:
+    return _call("POST", f"/subscriptions/{subscription_id}/cancel", {
+        "cancel_at_cycle_end": 1 if cancel_at_cycle_end else 0,
+    })
 
 
 def list_payments(created_from: int, created_to: int, count: int = 100) -> list[dict[str, Any]]:

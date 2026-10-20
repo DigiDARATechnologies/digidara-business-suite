@@ -6,10 +6,11 @@ from functools import wraps
 from flask import Blueprint, jsonify, request
 
 from extensions import db
-from models import ActivityLog, Tenant, User
+from models import ActivityLog, AuthSession, Tenant, User
 from models.billing import CrmPaymentPageIntent, CrmSubscription
 from services import plan_service
 from services.billing_usage_service import month_summary
+from services import razorpay_service
 from services.super_admin_service import is_super_admin
 from .utils import current_user, login_required
 
@@ -54,6 +55,7 @@ def tenant_payload(tenant, users=None):
         "name": tenant.name,
         "slug": tenant.slug,
         "tenant_status": tenant.status,
+        "deleted_at": tenant.deleted_at.isoformat() if tenant.deleted_at else None,
         "created_at": tenant.created_at.isoformat() if tenant.created_at else None,
         "plan_code": current["plan_code"],
         "subscription_status": current["status"],
@@ -105,7 +107,8 @@ def tenants():
         by_tenant.setdefault(user.tenant_id, []).append(user)
     return jsonify({
         "plans": [{"code": plan["code"], "name": plan["name"]} for plan in plan_service.PLAN_CATALOG],
-        "tenants": [tenant_payload(tenant, by_tenant.get(tenant.id, [])) for tenant in rows],
+        "tenants": [tenant_payload(tenant, by_tenant.get(tenant.id, [])) for tenant in rows if tenant.status != "deleted"],
+        "deleted_tenants": [tenant_payload(tenant, by_tenant.get(tenant.id, [])) for tenant in rows if tenant.status == "deleted"],
     })
 
 
@@ -115,6 +118,8 @@ def update_tenant(tenant_id):
     tenant = db.session.get(Tenant, tenant_id)
     if not tenant:
         return jsonify({"message": "Tenant not found."}), 404
+    if tenant.status == "deleted":
+        return jsonify({"message": "Restore this tenant from the Recycle Bin before editing it."}), 409
     actor = current_user()
     data = request.get_json(silent=True) or {}
     changed = {}
@@ -184,3 +189,120 @@ def update_tenant(tenant_id):
     ))
     db.session.commit()
     return jsonify({"message": f"{tenant.name} access updated.", "tenant": tenant_payload(tenant)})
+
+
+@bp.delete("/tenants/<int:tenant_id>")
+@super_admin_required
+def recycle_tenant(tenant_id):
+    tenant = db.session.get(Tenant, tenant_id)
+    if not tenant:
+        return jsonify({"message": "Tenant not found."}), 404
+    actor = current_user()
+    if tenant.id == actor.tenant_id:
+        return jsonify({"message": "You cannot delete the internal Super Admin tenant."}), 400
+    if tenant.status == "deleted":
+        return jsonify({"message": "Tenant is already in the Recycle Bin."}), 409
+
+    tenant.status = "deleted"
+    tenant.deleted_at = datetime.utcnow()
+    db.session.add(ActivityLog(
+        tenant_id=tenant.id,
+        user_id=actor.id,
+        action="super_admin_recycled_tenant",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        entity_name=tenant.name,
+        meta=json.dumps({"deleted_at": tenant.deleted_at.isoformat()}),
+    ))
+    db.session.commit()
+    return jsonify({"message": f"{tenant.name} moved to the Recycle Bin.", "tenant": tenant_payload(tenant)})
+
+
+@bp.post("/tenants/<int:tenant_id>/restore")
+@super_admin_required
+def restore_tenant(tenant_id):
+    tenant = db.session.get(Tenant, tenant_id)
+    if not tenant:
+        return jsonify({"message": "Tenant not found."}), 404
+    if tenant.status != "deleted":
+        return jsonify({"message": "Only tenants in the Recycle Bin can be restored."}), 409
+
+    tenant.status = "active"
+    tenant.deleted_at = None
+    actor = current_user()
+    db.session.add(ActivityLog(
+        tenant_id=tenant.id,
+        user_id=actor.id,
+        action="super_admin_restored_tenant",
+        entity_type="tenant",
+        entity_id=tenant.id,
+        entity_name=tenant.name,
+    ))
+    db.session.commit()
+    return jsonify({"message": f"{tenant.name} restored with all CRM data.", "tenant": tenant_payload(tenant)})
+
+
+def permanently_delete_tenant_rows(tenant_id):
+    """Delete every row directly owned by a tenant, children before parents."""
+    user_ids = [row[0] for row in db.session.query(User.id).filter_by(tenant_id=tenant_id).all()]
+    if user_ids:
+        db.session.execute(AuthSession.__table__.delete().where(AuthSession.user_id.in_(user_ids)))
+
+    for table in reversed(db.metadata.sorted_tables):
+        if table.name == Tenant.__tablename__:
+            continue
+        scope_column = next((
+            column for column in table.columns
+            if any(foreign_key.target_fullname == "tenants.id" for foreign_key in column.foreign_keys)
+        ), None)
+        if scope_column is not None:
+            db.session.execute(table.delete().where(scope_column == tenant_id))
+
+    db.session.execute(Tenant.__table__.delete().where(Tenant.id == tenant_id))
+
+
+@bp.delete("/tenants/<int:tenant_id>/permanent")
+@super_admin_required
+def permanently_delete_tenant(tenant_id):
+    tenant = db.session.get(Tenant, tenant_id)
+    if not tenant:
+        return jsonify({"message": "Tenant not found."}), 404
+    actor = current_user()
+    if tenant.id == actor.tenant_id:
+        return jsonify({"message": "You cannot delete the internal Super Admin tenant."}), 400
+    if tenant.status != "deleted":
+        return jsonify({"message": "Move the tenant to the Recycle Bin before permanent deletion."}), 409
+
+    data = request.get_json(silent=True) or {}
+    if str(data.get("confirm_slug") or "").strip() != tenant.slug:
+        return jsonify({"message": f"Type {tenant.slug} to confirm permanent deletion."}), 400
+
+    subscriptions = CrmSubscription.query.filter(
+        CrmSubscription.tenant_id == tenant.id,
+        CrmSubscription.razorpay_subscription_id.isnot(None),
+        CrmSubscription.status.notin_(("cancelled", "completed")),
+    ).all()
+    try:
+        for subscription in subscriptions:
+            razorpay_service.cancel_subscription(subscription.razorpay_subscription_id, cancel_at_cycle_end=False)
+    except razorpay_service.RazorpayError as exc:
+        db.session.rollback()
+        return jsonify({"message": f"Razorpay subscription could not be cancelled, so no CRM data was deleted: {exc}"}), 502
+
+    deleted_name = tenant.name
+    deleted_slug = tenant.slug
+    permanently_delete_tenant_rows(tenant.id)
+    db.session.add(ActivityLog(
+        tenant_id=actor.tenant_id,
+        user_id=actor.id,
+        action="super_admin_permanently_deleted_tenant",
+        entity_type="tenant",
+        entity_id=tenant_id,
+        entity_name=deleted_name,
+        meta=json.dumps({"slug": deleted_slug}),
+    ))
+    db.session.commit()
+    return jsonify({
+        "message": f"{deleted_name} and all of its CRM data were permanently deleted. Its users can sign up again.",
+        "deleted_tenant_id": tenant_id,
+    })
