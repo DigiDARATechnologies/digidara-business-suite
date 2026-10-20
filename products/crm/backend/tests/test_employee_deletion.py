@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import datetime, timedelta
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
@@ -11,9 +12,10 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
 from models import (
-    AIInteraction, ActivityLog, Campaign, Customer, Lead, MessageLog, Notification,
-    Role, RolePermission, SavedView, Task, Tenant, User, WorkflowRule,
+    AIInteraction, ActivityLog, AuthSession, Campaign, Customer, Lead, MessageLog, Notification,
+    Role, RolePermission, SavedView, Task, Tenant, User, UserIdentity, WorkflowRule,
 )
+from sqlalchemy import text
 
 
 class EmployeeDeletionTestCase(unittest.TestCase):
@@ -41,6 +43,7 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.context.pop()
 
     def test_delete_physically_removes_employee_and_preserves_business_records(self):
+        db.session.execute(text("PRAGMA foreign_keys = ON"))
         employee_id = self.employee.id
         lead = Lead(name="Owned Lead", phone="9000000301", service="Course", assigned_to=employee_id, tenant_id=1)
         db.session.add(lead)
@@ -57,6 +60,14 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         workflow = WorkflowRule(name="Owned Workflow", actions="[]", created_by=employee_id, tenant_id=1)
         db.session.add_all([
             customer, task, campaign, workflow,
+            AuthSession(
+                id="employee-delete-session", user_id=employee_id, refresh_jti="employee-delete-refresh",
+                expires_at=datetime.utcnow() + timedelta(days=1),
+            ),
+            UserIdentity(
+                tenant_id=1, user_id=employee_id, provider="google", issuer="https://accounts.google.com",
+                provider_subject="employee-delete-subject", provider_email=self.employee.email, email_verified=1,
+            ),
             ActivityLog(user_id=employee_id, action="updated lead", entity_type="lead", entity_id=lead.id, tenant_id=1),
             MessageLog(recipient_type="employee", recipient_id=employee_id, recipient_name="Delete Me", channel="WhatsApp", tenant_id=1),
             Notification(user_id=employee_id, title="Personal notification", tenant_id=1),
@@ -82,6 +93,8 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.assertEqual(Notification.query.filter_by(user_id=employee_id).count(), 0)
         self.assertEqual(SavedView.query.filter_by(user_id=employee_id).count(), 0)
         self.assertEqual(AIInteraction.query.filter_by(user_id=employee_id).count(), 0)
+        self.assertEqual(AuthSession.query.filter_by(user_id=employee_id).count(), 0)
+        self.assertEqual(UserIdentity.query.filter_by(user_id=employee_id).count(), 0)
 
     def test_employee_cannot_delete_own_account(self):
         response = self.client.delete(f"/api/employees/{self.admin.id}", headers=self.headers)

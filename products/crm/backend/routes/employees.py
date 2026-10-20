@@ -5,9 +5,11 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import (
-    AIFollowUpHistory, AIInteraction, ActivityLog, Batch, Campaign, CommunicationSummary,
-    Customer, CustomerDocument, CustomerNote, Lead, LoginOtpChallenge, MeetingInvite,
-    MessageLog, Notification, Role, RolePermission, SavedView, Task, Tenant, User, WorkflowRule,
+    AIActionLog, AIFollowUpHistory, AIFollowUpTemplate, AIInteraction, ActivityLog, AuthSession,
+    Batch, Campaign, CommunicationSummary, CrmPaymentPageIntent, Customer, CustomerDocument,
+    CustomerNote, InboundWebhook, IntegrationConnectCode, Lead, LoginOtpChallenge, MeetingInvite,
+    MessageLog, Notification, Role, RolePermission, SavedView, Task, Tenant, User, UserIdentity,
+    WhatsAppTemplate, WhatsAppTemplateAudit, WhatsAppTemplateMedia, WorkflowRule,
 )
 from permissions import PERMISSION_PAGES, default_allowed, permission_role, serialize_permissions
 from services.notification_service import notify_user_and_admins
@@ -126,13 +128,30 @@ def delete_employee_records(user_id, tenant_id):
     from models import AccountToken
     AccountToken.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
     RolePermission.query.filter_by(tenant_id=tenant_id, updated_by=user_id).update({RolePermission.updated_by: None}, synchronize_session=False)
+    CrmPaymentPageIntent.query.filter_by(tenant_id=tenant_id, user_id=user_id).update({CrmPaymentPageIntent.user_id: None}, synchronize_session=False)
+    InboundWebhook.query.filter_by(crm_tenant_id=tenant_id, created_by=user_id).update({InboundWebhook.created_by: None}, synchronize_session=False)
+    IntegrationConnectCode.query.filter_by(crm_tenant_id=tenant_id, created_by=user_id).update({IntegrationConnectCode.created_by: None}, synchronize_session=False)
+    WhatsAppTemplate.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({WhatsAppTemplate.created_by: None}, synchronize_session=False)
+    WhatsAppTemplateAudit.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({WhatsAppTemplateAudit.created_by: None}, synchronize_session=False)
+    WhatsAppTemplateMedia.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({WhatsAppTemplateMedia.created_by: None}, synchronize_session=False)
+    AIFollowUpTemplate.query.filter_by(tenant_id=tenant_id, created_by=user_id).update({AIFollowUpTemplate.created_by: None}, synchronize_session=False)
+    AIFollowUpTemplate.query.filter_by(tenant_id=tenant_id, updated_by=user_id).update({AIFollowUpTemplate.updated_by: None}, synchronize_session=False)
+    AIActionLog.query.filter_by(tenant_id=tenant_id, requested_by=user_id).update({AIActionLog.requested_by: None}, synchronize_session=False)
+    AIActionLog.query.filter_by(tenant_id=tenant_id, confirmed_by=user_id).update({AIActionLog.confirmed_by: None}, synchronize_session=False)
 
     MessageLog.query.filter_by(tenant_id=tenant_id, recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
     CommunicationSummary.query.filter_by(tenant_id=tenant_id, recipient_type="employee", recipient_id=user_id).delete(synchronize_session=False)
     Notification.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
     SavedView.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
-    AIInteraction.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
+    interaction_ids = [row[0] for row in db.session.query(AIInteraction.id).filter_by(tenant_id=tenant_id, user_id=user_id).all()]
+    if interaction_ids:
+        AIActionLog.query.filter(AIActionLog.tenant_id == tenant_id, AIActionLog.interaction_id.in_(interaction_ids)).update(
+            {AIActionLog.interaction_id: None}, synchronize_session=False,
+        )
+        AIInteraction.query.filter(AIInteraction.id.in_(interaction_ids)).delete(synchronize_session=False)
     LoginOtpChallenge.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
+    AuthSession.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+    UserIdentity.query.filter_by(tenant_id=tenant_id, user_id=user_id).delete(synchronize_session=False)
 
 
 @bp.get("/")
