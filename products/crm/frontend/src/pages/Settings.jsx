@@ -25,10 +25,20 @@ const TABS = [
   ["billing", "Plan & Billing", "Your plan, usage and payments"],
 ];
 
+const PAYMENT_PAGE_PLANS = new Set(["starter", "pro", "premium"]);
+
+function initialSettingsTab() {
+  const requestedTab = new URLSearchParams(window.location.search).get("tab");
+  if (requestedTab && TABS.some(([key]) => key === requestedTab)) return requestedTab;
+
+  const pendingPaymentPlan = window.localStorage.getItem("crm_payment_page_plan");
+  return PAYMENT_PAGE_PLANS.has(pendingPaymentPlan) ? "billing" : "integrations";
+}
+
 export default function Settings() {
   const location = useLocation();
   const { user, subscription, planLoading, updateTenantBranding } = useAuth();
-  const [tab, setTab] = useState(new URLSearchParams(window.location.search).get("tab") || "integrations");
+  const [tab, setTab] = useState(initialSettingsTab);
   const [form, setForm] = useState({});
   const [integrations, setIntegrations] = useState({});
   const [integrationDraft, setIntegrationDraft] = useState({});
@@ -47,7 +57,13 @@ export default function Settings() {
 
   useEffect(() => {
     const requestedTab = new URLSearchParams(location.search).get("tab");
-    if (requestedTab && TABS.some(([key]) => key === requestedTab)) setTab(requestedTab);
+    if (requestedTab && TABS.some(([key]) => key === requestedTab)) {
+      setTab(requestedTab);
+      return;
+    }
+
+    const pendingPaymentPlan = window.localStorage.getItem("crm_payment_page_plan");
+    if (PAYMENT_PAGE_PLANS.has(pendingPaymentPlan)) setTab("billing");
   }, [location.search]);
 
   useEffect(() => {
