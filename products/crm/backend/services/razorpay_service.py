@@ -151,6 +151,10 @@ def list_payments(created_from: int, created_to: int, count: int = 100) -> list[
     return _call("GET", f"/payments?{query}").get("items", [])
 
 
+def fetch_payment(payment_id: str) -> dict[str, Any]:
+    return _call("GET", f"/payments/{payment_id}")
+
+
 def verify_webhook(payload: bytes, signature: str) -> bool:
     secret = (os.getenv("RAZORPAY_WEBHOOK_SECRET") or "").strip()
     if not secret or not signature:

@@ -1,0 +1,59 @@
+name: CRM reconcile captured payment
+
+on:
+  workflow_dispatch:
+    inputs:
+      payment_id:
+        description: Captured Razorpay payment ID
+        required: true
+        type: string
+      payer_email:
+        description: Exact Razorpay payer and CRM login email
+        required: true
+        type: string
+      plan_code:
+        description: CRM plan to activate
+        required: true
+        default: premium
+        type: choice
+        options:
+          - starter
+          - pro
+          - premium
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crm-deploy
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: [self-hosted, digidara-test]
+    timeout-minutes: 25
+    steps:
+      - name: Wait for this CRM release
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 120); do
+            if [ "$(cat /opt/crm-test/VERSION 2>/dev/null || true)" = "$GITHUB_SHA" ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "CRM release $GITHUB_SHA was not deployed in time."
+          exit 1
+      - name: Verify and reconcile captured payment
+        shell: bash
+        env:
+          PAYMENT_ID: ${{ inputs.payment_id }}
+          PAYER_EMAIL: ${{ inputs.payer_email }}
+          PLAN_CODE: ${{ inputs.plan_code }}
+        run: |
+          set -euo pipefail
+          docker exec crm-test-backend python scripts/reconcile_payment_page_purchase.py \
+            --payment-id "$PAYMENT_ID" \
+            --email "$PAYER_EMAIL" \
+            --plan "$PLAN_CODE"
