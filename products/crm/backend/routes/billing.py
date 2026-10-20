@@ -177,19 +177,26 @@ def payment_page_intent():
 @bp.post("/claim-recent-payment")
 @admin_required
 def claim_recent_payment():
-    """Recover a captured Payment Page purchase made before its intent was recorded."""
+    """Recover a captured Payment Link purchase after Razorpay redirects back."""
     payload = request.get_json(silent=True) or {}
     code = str(payload.get("plan_code") or "").strip().lower()
+    payment_id = str(payload.get("payment_id") or "").strip()
     if code not in plan_service.PLANS:
         return jsonify({"message": "Unknown plan"}), 400
     tenant = db.session.get(Tenant, current_tenant_id())
     user = current_user()
     email = str(user.email or "").strip().lower()
-    now = datetime.utcnow()
+    intent = None
+    matched_intents = {}
     try:
-        payments = razorpay_service.list_payments(
-            int((now - timedelta(days=2)).timestamp()), int(now.timestamp()) + 60,
-        )
+        if payment_id:
+            payment = razorpay_service.fetch_payment(payment_id)
+            payments = [payment]
+        else:
+            now = datetime.utcnow()
+            payments = razorpay_service.list_payments(
+                int((now - timedelta(days=2)).timestamp()), int(now.timestamp()) + 60,
+            )
     except razorpay_service.RazorpayError as exc:
         return jsonify({"message": str(exc)}), 502
     expected_amount = razorpay_service.checkout_amount_paise(plan_service.PLANS[code]["price_paise"], code)
@@ -198,24 +205,42 @@ def claim_recent_payment():
             CrmPaymentPageIntent.razorpay_payment_id.isnot(None),
         ).all()
     }
-    matches = [
-        payment for payment in payments
-        if str(payment.get("email") or "").strip().lower() == email
-        and payment.get("status") == "captured"
-        and int(payment.get("amount") or 0) == expected_amount
-        and payment.get("id") not in claimed_ids
-    ]
+    matches = []
+    for payment in payments:
+        notes = payment.get("notes") if isinstance(payment.get("notes"), dict) else {}
+        note_tenant_id = str(notes.get("tenant_id") or "").strip()
+        note_plan_code = str(notes.get("plan_code") or "").strip().lower()
+        note_intent_id = str(notes.get("crm_payment_intent_id") or "").strip()
+        notes_match = note_tenant_id == str(tenant.id) and note_plan_code == code
+        email_matches = str(payment.get("email") or "").strip().lower() == email
+        if (
+            payment.get("status") == "captured"
+            and str(payment.get("currency") or "INR").upper() == "INR"
+            and int(payment.get("amount") or 0) == expected_amount
+            and payment.get("id") not in claimed_ids
+            and (notes_match or email_matches)
+        ):
+            if notes_match and note_intent_id.isdigit():
+                candidate = db.session.get(CrmPaymentPageIntent, int(note_intent_id))
+                if not candidate or candidate.tenant_id != tenant.id or candidate.plan_code != code:
+                    continue
+                matched_intents[str(payment.get("id") or "")] = candidate
+            matches.append(payment)
     if not matches:
-        return jsonify({"message": "No unclaimed captured Razorpay payment was found for this login email."}), 404
+        return jsonify({"message": "No matching captured Razorpay payment was found for this workspace and plan."}), 404
     payment = max(matches, key=lambda row: int(row.get("created_at") or 0))
-    CrmPaymentPageIntent.query.filter_by(tenant_id=tenant.id, status="pending").update(
-        {"status": "superseded"}, synchronize_session=False,
-    )
-    intent = CrmPaymentPageIntent(
-        tenant_id=tenant.id, user_id=user.id, email=email, plan_code=code, status="pending",
-    )
-    db.session.add(intent)
-    db.session.flush()
+    intent = matched_intents.get(str(payment.get("id") or ""))
+    if intent is None:
+        CrmPaymentPageIntent.query.filter_by(tenant_id=tenant.id, status="pending").update(
+            {"status": "superseded"}, synchronize_session=False,
+        )
+        intent = CrmPaymentPageIntent(
+            tenant_id=tenant.id, user_id=user.id, email=email, plan_code=code, status="pending",
+        )
+        db.session.add(intent)
+        db.session.flush()
+    elif intent.status != "pending":
+        return jsonify({"message": "This payment link is no longer awaiting payment."}), 409
     _activate_payment_page_intent(intent, payment)
     log_activity(user.id, "billing_payment_page_reconciled", "payment_page_intent", intent.id, code)
     db.session.commit()
@@ -521,7 +546,7 @@ def webhook():
 def _process_payment_page_capture(event, entity):
     email = str(entity.get("email") or "").strip().lower()
     payment_id = str(entity.get("id") or "").strip()
-    if not email or not payment_id:
+    if not payment_id:
         db.session.commit()
         return jsonify({"status": "unknown_payment_intent"})
 
@@ -530,9 +555,16 @@ def _process_payment_page_capture(event, entity):
     intent = None
     if intent_id.isdigit():
         candidate = db.session.get(CrmPaymentPageIntent, int(intent_id))
-        if candidate and candidate.status == "pending" and candidate.email == email:
+        note_tenant_id = str(notes.get("tenant_id") or "").strip()
+        note_plan_code = str(notes.get("plan_code") or "").strip().lower()
+        if (
+            candidate
+            and candidate.status == "pending"
+            and note_tenant_id == str(candidate.tenant_id)
+            and note_plan_code == candidate.plan_code
+        ):
             intent = candidate
-    if not intent:
+    if not intent and email:
         intent = CrmPaymentPageIntent.query.filter_by(email=email, status="pending").order_by(
             CrmPaymentPageIntent.created_at.desc(), CrmPaymentPageIntent.id.desc(),
         ).first()

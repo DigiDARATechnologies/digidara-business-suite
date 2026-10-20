@@ -82,20 +82,23 @@ export default function PlanBilling({ isAdmin, setToast }) {
     .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not load billing" }));
 
   useEffect(() => {
+    const callbackParams = new URLSearchParams(window.location.search);
+    const paymentId = callbackParams.get("razorpay_payment_id");
     const storedCode = window.localStorage.getItem("crm_payment_page_plan");
     const code = ["starter", "pro", "premium"].includes(storedCode)
       ? storedCode
-      : new URLSearchParams(window.location.search).get("upgrade_plan");
+      : callbackParams.get("upgrade_plan");
     if (!["starter", "pro", "premium"].includes(code)) {
       load();
       return;
     }
     setBusy(code);
-    api.post("/billing/claim-recent-payment", { plan_code: code })
+    api.post("/billing/claim-recent-payment", { plan_code: code, payment_id: paymentId || undefined })
       .then(({ data }) => {
         setToast({ type: "success", message: data.message });
         const url = new URL(window.location.href);
         url.searchParams.delete("upgrade_plan");
+        [...url.searchParams.keys()].filter((key) => key.startsWith("razorpay_")).forEach((key) => url.searchParams.delete(key));
         window.history.replaceState({}, "", url);
         window.localStorage.removeItem("crm_payment_page_plan");
       })

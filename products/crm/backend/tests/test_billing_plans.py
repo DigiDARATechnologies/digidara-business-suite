@@ -264,6 +264,35 @@ class BillingTestCase(unittest.TestCase):
         intent = CrmPaymentPageIntent.query.one()
         self.assertEqual((intent.status, intent.razorpay_payment_id), ("paid", "pay_existing"))
 
+    @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
+    @patch("services.razorpay_service.fetch_payment")
+    def test_exact_upi_payment_without_email_uses_workspace_intent_notes(self, fetch_payment, _amount):
+        intent = CrmPaymentPageIntent(
+            tenant_id=7, user_id=self.admin.id, email="owner@example.com", plan_code="premium",
+        )
+        db.session.add(intent)
+        db.session.commit()
+        fetch_payment.return_value = {
+            "id": "pay_upi", "status": "captured", "amount": 300, "currency": "INR",
+            "email": None, "created_at": int(datetime.utcnow().timestamp()),
+            "notes": {
+                "crm_payment_intent_id": str(intent.id), "tenant_id": "7", "plan_code": "premium",
+            },
+        }
+
+        response = self.client.post(
+            "/api/billing/claim-recent-payment",
+            headers=self.headers,
+            json={"plan_code": "premium", "payment_id": "pay_upi"},
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        db.session.refresh(self.tenant)
+        db.session.refresh(intent)
+        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
+        self.assertEqual((intent.status, intent.razorpay_payment_id), ("paid", "pay_upi"))
+        fetch_payment.assert_called_once_with("pay_upi")
+
     def _webhook(self, body):
         raw = json.dumps(body).encode()
         sig = hmac.new(b"whsecret", raw, hashlib.sha256).hexdigest()
@@ -298,7 +327,11 @@ class BillingTestCase(unittest.TestCase):
             "event": "payment.captured",
             "payload": {"payment": {"entity": {
                 "id": "pay_page_1", "status": "captured", "amount": 300, "currency": "INR",
-                "email": "OWNER@example.com",
+                "email": None,
+                "notes": {
+                    "crm_payment_intent_id": str(CrmPaymentPageIntent.query.one().id),
+                    "tenant_id": "7", "plan_code": "premium",
+                },
             }}},
         }
 
