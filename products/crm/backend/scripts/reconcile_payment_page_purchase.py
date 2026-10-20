@@ -25,7 +25,9 @@ def reconcile(payment_id: str, payer_email: str, plan_code: str) -> None:
         raise RuntimeError("Unknown CRM plan.")
     normalized_email = payer_email.strip().lower()
     payment = razorpay_service.fetch_payment(payment_id)
-    expected_amount = razorpay_service.checkout_amount_paise(plan_service.PLANS[plan_code]["price_paise"])
+    expected_amount = razorpay_service.checkout_amount_paise(
+        plan_service.PLANS[plan_code]["price_paise"], plan_code,
+    )
     if payment.get("id") != payment_id:
         raise RuntimeError("Razorpay returned a different payment ID.")
     if payment.get("status") != "captured" or not payment.get("captured"):

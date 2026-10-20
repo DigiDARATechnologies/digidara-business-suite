@@ -59,6 +59,10 @@ def plans():
 def subscription():
     tenant = db.session.get(Tenant, current_tenant_id())
     current = plan_service.state(tenant)
+    validation_amounts = {
+        code: razorpay_service.checkout_amount_paise(plan["price_paise"], code)
+        for code, plan in plan_service.PLANS.items()
+    } if (razorpay_service.test_mode() or razorpay_service.live_validation_mode()) else None
     return jsonify({
         "status": current["status"],
         "plan_code": current["plan_code"],
@@ -72,6 +76,7 @@ def subscription():
         "payment_test_amount_paise": razorpay_service.checkout_amount_paise(0) if razorpay_service.test_mode() else None,
         "payment_live_validation_mode": razorpay_service.live_validation_mode(),
         "payment_live_validation_amount_paise": razorpay_service.checkout_amount_paise(0) if razorpay_service.live_validation_mode() else None,
+        "payment_validation_amounts_paise": validation_amounts,
         "test_upgrade_enabled": razorpay_service.test_upgrade_enabled(),
         "extra_user_count": max(0, int(getattr(tenant, "extra_user_count", 0) or 0)),
         "provider_usage": month_summary(tenant.id),
@@ -104,7 +109,9 @@ def test_upgrade():
 @bp.post("/payment-page-intent")
 @admin_required
 def payment_page_intent():
-    """Remember the selected plan before sending the customer to a hosted payment page."""
+    """Create a plan-specific Razorpay checkout and remember its workspace intent."""
+    if not razorpay_service.checkout_ready():
+        return jsonify({"message": razorpay_service.checkout_unavailable_reason()}), 503
     payload = request.get_json(silent=True) or {}
     code = str(payload.get("plan_code") or "").strip().lower()
     if code not in plan_service.PLANS:
@@ -130,9 +137,41 @@ def payment_page_intent():
         extra_user_count=extra_users,
     )
     db.session.add(intent)
+    db.session.flush()
+    amount_paise = razorpay_service.checkout_amount_paise(plan_service.PLANS[code]["price_paise"], code)
+    callback_url = (
+        f"{current_app.config['CRM_FRONTEND_URL'].rstrip('/')}/settings"
+        f"?tab=billing&upgrade_plan={code}"
+    )
+    try:
+        payment_link = razorpay_service.create_payment_link(
+            amount_paise=amount_paise,
+            reference_id=f"crm-{tenant.id}-{intent.id}",
+            description=f"DigiDARA CRM {plan_service.PLANS[code]['name']} plan",
+            customer_name=user.name or tenant.name,
+            customer_email=email,
+            customer_contact=str(user.phone or "").strip() or None,
+            callback_url=callback_url,
+            notes={
+                "product": "crm",
+                "tenant_id": str(tenant.id),
+                "crm_payment_intent_id": str(intent.id),
+                "plan_code": code,
+                "extra_user_count": str(extra_users),
+            },
+        )
+    except razorpay_service.RazorpayError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 502
     log_activity(user.id, "billing_payment_page_started", "payment_page_intent", None, code)
     db.session.commit()
-    return jsonify({"intent_id": intent.id, "email": email, "plan_code": code})
+    return jsonify({
+        "intent_id": intent.id,
+        "email": email,
+        "plan_code": code,
+        "amount_paise": amount_paise,
+        "payment_url": payment_link["short_url"],
+    })
 
 
 @bp.post("/claim-recent-payment")
@@ -153,7 +192,7 @@ def claim_recent_payment():
         )
     except razorpay_service.RazorpayError as exc:
         return jsonify({"message": str(exc)}), 502
-    expected_amount = razorpay_service.checkout_amount_paise(plan_service.PLANS[code]["price_paise"])
+    expected_amount = razorpay_service.checkout_amount_paise(plan_service.PLANS[code]["price_paise"], code)
     claimed_ids = {
         row[0] for row in db.session.query(CrmPaymentPageIntent.razorpay_payment_id).filter(
             CrmPaymentPageIntent.razorpay_payment_id.isnot(None),
@@ -214,7 +253,7 @@ def checkout():
         if extra_users:
             catalog = plan_service.PLANS[code]
             price_paise = catalog["price_paise"] + extra_users * catalog["extra_user_paise"]
-            provider_price_paise = razorpay_service.checkout_amount_paise(price_paise)
+            provider_price_paise = razorpay_service.checkout_amount_paise(price_paise, code)
             variant = CrmPlanVariant.query.filter_by(
                 plan_code=code, extra_user_count=extra_users, price_paise=provider_price_paise,
             ).first()
@@ -290,7 +329,7 @@ def upgrade():
     if extra_users:
         catalog = plan_service.PLANS[code]
         price_paise = catalog["price_paise"] + extra_users * catalog["extra_user_paise"]
-        provider_price_paise = razorpay_service.checkout_amount_paise(price_paise)
+        provider_price_paise = razorpay_service.checkout_amount_paise(price_paise, code)
         variant = CrmPlanVariant.query.filter_by(
             plan_code=code, extra_user_count=extra_users, price_paise=provider_price_paise,
         ).first()
@@ -368,7 +407,7 @@ def add_seats():
 
     catalog = plan_service.PLANS[code]
     price_paise = catalog["price_paise"] + total_extra_users * catalog["extra_user_paise"]
-    provider_price_paise = razorpay_service.checkout_amount_paise(price_paise)
+    provider_price_paise = razorpay_service.checkout_amount_paise(price_paise, code)
     variant = CrmPlanVariant.query.filter_by(
         plan_code=code, extra_user_count=total_extra_users, price_paise=provider_price_paise,
     ).first()
@@ -486,9 +525,17 @@ def _process_payment_page_capture(event, entity):
         db.session.commit()
         return jsonify({"status": "unknown_payment_intent"})
 
-    intent = CrmPaymentPageIntent.query.filter_by(email=email, status="pending").order_by(
-        CrmPaymentPageIntent.created_at.desc(), CrmPaymentPageIntent.id.desc(),
-    ).first()
+    notes = entity.get("notes") if isinstance(entity.get("notes"), dict) else {}
+    intent_id = str(notes.get("crm_payment_intent_id") or "").strip()
+    intent = None
+    if intent_id.isdigit():
+        candidate = db.session.get(CrmPaymentPageIntent, int(intent_id))
+        if candidate and candidate.status == "pending" and candidate.email == email:
+            intent = candidate
+    if not intent:
+        intent = CrmPaymentPageIntent.query.filter_by(email=email, status="pending").order_by(
+            CrmPaymentPageIntent.created_at.desc(), CrmPaymentPageIntent.id.desc(),
+        ).first()
     if not intent:
         db.session.commit()
         return jsonify({"status": "unknown_payment_intent"})
@@ -496,6 +543,19 @@ def _process_payment_page_capture(event, entity):
     if CrmPaymentPageIntent.query.filter_by(razorpay_payment_id=payment_id).first():
         db.session.commit()
         return jsonify({"status": "duplicate_payment"})
+
+    expected_amount = razorpay_service.checkout_amount_paise(
+        plan_service.PLANS[intent.plan_code]["price_paise"], intent.plan_code,
+    )
+    actual_amount = int(entity.get("amount") or 0)
+    currency = str(entity.get("currency") or "INR").upper()
+    if entity.get("status") != "captured" or currency != "INR" or actual_amount != expected_amount:
+        db.session.commit()
+        current_app.logger.warning(
+            "Rejected CRM payment %s for intent %s: expected INR %s, got %s %s",
+            payment_id, intent.id, expected_amount, currency, actual_amount,
+        )
+        return jsonify({"status": "amount_mismatch"})
 
     tenant = _activate_payment_page_intent(intent, entity)
     db.session.commit()

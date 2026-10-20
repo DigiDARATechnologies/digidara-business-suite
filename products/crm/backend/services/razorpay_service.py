@@ -16,6 +16,15 @@ import requests
 
 API = "https://api.razorpay.com/v1"
 
+# Low-value amounts used only in the explicitly enabled checkout-validation
+# environments. Distinct amounts make the selected plan independently
+# verifiable when Razorpay reports a captured payment.
+VALIDATION_PLAN_AMOUNTS_PAISE = {
+    "starter": 100,
+    "pro": 200,
+    "premium": 300,
+}
+
 
 class RazorpayError(Exception):
     pass
@@ -39,13 +48,16 @@ def live_validation_mode() -> bool:
     return key_id().startswith("rzp_live_") and flag in {"1", "true", "yes", "on"}
 
 
-def checkout_amount_paise(catalog_amount_paise: int) -> int:
+def checkout_amount_paise(catalog_amount_paise: int, plan_code: str | None = None) -> int:
     """Return the amount sent to Razorpay.
 
     A fixed low amount is supported only with Razorpay test keys. This keeps
     the catalogue and production prices unchanged while allowing every plan
     and seat combination to be exercised end-to-end.
     """
+    if (test_mode() or live_validation_mode()) and plan_code in VALIDATION_PLAN_AMOUNTS_PAISE:
+        return VALIDATION_PLAN_AMOUNTS_PAISE[plan_code]
+
     raw = ""
     if test_mode():
         raw = os.getenv("BILLING_TEST_AMOUNT_PAISE", "").strip()
@@ -112,8 +124,33 @@ def _call(method: str, path: str, payload: dict | None = None) -> dict[str, Any]
 def create_plan(code: str, name: str, amount_paise: int) -> dict[str, Any]:
     return _call("POST", "/plans", {
         "period": "monthly", "interval": 1,
-        "item": {"name": f"DigiDARA CRM {name}", "amount": checkout_amount_paise(amount_paise), "currency": "INR"},
+        "item": {"name": f"DigiDARA CRM {name}", "amount": checkout_amount_paise(amount_paise, code.split("-plus-", 1)[0]), "currency": "INR"},
         "notes": {"product": "crm", "plan_code": code},
+    })
+
+
+def create_payment_link(*, amount_paise: int, reference_id: str, description: str,
+                        customer_name: str, customer_email: str, customer_contact: str | None,
+                        callback_url: str, notes: dict[str, str]) -> dict[str, Any]:
+    """Create a one-time hosted checkout whose amount identifies the CRM plan."""
+    customer = {
+        "name": customer_name[:50],
+        "email": customer_email,
+    }
+    if customer_contact:
+        customer["contact"] = customer_contact
+    return _call("POST", "/payment_links", {
+        "amount": int(amount_paise),
+        "currency": "INR",
+        "accept_partial": False,
+        "reference_id": reference_id[:40],
+        "description": description[:255],
+        "customer": customer,
+        "notify": {"sms": False, "email": False},
+        "reminder_enable": False,
+        "callback_url": callback_url,
+        "callback_method": "get",
+        "notes": notes,
     })
 
 

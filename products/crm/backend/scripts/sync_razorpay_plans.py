@@ -29,7 +29,7 @@ def main(dry_run: bool) -> None:
         mode = "test" if razorpay_service.test_mode() else "LIVE validation" if razorpay_service.live_validation_mode() else "LIVE"
         for plan in missing:
             label = f"{plan.code} ({plan.name}, Rs {plan.price_paise / 100:,.0f}/month)"
-            provider_amount = razorpay_service.checkout_amount_paise(plan.price_paise)
+            provider_amount = razorpay_service.checkout_amount_paise(plan.price_paise, plan.code)
             if provider_amount != plan.price_paise:
                 label += f" -> VALIDATION Rs {provider_amount / 100:,.0f}"
             if dry_run:

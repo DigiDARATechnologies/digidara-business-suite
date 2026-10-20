@@ -223,7 +223,9 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
         self.assertEqual(CrmUsageEvent.query.count(), 2)
 
-    def test_payment_page_intent_remembers_the_selected_workspace_plan(self):
+    @patch("services.razorpay_service.checkout_ready", return_value=True)
+    @patch("services.razorpay_service.create_payment_link", return_value={"short_url": "https://rzp.io/i/test-premium"})
+    def test_payment_page_intent_remembers_the_selected_workspace_plan(self, create_link, _ready):
         response = self.client.post(
             "/api/billing/payment-page-intent",
             headers=self.headers,
@@ -231,11 +233,15 @@ class BillingTestCase(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["payment_url"], "https://rzp.io/i/test-premium")
+        self.assertEqual(response.get_json()["amount_paise"], 300)
         intent = CrmPaymentPageIntent.query.one()
         self.assertEqual(
             (intent.tenant_id, intent.user_id, intent.email, intent.plan_code, intent.extra_user_count, intent.status),
             (7, self.admin.id, "owner@example.com", "premium", 2, "pending"),
         )
+        self.assertEqual(create_link.call_args.kwargs["amount_paise"], 300)
+        self.assertEqual(create_link.call_args.kwargs["customer_email"], "owner@example.com")
 
     @patch("services.razorpay_service.checkout_amount_paise", return_value=100)
     @patch("services.razorpay_service.list_payments")
@@ -289,7 +295,8 @@ class BillingTestCase(unittest.TestCase):
             "id": "evt_page_1",
             "event": "payment.captured",
             "payload": {"payment": {"entity": {
-                "id": "pay_page_1", "status": "captured", "amount": 100, "email": "OWNER@example.com",
+                "id": "pay_page_1", "status": "captured", "amount": 300, "currency": "INR",
+                "email": "OWNER@example.com",
             }}},
         }
 
@@ -299,8 +306,28 @@ class BillingTestCase(unittest.TestCase):
         intent = CrmPaymentPageIntent.query.one()
         subscription = CrmSubscription.query.one()
         self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.extra_user_count), ("premium", "active", 2))
-        self.assertEqual((intent.status, intent.razorpay_payment_id, intent.amount_paise), ("paid", "pay_page_1", 100))
+        self.assertEqual((intent.status, intent.razorpay_payment_id, intent.amount_paise), ("paid", "pay_page_1", 300))
         self.assertEqual((subscription.plan_code, subscription.status), ("premium", "active"))
+
+    @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
+    def test_payment_page_capture_rejects_an_amount_for_another_plan(self):
+        db.session.add(CrmPaymentPageIntent(
+            tenant_id=7, user_id=self.admin.id, email="owner@example.com", plan_code="premium",
+        ))
+        db.session.commit()
+        body = {
+            "id": "evt_page_wrong_amount",
+            "event": "payment.captured",
+            "payload": {"payment": {"entity": {
+                "id": "pay_wrong_amount", "status": "captured", "amount": 200,
+                "currency": "INR", "email": "owner@example.com",
+            }}},
+        }
+
+        self.assertEqual(self._webhook(body).get_json()["status"], "amount_mismatch")
+        db.session.refresh(self.tenant)
+        self.assertNotEqual(self.tenant.plan_code, "premium")
+        self.assertEqual(CrmPaymentPageIntent.query.one().status, "pending")
 
     @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
     def test_webhook_with_bad_signature_is_rejected(self):

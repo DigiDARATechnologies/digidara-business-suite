@@ -15,6 +15,7 @@ class CheckoutGateTest(unittest.TestCase):
         with patch.dict(os.environ, {
             "BILLING_RAZORPAY_KEY_ID": "rzp_live_x",
             "BILLING_TEST_AMOUNT_PAISE": "100",
+            "BILLING_LIVE_VALIDATION_ENABLED": "false",
         }):
             self.assertEqual(razorpay_service.checkout_amount_paise(599_900), 599_900)
 
@@ -29,6 +30,15 @@ class CheckoutGateTest(unittest.TestCase):
         with patch.dict(os.environ, {**base, "BILLING_LIVE_VALIDATION_ENABLED": "true"}):
             self.assertTrue(razorpay_service.live_validation_mode())
             self.assertEqual(razorpay_service.checkout_amount_paise(599_900), 100)
+
+    def test_validation_amount_identifies_each_plan(self):
+        with patch.dict(os.environ, {
+            "BILLING_RAZORPAY_KEY_ID": "rzp_live_x",
+            "BILLING_LIVE_VALIDATION_ENABLED": "true",
+        }):
+            self.assertEqual(razorpay_service.checkout_amount_paise(99_900, "starter"), 100)
+            self.assertEqual(razorpay_service.checkout_amount_paise(249_900, "pro"), 200)
+            self.assertEqual(razorpay_service.checkout_amount_paise(599_900, "premium"), 300)
 
     def test_test_keys_close_checkout_unless_overridden(self):
         with patch.dict(os.environ, {"BILLING_RAZORPAY_KEY_ID": "rzp_test_x", "BILLING_CHECKOUT_ENABLED": ""}):

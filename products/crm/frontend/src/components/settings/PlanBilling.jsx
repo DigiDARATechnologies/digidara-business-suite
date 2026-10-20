@@ -5,7 +5,6 @@ import Button from "../UI/Button.jsx";
 import Card from "../UI/Card.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { nextPlanCode, planName } from "../../planAccess.js";
-import { RAZORPAY_PAYMENT_PAGE_URL, razorpayPaymentPageUrl } from "../../paymentPage.js";
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const STATUS_LABELS = {
@@ -68,7 +67,7 @@ function planPresentation(plan) {
 }
 
 export default function PlanBilling({ isAdmin, setToast }) {
-  const { user, refreshSubscription } = useAuth();
+  const { refreshSubscription } = useAuth();
   const [plans, setPlans] = useState([]);
   const [sub, setSub] = useState(null);
   const [busy, setBusy] = useState("");
@@ -109,7 +108,10 @@ export default function PlanBilling({ isAdmin, setToast }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const subscribe = async (code, selectedExtraUsers = Number(extraUsers[code] || 0)) => {
-    if (!["active", "past_due"].includes(sub?.status)) {
+    const usePlanPaymentLink = !["active", "past_due"].includes(sub?.status)
+      || sub?.payment_test_mode
+      || sub?.payment_live_validation_mode;
+    if (usePlanPaymentLink) {
       setBusy(code);
       try {
         const { data } = await api.post("/billing/payment-page-intent", {
@@ -117,7 +119,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
           extra_users: Number(selectedExtraUsers),
         });
         window.localStorage.setItem("crm_payment_page_plan", code);
-        window.location.assign(razorpayPaymentPageUrl(data.email || user?.email));
+        window.location.assign(data.payment_url);
       } catch (error) {
         setToast({ type: "error", message: error?.response?.data?.message || "Could not start payment" });
         setBusy("");
@@ -201,16 +203,16 @@ export default function PlanBilling({ isAdmin, setToast }) {
 
   return (
     <div className="settings-stack">
-      {sub.payment_test_mode && !RAZORPAY_PAYMENT_PAGE_URL && (
+      {sub.payment_test_mode && (
         <div className="access-denied" role="status">
           <strong>Razorpay Test Mode</strong>
-          <span>{sub.payment_test_amount_paise ? `Every plan and employee-seat checkout is ${rupees(sub.payment_test_amount_paise)}. ` : "Test payments are enabled. "}No real money is charged.</span>
+          <span>Basic is {rupees(sub.payment_validation_amounts_paise?.starter || 100)}, Pro is {rupees(sub.payment_validation_amounts_paise?.pro || 200)}, and Premium is {rupees(sub.payment_validation_amounts_paise?.premium || 300)}. No real money is charged.</span>
         </div>
       )}
-      {sub.payment_live_validation_mode && !RAZORPAY_PAYMENT_PAGE_URL && (
+      {sub.payment_live_validation_mode && (
         <div className="access-denied" role="alert">
-          <strong>LIVE ₹1 validation</strong>
-          <span>This is a real recurring Razorpay payment of {rupees(sub.payment_live_validation_amount_paise)}. Disable validation mode and replace the Razorpay plan IDs before accepting customers.</span>
+          <strong>LIVE plan validation</strong>
+          <span>Basic is {rupees(sub.payment_validation_amounts_paise?.starter || 100)}, Pro is {rupees(sub.payment_validation_amounts_paise?.pro || 200)}, and Premium is {rupees(sub.payment_validation_amounts_paise?.premium || 300)}. These are real Razorpay payments.</span>
         </div>
       )}
       {UPGRADE_LABELS[requestedUpgrade] && (
@@ -219,7 +221,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
           <span>{UPGRADE_LABELS[requestedUpgrade]} Your Basic CRM data and features remain available.</span>
         </div>
       )}
-      {isAdmin && !sub.online_payment && !RAZORPAY_PAYMENT_PAGE_URL && (
+      {isAdmin && !sub.online_payment && (
         <div className="access-denied" role="status">
           <strong>Premium checkout is unavailable</strong>
           <span>{sub.online_payment_message || "Online payment is not available on this server."} {sub.test_upgrade_enabled ? "Testing-only Premium access is available below." : "Your current plan remains active; Premium access is granted only after a verified upgrade."}</span>
@@ -295,12 +297,9 @@ export default function PlanBilling({ isAdmin, setToast }) {
         <Card className="razorpay-payment-page-card">
           <div>
             <span>RAZORPAY SECURE PAYMENT</span>
-            <h2>Pay on DigiDARA's hosted payment page</h2>
-            <p>Use this option when DigiDARA has asked you to make a payment. Workspace plan changes are applied after payment confirmation.</p>
+            <h2>Plan-specific secure checkout</h2>
+            <p>Choose a plan below. DigiDARA creates the correct Razorpay payment link and applies only the plan whose exact amount is verified.</p>
           </div>
-          <a className="btn primary" href={razorpayPaymentPageUrl(user?.email)} target="_blank" rel="noopener noreferrer">
-            Open secure payment page
-          </a>
         </Card>
       )}
 
@@ -310,6 +309,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
           const seatCount = Number(extraUsers[plan.code] ?? (plan.code === sub.plan_code ? requestedExtraUsers : 0));
           const totalPrice = plan.price_paise + seatCount * plan.extra_user_paise;
           const presentation = planPresentation(plan);
+          const validationAmount = sub.payment_validation_amounts_paise?.[plan.code];
           const isUpgradeTarget = plan.code === nextUpgrade;
           const canChoosePlan = isAdmin && (paidLive ? isUpgradeTarget : !["exempt", "testing"].includes(sub.status));
           return (
@@ -331,7 +331,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
                   }
                   subscribe(plan.code, seatCount);
                 }}>
-                  {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? "Upgrading plan..." : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Premium access" : `${paidLive ? "Upgrade to" : "Pay for"} ${plan.name}${paidLive && sub.payment_test_amount_paise ? ` · ${rupees(sub.payment_test_amount_paise)}` : paidLive && sub.payment_live_validation_amount_paise ? ` · ${rupees(sub.payment_live_validation_amount_paise)}` : ""}`}
+                  {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? "Opening payment..." : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Premium access" : `${paidLive ? "Upgrade to" : "Pay for"} ${plan.name}${validationAmount ? ` · ${rupees(validationAmount)}` : ""}`}
                 </Button>
               ) : isUpgradeTarget ? <small className="credential-note">Ask an admin to upgrade to {plan.name}.</small> : null}
             </Card>
