@@ -225,7 +225,8 @@ class BillingTestCase(unittest.TestCase):
 
     @patch("services.razorpay_service.checkout_ready", return_value=True)
     @patch("services.razorpay_service.create_payment_link", return_value={"short_url": "https://rzp.io/i/test-premium"})
-    def test_payment_page_intent_remembers_the_selected_workspace_plan(self, create_link, _ready):
+    @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
+    def test_payment_page_intent_remembers_the_selected_workspace_plan(self, _amount, create_link, _ready):
         response = self.client.post(
             "/api/billing/payment-page-intent",
             headers=self.headers,
@@ -282,7 +283,8 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.extra_user_count), ("premium", "active", 3))
 
     @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
-    def test_payment_page_capture_activates_the_selected_plan_once(self):
+    @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
+    def test_payment_page_capture_activates_the_selected_plan_once(self, _amount):
         db.session.add(CrmPaymentPageIntent(
             tenant_id=7,
             user_id=self.admin.id,
@@ -310,7 +312,8 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual((subscription.plan_code, subscription.status), ("premium", "active"))
 
     @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
-    def test_payment_page_capture_rejects_an_amount_for_another_plan(self):
+    @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
+    def test_payment_page_capture_rejects_an_amount_for_another_plan(self, _amount):
         db.session.add(CrmPaymentPageIntent(
             tenant_id=7, user_id=self.admin.id, email="owner@example.com", plan_code="premium",
         ))
