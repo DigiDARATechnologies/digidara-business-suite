@@ -161,6 +161,69 @@ def configured_category_rows(query, config):
     return rows
 
 
+def configured_form_rows(query, config):
+    """Return dashboard totals for the tenant's enabled lead forms only."""
+    from sqlalchemy import case, func, or_
+    from models import Lead
+
+    forms = [form for form in config.get("forms", []) if form.get("enabled", True)]
+    grouped = query.with_entities(
+        Lead.lead_form_key,
+        func.count(Lead.id),
+        func.sum(case((Lead.status.in_(("new", "contacted", "qualified")), 1), else_=0)),
+        func.sum(case((Lead.status == "won", 1), else_=0)),
+        func.sum(case((Lead.status == "lost", 1), else_=0)),
+    ).group_by(Lead.lead_form_key).all()
+    by_form = {str(key): tuple(int(value or 0) for value in values) for key, *values in grouped if key}
+
+    # Older leads may predate lead_form_key. Attribute those records by their
+    # legacy category only when one enabled form unambiguously owns the kind.
+    legacy_grouped = query.filter(or_(Lead.lead_form_key.is_(None), Lead.lead_form_key == "")).with_entities(
+        Lead.lead_category,
+        func.count(Lead.id),
+        func.sum(case((Lead.status.in_(("new", "contacted", "qualified")), 1), else_=0)),
+        func.sum(case((Lead.status == "won", 1), else_=0)),
+        func.sum(case((Lead.status == "lost", 1), else_=0)),
+    ).group_by(Lead.lead_category).all()
+    legacy = {}
+    for category, *values in legacy_grouped:
+        kind = "business" if str(category or "").lower() in {"business", "project"} else str(category or "").lower()
+        totals = legacy.setdefault(kind, [0, 0, 0, 0])
+        for index, value in enumerate(values):
+            totals[index] += int(value or 0)
+
+    def display_kind(form):
+        kind = str(form.get("kind") or "generic").lower()
+        if kind in {"course", "internship", "business"}:
+            return kind
+        words = set(re.findall(r"[a-z]+", f"{form.get('key', '')} {form.get('name', '')}".lower()))
+        if "course" in words:
+            return "course"
+        if "internship" in words:
+            return "internship"
+        if words & {"project", "business"}:
+            return "business"
+        return "generic"
+
+    form_kinds = [display_kind(form) for form in forms]
+    rows = []
+    for form, kind in zip(forms, form_kinds):
+        total, opened, won, lost = by_form.get(str(form.get("key")), (0, 0, 0, 0))
+        if kind != "generic" and form_kinds.count(kind) == 1:
+            old_total, old_opened, old_won, old_lost = legacy.get(kind, (0, 0, 0, 0))
+            total += old_total
+            opened += old_opened
+            won += old_won
+            lost += old_lost
+        rows.append({
+            "id": form["key"], "key": form["key"], "form_key": form["key"],
+            "kind": kind, "name": form["name"], "total": total, "leads": total,
+            "open": opened, "won": won, "lost": lost,
+            "conversion_rate": round(won / max(total, 1) * 100, 1),
+        })
+    return rows
+
+
 def display_custom_value(field, value):
     if value is None:
         return ""

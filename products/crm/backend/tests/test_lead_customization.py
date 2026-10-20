@@ -451,6 +451,23 @@ class LeadCustomizationTestCase(unittest.TestCase):
         disabled = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config).get_json()
         self.assertFalse(next(form for form in disabled["forms"] if form["key"] == "product_enquiry")["enabled"])
 
+    def test_dashboard_categories_follow_enabled_tenant_forms(self):
+        config = self.product_form()
+        config["forms"].append({
+            "key": "archived_enquiry", "name": "Archived Enquiry", "description": "Disabled form",
+            "enabled": False, "kind": "generic", "is_default": False,
+            "fields": [dict(field) for field in config["forms"][0]["fields"]],
+        })
+        saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+        self.assertEqual(saved.status_code, 200, saved.get_json())
+        self.assertEqual(self.create_product_lead().status_code, 201)
+
+        rows = self.client.get("/api/reports/owner-overview", headers=self.headers_a).get_json()["category_performance"]
+
+        self.assertEqual([row["form_key"] for row in rows], ["course_enquiry", "product_enquiry"])
+        self.assertEqual([row["name"] for row in rows], ["Course", "Product Enquiry"])
+        self.assertEqual([row["total"] for row in rows], [0, 1])
+
     def test_generic_form_creation_validation_and_history_after_disable(self):
         saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=self.product_form()).get_json()
         missing = self.create_product_lead(city="")

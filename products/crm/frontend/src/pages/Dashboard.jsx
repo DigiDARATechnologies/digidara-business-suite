@@ -142,14 +142,23 @@ function ControlKpi({ icon: Icon, label, value, delta, description, tone, to }) 
 }
 
 function BusinessBreakdown({ data, isStaff }) {
-  const definitions = [
-    { key: "Courses", title: "Course Business", icon: IconSchool, tone: "blue", filter: "lead_category=course" },
-    { key: "Internships", title: "Internship Business", icon: IconUsers, tone: "purple", filter: "lead_category=internship" },
-    { key: "Client Projects", title: "Project Business", icon: IconBriefcase, tone: "amber", filter: "segment=project" },
+  const presentation = {
+    course: { icon: IconSchool, tone: "blue" },
+    internship: { icon: IconUsers, tone: "purple" },
+    business: { icon: IconBriefcase, tone: "amber" },
+  };
+  const fallbackPresentation = [
+    { icon: IconBriefcase, tone: "blue" },
+    { icon: IconBriefcase, tone: "purple" },
+    { icon: IconBriefcase, tone: "amber" },
   ];
-  const categories = data.some((row) => row.field_key) ? data.map((row) => ({ ...row, key: row.name, title: row.name, icon: IconBriefcase, tone: "blue", filter: `${row.field_key}=${encodeURIComponent(row.id)}` })) : definitions.map((definition) => {
-    const row = data.find((item) => item.name === definition.key) || {};
-    return { ...definition, total: row.total || 0, open: row.open || 0, won: row.won || 0, lost: row.lost || 0, conversion_rate: row.conversion_rate || 0 };
+  const categories = data.map((row, index) => {
+    const style = presentation[row.kind] || fallbackPresentation[index % fallbackPresentation.length];
+    const legacyTitle = row.kind && row.kind !== "generic" ? `${row.name} Business` : row.name;
+    const filter = row.form_key
+      ? `form_key=${encodeURIComponent(row.form_key)}`
+      : row.field_key ? `${row.field_key}=${encodeURIComponent(row.id)}` : "";
+    return { ...row, key: row.id || row.key || row.name, title: row.title || legacyTitle, filter, ...style };
   });
 
   return <section className="business-breakdown">

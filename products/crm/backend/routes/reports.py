@@ -6,7 +6,7 @@ from sqlalchemy import case, func, or_
 from extensions import db
 from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
-from services.lead_customization_service import config_for_tenant, configured_category_rows
+from services.lead_customization_service import config_for_tenant, configured_category_rows, configured_form_rows
 from .utils import csv_safe, current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
@@ -269,6 +269,7 @@ def owner_overview():
     customers = customers if user.role == "admin" else customers.filter(Customer.assigned_to == user.id)
     tasks = Task.query.filter(Task.tenant_id == current_tenant_id())
     tasks = tasks if user.role == "admin" else tasks.filter(Task.assigned_to == user.id)
+    config = config_for_tenant(current_tenant_id())
     category_rows = leads.with_entities(
         Lead.lead_category,
         func.count(Lead.id),
@@ -381,8 +382,8 @@ def owner_overview():
 
     return jsonify({
         "total_leads": total,
-        "business_neutral": config_for_tenant(current_tenant_id()).get("business_neutral", False),
-        "setup_complete": config_for_tenant(current_tenant_id()).get("setup_complete", True),
+        "business_neutral": config.get("business_neutral", False),
+        "setup_complete": config.get("setup_complete", True),
         "academic_leads": academic["total"],
         "project_leads": project["total"],
         "lost_leads": lost,
@@ -397,7 +398,7 @@ def owner_overview():
         "conversion_rate": round(won / max(total, 1) * 100, 1),
         "academic_conversion_rate": round(academic["won"] / max(academic["total"], 1) * 100, 1),
         "project_conversion_rate": round(project["won"] / max(project["total"], 1) * 100, 1),
-        "category_performance": configured_category_rows(leads, config_for_tenant(current_tenant_id())) if config_for_tenant(current_tenant_id()).get("business_neutral") else list(category_totals.values()),
+        "category_performance": configured_form_rows(leads, config),
         "monthly_trend": monthly_trend,
         "monthly_trend_months": trend_months,
         "source_performance": source_performance,
