@@ -44,6 +44,29 @@ class CrmPaymentEvent(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
+class CrmPaymentPageIntent(db.Model):
+    """A workspace plan choice awaiting a Razorpay Payment Page payment."""
+
+    __tablename__ = "crm_payment_page_intents"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    email = db.Column(db.String(190), nullable=False)
+    plan_code = db.Column(db.String(40), nullable=False)
+    extra_user_count = db.Column(db.Integer, nullable=False, default=0)
+    status = db.Column(db.String(30), nullable=False, default="pending")
+    razorpay_payment_id = db.Column(db.String(80), nullable=True, unique=True)
+    amount_paise = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    paid_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (
+        db.Index("idx_crm_payment_page_intent_email", "email", "status", "created_at"),
+        db.Index("idx_crm_payment_page_intent_tenant", "tenant_id", "created_at"),
+    )
+
+
 class CrmPlanVariant(db.Model):
     """Cached Razorpay plan for a base plan plus recurring extra seats."""
 

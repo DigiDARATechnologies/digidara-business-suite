@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+from urllib.parse import urlencode
 from typing import Any
 
 import requests
@@ -143,6 +144,11 @@ def update_subscription(subscription_id: str, plan_id: str) -> dict[str, Any]:
 
 def cancel_subscription(subscription_id: str) -> dict[str, Any]:
     return _call("POST", f"/subscriptions/{subscription_id}/cancel", {"cancel_at_cycle_end": 1})
+
+
+def list_payments(created_from: int, created_to: int, count: int = 100) -> list[dict[str, Any]]:
+    query = urlencode({"from": int(created_from), "to": int(created_to), "count": min(100, max(1, int(count)))})
+    return _call("GET", f"/payments?{query}").get("items", [])
 
 
 def verify_webhook(payload: bytes, signature: str) -> bool:

@@ -7,7 +7,7 @@ from flask import Blueprint, jsonify, request
 
 from extensions import db
 from models import ActivityLog, Tenant, User
-from models.billing import CrmSubscription
+from models.billing import CrmPaymentPageIntent, CrmSubscription
 from services import plan_service
 from services.billing_usage_service import month_summary
 from services.super_admin_service import is_super_admin
@@ -45,6 +45,9 @@ def tenant_payload(tenant, users=None):
     users = users if users is not None else User.query.filter_by(tenant_id=tenant.id).order_by(User.created_at, User.id).all()
     current = plan_service.state(tenant)
     latest_subscription = CrmSubscription.query.filter_by(tenant_id=tenant.id).order_by(CrmSubscription.id.desc()).first()
+    latest_payment_page_purchase = CrmPaymentPageIntent.query.filter_by(
+        tenant_id=tenant.id, status="paid",
+    ).order_by(CrmPaymentPageIntent.paid_at.desc(), CrmPaymentPageIntent.id.desc()).first()
     provider_usage = month_summary(tenant.id)
     return {
         "id": tenant.id,
@@ -71,6 +74,14 @@ def tenant_payload(tenant, users=None):
             "razorpay_customer_id": latest_subscription.razorpay_customer_id,
             "updated_at": latest_subscription.updated_at.isoformat() if latest_subscription.updated_at else None,
         } if latest_subscription else None,
+        "payment_page_purchase": {
+            "status": latest_payment_page_purchase.status,
+            "plan_code": latest_payment_page_purchase.plan_code,
+            "email": latest_payment_page_purchase.email,
+            "razorpay_payment_id": latest_payment_page_purchase.razorpay_payment_id,
+            "amount_paise": latest_payment_page_purchase.amount_paise,
+            "paid_at": latest_payment_page_purchase.paid_at.isoformat() if latest_payment_page_purchase.paid_at else None,
+        } if latest_payment_page_purchase else None,
         "emails": [{
             "id": user.id,
             "name": user.name,

@@ -12,7 +12,7 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
 from models import Tenant, User
-from models.billing import CrmSubscription
+from models.billing import CrmPaymentPageIntent, CrmSubscription
 from services.billing_usage_service import record_usage
 
 
@@ -37,6 +37,11 @@ class SuperAdminTestCase(unittest.TestCase):
         db.session.add_all([self.super_admin, self.customer_admin])
         db.session.flush()
         db.session.add(CrmSubscription(tenant_id=2, plan_code="starter", status="active"))
+        db.session.add(CrmPaymentPageIntent(
+            tenant_id=2, user_id=self.customer_admin.id, email="customer@example.com",
+            plan_code="premium", status="paid", razorpay_payment_id="pay_page_1",
+            amount_paise=100, paid_at=datetime.utcnow(),
+        ))
         record_usage(2, "ai", "request")
         db.session.commit()
         self.client = self.app.test_client()
@@ -58,6 +63,7 @@ class SuperAdminTestCase(unittest.TestCase):
         customer = next(row for row in payload["tenants"] if row["id"] == 2)
         self.assertEqual(customer["emails"][0]["email"], "customer@example.com")
         self.assertEqual(customer["payment"]["plan_code"], "starter")
+        self.assertEqual(customer["payment_page_purchase"]["razorpay_payment_id"], "pay_page_1")
 
     def test_super_admin_can_change_plan_expiration_extra_users_and_suspend(self):
         end = datetime.utcnow() + timedelta(days=45)

@@ -17,7 +17,7 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
 from models import Tenant, User, WorkflowRule
-from models.billing import CrmPlan, CrmSubscription, CrmUsageEvent
+from models.billing import CrmPaymentPageIntent, CrmPlan, CrmSubscription, CrmUsageEvent
 from services import plan_service
 from services.billing_usage_service import record_usage
 
@@ -223,6 +223,40 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
         self.assertEqual(CrmUsageEvent.query.count(), 2)
 
+    def test_payment_page_intent_remembers_the_selected_workspace_plan(self):
+        response = self.client.post(
+            "/api/billing/payment-page-intent",
+            headers=self.headers,
+            json={"plan_code": "premium", "extra_users": 2},
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        intent = CrmPaymentPageIntent.query.one()
+        self.assertEqual(
+            (intent.tenant_id, intent.user_id, intent.email, intent.plan_code, intent.extra_user_count, intent.status),
+            (7, self.admin.id, "owner@example.com", "premium", 2, "pending"),
+        )
+
+    @patch("services.razorpay_service.checkout_amount_paise", return_value=100)
+    @patch("services.razorpay_service.list_payments")
+    def test_recent_captured_payment_can_be_reconciled_after_redirect(self, list_payments, _amount):
+        list_payments.return_value = [{
+            "id": "pay_existing", "status": "captured", "amount": 100,
+            "email": "owner@example.com", "created_at": int(datetime.utcnow().timestamp()),
+        }]
+
+        response = self.client.post(
+            "/api/billing/claim-recent-payment",
+            headers=self.headers,
+            json={"plan_code": "premium"},
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        db.session.refresh(self.tenant)
+        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
+        intent = CrmPaymentPageIntent.query.one()
+        self.assertEqual((intent.status, intent.razorpay_payment_id), ("paid", "pay_existing"))
+
     def _webhook(self, body):
         raw = json.dumps(body).encode()
         sig = hmac.new(b"whsecret", raw, hashlib.sha256).hexdigest()
@@ -240,6 +274,33 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual(self._webhook(body).get_json()["status"], "duplicate")
         tenant = db.session.get(Tenant, 7)
         self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.extra_user_count), ("premium", "active", 3))
+
+    @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
+    def test_payment_page_capture_activates_the_selected_plan_once(self):
+        db.session.add(CrmPaymentPageIntent(
+            tenant_id=7,
+            user_id=self.admin.id,
+            email="owner@example.com",
+            plan_code="premium",
+            extra_user_count=2,
+        ))
+        db.session.commit()
+        body = {
+            "id": "evt_page_1",
+            "event": "payment.captured",
+            "payload": {"payment": {"entity": {
+                "id": "pay_page_1", "status": "captured", "amount": 100, "email": "OWNER@example.com",
+            }}},
+        }
+
+        self.assertEqual(self._webhook(body).get_json()["status"], "processed")
+        self.assertEqual(self._webhook(body).get_json()["status"], "duplicate")
+        tenant = db.session.get(Tenant, 7)
+        intent = CrmPaymentPageIntent.query.one()
+        subscription = CrmSubscription.query.one()
+        self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.extra_user_count), ("premium", "active", 2))
+        self.assertEqual((intent.status, intent.razorpay_payment_id, intent.amount_paise), ("paid", "pay_page_1", 100))
+        self.assertEqual((subscription.plan_code, subscription.status), ("premium", "active"))
 
     @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
     def test_webhook_with_bad_signature_is_rejected(self):

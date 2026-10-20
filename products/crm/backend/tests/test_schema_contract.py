@@ -30,6 +30,8 @@ class SchemaContractTestCase(unittest.TestCase):
             "CALL add_column_if_missing('ai_interactions', 'sources', 'VARCHAR(255) NULL')",
             "UNIQUE KEY uq_users_email (email)",
             "UNIQUE KEY uq_user_identities_provider_subject (provider, issuer, provider_subject)",
+            "CREATE TABLE IF NOT EXISTS crm_payment_page_intents",
+            "UNIQUE KEY uq_crm_payment_page_intents_payment (razorpay_payment_id)",
         ]
         for fragment in expected_fragments:
             with self.subTest(fragment=fragment):

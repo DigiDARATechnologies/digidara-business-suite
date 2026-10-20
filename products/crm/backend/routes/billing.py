@@ -1,7 +1,7 @@
 """Plan & Billing: plans, current subscription + usage, Razorpay checkout,
 cancel, and the payment webhook. Also registers the app-wide plan check."""
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import Tenant, User
-from models.billing import CrmPaymentEvent, CrmPlan, CrmPlanVariant, CrmSubscription
+from models.billing import CrmPaymentEvent, CrmPaymentPageIntent, CrmPlan, CrmPlanVariant, CrmSubscription
 from routes.utils import admin_required, current_tenant_id, current_user, log_activity, login_required
 from services import plan_service, razorpay_service
 from services.billing_usage_service import month_summary
@@ -98,6 +98,92 @@ def test_upgrade():
         "message": "Premium test access is enabled. It will be disabled automatically when Razorpay is configured.",
         "plan_code": "premium",
         "status": "testing",
+    })
+
+
+@bp.post("/payment-page-intent")
+@admin_required
+def payment_page_intent():
+    """Remember the selected plan before sending the customer to a hosted payment page."""
+    payload = request.get_json(silent=True) or {}
+    code = str(payload.get("plan_code") or "").strip().lower()
+    if code not in plan_service.PLANS:
+        return jsonify({"message": "Unknown plan"}), 400
+    try:
+        extra_users = int(payload.get("extra_users") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"message": "Extra users must be a whole number"}), 400
+    if extra_users < 0 or extra_users > 100:
+        return jsonify({"message": "Extra users must be between 0 and 100"}), 400
+
+    tenant = db.session.get(Tenant, current_tenant_id())
+    user = current_user()
+    email = str(user.email or "").strip().lower()
+    CrmPaymentPageIntent.query.filter_by(tenant_id=tenant.id, status="pending").update(
+        {"status": "superseded"}, synchronize_session=False,
+    )
+    intent = CrmPaymentPageIntent(
+        tenant_id=tenant.id,
+        user_id=user.id,
+        email=email,
+        plan_code=code,
+        extra_user_count=extra_users,
+    )
+    db.session.add(intent)
+    log_activity(user.id, "billing_payment_page_started", "payment_page_intent", None, code)
+    db.session.commit()
+    return jsonify({"intent_id": intent.id, "email": email, "plan_code": code})
+
+
+@bp.post("/claim-recent-payment")
+@admin_required
+def claim_recent_payment():
+    """Recover a captured Payment Page purchase made before its intent was recorded."""
+    payload = request.get_json(silent=True) or {}
+    code = str(payload.get("plan_code") or "").strip().lower()
+    if code not in plan_service.PLANS:
+        return jsonify({"message": "Unknown plan"}), 400
+    tenant = db.session.get(Tenant, current_tenant_id())
+    user = current_user()
+    email = str(user.email or "").strip().lower()
+    now = datetime.utcnow()
+    try:
+        payments = razorpay_service.list_payments(
+            int((now - timedelta(days=2)).timestamp()), int(now.timestamp()) + 60,
+        )
+    except razorpay_service.RazorpayError as exc:
+        return jsonify({"message": str(exc)}), 502
+    expected_amount = razorpay_service.checkout_amount_paise(plan_service.PLANS[code]["price_paise"])
+    claimed_ids = {
+        row[0] for row in db.session.query(CrmPaymentPageIntent.razorpay_payment_id).filter(
+            CrmPaymentPageIntent.razorpay_payment_id.isnot(None),
+        ).all()
+    }
+    matches = [
+        payment for payment in payments
+        if str(payment.get("email") or "").strip().lower() == email
+        and payment.get("status") == "captured"
+        and int(payment.get("amount") or 0) == expected_amount
+        and payment.get("id") not in claimed_ids
+    ]
+    if not matches:
+        return jsonify({"message": "No unclaimed captured Razorpay payment was found for this login email."}), 404
+    payment = max(matches, key=lambda row: int(row.get("created_at") or 0))
+    CrmPaymentPageIntent.query.filter_by(tenant_id=tenant.id, status="pending").update(
+        {"status": "superseded"}, synchronize_session=False,
+    )
+    intent = CrmPaymentPageIntent(
+        tenant_id=tenant.id, user_id=user.id, email=email, plan_code=code, status="pending",
+    )
+    db.session.add(intent)
+    db.session.flush()
+    _activate_payment_page_intent(intent, payment)
+    log_activity(user.id, "billing_payment_page_reconciled", "payment_page_intent", intent.id, code)
+    db.session.commit()
+    return jsonify({
+        "message": f"Payment verified. Your workspace is now on the {plan_service.PLANS[code]['name']} plan.",
+        "plan_code": code,
+        "status": "active",
     })
 
 
@@ -348,8 +434,10 @@ def webhook():
         return jsonify({"message": "Invalid signature"}), 403
     event = json.loads(raw or b"{}")
     event_id = request.headers.get("X-Razorpay-Event-Id") or event.get("id") or ""
-    entity = ((event.get("payload") or {}).get("subscription") or {}).get("entity") or {}
-    if not event_id or not entity.get("id"):
+    payload = event.get("payload") or {}
+    subscription_entity = (payload.get("subscription") or {}).get("entity") or {}
+    payment_entity = (payload.get("payment") or {}).get("entity") or {}
+    if not event_id or not (subscription_entity.get("id") or payment_entity.get("id")):
         return jsonify({"status": "ignored"})
     try:
         db.session.add(CrmPaymentEvent(event_id=event_id, event_type=event.get("event", "")))
@@ -357,6 +445,14 @@ def webhook():
     except IntegrityError:
         db.session.rollback()
         return jsonify({"status": "duplicate"})
+    if payment_entity and event.get("event") == "payment.captured":
+        return _process_payment_page_capture(event, payment_entity)
+
+    if not subscription_entity:
+        db.session.commit()
+        return jsonify({"status": "ignored"})
+
+    entity = subscription_entity
     sub = CrmSubscription.query.filter_by(razorpay_subscription_id=entity["id"]).first()
     if not sub:
         db.session.commit()
@@ -381,3 +477,56 @@ def webhook():
     db.session.commit()
     current_app.logger.info("CRM billing webhook %s -> tenant %s %s", event.get("event"), tenant.id, tenant.subscription_status)
     return jsonify({"status": "processed"})
+
+
+def _process_payment_page_capture(event, entity):
+    email = str(entity.get("email") or "").strip().lower()
+    payment_id = str(entity.get("id") or "").strip()
+    if not email or not payment_id:
+        db.session.commit()
+        return jsonify({"status": "unknown_payment_intent"})
+
+    intent = CrmPaymentPageIntent.query.filter_by(email=email, status="pending").order_by(
+        CrmPaymentPageIntent.created_at.desc(), CrmPaymentPageIntent.id.desc(),
+    ).first()
+    if not intent:
+        db.session.commit()
+        return jsonify({"status": "unknown_payment_intent"})
+
+    if CrmPaymentPageIntent.query.filter_by(razorpay_payment_id=payment_id).first():
+        db.session.commit()
+        return jsonify({"status": "duplicate_payment"})
+
+    tenant = _activate_payment_page_intent(intent, entity)
+    db.session.commit()
+    current_app.logger.info(
+        "CRM payment page webhook %s -> tenant %s %s",
+        event.get("event"), tenant.id, tenant.plan_code,
+    )
+    return jsonify({"status": "processed"})
+
+
+def _activate_payment_page_intent(intent, entity):
+    """Apply a verified captured payment to its recorded workspace choice."""
+    payment_id = str(entity.get("id") or "").strip()
+
+    now = datetime.utcnow()
+    period_end = now + timedelta(days=30)
+    tenant = db.session.get(Tenant, intent.tenant_id)
+    subscription = CrmSubscription(
+        tenant_id=tenant.id,
+        plan_code=intent.plan_code,
+        status="active",
+        current_period_end=period_end,
+        extra_user_count=max(0, int(intent.extra_user_count or 0)),
+    )
+    intent.status = "paid"
+    intent.razorpay_payment_id = payment_id
+    intent.amount_paise = int(entity.get("amount") or 0)
+    intent.paid_at = now
+    tenant.plan_code = intent.plan_code
+    tenant.subscription_status = "active"
+    tenant.current_period_end = period_end
+    tenant.extra_user_count = subscription.extra_user_count
+    db.session.add_all([intent, subscription, tenant])
+    return tenant

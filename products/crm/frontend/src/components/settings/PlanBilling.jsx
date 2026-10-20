@@ -82,11 +82,46 @@ export default function PlanBilling({ isAdmin, setToast }) {
     })
     .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not load billing" }));
 
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const storedCode = window.localStorage.getItem("crm_payment_page_plan");
+    const code = ["starter", "pro", "premium"].includes(storedCode)
+      ? storedCode
+      : new URLSearchParams(window.location.search).get("upgrade_plan");
+    if (!["starter", "pro", "premium"].includes(code)) {
+      load();
+      return;
+    }
+    setBusy(code);
+    api.post("/billing/claim-recent-payment", { plan_code: code })
+      .then(({ data }) => {
+        setToast({ type: "success", message: data.message });
+        const url = new URL(window.location.href);
+        url.searchParams.delete("upgrade_plan");
+        window.history.replaceState({}, "", url);
+        window.localStorage.removeItem("crm_payment_page_plan");
+      })
+      .catch((error) => {
+        if (error?.response?.status !== 404) {
+          setToast({ type: "error", message: error?.response?.data?.message || "Could not verify the recent payment" });
+        }
+      })
+      .finally(() => { setBusy(""); load(); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const subscribe = async (code, selectedExtraUsers = Number(extraUsers[code] || 0)) => {
     if (!["active", "past_due"].includes(sub?.status)) {
-      window.location.assign(razorpayPaymentPageUrl(user?.email));
+      setBusy(code);
+      try {
+        const { data } = await api.post("/billing/payment-page-intent", {
+          plan_code: code,
+          extra_users: Number(selectedExtraUsers),
+        });
+        window.localStorage.setItem("crm_payment_page_plan", code);
+        window.location.assign(razorpayPaymentPageUrl(data.email || user?.email));
+      } catch (error) {
+        setToast({ type: "error", message: error?.response?.data?.message || "Could not start payment" });
+        setBusy("");
+      }
       return;
     }
     setBusy(code);
