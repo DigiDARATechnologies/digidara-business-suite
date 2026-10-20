@@ -5,7 +5,7 @@ import Button from "../UI/Button.jsx";
 import Card from "../UI/Card.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { nextPlanCode, planName } from "../../planAccess.js";
-import { RAZORPAY_PAYMENT_PAGE_URL } from "../../paymentPage.js";
+import { RAZORPAY_PAYMENT_PAGE_URL, razorpayPaymentPageUrl } from "../../paymentPage.js";
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const STATUS_LABELS = {
@@ -68,7 +68,7 @@ function planPresentation(plan) {
 }
 
 export default function PlanBilling({ isAdmin, setToast }) {
-  const { refreshSubscription } = useAuth();
+  const { user, refreshSubscription } = useAuth();
   const [plans, setPlans] = useState([]);
   const [sub, setSub] = useState(null);
   const [busy, setBusy] = useState("");
@@ -86,7 +86,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
 
   const subscribe = async (code, selectedExtraUsers = Number(extraUsers[code] || 0)) => {
     if (!["active", "past_due"].includes(sub?.status)) {
-      window.location.assign(RAZORPAY_PAYMENT_PAGE_URL);
+      window.location.assign(razorpayPaymentPageUrl(user?.email));
       return;
     }
     setBusy(code);
@@ -263,7 +263,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
             <h2>Pay on DigiDARA's hosted payment page</h2>
             <p>Use this option when DigiDARA has asked you to make a payment. Workspace plan changes are applied after payment confirmation.</p>
           </div>
-          <a className="btn primary" href={RAZORPAY_PAYMENT_PAGE_URL} target="_blank" rel="noopener noreferrer">
+          <a className="btn primary" href={razorpayPaymentPageUrl(user?.email)} target="_blank" rel="noopener noreferrer">
             Open secure payment page
           </a>
         </Card>

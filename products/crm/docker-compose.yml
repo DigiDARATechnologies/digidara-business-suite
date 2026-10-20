@@ -49,7 +49,7 @@ services:
       target: prod
       args:
         VITE_API_URL: ${VITE_API_URL:-http://localhost:5002/api}
-        VITE_RAZORPAY_PAYMENT_PAGE_URL: ${VITE_RAZORPAY_PAYMENT_PAGE_URL:-https://rzp.io/rzp/teY8VIb}
+        VITE_RAZORPAY_PAYMENT_PAGE_URL: ${VITE_RAZORPAY_PAYMENT_PAGE_URL:-https://pages.razorpay.com/pl_Tq2aiDrojgGGkg/view}
     restart: unless-stopped
     depends_on:
       - backend
