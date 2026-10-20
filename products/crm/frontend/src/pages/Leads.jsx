@@ -95,6 +95,7 @@ const emptySmartFilters = {
   created_to: "",
 };
 const advancedFilterKeys = Object.keys(emptyAdvanced);
+const isBlankLeadValue = (value) => value === null || value === undefined || String(value).trim() === "";
 function formatLeadCreatedAt(value) {
   if (!value) return "Not available";
   // Backend timestamps are stored in UTC but serialized without a timezone.
@@ -464,7 +465,7 @@ export default function Leads() {
     if (leadSavingRef.current) return;
     const selectedForm = configuredForms.find((item) => item.key === form.lead_form_key);
     const required = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.required && field.key !== "lead_type");
-    const missing = required.find((field) => form[field.key] === null || form[field.key] === undefined || String(form[field.key]).trim() === "");
+    const missing = required.find((field) => isBlankLeadValue(form[field.key]) && (!editing || !isBlankLeadValue(editing[field.key])));
     if (missing) {
       setToast({ type: "error", message: `${missing.label} is required` });
       return;

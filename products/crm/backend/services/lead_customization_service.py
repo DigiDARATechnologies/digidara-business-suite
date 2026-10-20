@@ -314,7 +314,13 @@ def validate_custom_values(data, config, entity="leads", existing=None, form=Non
         rule = field.get("condition") or {}
         newly_applicable = existing and rule and not field_applies(field, {**base_values, **previous}, fields)
         if field.get("required") and (not existing or key in incoming or newly_applicable) and value in (None, "", []):
-            raise ValueError(f"{field['label']} is required")
+            # CSV and external imports may legitimately predate a field or
+            # omit fields that are required only for manual entry. Preserve
+            # that historical blank during unrelated edits, but still reject
+            # clearing a value that was previously populated.
+            historical_blank = existing and not newly_applicable and previous.get(key) in (None, "", [])
+            if not historical_blank:
+                raise ValueError(f"{field['label']} is required")
         if key not in incoming or value in (None, "", []):
             continue
         kind = field["type"]
@@ -686,6 +692,10 @@ def validate_manual_lead(data, config, existing=None, required_keys=None):
         if existing is not None and field_key not in data:
             continue
         value = data.get(field_key, custom.get(field_key))
+        if existing is not None and value in (None, ""):
+            previous = getattr(existing, field_key, custom.get(field_key))
+            if previous in (None, ""):
+                continue
         if value is None or (isinstance(value, str) and not value.strip()):
             missing.append(labels.get(field_key, field_key))
     if missing:
