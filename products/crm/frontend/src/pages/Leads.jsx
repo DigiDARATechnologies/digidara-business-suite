@@ -556,14 +556,27 @@ export default function Leads() {
     }
     const body = { status };
     if (status === "won") body.probability = 100;
-    api.put(`/leads/${lead.id}`, body)
+    const updatePipeline = async () => {
+      try {
+        return await api.put(`/leads/${lead.id}`, body);
+      } catch (error) {
+        const retryable = !error.response || [502, 503, 504].includes(error.response.status);
+        if (!retryable) throw error;
+        await new Promise((resolve) => window.setTimeout(resolve, 750));
+        return api.put(`/leads/${lead.id}`, body);
+      }
+    };
+    updatePipeline()
       .then(({ data }) => {
         setLeads(leads.map((item) => item.id === data.id ? data : item));
         setDrawer((old) => old?.id === data.id ? data : old);
         setToast({ type: "success", message: status === "won" ? "Converted to customer; lead retained with Won status" : `Moved to ${statusLabels[status]}` });
         if (status === "won") load();
       })
-      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Pipeline update failed" }));
+      .catch((error) => {
+        load();
+        setToast({ type: "error", message: error.response?.data?.message || "Pipeline update failed. The board has been refreshed; please try again." });
+      });
   };
 
   const remove = (lead) => {

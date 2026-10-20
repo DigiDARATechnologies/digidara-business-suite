@@ -185,9 +185,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(imported.ai_score, 50)
         self.assertIsNone(imported.notes)
 
-        update_payload = imported.to_dict()
-        update_payload["status"] = "won"
-        updated = self.client.put(f"/api/leads/{imported.id}", headers=self.headers_a, json=update_payload)
+        updated = self.client.put(f"/api/leads/{imported.id}", headers=self.headers_a, json={"status": "won"})
         self.assertEqual(updated.status_code, 200, updated.get_json())
         self.assertEqual(updated.get_json()["status"], "won")
         self.assertIsNotNone(Customer.query.filter_by(tenant_id=1, lead_id=imported.id).first())
