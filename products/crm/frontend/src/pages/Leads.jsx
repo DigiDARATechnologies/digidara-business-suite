@@ -473,7 +473,7 @@ export default function Leads() {
     setLeadSaving(true);
     const request = editing ? api.put(`/leads/${editing.id}`, payload()) : api.post("/leads", payload());
     request.then(() => {
-      setToast({ type: "success", message: form.status === "won" ? (editing ? "Converted to customer and removed from Leads" : "Lead added and converted to customer") : editing ? "Lead updated" : "Lead added and acknowledgement queued" });
+      setToast({ type: "success", message: form.status === "won" ? (editing ? "Converted to customer; lead retained with Won status" : "Lead added and converted to customer") : editing ? "Lead updated" : "Lead added and acknowledgement queued" });
       setFormOpen(false);
       load();
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Lead save failed" }))
@@ -557,9 +557,9 @@ export default function Leads() {
     if (status === "won") body.probability = 100;
     api.put(`/leads/${lead.id}`, body)
       .then(({ data }) => {
-        setLeads(status === "won" ? leads.filter((item) => item.id !== data.id) : leads.map((item) => item.id === data.id ? data : item));
-        setDrawer((old) => old?.id === data.id ? (status === "won" ? null : data) : old);
-        setToast({ type: "success", message: status === "won" ? "Converted to customer and removed from Leads" : `Moved to ${statusLabels[status]}` });
+        setLeads(leads.map((item) => item.id === data.id ? data : item));
+        setDrawer((old) => old?.id === data.id ? data : old);
+        setToast({ type: "success", message: status === "won" ? "Converted to customer; lead retained with Won status" : `Moved to ${statusLabels[status]}` });
         if (status === "won") load();
       })
       .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Pipeline update failed" }));
@@ -790,7 +790,7 @@ export default function Leads() {
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
           <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
           <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}{hasVoiceAI && <option value={VOICE_AI_SOURCE}>Voice AI</option>}<option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>
-          <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.filter((status) => status.key !== "won").map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
+          <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
           <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
           <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
           <div className="smart-filter-actions">

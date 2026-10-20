@@ -495,6 +495,8 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(staff_response.get_json()["lost_leads"], 0)
         self.assertEqual(admin_response.status_code, 200)
         self.assertEqual(admin_response.get_json()["total_leads"], 2)
+        staff_listing = self.client.get("/api/leads/", headers=self.staff_headers).get_json()
+        self.assertEqual([(row["name"], row["status"]) for row in staff_listing["items"]], [("My Won Lead", "won")])
 
     def test_staff_performance_is_admin_only(self):
         """Comparing staff against each other is management-level

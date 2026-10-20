@@ -406,9 +406,12 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsNotNone(Customer.query.filter_by(tenant_id=1, lead_id=lead.id).first())
         listing = self.client.get("/api/leads/", headers=self.headers_a).get_json()
-        self.assertNotIn(lead.id, {item["id"] for item in listing["items"]})
+        listed = next(item for item in listing["items"] if item["id"] == lead.id)
+        self.assertEqual(listed["status"], "won")
         overview = self.client.get("/api/leads/overview", headers=self.headers_a).get_json()
-        self.assertEqual(overview["statuses"].get("won", 0), 0)
+        self.assertEqual(overview["statuses"].get("won", 0), 1)
+        pipeline = self.client.get("/api/leads/pipeline", headers=self.headers_a).get_json()
+        self.assertEqual([item["id"] for item in pipeline["won"]], [lead.id])
 
     def product_form(self):
         config = self.config(self.headers_a)

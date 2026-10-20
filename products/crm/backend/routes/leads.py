@@ -317,7 +317,7 @@ def newest_first(query):
 
 
 def active_leads():
-    """Leads still being worked; won records live in Customers instead."""
+    """Leads still being worked, excluding records already marked won."""
     return scoped().filter(Lead.status != "won")
 
 
@@ -537,7 +537,9 @@ def delete_lead_records(rows):
 @bp.get("/")
 @permission_required("leads", "view")
 def list_leads():
-    q = active_leads()
+    # Won leads remain part of the lead history even after their linked
+    # Customer record is created.
+    q = scoped()
     segment = request.args.get("segment")
     if segment == "academic":
         q = q.filter(Lead.lead_category.in_(["course", "internship"]))
@@ -607,7 +609,7 @@ def list_leads():
 @bp.get("/overview")
 @permission_required("leads", "view")
 def leads_overview():
-    q = active_leads()
+    q = scoped()
     category_counts = dict(q.with_entities(Lead.lead_category, func.count(Lead.id)).group_by(Lead.lead_category).all())
     status_counts = dict(q.with_entities(Lead.status, func.count(Lead.id)).group_by(Lead.status).all())
     course = int(category_counts.get("course", 0) or 0)
@@ -977,5 +979,5 @@ def score_all():
 @permission_required("leads", "view")
 def pipeline():
     statuses = [item["key"] for item in config_for_tenant(current_tenant_id())["statuses"]]
-    query = active_leads()
+    query = scoped()
     return jsonify({s: [x.to_dict() for x in newest_first(query.filter_by(status=s)).all()] for s in statuses})
