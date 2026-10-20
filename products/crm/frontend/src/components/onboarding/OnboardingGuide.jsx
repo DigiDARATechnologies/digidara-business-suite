@@ -100,9 +100,8 @@ export default function OnboardingGuide() {
   }
 
   return <>
-    <button className="onboarding-launcher" type="button" onClick={() => guide?.completed_at ? restart() : startGuide()} aria-label="Open CRM guide">
-      <IconBook2 size={18} /><span>CRM Guide</span>
-      {!guide?.completed_at && guide?.eligible && <b>{doneCount}/{steps.length}</b>}
+    <button className="onboarding-launcher" type="button" onClick={() => guide?.completed_at ? restart() : startGuide()} aria-label="Open CRM guide" title="CRM Guide">
+      <IconBook2 size={20} />
     </button>
 
     {welcomeOpen && <div className="onboarding-overlay" role="presentation">
