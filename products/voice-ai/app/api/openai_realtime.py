@@ -83,7 +83,7 @@ from app.services.elevenlabs_tts_service import (
     elevenlabs_tts_enabled,
 )
 from app.services.google_tts_service import GoogleSpeechSession, GoogleTTSError, google_tts_enabled
-from app.services.cut_reply import continuation_instruction, is_backchannel
+from app.services.cut_reply import continuation_instruction, is_backchannel as is_continuation_acknowledgement
 
 
 def response_scoped_tts_enabled() -> bool:
@@ -348,14 +348,17 @@ MULTI_QUESTION_RULE = (
 def _validated_turn_instruction(
     transcript: str, language: str, previous_answer: str,
     turn_knowledge: str = "", ending: bool = False, customer: Optional[dict] = None,
-    allowed_languages: tuple = (),
+    allowed_languages: tuple = (), conversation_history=(), interrupted_reply: Optional[dict] = None,
 ) -> str:
     if ending:
         return farewell_instruction(language)
-    instruction = build_response_instruction(
-        language, transcript, turn_knowledge,
-        previous_answer=previous_answer, customer=customer,
-    )
+    if interrupted_reply and is_continuation_acknowledgement(transcript):
+        instruction = continuation_instruction(language, interrupted_reply.get("heard", ""), interrupted_reply.get("full", ""))
+    else:
+        instruction = build_response_instruction(
+            language, transcript, turn_knowledge,
+            previous_answer=previous_answer, customer=customer, conversation_history=conversation_history,
+        )
     # Call 341: "இதை தெளிவாகப் பார்ப்பேன்" -- a promise it cannot keep.
     instruction += "\n" + NO_CHECK_PROMISE_RULE
     if language == "tamil":
@@ -2503,13 +2506,12 @@ async def openai_realtime(
                         ) and not offering,
                         customer=customer,
                         allowed_languages=allowed_languages,
+                        conversation_history=transcript_lines,
+                        interrupted_reply=cut_reply_state if not offering else None,
                     )
                     if question_parts and not offering:
                         turn_instruction_text += "\n" + MULTI_QUESTION_RULE
-                    if cut_reply_state and not offering and is_backchannel(transcript):
-                        turn_instruction_text += "\n" + continuation_instruction(
-                            response_language, cut_reply_state.get("heard", ""), cut_reply_state.get("full", ""),
-                        )
+                    if cut_reply_state and not offering and is_continuation_acknowledgement(transcript):
                         timing["cut_reply_continued"] = True
                     cut_reply_state.clear()
                     if offering:

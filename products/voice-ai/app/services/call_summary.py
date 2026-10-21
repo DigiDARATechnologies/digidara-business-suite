@@ -133,6 +133,9 @@ def build_call_summary(
     legacy_summary = _clean(analysis.get("summary"))
     quick = _clean(analysis.get("quick_summary"))
     next_action = _clean(analysis.get("next_action"))
+    # Model/template output must not turn an absent date into a scheduled task.
+    if re.search(r"(?i)(?<!\w)(?:n\s*/\s*a|yyyy-mm-dd|unknown|null)(?!\w)", next_action):
+        next_action = ""
 
     # A re-finalized call passes its stored summary back in as "summary"; it is
     # already formatted, and wrapping it again produced call 226's

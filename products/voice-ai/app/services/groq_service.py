@@ -287,7 +287,7 @@ Required fields:
   "lead_status": "interested",
   "qualification": "hot",
   "status": "completed",
-  "next_action": "Call back on YYYY-MM-DD to confirm joining date",
+  "next_action": "A factual agreed next step, or No confirmed follow-up was captured",
   "followup_date": "YYYY-MM-DD or N/A",
   "joining_date": "YYYY-MM-DD or N/A",
   "reminder_consent": "yes or no or not_asked",
@@ -318,6 +318,8 @@ Rules:
 - For Tamil/Tanglish transcripts, write the operational summary in clear English while preserving names and course terms
 - Never use vague summaries such as "call completed successfully" without saying what was discussed
 - Produce enough factual detail for 3-4 simple History lines: customer need, discussion, outcome, and next action
+- Never invent a callback, joining date or appointment. A polite goodbye is not callback consent.
+- Never put N/A, null, unknown or YYYY-MM-DD placeholders inside next_action. Mention a date only if explicitly agreed in the transcript and present in followup_date/joining_date.
 """
 
 
