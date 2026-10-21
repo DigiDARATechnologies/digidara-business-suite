@@ -1,3 +1,4 @@
+import { SettingsCenter } from "./pages/SettingsCenter";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
 import { AdminRoute, ProtectedRoute } from "./components/layout/ProtectedRoute";
@@ -17,7 +18,7 @@ import { AdminOnboarding } from "./pages/AdminOnboarding";
 import { Playground } from "./pages/Playground";
 import { TenantKnowledgeBase } from "./pages/TenantKnowledgeBase";
 import { Settings } from "./pages/Settings";
-import { AdminPage, Analytics, CallDetail, CampaignBuilder, Customer360, KnowledgeCollections, LeadsPipeline, LiveOperations, OverviewPage, PlaygroundLab, SettingsCenter } from "./pages/ProductPages";
+import { AdminPage, Analytics, CallDetail, CampaignBuilder, Customer360, KnowledgeCollections, LeadsPipeline, LiveOperations, OverviewPage, PlaygroundLab } from "./pages/ProductPages";
 
 export default function App() {
   return (
@@ -72,7 +73,7 @@ export default function App() {
             <Route element={<AdminRoute />}>
               <Route path="/knowledge-base" element={<KnowledgeBase />} />
               <Route path="/integrations/plivo-number" element={<Navigate to="/settings?section=calling-number" replace />} />
-              <Route path="/team" element={<AdminPage type="team" />} />
+              <Route path="/team" element={<Navigate to="/settings?section=team" replace />} />
               <Route path="/billing" element={<AdminPage type="billing" />} />
               <Route path="/settings" element={<SettingsCenter />} />
               <Route path="/platform" element={<PlatformTenants />} />

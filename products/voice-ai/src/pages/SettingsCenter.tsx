@@ -1,4 +1,4 @@
-import { Bot, Building2, PhoneCall, Plug, ShieldCheck } from "lucide-react";
+import { Bot, Building2, PhoneCall, Plug, ShieldCheck, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CrmConnectionForm } from "../components/CrmConnectionForm";
@@ -6,11 +6,13 @@ import { PermissionsGrid } from "../components/PermissionsGrid";
 import { TenantNameForm } from "../components/TenantNameForm";
 import { WebhookForm } from "../components/WebhookForm";
 import { AssistantAccessSettings } from "./Settings";
+import { AdminPage } from "./ProductPages";
 import { PlivoProvisioning } from "./PlivoProvisioning";
 import "./SettingsCenter.css";
 
 const SECTIONS = [
   { key: "general", label: "General", hint: "Business name and appearance", icon: Building2 },
+  { key: "team", label: "Team & Roles", hint: "Workspace members and account roles", icon: Users },
   { key: "calling-number", label: "Calling Number", hint: "Dedicated number and business verification", icon: PhoneCall },
   { key: "integrations", label: "Integrations", hint: "DigiDARA CRM and lead webhook", icon: Plug },
   { key: "permissions", label: "Permissions", hint: "What each role can see and do", icon: ShieldCheck },
@@ -74,6 +76,7 @@ export function SettingsCenter() {
               </SettingsPanel>
             </>
           )}
+          {section === "team" && <AdminPage type="team" />}
           {section === "calling-number" && <PlivoProvisioning />}
           {section === "integrations" && (
             <>

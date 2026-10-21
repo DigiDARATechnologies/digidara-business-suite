@@ -11,13 +11,14 @@ const assert = require('node:assert/strict');
     localStorage.setItem('digidara-user',JSON.stringify({full_name:'Test User',role_code:role,workspace_slug:'test'}));
     localStorage.setItem('digidara-api-base-url','/mock-api');
    },role);
-   let statusRequests=0;
+   let statusRequests=0,teamRequests=0;
    const writes=[];
    await context.route('**/mock-api/**',route=>{
     const path=new URL(route.request().url()).pathname;
     if(route.request().method()!=='GET') writes.push(path);
     let body={};
     if(path.endsWith('/provisioning/plivo/status')) {statusRequests++;body={status:'accepted',provisioned_number:'918000000000',updated_at:'2026-10-01 12:00:00'};}
+    else if(path.endsWith('/system/team')) {teamRequests++;body=[{id:1,full_name:'Example Agent',email:'agent@example.invalid',role_code:'agent',is_active:true}];}
     else if(path.endsWith('/permissions/me'))body={role,permissions:{customers:{view:true}}};
     else if(path.endsWith('/customers'))body={items:[],total:0};
     else if(path.endsWith('/customers/fields'))body=[];
@@ -31,6 +32,17 @@ const assert = require('node:assert/strict');
     await page.goto(base+'/settings');
     await page.getByRole('heading',{name:'Organization',exact:true}).waitFor();
     assert.equal(statusRequests,0);
+    assert.equal(teamRequests,0);
+    assert.equal(await page.locator('.sidebar .nav-groups a[href="/team"]').count(),0);
+    await page.getByRole('button',{name:/Team & Roles Workspace/}).click();
+    await page.getByRole('heading',{name:'Example Agent',exact:true}).waitFor();
+    assert.equal(teamRequests,1);
+    assert.equal(statusRequests,0);
+    await page.getByRole('button',{name:'Add team member',exact:true}).click();
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await page.goto(base+'/team');
+    await page.waitForURL('**/settings?section=team');
+    await page.getByRole('heading',{name:'Example Agent',exact:true}).waitFor();
     assert.equal(await page.locator('.sidebar .nav-groups a[href="/integrations/plivo-number"]').count(),0);
     await page.getByRole('button',{name:/Calling Number Dedicated/}).click();
     await page.getByRole('heading',{name:'Your dedicated calling number is live'}).waitFor();
@@ -46,6 +58,9 @@ const assert = require('node:assert/strict');
     await page.waitForURL('**/settings?section=calling-number');
     await page.getByRole('heading',{name:'Your dedicated calling number is live'}).waitFor();
    }else{
+    await page.goto(base+'/team');
+    await page.waitForURL('**/customers');
+    assert.equal(teamRequests,0);
     await page.goto(base+'/integrations/plivo-number');
     await page.waitForURL('**/customers');
     assert.equal(statusRequests,0);
@@ -53,6 +68,6 @@ const assert = require('node:assert/strict');
    assert.deepEqual(writes,[]);
    await context.close();
   }
-  console.log('PASS: Settings navigation, old URL redirect, status only on section/Refresh, no background polling off-section, agent blocked, no provisioning writes');
+  console.log('PASS: Calling Number and Team Settings, legacy redirects, read-only loading, add-member cancel, status Refresh, off-section no polling, agent blocked, no writes');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
