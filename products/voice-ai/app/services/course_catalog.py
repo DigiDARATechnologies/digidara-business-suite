@@ -57,7 +57,7 @@ def course_keys(text: str) -> List[str]:
 
 def is_catalog_question(text: str) -> bool:
     value = _normalise(text)
-    return any(p in value for p in _CATALOG_PATTERNS)
+    return value.strip() in {"course", "courses", "கோர்ஸ்", "கோர்ஸ்கள்"} or any(p in value for p in _CATALOG_PATTERNS)
 
 
 def course_facts(

@@ -78,7 +78,7 @@ class RealtimeWiringTests(unittest.TestCase):
         source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
         self.assertIn("full_knowledge = get_full_knowledge(", source)
         self.assertIn(
-            "if not use_full_knowledge and should_retrieve_knowledge(transcript, response_language):",
+            "if not use_full_knowledge and not is_recall_turn(transcript, transcript_lines) and should_retrieve_knowledge(transcript, response_language):",
             source,
         )
         self.assertIn("build_branches_context(list_branches(db, tenant_id))", source)

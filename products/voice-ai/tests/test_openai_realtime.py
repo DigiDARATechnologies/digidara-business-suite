@@ -719,7 +719,7 @@ class LanguageFlowTests(unittest.TestCase):
         knowledge_index = source.index('turn_knowledge = ""', classify_index)
         qa_block = source[classify_index:knowledge_index]
         self.assertIn("is_end_call_intent(transcript, response_language)", qa_block)
-        self.assertIn("campaign_qa_service.match_qa(", qa_block)
+        self.assertIn("_match_turn_qa(", qa_block)
         self.assertIn("speak_campaign_qa_answer(qa_answer, turn_id)", qa_block)
         self.assertIn("return", qa_block)
 
@@ -1042,7 +1042,7 @@ class LanguageFlowTests(unittest.TestCase):
         asking to switch (language_switch intent). Applies platform-wide,
         not gated behind a flag, per explicit direction."""
         source = Path("app/api/openai_realtime.py").read_text(encoding="utf-8")
-        fetch_index = source.index("customer = cursor.fetchone() or {}")
+        fetch_index = source.index("customer = _load_stream_customer(db, customer_id, call_tenant_id)")
         model_resolve_index = source.index("model = resolve_realtime_model(language)")
         start_block = source[fetch_index:model_resolve_index]
         self.assertIn('language = "tamil"', start_block)

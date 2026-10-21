@@ -19,7 +19,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.database.db import get_db_connection
 from app.services import call_log_service, calendar_service, campaign_qa_service, campaign_service, realtime_prewarm
-from app.services import suppression_service, thinking_filler
+from app.services import suppression_service, thinking_filler, customer_service
 from app.services.conversation_service import save_conversation
 from app.services.conversation_end import (
     farewell_instruction,
@@ -107,6 +107,8 @@ from app.services.callback_time import callback_slot_instruction
 from app.services import fallback_tts
 from app.services import course_catalog
 from app.services.conversation_policy_service import (
+    is_recall_turn,
+    is_repeat_request,
     is_backchannel,
     CONVERSATION_POLICY_PROFILE,
     ENGLISH_STYLE_PROFILE,
@@ -343,6 +345,22 @@ MULTI_QUESTION_RULE = (
     "reference or your business knowledge covers, briefly and in order; only "
     "for a part neither covers, say the counsellor will confirm it."
 )
+
+
+def _load_stream_customer(db, customer_id: int, call_tenant_id: Optional[int]) -> dict:
+    """Bind business/customer context to the signed, active call's tenant."""
+    if not call_tenant_id:
+        return {}
+    customer = customer_service.get_customer_by_id(db, customer_id, call_tenant_id) or {}
+    return customer if customer.get("tenant_id") == call_tenant_id else {}
+
+
+def _match_turn_qa(db, tenant_id: int, campaign_id: int, transcript: str, language: str, history=()):
+    # A request about this conversation must not be replaced by a similar
+    # prewritten sales answer, even if its keywords overlap a bank question.
+    if is_recall_turn(transcript, history) or is_repeat_request(transcript):
+        return None
+    return campaign_qa_service.match_qa(db, tenant_id, campaign_id, transcript, language)
 
 
 def _validated_turn_instruction(
@@ -886,8 +904,8 @@ async def openai_realtime(
             (correlation_id, customer_id, campaign_id),
         )
         auth_row = auth_cursor.fetchone()
-        valid_context = bool(auth_row)
         call_tenant_id = auth_row.get("tenant_id") if auth_row else None
+        valid_context = bool(auth_row and call_tenant_id)
     finally:
         auth_db.close()
     if not valid_context:
@@ -938,12 +956,11 @@ async def openai_realtime(
         await websocket.close(code=1011, reason="OPENAI_API_KEY is not configured")
         db.close()
         return
-    cursor.execute(
-        "SELECT name, phone, tenant_id, language, investigated_course, "
-        "internship_or_course, course_duration "
-        "FROM customers WHERE id=%s", (customer_id,),
-    )
-    customer = cursor.fetchone() or {}
+    customer = _load_stream_customer(db, customer_id, call_tenant_id)
+    if not customer:
+        db.close()
+        await websocket.close(code=1008, reason="Customer context is unavailable")
+        return
     # Every call now starts in Tamil regardless of the customer's stored
     # language preference -- a deliberate product decision (2026-08-26), not
     # a fallback for missing data. English is reachable only mid-call, via
@@ -989,7 +1006,7 @@ async def openai_realtime(
         return
     tenant_id = int(customer["tenant_id"])
     cursor.execute("SELECT name FROM tenants WHERE id=%s", (tenant_id,))
-    tenant_name = (cursor.fetchone() or {}).get("name") or "DigiDara Technologies"
+    tenant_name = (cursor.fetchone() or {}).get("name") or "the business"
     campaign = campaign_service.get_campaign_by_id(
         db, campaign_id, tenant_id
     ) or {}
@@ -2420,8 +2437,8 @@ async def openai_realtime(
                     latest_intent = classify_intent(transcript, response_language)
                     if not is_end_call_intent(transcript, response_language):
                         timing["qa_started_ms"] = turn_clock_ms()
-                        qa_answer = campaign_qa_service.match_qa(
-                            db, tenant_id, campaign_id, transcript, response_language,
+                        qa_answer = _match_turn_qa(
+                            db, tenant_id, campaign_id, transcript, response_language, transcript_lines,
                         )
                         timing["qa_completed_ms"] = turn_clock_ms()
                         if qa_answer is not None:
@@ -2451,7 +2468,7 @@ async def openai_realtime(
                                 sarvam_session = None
                     turn_knowledge = ""
                     question_parts = split_questions(transcript)
-                    if not use_full_knowledge and should_retrieve_knowledge(transcript, response_language):
+                    if not use_full_knowledge and not is_recall_turn(transcript, transcript_lines) and should_retrieve_knowledge(transcript, response_language):
                         timing["rag_started_ms"] = turn_clock_ms()
                         queries = [
                             knowledge_query_for_turn(part, customer, recent_assistant_text)
