@@ -1,5 +1,5 @@
 import { ProfileMenu } from "./ProfileMenu";
-import { Activity, BarChart3, Bot, BookOpen, Building2, CreditCard, Flame, Megaphone, PhoneCall, Settings, Sheet, Users } from "lucide-react";
+import { Activity, BarChart3, Bot, BookOpen, Building2, Flame, Megaphone, PhoneCall, Sheet, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { isKnowledgeBaseOwner } from "../../utils/workspace";
 import { isAgent } from "../../utils/role";
@@ -12,7 +12,7 @@ const groups = [
   ["OVERVIEW", [{perm:"dashboard",to:"/dashboard",label:"Overview",icon:BarChart3}]],
   ["ENGAGEMENT", [{perm:"customers",to:"/customers",label:"Customers",icon:Users},{perm:"campaigns",to:"/campaigns",label:"Campaigns",icon:Megaphone},{perm:"calls",to:"/live-calls",label:"Live Calls",icon:Activity},{perm:"calls",to:"/calls",label:"Call History",icon:PhoneCall},{perm:"bulk_calling",to:"/bulk-calling",label:"Bulk Calling",icon:Sheet}]],
   ["SALES & INTELLIGENCE", [{perm:"leads",to:"/leads",label:"Leads",icon:Flame},{perm:"analytics",to:"/analytics",label:"Analytics",icon:BarChart3},{adminOnly:true,to:"/knowledge-base",label:"Knowledge Base",icon:BookOpen,digidaraOnly:true},{perm:"knowledge_base",to:"/my-knowledge-base",label:"My Knowledge Base",icon:Building2},{perm:"playground",action:"use",to:"/playground",label:"Playground",icon:Bot}]],
-  ["ADMINISTRATION", [{adminOnly:true,to:"/integrations/plivo-number",label:"Calling Number",icon:PhoneCall},{adminOnly:true,to:"/team",label:"Team & Roles",icon:Users},{adminOnly:true,to:"/billing",label:"Usage & Billing",icon:CreditCard},{adminOnly:true,to:"/settings",label:"Settings",icon:Settings},{adminOnly:true,platformOnly:true,to:"/platform",label:"Platform admin",icon:Building2}]],
+  ["ADMINISTRATION", [{adminOnly:true,to:"/integrations/plivo-number",label:"Calling Number",icon:PhoneCall},{adminOnly:true,to:"/team",label:"Team & Roles",icon:Users},{adminOnly:true,platformOnly:true,to:"/platform",label:"Platform admin",icon:Building2}]],
 ];
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {

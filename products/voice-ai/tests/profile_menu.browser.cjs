@@ -28,6 +28,8 @@ const assert = require('node:assert/strict');
       page.on('pageerror', error => { throw error; });
       await page.goto(process.env.TEST_URL || 'http://localhost:5173/customers');
       assert.equal(await page.locator('.topbar .profile-btn').count(), 0);
+      assert.equal(await page.locator('.sidebar .nav-groups a[href="/billing"]').count(), 0);
+      assert.equal(await page.locator('.sidebar .nav-groups a[href="/settings"]').count(), 0);
       let trigger = page.locator('.sidebar').getByRole('button', { name: 'Account menu', exact: true });
       await trigger.click();
       let menu = page.locator('.sidebar').getByRole('navigation', { name: 'Account', exact: true });
