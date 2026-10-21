@@ -1,3 +1,4 @@
+import { ProfileMenu } from "./ProfileMenu";
 import { Activity, BarChart3, Bot, BookOpen, Building2, CreditCard, Flame, Megaphone, PhoneCall, Settings, Sheet, Users } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { isKnowledgeBaseOwner } from "../../utils/workspace";
@@ -21,7 +22,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const permissions = useMyPermissions().data?.permissions;
   const agentMay = (link: any) => (link.perm ? allows(permissions, link.perm, link.action || "view") : !link.adminOnly);
   return (
-    <nav className="flex h-full flex-col">
+    <nav className="sidebar-navigation flex h-full flex-col">
       <div className="mb-8 flex items-center gap-3 px-2">
         <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-white p-1.5 shadow-sm">
           <img src={digidaraLogoIcon} alt="DigiDARA Technologies" className="h-full w-full object-contain" />
@@ -46,7 +47,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </NavLink>
         ))}</section>)}
       </div>
-      <div className="connection-card"><i/>Realtime connected<small>English + Tamil ready</small></div>
+      <div className="sidebar-account"><ProfileMenu /></div>
     </nav>
   );
 }

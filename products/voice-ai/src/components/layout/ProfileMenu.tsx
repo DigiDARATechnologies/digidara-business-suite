@@ -1,13 +1,21 @@
 import { ChevronDown, CreditCard, HelpCircle, LogOut, Settings, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Subscription } from "../../api/billing";
 import { isAgent } from "../../utils/role";
 import "./ProfileMenu.css";
 
-export function ProfileMenu({ onLogout }: { onLogout: () => Promise<void> }) {
+export function ProfileMenu() {
+  const queryClient = useQueryClient();
+  async function onLogout() {
+    await queryClient.cancelQueries();
+    queryClient.clear();
+    localStorage.removeItem("digidara-token");
+    localStorage.removeItem("digidara-user");
+    window.location.replace("/login");
+  }
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<"profile" | "help" | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -51,7 +59,7 @@ export function ProfileMenu({ onLogout }: { onLogout: () => Promise<void> }) {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
     }}>
       <button type="button" className="profile-btn" ref={trigger} aria-label="Account menu" aria-expanded={open} aria-controls="account-dropdown" onClick={() => setOpen(value => !value)}>
-        <span>{initials}</span><b>{name}<small>{workspace}</small></b><ChevronDown size={16} />
+        <span>{initials}</span><b>{name}<small>{user.email || workspace}</small></b><ChevronDown size={16} />
       </button>
       {open && <nav id="account-dropdown" className="account-dropdown" aria-label="Account">
         <div className="account-menu-head"><strong>{name}</strong><small>{user.email || workspace}</small>{!agent && <small>{plan ? `${plan} plan` : subscription.isError ? "Plan unavailable" : "Loading plan…"}</small>}</div>
