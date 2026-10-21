@@ -1,4 +1,4 @@
-import { Bot, Building2, Plug, ShieldCheck } from "lucide-react";
+import { Bot, Building2, PhoneCall, Plug, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CrmConnectionForm } from "../components/CrmConnectionForm";
@@ -6,10 +6,12 @@ import { PermissionsGrid } from "../components/PermissionsGrid";
 import { TenantNameForm } from "../components/TenantNameForm";
 import { WebhookForm } from "../components/WebhookForm";
 import { AssistantAccessSettings } from "./Settings";
+import { PlivoProvisioning } from "./PlivoProvisioning";
 import "./SettingsCenter.css";
 
 const SECTIONS = [
   { key: "general", label: "General", hint: "Business name and appearance", icon: Building2 },
+  { key: "calling-number", label: "Calling Number", hint: "Dedicated number and business verification", icon: PhoneCall },
   { key: "integrations", label: "Integrations", hint: "DigiDARA CRM and lead webhook", icon: Plug },
   { key: "permissions", label: "Permissions", hint: "What each role can see and do", icon: ShieldCheck },
   { key: "assistant", label: "AI assistant", hint: "What Ask DigiDara can show", icon: Bot },
@@ -72,6 +74,7 @@ export function SettingsCenter() {
               </SettingsPanel>
             </>
           )}
+          {section === "calling-number" && <PlivoProvisioning />}
           {section === "integrations" && (
             <>
               <SettingsPanel title="DigiDARA CRM" description="Link this workspace to your DigiDARA CRM workspace once.">

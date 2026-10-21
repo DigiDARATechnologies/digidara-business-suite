@@ -15,7 +15,6 @@ import { ForgotPassword, ResetPassword } from "./pages/PasswordReset";
 import { LandingPage } from "./pages/LandingPage";
 import { AdminOnboarding } from "./pages/AdminOnboarding";
 import { Playground } from "./pages/Playground";
-import { PlivoProvisioning } from "./pages/PlivoProvisioning";
 import { TenantKnowledgeBase } from "./pages/TenantKnowledgeBase";
 import { Settings } from "./pages/Settings";
 import { AdminPage, Analytics, CallDetail, CampaignBuilder, Customer360, KnowledgeCollections, LeadsPipeline, LiveOperations, OverviewPage, PlaygroundLab, SettingsCenter } from "./pages/ProductPages";
@@ -72,7 +71,7 @@ export default function App() {
             {/* Always admin-only: account-level settings and the shared DigiDARA KB. */}
             <Route element={<AdminRoute />}>
               <Route path="/knowledge-base" element={<KnowledgeBase />} />
-              <Route path="/integrations/plivo-number" element={<PlivoProvisioning />} />
+              <Route path="/integrations/plivo-number" element={<Navigate to="/settings?section=calling-number" replace />} />
               <Route path="/team" element={<AdminPage type="team" />} />
               <Route path="/billing" element={<AdminPage type="billing" />} />
               <Route path="/settings" element={<SettingsCenter />} />

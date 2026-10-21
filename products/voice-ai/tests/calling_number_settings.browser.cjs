@@ -1,0 +1,58 @@
+// Mocked browser check; never provisions a real number or submits KYC.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+(async () => {
+ const browser = await chromium.launch({headless:true, ...(process.env.BROWSER_CHANNEL ? {channel:process.env.BROWSER_CHANNEL}: {})});
+ try {
+  for (const role of ['admin','agent']) {
+   const context = await browser.newContext();
+   await context.addInitScript(role => {
+    localStorage.setItem('digidara-token','mock.only.token');
+    localStorage.setItem('digidara-user',JSON.stringify({full_name:'Test User',role_code:role,workspace_slug:'test'}));
+    localStorage.setItem('digidara-api-base-url','/mock-api');
+   },role);
+   let statusRequests=0;
+   const writes=[];
+   await context.route('**/mock-api/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(route.request().method()!=='GET') writes.push(path);
+    let body={};
+    if(path.endsWith('/provisioning/plivo/status')) {statusRequests++;body={status:'accepted',provisioned_number:'918000000000',updated_at:'2026-10-01 12:00:00'};}
+    else if(path.endsWith('/permissions/me'))body={role,permissions:{customers:{view:true}}};
+    else if(path.endsWith('/customers'))body={items:[],total:0};
+    else if(path.endsWith('/customers/fields'))body=[];
+    else if(path.endsWith('/notifications'))body={notifications:[]};
+    return route.fulfill({json:body});
+   });
+   const page=await context.newPage();
+   page.on('pageerror',error=>{throw error;});
+   const base=process.env.TEST_ORIGIN || 'http://127.0.0.1:5175';
+   if(role==='admin'){
+    await page.goto(base+'/settings');
+    await page.getByRole('heading',{name:'Organization',exact:true}).waitFor();
+    assert.equal(statusRequests,0);
+    assert.equal(await page.locator('.sidebar .nav-groups a[href="/integrations/plivo-number"]').count(),0);
+    await page.getByRole('button',{name:/Calling Number Dedicated/}).click();
+    await page.getByRole('heading',{name:'Your dedicated calling number is live'}).waitFor();
+    assert.match(page.url(),/section=calling-number/);
+    assert.equal(statusRequests,1);
+    await Promise.all([page.waitForResponse(response=>response.url().includes('/provisioning/plivo/status')), page.getByRole('button',{name:'Refresh',exact:true}).click()]);
+    assert.equal(statusRequests,2);
+    await page.getByRole('button',{name:/General Business/}).click();
+    await page.getByRole('heading',{name:'Organization',exact:true}).waitFor();
+    await page.waitForTimeout(5500);
+    assert.equal(statusRequests,2);
+    await page.goto(base+'/integrations/plivo-number');
+    await page.waitForURL('**/settings?section=calling-number');
+    await page.getByRole('heading',{name:'Your dedicated calling number is live'}).waitFor();
+   }else{
+    await page.goto(base+'/integrations/plivo-number');
+    await page.waitForURL('**/customers');
+    assert.equal(statusRequests,0);
+   }
+   assert.deepEqual(writes,[]);
+   await context.close();
+  }
+  console.log('PASS: Settings navigation, old URL redirect, status only on section/Refresh, no background polling off-section, agent blocked, no provisioning writes');
+ }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});
