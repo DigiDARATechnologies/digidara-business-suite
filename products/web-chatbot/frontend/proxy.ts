@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/privacy", "/terms", "/data-deletion", "/auth/google/complete"];
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/privacy", "/terms", "/data-deletion", "/help", "/refund", "/cookies", "/contact", "/website-ai-chatbot", "/whatsapp-ai-automation", "/instagram-ai-automation", "/facebook-messenger-ai-automation", "/auth/google/complete"];
 const ADMIN_COOKIE = "admin_token";
 
 export default function proxy(request: NextRequest) {

@@ -67,14 +67,8 @@ export default function AdminOverviewPage() {
             </Link>
           )}
 
+          {/* Money and customers first, then how the product is being used. */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              label="Customers"
-              icon={ICON_BUILDING}
-              value={data.customers.total.toLocaleString()}
-              hint={<Delta current={data.customers.new} previous={data.customers.new_prev} />}
-              spark={data.series.map((p) => Number(p.signups))}
-            />
             <StatCard
               label={`Revenue (${data.days}d)`}
               icon={ICON_RUPEE}
@@ -83,16 +77,29 @@ export default function AdminOverviewPage() {
               spark={data.series.map((p) => Number(p.revenue_paise))}
             />
             <StatCard
-              label="Active (last 7d)"
-              icon={ICON_PULSE}
-              value={data.customers.active_7d.toLocaleString()}
-              hint={<span className="text-[11px] text-fg-3">{data.customers.paying} paying customer{data.customers.paying === 1 ? "" : "s"}</span>}
-            />
-            <StatCard
               label="Total revenue"
               icon={ICON_RUPEE}
               value={inr(data.revenue_paise.total)}
               hint={<span className="text-[11px] text-fg-3">all time, after payment</span>}
+            />
+            <StatCard
+              label="Customers"
+              icon={ICON_BUILDING}
+              value={data.customers.total.toLocaleString()}
+              hint={<Delta current={data.customers.new} previous={data.customers.new_prev} />}
+              spark={data.series.map((p) => Number(p.signups))}
+            />
+            <StatCard
+              label="Paying customers"
+              icon={ICON_PULSE}
+              value={data.customers.paying.toLocaleString()}
+              hint={<span className="text-[11px] text-fg-3">{data.customers.total ? Math.round((data.customers.paying / data.customers.total) * 100) : 0}% of customers have paid</span>}
+            />
+            <StatCard
+              label="Active (last 7d)"
+              icon={ICON_PULSE}
+              value={data.customers.active_7d.toLocaleString()}
+              hint={<span className="text-[11px] text-fg-3">{data.agents.set_up} of {data.agents.total} agents fully set up</span>}
             />
             <StatCard
               label="Conversations"
@@ -115,12 +122,6 @@ export default function AdminOverviewPage() {
               hint={<Delta current={data.tokens.used} previous={data.tokens.prev} />}
               spark={data.series.map((p) => Number(p.tokens))}
             />
-            <StatCard
-              label="Agents"
-              icon={ICON_BOT}
-              value={data.agents.total.toLocaleString()}
-              hint={<span className="text-[11px] text-fg-3">{data.agents.set_up} fully set up · {data.users} user{data.users === 1 ? "" : "s"}</span>}
-            />
           </div>
 
           <div className="grid gap-5 xl:grid-cols-3">
@@ -137,6 +138,31 @@ export default function AdminOverviewPage() {
               />
             </Panel>
 
+            <Panel title="Customer journey" subtitle="How far sign-ups get, all time">
+              <ul className="flex flex-col gap-4">
+                {data.funnel.map((step, i) => {
+                  const top = data.funnel[0]?.count || 0;
+                  const pct = top ? Math.round((step.count / top) * 100) : 0;
+                  const prev = i > 0 ? data.funnel[i - 1].count : 0;
+                  const drop = i > 0 && prev > step.count ? prev - step.count : 0;
+                  return (
+                    <li key={step.key}>
+                      <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+                        <span className="font-semibold text-fg">{step.label}</span>
+                        <span className="tabular-nums text-fg-2"><strong className="text-fg">{step.count}</strong> · {pct}%</span>
+                      </div>
+                      <div className="h-2.5 overflow-hidden rounded-full bg-indigo-500/10">
+                        <div className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500 transition-all" style={{ width: `${pct}%` }} />
+                      </div>
+                      {drop > 0 && <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-300">{drop} dropped off before this step</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
             <Panel title="Customers by plan" subtitle="How the base is split">
               <HBars items={data.customers_by_plan.map((p) => ({ key: p.key, label: <span className="capitalize">{p.key}</span>, value: p.count }))} empty="No customers yet" />
               <div className="mt-6 border-t border-line pt-5">
@@ -144,9 +170,6 @@ export default function AdminOverviewPage() {
                 <HBars items={data.agents_by_channel.map((p) => ({ key: p.key, label: CHANNEL_LABEL[p.key] ?? p.key, value: p.count }))} empty="No agents yet" />
               </div>
             </Panel>
-          </div>
-
-          <div className="grid gap-5 lg:grid-cols-3">
             <Panel title="Conversations by channel" subtitle={`Last ${data.days} days`}>
               <HBars items={data.conversations_by_channel.map((p) => ({ key: p.key, label: CHANNEL_LABEL[p.key] ?? p.key, value: p.count }))} empty="No conversations yet" />
             </Panel>

@@ -1,0 +1,143 @@
+import { PolicyLink } from "../../components/PolicyNav";
+
+export function TermsBody() {
+  return (
+    <div className="mt-10 flex flex-col gap-8 text-sm leading-6">
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">1. Agreement</h2>
+        <p>
+          These terms govern your use of Digidara, a product of Digidara Technologies (&quot;Digidara&quot;, &quot;we&quot;).
+          By creating an account or connecting a channel, you agree to these terms.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">2. The service</h2>
+        <p>
+          Digidara lets you configure an AI agent, connect it to your website, WhatsApp, Instagram, and/or
+          Messenger, and manage the conversations and leads it generates. You&apos;re responsible for the content
+          and configuration of your own agent(s), including any knowledge base material you upload and any rules
+          or system prompt you set.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">3. Your account</h2>
+        <p>
+          You&apos;re responsible for keeping your login credentials secure and for all activity under your account.
+          You must have the right to connect any WhatsApp, Instagram, or Facebook Page/Messenger account you link
+          to Digidara.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">4. Acceptable use</h2>
+        <p>You agree not to use Digidara to:</p>
+        <ul className="ml-5 mt-2 list-disc space-y-2">
+          <li>Send unsolicited bulk messages (spam) through any connected channel</li>
+          <li>Impersonate a person or business you don&apos;t represent</li>
+          <li>Violate Meta&apos;s Platform Terms or the terms of any connected channel</li>
+          <li>Upload unlawful, infringing, or harmful content to a knowledge base</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">5. Third-party services</h2>
+        <p>
+          Digidara relies on OpenAI to generate AI replies and on Meta&apos;s APIs to send/receive WhatsApp,
+          Instagram, and Messenger messages. Availability of these features depends on those providers; we&apos;re
+          not responsible for their outages or policy changes.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">6. Data</h2>
+        <p>
+          See our <PolicyLink id="privacy" className="text-indigo-400 underline hover:text-indigo-300">Privacy Policy</PolicyLink> for
+          how we handle your data and your end users&apos; conversation data, and our{" "}
+          <PolicyLink id="data-deletion" className="text-indigo-400 underline hover:text-indigo-300">Data Deletion Instructions</PolicyLink> for
+          how to request deletion.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">7. Plans, tokens and payments</h2>
+        <p>
+          Paid plans and token packs are sold in Indian rupees and processed by Razorpay. Plan tokens reset every
+          calendar month and do not roll over; token packs do not expire. Unless stated otherwise, prices exclude
+          applicable taxes. We may change prices for future purchases with notice. Cancellations and refunds are
+          covered by our <PolicyLink id="refund" className="text-indigo-400 underline hover:text-indigo-300">Refund &amp; Cancellation Policy</PolicyLink>.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">8. Your content and our property</h2>
+        <p>
+          You keep ownership of the content you give us, including knowledge documents, rules and the conversations
+          your agents have. You give us the right to host and process it to run the service for you. DigiDARA
+          Automation, its software, design and branding belong to Digidara Technologies; these terms do not
+          transfer any of that to you.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">9. Your responsibilities to your customers</h2>
+        <p>
+          You are responsible for how you use the service with your own customers. That includes telling people
+          they are chatting with an AI assistant where the law or the channel requires it, having a lawful basis
+          (such as consent) to message and store details about them, and following Meta&apos;s WhatsApp Business,
+          Instagram and Messenger policies. You must not use the service to send unsolicited bulk messages.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">10. AI-generated replies</h2>
+        <p>
+          Replies are generated by AI from your instructions and knowledge and may be incomplete or wrong. Review
+          your agent&apos;s conversations, and do not rely on it alone for legal, medical, financial or other
+          high-stakes advice to your customers.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">11. Changes to these terms</h2>
+        <p>
+          We may update these terms. If a change is material we will notify you by email or in the dashboard.
+          Continuing to use the service after the change means you accept the updated terms.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">12. Disclaimer &amp; limitation of liability</h2>
+        <p>
+          Digidara is provided &quot;as is.&quot; AI-generated replies may occasionally be inaccurate — you&apos;re
+          responsible for reviewing your agent&apos;s configuration and knowledge base to reduce this risk. To the
+          extent permitted by law, Digidara is not liable for indirect or consequential damages arising from use
+          of the service.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">13. Termination</h2>
+        <p>
+          You may stop using Digidara and delete your account at any time. We may suspend or terminate accounts
+          that violate these terms or applicable law.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">14. Governing law</h2>
+        <p>These terms are governed by the laws of India.</p>
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-lg font-bold text-white">15. Contact</h2>
+        <p>
+          <a href="mailto:support@digidaratechnologies.com" className="text-indigo-400 underline hover:text-indigo-300">
+            support@digidaratechnologies.com
+          </a>
+        </p>
+      </section>
+    </div>
+  );
+}

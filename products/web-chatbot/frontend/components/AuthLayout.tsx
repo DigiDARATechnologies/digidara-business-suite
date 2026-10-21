@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
-import { Card, Logo } from "./ui";
-import { ThemeToggle } from "./ThemeToggle";
+import { Card } from "./ui";
+import { SiteNavbar } from "./SiteNavbar";
 
 const HIGHLIGHTS = [
   { title: "Set up an AI agent in minutes", desc: "Give it a name, tone, and rules — no code required." },
@@ -10,7 +10,9 @@ const HIGHLIGHTS = [
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <main className="relative flex min-h-screen bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-slate-50">
+      <SiteNavbar />
+      <main className="relative flex flex-1">
       {/* Left: brand / value-prop panel (hidden on small screens) */}
       <div className="relative hidden w-[44%] max-w-xl flex-col justify-between overflow-hidden bg-gradient-to-br from-indigo-600 via-indigo-700 to-fuchsia-700 px-10 py-12 text-white lg:flex">
         <div
@@ -21,9 +23,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
               "radial-gradient(30rem 20rem at 20% 10%, rgba(255,255,255,0.18), transparent 60%), radial-gradient(24rem 18rem at 90% 90%, rgba(255,255,255,0.12), transparent 55%)",
           }}
         />
-        <div className="relative flex items-center gap-2">
-          <Logo light size="md" />
-        </div>
+        <div aria-hidden />
 
         <div className="relative flex flex-col gap-8">
           <h2 className="text-3xl font-bold leading-tight tracking-tight">
@@ -50,20 +50,16 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           </div>
         </div>
 
-        <p className="relative text-xs text-white/50">&copy; {new Date().getFullYear()} Digidara. All rights reserved.</p>
+        <p className="relative text-xs text-white/50">&copy; {new Date().getFullYear()} DigiDARA Automation. All rights reserved.</p>
       </div>
 
       {/* Right: form panel */}
       <div className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-12">
-        <ThemeToggle className="absolute right-4 top-4 z-10" />
         <div
           aria-hidden
           className="pointer-events-none absolute left-1/2 top-[-12rem] h-[28rem] w-[42rem] -translate-x-1/2 rounded-full bg-indigo-200/40 blur-3xl dark:bg-indigo-600/20 lg:hidden"
         />
         <div className="relative flex w-full max-w-sm flex-col gap-6 animate-fade-in-up">
-          <div className="flex justify-center lg:hidden">
-            <Logo />
-          </div>
           <Card className="p-8">
             <div className="mb-6 text-center">
               <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
@@ -74,5 +70,6 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         </div>
       </div>
     </main>
+    </div>
   );
 }

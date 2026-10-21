@@ -159,6 +159,19 @@ def overview(
     paying_customers = db.scalar(select(func.count(func.distinct(BillingTransaction.tenant_id))).where(PAID)) or 0
     total_customers = _count(db, Tenant)
 
+    def tenants_with(model, *where) -> int:
+        return db.scalar(select(func.count(func.distinct(model.tenant_id))).where(*where)) or 0
+
+    # How far sign-ups get, all time: each step counts businesses (not events) that reached it.
+    funnel = [
+        {"key": "signed_up", "label": "Signed up", "count": total_customers},
+        {"key": "agent", "label": "Created an agent", "count": tenants_with(Agent)},
+        {"key": "set_up", "label": "Finished setup", "count": tenants_with(Agent, Agent.setup_completed.is_(True))},
+        {"key": "chatting", "label": "Had a customer chat", "count": tenants_with(Conversation, Conversation.channel != "test")},
+        {"key": "leads", "label": "Captured a lead", "count": tenants_with(Lead)},
+        {"key": "paid", "label": "Paid", "count": paying_customers},
+    ]
+
     # Top customers by AI usage in the period.
     names = _tenant_name_map(db)
     top_rows = db.execute(
@@ -176,6 +189,7 @@ def overview(
                       "active_7d": active_customers, "paying": paying_customers,
                       "low_credit": _count(db, Tenant, Tenant.token_balance < LOW_CREDIT_TOKENS),
                       "out_of_credit": _count(db, Tenant, Tenant.token_balance <= 0)},
+        "funnel": funnel,
         "users": _count(db, User),
         "agents": {"total": _count(db, Agent), "set_up": _count(db, Agent, Agent.setup_completed.is_(True))},
         "conversations": {"count": convs, "prev": convs_prev},

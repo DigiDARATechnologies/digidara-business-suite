@@ -96,6 +96,11 @@ export default function SignupPage() {
         <Button type="submit" loading={submitting} className="mt-1 w-full">
           {submitting ? "Creating account..." : "Sign up"}
         </Button>
+        <p className="text-center text-xs leading-5 text-slate-500">
+          By signing up you agree to our{" "}
+          <Link href="/terms" target="_blank" className="font-medium text-indigo-600 hover:text-indigo-700">Terms of Service</Link>{" "}and{" "}
+          <Link href="/privacy" target="_blank" className="font-medium text-indigo-600 hover:text-indigo-700">Privacy Policy</Link>.
+        </p>
         <p className="text-center text-sm text-slate-500">
           Already have an account?{" "}
           <Link href="/login" className="font-medium text-indigo-600 hover:text-indigo-700">

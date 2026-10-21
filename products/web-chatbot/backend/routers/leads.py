@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 import ai_engine
@@ -15,7 +15,7 @@ from crm_outbox_service import deliver_pending, enqueue_lead, sync_tenant
 from database import get_db
 from lead_summary import refresh_lead_summary
 from lead_validation import DEFAULT_PHONE_REGION, validate_field_value
-from models import Agent, Conversation, Lead, Tenant
+from models import Agent, Conversation, CrmOutboxEvent, Lead, Message, Tenant
 from rate_limit import enforce_leads_limits
 from lead_capture import active_fields, capture_enabled
 from schemas import LeadCaptureRequest, LeadCaptureResponse, LeadOut, LeadUpdate
@@ -40,6 +40,31 @@ def list_leads(
         .limit(limit)
     )
     return list(db.scalars(statement))
+
+
+@router.delete("/{lead_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_lead(
+    lead_id: str,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> None:
+    """Erase a lead and the personal data tied to it: the lead's details, every message of its
+    conversation, and any queued CRM events. The conversation row stays (token usage for billing
+    points at it) but loses the contact identifier, so the same person starts a fresh chat if they
+    message again. A copy already pushed to the owner's CRM is not touched."""
+    lead = db.scalar(select(Lead).where(Lead.id == lead_id, Lead.tenant_id == user.tenant_id))
+    if lead is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lead not found")
+    conversation = db.scalar(
+        select(Conversation).where(Conversation.id == lead.conversation_id, Conversation.tenant_id == user.tenant_id)
+    )
+    db.execute(delete(CrmOutboxEvent).where(CrmOutboxEvent.lead_id == lead.id, CrmOutboxEvent.tenant_id == user.tenant_id))
+    if conversation is not None:
+        db.execute(delete(Message).where(Message.conversation_id == conversation.id, Message.tenant_id == user.tenant_id))
+        conversation.visitor_id = f"deleted-{conversation.id}"
+    db.delete(lead)
+    db.commit()
+    logger.info("Lead %s deleted by tenant %s", lead_id, user.tenant_id)
 
 
 @router.post("/{lead_id}/summary", response_model=LeadOut)

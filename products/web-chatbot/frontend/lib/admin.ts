@@ -65,6 +65,7 @@ export type CustomerStatus = "active" | "inactive" | "new" | "out_of_credit";
 export type AdminOverview = {
   days: number;
   customers: { total: number; new: number; new_prev: number; active_7d: number; paying: number; low_credit: number; out_of_credit: number };
+  funnel: { key: string; label: string; count: number }[];
   users: number;
   agents: { total: number; set_up: number };
   conversations: { count: number; prev: number };

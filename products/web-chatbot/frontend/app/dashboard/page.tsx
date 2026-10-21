@@ -5,7 +5,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Agent, AgentChannel, TONES, createAgent, listAgents, updateAgent } from "../../lib/agents";
 import { buildEmbedSnippet } from "../../lib/embed";
 import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
-import { generateLeadSummary, Lead, listLeads, updateLead } from "../../lib/leads";
+import { deleteLead, generateLeadSummary, Lead, listLeads, updateLead } from "../../lib/leads";
 import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
 import { Button, Card, ChannelBadge, ChannelIcon, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 import { fetchBilling, formatCompact } from "../../lib/billing";
@@ -18,6 +18,8 @@ import BillingView from "./BillingView";
 import OverviewView from "./OverviewView";
 import ConversationsView from "./ConversationsView";
 import CrmConnectionView from "./CrmConnectionView";
+import { BrandLogo } from "../../components/BrandLogo";
+import { HelpView } from "../help/HelpView";
 
 /* ─── Constants ─────────────────────────────────────────────────── */
 
@@ -30,11 +32,19 @@ const CHANNELS: { value: AgentChannel; label: string; gradient: string; border: 
 
 const NAV_ITEMS: { value: AgentChannel; label: string; detail: string }[] = [
   { value: "website",   label: "Website AI Chatbot",   detail: "Build your website assistant" },
-  { value: "whatsapp",  label: "WhatsApp Automation",  detail: "Automate WhatsApp replies" },
-  { value: "instagram", label: "Instagram Automation", detail: "Manage Instagram messages" },
-  { value: "messenger", label: "Facebook Messenger",   detail: "Automate Messenger chats" },
+  { value: "whatsapp",  label: "WhatsApp AI Automation",  detail: "Automate WhatsApp replies" },
+  { value: "instagram", label: "Instagram AI Automation", detail: "Manage Instagram messages" },
+  { value: "messenger", label: "Facebook Messenger AI Automation",   detail: "Automate Messenger chats" },
 ];
 
+/** Sidebar status for a channel: Live once an agent is set up, connected and not paused. */
+function channelStatus(list: Agent[]): { label: string; dot: string; text: string } {
+  if (list.length === 0) return { label: "Not set up", dot: "bg-white/25", text: "text-white/50" };
+  if (list.some(a => a.setup_completed && a.channel_connected && !a.paused))
+    return { label: "Live", dot: "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]", text: "text-emerald-300" };
+  if (list.every(a => a.paused)) return { label: "Paused", dot: "bg-slate-400", text: "text-slate-300" };
+  return { label: "Setup incomplete", dot: "bg-amber-400", text: "text-amber-300" };
+}
 
 /* ─── Page ──────────────────────────────────────────────────────── */
 
@@ -51,7 +61,7 @@ export default function DashboardPage() {
   const [leads, setLeads]               = useState<Lead[]>([]);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
-  const [view, setView] = useState<"overview" | "channels" | "conversations" | "leads" | "billing" | "crm-connection">("overview");
+  const [view, setView] = useState<"overview" | "channels" | "conversations" | "leads" | "billing" | "crm-connection" | "help">("overview");
   const [balance, setBalance] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   // Set when Instagram's login redirect lands back here (?code=...&state=<agent id>).
@@ -219,170 +229,122 @@ export default function DashboardPage() {
 
       {/* ── Left Sidebar: fixed on desktop, off-canvas drawer on mobile ── */}
       <aside
-        className={`fixed inset-y-0 left-0 z-30 flex w-64 flex-col border-r border-white/5 bg-[#09091f] transition-transform duration-200 md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col border-r border-white/5 bg-[#09091f] transition-transform duration-200 md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
 
-        {/* Brand */}
-        <div className="border-b border-white/5 p-4">
-          <div className="flex items-center gap-3 rounded-2xl bg-white/5 px-3 py-3">
-            <img src="/dilogo.png" alt="Digidara" className="h-10 w-10 shrink-0 rounded-full object-contain drop-shadow-md" />
-            <div>
-              <p className="text-sm font-bold tracking-wide text-white">DIGIDARA</p>
-              <p className="text-xs text-indigo-300/70">Automation Studio</p>
-            </div>
-          </div>
+        {/* Brand: plain logo, no card, to leave room for the automations */}
+        <div className="shrink-0 border-b border-white/5 px-5 py-3">
+          <BrandLogo className="h-14" onDark />
         </div>
 
         {/* Nav */}
         <div className="sidebar-scroll flex-1 overflow-y-auto p-3">
+          <div className="mb-2 flex items-center justify-between px-3 pt-1">
+            <p className="text-xs font-bold uppercase tracking-widest text-indigo-300">Your Automations</p>
+            <span className="text-[11px] font-semibold text-white/40">{agents.length} agent{agents.length === 1 ? "" : "s"}</span>
+          </div>
           <nav className="mb-4 flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={() => { setView("overview"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
-                view === "overview"
-                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
-                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
-              }`}
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V9m6 10V5m6 14v-7m4 7H2" />
-                </svg>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-xs font-semibold ${view === "overview" ? "text-white" : ""}`}>Overview</span>
-                <span className="block truncate text-[10px] text-white/55">Performance at a glance</span>
-              </span>
-            </button>
-          </nav>
-
-          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/50">
-            CRM
-          </p>
-          <nav className="mb-4 flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={() => { setView("conversations"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
-                view === "conversations"
-                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
-                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
-              }`}
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z" />
-                </svg>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-xs font-semibold ${view === "conversations" ? "text-white" : ""}`}>Conversations</span>
-                <span className="block truncate text-[10px] text-white/55">What customers ask &amp; the replies</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => { setView("leads"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
-                view === "leads"
-                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
-                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
-              }`}
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z" />
-                </svg>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-xs font-semibold ${view === "leads" ? "text-white" : ""}`}>Leads</span>
-                <span className="block truncate text-[10px] text-white/55">All captured contacts</span>
-              </span>
-              <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                view === "leads" ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"
-              }`}>
-                {leads.length}
-              </span>
-            </button>
-          </nav>
-
-          <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/50">
-            Automation Tools
-          </p>
-          <nav className="flex flex-col gap-1">
-
             {NAV_ITEMS.map((item) => {
               const active = view === "channels" && activeChannel === item.value;
-              const count  = agents.filter(a => a.channel === item.value).length;
+              const mine   = agents.filter(a => a.channel === item.value);
+              const status = channelStatus(mine);
               return (
                 <button
                   key={item.value}
                   type="button"
                   onClick={() => goToChannel(item.value)}
-                  className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
+                  aria-current={active ? "page" : undefined}
+                  className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-all duration-200 ${
                     active
-                      ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
-                      : "text-white/50 hover:bg-white/5 hover:text-white/80"
+                      ? "border-indigo-400/40 bg-gradient-to-r from-indigo-600/35 to-fuchsia-600/15 text-white shadow-lg shadow-indigo-900/30"
+                      : "border-white/5 bg-white/[0.03] text-white/70 hover:border-white/15 hover:bg-white/[0.07] hover:text-white"
                   }`}
                 >
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
                     <ChannelIcon channel={item.value} className="h-7 w-7 drop-shadow-md" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-xs font-semibold ${active ? "text-white" : ""}`}>{item.label}</span>
-                    <span className="block truncate text-[10px] text-white/55">{item.detail}</span>
-                  </span>
-                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    active ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"
-                  }`}>
-                    {count}
+                    <span className="block text-sm font-bold leading-snug text-white">{item.label}</span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-xs font-medium">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${status.dot}`} />
+                      <span className={status.text}>{status.label}</span>
+                      {mine.length > 0 && <span className="text-white/40">· {mine.length}</span>}
+                    </span>
                   </span>
                 </button>
               );
             })}
           </nav>
 
-          <p className="mb-2 mt-4 px-3 pt-2 text-[10px] font-bold uppercase tracking-widest text-white/50">
-            Account
-          </p>
-          <nav className="flex flex-col gap-1">
-            <button type="button" onClick={() => { setView("crm-connection"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }} className="rounded-xl px-3 py-2 text-left text-sm text-white/80 hover:bg-white/5" aria-current={view === "crm-connection" ? "page" : undefined}>CRM connection</button>
-            <button
-              type="button"
-              onClick={() => { setView("billing"); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
-              className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-200 ${
-                view === "billing"
-                  ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
-                  : "text-white/50 hover:bg-white/5 hover:text-white/80"
-              }`}
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center transition-transform group-hover:scale-110">
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2zm3 8h3" />
+          <p className="mb-2 px-3 pt-1 text-xs font-bold uppercase tracking-widest text-white/50">Workspace</p>
+          <nav className="mb-4 flex flex-col gap-1">
+            {([
+              { v: "overview" as const, label: "Overview", path: "M4 19V9m6 10V5m6 14v-7m4 7H2", badge: null },
+              { v: "conversations" as const, label: "Conversations", path: "M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z", badge: null },
+              { v: "leads" as const, label: "Leads", path: "M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z", badge: leads.length },
+            ]).map((it) => (
+              <button
+                key={it.v}
+                type="button"
+                onClick={() => { setView(it.v); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
+                className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-200 ${
+                  view === it.v
+                    ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                    : "text-white/55 hover:bg-white/5 hover:text-white/85"
+                }`}
+              >
+                <svg className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d={it.path} />
                 </svg>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={`block truncate text-xs font-semibold ${view === "billing" ? "text-white" : ""}`}>Billing &amp; usage</span>
-                <span className="block truncate text-[10px] text-white/55">Plan, AI tokens and channels</span>
-              </span>
-              {balance !== null && (
-                <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${balance <= 0 ? "bg-red-500/20 text-red-300" : view === "billing" ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"}`}>
-                  {balance === Infinity ? "∞" : balance <= 0 ? "0" : formatCompact(balance)}
-                </span>
-              )}
-            </button>
+                <span className={`min-w-0 flex-1 truncate text-[15px] font-semibold ${view === it.v ? "text-white" : ""}`}>{it.label}</span>
+                {it.badge !== null && (
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${view === it.v ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"}`}>{it.badge}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <p className="mb-2 px-3 pt-1 text-xs font-bold uppercase tracking-widest text-white/50">Account</p>
+          <nav className="flex flex-col gap-1">
+            {([
+              { v: "crm-connection" as const, label: "CRM connection", path: "M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1", badge: null },
+              { v: "billing" as const, label: "Billing & usage", path: "M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2zm3 8h3", badge: balance },
+              { v: "help" as const, label: "Help & policies", path: "M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", badge: null },
+            ]).map((it) => (
+              <button
+                key={it.v}
+                type="button"
+                onClick={() => { setView(it.v); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
+                aria-current={view === it.v ? "page" : undefined}
+                className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-200 ${
+                  view === it.v
+                    ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                    : "text-white/55 hover:bg-white/5 hover:text-white/85"
+                }`}
+              >
+                <svg className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d={it.path} />
+                </svg>
+                <span className={`min-w-0 flex-1 truncate text-[15px] font-semibold ${view === it.v ? "text-white" : ""}`}>{it.label}</span>
+                {it.badge !== null && (
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${it.badge <= 0 ? "bg-red-500/20 text-red-300" : view === it.v ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"}`}>
+                    {it.badge === Infinity ? "∞" : it.badge <= 0 ? "0" : formatCompact(it.badge)}
+                  </span>
+                )}
+              </button>
+            ))}
           </nav>
         </div>
 
         {/* User info at bottom */}
         <div className="border-t border-white/5 p-3">
           <div className="flex items-center gap-3 rounded-xl px-3 py-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-xs font-bold text-white">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-sm font-bold text-white">
               {user?.email?.charAt(0).toUpperCase() ?? "U"}
             </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-white/60">{user?.email}</span>
+            <span className="min-w-0 flex-1 truncate text-sm text-white/70">{user?.email}</span>
             <button
               onClick={handleLogout}
               title="Log out"
@@ -397,7 +359,7 @@ export default function DashboardPage() {
       </aside>
 
       {/* ── Right: top bar + content ───────────────── */}
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col md:pl-64">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col md:pl-72">
 
         {/* Top bar */}
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-xl sm:px-6">
@@ -421,9 +383,9 @@ export default function DashboardPage() {
                 <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z" />
                 </svg>
-              ) : view === "overview" || view === "billing" ? (
+              ) : view === "overview" || view === "billing" || view === "help" ? (
                 <svg className="h-7 w-7 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d={view === "overview" ? "M4 19V9m6 10V5m6 14v-7m4 7H2" : "M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2zm3 8h3"} />
+                  <path strokeLinecap="round" strokeLinejoin="round" d={view === "help" ? "M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" : view === "overview" ? "M4 19V9m6 10V5m6 14v-7m4 7H2" : "M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2zm3 8h3"} />
                 </svg>
               ) : (
                 <ChannelIcon channel={activeChannel} className="h-7 w-7 drop-shadow-md" />
@@ -431,7 +393,7 @@ export default function DashboardPage() {
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-slate-900">
-                {view === "conversations" ? "Conversations" : view === "leads" ? "Leads" : view === "overview" ? "Overview" : view === "billing" ? "Billing & usage" : view === "crm-connection" ? "CRM connection" : activeChannelMeta.label}
+                {view === "conversations" ? "Conversations" : view === "leads" ? "Leads" : view === "overview" ? "Overview" : view === "billing" ? "Billing & usage" : view === "crm-connection" ? "CRM connection" : view === "help" ? "Help & policies" : (NAV_ITEMS.find((n) => n.value === activeChannel)?.label ?? activeChannelMeta.label)}
               </p>
               <p className="truncate text-[10px] text-slate-400">
                 {view === "conversations"
@@ -440,6 +402,8 @@ export default function DashboardPage() {
                   ? "All captured contacts across channels"
                   : view === "overview"
                     ? "How your agents are performing"
+                    : view === "help"
+                      ? "Help centre, terms, privacy and support"
                     : view === "billing"
                       ? "Token credits, top-ups and usage per agent"
                       : "Automation workspace"}
@@ -488,6 +452,8 @@ export default function DashboardPage() {
             </>
           ) : view === "billing" ? (
             <BillingView token={token} email={user?.email} onBalanceChange={() => token && refreshUsage(token)} />
+          ) : view === "help" ? (
+            <HelpView />
           ) : view === "crm-connection" ? (
             <CrmConnectionView token={token} role={user?.role} />
           ) : view === "conversations" ? (
@@ -509,7 +475,7 @@ export default function DashboardPage() {
                     AI agents for growing businesses
                   </span>
                 </div>
-                <h1 className="text-2xl font-black text-slate-900">{activeChannelMeta.label}</h1>
+                <h1 className="text-2xl font-black text-slate-900">{NAV_ITEMS.find((n) => n.value === activeChannel)?.label ?? activeChannelMeta.label}</h1>
                 <p className="mt-1.5 max-w-md text-sm text-slate-500">
                   {activeChannelHasAgent
                     ? "One agent per channel — manage your existing agent below."
@@ -517,36 +483,6 @@ export default function DashboardPage() {
                 </p>
               </div>
             </div>
-          </div>
-
-          {/* Channel stats */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {CHANNELS.map((ch) => {
-              const count = agents.filter(a => a.channel === ch.value).length;
-              const isActive = activeChannel === ch.value;
-              return (
-                <button
-                  key={ch.value}
-                  onClick={() => goToChannel(ch.value)}
-                  className={`group flex flex-col gap-2 rounded-2xl border p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
-                    isActive
-                      ? `${ch.border} bg-gradient-to-br from-indigo-50 to-fuchsia-50/60`
-                      : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="flex h-8 w-8 items-center justify-center">
-                      <ChannelIcon channel={ch.value} className="h-7 w-7 drop-shadow-md" />
-                    </span>
-                    <span className={`text-xl font-black ${isActive ? "text-slate-900" : "text-slate-400"}`}>{count}</span>
-                  </div>
-                  <div>
-                    <p className={`text-xs font-semibold ${isActive ? "text-slate-900" : "text-slate-500"}`}>{ch.label}</p>
-                    <p className="text-[10px] text-slate-400">{count === 1 ? "automation" : "automations"}</p>
-                  </div>
-                </button>
-              );
-            })}
           </div>
 
           {/* Create agent form */}
@@ -804,6 +740,7 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
                     >
                       Edit
                     </button>
+                    <LeadDeleteButton token={token} lead={lead} onDeleted={onRefresh} />
                   </div>
                 </div>
                 <LeadSummary token={token} lead={lead} onUpdated={onRefresh} />
@@ -814,6 +751,49 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
         )}
       </div>
     </div>
+  );
+}
+
+/** Two-step delete: the first click asks, the second erases the lead and its chat messages. */
+function LeadDeleteButton({ token, lead, onDeleted }: { token: string | null; lead: Lead; onDeleted: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run() {
+    if (!token) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteLead(token, lead.id);
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete the lead.");
+      setBusy(false);
+    }
+  }
+
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        onClick={() => setConfirming(true)}
+        className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[10px] font-semibold text-red-600 transition hover:bg-red-50"
+      >
+        Delete
+      </button>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1">
+      <span className="text-[11px] font-medium text-red-700">Delete this lead and its chat? This cannot be undone.</span>
+      <button type="button" onClick={run} disabled={busy} className="flex items-center gap-1 rounded-md bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white transition hover:bg-red-700 disabled:opacity-60">
+        {busy && <Spinner className="h-3 w-3" />}
+        {busy ? "Deleting..." : "Yes, delete"}
+      </button>
+      <button type="button" onClick={() => setConfirming(false)} disabled={busy} className="text-[11px] font-semibold text-slate-500 hover:text-slate-800">Cancel</button>
+      {error && <span className="basis-full text-[11px] text-red-600">{error}</span>}
+    </span>
   );
 }
 

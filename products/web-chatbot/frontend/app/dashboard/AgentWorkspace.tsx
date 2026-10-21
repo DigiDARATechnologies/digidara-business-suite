@@ -528,7 +528,7 @@ function WhatsAppPanel({ token, agent, onConnected, onDisconnected, onBack }: { 
               <button
                 type="button"
                 onClick={() => setShowTestMode((v) => !v)}
-                className="self-center text-[11px] font-medium text-slate-400 underline-offset-2 transition hover:text-slate-600 hover:underline"
+                className="self-center text-sm font-medium text-slate-500 underline-offset-2 transition hover:text-slate-700 hover:underline"
               >
                 {showTestMode ? "Hide manual setup" : "Already have a Phone number ID and access token? Connect manually"}
               </button>
@@ -734,7 +734,7 @@ function MessengerPanel({ token, agent, onConnected, onDisconnected, onBack }: {
           <button
             type="button"
             onClick={() => setShowTestMode((v) => !v)}
-            className="self-center text-[11px] font-medium text-slate-400 underline-offset-2 transition hover:text-slate-600 hover:underline"
+            className="self-center text-sm font-medium text-slate-500 underline-offset-2 transition hover:text-slate-700 hover:underline"
           >
             {showTestMode ? "Hide advanced options" : "Advanced: connect with a Page token"}
           </button>
@@ -860,7 +860,7 @@ function InstagramPanel({ token, agent, onConnected, onDisconnected, onBack }: {
           <button
             type="button"
             onClick={() => setShowTestMode((v) => !v)}
-            className="self-center text-[11px] font-medium text-slate-400 underline-offset-2 transition hover:text-slate-600 hover:underline"
+            className="self-center text-sm font-medium text-slate-500 underline-offset-2 transition hover:text-slate-700 hover:underline"
           >
             {showTestMode ? "Hide advanced options" : "Advanced: connect with an access token"}
           </button>

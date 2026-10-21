@@ -53,3 +53,15 @@ export async function generateLeadSummary(token: string, leadId: string): Promis
   }
   return res.json();
 }
+
+/** Erase a lead and its conversation messages. Cannot be undone. */
+export async function deleteLead(token: string, leadId: string): Promise<void> {
+  const res = await fetch(apiUrl(`/api/leads/${leadId}`), {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    const detail = await res.json().catch(() => null);
+    throw new Error((detail && typeof detail.detail === "string" && detail.detail) || "Could not delete the lead.");
+  }
+}
