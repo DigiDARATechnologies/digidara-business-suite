@@ -12,6 +12,7 @@ from services.ai_followup_schedule_service import schedule_next_followup, test_m
 from services.ai_followup_service import DEFAULT_TEMPLATE_BODIES, SEQUENCE_LENGTH, SUCCESS_STATUSES, automation_stop_reason, cancel_followups, effective_sequence_limit, history_recipient, next_sequence_step, provider_details, render_template, seed_sequence_templates, successful_sequence_count
 from services.ai_service import generate_followup_message
 from services.email_service import send_email
+from services.communication_email_service import send_communication_email_copy
 from services.followup_run_lock import followup_run_lock
 from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
@@ -211,6 +212,17 @@ def send_history(history, body=None, actor_id=None):
         else:
             result = send_whatsapp(lead.phone, message, tenant_id=lead.tenant_id)
             upsert_attempt_log(history, lead, channel, message, template_used, result)
+        send_communication_email_copy(
+            recipient_email=lead.email,
+            subject="Follow-up from Digidara Technologies",
+            body=message,
+            tenant_id=lead.tenant_id,
+            recipient_type="lead",
+            recipient_id=lead.id,
+            recipient_name=lead.name,
+            template_used=f"{template_used} email copy",
+            followup_id=history.id,
+        )
     details = provider_details(result)
     status = message_status(result)
     history.final_message = message

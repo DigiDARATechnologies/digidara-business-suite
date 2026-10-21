@@ -201,9 +201,10 @@ class LeadAssignmentTestCase(unittest.TestCase):
             "en",
             ["Sales Staff", "Priya", "GenAI Course", "9888877777", "Hot"],
         )
-        log = MessageLog.query.filter_by(recipient_type="employee", recipient_id=self.staff.id).one()
+        log = MessageLog.query.filter_by(recipient_type="employee", recipient_id=self.staff.id, channel="WhatsApp").one()
         self.assertEqual(log.status, "sent")
         self.assertEqual(log.template_used, "staff_lead_assignment")
+        self.assertEqual(MessageLog.query.filter_by(recipient_type="employee", recipient_id=self.staff.id, channel="Email").count(), 1)
         recipients = {row.user_id for row in Notification.query.filter_by(type="lead_assigned").all()}
         self.assertEqual(recipients, {self.admin.id, self.staff.id})
 

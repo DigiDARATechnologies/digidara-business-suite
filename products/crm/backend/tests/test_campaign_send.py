@@ -109,8 +109,9 @@ class CampaignSendTestCase(unittest.TestCase):
 
 
 
+    @patch("services.communication_email_service.send_email", return_value={"ok": True})
     @patch("services.campaign_service.send_whatsapp_template")
-    def test_worker_sends_via_meta_template_and_records_true_results(self, template_mock):
+    def test_worker_sends_via_meta_template_and_records_true_results(self, template_mock, _email_mock):
         self.launch()
         self.app.config["CAMPAIGN_SEND_ENABLED"] = True
         template_mock.return_value = {"ok": True, "status_code": 200, "data": {"messages": [{"id": "wamid.test123"}]}}
@@ -129,18 +130,20 @@ class CampaignSendTestCase(unittest.TestCase):
         self.assertEqual(recipient.provider_message_id, "wamid.test123")
 
         logs = MessageLog.query.filter_by(campaign_id=self.campaign.id).all()
-        self.assertEqual(len(logs), 1)
-        self.assertEqual(logs[0].status, "sent")
-        self.assertEqual(logs[0].channel, "WhatsApp")
-        self.assertEqual(logs[0].recipient_phone, "919999900001")
-        self.assertEqual(logs[0].provider_message_id, "wamid.test123")
+        self.assertEqual(len(logs), 2)
+        whatsapp_log = next(log for log in logs if log.channel == "WhatsApp")
+        email_log = next(log for log in logs if log.channel == "Email")
+        self.assertEqual(whatsapp_log.status, "sent")
+        self.assertEqual(whatsapp_log.recipient_phone, "919999900001")
+        self.assertEqual(whatsapp_log.provider_message_id, "wamid.test123")
+        self.assertEqual(email_log.status, "sent")
 
         campaign = db.session.get(Campaign, self.campaign.id)
         self.assertEqual(campaign.status, "completed")
         self.assertEqual(campaign.sent_count, 1)
 
     @patch("services.campaign_service.send_whatsapp_template")
-    def test_worker_records_failed_results_honestly_without_message_log(self, template_mock):
+    def test_worker_records_failed_whatsapp_and_email_attempt(self, template_mock):
         self.launch()
         self.app.config["CAMPAIGN_SEND_ENABLED"] = True
         template_mock.return_value = {"ok": False, "status_code": 500, "error": "provider error", "transient": False}
@@ -151,7 +154,8 @@ class CampaignSendTestCase(unittest.TestCase):
         recipient = CampaignRecipient.query.filter_by(campaign_id=self.campaign.id, recipient_name="Hot Lead").one()
         self.assertEqual(recipient.status, "failed")
         self.assertIn("provider error", recipient.error_message or "")
-        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id).count(), 0)
+        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id, channel="WhatsApp").count(), 0)
+        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id, channel="Email").count(), 1)
 
     @patch("services.campaign_service.send_whatsapp_template")
     def test_send_recipient_cannot_double_send_the_same_recipient(self, template_mock):
@@ -163,7 +167,8 @@ class CampaignSendTestCase(unittest.TestCase):
         self.assertTrue(send_recipient(recipient))
         self.assertFalse(send_recipient(recipient))
         self.assertEqual(template_mock.call_count, 1)
-        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id).count(), 1)
+        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id, channel="WhatsApp").count(), 1)
+        self.assertEqual(MessageLog.query.filter_by(campaign_id=self.campaign.id, channel="Email").count(), 1)
 
 
 

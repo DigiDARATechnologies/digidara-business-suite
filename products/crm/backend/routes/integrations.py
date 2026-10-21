@@ -574,7 +574,7 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
         if webhook_temperature:
             lead.tag = webhook_temperature
         if is_new:
-            send_lead_acknowledgement(lead, send_email_copy=False)
+            send_lead_acknowledgement(lead)
         db.session.add(ActivityLog(
             user_id=None,
             action="integration_lead_received",

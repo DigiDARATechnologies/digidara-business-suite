@@ -6,6 +6,7 @@ from services.email_service import send_email
 from services.notification_service import notify_user_and_admins
 from services import plan_service
 from services.whatsapp_service import send_whatsapp
+from services.communication_email_service import send_communication_email_copy
 
 
 def load_json(value, fallback):
@@ -101,6 +102,16 @@ def execute_action(action, lead, actor_user):
             status=message_status(result),
             tenant_id=lead.tenant_id,
         ))
+        send_communication_email_copy(
+            recipient_email=lead.email,
+            subject="Workflow update from Digidara Technologies",
+            body=body,
+            tenant_id=lead.tenant_id,
+            recipient_type="lead",
+            recipient_id=lead.id,
+            recipient_name=lead.name,
+            template_used="Workflow automation email copy",
+        )
         if not result.get("ok") and not result.get("skipped"):
             raise ValueError(result.get("error") or "WhatsApp send failed")
         return f"WhatsApp {message_status(result)}"

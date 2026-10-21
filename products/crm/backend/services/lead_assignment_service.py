@@ -4,6 +4,7 @@ from extensions import db
 from models import MessageLog
 from services.lead_acknowledgement_service import lead_interest
 from services.notification_service import notify_user_and_admins
+from services.communication_email_service import send_communication_email_copy
 from services.whatsapp_service import send_whatsapp_template
 
 
@@ -53,4 +54,14 @@ def send_lead_assignment_notification(lead, staff):
         status=message_status(result),
         tenant_id=staff.tenant_id,
     ))
+    send_communication_email_copy(
+        recipient_email=staff.email,
+        subject=f"Lead assigned - {lead.name}",
+        body=body,
+        tenant_id=staff.tenant_id,
+        recipient_type="employee",
+        recipient_id=staff.id,
+        recipient_name=staff.name,
+        template_used="Staff lead assignment email copy",
+    )
     return result

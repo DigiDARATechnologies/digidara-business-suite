@@ -55,8 +55,9 @@ class CommunicationQuickSendTestCase(unittest.TestCase):
         db.drop_all()
         self.context.pop()
 
+    @patch("services.communication_email_service.send_email", return_value={"ok": True})
     @patch("routes.communication.send_whatsapp_template")
-    def test_lead_whatsapp_uses_approved_template(self, send_template):
+    def test_lead_whatsapp_uses_approved_template(self, send_template, send_email_copy):
         send_template.return_value = {
             "ok": True,
             "data": {"messages": [{"id": "wamid.quick-send"}]},
@@ -81,10 +82,14 @@ class CommunicationQuickSendTestCase(unittest.TestCase):
             "en",
             [self.lead.name, self.lead.service, "We can arrange a call tomorrow."],
         )
-        log = MessageLog.query.one()
+        log = MessageLog.query.filter_by(channel="WhatsApp").one()
         self.assertEqual(log.status, "sent")
         self.assertEqual(log.template_used, "approved_lead_message")
         self.assertEqual(log.provider_message_id, "wamid.quick-send")
+        email_log = MessageLog.query.filter_by(channel="Email").one()
+        self.assertEqual(email_log.status, "sent")
+        send_email_copy.assert_called_once()
+        self.assertEqual(send_email_copy.call_args.kwargs["tenant_id"], self.lead.tenant_id)
 
     @patch("routes.communication.send_email")
     def test_lead_email_uses_entered_subject(self, send_email):
@@ -110,8 +115,9 @@ class CommunicationQuickSendTestCase(unittest.TestCase):
         )
         self.assertEqual(MessageLog.query.one().status, "sent")
 
+    @patch("services.communication_email_service.send_email", return_value={"ok": True})
     @patch("routes.communication.send_whatsapp_template")
-    def test_provider_failure_is_returned_to_the_ui_and_logged(self, send_template):
+    def test_provider_failure_is_returned_to_the_ui_and_logged(self, send_template, _send_email_copy):
         send_template.return_value = {"ok": False, "error": "Template is not approved", "status_code": 400}
 
         response = self.client.post(
@@ -127,9 +133,10 @@ class CommunicationQuickSendTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.get_json()["message"], "Template is not approved")
-        log = MessageLog.query.one()
+        log = MessageLog.query.filter_by(channel="WhatsApp").one()
         self.assertEqual(log.status, "failed")
         self.assertEqual(log.error_message, "Template is not approved")
+        self.assertEqual(MessageLog.query.filter_by(channel="Email", status="sent").count(), 1)
 
     @patch("routes.communication.send_whatsapp_template")
     def test_opted_out_lead_is_not_contacted(self, send_template):

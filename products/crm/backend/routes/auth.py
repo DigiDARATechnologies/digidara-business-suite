@@ -374,14 +374,19 @@ def send_login_otp(challenge, otp):
     if isinstance(url_button_enabled, str):
         url_button_enabled = url_button_enabled.strip().lower() in {"1", "true", "yes", "on"}
     kwargs = {"tenant_id": challenge.tenant_id} if approved else {}
+    recipient_phone = whatsapp_recipient(challenge.user.phone)
     result = send_whatsapp_template(
-        whatsapp_recipient(challenge.user.phone),
+        recipient_phone,
         template_name,
         language,
         [otp],
         [otp] if url_button_enabled else None,
         **kwargs,
-    )
+    ) if recipient_phone else {
+        "ok": False,
+        "skipped": True,
+        "error": "No registered phone number is available.",
+    }
     if result.get("ok") or not result.get("skipped"):
         return {
             **result,
@@ -393,15 +398,19 @@ def send_login_otp(challenge, otp):
     # login by sending the same short-lived challenge from its configured
     # Gmail account to the employee email collected during staff creation.
     ttl_minutes = max(1, int(current_app.config["LOGIN_OTP_TTL_SECONDS"] / 60))
+    if not challenge.user.email or not EMAIL_PATTERN.fullmatch(challenge.user.email):
+        return {"ok": False, "skipped": True, "error": "No valid email address is registered."}
+    subject = "Your DigiDARA CRM login code"
+    html = (
+        f"<p>Hello {escape(challenge.user.name or 'there')},</p>"
+        f"<p>Your DigiDARA CRM login code is <strong>{escape(otp)}</strong>.</p>"
+        f"<p>This code expires in {ttl_minutes} minute{'s' if ttl_minutes != 1 else ''}. "
+        "If you did not try to sign in, you can ignore this email.</p>"
+    )
     email_result = send_email(
         challenge.user.email,
-        "Your DigiDARA CRM login code",
-        (
-            f"<p>Hello {escape(challenge.user.name or 'there')},</p>"
-            f"<p>Your DigiDARA CRM login code is <strong>{escape(otp)}</strong>.</p>"
-            f"<p>This code expires in {ttl_minutes} minute{'s' if ttl_minutes != 1 else ''}. "
-            "If you did not try to sign in, you can ignore this email.</p>"
-        ),
+        subject,
+        html,
         tenant_id=challenge.tenant_id,
     )
     return {
@@ -966,8 +975,8 @@ def login():
         send_first_login_welcome(user)
         return authenticated_response(payload)
 
-    if not phone_digits(user.phone):
-        return jsonify({"message": "No registered phone number is available for this account. Contact your administrator."}), 409
+    if not phone_digits(user.phone) and not EMAIL_PATTERN.fullmatch(str(user.email or "")):
+        return jsonify({"message": "No registered phone number or email address is available for this account. Contact your administrator."}), 409
 
     now = datetime.utcnow()
     latest = LoginOtpChallenge.query.filter_by(user_id=user.id, consumed_at=None).order_by(LoginOtpChallenge.created_at.desc()).first()

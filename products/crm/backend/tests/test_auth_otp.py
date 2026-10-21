@@ -268,20 +268,45 @@ class LoginOtpTestCase(unittest.TestCase):
         self.assertEqual(send_template.call_count, 1)
         self.assertEqual(LoginOtpChallenge.query.count(), 1)
 
+    @patch("routes.auth.send_email", return_value={"ok": True})
     @patch("routes.auth.send_whatsapp_template")
-    def test_missing_database_phone_does_not_send_otp(self, send_template):
+    def test_missing_database_phone_falls_back_to_email(self, send_template, send_email):
         user = User.query.filter_by(login_id="admin").one()
         user.phone = None
         db.session.commit()
-        response = self.client.post("/api/auth/login", json={
-            "email": "admin",
-            "password": "Admin@1234",
-            "login_type": "admin",
-        })
+        with patch("routes.auth.new_otp", return_value="123456"):
+            response = self.client.post("/api/auth/login", json={
+                "email": "admin",
+                "password": "Admin@1234",
+                "login_type": "admin",
+            })
 
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["delivery_channel"], "email")
         send_template.assert_not_called()
-        self.assertEqual(LoginOtpChallenge.query.count(), 0)
+        send_email.assert_called_once()
+        self.assertEqual(LoginOtpChallenge.query.count(), 1)
+
+    @patch("routes.auth.send_email", return_value={"ok": True})
+    @patch("routes.auth.send_whatsapp_template", return_value={
+        "ok": False, "skipped": True, "error": "WhatsApp credentials are not configured."
+    })
+    def test_unconfigured_whatsapp_uses_tenant_settings_email(
+        self, _send_template, send_email
+    ):
+        with patch("routes.auth.new_otp", return_value="123456"):
+            response = self.client.post("/api/auth/login", json={
+                "email": "admin",
+                "password": "Admin@1234",
+                "login_type": "admin",
+            })
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["delivery_channel"], "email")
+        args, kwargs = send_email.call_args
+        self.assertEqual(args[0], "admin@digidaratechnologies.com")
+        self.assertIn("123456", args[2])
+        self.assertEqual(kwargs["tenant_id"], 1)
 
     @patch("routes.auth.send_whatsapp_template", return_value={"ok": False, "error": "not configured"})
     def test_delivery_failure_never_issues_tokens(self, _send_template):

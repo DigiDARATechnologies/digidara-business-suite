@@ -47,5 +47,6 @@ DELIMITER ;
 
 CALL lead_custom_drop_check_if_exists('leads', 'chk_leads_source');
 CALL lead_custom_drop_check_if_exists('leads', 'chk_leads_category');
+CALL lead_custom_drop_check_if_exists('leads', 'chk_leads_status');
 DROP PROCEDURE IF EXISTS lead_custom_drop_check_if_exists;
 DROP PROCEDURE IF EXISTS lead_custom_add_column_if_missing;

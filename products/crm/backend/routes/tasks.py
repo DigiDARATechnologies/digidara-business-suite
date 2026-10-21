@@ -4,6 +4,7 @@ from extensions import db
 from models import Customer, Lead, MeetingInvite, MessageLog, Task, User
 from permissions import has_permission
 from services.email_service import send_email
+from services.communication_email_service import send_communication_email_copy
 from services.notification_service import notify_user_and_admins
 from services.operational_template_service import send_operational_template
 from services.whatsapp_service import send_whatsapp
@@ -102,6 +103,17 @@ def notify_assignment(task, actor):
             [assignee.name, task.title, task.due_date.isoformat() if task.due_date else "No due date"],
             "employee", assignee.id, assignee.name, f"task:{task.id}",
         )
+    if assignee.is_active:
+        send_communication_email_copy(
+            recipient_email=assignee.email,
+            subject=f"Task assigned - {task.title}",
+            body=body,
+            tenant_id=task.tenant_id,
+            recipient_type="employee",
+            recipient_id=assignee.id,
+            recipient_name=assignee.name,
+            template_used="Task assignment email copy",
+        )
 
 
 def send_task_reminder(task):
@@ -127,6 +139,16 @@ def send_task_reminder(task):
         status=message_status(result),
         tenant_id=task.tenant_id,
     ))
+    send_communication_email_copy(
+        recipient_email=assignee.email,
+        subject=f"Task reminder - {task.title}",
+        body=body,
+        tenant_id=task.tenant_id,
+        recipient_type="employee",
+        recipient_id=assignee.id,
+        recipient_name=assignee.name,
+        template_used="Task reminder email copy",
+    )
     task.reminder_sent_at = datetime.utcnow()
     return True
 

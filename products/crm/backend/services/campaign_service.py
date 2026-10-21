@@ -14,6 +14,7 @@ from routes.utils import current_tenant_id
 from services.ai_followup_service import cancel_followups
 from services.integration_service import configured_agency_id
 from services.notification_service import notify_user_and_admins
+from services.communication_email_service import send_communication_email_copy
 from services import plan_service
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp_template, whatsapp_recipient
 
@@ -271,6 +272,22 @@ def send_recipient(recipient):
         params, header_media_id=campaign.media_id if campaign.header_type == "IMAGE" else None,
         tenant_id=campaign.tenant_id,
     )
+    person = recipient.lead or recipient.customer
+    if person is not None:
+        email_body = str(campaign.message_body or "")
+        for field in SAFE_LEAD_FIELDS:
+            email_body = email_body.replace("{" + field + "}", str(getattr(person, field, None) or ""))
+        send_communication_email_copy(
+            recipient_email=getattr(person, "email", None),
+            subject=campaign.name or "Message from Digidara Technologies",
+            body=email_body,
+            tenant_id=campaign.tenant_id,
+            recipient_type="customer" if recipient.customer_id else "lead",
+            recipient_id=recipient.customer_id or recipient.lead_id,
+            recipient_name=recipient.recipient_name,
+            template_used=f"{campaign.template_name} email copy",
+            campaign_id=campaign.id,
+        )
     now = datetime.utcnow()
     recipient.provider_response = safe_provider_response(result)
     if result.get("ok") and provider_message_id(result):

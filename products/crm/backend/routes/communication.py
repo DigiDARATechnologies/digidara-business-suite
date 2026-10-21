@@ -11,6 +11,7 @@ from models import ActivityLog, CommunicationSummary, Customer, Lead, MessageLog
 from permissions import has_permission
 from services.ai_service import summarize_communication
 from services.email_service import send_email
+from services.communication_email_service import send_communication_email_copy
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp, send_whatsapp_template
 from .utils import current_tenant_id, current_user, permission_required
@@ -255,6 +256,17 @@ def quick_send():
         result = send_whatsapp_template(person.phone, template_used, language, [person.name, service, body])
     else:
         result = send_whatsapp(person.phone, body)
+    if channel == "WhatsApp":
+        send_communication_email_copy(
+            recipient_email=getattr(person, "email", None),
+            subject=(data.get("subject") or "Message from Digidara Technologies").strip()[:190],
+            body=body,
+            tenant_id=person.tenant_id,
+            recipient_type=rtype,
+            recipient_id=rid,
+            recipient_name=person.name,
+            template_used=f"{template_used or 'WhatsApp message'} email copy",
+        )
     status = message_status(result)
     error_message = str(result.get("error") or "")[:1000] or None
     log = MessageLog(
@@ -307,6 +319,16 @@ def bulk_whatsapp():
             continue
         message = personalize_message(body, person)
         result = send_whatsapp(person.phone, message)
+        send_communication_email_copy(
+            recipient_email=getattr(person, "email", None),
+            subject="Message from Digidara Technologies",
+            body=message,
+            tenant_id=person.tenant_id,
+            recipient_type="customer" if customer_mode else "lead",
+            recipient_id=person.id,
+            recipient_name=person.name,
+            template_used=f"{template} email copy",
+        )
         status = message_status(result)
         summary[status] = summary.get(status, 0) + 1
         log = MessageLog(

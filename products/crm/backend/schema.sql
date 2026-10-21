@@ -335,7 +335,6 @@ CREATE TABLE IF NOT EXISTS leads (
         ON UPDATE CASCADE ON DELETE SET NULL,
     CONSTRAINT chk_leads_category CHECK (lead_category IN ('course', 'internship', 'business', 'generic')),
     CONSTRAINT chk_leads_tag CHECK (tag IN ('new', 'hot', 'warm', 'cold')),
-    CONSTRAINT chk_leads_status CHECK (status IN ('new', 'contacted', 'qualified', 'won', 'lost', 'converted', 'closed', 'not_interested')),
     CONSTRAINT chk_leads_deal_value CHECK (deal_value >= 0),
     CONSTRAINT chk_leads_probability CHECK (probability >= 0 AND probability <= 100),
     CONSTRAINT chk_leads_ai_score CHECK (ai_score IS NULL OR (ai_score >= 0 AND ai_score <= 100)),
@@ -1535,6 +1534,9 @@ BEGIN
 END//
 DELIMITER ;
 
+-- Pipeline stages are tenant-defined, so an old fixed-value status check must
+-- be removed rather than recreated. Application validation enforces that a
+-- requested status belongs to the current tenant's configured stage list.
 DROP PROCEDURE IF EXISTS sync_leads_status_check;
 DELIMITER //
 CREATE PROCEDURE sync_leads_status_check()
@@ -1549,9 +1551,6 @@ BEGIN
     ) THEN
         ALTER TABLE leads DROP CHECK chk_leads_status;
     END IF;
-
-    ALTER TABLE leads ADD CONSTRAINT chk_leads_status
-        CHECK (status IN ('new', 'contacted', 'qualified', 'won', 'lost', 'converted', 'closed', 'not_interested'));
 END//
 DELIMITER ;
 

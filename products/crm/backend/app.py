@@ -611,6 +611,32 @@ def ensure_user_access_columns(app):
         db.session.commit()
 
 
+def ensure_login_otp_delivery_columns(app):
+    """Keep password login usable when an older database missed the email-fallback migration."""
+    columns = {
+        "delivery_channel": "TEXT NOT NULL DEFAULT 'whatsapp'",
+        "recipient_hint": "TEXT",
+    }
+    with app.app_context():
+        if is_sqlite(app):
+            existing = {row[1] for row in db.session.execute(text("PRAGMA table_info(login_otp_challenges)")).all()}
+        else:
+            existing = set(db.session.execute(text("""
+                SELECT COLUMN_NAME
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'login_otp_challenges'
+            """)).scalars().all())
+            columns = {
+                "delivery_channel": "VARCHAR(20) NOT NULL DEFAULT 'whatsapp'",
+                "recipient_hint": "VARCHAR(190) NULL",
+            }
+        for name, kind in columns.items():
+            if name not in existing:
+                db.session.execute(text(f"ALTER TABLE login_otp_challenges ADD COLUMN {name} {kind}"))
+        db.session.commit()
+
+
 def ensure_customer_conversion_rules(app):
     if not is_sqlite(app):
         return
@@ -866,6 +892,7 @@ def create_app():
         ensure_company_settings_columns(app)
         ensure_lead_integration_columns(app)
         ensure_user_access_columns(app)
+    ensure_login_otp_delivery_columns(app)
     ensure_tenant_recycle_bin_columns(app)
     ensure_payment_page_intent_table(app)
     ensure_ai_chat_columns(app)

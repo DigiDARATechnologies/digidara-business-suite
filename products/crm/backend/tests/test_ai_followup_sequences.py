@@ -88,16 +88,19 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         history = generate_for_lead(lead, self.settings)
         db.session.commit()
         result = {"ok": True, "data": {"messages": [{"id": "wamid.followup-1"}]}, "recipient_phone": "919876543210", "transport": "template", "template_name": "ai-template"}
-        with patch("routes.ai_followups.send_whatsapp_template", return_value=result):
+        with patch("routes.ai_followups.send_whatsapp_template", return_value=result), patch(
+            "services.communication_email_service.send_email", return_value={"ok": True}
+        ):
             send_history(history, "Exact edited final message", self.admin.id)
             db.session.commit()
         self.assertEqual(history.final_message, "Exact edited final message")
         self.assertEqual(history.recipient_phone, "919876543210")
         self.assertEqual(history.provider_message_id, "wamid.followup-1")
         self.assertEqual(history.delivery_status, "accepted")
-        log = MessageLog.query.filter_by(followup_id=history.id).one()
+        log = MessageLog.query.filter_by(followup_id=history.id, channel="WhatsApp").one()
         self.assertEqual(log.message_body, "Exact edited final message")
         self.assertEqual(log.provider_message_id, "wamid.followup-1")
+        self.assertEqual(MessageLog.query.filter_by(followup_id=history.id, channel="Email", status="sent").count(), 1)
 
     def test_whatsapp_failure_is_failed_and_does_not_advance(self):
         lead = self.lead()

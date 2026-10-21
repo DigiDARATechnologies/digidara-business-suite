@@ -18,7 +18,7 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
   ["integrations", "Company & Integrations", "Identity and delivery channels"],
   ["whatsapp_templates", "WhatsApp Templates", "Create, submit and automate messages"],
-  ["employee_setup", "Employee Setup", "Branches and departments"],
+  ["employee_setup", "Branches & Departments", "Manage employee organization"],
   ["lead_customization", "Fields and Forms", "Configure your CRM from scratch"],
   ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards"],
   ["permissions", "Permissions", "Role-based page and action access"],
@@ -440,7 +440,7 @@ export default function Settings() {
 
       {tab === "employee_setup" && (
         <Card>
-          <SettingsHead title="Employee Branches & Departments" description="Manage the choices shown when administrators create or edit employees. Every change is saved to this workspace's database." />
+          <SettingsHead title="Branches & Departments" description="Manage the choices shown when administrators create or edit employees. Every change is saved to this workspace's database." />
           <div className="employee-option-grid">
             {[
               ["branches", "Branches", "Office, location or remote-work choices", "Example: Madurai"],

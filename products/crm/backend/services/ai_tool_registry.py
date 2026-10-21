@@ -328,10 +328,21 @@ def execute_action(action, user, tenant_id):
         if lead.opted_out or not (lead.whatsapp_opt_in or lead.marketing_opt_in):
             raise ToolError("WhatsApp consent is missing or this contact opted out.")
         from services.whatsapp_service import send_whatsapp
+        from services.communication_email_service import send_communication_email_copy
         message = str(changes["message"]).strip()
         result = send_whatsapp(lead.phone, message, tenant_id=tenant_id)
         status = "sent" if result.get("ok") else "skipped" if result.get("skipped") else "failed"
         db.session.add(MessageLog(tenant_id=tenant_id, recipient_type="lead", recipient_id=lead.id, recipient_name=lead.name, channel="WhatsApp", message_body=message, template_used="AI assistant", status=status))
+        send_communication_email_copy(
+            recipient_email=lead.email,
+            subject="Message from Digidara Technologies",
+            body=message,
+            tenant_id=tenant_id,
+            recipient_type="lead",
+            recipient_id=lead.id,
+            recipient_name=lead.name,
+            template_used="AI assistant email copy",
+        )
         if not result.get("ok"): raise ToolError(result.get("error") or "WhatsApp delivery failed.")
         return lead
     raise ToolError("This CRM action is not implemented.")
