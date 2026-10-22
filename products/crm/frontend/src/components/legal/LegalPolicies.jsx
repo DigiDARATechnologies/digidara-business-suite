@@ -1,10 +1,12 @@
-import { IconX } from "@tabler/icons-react";
-import { useEffect } from "react";
+import { IconFileDescription, IconX } from "@tabler/icons-react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 export const POLICY_EFFECTIVE_DATE = "22 October 2026";
 
 export function LegalPolicyModal({ open, activePolicy, onPolicyChange, onClose }) {
+  const scrollRef = useRef(null);
+
   useEffect(() => {
     if (!open) return undefined;
     const previous = document.body.style.overflow;
@@ -17,14 +19,22 @@ export function LegalPolicyModal({ open, activePolicy, onPolicyChange, onClose }
     };
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (open) scrollRef.current?.scrollTo({ top: 0 });
+  }, [activePolicy, open]);
+
   if (!open) return null;
   return createPortal(<div className="modal-backdrop legal-policy-backdrop" role="presentation" onClick={onClose}>
     <section className="legal-policy-modal" role="dialog" aria-modal="true" aria-label="DigiDARA CRM legal policies" onClick={(event) => event.stopPropagation()}>
       <header>
+        <div className="legal-policy-heading">
+          <span className="legal-policy-heading-icon"><IconFileDescription size={22} /></span>
+          <span><strong>Legal &amp; privacy</strong><small>DigiDARA CRM policies and data information</small></span>
+        </div>
+        <button className="legal-policy-close" type="button" onClick={onClose} aria-label="Close legal policies"><IconX size={20} /></button>
         <PolicyTabs activePolicy={activePolicy} onPolicyChange={onPolicyChange} />
-        <button className="legal-policy-close" type="button" onClick={onClose} aria-label="Close legal policies"><IconX size={19} /></button>
       </header>
-      <div className="legal-policy-scroll"><LegalPolicyDocument policy={activePolicy} /></div>
+      <div className="legal-policy-scroll" ref={scrollRef}><LegalPolicyDocument policy={activePolicy} /></div>
     </section>
   </div>, document.body);
 }

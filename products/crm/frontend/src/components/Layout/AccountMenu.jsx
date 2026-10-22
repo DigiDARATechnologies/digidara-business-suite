@@ -81,7 +81,7 @@ export default function AccountMenu() {
       <div className="account-menu-section account-help-wrap">
         <button className={helpOpen ? "active" : ""} type="button" role="menuitem" onClick={() => setHelpOpen((value) => !value)} aria-expanded={helpOpen}><IconHelpCircle size={19} /><span>Help</span><IconChevronRight className="account-menu-chevron" size={17} /></button>
         {helpOpen && <div className="account-help-menu" role="menu" aria-label="Help menu">
-          <Link to="/support" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
+          <Link to="/help-center" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
           <Link to="/support" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
           <div className="account-menu-divider" />
           <Link to="/contact-support" role="menuitem"><IconMail size={18} /><span>Contact Support</span></Link>

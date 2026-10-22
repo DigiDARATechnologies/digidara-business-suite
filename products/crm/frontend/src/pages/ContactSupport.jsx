@@ -1,4 +1,4 @@
-import { IconArrowLeft, IconCheck, IconCopy, IconMail } from "@tabler/icons-react";
+import { IconArrowLeft, IconBook2, IconCheck, IconCopy, IconMail } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -83,6 +83,12 @@ export default function ContactSupport() {
       <h2>{isBugReport ? "Report a bug" : "Contact support"}</h2>
       <p>{isBugReport ? "Something not working? Give us the details and we'll look into it." : "Tell us what you need and our team will get back to you."}</p>
     </header>
+
+    <Link className="contact-support-help-link" to="/help-center">
+      <IconBook2 size={21} />
+      <span><strong>Find an answer immediately</strong>Browse instructions for every CRM page, setup task and common problem.</span>
+      <IconArrowLeft className="contact-support-help-arrow" size={18} />
+    </Link>
 
     <form className="contact-support-form" onSubmit={(event) => event.preventDefault()}>
       {isBugReport ? <>
