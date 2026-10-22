@@ -614,8 +614,8 @@ export default function Settings() {
   );
 }
 
-function SettingsHead({ title, description, action, helpHref }) {
-  return <div className="settings-header"><div><div className="settings-title-with-help"><h2>{title}</h2>{helpHref && <Link className="settings-help-link" to={helpHref} aria-label={`Open help for ${title}`} title={`Learn how to use ${title}`}><IconHelpCircle size={18} /></Link>}</div><p>{description}</p></div>{action}</div>;
+function SettingsHead({ title, description, action, helpHref, help }) {
+  return <div className="settings-header"><div className={help ? "connected-products-help-parent" : undefined}><div className={help ? "settings-title-with-help connected-products-help-heading" : "settings-title-with-help"}><h2>{title}</h2>{help && <WhatsAppFieldHelp label={title}>{help}</WhatsAppFieldHelp>}{helpHref && <Link className="settings-help-link" to={helpHref} aria-label={`Open help for ${title}`} title={`Learn how to use ${title}`}><IconHelpCircle size={18} /></Link>}</div><p>{description}</p></div>{action}</div>;
 }
 
 function Field({ label, children, wide = false, help }) {
@@ -658,7 +658,7 @@ function ConnectedProducts({ isAdmin, includeVoiceAI, setToast }) {
   };
   useEffect(() => { loadConnections(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <Card>
-    <SettingsHead title="Connected Products" description="Link each workspace once, then sync its leads from the CRM Leads page." />
+    <SettingsHead title="Connected Products" description="Link each workspace once, then sync its leads from the CRM Leads page." help="An admin generates a single-use code below and enters it in the matching product workspace. Once linked, open CRM Leads and choose its Sync button. Linking alone does not import leads. If the code expires, generate a new one." />
     {[...(includeVoiceAI ? [{ product: "voice-ai", source: "voice_ai", label: "Voice AI" }] : []), { product: "automation", source: "chatbot", label: "Automation" }].map((item) =>
       <ProductConnection key={item.product} {...item} connection={connections.find((c) => c.source_system === item.source)} isAdmin={isAdmin} setToast={setToast} reload={loadConnections} />
     )}
@@ -686,7 +686,7 @@ function ProductConnection({ product, label, connection, isAdmin, setToast, relo
     catch { setToast({ type: "error", message: "Copy failed; select the code and copy it manually" }); }
   };
   return <section className="settings-form compact" aria-label={`${label} connection`}>
-    <div className="integration-head"><div><h2>{label}</h2>
+    <div className="integration-head"><div className="connected-products-help-parent"><div className="settings-title-with-help connected-products-help-heading"><h2>{label}</h2><WhatsAppFieldHelp label={label}>{product === "voice-ai" ? "Generate and copy the code here. In the intended Voice AI workspace, open Profile > Settings > Integrations > DigiDARA CRM, paste it and connect. Back in CRM, refresh this page, then open Leads > Sync Voice AI." : "Generate and copy the code here. In the intended Automation workspace, open Account > CRM connection, paste it and connect. Back in CRM, refresh this page, then open Leads and choose Sync Chatbot, WhatsApp, Instagram or Messenger."}</WhatsAppFieldHelp></div>
       {connection ? <>
         <p>Connected to <strong>{connection.source_tenant_name || `workspace ${connection.source_tenant_id}`}</strong></p>
         <p>{connection.last_sync?.at ? `Last synced ${formatDate(connection.last_sync.at + "Z")}: ${connection.last_sync.delivered || 0} accepted` : `Not synced yet; use Sync ${label} on the Leads page.`}</p>
