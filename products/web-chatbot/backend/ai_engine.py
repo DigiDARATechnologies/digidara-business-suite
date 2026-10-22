@@ -33,6 +33,7 @@ from lead_capture import capture_enabled
 from lead_gate import lead_gate_reply
 from lead_service import get_or_create_lead
 from lead_summary import refresh_lead_summary
+from team_alert import notify_team_of_lead
 from lead_validation import is_valid_name, normalize_verified_phone
 from models import Agent, Conversation, Lead, Message, Tenant
 from prompt_builder import VisitorProfile, build_system_prompt, wrap_visitor_message
@@ -335,6 +336,11 @@ def _finalize(
         except Exception:  # noqa: BLE001 -- a missing summary must never break a delivered reply
             db.rollback()
             logger.exception("Lead summary failed (conversation %s)", p.conversation.id)
+        try:
+            notify_team_of_lead(db, p.tool_ctx.lead)
+        except Exception:  # noqa: BLE001 -- a failed team alert must never break a delivered reply
+            db.rollback()
+            logger.exception("Team alert failed (conversation %s)", p.conversation.id)
 
     deferred: Callable[[], None] | None = None
     if not p.tool_ctx.dry_run:

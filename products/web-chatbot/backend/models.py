@@ -344,6 +344,8 @@ class Lead(Base):
     # messages the conversation had when it was written -- used to decide when to refresh it.
     conversation_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_message_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # When team_alert.py sent the "new lead" WhatsApp alert; NULL = not sent yet. Claimed atomically so a lead alerts once.
+    team_alert_sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class CrmOutboxEvent(Base):

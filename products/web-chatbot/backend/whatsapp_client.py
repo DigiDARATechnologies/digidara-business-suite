@@ -139,6 +139,32 @@ def send_whatsapp_text(*, phone_number_id: str, access_token: str, to: str, text
         raise WhatsAppAPIError(f"Failed to send WhatsApp message ({resp.status_code}): {resp.text}")
 
 
+def send_whatsapp_template(
+    *, phone_number_id: str, access_token: str, to: str, template_name: str, language: str, body_params: list[str]
+) -> None:
+    """Send an approved message template -- the only kind of message WhatsApp lets a business start
+    outside the 24-hour customer-service window. `body_params` fill {{1}}, {{2}}, ... in order."""
+    resp = httpx.post(
+        f"{GRAPH_BASE}/{phone_number_id}/messages",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={
+            "messaging_product": "whatsapp",
+            "to": to,
+            "type": "template",
+            "template": {
+                "name": template_name,
+                "language": {"code": language},
+                "components": [
+                    {"type": "body", "parameters": [{"type": "text", "text": value} for value in body_params]}
+                ],
+            },
+        },
+        timeout=_TIMEOUT,
+    )
+    if resp.status_code >= 300:
+        raise WhatsAppAPIError(f"Failed to send WhatsApp template ({resp.status_code}): {resp.text}")
+
+
 def send_whatsapp_typing(*, phone_number_id: str, access_token: str, message_id: str) -> None:
     """Mark the customer's message as read and show "typing…" until the reply arrives (WhatsApp clears it
     after ~25 seconds). Best effort."""
