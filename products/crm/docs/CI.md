@@ -1,4 +1,4 @@
-# Digidara CRM — Continuous Integration
+# DigiDARA AI Powered CRM — Continuous Integration
 
 ## 1. What runs, and when
 

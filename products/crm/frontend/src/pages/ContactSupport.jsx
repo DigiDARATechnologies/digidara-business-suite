@@ -32,8 +32,8 @@ export default function ContactSupport() {
   }, [requestedTopic]);
 
   const subject = isBugReport
-    ? `DigiDARA CRM bug report: ${message.trim() || "No summary"}`
-    : `DigiDARA CRM support: ${topic}`;
+    ? `DigiDARA AI Powered CRM bug report: ${message.trim() || "No summary"}`
+    : `DigiDARA AI Powered CRM support: ${topic}`;
   const preparedMessage = useMemo(() => {
     if (isBugReport) {
       return [
@@ -79,7 +79,7 @@ export default function ContactSupport() {
   return <div className="page contact-support-page">
     <Link className="contact-support-back" to="/dashboard"><IconArrowLeft size={17} />Back</Link>
     <header className="contact-support-heading">
-      {!isBugReport && <span className="eyebrow">DigiDARA customer care</span>}
+      {!isBugReport && <span className="eyebrow">DigiDARA AI Powered CRM customer care</span>}
       <h2>{isBugReport ? "Report a bug" : "Contact support"}</h2>
       <p>{isBugReport ? "Something not working? Give us the details and we'll look into it." : "Tell us what you need and our team will get back to you."}</p>
     </header>

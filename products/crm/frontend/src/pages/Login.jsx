@@ -137,7 +137,7 @@ export default function Login() {
 
   return <div className="login-page">
     <button className="login-theme" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun size={18} /> : <IconMoon size={18} />}{theme === "dark" ? "Light" : "Dark"}</button>
-    <section><div className="login-mark company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Digidara Technologies" /></div><h1>DigiDARA CRM</h1><p>The operating system for course enquiries, internships, client projects and team execution.</p>{["Live business overview", "Lead and customer management", "Tasks, campaigns and communication", "Database-connected AI Chat"].map((item) => <span key={item}>{item}</span>)}</section>
+    <section><div className="login-mark company-logo"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Digidara Technologies" /></div><h1>DigiDARA AI Powered CRM</h1><p>The operating system for course enquiries, internships, client projects and team execution.</p>{["Live business overview", "Lead and customer management", "Tasks, campaigns and communication", "Database-connected AI Chat"].map((item) => <span key={item}>{item}</span>)}</section>
     <form onSubmit={submit} className="login-card" autoComplete="off">
       <small>SECURE WORKSPACE</small><h2>{challenge ? "Verify your login" : "Welcome back"}</h2>
       <p>{challenge ? `Enter the 6-digit OTP sent to your ${challenge.delivery_channel === "email" ? "email address" : "WhatsApp number"} ${challenge.destination_hint || challenge.phone_hint}.` : googleStatus.tenant ? `Sign in to ${googleStatus.tenant.name}.` : `Sign in to the ${loginType === "admin" ? "administrator" : "staff"} workspace.`}</p>

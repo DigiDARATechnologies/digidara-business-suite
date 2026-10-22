@@ -22,10 +22,10 @@ export default function PublicInfo({ kind }) {
   }
 
   const email = support.email || DEFAULT_SUPPORT_EMAIL;
-  const mailto = `mailto:${email}?subject=${encodeURIComponent("DigiDARA CRM support request")}`;
+  const mailto = `mailto:${email}?subject=${encodeURIComponent("DigiDARA AI Powered CRM support request")}`;
 
   return <main className="account-public">
-    <Link to="/">DigiDARA CRM</Link>
+    <Link to="/">DigiDARA AI Powered CRM</Link>
     <h1>Customer support</h1>
     <p>For login, account access, workspace administration or data-related requests, contact:</p>
     <a className="support-email-link" href={mailto}>Email customer support: {email}</a>

@@ -1,14 +1,14 @@
-# Digidara CRM — Competitor Comparison
+# DigiDARA AI Powered CRM — Competitor Comparison
 
 **Methodology note:** This repository contains no competitor code to inspect, so unlike every
 other file in this audit, the competitor columns below are **not** based on code-level evidence
 — they reflect well-established, publicly documented capabilities of each platform (standard
 product-category knowledge for these seven widely-known CRM vendors), not a code audit. Only the
-"Digidara CRM (this repo)" column carries the same evidence-based rigor as the rest of this
+"DigiDARA AI Powered CRM (this repo)" column carries the same evidence-based rigor as the rest of this
 audit — every claim there is traceable to `MASTER_FEATURE_INVENTORY.md` and the source audit
 files. Treat the competitor columns as directional context, not a verified fact-check.
 
-| Dimension | Digidara CRM (this repo) | Zoho CRM | Salesforce | HubSpot | Creatio | MS Dynamics 365 | monday CRM | Freshsales |
+| Dimension | DigiDARA AI Powered CRM (this repo) | Zoho CRM | Salesforce | HubSpot | Creatio | MS Dynamics 365 | monday CRM | Freshsales |
 |---|---|---|---|---|---|---|---|---|
 | CRM foundation (RBAC, activity log, search) | Real 2-layer RBAC, real global search, basic activity log | Mature | Mature, deeply extensible | Mature | Mature, BPM-centric | Mature, enterprise | Mature (built on monday work OS) | Mature |
 | Leads | Strong — real scoring, dedup, bulk ops, AI-overlay classification, kanban | Strong | Strong | Strong | Strong | Strong | Strong | Strong |
@@ -33,7 +33,7 @@ files. Treat the competitor columns as directional context, not a verified fact-
 
 ---
 
-## Where Digidara CRM is genuinely competitive or unusual
+## Where DigiDARA AI Powered CRM is genuinely competitive or unusual
 
 - **Row-level + page-level RBAC enforced consistently across every route** — this is a more
   disciplined authorization implementation than many early-stage CRM products ship with, and it
@@ -50,10 +50,10 @@ files. Treat the competitor columns as directional context, not a verified fact-
 ## Where the gap is largest
 
 - **Multi-tenancy / SaaS**: every listed competitor is a mature, self-service multi-tenant SaaS
-  product; Digidara CRM has no tenant concept at all. This is the single largest structural gap.
+  product; DigiDARA AI Powered CRM has no tenant concept at all. This is the single largest structural gap.
 - **Conversational/agentic AI execution**: several competitors (Salesforce Agentforce, HubSpot
   Breeze Agents, Dynamics Copilot) are actively shipping AI that can *take actions*, not just
-  answer questions — Digidara CRM's AI Chat is read-only by design, which is safer today but is
+  answer questions — DigiDARA AI Powered CRM's AI Chat is read-only by design, which is safer today but is
   the opposite direction the market is moving.
 - **Deal/opportunity modeling, SMS, voice, ticketing**: baseline expected modules in this
   product category that are either absent or dead-schema-only here.

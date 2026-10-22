@@ -30,12 +30,12 @@ function GoogleIcon() {
 }
 
 function SignupBrand() {
-  return <Link className="signup-brand" to="/" aria-label="DigiDARA CRM home"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><span><b>Digi<span>DARA</span></b><i />CRM</span></Link>;
+  return <Link className="signup-brand" to="/" aria-label="DigiDARA AI Powered CRM home"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><span><b>Digi<span>DARA</span></b><i /><small>AI Powered CRM</small></span></Link>;
 }
 
 function PipelineArtwork() {
-  return <div className="signup-product-window" aria-label="DigiDARA CRM lead pipeline preview">
-    <header><div className="signup-mini-brand"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><strong>Digi<span>DARA</span> <small>CRM</small></strong></div><div className="signup-preview-search"><IconSearch size={13} /><span>Search leads, contacts or companies...</span></div><IconBell size={16} /><b className="signup-avatar">PS</b></header>
+  return <div className="signup-product-window" aria-label="DigiDARA AI Powered CRM lead pipeline preview">
+    <header><div className="signup-mini-brand"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><strong>Digi<span>DARA</span> <small>AI Powered CRM</small></strong></div><div className="signup-preview-search"><IconSearch size={13} /><span>Search leads, contacts or companies...</span></div><IconBell size={16} /><b className="signup-avatar">PS</b></header>
     <div className="signup-preview-body">
       <aside><span><IconLayoutDashboard size={14} />Dashboard</span><span className="active"><IconColumns3 size={14} />Leads</span><span><IconUsers size={14} />Customers</span><span><IconChartBar size={14} />Reports</span></aside>
       <main><div className="signup-preview-title"><div><small>LEADS</small><strong>Your pipeline</strong></div><button type="button" tabIndex="-1">+ Add lead</button></div><div className="signup-preview-board">
@@ -122,7 +122,7 @@ export default function Signup() {
     <main className="signup-form-panel">
       <form onSubmit={submit} className="signup-workspace-card signup-account-card" autoComplete="off">
         <div className="signup-form-mark"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /></div>
-        <span className="signup-step">YOUR PRIVATE CRM WORKSPACE</span><h2>Create your account</h2><p>Set up your DigiDARA account and company workspace.</p>
+        <span className="signup-step">YOUR PRIVATE CRM WORKSPACE</span><h2>Create your account</h2><p>Set up your DigiDARA AI Powered CRM account and company workspace.</p>
         <label className="signup-company-field"><span>Company name</span><div><input autoComplete="organization" value={form.organization_name} onChange={(event) => setField("organization_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Acme Technologies" required autoFocus /><IconCheck size={18} className={form.organization_name.trim().length >= 2 ? "valid" : ""} /></div></label>
         <button className="signup-google-alternative" type="button" onClick={startGoogleSignup} disabled={!googleEnabled || Boolean(busy)}><GoogleIcon /><span>{busy === "google" ? "Opening Google..." : googleEnabled ? "Continue with Google" : "Google signup unavailable"}</span></button>
         <div className="signup-separator"><span>or continue with email</span></div>
@@ -133,11 +133,11 @@ export default function Signup() {
           <label className="signup-company-field"><span>Password</span><div><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setField("password", event.target.value)} minLength={8} maxLength={128} placeholder="Create a strong password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
           <label className="signup-company-field"><span>Re-enter password</span><div><input type={showConfirmation ? "text" : "password"} autoComplete="new-password" value={form.password_confirmation} onChange={(event) => setField("password_confirmation", event.target.value)} minLength={8} maxLength={128} placeholder="Re-enter your password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowConfirmation((value) => !value)} aria-label={showConfirmation ? "Hide password confirmation" : "Show password confirmation"}>{showConfirmation ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
         </div>
-        <label className="signup-consent"><input type="checkbox" checked={form.accepted_terms} onChange={(event) => setField("accepted_terms", event.target.checked)} required /><span>I have read and agree to the DigiDARA <Link to="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</Link> and <Link to="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>, and consent to the collection and use of my account data.</span></label>
+        <label className="signup-consent"><input type="checkbox" checked={form.accepted_terms} onChange={(event) => setField("accepted_terms", event.target.checked)} required /><span>I have read and agree to the DigiDARA AI Powered CRM <Link to="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</Link> and <Link to="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>, and consent to the collection and use of my account data.</span></label>
         <button className="signup-google-button" type="submit" disabled={Boolean(busy) || !form.accepted_terms}><span>{busy === "email" ? "Creating workspace..." : "Create account"}</span><IconArrowRight size={19} /></button>
         <div className="signup-safe-note"><IconShieldCheck size={16} /><span>Your company data stays isolated in its own workspace. Invite staff only when you are ready.</span></div>
         <div className="signup-login-link"><span>Already have a workspace?</span><Link to="/login">Log in <IconArrowRight size={15} /></Link></div>
-        <Link className="signup-back-home" to="/">← Back to DigiDARA CRM</Link>
+        <Link className="signup-back-home" to="/">← Back to DigiDARA AI Powered CRM</Link>
       </form>
       <footer>Your password is stored only as a secure one-way hash. Password confirmation is checked but never saved.</footer>
     </main>

@@ -101,6 +101,11 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         self.assertEqual(log.message_body, "Exact edited final message")
         self.assertEqual(log.provider_message_id, "wamid.followup-1")
         self.assertEqual(MessageLog.query.filter_by(followup_id=history.id, channel="Email", status="sent").count(), 1)
+        workbench = self.client.get("/api/ai-followups/workbench", headers=self.admin_headers)
+        self.assertEqual(workbench.status_code, 200)
+        delivery = workbench.get_json()["leads"][0]["last_message"]["channel_delivery"]
+        self.assertEqual(delivery["whatsapp"]["status"], "accepted")
+        self.assertEqual(delivery["email"]["status"], "accepted")
 
     def test_whatsapp_failure_is_failed_and_does_not_advance(self):
         lead = self.lead()
@@ -177,6 +182,10 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         db.session.commit()
         self.assertEqual(history.status, "skipped")
         self.assertIn("Recipient phone number", history.provider_error)
+        workbench = self.client.get("/api/ai-followups/workbench", headers=self.admin_headers)
+        whatsapp = workbench.get_json()["leads"][0]["last_message"]["channel_delivery"]["whatsapp"]
+        self.assertEqual(whatsapp["status"], "skipped")
+        self.assertIn("Recipient phone number", whatsapp["reason"])
 
 
 if __name__ == "__main__":

@@ -132,7 +132,7 @@ export default function OnboardingGuide() {
         <button className="onboarding-close" type="button" onClick={exploreLater} aria-label="Close welcome guide"><IconX size={18} /></button>
         <div className="onboarding-welcome-icon"><IconRocket size={30} /></div>
         <span className="eyebrow">Your CRM is ready</span>
-        <h2 id="onboarding-welcome-title">Welcome to DigiDARA CRM</h2>
+        <h2 id="onboarding-welcome-title">Welcome to DigiDARA AI Powered CRM</h2>
         <p>Let’s prepare {tenantName} for its first lead. This short guide explains each step in simple language and never blocks normal CRM work.</p>
         <div className="onboarding-welcome-points">
           <span><IconCheck size={16} /> About five minutes</span>

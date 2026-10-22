@@ -1,4 +1,4 @@
-# Digidara CRM
+# DigiDARA AI Powered CRM
 
 Full-stack owner-focused CRM for Digidara Technologies Pvt Ltd's course enquiries, internships and client projects: React + Vite frontend, Flask REST API, JWT authentication, RBAC, MySQL, AI Chat, WhatsApp Business API, and SMTP email.
 
@@ -99,7 +99,7 @@ http://localhost:5002/api/health
 Expected response:
 
 ```json
-{"app":"Digidara CRM","ok":true}
+{"app":"DigiDARA AI Powered CRM","ok":true}
 ```
 
 ## Login Provisioning

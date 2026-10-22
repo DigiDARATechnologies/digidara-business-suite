@@ -1,4 +1,4 @@
-# Digidara CRM — Master Feature Inventory
+# DigiDARA AI Powered CRM — Master Feature Inventory
 
 Consolidated from `API_INVENTORY.md`, `DATABASE_INVENTORY.md`, `CRM_SCREEN_INVENTORY.md`,
 `BACKEND_RAW_NOTES.md`, `SAAS_READINESS_AUDIT.md`, `AI_CRM_CAPABILITY_AUDIT.md`,

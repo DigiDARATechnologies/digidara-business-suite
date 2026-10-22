@@ -1,4 +1,4 @@
-# Digidara CRM — SaaS Readiness Audit
+# DigiDARA AI Powered CRM — SaaS Readiness Audit
 
 > **2026-09 update:** the tenant-isolation findings below (no tenant concept, zero models
 > carry `tenant_id`, admin sees the whole database, etc.) describe CRM **as it stood before**

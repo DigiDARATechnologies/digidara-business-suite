@@ -258,7 +258,7 @@ Create this approved template in Meta WhatsApp Manager for notifying a staff mem
 - Body:
 
 ```text
-Hello {{1}}, a new lead has been assigned to you in Digidara CRM.
+Hello {{1}}, a new lead has been assigned to you in DigiDARA AI Powered CRM.
 
 Lead: {{2}}
 Interest: {{3}}

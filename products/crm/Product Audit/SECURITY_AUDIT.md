@@ -1,4 +1,4 @@
-# Digidara CRM — Security & Tenant-Isolation Audit
+# DigiDARA AI Powered CRM — Security & Tenant-Isolation Audit
 
 Synthesized from `BACKEND_RAW_NOTES.md` §11, `DATABASE_INVENTORY.md` (sensitive-field summary),
 and `CRM_SCREEN_INVENTORY.md` (permission-gating notes). This is static code/config analysis

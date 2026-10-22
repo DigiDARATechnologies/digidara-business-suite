@@ -1,4 +1,4 @@
-# Digidara CRM — Executive Summary & Roadmap
+# DigiDARA AI Powered CRM — Executive Summary & Roadmap
 
 This is the top-level synthesis of the full audit. Source documents (all in this same folder,
 outside the application source): `MASTER_FEATURE_INVENTORY.md`, `SAAS_READINESS_AUDIT.md`,

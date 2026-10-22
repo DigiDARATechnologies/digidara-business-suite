@@ -29,7 +29,7 @@ def alert(message,dry=False):
  if not recipient or not settings.get('SMTP_PASS'): raise RuntimeError('Alert email is not configured.')
  STATE.mkdir(mode=0o700,exist_ok=True);file=STATE/'last-alert.json'
  if file.exists() and time.time()-json.loads(file.read_text())['timestamp']<3600:return
- msg=EmailMessage();msg['From']=settings.get('SMTP_FROM_EMAIL') or settings['SMTP_USER'];msg['To']=recipient;msg['Subject']='DigiDARA CRM operations alert';msg.set_content(message)
+ msg=EmailMessage();msg['From']=settings.get('SMTP_FROM_EMAIL') or settings['SMTP_USER'];msg['To']=recipient;msg['Subject']='DigiDARA AI Powered CRM operations alert';msg.set_content(message)
  port=int(settings.get('SMTP_PORT','587'));context=ssl.create_default_context()
  server=smtplib.SMTP_SSL(settings['SMTP_HOST'],port,timeout=20,context=context) if port==465 else smtplib.SMTP(settings['SMTP_HOST'],port,timeout=20)
  with server:

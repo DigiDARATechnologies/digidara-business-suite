@@ -27,6 +27,15 @@ function tone(status) {
   return "purple";
 }
 
+function DeliveryCell({ delivery, channel }) {
+  const status = delivery?.status || "not_attempted";
+  const reason = delivery?.reason;
+  return <div className="channel-delivery-cell">
+    <Badge tone={tone(status)}>{sentenceCase(status)}</Badge>
+    <small>{reason || (status === "not_attempted" ? `${channel} was not attempted` : formatDate(delivery?.sent_at))}</small>
+  </div>;
+}
+
 function errorMessage(error, fallback) {
   return error?.response?.data?.message || fallback;
 }
@@ -185,7 +194,6 @@ export default function AIFollowups() {
       <KpiCard label="Messages sent" value={m.sent || 0} sub={`${m.delivered || 0} delivered`} color="teal" onClick={() => updateFilter("status", "sent")} />
       <KpiCard label="Failed" value={m.failed || 0} color="red" onClick={() => updateFilter("status", "failed")} />
       <KpiCard label="Paused or stopped" value={m.paused_stopped || 0} onClick={() => updateFilter("status", "stopped")} />
-      <KpiCard label="Converted after follow-up" value={m.converted_after_followup || 0} color="teal" onClick={() => updateFilter("status", "converted")} />
     </div>
 
     {tab !== "templates" && <Card className="followup-filter-card">
@@ -217,18 +225,20 @@ function Filter({ label, value, onChange, options }) {
 }
 
 function QueueTable({ rows, onOpen }) {
-  return <Card><div className="card-head"><div><h2>Follow-up queue</h2><small>Recipients that need monitoring or action</small></div><Badge>{rows.length}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table followup-queue-table"><thead><tr><th>Lead</th><th>Temp</th><th>Owner</th><th>Sequence</th><th>Next scheduled</th><th>Status</th><th>Last message</th><th>Action</th></tr></thead><tbody>{rows.map((lead) => <tr key={lead.id}>
+  return <Card><div className="card-head"><div><h2>Follow-up queue</h2><small>WhatsApp and email outcomes are reported separately, including skipped reasons.</small></div><Badge>{rows.length}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table followup-queue-table"><thead><tr><th>Lead</th><th>Temp</th><th>Owner</th><th>Sequence</th><th>Next scheduled</th><th>Status</th><th>WhatsApp</th><th>Email</th><th>Last message</th><th>Action</th></tr></thead><tbody>{rows.map((lead) => <tr key={lead.id}>
     <td data-label="Lead"><strong>{lead.name}</strong><small>{lead.normalized_phone || lead.phone || "No valid phone"}</small></td>
     <td data-label="Temperature"><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></td>
     <td data-label="Owner">{lead.owner}</td><td data-label="Sequence">{lead.sequence_step} of {lead.sequence_length}</td><td data-label="Next scheduled">{formatDate(lead.ai_next_followup_at)}</td>
-    <td data-label="Status"><Badge tone={tone(lead.automation_status)}>{sentenceCase(lead.automation_status)}</Badge><small>{lead.stop_reason || `Delivery: ${sentenceCase(lead.last_message?.delivery_status || "pending")}`}</small></td>
+    <td data-label="Status"><Badge tone={tone(lead.automation_status)}>{sentenceCase(lead.automation_status)}</Badge>{lead.stop_reason && <small>{lead.stop_reason}</small>}</td>
+    <td data-label="WhatsApp"><DeliveryCell channel="WhatsApp" delivery={lead.last_message?.channel_delivery?.whatsapp} /></td>
+    <td data-label="Email"><DeliveryCell channel="Email" delivery={lead.last_message?.channel_delivery?.email} /></td>
     <td data-label="Last message" className="message-preview-cell">{lead.last_message?.final_message || lead.last_message?.generated_message || "Not generated"}</td>
     <td data-label="Action"><button onClick={() => onOpen(lead.id)}>Open</button></td>
-  </tr>)}{!rows.length && <tr><td colSpan="8"><div className="empty compact-empty">No follow-ups match these filters.</div></td></tr>}</tbody></table></div></Card>;
+  </tr>)}{!rows.length && <tr><td colSpan="10"><div className="empty compact-empty">No follow-ups match these filters.</div></td></tr>}</tbody></table></div></Card>;
 }
 
 function HistoryTable({ rows, onOpen, pagination, page, setPage }) {
-  return <Card><div className="card-head"><div><h2>Delivery history</h2><small>Message outcome and timing</small></div><Badge>{pagination.total || 0}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table"><thead><tr><th>Lead</th><th>Step</th><th>Status</th><th>Scheduled</th><th>Sent</th><th>Final message</th><th>Action</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td data-label="Lead"><strong>{row.lead_name}</strong><small>{row.recipient_phone || row.lead_phone || row.owner_name}</small></td><td data-label="Step">{row.sequence_step ? `${row.sequence_step} of 10` : "—"}</td><td data-label="Status"><Badge tone={tone(row.delivery_status || row.status)}>{sentenceCase(row.delivery_status || row.status)}</Badge></td><td data-label="Scheduled">{formatDate(row.scheduled_for)}</td><td data-label="Sent">{formatDate(row.sent_at)}</td><td data-label="Final message" className="message-preview-cell">{row.final_message || row.edited_message || row.generated_message || row.skip_reason || "—"}</td><td data-label="Action"><button onClick={() => onOpen(row)}>Open lead</button></td></tr>)}</tbody></table></div><div className="pagination-row"><Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {pagination.page || 1} of {pagination.pages || 1}</span><Button variant="secondary" disabled={page >= (pagination.pages || 1)} onClick={() => setPage(page + 1)}>Next</Button></div></Card>;
+  return <Card><div className="card-head"><div><h2>Delivery history</h2><small>Separate WhatsApp and email results for every follow-up attempt</small></div><Badge>{pagination.total || 0}</Badge></div><div className="table-wrap data-table-wrap"><table className="data-table followup-history-table"><thead><tr><th>Lead</th><th>Step</th><th>Follow-up</th><th>WhatsApp</th><th>Email</th><th>Scheduled</th><th>Sent</th><th>Final message</th><th>Action</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td data-label="Lead"><strong>{row.lead_name}</strong><small>{row.recipient_phone || row.lead_phone || row.owner_name}</small></td><td data-label="Step">{row.sequence_step ? `${row.sequence_step} of 10` : "—"}</td><td data-label="Follow-up"><Badge tone={tone(row.status)}>{sentenceCase(row.status)}</Badge>{row.skip_reason && <small>{row.skip_reason}</small>}</td><td data-label="WhatsApp"><DeliveryCell channel="WhatsApp" delivery={row.channel_delivery?.whatsapp} /></td><td data-label="Email"><DeliveryCell channel="Email" delivery={row.channel_delivery?.email} /></td><td data-label="Scheduled">{formatDate(row.scheduled_for)}</td><td data-label="Sent">{formatDate(row.sent_at)}</td><td data-label="Final message" className="message-preview-cell">{row.final_message || row.edited_message || row.generated_message || row.skip_reason || "—"}</td><td data-label="Action"><button onClick={() => onOpen(row)}>Open lead</button></td></tr>)}</tbody></table></div><div className="pagination-row"><Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><span>Page {pagination.page || 1} of {pagination.pages || 1}</span><Button variant="secondary" disabled={page >= (pagination.pages || 1)} onClick={() => setPage(page + 1)}>Next</Button></div></Card>;
 }
 
 function LeadDrawer({ detail, selected, setSelected, draft, setDraft, generate, send, changeAutomation, busy, user }) {

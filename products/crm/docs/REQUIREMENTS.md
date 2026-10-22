@@ -1,14 +1,14 @@
-# Digidara CRM Requirements Document
+# DigiDARA AI Powered CRM Requirements Document
 
 Version: 1.0
 
 Date: 2026-07-20
 
-Product: Digidara CRM
+Product: DigiDARA AI Powered CRM
 
 ## 1. Purpose
 
-Digidara CRM is a web-based customer relationship management system for Digidara Technologies. It manages academic enquiries, internship enquiries, client project leads, customer relationships, tasks, campaigns, communication logs, AI follow-ups, reports, employees, settings and role-based access.
+DigiDARA AI Powered CRM is a web-based customer relationship management system for Digidara Technologies. It manages academic enquiries, internship enquiries, client project leads, customer relationships, tasks, campaigns, communication logs, AI follow-ups, reports, employees, settings and role-based access.
 
 The product is intended for internal CRM users such as owners, administrators and staff members.
 

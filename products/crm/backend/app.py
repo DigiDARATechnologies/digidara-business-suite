@@ -916,11 +916,11 @@ def create_app():
 
     @app.get("/api/health")
     def health():
-        return jsonify({"ok": True, "app": "Digidara CRM"})
+        return jsonify({"ok": True, "app": "DigiDARA AI Powered CRM"})
 
     @app.get("/")
     def index():
-        return jsonify({"ok": True, "app": "Digidara CRM", "frontend": "http://localhost:5173"})
+        return jsonify({"ok": True, "app": "DigiDARA AI Powered CRM", "frontend": "http://localhost:5173"})
 
     if is_sqlite(app):
         with app.app_context():

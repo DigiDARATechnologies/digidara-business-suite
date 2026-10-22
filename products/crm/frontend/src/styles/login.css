@@ -27,7 +27,7 @@
 .login-redesign .login-brand { display: flex; align-items: center; gap: 11px; color: #091442; }
 .login-redesign .login-brand img { width: 49px; height: 49px; object-fit: contain; }
 .login-redesign .login-brand strong { font-size: 24px; font-weight: 900; letter-spacing: -.045em; white-space: nowrap; }
-.login-redesign .login-brand strong span { font-weight: 500; }
+.login-redesign .login-brand strong span { font-size: .62em; font-weight: 650; letter-spacing: -.01em; }
 .login-redesign .login-topbar nav { display: flex; align-items: center; gap: 27px; }
 .login-redesign .login-home-link { display: inline-flex; align-items: center; gap: 9px; color: #111949; font-size: 14px; font-weight: 800; }
 .login-redesign .login-home-link:hover { color: #302dff; }

@@ -157,7 +157,7 @@ def payment_page_intent():
         payment_link = razorpay_service.create_payment_link(
             amount_paise=amount_paise,
             reference_id=f"crm-{tenant.id}-{intent.id}",
-            description=f"DigiDARA CRM {plan_service.PLANS[code]['name']} plan",
+            description=f"DigiDARA AI Powered CRM {plan_service.PLANS[code]['name']} plan",
             customer_name=user.name or tenant.name,
             customer_email=email,
             customer_contact=str(user.phone or "").strip() or None,

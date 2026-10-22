@@ -338,7 +338,7 @@ export default function AIChat() {
           <div className="ai-welcome-orb"><IconSparkles size={28} /></div>
           <span>Secure CRM business assistant</span>
           <h1>{welcome?.greeting || `Hello, ${user?.name?.split(" ")[0] || "there"}`}</h1>
-          <div className="ai-identity-badges"><b>{welcome?.role || user?.role}</b><b>{welcome?.tenant?.name || "Digidara CRM"}</b></div>
+          <div className="ai-identity-badges"><b>{welcome?.role || user?.role}</b><b>{welcome?.tenant?.name || "DigiDARA AI Powered CRM"}</b></div>
           <p>I can search authorized records and prepare CRM actions for confirmation. Your scope: {welcome?.permission_scope || "authorized records"}.</p>
           {welcome?.business_summary && <div className="ai-welcome-summary"><span><b>{welcome.business_summary.open_leads ?? "—"}</b> open leads</span><span><b>{welcome.business_summary.overdue_tasks ?? "—"}</b> overdue tasks</span></div>}
           <div className="ai-starter-grid">{(welcome?.suggestions || suggestions).map((text) => <button type="button" key={text} disabled={asking} onClick={() => ask(null, text)}>{text}<IconArrowUp size={16} /></button>)}</div>

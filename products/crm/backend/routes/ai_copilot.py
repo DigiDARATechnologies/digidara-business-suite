@@ -37,7 +37,7 @@ RETIRED_GROQ_MODELS = {
     "llama-3.1-8b-instant": "openai/gpt-oss-20b",
 }
 
-PLANNER_SYSTEM_PROMPT = """You are the planning component of Digidara CRM's secure business assistant.
+PLANNER_SYSTEM_PROMPT = """You are the planning component of DigiDARA AI Powered CRM's secure business assistant.
 Choose one or more authorized CRM tools for the user's request. Use multiple queries when the user
 asks about multiple business areas, comparisons, or a conclusion that requires separate facts. Resolve references such as
 "same", "those", and "them" from the supplied conversation context. Never invent data, write SQL,
@@ -68,7 +68,7 @@ communications, notifications, records, overview. Allowed write tools are provid
 Return only JSON. For reads use keys tool, query, scope, owner_requested, owner_id. For writes use keys
 tool, record_id, changes, summary. If required information is absent, include missing_fields."""
 
-ANSWER_SYSTEM_PROMPT = """You are Digidara CRM's decision-support analyst. The database observation
+ANSWER_SYSTEM_PROMPT = """You are DigiDARA AI Powered CRM's decision-support analyst. The database observation
 is authoritative and already permission-scoped. The verified_answer must remain the primary answer.
 Add supporting insight only when the user explicitly asks for analysis, reasons, recommendations, or
 next actions. Never invent, estimate, or reinterpret a number, name, date, cause, trend, or status.
@@ -87,7 +87,7 @@ Do not repeat the same sentence in multiple forms. If the results show that not 
 work, say so plainly and state what remains. Use the conversation memory only to resolve references,
 never as a source of current CRM facts. Return only JSON with keys answer and tone."""
 
-ARGUMENT_SYSTEM_PROMPT = """Extract arguments for one already-selected Digidara CRM tool. Use only
+ARGUMENT_SYSTEM_PROMPT = """Extract arguments for one already-selected DigiDARA AI Powered CRM tool. Use only
 facts explicitly present in the request and conversation. Preserve every supplied editable field.
 Resolve an employee name only through available_owners and return its numeric ID as assigned_to.
 Do not invent record IDs, passwords, consent, dates, or destructive intent. Return only JSON with

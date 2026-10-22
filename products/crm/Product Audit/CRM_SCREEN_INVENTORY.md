@@ -1,4 +1,4 @@
-# Digidara CRM — Frontend Screen Inventory (Forensic Audit)
+# DigiDARA AI Powered CRM — Frontend Screen Inventory (Forensic Audit)
 
 Scope: `frontend/src/**` only, read in full (App.jsx, every file in `pages/`, every file in `components/**`, `api/client.js`, `context/AuthContext.jsx`, `permissions.js`, `constants/leadOptions.js`, `utils/text.js`, `package.json`). Backend is NOT verified here (a separate agent audits it) — every endpoint below is exactly what the frontend calls; whether it exists/works on the server is unconfirmed unless noted.
 

@@ -1,14 +1,14 @@
-# Digidara CRM Testing Guide
+# DigiDARA AI Powered CRM Testing Guide
 
 Version: 1.0
 
 Date: 2026-07-20
 
-Product: Digidara CRM
+Product: DigiDARA AI Powered CRM
 
 ## 1. Purpose
 
-This document gives the testing team a practical checklist to validate Digidara CRM before product handoff. It covers setup, smoke testing, module testing, role-based access testing, integration behavior and regression checks.
+This document gives the testing team a practical checklist to validate DigiDARA AI Powered CRM before product handoff. It covers setup, smoke testing, module testing, role-based access testing, integration behavior and regression checks.
 
 ## 2. Test Environment
 
@@ -45,7 +45,7 @@ Database:
 Open PowerShell:
 
 ```powershell
-cd "E:\DigiDARA AI CRM latest_riyas\backend"
+cd "E:\DigiDARA AI Powered CRM latest_riyas\backend"
 venv\Scripts\activate
 pip install -r requirements.txt
 python seed.py
@@ -61,7 +61,7 @@ http://localhost:5002
 Health check expected response:
 
 ```json
-{"app":"Digidara CRM","ok":true}
+{"app":"DigiDARA AI Powered CRM","ok":true}
 ```
 
 ### 3.2 Frontend Setup
@@ -69,7 +69,7 @@ Health check expected response:
 Open a second PowerShell window:
 
 ```powershell
-cd "E:\DigiDARA AI CRM latest_riyas\frontend"
+cd "E:\DigiDARA AI Powered CRM latest_riyas\frontend"
 npm install
 npm run dev
 ```
@@ -85,7 +85,7 @@ http://localhost:5173
 Before release handoff, run:
 
 ```powershell
-cd "E:\DigiDARA AI CRM latest_riyas\frontend"
+cd "E:\DigiDARA AI Powered CRM latest_riyas\frontend"
 npm run build
 ```
 

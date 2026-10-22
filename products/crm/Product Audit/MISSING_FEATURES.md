@@ -1,4 +1,4 @@
-# Digidara CRM — Missing / Incomplete Functionality
+# DigiDARA AI Powered CRM — Missing / Incomplete Functionality
 
 Consolidated from all other audit files. Organized as: **Fake/misleading** (looks done, isn't) →
 **Broken/dead** (exists in code, unreachable) → **Absent** (never built), then by

@@ -19,8 +19,8 @@ const SECTIONS = [
     summary: "Understand your workspace, role and the safest daily CRM routine.",
     articles: [
       {
-        title: "What is DigiDARA CRM?",
-        text: "DigiDARA CRM is your company workspace for collecting leads, converting them into customers, assigning work, communicating, automating follow-ups and reviewing results. Information is shared only with users who have permission in the same workspace.",
+        title: "What is DigiDARA AI Powered CRM?",
+        text: "DigiDARA AI Powered CRM is your company workspace for collecting leads, converting them into customers, assigning work, communicating, automating follow-ups and reviewing results. Information is shared only with users who have permission in the same workspace.",
         steps: ["Sign in with the workspace code supplied by your administrator.", "Open Dashboard to review priorities and overdue work.", "Use Leads for new opportunities and Customers for converted relationships.", "Create Tasks or Calendar events for every promised next action.", "Use Reports to review results and Settings to configure the workspace."],
         note: "The pages and actions you see depend on your role and subscription plan. A missing page is usually an access setting, not lost data.",
       },
@@ -132,9 +132,62 @@ const SECTIONS = [
         note: "Avoid two active workflows that repeatedly update each other. Disable an automation before redesigning its trigger or actions.",
       },
       {
-        title: "Lead Campaigns",
-        text: "Lead Campaigns send planned outreach to an eligible lead audience by an available channel. Their success depends on clean recipient data, approved content and a configured integration.",
-        steps: ["Define the objective and recipient segment.", "Select an approved WhatsApp template or suitable email content.", "Preview variables and exclude ineligible recipients.", "Schedule or send, then monitor delivery and responses.", "Use results to update follow-up work rather than sending duplicates."],
+        id: "lead-campaigns",
+        title: "Lead Campaigns: complete end-to-end guide",
+        text: "Lead Campaigns send planned WhatsApp outreach to an eligible lead audience. Follow these sections in order to configure delivery, create and submit a Meta template, choose content and recipients, test the message, launch safely and monitor every recipient.",
+        guideSections: [
+          {
+            title: "1. Connect your WhatsApp Business account",
+            summary: "Campaign sending needs valid Meta credentials for this workspace.",
+            steps: ["Open Settings > Company & Integrations.", "Enter the WhatsApp Business Account ID, Meta phone number ID and permanent access token.", "Save the configuration, return to Lead Campaigns and confirm the setup card says WhatsApp connected."],
+            action: ["Configure WhatsApp", "/settings?tab=integrations#whatsapp-integration"],
+          },
+          {
+            title: "2. Create the message template",
+            summary: "Start with a ready-made message or create content for your exact campaign.",
+            steps: ["Open Settings > WhatsApp Templates and choose a ready-made template, or select Create your own.", "Use a lowercase template name with numbers or underscores, then choose Marketing or Utility and a language.", "Write the message body with numbered variables in order, such as {{1}}, {{2}} and {{3}}.", "Provide a realistic example for every variable. You may also add an image header, footer and up to three buttons."],
+            action: ["Open WhatsApp Templates", "/settings?tab=whatsapp_templates"],
+          },
+          {
+            title: "3. Submit the template to Meta",
+            summary: "Meta reviews the template name, category, content, examples and optional media.",
+            steps: ["Review the phone preview and confirm every example value is correct.", "Select Submit to Meta. The submission appears under Your Meta templates.", "Use Sync Meta to refresh its status. A Pending template cannot be used in a live campaign.", "If Meta rejects it, read the rejection reason, revise the content and resubmit."],
+            note: "Approval is controlled by Meta. The CRM cannot make a pending or rejected template available for campaign sending.",
+          },
+          {
+            title: "4. Choose an eligible audience",
+            summary: "Select the intended leads and review which records the CRM excludes.",
+            steps: ["Choose All Leads, Hot Leads, Warm Leads, Cold Leads or Custom Filters.", "For a custom audience, filter by status, source, service, destination, city, owner, branch or created date.", "Review Selected, Eligible and Skipped totals before continuing.", "The CRM excludes recipients with invalid contact data, missing consent, an opt-out or a duplicate phone number."],
+          },
+          {
+            title: "5. Choose the approved template and content",
+            summary: "Only campaign-eligible templates with an Approved status can be selected.",
+            steps: ["Search templates by name or message, or filter by category, language and image requirement.", "Choose the approved template whose purpose matches your audience.", "Map each numbered variable to the correct CRM field, such as name, service, company or a custom field.", "If the approved template uses an image header, upload the actual campaign image before review."],
+          },
+          {
+            title: "6. Preview and send a test",
+            summary: "Verify the completed message before it reaches the full audience.",
+            steps: ["Check the WhatsApp preview after variables and media are filled.", "Enter a test recipient with the correct country code and select Send test message.", "Confirm the wording, variable values, image, footer and buttons on the receiving phone.", "Correct the source CRM data or choose another template if the preview is inaccurate."],
+          },
+          {
+            title: "7. Save, schedule or launch",
+            summary: "Name the campaign clearly and complete the final compliance check.",
+            steps: ["Review the audience, eligible count, skipped count, template, language, category and header.", "Select the consent confirmation only after verifying that the recipients are eligible.", "Use Save Draft to finish later, Schedule campaign for a future time, or Launch campaign to queue it now.", "If the page responds slowly, refresh Campaign Analytics before trying again so you do not create duplicates."],
+            action: ["Open Lead Campaigns", "/campaigns"],
+          },
+          {
+            title: "8. Monitor delivery and control the campaign",
+            summary: "Use real recipient events to understand what happened after launch.",
+            steps: ["Sent means Meta accepted the send; Delivered means it reached the device; Read means the recipient opened it.", "Open the campaign to inspect recipient-level status and failure information.", "Pause or resume an active campaign, cancel one that should stop and export results when required.", "Use Refresh to retrieve the latest campaign and delivery totals."],
+          },
+        ],
+        troubleshooting: [
+          ["No approved templates", "Open WhatsApp Templates, select Sync Meta and check whether the template is Pending or Rejected."],
+          ["Recipients are skipped", "Check phone format, marketing consent, WhatsApp opt-in, opt-out state and duplicate records."],
+          ["Variables look incorrect", "Return to Prepare message and map every template variable to the correct CRM field."],
+          ["Campaign cannot launch", "Confirm WhatsApp is connected, the template is approved, required media exists and consent confirmation is selected."],
+          ["Delivery is not updating", "Refresh Campaign Analytics, then verify recipient details before attempting another send."],
+        ],
       },
     ],
   },
@@ -254,6 +307,16 @@ function Article({ article }) {
     <h3>{article.title}</h3>
     <p>{article.text}</p>
     {article.steps && <ol>{article.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
+    {article.guideSections && <div className="help-campaign-guide">
+      {article.guideSections.map((section) => <section key={section.title}>
+        <h4>{section.title}</h4>
+        <p>{section.summary}</p>
+        <ol>{section.steps.map((step) => <li key={step}>{step}</li>)}</ol>
+        {section.note && <div className="help-note"><IconBulb size={18} /><span><strong>Important:</strong> {section.note}</span></div>}
+        {section.action && <Link to={section.action[1]}>{section.action[0]} <IconArrowRight size={16} /></Link>}
+      </section>)}
+    </div>}
+    {article.troubleshooting && <div className="help-campaign-troubleshooting"><h4>Campaign troubleshooting</h4>{article.troubleshooting.map(([problem, solution]) => <details key={problem}><summary>{problem}</summary><p>{solution}</p></details>)}</div>}
     {article.note && <div className="help-note"><IconBulb size={18} /><span><strong>Important:</strong> {article.note}</span></div>}
   </article>;
 }
@@ -267,7 +330,7 @@ export default function HelpCenter() {
     if (!normalizedQuery) return SECTIONS;
     return SECTIONS.map((section) => ({
       ...section,
-      articles: section.articles.filter((article) => [section.title, section.summary, article.title, article.text, article.note, ...(article.steps || [])].join(" ").toLowerCase().includes(normalizedQuery)),
+      articles: section.articles.filter((article) => [section.title, section.summary, article.title, article.text, article.note, ...(article.steps || []), ...(article.guideSections || []).flatMap((guide) => [guide.title, guide.summary, guide.note, ...(guide.steps || [])]), ...(article.troubleshooting || []).flat()].join(" ").toLowerCase().includes(normalizedQuery)),
     })).filter((section) => section.articles.length);
   }, [normalizedQuery]);
 
@@ -280,7 +343,7 @@ export default function HelpCenter() {
   return <div className="page help-center-page">
     <section className="help-center-hero">
       <div>
-        <span className="eyebrow">DigiDARA CRM documentation</span>
+        <span className="eyebrow">DigiDARA AI Powered CRM documentation</span>
         <h2>How can we help?</h2>
         <p>Complete guidance for {user?.tenant?.name || "your workspace"}: every main CRM area, administrator setup, staff workflows and common fixes.</p>
       </div>

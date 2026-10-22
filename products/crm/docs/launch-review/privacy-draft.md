@@ -1,8 +1,8 @@
-# DigiDARA CRM — Privacy Policy draft
+# DigiDARA AI Powered CRM — Privacy Policy draft
 
 Status: draft for business review; not approved for publication. Prepared 8 October 2026.
 
-DigiDARA CRM processes account details such as name, email, registered phone,
+DigiDARA AI Powered CRM processes account details such as name, email, registered phone,
 workspace membership and role. Workspace users may add lead/customer contact
 details, notes, documents, tasks, communications, campaign records and AI chat
 history. Authentication and operational records support access control and

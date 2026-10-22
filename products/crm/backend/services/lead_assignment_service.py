@@ -12,7 +12,7 @@ def assignment_message(lead, staff):
     interest = lead_interest(lead)
     priority = (lead.tag or "new").title()
     body = (
-        f"Hello {staff.name}, a new lead has been assigned to you in Digidara CRM. "
+        f"Hello {staff.name}, a new lead has been assigned to you in DigiDARA AI Powered CRM. "
         f"Lead: {lead.name}. Interest: {interest}. Phone: {lead.phone}. "
         f"Priority: {priority}. Please log in to the CRM and follow up promptly."
     )

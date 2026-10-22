@@ -31,7 +31,7 @@ const SuperAdmin = lazy(() => import("./pages/SuperAdmin.jsx"));
 
 function PrivateRoute({ children, page, superAdmin = false }) {
   const { user, loading, subscription, planLoading } = useAuth();
-  if (loading) return <div className="boot">Loading Digidara CRM...</div>;
+  if (loading) return <div className="boot">Loading DigiDARA AI Powered CRM...</div>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.email_verification_required && !user.email_verified_at) return <Navigate to="/account/verify" replace />;
   if (superAdmin && !user.is_super_admin) return <Navigate to="/dashboard" replace />;
@@ -47,13 +47,13 @@ function PrivateRoute({ children, page, superAdmin = false }) {
 // session (validated by AuthContext against the server) was still active.
 function GuestRoute({ children }) {
   const { user, loading } = useAuth();
-  if (loading) return <div className="boot">Loading Digidara CRM...</div>;
+  if (loading) return <div className="boot">Loading DigiDARA AI Powered CRM...</div>;
   return user ? <Navigate to="/dashboard" replace /> : children;
 }
 
 function HomeRoute() {
   const { user, loading } = useAuth();
-  if (loading) return <div className="boot">Loading Digidara CRM...</div>;
+  if (loading) return <div className="boot">Loading DigiDARA AI Powered CRM...</div>;
   return user ? <Navigate to="/dashboard" replace /> : <Landing />;
 }
 
@@ -68,7 +68,7 @@ class AppErrorBoundary extends Component {
   }
 
   componentDidCatch(error, info) {
-    console.error("Digidara CRM screen error", error, info);
+    console.error("DigiDARA AI Powered CRM screen error", error, info);
   }
 
   render() {
@@ -76,7 +76,7 @@ class AppErrorBoundary extends Component {
       return (
         <div className="app-error">
           <div>
-            <strong>Digidara CRM could not load this screen.</strong>
+            <strong>DigiDARA AI Powered CRM could not load this screen.</strong>
             <span>Your work and login are safe. Reload this screen to try again.</span>
             <button onClick={() => location.reload()}>Reload screen</button>
             <button className="secondary" onClick={() => {
@@ -94,7 +94,7 @@ class AppErrorBoundary extends Component {
 export default function App() {
   return (
     <AppErrorBoundary>
-      <Suspense fallback={<div className="boot">Loading Digidara CRM...</div>}>
+      <Suspense fallback={<div className="boot">Loading DigiDARA AI Powered CRM...</div>}>
         <Routes>
           <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
           <Route path="/t/:tenantSlug/login" element={<GuestRoute><Login /></GuestRoute>} />

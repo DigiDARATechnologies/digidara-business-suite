@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to DigiDARA CRM are documented here.
+All notable changes to DigiDARA AI Powered CRM are documented here.
 
 ## 2026-08-28
 

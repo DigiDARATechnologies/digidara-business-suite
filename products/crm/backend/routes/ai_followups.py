@@ -267,8 +267,49 @@ def lead_queue_row(lead, settings):
         "channel": channel_for(lead, settings),
         "automation_status": "stopped" if reason else "not_scheduled" if waiting else "due" if lead.ai_next_followup_at and lead.ai_next_followup_at <= datetime.utcnow() else "scheduled",
         "stop_reason": reason or ("Edit and save this lead to enroll it in local minute testing." if waiting else None),
-        "last_message": last.to_dict() if last else None,
+        "last_message": history_row(last) if last else None,
     }
+
+
+def history_delivery_channels(history):
+    """Return independently audited WhatsApp and email delivery outcomes."""
+    channels = {
+        "whatsapp": {"status": "not_attempted", "reason": "No WhatsApp attempt yet", "sent_at": None},
+        "email": {"status": "not_attempted", "reason": "No email attempt yet", "sent_at": None},
+    }
+    if not history:
+        return channels
+
+    attempts = MessageLog.query.filter_by(
+        tenant_id=history.tenant_id,
+        followup_id=history.id,
+    ).order_by(MessageLog.sent_at.desc(), MessageLog.id.desc()).all()
+    populated = set()
+    for attempt in attempts:
+        channel = str(attempt.channel or "").strip().lower()
+        key = "whatsapp" if channel == "whatsapp" else "email" if channel == "email" else None
+        if not key or key in populated:
+            continue
+        channels[key] = {
+            "status": attempt.provider_status or attempt.status or "pending",
+            "reason": attempt.error_message,
+            "sent_at": attempt.sent_at.isoformat() if attempt.sent_at else None,
+        }
+        populated.add(key)
+
+    primary = str(history.channel or "WhatsApp").strip().lower()
+    primary_key = "email" if primary == "email" else "whatsapp"
+    if primary_key not in populated:
+        channels[primary_key] = {
+            "status": history.delivery_status or history.status or "pending",
+            "reason": history.provider_error or history.skip_reason or history.stopped_reason,
+            "sent_at": history.sent_at.isoformat() if history.sent_at else None,
+        }
+    return channels
+
+
+def history_row(history):
+    return history.to_dict() | {"channel_delivery": history_delivery_channels(history)}
 
 
 @bp.get("/lead/<int:lead_id>")
@@ -276,7 +317,7 @@ def lead_queue_row(lead, settings):
 def lead_followups(lead_id):
     lead = visible_lead(lead_id)
     rows = AIFollowUpHistory.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(AIFollowUpHistory.created_at.asc()).all()
-    return jsonify({"lead": lead_queue_row(lead, settings_row()), "history": [row.to_dict() for row in rows]})
+    return jsonify({"lead": lead_queue_row(lead, settings_row()), "history": [history_row(row) for row in rows]})
 
 
 @bp.post("/lead/<int:lead_id>/pause")
@@ -647,7 +688,7 @@ def workbench():
     owners = User.query.filter(User.id.in_(scoped_leads(user).with_entities(Lead.assigned_to))).order_by(User.name).all()
     return jsonify({
         "settings": {**settings.to_dict(), "enabled": bool(settings.ai_followups_enabled or test_mode_enabled()), "test_mode": test_mode_enabled(), "sequence_length": SEQUENCE_LENGTH},
-        "metrics": scoped_metrics(user), "leads": [lead_queue_row(lead, settings) for lead in leads], "history": [row.to_dict() for row in history_page.items],
+        "metrics": scoped_metrics(user), "leads": [lead_queue_row(lead, settings) for lead in leads], "history": [history_row(row) for row in history_page.items],
         "pagination": {"page": page, "per_page": per_page, "total": history_page.total, "pages": history_page.pages},
         "owners": [{"id": row.id, "name": row.name} for row in owners],
     })

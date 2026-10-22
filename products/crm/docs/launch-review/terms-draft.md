@@ -1,8 +1,8 @@
-# DigiDARA CRM — Terms of Service draft
+# DigiDARA AI Powered CRM — Terms of Service draft
 
 Status: draft for business review; not approved for publication. Prepared 8 October 2026.
 
-DigiDARA CRM provides workspace-based tools for managing leads, customers, tasks,
+DigiDARA AI Powered CRM provides workspace-based tools for managing leads, customers, tasks,
 communications, campaigns and AI-assisted workflows. Workspace administrators
 manage their users, permissions and connected services.
 

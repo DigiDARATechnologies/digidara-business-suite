@@ -1,4 +1,4 @@
-# Digidara CRM — Backend Raw Notes (Forensic Evidence Dump)
+# DigiDARA AI Powered CRM — Backend Raw Notes (Forensic Evidence Dump)
 
 Every file listed in the task brief was opened and read in full (routes, models, services,
 `app.py`, `config.py`, `extensions.py`, `permissions.py`, `seed.py`, `run_followups.py`,

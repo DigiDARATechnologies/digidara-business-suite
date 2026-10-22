@@ -25,7 +25,7 @@ const items = [
 
 export default function Sidebar({ open = false, onClose }) {
   const { user, subscription, planLoading } = useAuth();
-  const companyName = user.tenant?.name || "Digidara CRM";
+  const companyName = user.tenant?.name || "DigiDARA AI Powered CRM";
   const companyLogo = user.tenant?.logo_url || `${import.meta.env.BASE_URL}assets/digidara-company-logo.png`;
   const upgradePlan = nextPlanCode(subscription);
   let section = "";

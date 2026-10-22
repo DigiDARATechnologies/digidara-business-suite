@@ -148,7 +148,7 @@ def ensure_company_settings():
     settings = CompanySettings(tenant_id=current_tenant_id())
     db.session.add(settings)
     settings.tagline = "AI training, automation and product engineering"
-    settings.about_crm = "Digidara CRM manages leads, customers, tasks, campaigns, communication and revenue reporting for Digidara Technologies."
+    settings.about_crm = "DigiDARA AI Powered CRM manages leads, customers, tasks, campaigns, communication and revenue reporting for Digidara Technologies."
     settings.phone = "+91 98765 43210"
     settings.gst_number = "33ABCDE1234F1Z5"
     settings.google_review_url = "https://g.page/r/CXarerFSXX1qEBM/review"

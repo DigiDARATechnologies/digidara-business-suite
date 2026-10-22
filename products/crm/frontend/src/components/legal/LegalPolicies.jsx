@@ -25,11 +25,11 @@ export function LegalPolicyModal({ open, activePolicy, onPolicyChange, onClose }
 
   if (!open) return null;
   return createPortal(<div className="modal-backdrop legal-policy-backdrop" role="presentation" onClick={onClose}>
-    <section className="legal-policy-modal" role="dialog" aria-modal="true" aria-label="DigiDARA CRM legal policies" onClick={(event) => event.stopPropagation()}>
+    <section className="legal-policy-modal" role="dialog" aria-modal="true" aria-label="DigiDARA AI Powered CRM legal policies" onClick={(event) => event.stopPropagation()}>
       <header>
         <div className="legal-policy-heading">
           <span className="legal-policy-heading-icon"><IconFileDescription size={22} /></span>
-          <span><strong>Legal &amp; privacy</strong><small>DigiDARA CRM policies and data information</small></span>
+          <span><strong>Legal &amp; privacy</strong><small>DigiDARA AI Powered CRM policies and data information</small></span>
         </div>
         <button className="legal-policy-close" type="button" onClick={onClose} aria-label="Close legal policies"><IconX size={20} /></button>
         <PolicyTabs activePolicy={activePolicy} onPolicyChange={onPolicyChange} />
@@ -41,7 +41,7 @@ export function LegalPolicyModal({ open, activePolicy, onPolicyChange, onClose }
 
 export function LegalPolicyPage({ activePolicy, onPolicyChange }) {
   return <main className="legal-public-page">
-    <header><a href="/">DigiDARA CRM</a><PolicyTabs activePolicy={activePolicy} onPolicyChange={onPolicyChange} /></header>
+    <header><a href="/">DigiDARA AI Powered CRM</a><PolicyTabs activePolicy={activePolicy} onPolicyChange={onPolicyChange} /></header>
     <LegalPolicyDocument policy={activePolicy} />
   </main>;
 }
@@ -59,11 +59,11 @@ export function LegalPolicyDocument({ policy }) {
 
 function TermsOfService() {
   return <article className="legal-policy-document">
-    <h1>DigiDARA CRM Terms of Service</h1>
+    <h1>DigiDARA AI Powered CRM Terms of Service</h1>
     <p className="legal-effective-date">Effective date: {POLICY_EFFECTIVE_DATE}</p>
 
     <LegalSection title="1. Acceptance of these terms">
-      <p>These Terms govern access to DigiDARA CRM, a workspace-based service provided by DigiDARA Technologies Private Limited for managing leads, customers, tasks, calendars, communications, campaigns, reports, employees and AI-assisted workflows. By creating an account, accepting an invitation or using the CRM, you agree to these Terms and the Privacy Policy.</p>
+      <p>These Terms govern access to DigiDARA AI Powered CRM, a workspace-based service provided by DigiDARA Technologies Private Limited for managing leads, customers, tasks, calendars, communications, campaigns, reports, employees and AI-assisted workflows. By creating an account, accepting an invitation or using the CRM, you agree to these Terms and the Privacy Policy.</p>
     </LegalSection>
     <LegalSection title="2. Accounts and workspace administration">
       <p>You must provide accurate account information, keep credentials confidential and promptly report suspected unauthorised access. Workspace administrators control user invitations, roles, permissions, integrations and subscription choices. Administrators are responsible for granting appropriate access and removing access when it is no longer required.</p>
@@ -79,7 +79,7 @@ function TermsOfService() {
       <p>AI chat, scoring, follow-up suggestions and generated content may be incomplete or inaccurate. AI output is assistance, not professional advice or a guaranteed business result. Your organisation must review proposed actions, customer-facing messages and business decisions before relying on or sending them.</p>
     </LegalSection>
     <LegalSection title="6. Integrations and third-party services">
-      <p>Email, WhatsApp, payment and AI features depend on services configured by your organisation. Those providers may apply their own terms, fees, approval processes, rate limits and availability rules. DigiDARA CRM is not responsible for outages, rejections or restrictions controlled by a third-party provider.</p>
+      <p>Email, WhatsApp, payment and AI features depend on services configured by your organisation. Those providers may apply their own terms, fees, approval processes, rate limits and availability rules. DigiDARA AI Powered CRM is not responsible for outages, rejections or restrictions controlled by a third-party provider.</p>
     </LegalSection>
     <LegalSection title="7. Plans, billing and service changes">
       <p>Available features, user limits and support levels depend on the selected plan. Prices and plan details shown in the CRM at the time of purchase apply to that transaction. We may improve, replace or discontinue features where reasonably necessary for security, reliability, provider compatibility or product development.</p>
@@ -98,11 +98,11 @@ function TermsOfService() {
 
 function PrivacyPolicy() {
   return <article className="legal-policy-document">
-    <h1>DigiDARA CRM Privacy Policy</h1>
+    <h1>DigiDARA AI Powered CRM Privacy Policy</h1>
     <p className="legal-effective-date">Effective date: {POLICY_EFFECTIVE_DATE}</p>
 
     <LegalSection title="1. Scope and roles">
-      <p>This Privacy Policy explains how DigiDARA Technologies Private Limited handles personal data through DigiDARA CRM. For business records uploaded by a workspace, the customer organisation decides why and how that information is used. DigiDARA CRM processes it to provide the service and the features selected by that organisation.</p>
+      <p>This Privacy Policy explains how DigiDARA Technologies Private Limited handles personal data through DigiDARA AI Powered CRM. For business records uploaded by a workspace, the customer organisation decides why and how that information is used. DigiDARA AI Powered CRM processes it to provide the service and the features selected by that organisation.</p>
     </LegalSection>
     <LegalSection title="2. Information processed">
       <ul><li><strong>Account information:</strong> name, email, phone number, login identifier, workspace, role, branch and department.</li><li><strong>CRM content:</strong> lead and customer details, notes, tasks, appointments, documents, pipeline activity and communication history.</li><li><strong>Campaign and integration data:</strong> recipients, templates, delivery records and configuration details for connected services.</li><li><strong>AI activity:</strong> prompts, selected workspace context and generated responses when AI features are used.</li><li><strong>Technical and security data:</strong> session, authentication, audit, device, error and operational records.</li></ul>

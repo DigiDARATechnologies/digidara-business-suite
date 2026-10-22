@@ -1,4 +1,4 @@
-# Digidara CRM — Integration Inventory
+# DigiDARA AI Powered CRM — Integration Inventory
 
 Synthesized from `BACKEND_RAW_NOTES.md` §4/§5/§8. Only integrations with **working code found in
 the repository** are listed. "Named but not implemented" items are called out explicitly per

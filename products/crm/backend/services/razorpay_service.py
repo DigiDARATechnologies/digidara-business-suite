@@ -124,7 +124,7 @@ def _call(method: str, path: str, payload: dict | None = None) -> dict[str, Any]
 def create_plan(code: str, name: str, amount_paise: int) -> dict[str, Any]:
     return _call("POST", "/plans", {
         "period": "monthly", "interval": 1,
-        "item": {"name": f"DigiDARA CRM {name}", "amount": checkout_amount_paise(amount_paise, code.split("-plus-", 1)[0]), "currency": "INR"},
+        "item": {"name": f"DigiDARA AI Powered CRM {name}", "amount": checkout_amount_paise(amount_paise, code.split("-plus-", 1)[0]), "currency": "INR"},
         "notes": {"product": "crm", "plan_code": code},
     })
 

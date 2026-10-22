@@ -1,5 +1,5 @@
 -- ============================================================
--- DIGIDARA CRM - MYSQL WORKBENCH DATABASE SETUP
+-- DIGIDARA AI POWERED CRM - MYSQL WORKBENCH DATABASE SETUP
 -- ============================================================
 -- Run this full file in MySQL Workbench to create the database
 -- used by the Flask + React CRM application.
@@ -2053,7 +2053,7 @@ VALUES
         1,
         1,
         'AI training, automation and product engineering',
-        'Digidara CRM manages leads, customers, tasks, campaigns, communication and revenue reporting for Digidara Technologies.',
+        'DigiDARA AI Powered CRM manages leads, customers, tasks, campaigns, communication and revenue reporting for Digidara Technologies.',
         '+91 98765 43210',
         '33ABCDE1234F1Z5',
         'https://g.page/r/CXarerFSXX1qEBM/review',

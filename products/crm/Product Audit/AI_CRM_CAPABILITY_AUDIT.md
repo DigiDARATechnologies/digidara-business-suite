@@ -1,4 +1,4 @@
-# Digidara CRM — AI Capability & AI Workspace Audit
+# DigiDARA AI Powered CRM — AI Capability & AI Workspace Audit
 
 Synthesized from `BACKEND_RAW_NOTES.md` §2/§3 (AI system + AI follow-ups, full read of
 `routes/ai_copilot.py`, `routes/ai_followups.py`, `services/ai_service.py`,

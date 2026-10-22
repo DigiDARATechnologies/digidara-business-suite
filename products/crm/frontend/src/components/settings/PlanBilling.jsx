@@ -230,7 +230,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
         <div>
           <span>CRM PLAN ACCESS</span>
           <h2>Choose the right plan for your workspace</h2>
-          <p>{nextUpgrade ? `Your next available upgrade is ${planName(nextUpgrade)}. Review its features below.` : "Features and limits below match the finalized DigiDARA CRM plan structure."}</p>
+          <p>{nextUpgrade ? `Your next available upgrade is ${planName(nextUpgrade)}. Review its features below.` : "Features and limits below match the finalized DigiDARA AI Powered CRM plan structure."}</p>
         </div>
       </section>
 

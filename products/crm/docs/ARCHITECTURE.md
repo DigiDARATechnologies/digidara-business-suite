@@ -1,6 +1,6 @@
 # Architecture
 
-DigiDARA CRM is a full-stack CRM with a Flask REST API and React/Vite frontend.
+DigiDARA AI Powered CRM is a full-stack CRM with a Flask REST API and React/Vite frontend.
 
 ## Backend
 

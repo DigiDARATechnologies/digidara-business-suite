@@ -514,7 +514,7 @@ class LoginOtpTestCase(unittest.TestCase):
         send_account_email.assert_called_once()
         args, kwargs = send_account_email.call_args
         self.assertEqual(args[0], user.email)
-        self.assertIn("Welcome to DigiDARA CRM", args[1])
+        self.assertIn("Welcome to DigiDARA AI Powered CRM", args[1])
         self.assertIn("warm welcome", args[2])
         self.assertIn("Open your CRM workspace", kwargs["html"])
         self.assertIsNotNone(db.session.get(User, user.id).welcome_email_sent_at)

@@ -608,7 +608,7 @@ def export_reports():
     report = owner_report_data(request.args.get("period", "90"), current_user())
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["Digidara CRM Business Operational Report"])
+    writer.writerow(["DigiDARA AI Powered CRM Business Operational Report"])
     writer.writerow(["Period", report["period"]["label"]])
     writer.writerow(["Generated", report["generated_at"]])
     writer.writerow([])

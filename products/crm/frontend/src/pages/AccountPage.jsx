@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -20,7 +20,7 @@ export default function AccountPage({ kind }) {
     } catch(err){setError(err.response?.data?.message || 'Unable to complete this request. Please try again.');}
     finally{setBusy(false);}
   }
-  return <main className="account-public"><Link to="/">DigiDARA CRM</Link><h1>{title}</h1>{action==='verify'&&!token&&<p>Check your inbox for the verification link. You can request another email below.</p>}{action==='invite'&&<p>Choose your password to activate your workspace access. Your registered phone is used for login OTP.</p>}<form onSubmit={submit}>
+  return <main className="account-public"><Link to="/">DigiDARA AI Powered CRM</Link><h1>{title}</h1>{action==='verify'&&!token&&<p>Check your inbox for the verification link. You can request another email below.</p>}{action==='invite'&&<p>Choose your password to activate your workspace access. Your registered phone is used for login OTP.</p>}<form onSubmit={submit}>
     {!token && <label>Email address<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required /></label>}
     {(action==='reset'||action==='invite')&&<><label>New password<input type="password" minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)} required /></label><label>Confirm password<input type="password" minLength={8} maxLength={128} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required /></label></>}
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}

@@ -117,7 +117,7 @@ def execute_action(action, lead, actor_user):
         return f"WhatsApp {message_status(result)}"
 
     if action_type == "send_email":
-        subject = render_template(action.get("subject") or "Digidara CRM update", lead)
+        subject = render_template(action.get("subject") or "DigiDARA AI Powered CRM update", lead)
         body = render_template(action.get("template") or "", lead)
         result = send_email(lead.email, subject, f"<p>{body}</p>")
         db.session.add(MessageLog(

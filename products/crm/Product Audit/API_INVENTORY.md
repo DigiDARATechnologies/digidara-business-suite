@@ -1,4 +1,4 @@
-# Digidara CRM — API Inventory
+# DigiDARA AI Powered CRM — API Inventory
 
 Source of truth: every `backend/routes/*.py` file, read in full. All routes are registered
 through `backend/app.py::create_app()` except **`routes/education.py`**, which defines a

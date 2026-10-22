@@ -1,4 +1,4 @@
-# Digidara CRM — Database Inventory
+# DigiDARA AI Powered CRM — Database Inventory
 
 Source: every file in `backend/models/`, cross-checked against `backend/schema.sql` (the
 authoritative MySQL DDL — `backend/app.py` refuses to boot against MySQL if any table in

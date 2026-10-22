@@ -99,7 +99,7 @@ function Brand({ footer = false }) {
   return (
     <span className={`landing-brand${footer ? " footer-brand" : ""}`}>
       <img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" />
-      <span><strong>DigiDARA</strong><small>CRM</small></span>
+      <span><strong>DigiDARA</strong><small>AI Powered CRM</small></span>
     </span>
   );
 }
@@ -133,7 +133,7 @@ function HeroProduct() {
   };
 
   return (
-    <div className="hero-product" aria-label="DigiDARA CRM pipeline, AI chatbot and WhatsApp campaign preview" ref={previewRef} onPointerMove={movePreview} onPointerLeave={resetPreview}>
+    <div className="hero-product" aria-label="DigiDARA AI Powered CRM pipeline, AI chatbot and WhatsApp campaign preview" ref={previewRef} onPointerMove={movePreview} onPointerLeave={resetPreview}>
       <span className="hero-gold-orbit orbit-one" /><span className="hero-gold-orbit orbit-two" />
       <div className="product-window pipeline-window">
         <div className="mock-browser"><i /><i /><i /></div>
@@ -265,7 +265,7 @@ export default function Landing() {
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <header className="landing-header">
         <div className="landing-container nav-inner">
-          <a href="#top" aria-label="DigiDARA CRM home" onClick={closeMenu}><Brand /></a>
+          <a href="#top" aria-label="DigiDARA AI Powered CRM home" onClick={closeMenu}><Brand /></a>
           <nav className={menuOpen ? "open" : ""} aria-label="Main navigation" id="landing-navigation">
             <a href="#pipeline" onClick={closeMenu}>Product <IconChevronDown size={14} /></a>
             <a href="#features" onClick={closeMenu}>Features <IconChevronDown size={14} /></a>

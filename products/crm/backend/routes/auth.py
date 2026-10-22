@@ -365,10 +365,10 @@ def send_login_otp_email(challenge, otp):
     if not challenge.user.email or not EMAIL_PATTERN.fullmatch(challenge.user.email):
         return {"ok": False, "skipped": True, "error": "No valid email address is registered."}
     ttl_minutes = max(1, int(current_app.config["LOGIN_OTP_TTL_SECONDS"] / 60))
-    subject = "Your DigiDARA CRM login code"
+    subject = "Your DigiDARA AI Powered CRM login code"
     html = (
         f"<p>Hello {escape(challenge.user.name or 'there')},</p>"
-        f"<p>Your DigiDARA CRM login code is <strong>{escape(otp)}</strong>.</p>"
+        f"<p>Your DigiDARA AI Powered CRM login code is <strong>{escape(otp)}</strong>.</p>"
         f"<p>This code expires in {ttl_minutes} minute{'s' if ttl_minutes != 1 else ''}. "
         "If you did not try to sign in, you can ignore this email.</p>"
     )
