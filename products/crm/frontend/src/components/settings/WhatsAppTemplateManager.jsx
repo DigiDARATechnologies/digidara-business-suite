@@ -133,7 +133,7 @@ export default function WhatsAppTemplateManager({ compact = false, onSubmitted }
       </button>; })}</div>
     </>}
     {view === "meta" && <div className="wa-meta-template-list">{metaTemplates.map((item) => <article key={item.id} className="wa-meta-template-row">
-      <div className="wa-meta-template-main"><IconTemplate size={20} /><span><strong>{item.name}</strong><small>{item.category} · {item.language} · {item.source === "meta" ? "Created in Meta" : item.source === "custom" ? "Created in Campaigns" : "DigiDARA library"}</small></span></div>
+      <div className="wa-meta-template-main"><IconTemplate size={20} /><span><strong>{item.name}</strong><small>{item.category} · {item.language} · {item.source === "meta" ? "Created in Meta" : item.source === "custom" ? "Created in Lead Campaigns" : "DigiDARA library"}</small></span></div>
       <p>{item.body_text || (item.category === "AUTHENTICATION" ? "Secure one-time code template" : "No body preview returned by Meta")}</p>
       <Badge tone={STATUS_TONES[item.status]}>{statusLabel(item.status)}</Badge>
       {item.rejection_reason && <div className="wa-rejection"><strong>Why Meta rejected it</strong><span>{item.rejection_reason}</span><button onClick={() => { const blueprint = data.library.find((entry) => entry.key === item.blueprint_key); if (blueprint) openBlueprint(blueprint); else { openCustom(); setDraft((old) => ({ ...old, name: item.name, language: item.language, category: item.category, body: item.body_text, sample_values: item.sample_values || [] })); } }}>Revise and resubmit</button></div>}

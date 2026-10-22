@@ -295,6 +295,29 @@ def update(id):
     user = tenant_get_or_404(User, id)
     data = request.get_json() or {}
     actor = current_user()
+    if "name" in data and not str(data.get("name") or "").strip():
+        return jsonify({"message": "Employee name is required."}), 400
+    if "email" in data:
+        email = str(data.get("email") or "").strip().lower()
+        if len(email) > 190 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            return jsonify({"message": "Enter a valid employee email address."}), 400
+        if User.query.filter(User.email == email, User.id != user.id).first():
+            return jsonify({"message": "This email already has a CRM account."}), 409
+        data["email"] = email
+    if "login_id" in data:
+        login_id = str(data.get("login_id") or "").strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,49}", login_id):
+            return jsonify({"message": "Login ID must be 3-50 characters using letters, numbers, dots, underscores or hyphens."}), 400
+        if User.query.filter(User.tenant_id == current_tenant_id(), User.login_id == login_id, User.id != user.id).first():
+            return jsonify({"message": "This login ID is already used in this workspace."}), 409
+        data["login_id"] = login_id
+    password = str(data.get("password") or "")
+    password_confirmation = str(data.get("confirm_password") or "")
+    if password or password_confirmation:
+        if len(password) < 8:
+            return jsonify({"message": "Password must contain at least 8 characters."}), 400
+        if password != password_confirmation:
+            return jsonify({"message": "Passwords do not match."}), 400
     active_flag_error = normalize_active_flag(data)
     if active_flag_error:
         return active_flag_error
@@ -325,9 +348,19 @@ def update(id):
             data["avatar_url"] = validate_profile_image(data["avatar_url"])
         except ValueError as error:
             return jsonify({"message": str(error)}), 400
-    update_model(user, data, ["name", "phone", "role", "branch", "department", "avatar_color", "avatar_url", "is_active"])
+    update_model(user, data, ["name", "email", "login_id", "phone", "role", "branch", "department", "avatar_color", "avatar_url", "is_active"])
+    if password:
+        user.set_password(password)
+        LoginOtpChallenge.query.filter_by(user_id=user.id, consumed_at=None).update(
+            {LoginOtpChallenge.consumed_at: db.func.now()}, synchronize_session=False,
+        )
+        AuthSession.query.filter_by(user_id=user.id).delete(synchronize_session=False)
     user.avatar_initials = "".join(part[0] for part in user.name.split()[:2]).upper()
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"message": "The email or login ID is already used by another CRM account."}), 409
     return jsonify(employee_dict(user))
 
 

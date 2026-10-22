@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { IconAlertTriangle, IconArrowLeft, IconArrowRight, IconBrandWhatsapp, IconCheck, IconDownload, IconPhotoPlus, IconPlayerPause, IconPlayerPlay, IconRefresh, IconSearch, IconSend, IconTemplate } from "@tabler/icons-react";
+import { Link } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
@@ -226,10 +227,20 @@ export default function Campaigns() {
     { label: "Reply time", key: "last_reply_at", render: (row) => row.last_reply_at ? new Date(row.last_reply_at).toLocaleString("en-IN") : "-" },
   ];
 
-  const totals = campaigns.reduce((sum, campaign) => ({ sent: sum.sent + (campaign.sent_count || 0), delivered: sum.delivered + (campaign.delivered_count || 0), read: sum.read + (campaign.read_count || 0), replied: sum.replied + (campaign.replied_count || 0) }), { sent: 0, delivered: 0, read: 0, replied: 0 });
+  const totals = campaigns.reduce((sum, campaign) => ({ sent: sum.sent + (campaign.sent_count || 0), delivered: sum.delivered + (campaign.delivered_count || 0), read: sum.read + (campaign.read_count || 0) }), { sent: 0, delivered: 0, read: 0 });
   return <div className="page campaigns-page campaign-workspace">
-    <section className="campaign-hero"><div><span>WHATSAPP CAMPAIGN OPERATIONS</span><h2>Consent-safe outreach with real delivery tracking</h2><p>Build an eligible audience, use an approved Meta template, and track each recipient from queue to reply.</p></div><div className="campaign-live"><IconBrandWhatsapp size={25} /><strong>{configuration?.configured ? "Meta configured" : "Configuration required"}</strong><small>Mass sending is controlled by the backend worker.</small></div></section>
-    <div className="campaign-kpis">{[["Sent", totals.sent], ["Delivered", totals.delivered], ["Read", totals.read], ["Replied", totals.replied]].map(([label, value]) => <Card key={label}><span>{label}</span><strong>{value}</strong><small>Actual recipient events</small></Card>)}</div>
+    <section className="campaign-hero"><div><span>WHATSAPP CAMPAIGN OPERATIONS</span><h2>Consent-safe outreach with real delivery tracking</h2><p>Choose eligible leads, use an approved Meta template, review every detail, and track sent, delivered and read events.</p></div><div className={`campaign-live ${configuration?.configured ? "connected" : "setup-needed"}`}><IconBrandWhatsapp size={25} /><div><strong>{configuration?.configured ? "WhatsApp connected" : "WhatsApp setup required"}</strong><small>{configuration?.configured ? "Your workspace is ready to send approved campaigns." : "Connect Meta credentials before launching a campaign."}</small></div>{can(user, "settings", "view") ? <Link className="btn primary" to="/settings?tab=integrations#whatsapp-integration">{configuration?.configured ? "Manage WhatsApp" : "Configure WhatsApp"}</Link> : !configuration?.configured && <small>Ask your administrator to configure WhatsApp.</small>}</div></section>
+
+    <section className="campaign-guidance" aria-labelledby="campaign-guidance-title">
+      <div className="campaign-guidance-heading"><span>QUICK GUIDE</span><h2 id="campaign-guidance-title">Launch a Lead Campaign in four safe steps</h2><p>Complete these checks in order. You can move back to an earlier step before launching.</p></div>
+      <ol>
+        <li><i><IconBrandWhatsapp size={19} /></i><div><strong>Connect WhatsApp</strong><span>Save the Business Account ID, phone number ID and access token in Settings.</span></div></li>
+        <li><i><IconCheck size={19} /></i><div><strong>Choose eligible leads</strong><span>Use lead type or filters, then review exclusions for consent, phone number or duplicates.</span></div></li>
+        <li><i><IconTemplate size={19} /></i><div><strong>Select an approved template</strong><span>Choose a Meta-approved template and provide every required variable or fallback value.</span></div></li>
+        <li><i><IconSend size={19} /></i><div><strong>Test, review and launch</strong><span>Send a test, confirm the final audience and message, then launch now or schedule it.</span></div></li>
+      </ol>
+    </section>
+    <div className="campaign-kpis">{[["Sent", totals.sent], ["Delivered", totals.delivered], ["Read", totals.read]].map(([label, value]) => <Card key={label}><span>{label}</span><strong>{value}</strong><small>Actual recipient events</small></Card>)}</div>
 
     {can(user, "campaigns", "create") && step === 1 && audienceType === "custom" && tenantFields.some((field) => field.show_filter) && <Card><h3>Tenant-defined audience filters</h3><div className="form-grid"><CustomFilters fields={tenantFields} values={filters} onChange={(key, value) => setFilters((old) => ({ ...old, [key]: value }))} /></div></Card>}
     {can(user, "campaigns", "create") && step === 3 && vars.length > 0 && <Card><h3>Template values</h3><div className="form-grid">{vars.map((number) => <label className="field" key={number}><span>Template value {number}</span><select value={mapping[number]?.field || "name"} onChange={(event) => setMapping((old) => ({ ...old, [number]: { ...old[number], field: event.target.value } }))}>{["name", "phone", "email", "service", "company", "assigned_name"].map((key) => <option key={key} value={key}>{sentenceCase(key)}</option>)}{tenantFields.map((field) => <option value={field.key} key={field.key}>{field.label}</option>)}</select></label>)}</div></Card>}

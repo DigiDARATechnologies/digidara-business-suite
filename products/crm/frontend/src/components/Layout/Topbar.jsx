@@ -19,7 +19,7 @@ const titles = {
   tasks: ["Tasks", "Track follow-ups, internal work and overdue actions"],
   calendar: ["Calendar", "Daily agenda, reminders and meeting schedule"],
   "ai-chat": ["AI chat", "Ask questions about your live CRM database"],
-  campaigns: ["Campaigns", "Run WhatsApp and email outreach"],
+  campaigns: ["Lead Campaigns", "Run WhatsApp and email outreach for leads"],
   communication: ["Customer communication", "Send individual or bulk WhatsApp messages to customers"],
   "contact-support": ["Contact support", "Get help from the DigiDARA support team"],
   "help-center": ["Help center", "Guides for every CRM page and workflow"],

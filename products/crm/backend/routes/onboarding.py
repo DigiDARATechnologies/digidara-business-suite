@@ -4,6 +4,9 @@ from datetime import datetime
 from flask import Blueprint, jsonify, request
 
 from extensions import db
+from models import CompanySettings, Lead, User
+from services.email_service import email_credentials
+from services.whatsapp_service import whatsapp_credentials
 from .utils import current_user, login_required
 
 
@@ -43,11 +46,35 @@ def state_for(user, initialize=False):
     return state
 
 
+def detected_steps(user):
+    """Infer setup progress from existing workspace data without changing it."""
+    if user.role != "admin":
+        return []
+    detected = []
+    settings = CompanySettings.query.filter_by(tenant_id=user.tenant_id).first()
+    if settings and all(str(getattr(settings, field, "") or "").strip() for field in ("company_name", "email", "phone")):
+        detected.append("company_profile")
+    if settings and str(settings.lead_customization_json or "").strip():
+        detected.append("lead_customization")
+    if Lead.query.filter_by(tenant_id=user.tenant_id).first():
+        detected.append("first_lead")
+    _, gmail_address, gmail_password, _, _ = email_credentials(user.tenant_id)
+    if gmail_address and gmail_password:
+        detected.append("email_setup")
+    whatsapp_token, whatsapp_phone_number_id, _ = whatsapp_credentials(user.tenant_id)
+    if whatsapp_token and whatsapp_phone_number_id:
+        detected.append("whatsapp_setup")
+    if User.query.filter_by(tenant_id=user.tenant_id, is_active=1).count() > 1:
+        detected.append("team_setup")
+    return detected
+
+
 def payload(user, state):
     return {
         "eligible": state is not None,
         "role": "admin" if user.role == "admin" else "staff",
         "state": state or default_state(),
+        "detected_steps": detected_steps(user),
         "completed_at": user.onboarding_completed_at.isoformat() if user.onboarding_completed_at else None,
     }
 

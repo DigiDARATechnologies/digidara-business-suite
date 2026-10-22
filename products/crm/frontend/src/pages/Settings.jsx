@@ -1,4 +1,4 @@
-import { IconCheck, IconCopy, IconExternalLink, IconPhoto, IconTrash } from "@tabler/icons-react";
+import { IconCheck, IconCopy, IconExternalLink, IconHelpCircle, IconPhoto, IconTrash } from "@tabler/icons-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import api from "../api/client";
@@ -72,6 +72,14 @@ export default function Settings() {
       || (tab === "whatsapp_templates" && !planAllowsFeature(subscription, "campaigns"));
     if (blocked) setTab("billing");
   }, [tab, planLoading, subscription]);
+
+  useEffect(() => {
+    if (tab !== "integrations" || !location.hash) return undefined;
+    const timer = window.setTimeout(() => {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [location.hash, tab]);
 
   const load = async () => {
     try {
@@ -440,15 +448,16 @@ export default function Settings() {
           </Card>
 
           <div className="integration-grid">
-            <IntegrationCard title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
+            <IntegrationCard id="whatsapp-integration" title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
               <Field label="WhatsApp Business Account ID"><input value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <Field label="Meta App ID"><input value={integrationDraft.whatsapp_app_id || ""} onChange={(e) => setIntegration("whatsapp_app_id", e.target.value.trim())} placeholder="Required only for sample images" /></Field>
               <Field label="Meta phone number ID"><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} />
             </IntegrationCard>
-            <IntegrationCard title="Gmail" description="Email follow-ups from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
+            <IntegrationCard title="Gmail" description="Send email follow-ups and secure login codes from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
               <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
               <SecretField label="Google app password" configured={integrations.gmail?.secret_configured} value={integrationDraft.gmail_app_password} onChange={(value) => setIntegration("gmail_app_password", value)} />
+              <div className="integration-login-fallback-note"><strong>Email login fallback</strong><span>When WhatsApp is not configured, employees receive their six-digit login code at the email address saved in Employees.</span></div>
             </IntegrationCard>
             <IntegrationCard title="Google Reviews" description="Send customers directly to your Google review page." state={integrations.google_reviews} saving={saving === "google_reviews"} onSave={() => saveIntegration("google_reviews")} canSave={mayUpdate}>
               <Field label="Review URL"><input value={integrationDraft.google_review_url || ""} onChange={(e) => setIntegration("google_review_url", e.target.value.trim())} placeholder="https://g.page/.../review" /><small>Customer-facing link used when sending a review request.</small></Field>
@@ -504,7 +513,7 @@ export default function Settings() {
 
       {tab === "ai_followups" && (
         <Card>
-          <SettingsHead title="AI Follow-up Policy" description="Control when automation runs, how often it contacts leads, and when it must stop." action={mayUpdate && <Button disabled={saving === "ai"} onClick={saveAI}>{saving === "ai" ? "Saving..." : "Save Policy"}</Button>} />
+          <SettingsHead title="AI Follow-up Policy" description="Control when automation runs, how often it contacts leads, and when it must stop." helpHref="/help-center#ai-followup-policy" action={mayUpdate && <Button disabled={saving === "ai"} onClick={saveAI}>{saving === "ai" ? "Saving..." : "Save Policy"}</Button>} />
           <label className={`automation-switch ${form.ai_followups_enabled ? "on" : ""}`}>
             <input type="checkbox" checked={Boolean(form.ai_followups_enabled)} onChange={(e) => set("ai_followups_enabled", e.target.checked)} />
             <span><strong>{form.ai_followups_enabled ? "Automation enabled" : "Automation paused"}</strong><small>Existing lead follow-up data stays available when paused.</small></span>
@@ -603,8 +612,8 @@ export default function Settings() {
   );
 }
 
-function SettingsHead({ title, description, action }) {
-  return <div className="settings-header"><div><h2>{title}</h2><p>{description}</p></div>{action}</div>;
+function SettingsHead({ title, description, action, helpHref }) {
+  return <div className="settings-header"><div><div className="settings-title-with-help"><h2>{title}</h2>{helpHref && <Link className="settings-help-link" to={helpHref} aria-label={`Open help for ${title}`} title={`Learn how to use ${title}`}><IconHelpCircle size={18} /></Link>}</div><p>{description}</p></div>{action}</div>;
 }
 
 function Field({ label, children, wide = false }) {
@@ -619,14 +628,14 @@ function NumberField({ label, value, onChange, min = 1, max = 90, unit = "days" 
   return <Field label={label}><div className="number-with-unit"><input type="number" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} /><span>{unit}</span></div></Field>;
 }
 
-function IntegrationCard({ title, description, state, saving, onSave, canSave, children }) {
+function IntegrationCard({ id, title, description, state, saving, onSave, canSave, children }) {
   return (
-    <Card className="integration-card">
+    <section id={id} className="card integration-card">
       <div className="integration-head"><div><h2>{title}</h2><p>{description}</p></div><Badge tone={state?.configured ? "teal" : "amber"}>{state?.configured ? "Configured" : "Setup needed"}</Badge></div>
       <div className="settings-form compact">{children}</div>
       {canSave && <Button disabled={saving} onClick={onSave}>{saving ? "Saving..." : "Save Configuration"}</Button>}
       <small className="credential-note">Secret credentials are stored securely and are never shown again after saving.</small>
-    </Card>
+    </section>
   );
 }
 
@@ -797,6 +806,6 @@ function actionLabel(action) {
 
 function pageDescription(key) {
   return ({
-    dashboard: "Business and operational summaries", leads: "Course, internship and project enquiries", customers: "Converted customer records", tasks: "Assigned employee work", notifications: "Topbar bell notifications", calendar: "Task due dates and schedules", ai_chat: "Questions against live CRM data", ai_followups: "Automated lead follow-up workspace", workflows: "Automation rules", campaigns: "Bulk outreach campaigns", communication: "Single and bulk customer WhatsApp", whatsapp_messages: "WhatsApp conversation history", reports: "Business reports and exports", employees: "Users, roles and employment access", settings: "Company, integrations and access controls",
+    dashboard: "Business and operational summaries", leads: "Course, internship and project enquiries", customers: "Converted customer records", tasks: "Assigned employee work", notifications: "Topbar bell notifications", calendar: "Task due dates and schedules", ai_chat: "Questions against live CRM data", ai_followups: "Automated lead follow-up workspace", workflows: "Automation rules", campaigns: "Lead outreach campaigns", communication: "Single and bulk customer communication", whatsapp_messages: "WhatsApp conversation history", reports: "Business reports and exports", employees: "Users, roles and employment access", settings: "Company, integrations and access controls",
   })[key] || "CRM workspace access";
 }

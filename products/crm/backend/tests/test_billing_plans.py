@@ -16,7 +16,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import Tenant, User, WorkflowRule
+from models import Notification, Tenant, User, WorkflowRule
 from models.billing import CrmPaymentPageIntent, CrmPlan, CrmSubscription, CrmUsageEvent
 from services import plan_service
 from services.billing_usage_service import record_usage
@@ -53,13 +53,13 @@ class BillingTestCase(unittest.TestCase):
 
     def test_catalogue_matches_the_approved_prices(self):
         table = {
-            p["code"]: (p["name"], p["price_paise"] // 100, p["users"], p["sources"], p["workflows"])
+            p["code"]: (p["name"], p["price_paise"] // 100, p["users"], p["sources"], p["workflows"], p["extra_user_paise"] // 100)
             for p in plan_service.PLAN_CATALOG
         }
         self.assertEqual(table, {
-            "starter": ("Basic", 999, 3, 1, 0),
-            "pro": ("Pro", 2499, 10, 3, 10),
-            "premium": ("Premium", 5999, 25, 10, 50),
+            "starter": ("Basic", 999, 3, 1, 0, 299),
+            "pro": ("Pro", 2499, 10, 3, 10, 299),
+            "premium": ("Premium", 5999, 25, 10, 50, 299),
         })
 
     def test_every_rule_points_at_a_real_route(self):
@@ -155,6 +155,9 @@ class BillingTestCase(unittest.TestCase):
     @patch("services.razorpay_service.create_plan")
     def test_active_plan_can_add_recurring_employee_seats(self, create_plan, update_subscription, _checkout_ready):
         self._plan("starter")
+        staff = User(name="Staff", email="staff@example.com", role="employee", is_active=1, tenant_id=7, password_hash="x")
+        inactive = User(name="Inactive", email="inactive@example.com", role="employee", is_active=0, tenant_id=7, password_hash="x")
+        db.session.add_all([staff, inactive])
         db.session.add(CrmSubscription(tenant_id=7, plan_code="starter", razorpay_subscription_id="sub_basic",
                                        status="active", current_period_end=self.tenant.current_period_end))
         db.session.commit()
@@ -168,8 +171,12 @@ class BillingTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.get_json())
         db.session.refresh(self.tenant)
         self.assertEqual((self.tenant.extra_user_count, response.get_json()["user_limit"]), (2, 5))
+        self.assertIsNotNone(response.get_json()["renewal_date"])
         create_plan.assert_called_once_with("starter-plus-2-users", "Basic + 2 extra users", 159_700)
         update_subscription.assert_called_once_with("sub_basic", "plan_basic_plus_2")
+        reminders = Notification.query.filter_by(tenant_id=7, type="billing_renewal").order_by(Notification.user_id).all()
+        self.assertEqual({row.user_id for row in reminders}, {self.admin.id, staff.id})
+        self.assertTrue(all("₹299 per user/month" in row.body for row in reminders))
 
     @patch("services.razorpay_service.test_upgrade_enabled", return_value=True)
     @patch("services.razorpay_service.configured", return_value=False)
@@ -219,6 +226,7 @@ class BillingTestCase(unittest.TestCase):
         db.session.commit()
         data = self.client.get("/api/billing/subscription", headers=self.headers).get_json()
         self.assertEqual((data["plan_code"], data["limits"]["users"], data["usage"]["users"]), ("pro", 10, 1))
+        self.assertEqual(data["extra_user_price_paise"], 29_900)
         self.assertEqual(data["provider_usage"]["services"]["whatsapp"]["units"], 1)
         self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
         self.assertEqual(CrmUsageEvent.query.count(), 2)

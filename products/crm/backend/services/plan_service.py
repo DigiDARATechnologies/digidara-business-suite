@@ -25,7 +25,7 @@ PLAN_CATALOG: list[dict[str, Any]] = [
     {"code": "pro", "name": "Pro", "price_paise": 249_900, "users": 10, "extra_user_paise": 29_900,
      "workflows": 10, "sources": 3, "campaigns": True, "ai_scoring": True, "ai_followups": True, "ai_chat": False,
      "voice_webhooks": True, "custom_roles": False, "support": "Email + chat", "sort_order": 2},
-    {"code": "premium", "name": "Premium", "price_paise": 599_900, "users": 25, "extra_user_paise": 24_900,
+    {"code": "premium", "name": "Premium", "price_paise": 599_900, "users": 25, "extra_user_paise": 29_900,
      "workflows": 50, "sources": 10, "campaigns": True, "ai_scoring": True, "ai_followups": True, "ai_chat": True,
      "voice_webhooks": True, "custom_roles": True, "support": "Priority + onboarding call", "sort_order": 3},
 ]

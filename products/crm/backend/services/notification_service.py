@@ -26,6 +26,18 @@ def notify_admins(tenant_id, notification_type, title, body=None):
     ]
 
 
+def notify_all_active_users(tenant_id, notification_type, title, body=None):
+    """Create a private notification for every active user in a workspace."""
+    user_ids = {
+        row.id
+        for row in User.query.filter_by(tenant_id=tenant_id, is_active=1).all()
+    }
+    return [
+        add_notification(user_id, tenant_id, notification_type, title, body)
+        for user_id in sorted(user_ids)
+    ]
+
+
 def notify_user_and_admins(user_id, tenant_id, notification_type, title, body=None):
     """Create independent inbox rows for the target and every active admin.
 

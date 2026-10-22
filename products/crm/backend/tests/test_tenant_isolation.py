@@ -399,8 +399,7 @@ class TenantIsolationTestCase(unittest.TestCase):
         self._set_company_settings(2, whatsapp_api_token="", whatsapp_phone_number_id="", gmail_address="", gmail_app_password="")
         self.assertFalse(whatsapp_credentials(2)[0])
         self.assertFalse(whatsapp_credentials(2)[1])
-        self.assertFalse(email_credentials(2)[1])
-        self.assertFalse(email_credentials(2)[2])
+        self.assertEqual(email_credentials(2)[1:3], ("global@example.com", "global-secret"))
 
     def test_chatbot_conversations_and_actions_cannot_be_accessed_across_tenants(self):
         from models import AIActionLog, AIInteraction

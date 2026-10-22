@@ -113,6 +113,54 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.assertIn("cannot deactivate", response.get_json()["message"].lower())
         self.assertEqual(db.session.get(User, self.admin.id).is_active, 1)
 
+    def test_employee_edit_updates_all_account_fields_and_password(self):
+        response = self.client.put(
+            f"/api/employees/{self.employee.id}",
+            json={
+                "name": "Updated Employee",
+                "email": "updated.employee@example.com",
+                "login_id": "updated.employee",
+                "phone": "+919876540000",
+                "branch": "Chennai",
+                "department": "Support",
+                "password": "Updated@1234",
+                "confirm_password": "Updated@1234",
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        saved = db.session.get(User, self.employee.id)
+        self.assertEqual(saved.name, "Updated Employee")
+        self.assertEqual(saved.email, "updated.employee@example.com")
+        self.assertEqual(saved.login_id, "updated.employee")
+        self.assertEqual(saved.phone, "+919876540000")
+        self.assertEqual(saved.branch, "Chennai")
+        self.assertEqual(saved.department, "Support")
+        self.assertTrue(saved.check_password("Updated@1234"))
+
+    def test_employee_edit_rejects_duplicate_email_and_login_id(self):
+        second = User(
+            name="Second Employee", email="second@example.com", login_id="second",
+            role="staff", is_active=1, tenant_id=1,
+        )
+        second.set_password("Staff@1234")
+        self.employee.login_id = "first"
+        db.session.add(second)
+        db.session.commit()
+
+        duplicate_email = self.client.put(
+            f"/api/employees/{self.employee.id}",
+            json={"email": second.email}, headers=self.headers,
+        )
+        duplicate_login = self.client.put(
+            f"/api/employees/{self.employee.id}",
+            json={"login_id": second.login_id}, headers=self.headers,
+        )
+
+        self.assertEqual(duplicate_email.status_code, 409)
+        self.assertEqual(duplicate_login.status_code, 409)
+
     def test_cannot_create_second_role_for_email_registered_in_another_company(self):
         other_tenant = Tenant(name="Other Tenant", slug="other-tenant", status="active")
         db.session.add_all([

@@ -38,6 +38,8 @@ def notification_href(notification, user):
         return "/employees"
     if notification.type == "staff_login":
         return "/employees"
+    if notification.type == "billing_renewal":
+        return "/settings?tab=billing"
     if notification.type and notification.type.startswith("admin_activity_"):
         entity = notification.type.removeprefix("admin_activity_")
         return {

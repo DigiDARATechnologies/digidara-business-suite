@@ -37,6 +37,25 @@ def integration_config(provider, tenant_id=None):
     return dict(record.config or {}) if record else {}
 
 
+def agency_integration_configs(provider, exclude_tenant_id=None):
+    """Return configured agency fallbacks without exposing them through an API."""
+    definition = PROVIDERS.get(provider)
+    if not definition:
+        return []
+    query = Integration.query.filter_by(type=definition["type"], is_active=True)
+    agency_id = configured_agency_id()
+    if agency_id is not None:
+        query = query.filter_by(agency_id=agency_id)
+    else:
+        query = query.filter(Integration.agency_id.is_(None))
+    if exclude_tenant_id is not None:
+        query = query.filter(Integration.tenant_id != exclude_tenant_id)
+    return [
+        dict(record.config or {})
+        for record in query.order_by(Integration.updated_at.desc(), Integration.id.desc()).all()
+    ]
+
+
 def save_integration_config(provider, updates):
     definition = PROVIDERS[provider]
     agency_id = configured_agency_id()

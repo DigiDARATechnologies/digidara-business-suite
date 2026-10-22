@@ -5,21 +5,40 @@ from flask import current_app
 from extensions import db
 from models import CompanySettings
 from routes.utils import current_tenant_id
-from services.integration_service import integration_config
+from services.integration_service import agency_integration_configs, integration_config
 
 
 def email_credentials(tenant_id=None):
     tenant_id = tenant_id if tenant_id is not None else current_tenant_id()
     settings = CompanySettings.query.filter_by(tenant_id=tenant_id).first()
     configured = integration_config("gmail", tenant_id=tenant_id)
-    host = configured.get("smtp_host") or (current_app.config.get("SMTP_HOST") if tenant_id == 1 else "") or "smtp.gmail.com"
-    user = configured.get("from_email") or (settings.gmail_address if settings else "") or (current_app.config.get("SMTP_USER") if tenant_id == 1 else "")
-    password = configured.get("app_password") or (settings.gmail_app_password if settings else "") or (current_app.config.get("SMTP_PASS") if tenant_id == 1 else "")
+
+    # Prefer a complete workspace-specific pair. Incomplete local values must
+    # never be combined with a password belonging to another sender.
+    candidates = [
+        configured,
+        {
+            "from_email": settings.gmail_address if settings else "",
+            "app_password": settings.gmail_app_password if settings else "",
+        },
+        {
+            "smtp_host": current_app.config.get("SMTP_HOST") or "smtp.gmail.com",
+            "smtp_port": current_app.config.get("SMTP_PORT", 587),
+            "from_email": current_app.config.get("SMTP_USER") or "",
+            "app_password": current_app.config.get("SMTP_PASS") or "",
+            "use_tls": True,
+        },
+        *agency_integration_configs("gmail", exclude_tenant_id=tenant_id),
+    ]
+    source = next((item for item in candidates if item.get("from_email") and item.get("app_password")), {})
+    host = source.get("smtp_host") or "smtp.gmail.com"
+    user = source.get("from_email") or ""
+    password = source.get("app_password") or ""
     try:
-        port = int(configured.get("smtp_port") or current_app.config.get("SMTP_PORT", 587))
+        port = int(source.get("smtp_port") or 587)
     except (TypeError, ValueError):
         port = 587
-    use_tls = configured.get("use_tls", True)
+    use_tls = source.get("use_tls", True)
     if isinstance(use_tls, str):
         use_tls = use_tls.strip().lower() in {"1", "true", "yes", "on"}
     return host, user, str(password or "").replace(" ", ""), port, bool(use_tls)

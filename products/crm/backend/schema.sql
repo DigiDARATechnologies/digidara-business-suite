@@ -1283,7 +1283,7 @@ CREATE TABLE IF NOT EXISTS integrations (
     PRIMARY KEY (id),
     KEY idx_integrations_tenant (tenant_id),
     CONSTRAINT fk_integrations_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    UNIQUE KEY uq_integrations_agency_type (agency_id, type),
+    UNIQUE KEY uq_integrations_tenant_agency_type (tenant_id, agency_id, type),
     KEY idx_integrations_type_active (type, is_active),
     KEY idx_integrations_agency (agency_id),
     CONSTRAINT chk_integrations_active CHECK (is_active IN (0, 1))

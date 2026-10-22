@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -253,6 +253,56 @@ class LoginOtpTestCase(unittest.TestCase):
         })
         self.assertEqual(verified.status_code, 200)
         self.assertTrue(verified.get_json()["authenticated"])
+
+    @patch("routes.auth.send_email", return_value={"ok": True})
+    @patch("routes.auth.send_whatsapp_template", return_value={"ok": True})
+    def test_staff_login_prefers_email_even_when_whatsapp_is_available(self, send_template, send_email):
+        staff = User.query.filter_by(login_id="staff").one()
+        staff.otp_enabled = True
+        db.session.commit()
+
+        with patch("routes.auth.new_otp", return_value="123456"):
+            response = self.client.post("/api/auth/login", json={
+                "email": "staff",
+                "password": "Staff@1234",
+                "login_type": "staff",
+            })
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["delivery_channel"], "email")
+        send_email.assert_called_once()
+        send_template.assert_not_called()
+
+    @patch("routes.auth.send_email", return_value={"ok": True})
+    @patch("routes.auth.send_whatsapp_template", return_value={"ok": True})
+    def test_staff_login_replaces_an_unexpired_whatsapp_challenge(self, send_template, send_email):
+        staff = User.query.filter_by(login_id="staff").one()
+        staff.otp_enabled = True
+        previous = LoginOtpChallenge(
+            id="previous-whatsapp-challenge",
+            user_id=staff.id,
+            otp_hash="previous",
+            expires_at=datetime.utcnow() + timedelta(minutes=5),
+            last_sent_at=datetime.utcnow(),
+            delivery_status="sent",
+            delivery_channel="whatsapp",
+            tenant_id=staff.tenant_id,
+        )
+        db.session.add(previous)
+        db.session.commit()
+
+        response = self.client.post("/api/auth/login", json={
+            "email": "staff",
+            "password": "Staff@1234",
+            "login_type": "staff",
+        })
+
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.get_json()["delivery_channel"], "email")
+        self.assertNotEqual(response.get_json()["challenge_id"], previous.id)
+        self.assertIsNotNone(db.session.get(LoginOtpChallenge, previous.id).consumed_at)
+        send_email.assert_called_once()
+        send_template.assert_not_called()
 
     @patch("routes.auth.send_whatsapp_template")
     def test_repeated_login_reuses_challenge_and_sends_only_once(self, send_template):

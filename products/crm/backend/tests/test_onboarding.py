@@ -11,7 +11,7 @@ from flask_jwt_extended import create_access_token
 
 from app import create_app
 from extensions import db
-from models import Tenant, User
+from models import CompanySettings, Lead, Tenant, User
 
 
 class OnboardingGuideTest(unittest.TestCase):
@@ -74,6 +74,31 @@ class OnboardingGuideTest(unittest.TestCase):
     def test_invalid_progress_payload_is_rejected(self):
         response = self.client.patch("/api/onboarding", json={"completed_steps": "company_profile"}, headers=self.headers())
         self.assertEqual(response.status_code, 400)
+
+    def test_setup_progress_is_detected_from_workspace_data(self):
+        settings = CompanySettings(
+            tenant_id=1,
+            company_name="Test Workspace",
+            email="team@example.com",
+            phone="9876543210",
+            gmail_address="team@gmail.com",
+            gmail_app_password="app-password",
+            whatsapp_api_token="token",
+            whatsapp_phone_number_id="123456",
+            lead_customization_json='{"version":1}',
+        )
+        staff = User(tenant_id=1, name="Staff", email="staff@example.com", role="employee", is_active=1)
+        staff.set_password("Password@123")
+        lead = Lead(tenant_id=1, name="First Lead", phone="9876543210", service="CRM")
+        db.session.add_all([settings, staff, lead])
+        db.session.commit()
+
+        response = self.client.get("/api/onboarding", headers=self.headers())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.get_json()["detected_steps"]), {
+            "company_profile", "lead_customization", "first_lead", "email_setup", "whatsapp_setup", "team_setup",
+        })
 
 
 if __name__ == "__main__":

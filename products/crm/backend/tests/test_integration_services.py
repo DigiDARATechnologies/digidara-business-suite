@@ -96,6 +96,53 @@ class IntegrationServiceTestCase(unittest.TestCase):
         self.assertFalse(token)
         self.assertFalse(sender)
 
+    def test_same_agency_email_integration_is_allowed_for_each_tenant(self):
+        db.session.add(Tenant(id=2, name="Second Tenant", slug="second-tenant", status="active"))
+        db.session.add_all([
+            Integration(
+                name="Gmail",
+                type="email",
+                is_active=True,
+                agency_id=2,
+                config={"from_email": "first@example.com"},
+                tenant_id=1,
+            ),
+            Integration(
+                name="Gmail",
+                type="email",
+                is_active=True,
+                agency_id=2,
+                config={"from_email": "second@example.com"},
+                tenant_id=2,
+            ),
+        ])
+
+        db.session.commit()
+
+        self.assertEqual(Integration.query.filter_by(agency_id=2, type="email").count(), 2)
+
+    def test_agency_gmail_is_the_system_fallback_for_an_unconfigured_tenant(self):
+        db.session.add(Tenant(id=2, name="Second Tenant", slug="second-tenant", status="active"))
+        db.session.add(Integration(
+            name="Gmail",
+            type="email",
+            is_active=True,
+            agency_id=2,
+            config={
+                "smtp_host": "smtp.gmail.com",
+                "smtp_port": 587,
+                "from_email": "system@example.com",
+                "app_password": "system app password",
+            },
+            tenant_id=1,
+        ))
+        db.session.commit()
+
+        _, address, password, _, _ = email_credentials(2)
+
+        self.assertEqual(address, "system@example.com")
+        self.assertEqual(password, "systemapppassword")
+
 
 if __name__ == "__main__":
     unittest.main()

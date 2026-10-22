@@ -6,7 +6,12 @@ from extensions import db
 class Integration(db.Model):
     __tablename__ = "integrations"
     __table_args__ = (
-        db.UniqueConstraint("agency_id", "type", name="uq_integrations_agency_type"),
+        db.UniqueConstraint(
+            "tenant_id",
+            "agency_id",
+            "type",
+            name="uq_integrations_tenant_agency_type",
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)

@@ -7,11 +7,12 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { nextPlanCode, planName } from "../../planAccess.js";
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
+const billingDate = (value) => value ? new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "Pending provider confirmation";
 const UPGRADE_LABELS = {
   ai_chat: "AI chat requires the Premium plan.",
   ai_followups: "AI follow-ups require the Pro or Premium plan.",
   workflows: "Workflow automation requires the Pro or Premium plan.",
-  campaigns: "Campaigns require the Pro or Premium plan.",
+  campaigns: "Lead Campaigns require the Pro or Premium plan.",
 };
 
 function planPresentation(plan) {
@@ -134,6 +135,9 @@ export default function PlanBilling({ isAdmin, setToast }) {
     try {
       const { data } = await api.post("/billing/seats", { additional_users: Number(additionalUsers) });
       setToast({ type: "success", message: data.message || "Employee seats added." });
+      const url = new URL(window.location.href);
+      url.searchParams.delete("extra_users");
+      window.history.replaceState({}, "", url);
       await load();
     } catch (error) {
       setToast({ type: "error", message: error?.response?.data?.message || "Could not add employee seats" });
@@ -203,6 +207,22 @@ export default function PlanBilling({ isAdmin, setToast }) {
             <strong>{rupees(current.extra_user_paise * Number(extraUsers[sub.plan_code] || requestedExtraUsers))}</strong>
           </div>
           {isAdmin ? <Button disabled={!!busy} onClick={() => paidLive ? addSeats(extraUsers[sub.plan_code] || requestedExtraUsers) : subscribe(sub.plan_code, extraUsers[sub.plan_code] || requestedExtraUsers)}>{busy === "seats" ? "Adding seats..." : paidLive ? `Add ${extraUsers[sub.plan_code] || requestedExtraUsers} extra user${Number(extraUsers[sub.plan_code] || requestedExtraUsers) === 1 ? "" : "s"}` : `Pay for ${current.name} securely`}</Button> : <small className="credential-note">Ask an admin to add paid users.</small>}
+        </Card>
+      )}
+
+      {sub.extra_user_count > 0 && current && (
+        <Card className="employee-seat-summary">
+          <div className="employee-seat-summary-head">
+            <div><span>EMPLOYEE SEAT BILLING</span><h2>{sub.extra_user_count} additional employee seat{sub.extra_user_count === 1 ? "" : "s"}</h2><p>Extra seats are included in the workspace's monthly plan renewal.</p></div>
+            <Badge tone="teal">Monthly</Badge>
+          </div>
+          <div className="employee-seat-summary-grid">
+            <div><span>Total seat capacity</span><strong>{sub.limits?.users ?? "Unlimited"}</strong></div>
+            <div><span>Monthly seat charge</span><strong>{rupees(sub.extra_user_count * (sub.extra_user_price_paise || current.extra_user_paise))}</strong></div>
+            <div><span>Seats added</span><strong>{billingDate(sub.seat_added_at)}</strong></div>
+            <div><span>Next renewal</span><strong>{billingDate(sub.period_end)}</strong></div>
+          </div>
+          <p className="employee-seat-reminder-note">All active employees receive a CRM notification when seats are added and after each monthly renewal.</p>
         </Card>
       )}
 

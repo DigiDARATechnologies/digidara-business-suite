@@ -8,8 +8,8 @@ import {
   IconShieldCheck,
   IconUsers,
 } from "@tabler/icons-react";
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const SECTIONS = [
@@ -60,7 +60,7 @@ const SECTIONS = [
       {
         title: "Customers",
         text: "Customers are active or converted relationships. Use this page for customer details, ownership, history and ongoing service work rather than unqualified sales opportunities.",
-        steps: ["Open a customer to review contact and business details.", "Keep phone, email and assigned employee current.", "Create a task or event for the next commitment.", "Use Communication for messages and Reports for customer-level trends."],
+        steps: ["Open a customer to review contact and business details.", "Keep phone, email and assigned employee current.", "Create a task or event for the next commitment.", "Use Customer Communication for messages and Reports for customer-level trends."],
       },
       {
         title: "Search, filters, columns and record actions",
@@ -88,12 +88,12 @@ const SECTIONS = [
   },
   {
     id: "communication",
-    title: "Communication and WhatsApp",
+    title: "Customer Communication and WhatsApp",
     summary: "Send messages through configured channels and keep conversations connected to CRM records.",
     articles: [
       {
         title: "Customer communication",
-        text: "Communication is used for individual or permitted bulk messages. Select recipients carefully, choose the correct channel and review the final message before sending.",
+        text: "Customer Communication is used for individual or permitted bulk messages. Select recipients carefully, choose the correct channel and review the final message before sending.",
         steps: ["Confirm the customer has a valid phone number or email.", "Select recipients and the appropriate message method.", "Personalize and preview the content.", "Send, then check delivery or failure status when available."],
         note: "Only contact people who may legally receive the message. Do not include passwords, access tokens or unnecessary sensitive data.",
       },
@@ -132,8 +132,8 @@ const SECTIONS = [
         note: "Avoid two active workflows that repeatedly update each other. Disable an automation before redesigning its trigger or actions.",
       },
       {
-        title: "Campaigns",
-        text: "Campaigns send planned outreach to an eligible audience by an available channel. Their success depends on clean recipient data, approved content and a configured integration.",
+        title: "Lead Campaigns",
+        text: "Lead Campaigns send planned outreach to an eligible lead audience by an available channel. Their success depends on clean recipient data, approved content and a configured integration.",
         steps: ["Define the objective and recipient segment.", "Select an approved WhatsApp template or suitable email content.", "Preview variables and exclude ineligible recipients.", "Schedule or send, then monitor delivery and responses.", "Use results to update follow-up work rather than sending duplicates."],
       },
     ],
@@ -200,6 +200,7 @@ const SECTIONS = [
         steps: ["Use stable, understandable names that all staff recognize.", "Do not create duplicate choices with different spelling.", "Before removing a source or stage, decide how existing records should be classified.", "Publish changes and verify them in Leads."],
       },
       {
+        id: "ai-followup-policy",
         title: "AI Follow-up Policy",
         text: "This policy controls automatic outreach at the workspace level: lead-temperature cadence, local business hours, working days, maximum attempts, no-response limits, delivery channel and AI model.",
         steps: ["Choose conservative intervals for hot, warm and cold leads.", "Set the correct local operating window and working days.", "Set maximum follow-ups and stop-after-no-response safeguards.", "Choose only a configured delivery channel.", "Save policy, then monitor initial results before expanding use."],
@@ -249,7 +250,7 @@ const FAQS = [
 ];
 
 function Article({ article }) {
-  return <article className="help-article">
+  return <article className="help-article" id={article.id}>
     <h3>{article.title}</h3>
     <p>{article.text}</p>
     {article.steps && <ol>{article.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
@@ -259,6 +260,7 @@ function Article({ article }) {
 
 export default function HelpCenter() {
   const { user } = useAuth();
+  const location = useLocation();
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
   const sections = useMemo(() => {
@@ -268,6 +270,12 @@ export default function HelpCenter() {
       articles: section.articles.filter((article) => [section.title, section.summary, article.title, article.text, article.note, ...(article.steps || [])].join(" ").toLowerCase().includes(normalizedQuery)),
     })).filter((section) => section.articles.length);
   }, [normalizedQuery]);
+
+  useEffect(() => {
+    if (!location.hash) return;
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) window.requestAnimationFrame(() => target.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [location.hash]);
 
   return <div className="page help-center-page">
     <section className="help-center-hero">

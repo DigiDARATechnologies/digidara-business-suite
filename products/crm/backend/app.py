@@ -334,6 +334,53 @@ Operations'
         db.session.commit()
 
 
+def ensure_integration_unique_scope(app):
+    """Keep channel credentials unique within a workspace, not globally."""
+    if is_sqlite(app):
+        return
+
+    with app.app_context():
+        lock_name = "digidara_crm_integration_unique_scope"
+        connection = db.engine.connect()
+        acquired = False
+        try:
+            acquired = connection.execute(
+                text("SELECT GET_LOCK(:lock_name, 30)"),
+                {"lock_name": lock_name},
+            ).scalar() == 1
+            if not acquired:
+                raise RuntimeError("Timed out waiting for the integrations schema lock.")
+
+            index_names = set(connection.execute(text("""
+                SELECT DISTINCT INDEX_NAME
+                FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME = 'integrations'
+            """)).scalars().all())
+
+            if "uq_integrations_agency_type" in index_names:
+                connection.execute(text(
+                    "ALTER TABLE integrations DROP INDEX uq_integrations_agency_type"
+                ))
+            if "uq_integrations_tenant_agency_type" not in index_names:
+                connection.execute(text("""
+                    ALTER TABLE integrations
+                    ADD UNIQUE KEY uq_integrations_tenant_agency_type
+                        (tenant_id, agency_id, type)
+                """))
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            if acquired:
+                connection.execute(
+                    text("SELECT RELEASE_LOCK(:lock_name)"),
+                    {"lock_name": lock_name},
+                )
+            connection.close()
+
+
 def ensure_lead_columns(app):
     if not is_sqlite(app):
         return
@@ -892,6 +939,7 @@ def create_app():
         ensure_company_settings_columns(app)
         ensure_lead_integration_columns(app)
         ensure_user_access_columns(app)
+    ensure_integration_unique_scope(app)
     ensure_login_otp_delivery_columns(app)
     ensure_tenant_recycle_bin_columns(app)
     ensure_payment_page_intent_table(app)

@@ -12,7 +12,7 @@ from app import create_app
 from extensions import db
 from models import (
     AIFollowUpHistory, AIFollowUpPromptLog, Campaign, CampaignRecipient,
-    Customer, CustomerDocument, CustomerNote, Lead, MessageLog, Student,
+    CommunicationSummary, Customer, CustomerDocument, CustomerNote, Lead, MessageLog, Student,
     Tenant, User,
 )
 
@@ -90,6 +90,55 @@ class LeadDeletionTestCase(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(db.session.get(Lead, lead_id))
+        self.assertIsNone(db.session.get(Customer, customer_id))
+
+    def test_moving_won_lead_to_new_removes_customer_and_preserves_communication(self):
+        lead = Lead(name="Reopened Lead", phone="9000000703", service="Course", status="won", tenant_id=1)
+        db.session.add(lead)
+        db.session.flush()
+        customer = Customer(lead_id=lead.id, name=lead.name, phone=lead.phone, service=lead.service, tenant_id=1)
+        campaign = Campaign(name="Customer campaign", channel="email", audience="customers", message_body="Hello", tenant_id=1)
+        db.session.add_all([customer, campaign])
+        db.session.flush()
+        db.session.add_all([
+            CustomerNote(customer_id=customer.id, note="Customer-only note", tenant_id=1),
+            CustomerDocument(customer_id=customer.id, file_name="customer.txt", content_base64="dGVzdA==", tenant_id=1),
+            MessageLog(recipient_type="customer", recipient_id=customer.id, channel="Email", message_body="History", tenant_id=1),
+            CommunicationSummary(recipient_type="customer", recipient_id=customer.id, recipient_name=customer.name, summary_text="History", tenant_id=1),
+            CampaignRecipient(campaign_id=campaign.id, customer_id=customer.id, normalized_phone="919000000703", tenant_id=1),
+        ])
+        db.session.commit()
+        lead_id, customer_id = lead.id, customer.id
+
+        response = self.client.put(f"/api/leads/{lead_id}", json={"status": "new"}, headers=self.headers)
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(db.session.get(Lead, lead_id).status, "new")
+        self.assertIsNone(db.session.get(Customer, customer_id))
+        self.assertEqual(CustomerNote.query.count(), 0)
+        self.assertEqual(CustomerDocument.query.count(), 0)
+        message = MessageLog.query.one()
+        summary = CommunicationSummary.query.one()
+        recipient = CampaignRecipient.query.one()
+        self.assertEqual((message.recipient_type, message.recipient_id), ("lead", lead_id))
+        self.assertEqual((summary.recipient_type, summary.recipient_id), ("lead", lead_id))
+        self.assertEqual((recipient.lead_id, recipient.customer_id), (lead_id, None))
+
+    def test_bulk_status_change_away_from_won_removes_generated_customer(self):
+        lead = Lead(name="Bulk Reopened", phone="9000000704", service="Project", status="won", tenant_id=1)
+        db.session.add(lead)
+        db.session.flush()
+        customer = Customer(lead_id=lead.id, name=lead.name, phone=lead.phone, service=lead.service, tenant_id=1)
+        db.session.add(customer)
+        db.session.commit()
+        lead_id, customer_id = lead.id, customer.id
+
+        response = self.client.post(
+            "/api/leads/bulk", json={"ids": [lead_id], "action": "status", "value": "new"}, headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(db.session.get(Lead, lead_id).status, "new")
         self.assertIsNone(db.session.get(Customer, customer_id))
 
 

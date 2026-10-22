@@ -20,7 +20,7 @@ const suggestions = [
 
 const sourceNames = {
   leads: "Leads", customers: "Customers", tasks: "Tasks", notifications: "Notifications",
-  communications: "Communication", campaigns: "Campaigns", employees: "Employees", workflows: "Workflows",
+  communications: "Customer Communication", campaigns: "Lead Campaigns", employees: "Employees", workflows: "Workflows",
   ai_followups: "AI Follow-ups",
 };
 

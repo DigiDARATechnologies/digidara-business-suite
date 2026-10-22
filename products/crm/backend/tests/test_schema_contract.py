@@ -18,7 +18,7 @@ class SchemaContractTestCase(unittest.TestCase):
             "KEY idx_login_otp_delivery (delivery_status, created_at)",
             "otp_enabled     TINYINT(1) NOT NULL DEFAULT 1",
             "CREATE TABLE IF NOT EXISTS integrations",
-            "UNIQUE KEY uq_integrations_agency_type (agency_id, type)",
+            "UNIQUE KEY uq_integrations_tenant_agency_type (tenant_id, agency_id, type)",
             "'login_otp_template', 'staff_login_otp'",
             "'sender_number', '957554507448611'",
             "conversation_id VARCHAR(64) NULL",

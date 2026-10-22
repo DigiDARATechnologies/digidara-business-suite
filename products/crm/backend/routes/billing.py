@@ -13,6 +13,7 @@ from models.billing import CrmPaymentEvent, CrmPaymentPageIntent, CrmPlan, CrmPl
 from routes.utils import admin_required, current_tenant_id, current_user, log_activity, login_required
 from services import plan_service, razorpay_service
 from services.billing_usage_service import month_summary
+from services.notification_service import notify_all_active_users
 
 bp = Blueprint("billing", __name__, url_prefix="/api/billing")
 
@@ -59,6 +60,8 @@ def plans():
 def subscription():
     tenant = db.session.get(Tenant, current_tenant_id())
     current = plan_service.state(tenant)
+    latest_subscription = CrmSubscription.query.filter_by(tenant_id=tenant.id).order_by(CrmSubscription.id.desc()).first()
+    plan = plan_service.PLANS.get(current["plan_code"], plan_service.PLANS["starter"])
     validation_amounts = {
         code: razorpay_service.checkout_amount_paise(plan["price_paise"], code)
         for code, plan in plan_service.PLANS.items()
@@ -79,6 +82,13 @@ def subscription():
         "payment_validation_amounts_paise": validation_amounts,
         "test_upgrade_enabled": razorpay_service.test_upgrade_enabled(),
         "extra_user_count": max(0, int(getattr(tenant, "extra_user_count", 0) or 0)),
+        "extra_user_price_paise": plan["extra_user_paise"],
+        "seat_added_at": (
+            (latest_subscription.updated_at or latest_subscription.created_at).isoformat()
+            if latest_subscription and latest_subscription.extra_user_count > 0
+            and (latest_subscription.updated_at or latest_subscription.created_at)
+            else None
+        ),
         "provider_usage": month_summary(tenant.id),
     })
 
@@ -465,12 +475,22 @@ def add_seats():
     tenant.current_period_end = period_end
     tenant.subscription_status = "active" if remote_status in _GRANTS_PLAN else _STATUS.get(remote_status, tenant.subscription_status)
     log_activity(current_user().id, "billing_employee_seats_added", "subscription", subscription_row.id, str(additional_users))
+    renewal_text = period_end.strftime("%d %b %Y") if period_end else "your next monthly billing date"
+    notify_all_active_users(
+        tenant.id,
+        "billing_renewal",
+        "Employee seats added",
+        f"{additional_users} employee seat{'s were' if additional_users != 1 else ' was'} added at ₹299 per user/month. "
+        f"The workspace now has {catalog['users'] + total_extra_users} seats and renews on {renewal_text}.",
+    )
     db.session.add_all([subscription_row, tenant])
     db.session.commit()
     return jsonify({
         "message": f"{additional_users} employee seat{'s' if additional_users != 1 else ''} added successfully.",
         "extra_user_count": total_extra_users,
         "user_limit": catalog["users"] + total_extra_users,
+        "seat_added_at": datetime.utcnow().isoformat(),
+        "renewal_date": period_end.isoformat() if period_end else None,
     })
 
 
@@ -531,6 +551,15 @@ def webhook():
         tenant.subscription_status = "active"
         tenant.current_period_end = period_end
         tenant.extra_user_count = max(0, int(sub.extra_user_count or 0))
+        if event.get("event") == "subscription.charged" and sub.extra_user_count > 0:
+            renewal_text = period_end.strftime("%d %b %Y") if period_end else "the next billing cycle"
+            notify_all_active_users(
+                tenant.id,
+                "billing_renewal",
+                "Employee seats renewed",
+                f"{sub.extra_user_count} additional employee seat{'s' if sub.extra_user_count != 1 else ''} "
+                f"at ₹299 per user/month renewed successfully. Next renewal: {renewal_text}.",
+            )
     elif status in _STATUS and tenant.plan_code == sub.plan_code:
         other_active = CrmSubscription.query.filter(
             CrmSubscription.tenant_id == tenant.id, CrmSubscription.status == "active", CrmSubscription.id != sub.id,

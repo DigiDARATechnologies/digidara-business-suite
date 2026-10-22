@@ -470,6 +470,42 @@ def convert_won_lead_to_customer(lead, values=None):
     return customer
 
 
+def remove_reopened_lead_customer(lead):
+    """Reverse the generated customer record when a Won lead is reopened.
+
+    Communication history is moved back to the lead. Customer-only notes and
+    documents are removed because the customer record no longer exists.
+    """
+    customer = Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first()
+    if not customer:
+        return False
+    customer_id = customer.id
+    customer_name = customer.name
+    CampaignRecipient.query.filter_by(tenant_id=lead.tenant_id, customer_id=customer_id).update(
+        {CampaignRecipient.customer_id: None, CampaignRecipient.lead_id: lead.id},
+        synchronize_session=False,
+    )
+    CustomerNote.query.filter_by(tenant_id=lead.tenant_id, customer_id=customer_id).delete(synchronize_session=False)
+    CustomerDocument.query.filter_by(tenant_id=lead.tenant_id, customer_id=customer_id).delete(synchronize_session=False)
+    MessageLog.query.filter_by(
+        tenant_id=lead.tenant_id, recipient_type="customer", recipient_id=customer_id,
+    ).update({MessageLog.recipient_type: "lead", MessageLog.recipient_id: lead.id}, synchronize_session=False)
+    CommunicationSummary.query.filter_by(
+        tenant_id=lead.tenant_id, recipient_type="customer", recipient_id=customer_id,
+    ).update({CommunicationSummary.recipient_type: "lead", CommunicationSummary.recipient_id: lead.id}, synchronize_session=False)
+    db.session.delete(customer)
+    db.session.flush()
+    log_activity(
+        current_user().id,
+        "lead_customer_conversion_reversed",
+        "lead",
+        lead.id,
+        customer_name,
+        f"Lead moved from won to {lead.status}",
+    )
+    return True
+
+
 def score_lead(lead):
     return score_and_apply_lead(lead)
 
@@ -722,6 +758,7 @@ def bulk_update():
         return jsonify({"updated": deleted, "deleted": deleted})
     for lead in rows:
         if action == "status":
+            old_status = lead.status
             lead.status = data.get("value") or lead.status
             if lead.status == "lost":
                 lead.lost_reason = lost_reason
@@ -729,7 +766,10 @@ def bulk_update():
             normalize_lead(lead)
             if lead.status in STOP_STATUSES and lead.status != "won":
                 cancel_followups(lead, f"Lead status stops automation: {lead.status}", current_user().id)
-            convert_won_lead_to_customer(lead)
+            if old_status == "won" and lead.status != "won":
+                remove_reopened_lead_customer(lead)
+            else:
+                convert_won_lead_to_customer(lead)
         elif action == "tag":
             lead.tag = data.get("value") or lead.tag
         elif action == "assign":
@@ -917,6 +957,8 @@ def update(id):
         convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
     elif lead.status == "won":
         convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
+    elif old_status == "won":
+        remove_reopened_lead_customer(lead)
     run_lead_workflows(lead, old_status, lead.status, current_user())
     if old_status != lead.status:
         log_activity(

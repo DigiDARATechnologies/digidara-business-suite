@@ -361,7 +361,38 @@ def otp_response(challenge):
     }
 
 
+def send_login_otp_email(challenge, otp):
+    if not challenge.user.email or not EMAIL_PATTERN.fullmatch(challenge.user.email):
+        return {"ok": False, "skipped": True, "error": "No valid email address is registered."}
+    ttl_minutes = max(1, int(current_app.config["LOGIN_OTP_TTL_SECONDS"] / 60))
+    subject = "Your DigiDARA CRM login code"
+    html = (
+        f"<p>Hello {escape(challenge.user.name or 'there')},</p>"
+        f"<p>Your DigiDARA CRM login code is <strong>{escape(otp)}</strong>.</p>"
+        f"<p>This code expires in {ttl_minutes} minute{'s' if ttl_minutes != 1 else ''}. "
+        "If you did not try to sign in, you can ignore this email.</p>"
+    )
+    result = send_email(
+        challenge.user.email,
+        subject,
+        html,
+        tenant_id=challenge.tenant_id,
+    )
+    return {
+        **result,
+        "delivery_channel": "email",
+        "recipient_hint": masked_email(challenge.user.email),
+    }
+
+
 def send_login_otp(challenge, otp):
+    # Staff accounts use email first. This avoids depending on an approved
+    # WhatsApp authentication template for routine employee access.
+    email_first = challenge.user.role != "admin"
+    email_result = send_login_otp_email(challenge, otp) if email_first else None
+    if email_result and email_result.get("ok"):
+        return email_result
+
     whatsapp = integration_config("whatsapp", tenant_id=challenge.tenant_id)
     trigger = WhatsAppTemplateTrigger.query.filter_by(tenant_id=challenge.tenant_id, event_key="login_otp", enabled=True).first()
     approved = trigger.template if trigger and trigger.template and trigger.template.status == "APPROVED" and trigger.template.category == "AUTHENTICATION" else None
@@ -387,36 +418,25 @@ def send_login_otp(challenge, otp):
         "skipped": True,
         "error": "No registered phone number is available.",
     }
-    if result.get("ok") or not result.get("skipped"):
+    if result.get("ok"):
         return {
             **result,
             "delivery_channel": "whatsapp",
             "recipient_hint": masked_phone(challenge.user.phone),
         }
 
-    # A tenant without WhatsApp credentials can still protect manual staff
-    # login by sending the same short-lived challenge from its configured
-    # Gmail account to the employee email collected during staff creation.
-    ttl_minutes = max(1, int(current_app.config["LOGIN_OTP_TTL_SECONDS"] / 60))
-    if not challenge.user.email or not EMAIL_PATTERN.fullmatch(challenge.user.email):
-        return {"ok": False, "skipped": True, "error": "No valid email address is registered."}
-    subject = "Your DigiDARA CRM login code"
-    html = (
-        f"<p>Hello {escape(challenge.user.name or 'there')},</p>"
-        f"<p>Your DigiDARA CRM login code is <strong>{escape(otp)}</strong>.</p>"
-        f"<p>This code expires in {ttl_minutes} minute{'s' if ttl_minutes != 1 else ''}. "
-        "If you did not try to sign in, you can ignore this email.</p>"
-    )
-    email_result = send_email(
-        challenge.user.email,
-        subject,
-        html,
-        tenant_id=challenge.tenant_id,
-    )
+    # Administrators still prefer WhatsApp, but any synchronous provider
+    # failure now falls back to Gmail instead of ending the login attempt.
+    if email_result is None:
+        email_result = send_login_otp_email(challenge, otp)
+    if email_result.get("ok"):
+        return email_result
     return {
         **email_result,
-        "delivery_channel": "email",
-        "recipient_hint": masked_email(challenge.user.email),
+        "error": (
+            f"Gmail: {email_result.get('error') or 'delivery failed'}; "
+            f"WhatsApp: {result.get('error') or 'delivery failed'}"
+        ),
     }
 
 
@@ -981,7 +1001,8 @@ def login():
     now = datetime.utcnow()
     latest = LoginOtpChallenge.query.filter_by(user_id=user.id, consumed_at=None).order_by(LoginOtpChallenge.created_at.desc()).first()
     if latest:
-        if latest.expires_at > now:
+        staff_needs_email_challenge = user.role != "admin" and latest.delivery_channel != "email"
+        if latest.expires_at > now and not staff_needs_email_challenge:
             # Re-entering valid credentials must not create another challenge,
             # reset the guess budget, or silently send another paid message.
             return jsonify(otp_response(latest)), 202
