@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
    const path=new URL(route.request().url()).pathname;
    if(route.request().method()!=='GET') writes.push(path);
    let body={};
+   if(path.endsWith('/code')) return route.fulfill({json:{code:'TEST-ONLY-CODE',expires_at:'2099-01-01T00:00:00Z'}});
    if(path.endsWith('/auth/me'))body={id:1,full_name:'Guide Reviewer',role:'admin',tenant:{id:7,name:'Test workspace'},permissions:{settings:{view:true,update:true}}};
    else if(path.endsWith('/billing/subscription'))body={status:'exempt',plan_code:'pro',limits:{voice_webhooks:true}};
    else if(path.endsWith('/settings/company'))body={company_name:'Test workspace'};
@@ -83,6 +84,21 @@ const assert = require('node:assert/strict');
     assert.equal(await page.getByRole('tooltip').count(),0);
   }
   assert.deepEqual(writes,[]);
+  for (const [label, name, href] of [
+    ['Voice AI','open Voice AI integration settings','https://voiceai.digidaraaibusiness.com/settings?section=integrations'],
+    ['Automation','open Automation CRM connection','https://automation.digidaraaibusiness.com/dashboard?view=crm-connection']
+  ]) {
+    const section=page.getByRole('region',{name:`${label} connection`,exact:true});
+    assert.equal(await section.getByRole('link',{name}).count(),0);
+    await section.getByRole('button',{name:'Generate connect code',exact:true}).click();
+    const destination=section.getByRole('link',{name});
+    await destination.waitFor();
+    assert.equal(await destination.getAttribute('href'),href);
+    assert.equal(await destination.getAttribute('target'),'_blank');
+    assert.ok((await destination.getAttribute('rel')).includes('noopener'));
+    assert.ok(!href.includes('TEST-ONLY-CODE'));
+  }
+  assert.deepEqual(writes,['/api/integrations/connections/voice-ai/code','/api/integrations/connections/automation/code']);
   assert.deepEqual(errors,[]);
   console.log('PASS: WhatsApp and Connected Products hints, product-specific steps, Escape/outside dismissal, mobile bounds, Meta link, masked token, no writes');
  }finally{await browser.close();}
