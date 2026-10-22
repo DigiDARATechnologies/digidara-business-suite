@@ -136,7 +136,7 @@ def support():
         or current_app.config.get('CRM_ACCOUNT_SMTP_USER')
         or current_app.config.get('SMTP_FROM_EMAIL')
         or current_app.config.get('SMTP_USER')
-        or 'support@digidaratechnologies.com',
+        or 'support@digidaraaiagents.com',
         'policies_approved': bool(current_app.config.get('CRM_POLICIES_APPROVED')),
         'signup_open': bool(current_app.config.get('CRM_SELF_SERVICE_SIGNUP_ENABLED', True)),
     })

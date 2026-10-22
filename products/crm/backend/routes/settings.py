@@ -2,6 +2,7 @@ import base64
 import binascii
 import re
 import json
+from copy import deepcopy
 from urllib.parse import urlparse
 
 from flask import Blueprint, current_app, jsonify, request
@@ -388,6 +389,57 @@ def update_lead_customization():
     log_activity(current_user().id, "updated lead customization", "settings", settings.id, detail)
     db.session.commit()
     return jsonify(clean)
+
+
+@bp.delete("/lead-customization/forms/<string:form_key>")
+@permission_required("settings", "update")
+def delete_lead_form(form_key):
+    settings = row()
+    if current_user().role != "admin":
+        return jsonify({"message": "Only tenant administrators may delete lead forms"}), 403
+    tenant_id = current_tenant_id()
+    previous = config_for_tenant(tenant_id)
+    target = next((form for form in previous.get("forms", []) if form.get("key") == form_key and form.get("enabled", True)), None)
+    if not target:
+        return jsonify({"message": "Lead form not found or already deleted"}), 404
+    if len([form for form in previous.get("forms", []) if form.get("enabled", True)]) <= 1:
+        return jsonify({"message": "Create another form before deleting the last active form"}), 400
+
+    data = request.get_json(silent=True) or {}
+    delete_data = data.get("delete_data") is True
+    payload = data.get("customization") if isinstance(data.get("customization"), dict) else deepcopy(previous)
+    payload = deepcopy(payload)
+    if delete_data:
+        payload["forms"] = [form for form in payload.get("forms", []) if form.get("key") != form_key]
+    else:
+        payload["forms"] = [
+            {**form, "enabled": False} if form.get("key") == form_key else form
+            for form in payload.get("forms", [])
+        ]
+
+    try:
+        clean = validate_config(payload, defaults=previous)
+        definitions_to_preserve = previous if not delete_data else {
+            **previous,
+            "forms": [form for form in previous.get("forms", []) if form.get("key") != form_key],
+        }
+        clean = preserve_definitions(clean, definitions_to_preserve)
+    except (ValueError, TypeError, AttributeError) as exc:
+        return jsonify({"message": str(exc)}), 400
+
+    clean = sync_managed_options(clean, settings)
+    deleted_leads = 0
+    if delete_data:
+        from routes.leads import delete_lead_records
+        leads = Lead.query.filter(Lead.tenant_id == tenant_id, Lead.lead_form_key == form_key).all()
+        deleted_leads = delete_lead_records(leads)
+
+    settings.lead_customization_json = json.dumps(clean, separators=(",", ":"), ensure_ascii=False)
+    detail = f"Deleted lead form {target.get('name', form_key)}"
+    detail += f" and {deleted_leads} associated leads" if delete_data else "; retained existing lead data"
+    log_activity(current_user().id, "deleted lead form", "settings", settings.id, detail)
+    db.session.commit()
+    return jsonify({"configuration": clean, "deleted_leads": deleted_leads, "data_deleted": delete_data})
 
 
 @bp.post("/lead-customization/restore")

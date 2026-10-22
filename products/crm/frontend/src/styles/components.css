@@ -262,7 +262,7 @@
   text-align: left;
   cursor: pointer;
 }
-.sidebar-account-trigger:hover, .sidebar-account-trigger[aria-expanded="true"] { border-color: rgba(49, 87, 213, .36); background: rgba(255, 255, 255, .98); }
+.sidebar-account-trigger[aria-expanded="true"] { border-color: rgba(49, 87, 213, .36); background: rgba(255, 255, 255, .98); }
 .sidebar-account-copy { min-width: 0; display: grid; gap: 3px; }
 .sidebar-account-copy strong, .sidebar-account-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-account-copy strong { color: var(--ink); font-size: 13px; }
@@ -290,7 +290,7 @@
 .account-menu-user span { color: var(--text2); font-size: 11px; font-weight: 700; }
 .account-menu-user small { color: var(--text2); font-size: 10px; }
 .account-menu-section { display: grid; gap: 3px; padding: 8px 0; border-top: 1px solid var(--border); }
-.account-menu-section > a, .account-menu-section > button, .account-help-menu > a {
+.account-menu-section > a, .account-menu-section > button, .account-help-menu > a, .account-help-menu > button {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: center;
@@ -308,7 +308,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.account-menu-section > a:hover, .account-menu-section > button:hover, .account-menu-section > button.active, .account-help-menu > a:hover { color: var(--primary); background: var(--primary-light); }
+.account-menu-section > a:hover, .account-menu-section > button:hover, .account-menu-section > button.active, .account-help-menu > a:hover, .account-help-menu > button:hover { color: var(--primary); background: var(--primary-light); }
 .account-menu-section svg { color: currentColor; }
 .account-menu-chevron { justify-self: end; transition: transform .16s ease; }
 .account-help-wrap > button.active .account-menu-chevron { transform: rotate(180deg); }
@@ -2388,6 +2388,20 @@ body { background: radial-gradient(circle at 85% 0%, rgba(201,162,74,.1), transp
 .form-type-delete:disabled { opacity:.3; }
 .new-form-box { display: grid; gap: 7px; padding: 10px; border: 1px dashed var(--border); border-radius: 10px; background: var(--surface); }
 .new-form-box input { min-width: 0; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--ink); font-size:13px; font-weight:500; }
+.form-delete-confirmation { display: grid; gap: 16px; }
+.form-delete-warning { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 11px; padding: 14px; border: 1px solid color-mix(in srgb, var(--red) 30%, var(--border)); border-radius: 11px; color: var(--red); background: var(--red-light); }
+.form-delete-warning > div { display: grid; gap: 5px; }
+.form-delete-warning strong { color: var(--ink); font-size: 14px; }
+.form-delete-warning p { margin: 0; color: var(--text2); font-size: 12px; line-height: 1.5; }
+.form-delete-data-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 11px; padding: 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface2); cursor: pointer; }
+.form-delete-data-option:has(input:checked) { border-color: color-mix(in srgb, var(--red) 42%, var(--border)); background: color-mix(in srgb, var(--red-light) 70%, var(--surface)); }
+.form-delete-data-option input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--red); }
+.form-delete-data-option span { display: grid; gap: 3px; }
+.form-delete-data-option strong { color: var(--ink); font-size: 13px; }
+.form-delete-data-option small { color: var(--text2); font-size: 11px; line-height: 1.45; }
+.form-delete-actions { display: flex; justify-content: flex-end; gap: 9px; }
+.form-delete-actions .danger-btn { color: #fff; border-color: var(--red); background: var(--red); }
+.form-delete-actions .danger-btn:hover { filter: brightness(.94); }
 .available-field-list { max-height: 420px; overflow: auto; }
 .available-field-list button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px; align-items: center; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text2); text-align: left; cursor: grab; }
 .available-field-list button:hover { border-color: var(--primary); color: var(--primary); }
@@ -5198,6 +5212,126 @@ input[type="radio"]:focus {
 .account-public input,.account-public select { padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; color: inherit; background: transparent; }
 .account-public button { padding: 12px 18px; background: #36217d; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
 .account-public button:disabled { opacity: .6; cursor: default; }
+
+/* Shared CRM legal policies: modal for signed-in users and full page for public links. */
+.legal-policy-backdrop { z-index: 130; padding: 20px; }
+.legal-policy-modal {
+  width: min(760px, 100%);
+  max-height: min(820px, calc(100dvh - 40px));
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  color: var(--text);
+  background: var(--surface-raised);
+  box-shadow: 0 28px 80px rgba(9, 7, 32, .34);
+}
+.legal-policy-modal > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.legal-policy-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface3);
+}
+.legal-policy-tabs button {
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text2);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.legal-policy-tabs button:hover { color: var(--primary); }
+.legal-policy-tabs button.active { color: var(--primary); background: var(--surface-raised); box-shadow: 0 1px 5px rgba(18, 13, 48, .1); }
+.legal-policy-close {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  color: var(--text2);
+  background: transparent;
+  cursor: pointer;
+}
+.legal-policy-close:hover { color: var(--primary); background: var(--primary-light); }
+.legal-policy-scroll { overflow-y: auto; padding: 20px 28px 30px; overscroll-behavior: contain; }
+.legal-policy-document { color: var(--text2); font-size: 14px; line-height: 1.62; }
+.legal-policy-document h1 { margin: 0; color: var(--ink); font-size: clamp(22px, 3vw, 28px); line-height: 1.2; letter-spacing: -.025em; }
+.legal-policy-document .legal-effective-date { margin: 5px 0 24px; color: var(--text3); font-size: 12px; }
+.legal-policy-document section { padding: 0 0 18px; }
+.legal-policy-document section + section { padding-top: 18px; border-top: 1px solid var(--border); }
+.legal-policy-document h2 { margin: 0 0 8px; color: var(--ink); font-size: 15px; line-height: 1.4; }
+.legal-policy-document p { margin: 0; }
+.legal-policy-document ul { margin: 9px 0 0; padding-left: 20px; }
+.legal-policy-document li + li { margin-top: 5px; }
+.legal-policy-document a { color: var(--primary); font-weight: 750; overflow-wrap: anywhere; }
+.legal-public-page {
+  width: min(900px, calc(100% - 32px));
+  margin: 40px auto;
+  padding: 30px 36px 38px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 20px;
+  color: var(--text, #17243a);
+  background: var(--surface, #fff);
+  box-shadow: 0 18px 50px rgba(18, 13, 48, .08);
+}
+.legal-public-page > header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 28px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.legal-public-page > header > a { color: var(--primary); font-size: 16px; font-weight: 850; text-decoration: none; }
+
+@media (max-width: 620px) {
+  .legal-policy-backdrop { align-items: end; padding: 0; }
+  .legal-policy-modal { width: 100%; max-height: calc(100dvh - 24px); border-radius: 20px 20px 0 0; }
+  .legal-policy-modal > header { padding: 12px; }
+  .legal-policy-scroll { padding: 18px 19px 28px; }
+  .legal-policy-tabs button { padding-inline: 9px; font-size: 12px; }
+  .legal-public-page { width: calc(100% - 20px); margin: 10px auto; padding: 20px 18px 28px; }
+  .legal-public-page > header { align-items: flex-start; flex-direction: column; }
+  .legal-public-page .legal-policy-tabs { width: 100%; grid-template-columns: 1fr 1fr; }
+}
+
+/* Authenticated contact-support workspace. */
+.contact-support-page { width: min(100%, 900px); margin-inline: auto; gap: 18px; }
+.contact-support-back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; color: var(--text2); font-size: 13px; font-weight: 800; text-decoration: none; }
+.contact-support-back:hover { color: var(--primary); }
+.contact-support-heading { display: grid; gap: 7px; }
+.contact-support-heading h2 { margin: 0; color: var(--ink); font-size: clamp(30px, 3vw, 42px); letter-spacing: -.045em; }
+.contact-support-heading p { margin: 0; color: var(--text2); font-size: 16px; }
+.contact-support-form { display: grid; gap: 17px; }
+.contact-support-form > label, .contact-support-person label { display: grid; gap: 7px; color: var(--text2); font-size: 12px; font-weight: 800; }
+.contact-support-person { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.contact-support-form input, .contact-support-form select, .contact-support-form textarea { width: 100%; border-color: var(--border); background: var(--surface2); }
+.contact-support-form textarea { min-height: 190px; resize: vertical; line-height: 1.55; }
+.bug-report-context-note { margin: -2px 0 0; color: var(--text2); font-size: 12px; line-height: 1.5; }
+.contact-support-send { display: grid; gap: 14px; padding: 17px 19px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface2); }
+.contact-support-send > div:first-child { display: flex; align-items: flex-start; gap: 10px; color: var(--text2); }
+.contact-support-send > div:first-child svg { flex: 0 0 auto; margin-top: 1px; color: var(--primary); }
+.contact-support-send p { margin: 0; line-height: 1.5; }
+.contact-support-send strong { color: var(--ink); overflow-wrap: anywhere; }
+.contact-support-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.contact-support-actions .btn { min-height: 44px; text-decoration: none; }
+@media (max-width: 620px) {
+  .contact-support-person { grid-template-columns: 1fr; }
+  .contact-support-heading h2 { font-size: 30px; }
+  .contact-support-actions { display: grid; grid-template-columns: 1fr; }
+  .contact-support-actions .btn { width: 100%; }
+}
 .account-public nav { margin-top: 24px; }
 .account-public a { color: #6045ad; text-decoration: underline; }
 .account-public .support-email-link { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 14px; border-radius: 8px; background: #6045ad; color: #fff; font-weight: 700; text-decoration: none; }
@@ -5232,15 +5366,15 @@ input[type="radio"]:focus {
 .extra-user-billing-card label > span, .extra-user-total > span { color: var(--text2); font-size: 12px; font-weight: 700; }
 .extra-user-billing-card select { min-height: 42px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); }
 .extra-user-total strong { font-size: 20px; }
-.billing-plan-name { margin: 0; color: var(--primary, #0f766e); font-size: clamp(58px, 5vw, 78px); font-weight: 950; letter-spacing: -.055em; line-height: .94; text-shadow: 0 2px 10px color-mix(in srgb, var(--primary, #0f766e) 14%, transparent); }
-.billing-plan h3 { margin: 4px 0 0; font-size: 15px; }
-.billing-plan > p:not(.billing-price) { margin: 0; color: var(--text2); line-height: 1.55; }
-.billing-plan ul { margin: 0; padding: 0; list-style: none; color: var(--text2); font-size: 14px; line-height: 1.55; flex: 1; }
+.billing-plan-name { margin: 0; color: var(--primary, #0f766e); font-size: clamp(28px, 2vw, 32px); font-weight: 950; letter-spacing: -.03em; line-height: 1.08; text-shadow: 0 2px 10px color-mix(in srgb, var(--primary, #0f766e) 14%, transparent); }
+.billing-plan h3 { margin: 4px 0 0; font-size: 17px; }
+.billing-plan > p:not(.billing-price) { margin: 0; color: var(--text2); font-size: 15px; line-height: 1.6; }
+.billing-plan ul { margin: 0; padding: 0; list-style: none; color: var(--text2); font-size: 16px; line-height: 1.6; flex: 1; }
 .billing-plan li { position: relative; padding: 5px 0 5px 28px; }
 .billing-plan li::before { content: "✓"; position: absolute; left: 0; top: 5px; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; color: #fff; background: #d5a331; font-size: 12px; font-weight: 900; }
 .billing-plan.recommended li::before { background: var(--primary, #0f766e); }
-.billing-price { width: 100%; margin: 14px 0 18px; padding: 0; border: 0; border-radius: 0; color: #8a5800; background: transparent; box-shadow: none; font-size: 76px; font-weight: 950; letter-spacing: -.055em; line-height: .9; white-space: nowrap; }
-.billing-price small { margin-left: 8px; font-size: 18px; font-weight: 800; letter-spacing: 0; color: var(--text2); }
+.billing-price { width: 100%; margin: 14px 0 18px; padding: 0; border: 0; border-radius: 0; color: #8a5800; background: transparent; box-shadow: none; font-size: 36px; font-weight: 950; letter-spacing: -.035em; line-height: 1; white-space: nowrap; }
+.billing-price small { margin-left: 8px; font-size: 16px; font-weight: 800; letter-spacing: 0; color: var(--text2); }
 .billing-policy-grid { display: flex; justify-content: center; }
 .billing-policy-card { display: flex; align-items: flex-start; gap: 14px; width: min(100%, 720px); padding: 16px 18px; border: 1px solid rgba(213, 163, 49, .65); }
 .billing-policy-card h3 { margin: 1px 0 5px; text-transform: uppercase; letter-spacing: .035em; }
@@ -5250,7 +5384,7 @@ input[type="radio"]:focus {
 @media (max-width: 1050px) { .billing-plans { grid-template-columns: 1fr; } .billing-plan { min-height: 0; } }
 @media (max-width: 760px) { .billing-catalog-head { flex-direction: column; } }
 @media (max-width: 1050px) { .extra-user-billing-card { grid-template-columns: 1fr 1fr; } .extra-user-billing-card > div:first-child { grid-column: 1 / -1; } }
-@media (max-width: 620px) { .billing-price { font-size: 56px; } .extra-user-billing-card { grid-template-columns: 1fr; } .extra-user-billing-card > div:first-child { grid-column: 1; } }
+@media (max-width: 620px) { .billing-price { font-size: 30px; } .extra-user-billing-card { grid-template-columns: 1fr; } .extra-user-billing-card > div:first-child { grid-column: 1; } }
 
 .razorpay-payment-page-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-color: rgba(46, 42, 107, .22); background: linear-gradient(135deg, rgba(46, 42, 107, .08), rgba(39, 174, 96, .06)); }
 .razorpay-payment-page-card > div { max-width: 680px; }

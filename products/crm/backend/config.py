@@ -213,7 +213,7 @@ class Config:
     CRM_ACCOUNT_SMTP_FROM_EMAIL = os.getenv("CRM_ACCOUNT_SMTP_FROM_EMAIL", "")
     CRM_SELF_SERVICE_SIGNUP_ENABLED = os.getenv("CRM_SELF_SERVICE_SIGNUP_ENABLED", "1") == "1"
     SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", "")
-    CRM_SUPPORT_EMAIL = os.getenv("CRM_SUPPORT_EMAIL") or "support@digidaratechnologies.com"
+    CRM_SUPPORT_EMAIL = os.getenv("CRM_SUPPORT_EMAIL") or "support@digidaraaiagents.com"
     CRM_POLICIES_APPROVED = os.getenv("CRM_POLICIES_APPROVED", "0") == "1"
     SMTP_HOST = os.getenv("SMTP_HOST", "")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconArrowDown, IconArrowUp, IconEye, IconGripVertical, IconLock, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowDown, IconArrowUp, IconEye, IconGripVertical, IconLock, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
 import Badge from "../UI/Badge.jsx";
 import Button from "../UI/Button.jsx";
 import ContextHelp from "../UI/ContextHelp.jsx";
 import { AddCustomField, CustomFieldSettings } from "./CustomFieldEditor.jsx";
 import CustomFields from "../shared/CustomFields.jsx";
+import Modal from "../UI/Modal.jsx";
 
 const mandatoryKeys = ["name", "phone", "email", "source", "status", "city", "notes", "lead_type"];
+const newFormMandatoryKeys = ["name", "phone", "email", "source", "status", "city", "notes"];
 const excludedBuilderKeys = new Set(["lead_category", "created_at"]);
 const settingsManagedOptionKeys = new Set(["course_name", "internship_name", "business_requirement"]);
 const protectedStageKeys = new Set(["new", "won", "lost"]);
@@ -39,7 +41,7 @@ function cloneField(field) {
   };
 }
 
-export default function LeadCustomizationEditor({ value, savedValue, onChange, onSave, onCancel, onRestore, saving, canEdit }) {
+export default function LeadCustomizationEditor({ value, savedValue, onChange, onSave, onDeleteForm, onCancel, onRestore, saving, canEdit }) {
   const [panel, setPanel] = useState("forms");
   const [selectedKey, setSelectedKey] = useState(value?.forms?.[0]?.key || "");
   const [newFormName, setNewFormName] = useState("");
@@ -51,12 +53,16 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
   const [draggedStage, setDraggedStage] = useState(null);
   const [drag, setDrag] = useState(null);
   const [previewValues, setPreviewValues] = useState({});
-  const protectedKeys = value?.business_neutral ? ["name", "phone"] : mandatoryKeys;
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteAssociatedData, setDeleteAssociatedData] = useState(false);
   const storedForms = value?.forms || [];
   // Inactive forms are soft-deleted: keep them in saved configuration so
   // historical records retain their form definition, but omit them from UI.
   const forms = storedForms.filter((form) => form.enabled !== false);
   const selected = forms.find((form) => form.key === selectedKey) || forms[0];
+  const protectedKeys = selected?.kind === "generic" && !selected?.is_default
+    ? newFormMandatoryKeys
+    : value?.business_neutral ? ["name", "phone"] : mandatoryKeys;
   const selectedFields = (selected?.fields || []).filter((field) => field.active !== false);
   const archivedFields = (selected?.fields || []).filter((field) => field.active === false);
   useEffect(() => {
@@ -113,7 +119,7 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
     const name = newFormName.trim();
     if (!name) return;
     const key = stableFormKey(name, storedForms);
-    const mandatory = protectedKeys.map((mandatoryKey) => cloneField(catalog.find((field) => field.key === mandatoryKey) || { key: mandatoryKey, label: mandatoryKey.replaceAll("_", " ") }));
+    const mandatory = newFormMandatoryKeys.map((mandatoryKey) => cloneField(catalog.find((field) => field.key === mandatoryKey) || { key: mandatoryKey, label: mandatoryKey.replaceAll("_", " ") }));
     onChange({ ...value, forms: [...storedForms, { key, name, description: "", enabled: true, kind: "generic", is_default: false, fields: mandatory }] });
     setSelectedKey(key);
     setNewFormName("");
@@ -121,10 +127,31 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
   const removeForm = (formKey = selected?.key) => {
     const target = forms.find((form) => form.key === formKey);
     if (!canEdit || forms.length <= 1 || !target) return;
-    if (!window.confirm(`Delete the ${target.name} form? Existing leads will keep their saved data.`)) return;
-    const nextVisibleForms = forms.filter((form) => form.key !== formKey);
-    if (selectedKey === formKey) setSelectedKey(nextVisibleForms[0]?.key || "");
-    onChange({ ...value, forms: storedForms.map((form) => form.key === formKey ? { ...form, enabled: false } : form) });
+    setDeleteAssociatedData(false);
+    setDeleteTarget(target);
+  };
+  const confirmRemoveForm = async () => {
+    if (!deleteTarget || saving) return;
+    const nextVisibleForms = forms.filter((form) => form.key !== deleteTarget.key);
+    const next = {
+      ...value,
+      forms: deleteAssociatedData
+        ? storedForms.filter((form) => form.key !== deleteTarget.key)
+        : storedForms.map((form) => form.key === deleteTarget.key ? { ...form, enabled: false } : form),
+    };
+    const wasPublished = savedValue?.forms?.some((form) => form.key === deleteTarget.key);
+    if (!wasPublished) {
+      onChange({ ...value, forms: storedForms.filter((form) => form.key !== deleteTarget.key) });
+      if (selectedKey === deleteTarget.key) setSelectedKey(nextVisibleForms[0]?.key || "");
+      setDeleteTarget(null);
+      setDeleteAssociatedData(false);
+      return;
+    }
+    const saved = await onDeleteForm(deleteTarget.key, deleteAssociatedData, next);
+    if (!saved) return;
+    if (selectedKey === deleteTarget.key) setSelectedKey(nextVisibleForms[0]?.key || "");
+    setDeleteTarget(null);
+    setDeleteAssociatedData(false);
   };
   const fieldDrag = (index) => ({
     draggable: canEdit,
@@ -270,6 +297,14 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
         <div className="preview-form"><CustomFields fields={selectedFields.filter((field) => field.type !== "readonly")} values={previewValues} onChange={(key, next) => setPreviewValues({ ...previewValues, [key]: next })} /></div>
       </aside>
     </div>}
+
+    <Modal open={Boolean(deleteTarget)} title={`Delete ${deleteTarget?.name || "form"}?`} onClose={() => { if (!saving) { setDeleteTarget(null); setDeleteAssociatedData(false); } }}>
+      <div className="form-delete-confirmation">
+        <div className="form-delete-warning"><IconAlertTriangle size={22} /><div><strong>{deleteAssociatedData ? "This will permanently delete the form and its data." : "The form will be removed from future use."}</strong><p>{deleteAssociatedData ? "Every lead created with this form and its associated CRM data will be permanently deleted. This cannot be undone." : "Existing leads, table columns and saved values will remain available. Only this form will be hidden."}</p></div></div>
+        <label className="form-delete-data-option"><input type="checkbox" checked={deleteAssociatedData} onChange={(event) => setDeleteAssociatedData(event.target.checked)} /><span><strong>Also delete the form data</strong><small>Permanently delete all leads and associated records created with this form.</small></span></label>
+        <div className="form-delete-actions"><Button type="button" variant="ghost" disabled={saving} onClick={() => { setDeleteTarget(null); setDeleteAssociatedData(false); }}>Cancel</Button><button type="button" className={`btn ${deleteAssociatedData ? "danger-btn" : "primary"}`} disabled={saving} onClick={confirmRemoveForm}>{saving ? "Deleting..." : deleteAssociatedData ? "Delete form and data" : "Delete form"}</button></div>
+      </div>
+    </Modal>
 
     {panel === "table_columns" && <SimpleDragList rows={value.table_columns} canEdit={canEdit} onChange={(rows) => onChange({ ...value, table_columns: rows, forms: value.forms.map((form) => ({ ...form, fields: form.fields.map((field) => field.key.startsWith("cf_") ? { ...field, show_table: rows.find((column) => column.key === field.key)?.visible ?? field.show_table } : field) })) })} mode="columns" />}
     {panel === "sources" && <div className="choice-editor source-choice-editor"><div className="drag-instruction"><IconGripVertical size={19} /><span><strong>Manage lead sources</strong><small>Add, rename, reorder or remove the choices your team sees in lead forms.</small></span></div>{canEdit && <div className="choice-add source-choice-add"><div><span>Add a new source</span><input value={sourceName} onChange={(event) => { setSourceName(event.target.value); if (sourceError) setSourceError(""); }} placeholder="Example: Instagram" maxLength={80} aria-invalid={Boolean(sourceError)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addSource(); } }} />{sourceError && <small role="alert">{sourceError}</small>}</div><Button type="button" disabled={saving || !sourceName.trim()} onClick={addSource}><IconPlus size={16} />{saving ? "Saving..." : "Add source"}</Button></div>}{value.sources.map((source, index) => <div className="choice-row source-choice-row" key={source.key}><div className="drag-handle"><IconGripVertical size={18} /><span>{index + 1}</span></div><code title={source.key}>{source.key}</code><label className="choice-label"><span>Display name</span><input disabled={!canEdit} value={source.label} maxLength={80} onChange={(event) => updateChoice("sources", index, { label: event.target.value })} /></label><label className="compact-check"><input disabled={!canEdit} type="checkbox" checked={source.active} onChange={(event) => updateChoice("sources", index, { active: event.target.checked })} />Active</label><MoveButtons index={index} length={value.sources.length} disabled={!canEdit} onMove={(offset) => moveChoice("sources", index, offset)} /><button type="button" className="choice-delete" disabled={!canEdit || saving || value.sources.length <= 1} title={value.sources.length <= 1 ? "Keep at least one source" : `Remove ${source.label}`} aria-label={`Remove ${source.label}`} onClick={() => removeSource(index)}><IconTrash size={16} /></button></div>)}</div>}

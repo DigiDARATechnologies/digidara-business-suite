@@ -17,14 +17,16 @@ import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { can, roleLabel } from "../../permissions.js";
 import { nextPlanCode, planName } from "../../planAccess.js";
+import { LegalPolicyModal } from "../legal/LegalPolicies.jsx";
 import ProfileAvatar from "./ProfileAvatar.jsx";
 
 export default function AccountMenu() {
   const { user, subscription, logout } = useAuth();
-  const pathname = useLocation().pathname;
+  const location = useLocation();
   const menuRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [legalPolicy, setLegalPolicy] = useState(null);
   const upgradePlan = nextPlanCode(subscription);
 
   useEffect(() => {
@@ -52,14 +54,20 @@ export default function AccountMenu() {
   useEffect(() => {
     setOpen(false);
     setHelpOpen(false);
-  }, [pathname]);
+  }, [location.pathname, location.search]);
 
   const openProfile = () => {
     setOpen(false);
     window.dispatchEvent(new CustomEvent("crm:open-profile"));
   };
 
-  return <div className="sidebar-account-wrap" ref={menuRef}>
+  const openLegalPolicy = (policy) => {
+    setOpen(false);
+    setHelpOpen(false);
+    setLegalPolicy(policy);
+  };
+
+  return <><div className="sidebar-account-wrap" ref={menuRef}>
     {open && <div className="account-menu sidebar-account-menu" role="menu" aria-label="Account menu">
       <div className="account-menu-user">
         <ProfileAvatar user={user} className="account-menu-avatar" />
@@ -76,11 +84,11 @@ export default function AccountMenu() {
           <Link to="/support" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
           <Link to="/support" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
           <div className="account-menu-divider" />
-          <a href="mailto:support@digidaratechnologies.com?subject=DigiDARA%20CRM%20support%20request" role="menuitem"><IconMail size={18} /><span>Contact Support</span></a>
-          <Link to="/terms" role="menuitem"><IconFileDescription size={18} /><span>Terms of Service</span></Link>
-          <Link to="/privacy" role="menuitem"><IconShield size={18} /><span>Privacy Policy</span></Link>
+          <Link to="/contact-support" role="menuitem"><IconMail size={18} /><span>Contact Support</span></Link>
+          <button type="button" role="menuitem" onClick={() => openLegalPolicy("terms")}><IconFileDescription size={18} /><span>Terms of Service</span></button>
+          <button type="button" role="menuitem" onClick={() => openLegalPolicy("privacy")}><IconShield size={18} /><span>Privacy Policy</span></button>
           <div className="account-menu-divider" />
-          <a href="mailto:support@digidaratechnologies.com?subject=DigiDARA%20CRM%20bug%20report" role="menuitem"><IconBug size={18} /><span>Report a Bug</span></a>
+          <Link to="/contact-support?topic=bug" role="menuitem"><IconBug size={18} /><span>Report a Bug</span></Link>
         </div>}
       </div>
       <div className="account-menu-section">
@@ -92,5 +100,5 @@ export default function AccountMenu() {
       <span className="sidebar-account-copy"><strong>{user.name}</strong><small>{user.role_label || roleLabel(user.permission_role || user.role)} · {user.tenant?.name || "Workspace"}</small></span>
       <IconChevronRight className="sidebar-account-trigger-chevron" size={18} />
     </button>
-  </div>;
+  </div><LegalPolicyModal open={Boolean(legalPolicy)} activePolicy={legalPolicy || "terms"} onPolicyChange={setLegalPolicy} onClose={() => setLegalPolicy(null)} /></>;
 }

@@ -10,6 +10,7 @@ import Modal from "../UI/Modal.jsx";
 import { readProfileImage } from "../../utils/profileImage.js";
 import { can } from "../../permissions.js";
 import { nextPlanCode, planName } from "../../planAccess.js";
+import { LegalPolicyModal } from "../legal/LegalPolicies.jsx";
 
 const titles = {
   dashboard: ["Business Control Centre", "Admin workspace"],
@@ -20,6 +21,7 @@ const titles = {
   "ai-chat": ["AI chat", "Ask questions about your live CRM database"],
   campaigns: ["Campaigns", "Run WhatsApp and email outreach"],
   communication: ["Customer communication", "Send individual or bulk WhatsApp messages to customers"],
+  "contact-support": ["Contact support", "Get help from the DigiDARA support team"],
   whatsapp: ["WhatsApp messages", "Read bot conversations and AI summaries by contact"],
   reports: ["Reports", "Conversion, demand, sources and team accountability"],
   employees: ["Employees", "Team access, departments and permissions"],
@@ -32,10 +34,13 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   const maySearch = can(user, "dashboard", "view");
   const mayViewNotifications = can(user, "notifications", "view");
   const mayUpdateNotifications = can(user, "notifications", "update");
-  const pathname = useLocation().pathname;
+  const location = useLocation();
+  const pathname = location.pathname;
   const key = pathname === "/communication/whatsapp" ? "whatsapp" : pathname.split("/")[1] || "dashboard";
-  const [title, configuredSubtitle] = titles[key] || titles.dashboard;
-  const subtitle = key === "dashboard"
+  const [configuredTitle, configuredSubtitle] = titles[key] || titles.dashboard;
+  const bugReportOpen = key === "contact-support" && new URLSearchParams(location.search).get("topic") === "bug";
+  const title = bugReportOpen ? "Report a bug" : configuredTitle;
+  const subtitle = bugReportOpen ? "Send a technical issue to DigiDARA support" : key === "dashboard"
     ? `${user.tenant?.name || "CRM"} · ${user.role_label || "Workspace"}`
     : configuredSubtitle;
   const [notifications, setNotifications] = useState([]);
@@ -46,6 +51,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   const profileInputRef = useRef(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [legalPolicy, setLegalPolicy] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileUploading, setProfileUploading] = useState(false);
   const [profileToast, setProfileToast] = useState(null);
@@ -116,7 +122,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
   useEffect(() => {
     setAccountOpen(false);
     setHelpOpen(false);
-  }, [pathname]);
+  }, [pathname, location.search]);
 
   useEffect(() => {
     const openProfile = () => setProfileOpen(true);
@@ -296,11 +302,11 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
               <Link to="/support" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
               <Link to="/support" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
               <div className="account-menu-divider" />
-              <a href="mailto:support@digidaratechnologies.com?subject=DigiDARA%20CRM%20support%20request" role="menuitem"><IconMail size={18} /><span>Contact Support</span></a>
-              <Link to="/terms" role="menuitem"><IconFileDescription size={18} /><span>Terms of Service</span></Link>
-              <Link to="/privacy" role="menuitem"><IconShield size={18} /><span>Privacy Policy</span></Link>
+              <Link to="/contact-support" role="menuitem"><IconMail size={18} /><span>Contact Support</span></Link>
+              <button type="button" role="menuitem" onClick={() => { setAccountOpen(false); setHelpOpen(false); setLegalPolicy("terms"); }}><IconFileDescription size={18} /><span>Terms of Service</span></button>
+              <button type="button" role="menuitem" onClick={() => { setAccountOpen(false); setHelpOpen(false); setLegalPolicy("privacy"); }}><IconShield size={18} /><span>Privacy Policy</span></button>
               <div className="account-menu-divider" />
-              <a href="mailto:support@digidaratechnologies.com?subject=DigiDARA%20CRM%20bug%20report" role="menuitem"><IconBug size={18} /><span>Report a Bug</span></a>
+              <Link to="/contact-support?topic=bug" role="menuitem"><IconBug size={18} /><span>Report a Bug</span></Link>
             </div>}
           </div>
           <div className="account-menu-section">
@@ -334,6 +340,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
           </form>
         </div>
       </Modal>
+      <LegalPolicyModal open={Boolean(legalPolicy)} activePolicy={legalPolicy || "terms"} onPolicyChange={setLegalPolicy} onClose={() => setLegalPolicy(null)} />
       <Toast toast={profileToast} />
     </header>
   );

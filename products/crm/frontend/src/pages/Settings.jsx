@@ -238,6 +238,29 @@ export default function Settings() {
     }
   }
 
+  async function deleteLeadForm(formKey, deleteData, nextCustomization) {
+    setSaving("lead_customization");
+    try {
+      const { data } = await api.delete(`/settings/lead-customization/forms/${encodeURIComponent(formKey)}`, {
+        data: { delete_data: deleteData, customization: { ...nextCustomization, setup_complete: true } },
+      });
+      setLeadCustomization(data.configuration);
+      setSavedLeadCustomization(data.configuration);
+      setToast({
+        type: "success",
+        message: deleteData
+          ? `Form and ${data.deleted_leads} associated lead${data.deleted_leads === 1 ? "" : "s"} deleted`
+          : "Form deleted; existing lead data was preserved",
+      });
+      return data.configuration;
+    } catch (error) {
+      notifyError(error, "Form could not be deleted", setToast);
+      return null;
+    } finally {
+      setSaving("");
+    }
+  }
+
   async function restoreLeadCustomization() {
     setSaving("lead_customization");
     try {
@@ -470,6 +493,7 @@ export default function Settings() {
             savedValue={savedLeadCustomization}
             onChange={setLeadCustomization}
             onSave={saveLeadCustomization}
+            onDeleteForm={deleteLeadForm}
             onCancel={(saved) => setLeadCustomization(structuredClone(saved))}
             onRestore={restoreLeadCustomization}
             saving={saving === "lead_customization"}

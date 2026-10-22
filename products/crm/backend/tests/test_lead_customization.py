@@ -495,6 +495,62 @@ class LeadCustomizationTestCase(unittest.TestCase):
         filtered = self.client.get("/api/leads/?form_key=product_enquiry", headers=self.headers_a).get_json()
         self.assertEqual(filtered["total"], 1)
 
+    def test_delete_form_preserves_records_and_stays_deleted_after_reload(self):
+        saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=self.product_form()).get_json()
+        created = self.create_product_lead().get_json()
+        product = next(form for form in saved["forms"] if form["key"] == "product_enquiry")
+        product["enabled"] = False
+
+        response = self.client.delete(
+            "/api/settings/lead-customization/forms/product_enquiry",
+            headers=self.headers_a,
+            json={"delete_data": False, "customization": saved},
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["deleted_leads"], 0)
+        self.assertFalse(next(form for form in response.get_json()["configuration"]["forms"] if form["key"] == "product_enquiry")["enabled"])
+        reloaded = self.config(self.headers_a)
+        self.assertFalse(next(form for form in reloaded["forms"] if form["key"] == "product_enquiry")["enabled"])
+        self.assertIsNotNone(db.session.get(Lead, created["id"]))
+
+    def test_delete_form_and_data_is_tenant_scoped_and_permanent(self):
+        saved = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=self.product_form()).get_json()
+        created = self.create_product_lead().get_json()
+        other = Lead(tenant_id=2, name="Other tenant product lead", phone="9000000099", service="Product", lead_form_key="product_enquiry")
+        db.session.add(other)
+        db.session.commit()
+        other_id = other.id
+        saved["forms"] = [form for form in saved["forms"] if form["key"] != "product_enquiry"]
+
+        response = self.client.delete(
+            "/api/settings/lead-customization/forms/product_enquiry",
+            headers=self.headers_a,
+            json={"delete_data": True, "customization": saved},
+        )
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["deleted_leads"], 1)
+        self.assertNotIn("product_enquiry", {form["key"] for form in self.config(self.headers_a)["forms"]})
+        self.assertIsNone(db.session.get(Lead, created["id"]))
+        self.assertIsNotNone(db.session.get(Lead, other_id))
+
+    def test_new_generic_forms_preserve_seven_mandatory_fields(self):
+        config = self.config(self.headers_a)
+        config["forms"].append({
+            "key": "minimal_form", "name": "Minimal Form", "description": "",
+            "enabled": True, "kind": "generic", "is_default": False,
+            "fields": [{"key": "name", "label": "Name", "type": "text", "visible": True, "required": True, "options": []}],
+        })
+
+        response = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config)
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        form = next(item for item in response.get_json()["forms"] if item["key"] == "minimal_form")
+        mandatory = {"name", "phone", "email", "source", "status", "city", "notes"}
+        self.assertTrue(mandatory.issubset({field["key"] for field in form["fields"]}))
+        self.assertTrue(all(field["required"] for field in form["fields"] if field["key"] in mandatory))
+
     def test_hidden_or_removed_field_value_is_not_deleted(self):
         config = self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=self.product_form()).get_json()
         created = self.create_product_lead().get_json()

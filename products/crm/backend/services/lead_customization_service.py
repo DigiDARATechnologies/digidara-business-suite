@@ -8,6 +8,7 @@ from models import CompanySettings
 
 
 MANDATORY_KEYS = {"name", "phone", "email", "source", "status", "city", "notes", "lead_type"}
+NEW_FORM_MANDATORY_KEYS = {"name", "phone", "email", "source", "status", "city", "notes"}
 REQUIRED_STATUS_KEYS = ("new", "won", "lost")
 FORM_KINDS = {"course", "internship", "business", "generic"}
 
@@ -474,8 +475,9 @@ def _clean_options(value):
     return result
 
 
-def _validate_fields(incoming, defaults=None, neutral=False):
+def _validate_fields(incoming, defaults=None, neutral=False, mandatory_keys=None):
     incoming = incoming if isinstance(incoming, list) else (defaults or [])
+    required_keys = set(mandatory_keys) if mandatory_keys is not None else ({"name", "phone"} if neutral else MANDATORY_KEYS)
     if len(incoming) > 100:
         raise ValueError("Each form supports up to 100 fields")
     rows, seen = [], set()
@@ -491,12 +493,12 @@ def _validate_fields(incoming, defaults=None, neutral=False):
             continue
         seen.add(key)
         definition = FIELD_MAP[key]
-        mandatory = key in ({"name", "phone"} if neutral else MANDATORY_KEYS)
+        mandatory = key in required_keys
         rows.append({"key": key, "label": _clean_label(item.get("label"), definition["label"]), "type": definition["type"],
                      "visible": True if mandatory else bool(item.get("visible", True)), "required": True if mandatory else bool(item.get("required", False)),
                      "placeholder": str(item.get("placeholder") or "").strip()[:120], "options": _clean_options(item.get("options"))})
     fallback_by_key = {item["key"]: item for item in (defaults or [])}
-    for key in ({"name", "phone"} if neutral else MANDATORY_KEYS):
+    for key in required_keys:
         if key not in seen:
             rows.append(deepcopy(fallback_by_key.get(key) or _field(key)))
     validate_conditions(rows)
@@ -559,9 +561,11 @@ def validate_config(payload, defaults=None):
         kind = str(item.get("kind") or base.get("kind") or "generic")
         if kind not in FORM_KINDS or (not base and kind != "generic"):
             kind = "generic"
+        is_default = bool(base.get("is_default", False))
+        form_mandatory_keys = NEW_FORM_MANDATORY_KEYS if kind == "generic" and not is_default else None
         forms.append({"key": key, "name": _clean_label(item.get("name"), base.get("name") or key.replace("_", " ").title(), 120),
                       "description": str(item.get("description") or base.get("description") or "").strip()[:240], "enabled": bool(item.get("enabled", True)),
-                      "kind": kind, "is_default": bool(base.get("is_default", False)), "fields": _validate_fields(item.get("fields"), base.get("fields"), neutral=neutral)})
+                      "kind": kind, "is_default": is_default, "fields": _validate_fields(item.get("fields"), base.get("fields"), neutral=neutral, mandatory_keys=form_mandatory_keys)})
     if not forms:
         raise ValueError("Keep at least one lead form")
     if not any(form["enabled"] for form in forms):
