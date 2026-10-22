@@ -1,11 +1,25 @@
 import { IconExternalLink, IconInfoCircle } from "@tabler/icons-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import "./WhatsAppSetupGuide.css";
 
 export function WhatsAppFieldHelp({ label, children }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const root = useRef(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const position = () => {
+      const tooltip = root.current?.querySelector('[role="tooltip"]');
+      if (!tooltip) return;
+      tooltip.style.marginLeft = "0px";
+      const rect = tooltip.getBoundingClientRect();
+      const shift = Math.max(12 - rect.left, Math.min(0, document.documentElement.clientWidth - 12 - rect.right));
+      tooltip.style.marginLeft = `${shift}px`;
+    };
+    position();
+    window.addEventListener("resize", position);
+    return () => window.removeEventListener("resize", position);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const close = (event) => { if (!root.current?.contains(event.target)) setOpen(false); };

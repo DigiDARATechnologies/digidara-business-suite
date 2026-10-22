@@ -40,6 +40,20 @@ const assert = require('node:assert/strict');
   await page.getByRole('tooltip').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('tooltip').count(),0);
+  for (const width of [1920, 1024]) {
+    await page.setViewportSize({width,height:1080});
+    for (const label of ['Connected Products','Voice AI','Automation']) {
+      const button=page.getByRole('button',{name:`Help for ${label}`,exact:true});
+      await button.hover();
+      const tip=page.getByRole('tooltip');
+      await tip.waitFor();
+      const icon=await button.boundingBox();
+      const box=await tip.boundingBox();
+      assert.ok(Math.abs(box.x-icon.x)<2, `${label}: hint must start at icon`);
+      assert.ok(Math.abs(box.y-(icon.y+icon.height))<2, `${label}: hint must be below icon`);
+      await page.mouse.move(0,0);
+    }
+  }
   await page.setViewportSize({width:390,height:844});
   await page.mouse.move(0,0);
   await help.last().click();
