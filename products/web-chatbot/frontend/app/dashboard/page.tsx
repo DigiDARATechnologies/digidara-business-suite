@@ -109,6 +109,7 @@ export default function DashboardPage() {
         refreshUsage(sessionToken);
         // Back from Instagram login: reopen that agent's Connect step so it can finish the connection.
         const params = new URLSearchParams(window.location.search);
+        if (params.get("view") === "crm-connection") setView("crm-connection");
         if (params.get("code") || params.get("error")) {
           const state = params.get("state") || "";
           const isMessenger = state.startsWith("fbm_");
