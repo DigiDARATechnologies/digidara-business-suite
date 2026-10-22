@@ -1,0 +1,60 @@
+// Mocked local Settings check; no Meta authorization or real credentials.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+(async () => {
+ const browser=await chromium.launch({headless:true,channel:process.env.BROWSER_CHANNEL || 'msedge'});
+ try {
+  const page=await browser.newPage();
+  const errors=[]; const writes=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('http://127.0.0.1:5002/api/**',route=>{
+   const path=new URL(route.request().url()).pathname;
+   if(route.request().method()!=='GET') writes.push(path);
+   let body={};
+   if(path.endsWith('/auth/me'))body={id:1,full_name:'Guide Reviewer',role:'admin',tenant:{id:7,name:'Test workspace'},permissions:{settings:{view:true,update:true}}};
+   else if(path.endsWith('/billing/subscription'))body={status:'exempt',plan_code:'pro'};
+   else if(path.endsWith('/settings/company'))body={company_name:'Test workspace'};
+   else if(path.endsWith('/settings/integrations'))body={whatsapp:{configured:false},gmail:{},google_reviews:{}};
+   else if(path.endsWith('/settings/employee-options'))body={branches:[],departments:[]};
+   else if(path.endsWith('/integrations/connections'))body={items:[]};
+   else if(path.includes('notifications'))body={items:[],unread_count:0};
+   return route.fulfill({json:body});
+  });
+  await page.goto(process.env.TEST_URL || 'http://127.0.0.1:5177/settings');
+  const link=page.getByRole('link',{name:'Open Meta App Dashboard'});
+  await link.waitFor();
+  assert.equal(await link.getAttribute('href'),'https://developers.facebook.com/apps/');
+  assert.equal(await link.getAttribute('target'),'_blank');
+  assert.equal(await page.locator('.whatsapp-setup-guide, details').count(),0);
+  const help=page.getByRole('button',{name:/^Help for /});
+  assert.equal(await help.count(),4);
+  assert.equal(await page.getByRole('tooltip').count(),0);
+  for (const button of await help.all()) {
+    await button.hover();
+    await page.getByRole('tooltip').waitFor();
+    assert.ok((await page.getByRole('tooltip').innerText()).length<400);
+    await link.hover();
+    assert.equal(await page.getByRole('tooltip').count(),0);
+  }
+  await help.first().focus();
+  await page.getByRole('tooltip').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('tooltip').count(),0);
+  await page.setViewportSize({width:390,height:844});
+  await page.mouse.move(0,0);
+  await help.last().click();
+  await page.getByRole('tooltip').waitFor();
+  const bounds=await page.getByRole('tooltip').boundingBox();
+  assert.ok(bounds.x>=0 && bounds.x+bounds.width<=390);
+  await page.getByRole('tooltip').hover();
+  assert.equal(await page.getByRole('tooltip').count(),1);
+  if(process.env.SCREENSHOT_PATH) await page.screenshot({path:process.env.SCREENSHOT_PATH});
+  await link.click({trial:true});
+  await page.getByRole('heading',{name:'WhatsApp Business',exact:true}).click();
+  assert.equal(await page.getByRole('tooltip').count(),0);
+  assert.equal(await page.getByLabel(/^Access token/).getAttribute('type'),'password');
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: four compact hover/focus/tap hints, Escape/outside dismissal, Meta link, mobile tooltip bounds, masked token, no writes');
+ }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

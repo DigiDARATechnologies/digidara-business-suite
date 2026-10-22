@@ -1,5 +1,6 @@
+import WhatsAppSetupGuide, { WhatsAppFieldHelp } from "../components/settings/WhatsAppSetupGuide.jsx";
 import { IconCheck, IconCopy, IconExternalLink, IconHelpCircle, IconPhoto, IconTrash } from "@tabler/icons-react";
-import { useEffect, useMemo, useState } from "react";
+import { cloneElement, useEffect, useId, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
@@ -449,10 +450,11 @@ export default function Settings() {
 
           <div className="integration-grid">
             <IntegrationCard id="whatsapp-integration" title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
-              <Field label="WhatsApp Business Account ID"><input value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
-              <Field label="Meta App ID"><input value={integrationDraft.whatsapp_app_id || ""} onChange={(e) => setIntegration("whatsapp_app_id", e.target.value.trim())} placeholder="Required only for sample images" /></Field>
-              <Field label="Meta phone number ID"><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
-              <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} />
+              <WhatsAppSetupGuide />
+              <Field label="WhatsApp Business Account ID" help="Meta App Dashboard > your app > WhatsApp > API Setup. Copy WhatsApp Business Account ID, not the business portfolio ID."><input value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
+              <Field label="Meta App ID" help="Your Meta app > App settings > Basic > App ID. Used for template sample images; not the App Secret."><input value={integrationDraft.whatsapp_app_id || ""} onChange={(e) => setIntegration("whatsapp_app_id", e.target.value.trim())} placeholder="Required for template sample images" /></Field>
+              <Field label="Meta phone number ID" help="WhatsApp > API Setup > select your new verified number. Copy Phone number ID, not the actual phone number."><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
+              <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} help="For testing: WhatsApp > API Setup > generate a temporary token. For ongoing use: Business Settings > System users > assign app and WhatsApp assets > Generate token, with WhatsApp messaging and management permissions. Check expiry; this is not the App Secret." />
             </IntegrationCard>
             <IntegrationCard title="Gmail" description="Send email follow-ups and secure login codes from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
               <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
@@ -616,12 +618,17 @@ function SettingsHead({ title, description, action, helpHref }) {
   return <div className="settings-header"><div><div className="settings-title-with-help"><h2>{title}</h2>{helpHref && <Link className="settings-help-link" to={helpHref} aria-label={`Open help for ${title}`} title={`Learn how to use ${title}`}><IconHelpCircle size={18} /></Link>}</div><p>{description}</p></div>{action}</div>;
 }
 
-function Field({ label, children, wide = false }) {
+function Field({ label, children, wide = false, help }) {
+  const id = useId();
+  if (help) return <div className={`field ${wide ? "wide" : ""}`}>
+    <div className="whatsapp-field-label"><label htmlFor={id}>{label}</label><WhatsAppFieldHelp label={label}>{help}</WhatsAppFieldHelp></div>
+    {cloneElement(children, { id })}
+  </div>;
   return <label className={`field ${wide ? "wide" : ""}`}><span>{label}</span>{children}</label>;
 }
 
-function SecretField({ label, configured, value, onChange }) {
-  return <Field label={label}><input type="password" value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={configured ? "Configured — enter only to replace" : "Enter credential"} autoComplete="new-password" /></Field>;
+function SecretField({ label, configured, value, onChange, help }) {
+  return <Field label={label} help={help}><input type="password" value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={configured ? "Configured — enter only to replace" : "Enter credential"} autoComplete="new-password" /></Field>;
 }
 
 function NumberField({ label, value, onChange, min = 1, max = 90, unit = "days" }) {
