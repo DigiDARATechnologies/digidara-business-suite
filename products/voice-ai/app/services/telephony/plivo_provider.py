@@ -70,6 +70,8 @@ class PlivoProvider:
             fallback_url=fallback_url,
             fallback_method="POST",
             time_limit=time_limit_seconds,
+            machine_detection="hangup",
+            machine_detection_time=5000,
         )
         request_id = str(_value(response, "request_uuid") or "")
         if not request_id:

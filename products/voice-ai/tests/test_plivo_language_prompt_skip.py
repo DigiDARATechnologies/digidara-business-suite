@@ -22,6 +22,17 @@ class SkipLanguagePromptFlagTests(unittest.TestCase):
 
 
 class AnswerRouteLanguagePromptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_signed_machine_answer_hangs_up_without_ai_stream(self):
+        db = MagicMock()
+        with patch('app.api.plivo._signed_form', return_value={'Machine':'true','CallUUID':'call'}), \
+             patch('app.api.plivo._bind', return_value={'id':11,'tenant_id':7}), \
+             patch('app.api.plivo._stream_urls', return_value=('ws','record','status')):
+            response=await answer(MagicMock(),customer_id=1,campaign_id=2,correlation_id='corr',db=db)
+        self.assertIn('<Hangup/>',response.body.decode())
+        self.assertNotIn('<Stream',response.body.decode())
+        sql,params=db.cursor.return_value.execute.call_args.args
+        self.assertIn('tenant_id=%s',sql)
+        self.assertEqual(params,(11,7))
     """Verifies /answer's own branch, not the downstream telephony/session
     logic -- _signed_form and _bind are patched out since their own
     behavior (signature validation, DB binding) is exercised elsewhere."""

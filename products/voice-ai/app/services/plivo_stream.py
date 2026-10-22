@@ -126,6 +126,11 @@ def validate_stream_token(
     return hmac.compare_digest(token, stream_token(customer_id, campaign_id, correlation_id))
 
 
+def accepts_playback_mark(item_id, current_item_id, greeting_item_id, timing_item_id) -> bool:
+    """Idle reprompts lack turn telemetry but still own real audio playback."""
+    return bool(item_id and (timing_item_id or item_id == current_item_id or item_id == greeting_item_id))
+
+
 def websocket_signature_url(base: str, path: str, query: str) -> str:
     """Return the HTTP upgrade URL Plivo signs for a WSS destination."""
     http_base = base.strip().rstrip("/")

@@ -61,7 +61,9 @@ from app.services.realtime_input_gate import (
     plausible_word_limit,
     validate_turn,
 )
+from app.services.busy_tone import BusyToneDetector
 from app.services.plivo_stream import (
+    accepts_playback_mark,
     checkpoint,
     clear_audio,
     media_payload,
@@ -1320,6 +1322,9 @@ async def openai_realtime(
     session_ready = asyncio.Event()
     greeting_completed = asyncio.Event()
     inactivity_wakeup = asyncio.Event()
+    cursor.execute("SELECT call_direction FROM call_logs WHERE correlation_id=%s AND tenant_id=%s", (correlation_id, tenant_id))
+    call_direction = (cursor.fetchone() or {}).get("call_direction")
+    busy_tone_detector = BusyToneDetector() if call_direction == "outbound" else None
     openai_failed = asyncio.Event()
     openai_error: Optional[str] = None
     background_writes: set[asyncio.Task] = set()
@@ -2306,6 +2311,12 @@ async def openai_realtime(
             except Exception as exc:
                 print(f"[ThinkingFiller] warm failed: {type(exc).__name__}")
 
+            async def inactivity_hangup_fallback() -> None:
+                # A lost/failed response.done must not leave a silent call open.
+                await asyncio.sleep(15)
+                if customer_requested_end and not graceful_hangup_started:
+                    await graceful_customer_hangup()
+
             async def inactivity_watchdog() -> None:
                 """Reprompt once, then end a post-answer call that stays silent."""
                 nonlocal response_in_progress, customer_requested_end
@@ -2316,8 +2327,14 @@ async def openai_realtime(
                     f"reprompt_seconds={inactivity_policy.reprompt_seconds} "
                     f"hangup_seconds={inactivity_policy.hangup_seconds}"
                 )
+                final_timeout_deadline = None
                 while not customer_requested_end and not graceful_hangup_started:
+                    if not inactivity_policy.awaiting_final_timeout:
+                        final_timeout_deadline = None
                     while not call_is_listening_for_customer():
+                        if (inactivity_policy.awaiting_final_timeout and final_timeout_deadline is not None
+                                and time.monotonic() >= final_timeout_deadline):
+                            break
                         if customer_requested_end or graceful_hangup_started:
                             await asyncio.Future()
                         await asyncio.sleep(0.1)
@@ -2327,6 +2344,10 @@ async def openai_realtime(
                     if observed_revision != inactivity_policy.state_revision:
                         continue
                     timeout_seconds = inactivity_policy.timeout_seconds
+                    if inactivity_policy.awaiting_final_timeout:
+                        if final_timeout_deadline is None:
+                            final_timeout_deadline = time.monotonic() + timeout_seconds
+                        timeout_seconds = max(0, final_timeout_deadline - time.monotonic())
                     wait_started_at = time.monotonic()
                     try:
                         await asyncio.wait_for(
@@ -2337,11 +2358,14 @@ async def openai_realtime(
                     except asyncio.TimeoutError:
                         pass
 
-                    if not call_is_listening_for_customer():
-                        continue
-                    action = inactivity_policy.action_after_timeout(
-                        observed_revision
+                    final_timeout_expired = (
+                        inactivity_policy.awaiting_final_timeout
+                        and final_timeout_deadline is not None
+                        and time.monotonic() >= final_timeout_deadline
                     )
+                    if not call_is_listening_for_customer() and not final_timeout_expired:
+                        continue
+                    action = "hangup" if final_timeout_expired else inactivity_policy.action_after_timeout(observed_revision)
                     if action == "activity":
                         continue
                     if action == "reprompt":
@@ -2376,6 +2400,9 @@ async def openai_realtime(
                         )
                         db.commit()
                     customer_requested_end = True
+                    fallback = asyncio.create_task(inactivity_hangup_fallback())
+                    background_writes.add(fallback)
+                    fallback.add_done_callback(background_writes.discard)
                     idle_elapsed_seconds = time.monotonic() - wait_started_at
                     response_in_progress = True
                     response_latency_started_at = None
@@ -2694,6 +2721,7 @@ async def openai_realtime(
 
                 timing["validation_completed_ms"] = turn_clock_ms()
                 timing["validation_outcome"] = "accepted"
+                note_caller_activity()
 
                 latest_customer_turn_id += 1
                 turn_sequence_by_item[item_id] = latest_customer_turn_id
@@ -2900,7 +2928,7 @@ async def openai_realtime(
                 nonlocal stream_sid, call_sid, response_audio_played_ms, greeting_requested
                 nonlocal response_in_progress, suppress_response_audio
                 nonlocal cancelled_response_count
-                nonlocal latest_voiced_frame_at
+                nonlocal latest_voiced_frame_at, customer_requested_end
                 async for raw in websocket.iter_text():
                     event = json.loads(raw)
                     kind = event.get("event")
@@ -2976,6 +3004,15 @@ async def openai_realtime(
                         payload = media_payload(event)
                         if payload:
                             pcmu = base64.b64decode(payload)
+                            if busy_tone_detector and busy_tone_detector.feed(pcmu):
+                                customer_requested_end = True
+                                suppress_response_audio = True
+                                await websocket.send_json(clear_audio(stream_sid))
+                                cur = db.cursor()
+                                cur.execute("UPDATE call_logs SET conversation_end_reason='carrier_busy_tone' WHERE call_sid=%s AND tenant_id=%s", (call_sid, tenant_id))
+                                db.commit()
+                                await asyncio.to_thread(get_telephony_provider(db, tenant_id).terminate_call, call_id=call_sid, request_id=None)
+                                return
                             frame_rms = mulaw_rms(pcmu)
                             recent_input_rms.append(frame_rms)
                             if frame_rms >= turn_voiced_rms:
@@ -2993,7 +3030,7 @@ async def openai_realtime(
                             event.get("name") or ""
                         )
                         mark_timing_item_id = playback_timing_item_ids.get(mark_item_id or "")
-                        if (mark_timing_item_id or mark_item_id == greeting_item_id) and played_ms is not None:
+                        if accepts_playback_mark(mark_item_id, response_item_id, greeting_item_id, mark_timing_item_id) and played_ms is not None:
                             was_playing = response_audio_played_ms < response_audio_sent_bytes // PCMU_BYTES_PER_MILLISECOND
                             response_audio_played_ms = max(response_audio_played_ms, played_ms)
                             if was_playing and response_audio_played_ms >= response_audio_sent_bytes // PCMU_BYTES_PER_MILLISECOND:
@@ -3121,7 +3158,7 @@ async def openai_realtime(
                             # instability this persistence design fixes.
                             sarvam_session_task = asyncio.create_task(new_sarvam_session())
                     elif kind == "input_audio_buffer.speech_started":
-                        note_caller_activity()
+                        note_assistant_state_change()
                         input_item_id = event.get("item_id") or f"vad_{event.get('event_id') or time.monotonic_ns()}"
                         active_input_item_id = input_item_id
                         turn_started_at[input_item_id] = time.monotonic()
@@ -3228,6 +3265,7 @@ async def openai_realtime(
                             timing_for(input_item_id)["transcript_available_ms"] = turn_clock_ms()
                             if language == "english":
                                 if text:
+                                    note_caller_activity()
                                     latest_customer_turn_id += 1
                                     latest_intent = classify_intent(text, "english")
                                     transcript_lines.append(f"user: {text}")

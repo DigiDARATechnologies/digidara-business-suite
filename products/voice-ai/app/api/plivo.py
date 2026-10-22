@@ -415,6 +415,11 @@ async def answer(
         # No provider <Speak>: the DTMF menu is a pre-rendered clip, and OpenAI
         # Realtime owns the single greeting/voice once the stream connects.
         xml = build_language_prompt_xml(action_url, play_url, stream_url, record_url, stream_status_url)
+    if log and str(data.get("Machine") or "").lower() == "true":
+        cur = db.cursor()
+        cur.execute("UPDATE call_logs SET conversation_end_reason='voicemail_detected' WHERE id=%s AND tenant_id=%s", (log["id"], log["tenant_id"]))
+        db.commit()
+        return Response('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>', media_type="application/xml")
     if call_id:
         call_log_service.update_call_log_status(db, call_id, "in-progress")
     return Response(xml, media_type="application/xml")
@@ -479,6 +484,12 @@ async def hangup(
     except (TypeError, ValueError):
         duration = 0
     if log and call_id:
+        if str(data.get("Machine") or "").lower() == "true":
+            cur = db.cursor()
+            cur.execute("UPDATE call_logs SET conversation_end_reason='voicemail_detected' WHERE id=%s AND tenant_id=%s", (log["id"], log["tenant_id"]))
+            db.commit()
+        if log.get("conversation_end_reason") == "carrier_busy_tone":
+            status = "busy"
         claimed = _claim_event(db, "hangup", call_id, log["id"], data)
         if claimed:
             await asyncio.to_thread(

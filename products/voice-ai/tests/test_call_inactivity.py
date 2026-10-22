@@ -1,5 +1,6 @@
 import unittest
 from pathlib import Path
+from app.services.plivo_stream import accepts_playback_mark
 
 from app.services.call_inactivity import (
     CallInactivityPolicy,
@@ -9,6 +10,24 @@ from app.services.call_inactivity import (
 
 
 class CallInactivityPolicyTests(unittest.TestCase):
+    def test_reprompt_without_customer_turn_timing_can_finish_playing(self):
+        policy = CallInactivityPolicy(15, 10)
+        self.assertEqual(policy.action_after_timeout(0), 'reprompt')
+        self.assertTrue(accepts_playback_mark('reprompt', 'reprompt', 'greeting', None))
+        self.assertFalse(accepts_playback_mark('old', 'reprompt', 'greeting', None))
+        self.assertFalse(accepts_playback_mark(None, None, None, None))
+        policy.note_assistant_state_change()
+        self.assertTrue(policy.awaiting_final_timeout)
+        self.assertEqual(policy.action_after_timeout(policy.state_revision), 'hangup')
+
+    def test_noise_state_changes_do_not_reset_final_silence_phase(self):
+        policy = CallInactivityPolicy(15, 10)
+        policy.action_after_timeout(0)
+        for _ in range(3):
+            policy.note_assistant_state_change()
+        self.assertTrue(policy.awaiting_final_timeout)
+        self.assertEqual(policy.timeout_seconds, 10)
+        self.assertEqual(policy.action_after_timeout(policy.state_revision), 'hangup')
     def test_silence_reprompts_once_then_hangs_up(self):
         policy = CallInactivityPolicy(reprompt_seconds=15, hangup_seconds=10)
 
