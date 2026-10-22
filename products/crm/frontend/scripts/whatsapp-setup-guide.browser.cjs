@@ -95,6 +95,8 @@ const assert = require('node:assert/strict');
     await destination.waitFor();
     assert.equal(await destination.getAttribute('href'),href);
     assert.equal(await destination.getAttribute('target'),'_blank');
+    assert.ok(await destination.evaluate(el=>getComputedStyle(el).textDecorationLine.includes('underline')));
+    assert.equal(await destination.locator('svg').count(),1);
     assert.ok((await destination.getAttribute('rel')).includes('noopener'));
     assert.ok(!href.includes('TEST-ONLY-CODE'));
   }

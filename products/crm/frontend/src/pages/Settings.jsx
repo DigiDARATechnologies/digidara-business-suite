@@ -696,7 +696,7 @@ function ProductConnection({ product, label, connection, isAdmin, setToast, relo
       {code && <Field label="Connect code (single use)"><input readOnly value={code.code} onFocus={(e) => e.target.select()} /></Field>}
       {code && <small>Expires at {formatDate(code.expires_at)}.</small>}
       <div>{code && <Button type="button" onClick={copy}>Copy code</Button>} <Button type="button" disabled={busy} onClick={generate}>{busy ? "Generating..." : "Generate connect code"}</Button></div>
-      {code && <small>After copying, <a href={product === "voice-ai" ? "https://voiceai.digidaraaibusiness.com/settings?section=integrations" : "https://automation.digidaraaibusiness.com/dashboard?view=crm-connection"} target="_blank" rel="noopener noreferrer">{product === "voice-ai" ? "open Voice AI integration settings" : "open Automation CRM connection"}</a> and paste the code in the intended workspace. Opens in a new tab.</small>}
+      {code && <small>After copying, <a className="product-connection-link" href={product === "voice-ai" ? "https://voiceai.digidaraaibusiness.com/settings?section=integrations" : "https://automation.digidaraaibusiness.com/dashboard?view=crm-connection"} target="_blank" rel="noopener noreferrer">{product === "voice-ai" ? "open Voice AI integration settings" : "open Automation CRM connection"} <IconExternalLink size={15} aria-hidden="true" /></a> and paste the code in the intended workspace. Opens in a new tab.</small>}
     </>}
     {isAdmin && connection && <Button type="button" disabled={busy} onClick={disconnect}>Disconnect</Button>}
     {!isAdmin && <small>Only an admin can connect or disconnect products.</small>}
