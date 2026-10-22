@@ -336,6 +336,25 @@ def is_callable_row_status(status: str | None) -> bool:
     return (status or "").strip().lower() not in HANDLED_ROW_STATUSES
 
 
+MAX_BULK_CALL_ATTEMPTS = 3
+
+
+def bulk_attempt_limit_reached(db, tenant_id: int, sheet_url: str, customer_id: int) -> bool:
+    """Three total attempts per customer/source batch, including the first call.
+
+    Count persisted calls rather than row labels, so resetting a queued row or
+    restarting a batch cannot reset its retry budget. Other tenants and uploads
+    have independent budgets. Manual calls without a batch are unaffected.
+    """
+    cursor = db.cursor()
+    cursor.execute(
+        """SELECT COUNT(*) AS attempts FROM call_logs
+           WHERE tenant_id=%s AND sheet_url=%s AND customer_id=%s""",
+        (tenant_id, sheet_url, customer_id),
+    )
+    return int(cursor.fetchone()["attempts"]) >= MAX_BULK_CALL_ATTEMPTS
+
+
 def trigger_next_queued_call(
     sheet_url: str, campaign_id: int, tenant_id: int,
 ) -> None:
@@ -373,6 +392,9 @@ def trigger_next_queued_call(
             )
             if is_suppressed(db, customer_id, tenant_id, phone):
                 write_status(sheet_url, row_index, "do_not_call")
+                continue
+            if bulk_attempt_limit_reached(db, tenant_id, sheet_url, customer_id):
+                write_status(sheet_url, row_index, "no-answer")
                 continue
             write_status(sheet_url, row_index, "calling")
             start_outbound_call(

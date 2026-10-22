@@ -470,11 +470,14 @@ def _trigger_campaign_rows(
             except Exception as err:
                 print(f"Failed to mark suppressed row {candidate['row_number']}: {err}")
             continue
+        if telephony_service.bulk_attempt_limit_reached(db, tenant_id, sheet_url, candidate_id):
+            write_status(sheet_url, int(candidate["row_number"]), "no-answer")
+            continue
         active_row = candidate
         customer_id = candidate_id
 
     if active_row is None:
-        return {"message": "All queueable leads are on the do-not-call list.", "calls_triggered": [], "sheet_url": sheet_url}
+        return {"message": "No eligible leads remain: contacts are suppressed or have reached the three-attempt limit.", "calls_triggered": [], "sheet_url": sheet_url}
 
     name = (active_row.get("name") or "").strip() or "Customer"
     phone = active_row.get("phone")
