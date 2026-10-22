@@ -16,13 +16,13 @@ import { planAllowsFeature } from "../planAccess.js";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
-  ["integrations", "Company & Integrations", "Identity and delivery channels"],
-  ["whatsapp_templates", "WhatsApp Templates", "Create, submit and automate messages"],
-  ["employee_setup", "Branches & Departments", "Manage employee organization"],
-  ["lead_customization", "Fields and Forms", "Configure your CRM from scratch"],
-  ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards"],
-  ["permissions", "Permissions", "Role-based page and action access"],
-  ["billing", "Plan & Billing", "Your plan, usage and payments"],
+  ["integrations", "Company & Integrations", "Identity and delivery channels", "Update your company profile, logo and contact details, then connect services such as WhatsApp, Gmail and Google Reviews."],
+  ["whatsapp_templates", "WhatsApp Templates", "Create, submit and automate messages", "Create reusable WhatsApp messages, submit templates for approval and manage the content used by campaigns and automations."],
+  ["employee_setup", "Branches & Departments", "Manage employee organization", "Create the branch and department choices used when adding employees, assigning work and organizing your CRM team."],
+  ["lead_customization", "Fields and Forms", "Configure your CRM from scratch", "Customize lead and customer fields, pipeline choices, sources and forms so the CRM matches your business process."],
+  ["ai_followups", "AI Follow-ups", "Cadence, timing and safeguards", "Control automatic follow-ups, including timing, working days, preferred channels, message limits and stop conditions."],
+  ["permissions", "Permissions", "Role-based page and action access", "Choose which CRM pages each role can see and whether users may create, update, delete or manage records."],
+  ["billing", "Plan & Billing", "Your plan, usage and payments", "Review your current subscription, compare available plans, manage paid user seats and open secure payment options."],
 ];
 
 const PAYMENT_PAGE_PLANS = new Set(["starter", "pro", "premium"]);
@@ -365,9 +365,10 @@ export default function Settings() {
       </section>
 
       <nav className="settings-nav" aria-label="Settings sections">
-        {visibleTabs.map(([key, label, description]) => (
-          <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>
-            <strong>{label}</strong><span>{description}</span>
+        {visibleTabs.map(([key, label, description, helpText]) => (
+          <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)} aria-describedby={`settings-tab-help-${key}`}>
+            <strong>{label}</strong><span className="settings-tab-summary">{description}</span>
+            <span className="settings-tab-tooltip" id={`settings-tab-help-${key}`} role="tooltip"><b>{label}</b>{helpText}<small>Click to open this section</small></span>
           </button>
         ))}
       </nav>

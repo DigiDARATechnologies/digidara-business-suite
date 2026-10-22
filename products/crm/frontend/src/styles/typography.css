@@ -165,7 +165,25 @@
   font-size: 10px;
 }
 
+/* Billing prices are intentionally promotional and must not inherit the
+   compact Settings editor typography above. */
+.content.lead-font-scale .settings-page .billing-plan .billing-plan-name {
+  font-size: 78px;
+  line-height: 0.94;
+}
+
+.content.lead-font-scale .settings-page .billing-plan .billing-price {
+  font-size: 76px;
+  line-height: 0.9;
+}
+
+.content.lead-font-scale .settings-page .billing-plan .billing-price small {
+  font-size: 18px;
+}
+
 @media (max-width: 640px) {
   :root { --type-xl: 1.45rem; }
   :where(p, li, dd, input, textarea, select, option) { font-size: 0.9375rem; }
+  .content.lead-font-scale .settings-page .billing-plan .billing-plan-name { font-size: 48px; }
+  .content.lead-font-scale .settings-page .billing-plan .billing-price { font-size: 56px; }
 }

@@ -3,6 +3,7 @@ import { IconAlertTriangle, IconBrandWhatsapp, IconCheck, IconChevronRight, Icon
 import api from "../../api/client";
 import Badge from "../UI/Badge.jsx";
 import Button from "../UI/Button.jsx";
+import ContextHelp from "../UI/ContextHelp.jsx";
 
 const GROUP_ICONS = { lead_enquiries: "01", tasks_appointments: "02", ai_followups: "03", authentication: "04", service_updates: "05" };
 const STATUS_LABELS = { NOT_SUBMITTED: "Not submitted", SUBMITTING: "Submitting", PENDING: "Pending review", APPROVED: "Approved", REJECTED: "Rejected", PAUSED: "Paused", DISABLED: "Disabled", IN_APPEAL: "In appeal", STALE: "Not found in Meta" };
@@ -112,15 +113,15 @@ export default function WhatsAppTemplateManager({ compact = false, onSubmitted }
 
   return <div className={`wa-template-manager ${compact ? "compact" : ""}`}>
     <div className="wa-template-toolbar">
-      <div><span className="eyebrow"><IconBrandWhatsapp size={15} />WhatsApp Business</span><h3>{compact ? "Create or select a Meta template" : "Message templates"}</h3><p>Start from a ready-made message or create your own campaign template. Meta reviews every submission.</p></div>
+      <div><span className="eyebrow"><IconBrandWhatsapp size={15} />WhatsApp Business</span><div className="heading-with-help"><h3>{compact ? "Create or select a Meta template" : "Message templates"}</h3><ContextHelp label="Why use WhatsApp templates?" align="right">Templates are reusable messages reviewed by Meta. Use them for campaigns and automatic notifications when WhatsApp requires an approved business message.</ContextHelp></div><p>Start from a ready-made message or create your own campaign template. Meta reviews every submission.</p></div>
       <div><Button variant="ghost" disabled={busy === "sync"} onClick={sync}><IconRefresh size={16} />{busy === "sync" ? "Syncing…" : "Sync Meta"}</Button>{compact && <Button onClick={openCustom}><IconTemplate size={16} />Create new template</Button>}</div>
     </div>
     {!data.configuration?.configured && <div className="wa-template-warning"><IconAlertTriangle size={18} /><span><strong>Finish WhatsApp setup first</strong><small>Add the WABA ID, Phone Number ID and access token under Company & Integrations.</small></span></div>}
     {notice && <div className={`wa-template-notice ${notice.type}`}>{notice.type === "success" ? <IconCheck size={17} /> : <IconAlertTriangle size={17} />}<span>{notice.text}</span></div>}
     <div className="wa-template-tabs" role="tablist">
-      <button role="tab" aria-selected={view === "library"} className={view === "library" ? "active" : ""} onClick={() => setView("library")}>Ready-made templates <b>{data.library.length}</b></button>
-      <button role="tab" aria-selected={view === "meta"} className={view === "meta" ? "active" : ""} onClick={() => setView("meta")}>Your Meta templates <b>{data.templates.length}</b></button>
-      {!compact && <button role="tab" aria-selected={view === "triggers"} className={view === "triggers" ? "active" : ""} onClick={() => setView("triggers")}>Automatic messages <b>{Object.values(data.triggers).filter((item) => item.enabled).length}</b></button>}
+      <button role="tab" data-help="Ready-made templates — Start with tested message examples, customize the required values and submit the selected template to Meta for review." aria-selected={view === "library"} className={view === "library" ? "active" : ""} onClick={() => setView("library")}>Ready-made templates <b>{data.library.length}</b></button>
+      <button role="tab" data-help="Your Meta templates — View templates submitted from this CRM or synchronized from Meta, including their approval or rejection status." aria-selected={view === "meta"} className={view === "meta" ? "active" : ""} onClick={() => setView("meta")}>Your Meta templates <b>{data.templates.length}</b></button>
+      {!compact && <button role="tab" data-help="Automatic messages — Connect an approved template to a CRM event so the correct WhatsApp message can be sent without composing it each time." aria-selected={view === "triggers"} className={view === "triggers" ? "active" : ""} onClick={() => setView("triggers")}>Automatic messages <b>{Object.values(data.triggers).filter((item) => item.enabled).length}</b></button>}
     </div>
 
     {view !== "triggers" && <div className="wa-template-search"><IconSearch size={17} /><input aria-label="Search templates" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search templates" />{!compact && view === "library" && <Button variant="ghost" onClick={openCustom}>Create your own</Button>}</div>}

@@ -1,9 +1,9 @@
-import { IconBrandWhatsapp, IconBriefcase, IconBuildingCommunity, IconCalendar, IconChartBar, IconChecklist, IconGitBranch, IconLayoutDashboard, IconLogout, IconMessage, IconRobot, IconRocket, IconSettings, IconTargetArrow, IconUsers, IconX } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconBuildingCommunity, IconCalendar, IconChartBar, IconChecklist, IconGitBranch, IconLayoutDashboard, IconMessage, IconRobot, IconRocket, IconSettings, IconTargetArrow, IconUsers, IconX } from "@tabler/icons-react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
-import { can, roleLabel } from "../../permissions.js";
-import ProfileAvatar from "./ProfileAvatar.jsx";
+import { can } from "../../permissions.js";
 import { nextPlanCode, planAllowsPage, planName } from "../../planAccess.js";
+import AccountMenu from "./AccountMenu.jsx";
 
 const items = [
   ["Main", "Dashboard", "/dashboard", IconLayoutDashboard, "dashboard"],
@@ -24,7 +24,7 @@ const items = [
 ];
 
 export default function Sidebar({ open = false, onClose }) {
-  const { user, subscription, planLoading, logout } = useAuth();
+  const { user, subscription, planLoading } = useAuth();
   const companyName = user.tenant?.name || "Digidara CRM";
   const companyLogo = user.tenant?.logo_url || `${import.meta.env.BASE_URL}assets/digidara-company-logo.png`;
   const upgradePlan = nextPlanCode(subscription);
@@ -43,7 +43,7 @@ export default function Sidebar({ open = false, onClose }) {
           {upgradePlan ? `Upgrade to ${planName(upgradePlan)}` : "View plan"}
         </Link>
       </div>}
-      <footer><ProfileAvatar user={user} className="sidebar-profile-avatar" /><div><strong>{user.name}</strong><span>{user.role_label || roleLabel(user.permission_role || user.role)} · {user.tenant?.name || "Workspace"}</span></div><button className="icon-btn" onClick={logout} title="Logout"><IconLogout size={18} /></button></footer>
+      <AccountMenu />
     </aside>
   );
 }

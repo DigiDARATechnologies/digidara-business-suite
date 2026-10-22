@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { IconArrowDown, IconArrowUp, IconEye, IconGripVertical, IconLock, IconPlus, IconRestore, IconTrash } from "@tabler/icons-react";
 import Badge from "../UI/Badge.jsx";
 import Button from "../UI/Button.jsx";
+import ContextHelp from "../UI/ContextHelp.jsx";
 import { AddCustomField, CustomFieldSettings } from "./CustomFieldEditor.jsx";
 import CustomFields from "../shared/CustomFields.jsx";
 
@@ -216,7 +217,7 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
 
   return <div className="lead-customization-builder lead-form-builder">
     <div className="customization-toolbar">
-      <div><h3>{panel === "statuses" ? "Lead settings" : "Lead fields and forms"}</h3><p>{panel === "statuses" ? "Build a pipeline that matches your sales process." : "Add the information your company needs. Existing records keep their saved data."}</p></div>
+      <div><div className="heading-with-help"><h3>{panel === "statuses" ? "Lead settings" : "Lead fields and forms"}</h3><ContextHelp label="Why customize leads?">Use these controls to match the CRM to the information your team collects and the steps used to convert a lead. Publishing changes updates future screens without deleting saved lead data.</ContextHelp></div><p>{panel === "statuses" ? "Build a pipeline that matches your sales process." : "Add the information your company needs. Existing records keep their saved data."}</p></div>
       <div className="customization-actions">
         <Button type="button" variant="ghost" disabled={!canEdit || saving} onClick={() => onCancel(savedValue)}>Cancel</Button>
         <Button type="button" variant="ghost" disabled={!canEdit || saving} onClick={onRestore}><IconRestore size={17} />Restore All Defaults</Button>
@@ -224,18 +225,18 @@ export default function LeadCustomizationEditor({ value, savedValue, onChange, o
       </div>
     </div>
     <div className="customization-tabs" role="tablist">
-      <button type="button" className={panel === "forms" ? "active" : ""} onClick={() => setPanel("forms")}><span>Forms & Fields</span><b>{forms.length}</b></button>
-      <button type="button" className={panel === "table_columns" ? "active" : ""} onClick={() => setPanel("table_columns")}><span>Table columns</span><b>{value.table_columns.length}</b></button>
-      <button type="button" className={panel === "sources" ? "active" : ""} onClick={() => setPanel("sources")}><span>Sources</span><b>{value.sources.length}</b></button>
-      <button type="button" className={panel === "statuses" ? "active" : ""} onClick={() => setPanel("statuses")}><span>Pipeline stages</span><b>{value.statuses.length}</b></button>
+      <button type="button" data-help="Forms & Fields — Choose which questions appear when staff create or edit a lead. Create different forms for different enquiry types." className={panel === "forms" ? "active" : ""} onClick={() => setPanel("forms")}><span>Forms & Fields</span><b>{forms.length}</b></button>
+      <button type="button" data-help="Table columns — Choose what information appears in the main Leads table. Hiding a column does not delete its saved data." className={panel === "table_columns" ? "active" : ""} onClick={() => setPanel("table_columns")}><span>Table columns</span><b>{value.table_columns.length}</b></button>
+      <button type="button" data-help="Sources — Record where leads came from, such as WhatsApp, Instagram or referrals, so reports can show which channels work best." className={panel === "sources" ? "active" : ""} onClick={() => setPanel("sources")}><span>Sources</span><b>{value.sources.length}</b></button>
+      <button type="button" data-help="Pipeline stages — Define the steps a lead moves through, from New to Won or Lost. These stages power the pipeline view and reports." className={panel === "statuses" ? "active" : ""} onClick={() => setPanel("statuses")}><span>Pipeline stages</span><b>{value.statuses.length}</b></button>
     </div>
 
     {panel === "forms" && selected && <div className="form-builder-shell">
       <aside className="form-builder-sidebar">
-        <div className="builder-section-title"><strong>Form types</strong><small>Select a form to design</small></div>
+        <div className="builder-section-title"><span><strong>Form types</strong><ContextHelp label="What is a form type?">A form type is a reusable set of questions for one kind of enquiry—for example Course, Project or Product Enquiry. Staff select the right form when adding a lead.</ContextHelp></span><small>Select a form to design</small></div>
         <div className="form-type-list">{forms.map((form) => <div className={`form-type-row ${selected.key === form.key ? "active" : ""}`} key={form.key}><button type="button" className="form-type-select" onClick={() => setSelectedKey(form.key)}><span><strong>{form.name}</strong><small>{form.description || "No description"}</small></span></button>{canEdit && <button type="button" className="form-type-delete" disabled={forms.length <= 1} title={forms.length <= 1 ? "Create another form before deleting this one" : `Delete ${form.name}`} aria-label={`Delete ${form.name}`} onClick={() => removeForm(form.key)}><IconTrash size={15} /></button>}</div>)}</div>
         {canEdit && <div className="new-form-box"><input value={newFormName} onChange={(event) => setNewFormName(event.target.value)} placeholder="Example: Product Enquiry" maxLength={120} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addForm(); } }} /><Button type="button" onClick={addForm}><IconPlus size={16} />Create form</Button></div>}
-        <div className="builder-section-title"><strong>Available Fields</strong><small>Drag into the form</small></div>
+        <div className="builder-section-title"><span><strong>Available Fields</strong><ContextHelp label="What are available fields?">These are questions that are not currently shown in the selected form. Drag one into the form, or select the plus button, when staff need to capture that information.</ContextHelp></span><small>Drag into the form</small></div>
         <AddCustomField disabled={!canEdit} onAdd={(field) => addField(field)} />
         <div className="available-field-list">{available.map((field) => <button type="button" key={field.key} onClick={() => addField(field)} {...availableDrag(field)}><IconGripVertical size={16} /><span>{field.label}</span><IconPlus size={15} /></button>)}{!available.length && <div className="empty compact-empty">All fields are in this form.</div>}</div>
       </aside>
