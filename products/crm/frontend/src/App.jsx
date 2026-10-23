@@ -11,6 +11,7 @@ const AIFollowups = lazy(() => import("./pages/AIFollowups.jsx"));
 const Calendar = lazy(() => import("./pages/Calendar.jsx"));
 const Campaigns = lazy(() => import("./pages/Campaigns.jsx"));
 const Communication = lazy(() => import("./pages/Communication.jsx"));
+const ConnectedProducts = lazy(() => import("./pages/ConnectedProducts.jsx"));
 const ContactSupport = lazy(() => import("./pages/ContactSupport.jsx"));
 const HelpCenter = lazy(() => import("./pages/HelpCenter.jsx"));
 const Customers = lazy(() => import("./pages/Customers.jsx"));
@@ -117,6 +118,7 @@ export default function App() {
           <Route path="/notifications" element={<Navigate to="/dashboard" replace />} />
           <Route path="/campaigns" element={<PrivateRoute page="campaigns"><Campaigns /></PrivateRoute>} />
           <Route path="/communication" element={<PrivateRoute page="communication"><Communication /></PrivateRoute>} />
+          <Route path="/connected-products" element={<PrivateRoute page="settings"><ConnectedProducts /></PrivateRoute>} />
           <Route path="/contact-support" element={<PrivateRoute><ContactSupport /></PrivateRoute>} />
           <Route path="/help-center" element={<PrivateRoute><HelpCenter /></PrivateRoute>} />
           <Route path="/communication/whatsapp" element={<PrivateRoute page="whatsapp_messages"><WhatsAppMessages /></PrivateRoute>} />

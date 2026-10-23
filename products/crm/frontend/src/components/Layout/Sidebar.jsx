@@ -1,4 +1,4 @@
-import { IconBrandWhatsapp, IconBriefcase, IconBuildingCommunity, IconCalendar, IconChartBar, IconChecklist, IconGitBranch, IconLayoutDashboard, IconMessage, IconRobot, IconRocket, IconSettings, IconTargetArrow, IconUsers, IconX } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconBuildingCommunity, IconCalendar, IconChartBar, IconChecklist, IconGitBranch, IconLayoutDashboard, IconMessage, IconPlugConnected, IconRobot, IconRocket, IconSettings, IconTargetArrow, IconUsers, IconX } from "@tabler/icons-react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { can } from "../../permissions.js";
@@ -19,6 +19,7 @@ const items = [
   ["Administration", "Lead Campaigns", "/campaigns", IconRocket, "campaigns"],
   ["Administration", "Reports", "/reports", IconChartBar, "reports"],
   ["Administration", "Employees", "/employees", IconUsers, "employees"],
+  ["Administration", "Connected Products", "/connected-products", IconPlugConnected, "settings"],
   ["Administration", "Settings", "/settings", IconSettings, "settings"],
   ["DigiDARA", "Super Admin", "/super-admin", IconBuildingCommunity, "super_admin"],
 ];
@@ -35,7 +36,7 @@ export default function Sidebar({ open = false, onClose }) {
       <div className="sidebar-pulse"><strong>CRM command center</strong><span>Leads, customers, campaigns, tasks and client growth</span></div>
       <nav>{items.filter((x) => (x[4] === "super_admin" ? user.is_super_admin : can(user, x[4])) && (!planLoading && planAllowsPage(subscription, x[4]))).map(([group, label, href, Icon]) => {
         const head = group !== section; section = group;
-        return <div key={href}>{head && <p className="nav-head">{group}</p>}<NavLink to={href}><Icon size={18} />{label}</NavLink></div>;
+        return <div key={href}>{head && <p className="nav-head">{group}</p>}<NavLink to={href} end><Icon size={18} />{label}</NavLink></div>;
       })}</nav>
       {user.role === "admin" && !user.is_super_admin && subscription && <div className="sidebar-plan-link">
         <span>Current plan</span><strong>{planName(subscription.plan_code)}</strong>

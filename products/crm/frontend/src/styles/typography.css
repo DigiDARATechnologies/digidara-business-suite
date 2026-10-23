@@ -140,29 +140,55 @@
   line-height: 1.45;
 }
 
-/* Settings uses an extra-dense scale because its editors contain many controls. */
+/* Settings remains compact, but uses a comfortable desktop reading scale so
+   administrators can scan labels and instructions without browser zoom. */
 .content.lead-font-scale .settings-page :where(h1, h2) {
-  font-size: 19px;
+  font-size: 22px;
 }
 
 .content.lead-font-scale .settings-page :where(.card, .modal, .drawer) h2 {
-  font-size: 15px;
+  font-size: 18px;
 }
 
 .content.lead-font-scale .settings-page :where(h3) {
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .content.lead-font-scale .settings-page :where(h4, h5, h6) {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .content.lead-font-scale .settings-page :where(p, li, dd, input, textarea, select, option, button, .btn, [role="button"], [role="tab"], [role="menuitem"], label, td) {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .content.lead-font-scale .settings-page :where(th, small, time, figcaption, [role="tooltip"]) {
-  font-size: 10px;
+  font-size: 12px;
+}
+
+.content.lead-font-scale .settings-page .settings-hero .eyebrow {
+  font-size: 16px;
+}
+
+.content.lead-font-scale .settings-page .settings-health span {
+  font-size: 13px;
+}
+
+.content.lead-font-scale .settings-page .settings-nav button strong {
+  font-size: 15px;
+}
+
+.content.lead-font-scale .settings-page .settings-nav button .settings-tab-summary {
+  font-size: 13px;
+}
+
+.content.lead-font-scale .settings-page .field > span,
+.content.lead-font-scale .settings-page .whatsapp-field-label > label {
+  font-size: 14px;
+}
+
+.content.lead-font-scale .settings-page .company-logo-editor > div:nth-child(2) strong {
+  font-size: 14px;
 }
 
 /* Billing prices are intentionally promotional and must not inherit the
@@ -179,6 +205,76 @@
 
 .content.lead-font-scale .settings-page .billing-plan .billing-price small {
   font-size: 16px;
+}
+
+.content.lead-font-scale .settings-page .billing-catalog-head p {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.content.lead-font-scale .settings-page .billing-plan > p:not(.billing-price) {
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.content.lead-font-scale .settings-page .billing-plan h3 {
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.content.lead-font-scale .settings-page .billing-plan li {
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.content.lead-font-scale .settings-page .billing-footnote {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Documentation is a reading surface, so it intentionally uses a larger
+   scale than the compact authenticated CRM editors. */
+.content.lead-font-scale .help-document-page .help-breadcrumb,
+.content.lead-font-scale .help-document-page .help-breadcrumb a {
+  font-size: 14px;
+}
+
+.content.lead-font-scale .help-document-page .help-document-main > header h1 {
+  font-size: clamp(36px, 4vw, 48px);
+  line-height: 1.12;
+}
+
+.content.lead-font-scale .help-document-page .help-document-main > header p {
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+.content.lead-font-scale .help-document-page .help-campaign-guide h4 {
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.content.lead-font-scale .help-document-page .help-campaign-guide section > p {
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.content.lead-font-scale .help-document-page .help-campaign-guide section > ol,
+.content.lead-font-scale .help-document-page .help-campaign-guide section > ol li {
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.content.lead-font-scale .help-document-page .help-note,
+.content.lead-font-scale .help-document-page .help-note span,
+.content.lead-font-scale .help-document-page .help-document-aside,
+.content.lead-font-scale .help-document-page .help-document-aside a {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.content.lead-font-scale .help-document-page .help-campaign-guide section > a {
+  font-size: 14px;
 }
 
 @media (max-width: 640px) {

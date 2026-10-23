@@ -456,7 +456,7 @@ export default function Settings() {
               <Field label="Meta phone number ID" help="WhatsApp > API Setup > select your new verified number. Copy Phone number ID, not the actual phone number."><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} help="For testing: WhatsApp > API Setup > generate a temporary token. For ongoing use: Business Settings > System users > assign app and WhatsApp assets > Generate token, with WhatsApp messaging and management permissions. Check expiry; this is not the App Secret." />
             </IntegrationCard>
-            <IntegrationCard title="Gmail" description="Send email follow-ups and secure login codes from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
+            <IntegrationCard id="gmail-integration" title="Gmail" description="Send email follow-ups and secure login codes from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
               <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>
               <SecretField label="Google app password" configured={integrations.gmail?.secret_configured} value={integrationDraft.gmail_app_password} onChange={(value) => setIntegration("gmail_app_password", value)} />
               <div className="integration-login-fallback-note"><strong>Email login fallback</strong><span>When WhatsApp is not configured, employees receive their six-digit login code at the email address saved in Employees.</span></div>
@@ -466,7 +466,6 @@ export default function Settings() {
             </IntegrationCard>
           </div>
 
-          <ConnectedProducts isAdmin={user?.role === "admin"} includeVoiceAI={hasVoiceWebhooks} setToast={setToast} />
           {user?.role === "admin" && hasVoiceWebhooks && <InboundWebhookCard setToast={setToast} />}
         </div>
       )}
@@ -644,63 +643,6 @@ function IntegrationCard({ id, title, description, state, saving, onSave, canSav
       <small className="credential-note">Secret credentials are stored securely and are never shown again after saving.</small>
     </section>
   );
-}
-
-function ConnectedProducts({ isAdmin, includeVoiceAI, setToast }) {
-  const [connections, setConnections] = useState([]);
-  const loadConnections = async () => {
-    try {
-      const { data } = await api.get("/integrations/connections");
-      setConnections(data.items || []);
-    } catch (error) {
-      notifyError(error, "Could not load connected products", setToast);
-    }
-  };
-  useEffect(() => { loadConnections(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <Card>
-    <SettingsHead title="Connected Products" description="Link each workspace once, then sync its leads from the CRM Leads page." help="An admin generates a single-use code below and enters it in the matching product workspace. Once linked, open CRM Leads and choose its Sync button. Linking alone does not import leads. If the code expires, generate a new one." />
-    {[...(includeVoiceAI ? [{ product: "voice-ai", source: "voice_ai", label: "Voice AI" }] : []), { product: "automation", source: "chatbot", label: "Automation" }].map((item) =>
-      <ProductConnection key={item.product} {...item} connection={connections.find((c) => c.source_system === item.source)} isAdmin={isAdmin} setToast={setToast} reload={loadConnections} />
-    )}
-  </Card>;
-}
-
-function ProductConnection({ product, label, connection, isAdmin, setToast, reload }) {
-  const [code, setCode] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const generate = async () => {
-    setBusy(true);
-    try { const { data } = await api.post(`/integrations/connections/${product}/code`); setCode(data); }
-    catch (error) { notifyError(error, "Could not generate a connect code", setToast); }
-    finally { setBusy(false); }
-  };
-  const disconnect = async () => {
-    if (!window.confirm(`Disconnect ${label}? Its leads will stop syncing until you reconnect it.`)) return;
-    setBusy(true);
-    try { await api.delete(`/integrations/connections/${connection.id}`); setCode(null); await reload(); setToast({ type: "success", message: `${label} disconnected` }); }
-    catch (error) { notifyError(error, "Disconnect failed", setToast); }
-    finally { setBusy(false); }
-  };
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(code.code); setToast({ type: "success", message: "Connect code copied" }); }
-    catch { setToast({ type: "error", message: "Copy failed; select the code and copy it manually" }); }
-  };
-  return <section className="settings-form compact" aria-label={`${label} connection`}>
-    <div className="integration-head"><div className="connected-products-help-parent"><div className="settings-title-with-help connected-products-help-heading"><h2>{label}</h2><WhatsAppFieldHelp label={label}>{product === "voice-ai" ? "Generate and copy the code here. In the intended Voice AI workspace, open Profile > Settings > Integrations > DigiDARA CRM, paste it and connect. Back in CRM, refresh this page, then open Leads > Sync Voice AI." : "Generate and copy the code here. In the intended Automation workspace, open Account > CRM connection, paste it and connect. Back in CRM, refresh this page, then open Leads and choose Sync Chatbot, WhatsApp, Instagram or Messenger."}</WhatsAppFieldHelp></div>
-      {connection ? <>
-        <p>Connected to <strong>{connection.source_tenant_name || `workspace ${connection.source_tenant_id}`}</strong></p>
-        <p>{connection.last_sync?.at ? `Last synced ${formatDate(connection.last_sync.at + "Z")}: ${connection.last_sync.delivered || 0} accepted` : `Not synced yet; use Sync ${label} on the Leads page.`}</p>
-      </> : <p>Generate a code here, then paste it into {label}&apos;s CRM connection settings.</p>}
-    </div><Badge tone={connection ? "teal" : "amber"}>{connection ? "Connected" : "Not connected"}</Badge></div>
-    {isAdmin && !connection && <>
-      {code && <Field label="Connect code (single use)"><input readOnly value={code.code} onFocus={(e) => e.target.select()} /></Field>}
-      {code && <small>Expires at {formatDate(code.expires_at)}.</small>}
-      <div>{code && <Button type="button" onClick={copy}>Copy code</Button>} <Button type="button" disabled={busy} onClick={generate}>{busy ? "Generating..." : "Generate connect code"}</Button></div>
-      {code && <small>After copying, <a className="product-connection-link" href={product === "voice-ai" ? "https://voiceai.digidaraaibusiness.com/settings?section=integrations" : "https://automation.digidaraaibusiness.com/dashboard?view=crm-connection"} target="_blank" rel="noopener noreferrer">{product === "voice-ai" ? "open Voice AI integration settings" : "open Automation CRM connection"} <IconExternalLink size={15} aria-hidden="true" /></a> and paste the code in the intended workspace. Opens in a new tab.</small>}
-    </>}
-    {isAdmin && connection && <Button type="button" disabled={busy} onClick={disconnect}>Disconnect</Button>}
-    {!isAdmin && <small>Only an admin can connect or disconnect products.</small>}
-  </section>;
 }
 
 function InboundWebhookCard({ setToast }) {

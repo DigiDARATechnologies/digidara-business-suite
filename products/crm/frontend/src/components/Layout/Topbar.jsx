@@ -21,6 +21,7 @@ const titles = {
   "ai-chat": ["AI chat", "Ask questions about your live CRM database"],
   campaigns: ["Lead Campaigns", "Run WhatsApp and email outreach for leads"],
   communication: ["Customer communication", "Send individual or bulk WhatsApp messages to customers"],
+  "connected-products": ["Connected Products", "Connect Voice AI and Automation workspaces to your CRM"],
   "contact-support": ["Contact support", "Get help from the DigiDARA support team"],
   "help-center": ["Help center", "Guides for every CRM page and workflow"],
   whatsapp: ["WhatsApp messages", "Read bot conversations and AI summaries by contact"],
