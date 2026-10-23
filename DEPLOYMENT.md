@@ -3,7 +3,7 @@
 Pushes to `product/business-landing` run `.github/workflows/business-landing.yml`.
 Pull requests build and test only; manual dispatch deploys only on that branch.
 
-The hosted runner builds all six sites with Node 22 and pinned lockfiles, prepares
+The existing self-hosted runner builds branch pushes; hosted runners handle pull requests. It builds all six sites with Node 22 and pinned lockfiles, prepares
 company routes and uploads the verified artifact. The digidara-test runner downloads
 that artifact and invokes the root-owned `/usr/local/bin/deploy-business-landing.py`.
 No API keys, SSH secrets, backend restarts or Nginx reloads are needed.
@@ -34,3 +34,5 @@ create a temporary symlink to that retained release and atomically rename it ove
 current. Check VERSION and public pages afterward. No service restart is required.
 
 Server preparation completed: root-owned helper installed and its limited gh-runner sudo rule passed visudo validation. No deployment or service restart was triggered during setup.
+
+First workflow run was rejected before any build steps started on the hosted runner. Push/manual builds now use the existing digidara-test runner (Node 22); pull requests remain on hosted runners.
