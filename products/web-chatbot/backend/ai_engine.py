@@ -33,7 +33,7 @@ from lead_capture import capture_enabled
 from lead_gate import lead_gate_reply
 from lead_service import get_or_create_lead
 from lead_summary import refresh_lead_summary
-from team_alert import notify_team_of_lead
+from team_alert import notify_team_of_lead, queue_team_alert
 from lead_validation import is_valid_name, normalize_verified_phone
 from models import Agent, Conversation, Lead, Message, Tenant
 from prompt_builder import VisitorProfile, build_system_prompt, wrap_visitor_message
@@ -172,6 +172,12 @@ def _prepare(
                 lead.name = profile.name.strip()
             if profile.email and not lead.email:
                 lead.email = profile.email.strip()
+        # Tell the company's team straight away, with whatever is known so far -- before the details
+        # questions, pause or human-takeover checks below, so none of them can hold the alert back.
+        try:
+            queue_team_alert(db, lead)
+        except Exception:  # noqa: BLE001 -- a failed team alert must never break the reply
+            logger.exception("Queuing team alert failed (conversation %s)", conversation.id)
 
     if conversation.human_mode:
         # A person is handling this chat (the AI asked for one, or the owner replied from the dashboard):

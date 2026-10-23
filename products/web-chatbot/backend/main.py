@@ -35,8 +35,11 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(app):
     from crm_sync_job_service import recover_jobs
+    from team_alert import start_summary_worker, stop_summary_worker
     recover_jobs()
+    start_summary_worker()
     yield
+    stop_summary_worker()
 
 
 app = FastAPI(title="Digidara Business Suite API", lifespan=lifespan)

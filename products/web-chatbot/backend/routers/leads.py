@@ -19,6 +19,7 @@ from models import Agent, Conversation, CrmOutboxEvent, Lead, Message, Tenant
 from rate_limit import enforce_leads_limits
 from lead_capture import active_fields, capture_enabled
 from schemas import LeadCaptureRequest, LeadCaptureResponse, LeadOut, LeadUpdate
+from team_alert import queue_team_alert
 from widget_domains import enforce_widget_origin
 
 logger = logging.getLogger("digidara.leads")
@@ -363,6 +364,11 @@ def capture_lead(
         enqueue_lead(db, tenant, synced_lead)
     except Exception:
         logger.exception("CRM outbox enqueue failed for lead in conversation %s", conversation.id)
+
+    try:
+        queue_team_alert(db, synced_lead)
+    except Exception:
+        logger.exception("Queuing team alert failed for lead in conversation %s", conversation.id)
 
     return LeadCaptureResponse(conversation_id=conversation.id)
 

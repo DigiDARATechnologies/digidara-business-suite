@@ -154,5 +154,32 @@ class LeadGateTests(EngineBase):
         self.assertEqual(self.balance(), before)
 
 
+class TeamAlertBeforeDetailsTests(EngineBase):
+    """The company's team hears about a WhatsApp lead on the first message, while the bot is still asking
+    for the remaining required details -- not only once the customer finishes answering."""
+
+    say = LeadGateTests.say
+
+    def setUp(self):
+        super().setUp()
+        self.agent.channel = "whatsapp"
+        self.agent.lead_capture_fields = [
+            {"key": "name", "label": "Name", "type": "text", "mode": "required"},
+            {"key": "email", "label": "Email", "type": "email", "mode": "required"},
+        ]
+        self.db.commit()
+        self.conv = self.conversation(channel="whatsapp", visitor="919999999999")
+
+    def test_first_message_queues_the_alert_before_the_details_questions(self):
+        profile = VisitorProfile(name="Rahul", phone="+919999999999")
+        with patch("ai_engine.queue_team_alert") as queue:
+            text, ai_called = self.say("hi", "whatsapp", profile)
+        self.assertIn("email", text)  # still asking for the email...
+        self.assertFalse(ai_called)
+        queue.assert_called_once()  # ...but the team alert is already on its way
+        lead = queue.call_args.args[1]
+        self.assertEqual((lead.name, lead.phone), ("Rahul", "+919999999999"))
+
+
 if __name__ == "__main__":
     unittest.main()
