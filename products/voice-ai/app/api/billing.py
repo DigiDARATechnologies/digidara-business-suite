@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from app.api.auth import current_admin
 from app.database.db import get_db
-from app.services import razorpay_service
+from app.services import payment_page_service, razorpay_service
 
 router = APIRouter(prefix="/billing", tags=["Billing"])
 
@@ -36,6 +36,7 @@ class PlanOut(BaseModel):
     phone_number_limit: Optional[int] = None
     phone_number_price_paise: Optional[int] = None
     checkout_enabled: bool = True
+    payment_page: bool = False
 
 
 class UsageOut(BaseModel):
@@ -73,6 +74,7 @@ class SubscriptionOut(BaseModel):
     subscription_status: str
     current_period_end: Optional[str] = None
     cancel_at_period_end: bool = False
+    paid_by_payment_page: bool = False
 
 
 class CheckoutRequest(BaseModel):
@@ -106,7 +108,29 @@ def list_plans(admin: dict = Depends(current_admin), db=Depends(get_db)):
     from app.services.plan_service import phone_number_price_paise
     number_price = phone_number_price_paise()
     online = checkout_enabled()
-    return [{**row, "phone_number_price_paise": number_price, "checkout_enabled": online} for row in cursor.fetchall()]
+    return [
+        {**row, "phone_number_price_paise": number_price, "checkout_enabled": online,
+         "payment_page": payment_page_service.has_page(row["code"])}
+        for row in cursor.fetchall()
+    ]
+
+
+class PaymentPageIn(BaseModel):
+    product: str
+
+
+class PaymentPageOut(BaseModel):
+    url: str
+
+
+@router.post("/payment-page", response_model=PaymentPageOut, summary="Razorpay Payment Page for a plan or the number add-on")
+def open_payment_page(body: PaymentPageIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    """Remembers which workspace is paying (matched by email when the webhook
+    arrives) and returns the page URL with the admin's email prefilled."""
+    if not payment_page_service.has_page(body.product):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "No payment page for that product.")
+    payment_page_service.record_intent(db, admin["tenant_id"], admin["id"], admin["email"], body.product)
+    return {"url": payment_page_service.page_url(body.product, admin["email"])}
 
 
 @router.get("/usage", response_model=UsageOut, summary="Minutes used this month against the plan")
@@ -145,6 +169,7 @@ class NumberSlotsOut(BaseModel):
     numbers_used: int
     slots: list[NumberSlotOut]
     checkout_enabled: bool
+    payment_page: bool = False
 
 
 class NumberCheckoutOut(BaseModel):
@@ -169,6 +194,7 @@ def list_number_slots(admin: dict = Depends(current_admin), db=Depends(get_db)):
             for r in rows
         ],
         "checkout_enabled": checkout_enabled(),
+        "payment_page": payment_page_service.has_page(payment_page_service.NUMBER_PRODUCT),
     }
 
 
@@ -282,6 +308,7 @@ def get_subscription(admin: dict = Depends(current_admin), db=Depends(get_db)):
         subscription_status=org["subscription_status"],
         current_period_end=str(org["current_period_end"]) if org.get("current_period_end") else None,
         cancel_at_period_end=bool(latest.get("cancel_at_period_end")),
+        paid_by_payment_page=payment_page_service.plan_paid_by_page(db, admin["tenant_id"]),
     )
 
 
@@ -452,6 +479,12 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
             "VALUES (%s,%s,%s,NOW())",
             (event_id, event_type, json.dumps(payload)),
         )
+
+    # Plan / number bought on a Razorpay Payment Page: one paid month.
+    page_result = payment_page_service.handle_webhook(db, event_type, payload)
+    if page_result:
+        db.commit()
+        return {"status": "processed", "payment_page": page_result}
 
     # Extra-minute pack paid: credit it once (the row only moves pending -> paid).
     if event_type in ("order.paid", "payment.captured") and isinstance(payload.get("payload"), dict):

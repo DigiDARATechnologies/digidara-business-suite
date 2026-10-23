@@ -50,6 +50,7 @@ class ListPlansAndSubscriptionTests(unittest.TestCase):
         cursor.fetchone.side_effect = [
             {"plan_code": "growth", "subscription_status": "active", "current_period_end": "2026-09-01"},
             {"cancel_at_period_end": True},
+            None,  # no Payment Page payment
         ]
 
         result = billing.get_subscription(admin={"tenant_id": 1}, db=db)
@@ -173,6 +174,7 @@ class CancelSubscriptionTests(unittest.TestCase):
             {"razorpay_subscription_id": "sub_1"},
             {"plan_code": "growth", "subscription_status": "active", "current_period_end": None},
             {"cancel_at_period_end": True},
+            None,  # no Payment Page payment
         ]
         with patch.object(billing.razorpay_service, "cancel_subscription") as cancel:
             billing.cancel_subscription(admin={"tenant_id": 1, "id": 7}, db=db)

@@ -13,6 +13,8 @@ export interface Plan {
   phone_number_limit: number | null;
   phone_number_price_paise?: number | null;
   checkout_enabled?: boolean;
+  /** Sold through a Razorpay Payment Page (one paid month per payment). */
+  payment_page?: boolean;
 }
 
 export interface Usage {
@@ -66,6 +68,7 @@ export interface Subscription {
   subscription_status: string;
   current_period_end: string | null;
   cancel_at_period_end: boolean;
+  paid_by_payment_page?: boolean;
 }
 
 interface CheckoutResult {
@@ -129,6 +132,7 @@ export interface NumberSlots {
   numbers_used: number;
   slots: NumberSlot[];
   checkout_enabled: boolean;
+  payment_page?: boolean;
 }
 
 const NUMBERS_KEY = ["billing", "numbers"] as const;
@@ -153,5 +157,12 @@ export function useCancelNumberSlot() {
   return useMutation({
     mutationFn: async (slotId: number) => (await api.post<{ message: string }>(`/billing/numbers/${slotId}/cancel`)).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: NUMBERS_KEY }),
+  });
+}
+
+/** Records which workspace is paying, then returns the Razorpay Payment Page URL. */
+export function usePaymentPage() {
+  return useMutation({
+    mutationFn: async (product: string) => (await api.post<{ url: string }>("/billing/payment-page", { product })).data,
   });
 }

@@ -3,7 +3,7 @@ import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
 import {
   Plan, minutesLeft, useBuyMinutePack, useBuyNumberSlot, useCancelNumberSlot, useCancelSubscription, useCheckout,
-  useMinutePacks, useNumberSlots, usePlans, useSubscription, useUsage,
+  useMinutePacks, useNumberSlots, usePaymentPage, usePlans, useSubscription, useUsage,
 } from "../api/billing";
 import { Button } from "./ui/Button";
 
@@ -52,6 +52,21 @@ export function PlanSubscriptionPanel() {
   const buyNumber = useBuyNumberSlot();
   const cancelNumber = useCancelNumberSlot();
   const [buyingNumber, setBuyingNumber] = useState(false);
+  const paymentPage = usePaymentPage();
+  const [openingPage, setOpeningPage] = useState<string | null>(null);
+
+  // Plans and the number add-on are paid on Razorpay Payment Pages; the
+  // webhook applies one paid month to this workspace (matched by email).
+  async function goToPaymentPage(product: string) {
+    setOpeningPage(product);
+    try {
+      const { url } = await paymentPage.mutateAsync(product);
+      window.location.assign(url);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+      setOpeningPage(null);
+    }
+  }
 
   async function addNumber() {
     setBuyingNumber(true);
@@ -187,9 +202,11 @@ export function PlanSubscriptionPanel() {
   const out = left === 0;
   const pct = allowance ? Math.max(0, Math.min(100, ((allowance - used) / allowance) * 100)) : 100;
   const planName = plans.data?.find((plan) => plan.code === activePlanCode)?.name;
+  const paidByPage = !!subscription.data?.paid_by_payment_page;
+  const anyPaymentPage = (plans.data || []).some((plan) => plan.payment_page);
   const statusLine =
     status === "active"
-      ? `You're on ${planName ?? activePlanCode}${subscription.data?.current_period_end ? ` · renews ${new Date(subscription.data.current_period_end).toLocaleDateString()}` : ""}${subscription.data?.cancel_at_period_end ? " · cancels at period end" : ""}`
+      ? `You're on ${planName ?? activePlanCode}${subscription.data?.current_period_end ? ` · ${paidByPage ? "paid until" : "renews"} ${new Date(subscription.data.current_period_end).toLocaleDateString()}` : ""}${subscription.data?.cancel_at_period_end ? " · cancels at period end" : ""}`
       : status === "trialing"
         ? "Free trial"
         : status === "pending_approval"
@@ -223,7 +240,12 @@ export function PlanSubscriptionPanel() {
         </div>
       </div>
 
-      {!onlinePayment && (
+      {anyPaymentPage ? (
+        <p className="billing-notice">
+          Plans and numbers are paid securely on Razorpay. Use your login email ({currentUser().email || "your account email"}) on
+          the payment page so the payment reaches this workspace. Each payment covers one month.
+        </p>
+      ) : !onlinePayment && (
         <p className="billing-notice">Online payment is opening soon. To choose a plan, buy minutes or add a number, contact DigiDARA.</p>
       )}
 
@@ -246,7 +268,16 @@ export function PlanSubscriptionPanel() {
               <ul>
                 {planFeatures(plan).map((feature) => <li key={feature}>✓ {feature}</li>)}
               </ul>
-              {!onlinePayment && !isCurrent ? (
+              {plan.payment_page ? (
+                <Button
+                  variant={isCurrent ? "secondary" : "primary"}
+                  onClick={() => goToPaymentPage(plan.code)}
+                  disabled={openingPage !== null || (hasLivePlan && !paidByPage)}
+                  title={hasLivePlan && !paidByPage ? "Your plan renews automatically; cancel it before paying here" : undefined}
+                >
+                  {openingPage === plan.code ? "Opening payment page…" : isCurrent ? "Pay for next month" : "Subscribe"}
+                </Button>
+              ) : !onlinePayment && !isCurrent ? (
                 <Button variant="secondary" disabled title="Online payment is opening soon">
                   Contact DigiDARA to subscribe
                 </Button>
@@ -267,7 +298,7 @@ export function PlanSubscriptionPanel() {
           );
         })}
       </div>
-      {status === "active" && !subscription.data?.cancel_at_period_end && (
+      {status === "active" && !paidByPage && !subscription.data?.cancel_at_period_end && (
         <Button variant="ghost" className="mt-2" onClick={cancel} disabled={cancelSubscription.isPending}>
           Cancel subscription
         </Button>
@@ -350,7 +381,11 @@ export function PlanSubscriptionPanel() {
                   ))}
                 </div>
               )}
-              {numberSlots.data?.checkout_enabled ? (
+              {numberSlots.data?.payment_page ? (
+                <Button onClick={() => goToPaymentPage("phone_number")} disabled={openingPage !== null}>
+                  {openingPage === "phone_number" ? "Opening payment page…" : "Add or renew a number"}
+                </Button>
+              ) : numberSlots.data?.checkout_enabled ? (
                 <Button onClick={addNumber} disabled={buyingNumber}>
                   {buyingNumber ? "Opening checkout…" : "Add a number"}
                 </Button>

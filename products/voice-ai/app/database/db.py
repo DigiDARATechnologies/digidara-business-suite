@@ -1046,6 +1046,35 @@ def init_db():
             INDEX idx_minute_topups_tenant (tenant_id, status, paid_at)
         )
     """)
+    # Razorpay Payment Pages (app/services/payment_page_service.py): who opened
+    # which page, and each captured payment applied at most once.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS payment_page_intents (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            tenant_id INT NOT NULL,
+            user_id INT NULL,
+            email VARCHAR(190) NOT NULL,
+            product VARCHAR(40) NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_payment_page_intents_email (email, product, created_at)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS payment_page_payments (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            razorpay_payment_id VARCHAR(64) NOT NULL UNIQUE,
+            product VARCHAR(40) NOT NULL,
+            amount_paise INT NOT NULL DEFAULT 0,
+            email VARCHAR(190) NULL,
+            phone VARCHAR(40) NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'unmatched',
+            tenant_id INT NULL,
+            paid_until DATETIME NULL,
+            applied_at DATETIME NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_payment_page_payments_tenant (tenant_id, status)
+        )
+    """)
     from app.services.plan_service import PLAN_CATALOG, RETIRED_CODES
     for plan in PLAN_CATALOG:
         # A Razorpay plan's amount is fixed: if our price changed, its old
