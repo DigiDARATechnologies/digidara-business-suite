@@ -36,3 +36,15 @@ current. Check VERSION and public pages afterward. No service restart is require
 Server preparation completed: root-owned helper installed and its limited gh-runner sudo rule passed visudo validation. No deployment or service restart was triggered during setup.
 
 First workflow run was rejected before any build steps started on the hosted runner. Push/manual builds now use the existing digidara-test runner (Node 22); pull requests remain on hosted runners.
+## CRM landing content correction — 23 October 2026
+
+Business navigation keeps /crm on digidaraaibusiness.com. The standalone CRM page
+now mirrors Landing.jsx, landing.css, paymentPage.js and the logo from CRM commit
+8285379079e9e66e6b76cf4bdfeae0effbc1a566. Its only component adaptation replaces
+React Router Link with an anchor to the CRM app, so login/signup/account/legal
+routes continue opening crm.digidaraaibusiness.com. No CRM application code changed.
+
+Verification: suite-home and standalone CRM production builds passed. Browser check
+of production output matched all h1/h2 headings against the live CRM root; verified
+/crm business links, CRM login/signup destinations, loaded images, no horizontal
+overflow at 1440/390 widths and no browser errors. Desktop screenshot reviewed.
