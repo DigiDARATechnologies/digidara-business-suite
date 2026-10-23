@@ -138,7 +138,7 @@ export const PRODUCTS = [
   },
   {
     id: 'crm',
-    url: '/crm',
+    url: 'https://crm.digidaraaibusiness.com/',
     cta: 'Explore the CRM',
     icon: Users,
     name: 'AI CRM',
