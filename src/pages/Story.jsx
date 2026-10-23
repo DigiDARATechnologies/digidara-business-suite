@@ -75,7 +75,7 @@ export default function Story() {
       <div className="container st-layout">
         <aside className="st-left">
           <div className="st-photo">
-            <img src="/gemini1.png" alt="Senthil Rajamarthandan, Founder & Managing Director of DigiDARA Technologies" />
+            <img src="/Founder.png" alt="Senthil Rajamarthandan, Founder & Managing Director of DigiDARA Technologies" />
             <div className="st-chip">
               <AnimatePresence mode="wait">
                 <motion.span key={current.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>

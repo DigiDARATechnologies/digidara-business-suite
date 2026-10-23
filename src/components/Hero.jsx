@@ -12,6 +12,19 @@ const THEMES = {
   crm: { from: '#00b4d8', to: '#0077b6', avatar: '📊', userBubble: '#0096c7' },
 }
 
+const TOKENS = {
+  dark: {
+    bg: 'linear-gradient(135deg, #0a0a1a, #0d0a2e, #0a1628)', text: '#fff', muted: 'rgba(255,255,255,.7)', muted2: 'rgba(255,255,255,.75)',
+    line: 'rgba(255,255,255,.1)', card: 'rgba(255,255,255,.04)', cardHover: 'rgba(255,255,255,.09)', grid: 'rgba(255,255,255,.04)',
+    titleA: '#fff', titleB: '#a5b4fc', badgeText: '#e0e7ff', bubble: '#0d0f23', beam: 'rgba(99,102,241,.4)', glow: 1,
+  },
+  light: {
+    bg: 'linear-gradient(135deg, #f7f6ff, #eef0ff, #e6f4ff)', text: '#15122e', muted: '#5c5880', muted2: '#4a4670',
+    line: 'rgba(21,18,46,.14)', card: 'rgba(255,255,255,.7)', cardHover: '#ffffff', grid: 'rgba(30,20,90,.06)',
+    titleA: '#15122e', titleB: '#4f46e5', badgeText: '#4338ca', bubble: '#ffffff', beam: 'rgba(99,102,241,.22)', glow: 0,
+  },
+}
+
 const ACCENT = 'linear-gradient(135deg, #6366f1, #22d3ee)'
 const CYCLE_MS = 4500
 const RING = 520
@@ -19,11 +32,11 @@ const RING = 520
 const css = `
 .hx-grid{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
 .hx-title{font-size:clamp(2.3rem,4.4vw,3.9rem);line-height:1.06;letter-spacing:-0.035em;font-weight:800;margin:0;text-wrap:balance}
-.hx-white{background:linear-gradient(180deg,#fff 35%,#a5b4fc);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.hx-white{background:linear-gradient(180deg,var(--hx-title-a) 35%,var(--hx-title-b));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .hx-name{display:block;margin-top:6px;white-space:nowrap}
-.hx-chip{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:9px;padding:9px 16px 9px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:rgba(255,255,255,.75);font-size:14px;font-weight:600;cursor:pointer;transition:background .25s,border-color .25s,color .25s,transform .2s}
-.hx-chip:hover{background:rgba(255,255,255,.09);transform:translateY(-2px)}
-.hx-chip.on{color:#fff}
+.hx-chip{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:9px;padding:9px 16px 9px 10px;border-radius:999px;border:1px solid var(--hx-line);background:var(--hx-card);color:var(--hx-muted2);font-size:14px;font-weight:600;cursor:pointer;transition:background .25s,border-color .25s,color .25s,transform .2s}
+.hx-chip:hover{background:var(--hx-card-hover);transform:translateY(-2px)}
+.hx-chip.on{color:var(--hx-text)}
 .hx-cta{position:relative;overflow:hidden}
 .hx-cta::after{content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.35),transparent 65%);transform:translateX(-120%);animation:hxShine 3s infinite 1s}
 @keyframes hxShine{to{transform:translateX(120%)}}
@@ -32,7 +45,8 @@ const css = `
 @media (max-width:900px){.hx-grid{grid-template-columns:1fr;gap:44px}}
 `
 
-export default function Hero() {
+export default function Hero({ theme: pageTheme = 'dark' }) {
+  const t = TOKENS[pageTheme === 'light' ? 'light' : 'dark']
   const [active, setActive] = useState(0)
   const [paused, setPaused] = useState(false)
   const op = PRODUCTS[active]
@@ -49,8 +63,9 @@ export default function Hero() {
   return (
     <section
       style={{
-        position: 'relative', overflow: 'hidden', color: '#fff', padding: '150px 0 90px',
-        background: 'linear-gradient(135deg, #0a0a1a, #0d0a2e, #0a1628)',
+        position: 'relative', overflow: 'hidden', color: t.text, padding: '150px 0 90px', background: t.bg, transition: 'background .4s, color .4s',
+        '--hx-text': t.text, '--hx-muted': t.muted, '--hx-muted2': t.muted2, '--hx-line': t.line, '--hx-card': t.card, '--hx-card-hover': t.cardHover,
+        '--hx-title-a': t.titleA, '--hx-title-b': t.titleB,
       }}
     >
       <style>{css}</style>
@@ -59,13 +74,13 @@ export default function Hero() {
         style={{
           position: 'absolute', inset: 0, pointerEvents: 'none',
           backgroundImage:
-            'linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px)',
+            `linear-gradient(${t.grid} 1px, transparent 1px), linear-gradient(90deg, ${t.grid} 1px, transparent 1px)`,
           backgroundSize: '56px 56px',
           WebkitMaskImage: 'radial-gradient(ellipse at 50% 35%, #000 20%, transparent 75%)',
           maskImage: 'radial-gradient(ellipse at 50% 35%, #000 20%, transparent 75%)',
         }}
       />
-      <div style={{ position: 'absolute', top: -240, left: '50%', width: 900, height: 420, transform: 'translateX(-50%)', background: 'radial-gradient(ellipse at center, rgba(99,102,241,.4), transparent 70%)', filter: 'blur(40px)', pointerEvents: 'none' }} />
+      <div style={{ position: 'absolute', top: -240, left: '50%', width: 900, height: 420, transform: 'translateX(-50%)', background: `radial-gradient(ellipse at center, ${t.beam}, transparent 70%)`, filter: 'blur(40px)', pointerEvents: 'none' }} />
       <motion.div
         animate={{ background: op.color, x: [0, 40, 0], y: [0, 30, 0] }}
         transition={{ background: { duration: 0.8 }, x: { duration: 14, repeat: Infinity }, y: { duration: 14, repeat: Infinity } }}
@@ -83,7 +98,7 @@ export default function Hero() {
           <span
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 16px', marginBottom: 22,
-              borderRadius: 999, fontSize: 13, fontWeight: 600, color: '#e0e7ff',
+              borderRadius: 999, fontSize: 13, fontWeight: 600, color: t.badgeText,
               background: 'linear-gradient(135deg, rgba(99,102,241,.22), rgba(34,211,238,.12))',
               border: '1px solid rgba(129,140,248,.45)', boxShadow: '0 0 30px -6px rgba(99,102,241,.6)',
             }}
@@ -100,7 +115,7 @@ export default function Hero() {
               <motion.span
                 key={op.id}
                 className="hx-name"
-                style={{ color: op.color, position: 'relative', textShadow: `0 0 46px ${op.color}80` }}
+                style={{ color: op.color, position: 'relative', textShadow: t.glow ? `0 0 46px ${op.color}80` : 'none' }}
                 initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                 exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
@@ -125,7 +140,7 @@ export default function Hero() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.25 }}
-                style={{ fontSize: 17.5, lineHeight: 1.6, color: 'rgba(255,255,255,.7)' }}
+                style={{ fontSize: 17.5, lineHeight: 1.6, color: t.muted }}
               >
                 {op.short}
               </motion.p>
@@ -188,7 +203,7 @@ export default function Hero() {
             <a
               href="/story"
               className="btn btn-ghost"
-              style={{ color: '#fff', borderColor: 'rgba(255,255,255,.22)', background: 'rgba(255,255,255,.04)', backdropFilter: 'blur(8px)' }}
+              style={{ color: t.text, borderColor: t.line, background: t.card, backdropFilter: 'blur(8px)' }}
             >
               <PlayCircle size={18} /> Our story
             </a>
@@ -209,7 +224,7 @@ export default function Hero() {
               transition={{ duration: 60, repeat: Infinity, ease: 'linear' }}
               style={{
                 position: 'absolute', top: '50%', left: '50%', width: RING, height: RING, marginTop: -RING / 2, marginLeft: -RING / 2,
-                borderRadius: '50%', border: '1px dashed rgba(255,255,255,.14)', pointerEvents: 'none',
+                borderRadius: '50%', border: `1px dashed ${t.line}`, pointerEvents: 'none',
               }}
             >
               {PRODUCTS.map((p, i) => {
@@ -224,7 +239,7 @@ export default function Hero() {
                     style={{
                       position: 'absolute', width: 46, height: 46, borderRadius: '50%', display: 'grid', placeItems: 'center',
                       left: `calc(50% + ${Math.cos(a) * (RING / 2)}px - 23px)`, top: `calc(50% + ${Math.sin(a) * (RING / 2)}px - 23px)`,
-                      color: p.color, background: '#0d0f23', border: `1px solid ${on ? p.color : 'rgba(255,255,255,.14)'}`,
+                      color: p.color, background: t.bubble, border: `1px solid ${on ? p.color : t.line}`,
                       boxShadow: on ? `0 0 26px ${p.color}` : 'none', transition: 'all .4s',
                     }}
                   >

@@ -56,7 +56,7 @@ export default function App() {
       <main>
         {SubPage ? <SubPage /> : (
         <>
-        <Hero />
+        <Hero theme={theme} />
         <Integrations />
         <Products />
         <Showcase />

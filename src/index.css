@@ -649,3 +649,11 @@ h1, h2, h3, h4 { font-family: 'Space Grotesk', sans-serif; letter-spacing: -0.02
 .ct-simple .ct-wide { grid-column: 1 / -1; }
 .ct-simple .ct-wide b { white-space: nowrap; word-break: normal; }
 @media (max-width: 520px) { .ct-simple .ct-wide b { white-space: normal; overflow-wrap: anywhere; font-size: 14.5px; } }
+
+/* story: illustrated founder portrait on a clean white card (no crop) */
+.st-photo { padding: 0; background: #fff; border: 1px solid var(--border); border-radius: 28px; overflow: hidden; }
+.st-photo img { max-height: none; aspect-ratio: auto; object-fit: contain; border-radius: 0; }
+
+/* story: transparent founder cut-out, no card behind it */
+.st-photo { background: transparent; border: none; box-shadow: none; overflow: visible; }
+.st-photo img { filter: drop-shadow(0 24px 40px rgba(0,0,0,.25)); }
