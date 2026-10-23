@@ -1,6 +1,6 @@
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion'
 import { Check, ArrowRight } from 'lucide-react'
-import { PRODUCTS } from '../data'
+import { PRODUCTS, UPCOMING } from '../data'
 import Reveal from './Reveal'
 
 function ProductCard({ p, index }) {
@@ -21,7 +21,7 @@ function ProductCard({ p, index }) {
 
   return (
     <motion.a
-      href={p.id === 'crm' ? '/crm' : p.id === 'voice' ? '/voiceai' : p.id === 'chatbot' ? '/automation' : '#demo'}
+      href={p.url}
       className="product-card"
       style={{ '--c': p.color, rotateX: rx, rotateY: ry, transformPerspective: 900 }}
       onMouseMove={onMove}
@@ -40,6 +40,7 @@ function ProductCard({ p, index }) {
       >
         <Icon size={26} />
       </motion.div>
+      {p.soon && <span className="soon-badge">Coming soon</span>}
       <h3>{p.name}</h3>
       <p>{p.short}</p>
       <ul>
@@ -55,12 +56,12 @@ export default function Products() {
     <section className="section" id="products">
       <div className="container">
         <Reveal className="section-head">
-          <span className="eyebrow">⚡ 6 products · 1 platform</span>
+          <span className="eyebrow">⚡ 6 products live · 2 coming soon</span>
           <h2>Everything your business needs to <span className="grad-text">talk, sell & support</span></h2>
           <p>Pick one product or unlock the full suite. Every tool shares one AI brain and one customer database.</p>
         </Reveal>
         <div className="products-grid">
-          {PRODUCTS.map((p, i) => <ProductCard key={p.id} p={p} index={i} />)}
+          {[...PRODUCTS, ...UPCOMING].map((p, i) => <ProductCard key={p.id} p={p} index={i} />)}
         </div>
       </div>
     </section>

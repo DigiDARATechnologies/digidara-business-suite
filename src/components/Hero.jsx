@@ -1,146 +1,323 @@
-import { useEffect, useState } from 'react'
-import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from 'framer-motion'
-import { ArrowRight, PlayCircle, CheckCircle2, Sparkles, TrendingUp, PhoneCall, MessageCircle } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { ArrowRight, PlayCircle, Send, Sparkles } from 'lucide-react'
 import { PRODUCTS } from '../data'
 
-const words = ['Website', 'WhatsApp', 'Instagram', 'Messenger', 'Calls', 'CRM']
-
-const container = { hidden: {}, show: { transition: { staggerChildren: 0.12, delayChildren: 0.2 } } }
-const item = { hidden: { opacity: 0, y: 30 }, show: { opacity: 1, y: 0, transition: { duration: 0.8, ease: [0.22, 1, 0.36, 1] } } }
-
-export default function Hero() {
-  const [i, setI] = useState(0)
-  useEffect(() => {
-    const t = setInterval(() => setI(v => (v + 1) % words.length), 2200)
-    return () => clearInterval(t)
-  }, [])
-
-  // Mouse parallax for the visual
-  const mx = useMotionValue(0)
-  const my = useMotionValue(0)
-  const rx = useSpring(useTransform(my, [-0.5, 0.5], [10, -10]), { stiffness: 100, damping: 15 })
-  const ry = useSpring(useTransform(mx, [-0.5, 0.5], [-10, 10]), { stiffness: 100, damping: 15 })
-  const onMove = e => {
-    const r = e.currentTarget.getBoundingClientRect()
-    mx.set((e.clientX - r.left) / r.width - 0.5)
-    my.set((e.clientY - r.top) / r.height - 0.5)
-  }
-
-  return (
-    <section className="hero">
-      <div className="container hero-grid">
-        <motion.div variants={container} initial="hidden" animate="show">
-          <motion.h1 variants={item}>
-            Automate every<br />conversation on{' '}
-            <span className="rotator">
-              <AnimatePresence mode="wait">
-                <motion.span
-                  key={words[i]}
-                  className="grad-text"
-                  style={{ display: 'inline-block' }}
-                  initial={{ y: 40, opacity: 0, rotateX: -90 }}
-                  animate={{ y: 0, opacity: 1, rotateX: 0 }}
-                  exit={{ y: -40, opacity: 0, rotateX: 90 }}
-                  transition={{ duration: 0.5 }}
-                >
-                  {words[i]}
-                </motion.span>
-              </AnimatePresence>
-            </span>
-          </motion.h1>
-          <motion.p variants={item} className="lead">
-            The all-in-one AI Business Suite: chatbots, WhatsApp, Instagram & Messenger automation,
-            human-like voice agents and an AI CRM — working together to capture, convert and support
-            your customers 24/7.
-          </motion.p>
-          <motion.div variants={item} className="hero-ctas">
-            <a href="#pricing" className="btn btn-primary">Start free trial <ArrowRight size={18} /></a>
-            <a href="#demo" className="btn btn-ghost"><PlayCircle size={18} /> See live demo</a>
-          </motion.div>
-          <motion.div variants={item} className="hero-trust">
-            <span><CheckCircle2 size={16} /> 14-day free trial</span>
-            <span><CheckCircle2 size={16} /> No credit card</span>
-            <span><CheckCircle2 size={16} /> Setup in 10 minutes</span>
-          </motion.div>
-        </motion.div>
-
-        <motion.div
-          className="hero-visual"
-          onMouseMove={onMove}
-          onMouseLeave={() => { mx.set(0); my.set(0) }}
-          style={{ perspective: 1000 }}
-          initial={{ opacity: 0, scale: 0.85 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 1, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <motion.div style={{ rotateX: rx, rotateY: ry, width: '100%', height: '100%', position: 'relative', transformStyle: 'preserve-3d' }}>
-            <Orbit />
-
-            <motion.div className="float-card" style={{ top: '6%', left: '0%' }}
-              animate={{ y: [0, -14, 0] }} transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}>
-              <span className="fc-icon" style={{ background: '#25d366' }}><MessageCircle size={18} /></span>
-              <div><b>+128 new leads</b><small>from WhatsApp today</small></div>
-            </motion.div>
-
-            <motion.div className="float-card" style={{ bottom: '8%', right: '0%' }}
-              animate={{ y: [0, 14, 0] }} transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}>
-              <span className="fc-icon" style={{ background: '#ff8a00' }}><PhoneCall size={18} /></span>
-              <div><b>AI call completed</b><small>Appointment booked ✓</small></div>
-            </motion.div>
-
-            <motion.div className="float-card hide-sm" style={{ top: '42%', right: '-4%' }}
-              animate={{ x: [0, 10, 0] }} transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}>
-              <span className="fc-icon" style={{ background: 'linear-gradient(135deg,#7c5cff,#00d4ff)' }}><TrendingUp size={18} /></span>
-              <div><b>Conversion +34%</b><small>AI CRM insight</small></div>
-            </motion.div>
-          </motion.div>
-        </motion.div>
-      </div>
-    </section>
-  )
+const THEMES = {
+  chatbot: { from: '#7c5cff', to: '#5a3fd4', avatar: '🤖', userBubble: '#7c5cff' },
+  whatsapp: { from: '#075e54', to: '#128c7e', avatar: '💬', userBubble: '#dcf8c6', userText: '#111' },
+  instagram: { from: '#833ab4', to: '#fd1d1d', avatar: '📸', userBubble: '#a43bb0' },
+  messenger: { from: '#0084ff', to: '#0050cc', avatar: '💙', userBubble: '#0084ff' },
+  voice: { from: '#ff8a00', to: '#cc6e00', avatar: '📞', userBubble: '#e07a00' },
+  crm: { from: '#00b4d8', to: '#0077b6', avatar: '📊', userBubble: '#0096c7' },
 }
 
-function Orbit() {
-  const radius = 205
+const ACCENT = 'linear-gradient(135deg, #6366f1, #22d3ee)'
+const CYCLE_MS = 4500
+const RING = 520
+
+const css = `
+.hx-grid{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
+.hx-title{font-size:clamp(2.3rem,4.4vw,3.9rem);line-height:1.06;letter-spacing:-0.035em;font-weight:800;margin:0;text-wrap:balance}
+.hx-white{background:linear-gradient(180deg,#fff 35%,#a5b4fc);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.hx-name{display:block;margin-top:6px;white-space:nowrap}
+.hx-chip{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:9px;padding:9px 16px 9px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:rgba(255,255,255,.75);font-size:14px;font-weight:600;cursor:pointer;transition:background .25s,border-color .25s,color .25s,transform .2s}
+.hx-chip:hover{background:rgba(255,255,255,.09);transform:translateY(-2px)}
+.hx-chip.on{color:#fff}
+.hx-cta{position:relative;overflow:hidden}
+.hx-cta::after{content:'';position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.35),transparent 65%);transform:translateX(-120%);animation:hxShine 3s infinite 1s}
+@keyframes hxShine{to{transform:translateX(120%)}}
+@keyframes hxPing{0%{transform:scale(.9);opacity:.7}100%{transform:scale(1.5);opacity:0}}
+@media (max-width:1100px){.hx-name{white-space:normal}.hx-orbit{display:none!important}}
+@media (max-width:900px){.hx-grid{grid-template-columns:1fr;gap:44px}}
+`
+
+export default function Hero() {
+  const [active, setActive] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const op = PRODUCTS[active]
+  const theme = THEMES[op.id]
+  const external = op.url.startsWith('http')
+
+  // auto-advance one product at a time; restarts whenever the active product changes
+  useEffect(() => {
+    if (paused) return
+    const t = setTimeout(() => setActive(a => (a + 1) % PRODUCTS.length), CYCLE_MS)
+    return () => clearTimeout(t)
+  }, [active, paused])
+
   return (
-    <>
-      <div className="orbit-ring" style={{ width: radius * 2, height: radius * 2 }} />
-      <div className="orbit-ring" style={{ width: 260, height: 260, borderStyle: 'solid', opacity: 0.6 }} />
+    <section
+      style={{
+        position: 'relative', overflow: 'hidden', color: '#fff', padding: '150px 0 90px',
+        background: 'linear-gradient(135deg, #0a0a1a, #0d0a2e, #0a1628)',
+      }}
+    >
+      <style>{css}</style>
+
+      <div
+        style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none',
+          backgroundImage:
+            'linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px)',
+          backgroundSize: '56px 56px',
+          WebkitMaskImage: 'radial-gradient(ellipse at 50% 35%, #000 20%, transparent 75%)',
+          maskImage: 'radial-gradient(ellipse at 50% 35%, #000 20%, transparent 75%)',
+        }}
+      />
+      <div style={{ position: 'absolute', top: -240, left: '50%', width: 900, height: 420, transform: 'translateX(-50%)', background: 'radial-gradient(ellipse at center, rgba(99,102,241,.4), transparent 70%)', filter: 'blur(40px)', pointerEvents: 'none' }} />
       <motion.div
-        style={{ position: 'absolute', inset: 0 }}
-        animate={{ rotate: 360 }}
-        transition={{ duration: 40, repeat: Infinity, ease: 'linear' }}
-      >
-        {PRODUCTS.map((p, idx) => {
-          const a = (idx / PRODUCTS.length) * Math.PI * 2
-          const Icon = p.icon
-          return (
-            <motion.div
-              key={p.id}
-              className="orbit-node"
-              style={{
-                left: `calc(50% + ${Math.cos(a) * radius}px - 32px)`,
-                top: `calc(50% + ${Math.sin(a) * radius}px - 32px)`,
-                color: p.color,
-                boxShadow: `0 0 35px -8px ${p.color}`,
-              }}
-              animate={{ rotate: -360 }}
-              transition={{ duration: 40, repeat: Infinity, ease: 'linear' }}
-              whileHover={{ scale: 1.2 }}
-              title={p.name}
+        animate={{ background: op.color, x: [0, 40, 0], y: [0, 30, 0] }}
+        transition={{ background: { duration: 0.8 }, x: { duration: 14, repeat: Infinity }, y: { duration: 14, repeat: Infinity } }}
+        style={{ position: 'absolute', top: '-8%', left: '-6%', width: 480, height: 480, borderRadius: '50%', filter: 'blur(140px)', opacity: 0.26, pointerEvents: 'none' }}
+      />
+      <motion.div
+        animate={{ background: theme.to, x: [0, -40, 0], y: [0, -30, 0] }}
+        transition={{ background: { duration: 0.8 }, x: { duration: 16, repeat: Infinity }, y: { duration: 16, repeat: Infinity } }}
+        style={{ position: 'absolute', bottom: '-12%', right: '-5%', width: 520, height: 520, borderRadius: '50%', filter: 'blur(150px)', opacity: 0.24, pointerEvents: 'none' }}
+      />
+
+      <div className="container hx-grid" style={{ position: 'relative', zIndex: 1 }}>
+        {/* LEFT */}
+        <div>
+          <span
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 16px', marginBottom: 22,
+              borderRadius: 999, fontSize: 13, fontWeight: 600, color: '#e0e7ff',
+              background: 'linear-gradient(135deg, rgba(99,102,241,.22), rgba(34,211,238,.12))',
+              border: '1px solid rgba(129,140,248,.45)', boxShadow: '0 0 30px -6px rgba(99,102,241,.6)',
+            }}
+          >
+            <span style={{ position: 'relative', width: 8, height: 8, borderRadius: '50%', background: '#22c55e' }}>
+              <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: '#22c55e', animation: 'hxPing 1.8s infinite' }} />
+            </span>
+            <Sparkles size={14} style={{ color: '#22d3ee' }} /> AI Business Suite · Made in India
+          </span>
+
+          <h1 className="hx-title">
+            <span className="hx-white">Automate every conversation on</span>
+            <AnimatePresence mode="wait">
+              <motion.span
+                key={op.id}
+                className="hx-name"
+                style={{ color: op.color, position: 'relative', textShadow: `0 0 46px ${op.color}80` }}
+                initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
+                transition={{ duration: 0.35 }}
+              >
+                {op.name}
+                <motion.span
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 0.6, delay: 0.15 }}
+                  style={{ display: 'block', height: 4, width: '45%', marginTop: 8, borderRadius: 4, transformOrigin: 'left', background: `linear-gradient(90deg, ${op.color}, transparent)` }}
+                />
+              </motion.span>
+            </AnimatePresence>
+          </h1>
+
+          <div style={{ minHeight: 56, margin: '22px 0 26px', maxWidth: 520 }}>
+            <AnimatePresence mode="wait">
+              <motion.p
+                key={op.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.25 }}
+                style={{ fontSize: 17.5, lineHeight: 1.6, color: 'rgba(255,255,255,.7)' }}
+              >
+                {op.short}
+              </motion.p>
+            </AnimatePresence>
+          </div>
+
+          {/* product chips — auto-cycle, click to choose */}
+          <div
+            onMouseEnter={() => setPaused(true)}
+            onMouseLeave={() => setPaused(false)}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 30 }}
+          >
+            {PRODUCTS.map((p, idx) => {
+              const Icon = p.icon
+              const on = idx === active
+              return (
+                <motion.button
+                  key={p.id}
+                  type="button"
+                  className={`hx-chip ${on ? 'on' : ''}`}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.15 + idx * 0.07 }}
+                  onClick={() => setActive(idx)}
+                  aria-pressed={on}
+                  style={on ? { borderColor: `${p.color}88`, background: `${p.color}26`, boxShadow: `0 10px 28px -12px ${p.color}` } : undefined}
+                >
+                  <span
+                    style={{
+                      width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center',
+                      color: on ? '#fff' : p.color, background: on ? p.color : `${p.color}22`,
+                      boxShadow: on ? `0 0 16px ${p.color}` : 'none', transition: 'all .25s',
+                    }}
+                  >
+                    <Icon size={15} />
+                  </span>
+                  {p.name}
+                  {on && (
+                    <motion.span
+                      key={`bar-${active}-${paused}`}
+                      initial={{ width: '0%' }}
+                      animate={{ width: paused ? '0%' : '100%' }}
+                      transition={{ duration: CYCLE_MS / 1000, ease: 'linear' }}
+                      style={{ position: 'absolute', left: 0, bottom: 0, height: 2.5, background: p.color }}
+                    />
+                  )}
+                </motion.button>
+              )
+            })}
+          </div>
+
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+            <a
+              href="#pricing"
+              className="btn hx-cta"
+              style={{ background: ACCENT, color: '#fff', border: 'none', fontWeight: 700, boxShadow: '0 14px 36px -10px rgba(99,102,241,.9)' }}
             >
-              <Icon size={28} />
+              Start free trial <ArrowRight size={18} />
+            </a>
+            <a
+              href="/story"
+              className="btn btn-ghost"
+              style={{ color: '#fff', borderColor: 'rgba(255,255,255,.22)', background: 'rgba(255,255,255,.04)', backdropFilter: 'blur(8px)' }}
+            >
+              <PlayCircle size={18} /> Our story
+            </a>
+          </div>
+        </div>
+
+        {/* RIGHT */}
+        <div
+          onMouseEnter={() => setPaused(true)}
+          onMouseLeave={() => setPaused(false)}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 22 }}
+        >
+          <div style={{ position: 'relative', width: '100%', maxWidth: 440 }}>
+            {/* orbiting channel icons behind the chat */}
+            <motion.div
+              className="hx-orbit"
+              animate={{ rotate: 360 }}
+              transition={{ duration: 60, repeat: Infinity, ease: 'linear' }}
+              style={{
+                position: 'absolute', top: '50%', left: '50%', width: RING, height: RING, marginTop: -RING / 2, marginLeft: -RING / 2,
+                borderRadius: '50%', border: '1px dashed rgba(255,255,255,.14)', pointerEvents: 'none',
+              }}
+            >
+              {PRODUCTS.map((p, i) => {
+                const a = (i / PRODUCTS.length) * Math.PI * 2 - Math.PI / 2
+                const Icon = p.icon
+                const on = i === active
+                return (
+                  <motion.span
+                    key={p.id}
+                    animate={{ rotate: -360 }}
+                    transition={{ duration: 60, repeat: Infinity, ease: 'linear' }}
+                    style={{
+                      position: 'absolute', width: 46, height: 46, borderRadius: '50%', display: 'grid', placeItems: 'center',
+                      left: `calc(50% + ${Math.cos(a) * (RING / 2)}px - 23px)`, top: `calc(50% + ${Math.sin(a) * (RING / 2)}px - 23px)`,
+                      color: p.color, background: '#0d0f23', border: `1px solid ${on ? p.color : 'rgba(255,255,255,.14)'}`,
+                      boxShadow: on ? `0 0 26px ${p.color}` : 'none', transition: 'all .4s',
+                    }}
+                  >
+                    <Icon size={20} />
+                  </motion.span>
+                )
+              })}
             </motion.div>
-          )
-        })}
-      </motion.div>
-      <motion.div
-        className="orbit-center"
-        animate={{ scale: [1, 1.06, 1], rotate: [0, 4, -4, 0] }}
-        transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-      >
-        <Sparkles size={60} />
-      </motion.div>
-    </>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={op.id}
+                initial={{ opacity: 0, y: 20, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -20, scale: 0.97 }}
+                transition={{ duration: 0.3 }}
+                style={{
+                  position: 'relative', zIndex: 2, borderRadius: 26, padding: 1.5,
+                  background: `linear-gradient(145deg, ${theme.from}, rgba(255,255,255,.06) 45%, ${theme.to})`,
+                  boxShadow: `0 40px 100px -24px ${op.color}aa`,
+                }}
+              >
+                <div style={{ borderRadius: 25, overflow: 'hidden', background: '#0b0e1c' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px', background: `linear-gradient(135deg, ${theme.from}, ${theme.to})` }}>
+                    <span style={{ width: 42, height: 42, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 22, background: 'rgba(255,255,255,.2)' }}>
+                      {theme.avatar}
+                    </span>
+                    <div>
+                      <b style={{ display: 'block', fontSize: 15 }}>{op.name}</b>
+                      <small style={{ opacity: 0.92, fontSize: 12 }}>
+                        <span style={{ color: '#4ade80' }}>●</span> online • AI agent active
+                      </small>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 18, minHeight: 300 }}>
+                    {op.demo.map((m, idx) => {
+                      const isUser = m.from === 'user'
+                      return (
+                        <motion.div
+                          key={idx}
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.15 + idx * 0.18 }}
+                          style={{
+                            alignSelf: isUser ? 'flex-end' : 'flex-start',
+                            maxWidth: '84%', padding: '10px 14px', fontSize: 14, lineHeight: 1.45,
+                            borderRadius: isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
+                            background: isUser ? theme.userBubble : 'rgba(255,255,255,.09)',
+                            color: isUser ? theme.userText || '#fff' : '#eef0fa',
+                          }}
+                        >
+                          {m.text}
+                        </motion.div>
+                      )
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderTop: '1px solid rgba(255,255,255,.08)' }}>
+                    <div style={{ flex: 1, padding: '10px 16px', borderRadius: 999, fontSize: 14, background: 'rgba(255,255,255,.06)', color: 'rgba(255,255,255,.42)' }}>
+                      Type a message...
+                    </div>
+                    <span style={{ width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', background: `linear-gradient(135deg, ${theme.from}, ${theme.to})` }}>
+                      <Send size={17} />
+                    </span>
+                  </div>
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          <AnimatePresence mode="wait">
+            <motion.a
+              key={op.id}
+              href={op.url}
+              {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25 }}
+              className="hx-cta"
+              style={{
+                position: 'relative', zIndex: 2, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '13px 28px',
+                borderRadius: 14, fontWeight: 700, fontSize: 15, color: '#fff', textDecoration: 'none',
+                background: `linear-gradient(135deg, ${theme.from}, ${theme.to})`,
+                boxShadow: `0 14px 34px -10px ${op.color}`,
+              }}
+            >
+              Explore {op.name} <ArrowRight size={18} />
+            </motion.a>
+          </AnimatePresence>
+        </div>
+      </div>
+    </section>
   )
 }

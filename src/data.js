@@ -1,24 +1,70 @@
 import {
   Bot, MessageCircle, Instagram, Facebook, PhoneCall, Users,
+  ShoppingBag, Building2, Stethoscope, GraduationCap, Rocket, Briefcase, UtensilsCrossed, Landmark, UserCog, Wallet,
 } from 'lucide-react'
+
+// Industry solutions — what we do for each type of business (navbar dropdown and /solutions)
+export const SOLUTIONS = [
+  {
+    id: 'ecommerce', name: 'DigiDARA for E-commerce & Retail', icon: ShoppingBag, color: '#7c5cff',
+    text: 'Answer product, stock and delivery questions instantly, recover abandoned carts on WhatsApp and turn Instagram comments into orders.',
+    products: ['chatbot', 'whatsapp', 'instagram'],
+  },
+  {
+    id: 'real-estate', name: 'DigiDARA for Real Estate', icon: Building2, color: '#0084ff',
+    text: 'Qualify every enquiry from ads and portals, book site visits automatically and keep every lead in one pipeline until the deal closes.',
+    products: ['messenger', 'voice', 'crm'],
+  },
+  {
+    id: 'healthcare', name: 'DigiDARA for Healthcare & Clinics', icon: Stethoscope, color: '#25d366',
+    text: 'Book, confirm and reschedule appointments by chat or voice call, and send reminders so fewer patients miss their slot.',
+    products: ['voice', 'whatsapp', 'crm'],
+  },
+  {
+    id: 'education', name: 'DigiDARA for Education & Training', icon: GraduationCap, color: '#ff8a00',
+    text: 'Handle admissions questions around the clock, follow up with every student enquiry and keep parents informed on the apps they already use.',
+    products: ['chatbot', 'whatsapp', 'crm'],
+  },
+  {
+    id: 'startups', name: 'DigiDARA for Startups & SaaS', icon: Rocket, color: '#00d4ff',
+    text: 'Give every visitor an instant answer, capture leads from day one and scale support without growing the team at the same speed.',
+    products: ['chatbot', 'messenger', 'crm'],
+  },
+  {
+    id: 'agencies', name: 'DigiDARA for Agencies & Consultants', icon: Briefcase, color: '#e1306c',
+    text: 'Run campaign flows and lead capture for your clients from one suite, with clean reporting on what each campaign delivers.',
+    products: ['instagram', 'messenger', 'crm'],
+  },
+  {
+    id: 'hospitality', name: 'DigiDARA for Restaurants & Hospitality', icon: UtensilsCrossed, color: '#ff8a00',
+    text: 'Take reservations and orders, share menus and offers, and answer guest questions on WhatsApp and the phone — even at peak hours.',
+    products: ['whatsapp', 'voice', 'chatbot'],
+  },
+  {
+    id: 'finance', name: 'DigiDARA for Finance & Insurance', icon: Landmark, color: '#7c5cff',
+    text: 'Pre-qualify leads, answer policy and product questions and send timely renewal and follow-up reminders — consistently and on time.',
+    products: ['chatbot', 'voice', 'crm'],
+  },
+]
 
 // ✏️ Edit brand details here
 export const BRAND = {
   name: 'DigiDARA',
   suffix: 'Business',
   tagline: 'One AI suite for every customer conversation',
-  email: 'hello@digidara.com',
+  email: 'support@digidaratechnologies.com',
 }
 
 export const PRODUCTS = [
   {
     id: 'chatbot',
+    url: 'https://automation.digidaraaibusiness.com/website-ai-chatbot',
     cta: 'Build a chatbot',
     icon: Bot,
-    name: 'Website Chatbot Builder',
+    name: 'Website AI Chatbot',
     short: 'No-code AI chatbots trained on your website, docs and FAQs.',
     color: '#7c5cff',
-    features: ['Drag & drop flow builder', 'Train on URLs, PDFs & FAQs', 'Lead capture forms', '50+ languages'],
+    features: ['Drag & drop flow builder', 'Train on URLs, PDFs & FAQs', 'Lead capture forms', 'Multi-language replies'],
     demo: [
       { from: 'user', text: 'Do you ship to Bangalore?' },
       { from: 'bot', text: 'Yes! 🚚 Delivery to Bangalore takes 2–3 days and is free above ₹999.' },
@@ -28,6 +74,7 @@ export const PRODUCTS = [
   },
   {
     id: 'whatsapp',
+    url: 'https://automation.digidaraaibusiness.com/whatsapp-ai-automation',
     cta: 'Automate WhatsApp',
     icon: MessageCircle,
     name: 'WhatsApp AI Automation',
@@ -43,9 +90,10 @@ export const PRODUCTS = [
   },
   {
     id: 'instagram',
+    url: 'https://automation.digidaraaibusiness.com/instagram-ai-automation',
     cta: 'Automate Instagram',
     icon: Instagram,
-    name: 'Instagram Automation',
+    name: 'Instagram AI Automation',
     short: 'Auto-reply to DMs, comments and story mentions — turn followers into buyers.',
     color: '#e1306c',
     features: ['Comment-to-DM triggers', 'Story mention replies', 'Keyword automations', 'Influencer campaign flows'],
@@ -58,9 +106,10 @@ export const PRODUCTS = [
   },
   {
     id: 'messenger',
+    url: 'https://automation.digidaraaibusiness.com/facebook-messenger-ai-automation',
     cta: 'Automate Messenger',
     icon: Facebook,
-    name: 'Facebook Messenger Automation',
+    name: 'Messenger AI Automation',
     short: 'Smart Messenger bots for ads, pages and lead generation.',
     color: '#0084ff',
     features: ['Click-to-Messenger ads', 'Lead qualification flows', 'Page inbox automation', 'Sequences & re-engagement'],
@@ -73,12 +122,13 @@ export const PRODUCTS = [
   },
   {
     id: 'voice',
+    url: '/voiceai',
     cta: 'Hear a voice agent',
     icon: PhoneCall,
     name: 'AI Voice Agent Calling',
     short: 'Human-like AI agents that make and answer calls in multiple languages.',
     color: '#ff8a00',
-    features: ['Inbound & outbound calls', 'Hindi, English & 20+ languages', 'Appointment booking', 'Call recording & summaries'],
+    features: ['Inbound & outbound calls', 'Hindi, English & regional languages', 'Appointment booking', 'Call recording & summaries'],
     demo: [
       { from: 'bot', text: '📞 "Hello Rahul, this is Aria from Sunrise Clinic. Calling to confirm tomorrow’s appointment."' },
       { from: 'user', text: '"Can we move it to evening?"' },
@@ -88,6 +138,7 @@ export const PRODUCTS = [
   },
   {
     id: 'crm',
+    url: '/crm',
     cta: 'Explore the CRM',
     icon: Users,
     name: 'AI CRM',
@@ -103,6 +154,32 @@ export const PRODUCTS = [
   },
 ]
 
+// Products still in development — shown with a "Coming soon" badge and an early-access contact link
+export const UPCOMING = [
+  {
+    id: 'people',
+    soon: true,
+    url: '/ai-people-management',
+    cta: 'Learn more & get early access',
+    icon: UserCog,
+    name: 'AI People Management',
+    short: 'AI-powered HR for growing teams — hiring, attendance, payroll and employee support in one place.',
+    color: '#14b8a6',
+    features: ['Smart hiring & onboarding', 'Attendance & leave tracking', 'Payroll support', 'AI HR assistant for employees'],
+  },
+  {
+    id: 'finance',
+    soon: true,
+    url: '/ai-finance',
+    cta: 'Learn more & get early access',
+    icon: Wallet,
+    name: 'AI Finance',
+    short: 'Simple AI finance tools for MSMEs — invoicing, payment follow-ups and clear money insights.',
+    color: '#eab308',
+    features: ['Easy invoicing', 'Automatic payment reminders', 'Expense tracking', 'AI cash-flow insights'],
+  },
+]
+
 export const STEPS = [
   { title: 'Connect your channels', text: 'Link your website, WhatsApp, Instagram, Facebook and phone numbers in a few clicks.' },
   { title: 'Train your AI', text: 'Upload docs, add your website URL or FAQs. Your AI learns your business in minutes.' },
@@ -113,7 +190,7 @@ export const STEPS = [
 export const STATS = [
   { value: 24, suffix: '/7', label: 'Always-on AI support' },
   { value: 6, suffix: '', label: 'Channels in one suite' },
-  { value: 50, suffix: '+', label: 'Languages supported' },
+  { value: 27, suffix: '+', label: 'Years of founder experience' },
   { value: 10, suffix: ' min', label: 'To launch your first bot' },
 ]
 
@@ -147,7 +224,7 @@ export const INTEGRATIONS = [
 export const FAQS = [
   { q: 'Do I need coding skills?', a: 'Not at all. Everything is built with a visual drag-and-drop builder and ready-made templates. Developers can still use our API and webhooks.' },
   { q: 'Is the WhatsApp integration official?', a: 'Yes. We use the official WhatsApp Business Cloud API, so your number stays safe and verified.' },
-  { q: 'Which languages does the Voice Agent speak?', a: 'English, Hindi and 20+ regional and international languages with natural, human-like voices.' },
+  { q: 'Which languages does the Voice Agent speak?', a: 'English, Hindi and regional Indian languages with natural, human-like voices.' },
   { q: 'Can I connect my existing CRM?', a: 'Yes. Use our built-in AI CRM or sync contacts and deals with HubSpot, Zoho, Google Sheets and more.' },
   { q: 'Is there a free trial?', a: 'Every plan comes with a 14-day free trial. No credit card required.' },
 ]
