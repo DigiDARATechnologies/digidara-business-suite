@@ -411,13 +411,15 @@ def store_event(raw, event_type, provider_id, recipient=None, timestamp=None):
     return event
 
 
-def recipient_for_reply_phone(phone, business_phone_number_id):
+def recipient_for_reply_phone(phone, business_phone_number_id, tenant_id=None):
     """Most recent campaign recipient for a reply that didn't quote a message.
 
     Phone numbers are not unique across tenants. Limit the match to the
     tenant(s) whose WhatsApp business number received the reply; if that
     can't be told, only accept a match that is unambiguous across tenants."""
     query = CampaignRecipient.query.filter_by(normalized_phone=phone)
+    if tenant_id is not None:
+        query = query.filter_by(tenant_id=tenant_id)
     owners = [row.tenant_id for row in CompanySettings.query.filter(
         CompanySettings.whatsapp_phone_number_id == business_phone_number_id,
     ).all()] if business_phone_number_id else []
@@ -428,7 +430,7 @@ def recipient_for_reply_phone(phone, business_phone_number_id):
     return query.order_by(CampaignRecipient.accepted_at.desc(), CampaignRecipient.id.desc()).first()
 
 
-def process_webhook_payload(payload):
+def process_webhook_payload(payload, tenant_id=None):
     processed = 0
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
@@ -436,7 +438,9 @@ def process_webhook_payload(payload):
             for status_event in value.get("statuses", []):
                 provider_id = str(status_event.get("id") or "")
                 status = str(status_event.get("status") or "").lower()
-                recipient = CampaignRecipient.query.filter_by(provider_message_id=provider_id).first()
+                recipient_query = CampaignRecipient.query.filter_by(provider_message_id=provider_id)
+                if tenant_id is not None: recipient_query = recipient_query.filter_by(tenant_id=tenant_id)
+                recipient = recipient_query.first()
                 if not recipient or not store_event(status_event, status, provider_id, recipient, event_time(status_event.get("timestamp"))):
                     continue
                 when = event_time(status_event.get("timestamp"))
@@ -455,9 +459,11 @@ def process_webhook_payload(payload):
                 phone = normalize_phone(message.get("from"))
                 provider_id = str(message.get("id") or "")
                 context_id = str((message.get("context") or {}).get("id") or "")
-                recipient = CampaignRecipient.query.filter_by(provider_message_id=context_id).first() if context_id else None
+                recipient_query = CampaignRecipient.query.filter_by(provider_message_id=context_id)
+                if tenant_id is not None: recipient_query = recipient_query.filter_by(tenant_id=tenant_id)
+                recipient = recipient_query.first() if context_id else None
                 if not recipient and phone:
-                    recipient = recipient_for_reply_phone(phone, str((value.get("metadata") or {}).get("phone_number_id") or ""))
+                    recipient = recipient_for_reply_phone(phone, str((value.get("metadata") or {}).get("phone_number_id") or ""), tenant_id=tenant_id)
                 if not recipient or not store_event(message, "reply", provider_id, recipient, event_time(message.get("timestamp"))):
                     continue
                 text = str((message.get("text") or {}).get("body") or "").strip()

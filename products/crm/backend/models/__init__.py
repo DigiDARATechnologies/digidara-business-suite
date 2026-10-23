@@ -83,9 +83,12 @@ __all__ = [
     "AuthSession",
     "Integration",
     "IntegrationReceipt",
+    "WhatsAppConnection",
     "UserIdentity",
     "OAuthLoginTransaction",
     "OAuthSignupTransaction",
 ]
 
 from .account_token import AccountToken
+
+from .whatsapp_connection import WhatsAppConnection

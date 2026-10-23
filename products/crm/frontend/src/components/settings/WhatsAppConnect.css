@@ -1,0 +1,7 @@
+.whatsapp-guided-connect{display:grid;gap:12px}
+.whatsapp-guided-connect p{margin:0}
+.whatsapp-guided-connect button{display:inline-flex;align-items:center;justify-content:center;gap:8px;justify-self:start}
+.whatsapp-connected-number{display:grid;gap:4px;padding:12px;border:1px solid var(--border);border-radius:10px}
+.whatsapp-advanced{margin-top:12px}
+.whatsapp-advanced summary{cursor:pointer;font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.whatsapp-advanced .settings-form{padding-top:16px}

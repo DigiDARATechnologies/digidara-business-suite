@@ -9,3 +9,5 @@ requests
 google-auth>=2.35,<3
 groq
 pymysql
+
+cryptography>=46,<51

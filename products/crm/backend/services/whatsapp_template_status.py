@@ -4,7 +4,7 @@ from extensions import db
 from models import WhatsAppTemplate, WhatsAppTemplateAudit
 
 
-def process_template_status_webhook(payload):
+def process_template_status_webhook(payload, tenant_id=None):
     """Apply Meta template-status events by WABA + template identity."""
     processed = 0
     for entry in payload.get("entry", []):
@@ -19,6 +19,7 @@ def process_template_status_webhook(payload):
             name = str(value.get("message_template_name") or value.get("name") or "")
             language = str(value.get("message_template_language") or value.get("language") or "")
             query = WhatsAppTemplate.query.filter_by(waba_id=waba_id)
+            if tenant_id is not None: query = query.filter_by(tenant_id=tenant_id)
             row = query.filter_by(meta_template_id=meta_id).first() if meta_id else None
             if not row and name:
                 query = query.filter_by(name=name)

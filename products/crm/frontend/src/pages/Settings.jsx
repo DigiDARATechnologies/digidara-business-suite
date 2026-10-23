@@ -1,3 +1,4 @@
+import WhatsAppConnect from "../components/settings/WhatsAppConnect.jsx";
 import WhatsAppSetupGuide, { WhatsAppFieldHelp } from "../components/settings/WhatsAppSetupGuide.jsx";
 import { IconCheck, IconCopy, IconExternalLink, IconHelpCircle, IconPhoto, IconTrash } from "@tabler/icons-react";
 import { cloneElement, useEffect, useId, useMemo, useState } from "react";
@@ -449,12 +450,20 @@ export default function Settings() {
           </Card>
 
           <div className="integration-grid">
-            <IntegrationCard id="whatsapp-integration" title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={mayUpdate}>
+            <IntegrationCard id="whatsapp-integration" title="WhatsApp Business" description="Lead and customer messaging through Meta." state={integrations.whatsapp} saving={saving === "whatsapp"} onSave={() => saveIntegration("whatsapp")} canSave={false}>
+              <WhatsAppConnect state={integrations.whatsapp} canConnect={mayUpdate && user?.role === "admin"} onConnected={(data) => {
+                setIntegrations(data);
+                setIntegrationDraft((old) => ({...old, whatsapp_phone_number_id:data.whatsapp.phone_number_id, whatsapp_business_account_id:data.whatsapp.business_account_id, whatsapp_app_id:data.whatsapp.app_id, whatsapp_api_token:""}));
+                setToast({type:"success", message:"WhatsApp connected. You can now create templates and campaigns."});
+              }} />
+              <details className="whatsapp-advanced"><summary>Advanced setup (manual credentials)</summary><div className="settings-form compact">
               <WhatsAppSetupGuide />
               <Field label="WhatsApp Business Account ID" help="Meta App Dashboard > your app > WhatsApp > API Setup. Copy WhatsApp Business Account ID, not the business portfolio ID."><input value={integrationDraft.whatsapp_business_account_id || ""} onChange={(e) => setIntegration("whatsapp_business_account_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <Field label="Meta App ID" help="Your Meta app > App settings > Basic > App ID. Used for template sample images; not the App Secret."><input value={integrationDraft.whatsapp_app_id || ""} onChange={(e) => setIntegration("whatsapp_app_id", e.target.value.trim())} placeholder="Required for template sample images" /></Field>
               <Field label="Meta phone number ID" help="WhatsApp > API Setup > select your new verified number. Copy Phone number ID, not the actual phone number."><input value={integrationDraft.whatsapp_phone_number_id || ""} onChange={(e) => setIntegration("whatsapp_phone_number_id", e.target.value.trim())} placeholder="123456789012345" /></Field>
               <SecretField label="Access token" configured={integrations.whatsapp?.secret_configured} value={integrationDraft.whatsapp_api_token} onChange={(value) => setIntegration("whatsapp_api_token", value)} help="For testing: WhatsApp > API Setup > generate a temporary token. For ongoing use: Business Settings > System users > assign app and WhatsApp assets > Generate token, with WhatsApp messaging and management permissions. Check expiry; this is not the App Secret." />
+              {mayUpdate && <Button type="button" disabled={saving === "whatsapp"} onClick={() => saveIntegration("whatsapp")}>{saving === "whatsapp" ? "Saving..." : "Save manual configuration"}</Button>}
+              </div></details>
             </IntegrationCard>
             <IntegrationCard title="Gmail" description="Send email follow-ups and secure login codes from the company inbox." state={integrations.gmail} saving={saving === "gmail"} onSave={() => saveIntegration("gmail")} canSave={mayUpdate}>
               <Field label="Sender Gmail address"><input type="email" value={integrationDraft.gmail_address || ""} onChange={(e) => setIntegration("gmail_address", e.target.value.trim())} placeholder="team@gmail.com" /></Field>

@@ -34,7 +34,11 @@ def integration_record(provider, active_only=True, tenant_id=None):
 
 def integration_config(provider, tenant_id=None):
     record = integration_record(provider, tenant_id=tenant_id)
-    return dict(record.config or {}) if record else {}
+    config = dict(record.config or {}) if record else {}
+    if provider == "whatsapp" and config.get("encrypted_api_key"):
+        from services.integration_crypto import decrypt
+        config["api_key"] = decrypt(config["encrypted_api_key"])
+    return config
 
 
 def agency_integration_configs(provider, exclude_tenant_id=None):
@@ -71,6 +75,12 @@ def save_integration_config(provider, updates):
         )
         db.session.add(record)
     config = dict(record.config or {})
+    updates = dict(updates)
+    if provider == "whatsapp" and updates.get("api_key"):
+        from services.integration_crypto import encrypt
+        updates["encrypted_api_key"] = encrypt(updates.pop("api_key"))
+        config.pop("api_key", None)
+        config.pop("access_token", None)
     config.update({key: value for key, value in updates.items() if value not in (None, "")})
     record.name = definition["name"]
     record.is_active = True
