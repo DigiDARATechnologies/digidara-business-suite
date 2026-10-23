@@ -399,7 +399,23 @@ class TenantIsolationTestCase(unittest.TestCase):
         self._set_company_settings(2, whatsapp_api_token="", whatsapp_phone_number_id="", gmail_address="", gmail_app_password="")
         self.assertFalse(whatsapp_credentials(2)[0])
         self.assertFalse(whatsapp_credentials(2)[1])
-        self.assertEqual(email_credentials(2)[1:3], ("global@example.com", "global-secret"))
+        self.assertEqual(email_credentials(2)[1:3], ("", ""))
+
+    def test_unconfigured_gmail_status_does_not_expose_other_tenant_or_global_sender(self):
+        from models import Integration
+        from services.email_service import send_email
+        self._set_company_settings(2, gmail_address="", gmail_app_password="")
+        db.session.add(Integration(name="Gmail", type="email", is_active=True, tenant_id=1,
+                                  config={"from_email": "private@a.example", "app_password": "private-secret"}))
+        self.app.config.update(SMTP_USER="global@example.com", SMTP_PASS="global-secret")
+        db.session.commit()
+        response = self.client.get("/api/settings/integrations", headers=self.headers_b)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["gmail"], {"configured": False, "address": "", "secret_configured": False})
+        with patch("services.email_service.smtplib.SMTP") as smtp:
+            result = send_email("customer@example.com", "Subject", "Body", tenant_id=2)
+        self.assertTrue(result["skipped"])
+        smtp.assert_not_called()
 
     def test_chatbot_conversations_and_actions_cannot_be_accessed_across_tenants(self):
         from models import AIActionLog, AIInteraction

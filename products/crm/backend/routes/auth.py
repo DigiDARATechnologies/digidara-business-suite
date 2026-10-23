@@ -42,6 +42,7 @@ from models import (
 )
 from permissions import permission_role, serialize_permissions
 from services.email_service import send_email
+from services.account_email_service import configured as account_email_configured, send_account_email
 from services.whatsapp_service import send_whatsapp_template
 from services.integration_service import integration_config
 from services.super_admin_service import is_super_admin
@@ -378,6 +379,15 @@ def send_login_otp_email(challenge, otp):
         html,
         tenant_id=challenge.tenant_id,
     )
+    # Login codes may use the explicitly configured platform account sender;
+    # customer communication must never borrow another workspace's inbox.
+    if result.get("skipped") and account_email_configured():
+        try:
+            send_account_email(challenge.user.email, subject,
+                               f"Your DigiDARA CRM login code is {otp}. It expires in {ttl_minutes} minutes.", html)
+            result = {"ok": True}
+        except Exception:
+            result = {"ok": False, "error": "Could not send the login email. Please try again later."}
     return {
         **result,
         "delivery_channel": "email",
