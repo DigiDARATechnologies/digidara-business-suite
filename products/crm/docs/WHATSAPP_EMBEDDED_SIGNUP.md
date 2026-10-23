@@ -86,3 +86,5 @@ passed, followed by the final full-suite pass. No tests were removed or relaxed.
 The 15 signup-focused tests passed independently. Frontend production build and both
 mocked browser scripts passed. Migration and Nginx snippet remain unexecuted.
 All work is local; no push, deployment, Meta configuration update or live message send.
+
+Rollout prerequisite: the public CRM Content-Security-Policy must allow https://connect.facebook.net in script-src and https://www.facebook.com plus https://web.facebook.com in frame-src. Preserve existing Razorpay sources. The server backup, migration, encrypted-token key configuration and exact webhook logging location were applied and nginx -t passed on 2026-10-23 before deployment.
