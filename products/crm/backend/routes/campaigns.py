@@ -551,3 +551,10 @@ def webhook_events():
     result = process_webhook_payload(payload)
     result["template_status_updates"] = process_template_status_webhook(payload)
     return jsonify(result)
+
+
+@bp.post("/meta-status-events")
+def meta_status_events():
+    """Status-only bridge from the shared Meta app; never process inbound chats."""
+    from services.meta_status_service import process_signed_statuses
+    return process_signed_statuses()
