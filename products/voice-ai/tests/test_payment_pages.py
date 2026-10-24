@@ -28,9 +28,9 @@ class ProductMatchTests(unittest.TestCase):
     def test_page_id_anywhere_in_the_event_picks_the_product(self):
         self.assertEqual("pro", pages._product_for(_event(page_id="pl_TrFQ4lJzEU3jbm"), {"amount": 1}))
 
-    def test_exact_amount_is_the_fallback(self):
+    def test_amount_alone_never_identifies_a_payment_from_shared_merchant(self):
         event = _event(amount=1533882, page_id=None)
-        self.assertEqual("premium", pages._product_for(event, event["payload"]["payment"]["entity"]))
+        self.assertIsNone(pages._product_for(event, event["payload"]["payment"]["entity"]))
 
     def test_subscription_charges_never_match_by_amount(self):
         payment = {"amount": 35282, "invoice_id": "inv_1"}

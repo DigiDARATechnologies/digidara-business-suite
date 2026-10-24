@@ -1,0 +1,119 @@
+"""Workspace-bound Razorpay Subscription Buttons; never resolve ownership by email."""
+import hashlib
+import secrets
+from datetime import datetime, timedelta
+from fastapi import HTTPException
+from app.services import auto_renewal_service as renewal, payment_page_service as pages
+
+BUTTONS = {
+    "starter": "pl_Trkq0Xo2mhvBZn",
+    "pro": "pl_TrlEMtGoTKlr95",
+    "premium": "pl_TrlGse0stbXJZ5",
+    "phone_number": "pl_TrlJCpIr4wSMhv",
+}
+
+
+def begin(db, admin, product):
+    if not renewal.available():
+        raise HTTPException(503, "Live checkout is unavailable.")
+    if product not in BUTTONS:
+        raise HTTPException(422, "Choose a supported product.")
+    c = db.cursor()
+    c.execute("SELECT subscription_status,current_period_end FROM tenants WHERE id=%s FOR UPDATE", (admin["tenant_id"],))
+    org = c.fetchone()
+    if not org:
+        raise HTTPException(404, "Workspace not found.")
+    if product != "phone_number":
+        c.execute("SELECT id FROM subscriptions WHERE tenant_id=%s AND status IN ('created','authenticated','active','pending','halted','paused') LIMIT 1", (admin["tenant_id"],))
+        if c.fetchone():
+            raise HTTPException(409, "Finish or cancel your existing recurring checkout first.")
+        end = renewal.as_datetime(org.get("current_period_end"))
+        if org.get("subscription_status") == "active" and (not end or end > datetime.utcnow()):
+            raise HTTPException(409, "Your current plan is already paid. Contact support to schedule renewal without overlapping charges.")
+    token = secrets.token_urlsafe(32)
+    c.execute("INSERT INTO subscription_button_checkouts (token_hash,tenant_id,product,expires_at) VALUES (%s,%s,%s,%s)",
+              (hashlib.sha256(token.encode()).hexdigest(), admin["tenant_id"], product, datetime.utcnow()+timedelta(minutes=15)))
+    db.commit()
+    return {"button_id": BUTTONS[product], "checkout_reference": token}
+
+
+def prepare_webhook(db, event_type, payload):
+    """Called only AFTER signature verification. Returns handled status, or None.
+
+    Known button subscriptions are bound on first signed event and then use the
+    existing paid-cycle handler. Missing references never fall back to email.
+    """
+    body = payload.get("payload") or {}
+    entity = (body.get("subscription") or {}).get("entity") or {}
+    payment = (body.get("payment") or {}).get("entity") or {}
+    sub_id = entity.get("id")
+    # Legacy app-created subscriptions have no button reference. Do not alter
+    # their existing handler or require the new table for unrelated events.
+    has_reference = any((e.get("notes") or {}).get("voice_checkout_reference") for e in (entity,payment,(body.get("order") or {}).get("entity") or {}))
+    if not has_reference and (not sub_id or entity.get("plan_id") not in {v[0] for v in renewal.PLANS.values()}):
+        return None
+    c = db.cursor()
+    row = None
+    if sub_id:
+        c.execute("SELECT * FROM subscription_button_checkouts WHERE binding=%s FOR UPDATE", (sub_id,))
+        row = c.fetchone()
+    refs = {(e.get("notes") or {}).get("voice_checkout_reference") for e in (entity, payment, (body.get("order") or {}).get("entity") or {})}
+    refs.discard(None)
+    if len(refs) > 1:
+        return "invalid_reference"
+    if row is None and refs:
+        token = next(iter(refs))
+        if not isinstance(token, str) or len(token) > 100:
+            return "invalid_reference"
+        c.execute("SELECT * FROM subscription_button_checkouts WHERE token_hash=%s FOR UPDATE", (hashlib.sha256(token.encode()).hexdigest(),))
+        row = c.fetchone()
+        occurred = entity.get("created_at") or payment.get("created_at")
+        when = datetime.utcfromtimestamp(occurred) if isinstance(occurred, (int,float)) else datetime.utcnow()
+        if not row or (not row.get("binding") and row["expires_at"] < when):
+            return "invalid_reference"
+    if not row:
+        return None
+    product, tid = row["product"], row["tenant_id"]
+    c.execute("SELECT id FROM tenants WHERE id=%s FOR UPDATE", (tid,))
+    c.fetchone()
+    if sub_id:
+        if entity.get("plan_id") != renewal.PLANS[product][0]:
+            return "invalid_plan"
+        if row.get("binding") not in (None, sub_id):
+            return "reference_already_used"
+        if not row.get("binding"):
+            if product == "phone_number":
+                c.execute("INSERT INTO number_slots (tenant_id,source,status,razorpay_subscription_id) VALUES (%s,'razorpay','pending',%s)", (tid, sub_id))
+            else:
+                c.execute("SELECT id FROM subscriptions WHERE tenant_id=%s AND status IN ('created','authenticated','active','pending','halted','paused') LIMIT 1", (tid,))
+                if c.fetchone():
+                    return "existing_subscription"
+                c.execute("INSERT INTO subscriptions (tenant_id,plan_code,razorpay_subscription_id,status) VALUES (%s,%s,%s,'created')", (tid, product, sub_id))
+            c.execute("UPDATE subscription_button_checkouts SET binding=%s WHERE id=%s", (sub_id, row["id"]))
+        entity["notes"] = {**(entity.get("notes") or {}), "billing_mode":"auto_renewal", "kind":"phone_number" if product == "phone_number" else "plan"}
+        return None  # existing subscription handler checks paid_count/period
+    # Recurring payment notifications may precede subscription.charged. They
+    # must never be interpreted as one-time purchases.
+    if payment.get("invoice_id") or payment.get("subscription_id"):
+        return "awaiting_subscription_event"
+    if event_type not in ("payment.captured", "order.paid") or payment.get("status") != "captured":
+        return "awaiting_payment"
+    pid = payment.get("id")
+    if not pid or payment.get("currency") != "INR" or payment.get("amount") != renewal.PLANS[product][2]:
+        return "invalid_payment"
+    if row.get("binding"):
+        return "duplicate" if row["binding"] == pid else "reference_already_used"
+    c.execute("SELECT id FROM payment_page_payments WHERE razorpay_payment_id=%s", (pid,))
+    if c.fetchone():
+        return "duplicate"
+    c.execute("INSERT INTO payment_page_payments (razorpay_payment_id,product,amount_paise,status,tenant_id) VALUES (%s,%s,%s,'unmatched',%s)", (pid,product,payment["amount"],tid))
+    payment_row = c.lastrowid
+    c.execute("UPDATE subscription_button_checkouts SET binding=%s WHERE id=%s", (pid,row["id"]))
+    if product == "phone_number":
+        end = datetime.utcnow()+timedelta(days=30)
+        c.execute("INSERT INTO number_slots (tenant_id,source,status,paid_until) VALUES (%s,'manual','active',%s)", (tid,end))
+    else:
+        end = pages._grant_plan(db, tid, product)
+    c.execute("UPDATE payment_page_payments SET status='applied',paid_until=%s,applied_at=UTC_TIMESTAMP() WHERE id=%s", (end,payment_row))
+    c.execute("INSERT INTO audit_logs (tenant_id,actor_user_id,action,resource_type,resource_id,result) VALUES (%s,NULL,'subscription_button_paid','payment',%s,'success')", (tid,pid))
+    return "applied"

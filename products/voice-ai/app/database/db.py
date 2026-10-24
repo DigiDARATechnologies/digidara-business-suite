@@ -1046,6 +1046,18 @@ def init_db():
             INDEX idx_minute_topups_tenant (tenant_id, status, paid_at)
         )
     """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS subscription_button_checkouts (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            token_hash CHAR(64) NOT NULL UNIQUE,
+            tenant_id INT NOT NULL,
+            product VARCHAR(40) NOT NULL,
+            expires_at DATETIME NOT NULL,
+            binding VARCHAR(64) NULL UNIQUE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_button_checkout_tenant (tenant_id,product,expires_at)
+        )
+    """)
     # Razorpay Payment Pages (app/services/payment_page_service.py): who opened
     # which page, and each captured payment applied at most once.
     cursor.execute("""

@@ -7,8 +7,7 @@ Payment Page. A payment is a one-off charge that buys one month:
   the admin to the page with their email prefilled;
 * Razorpay's webhook (payment.captured / order.paid) reaches
   app/api/billing.py, which calls handle_webhook() here;
-* the payment is matched to a product by its page id (or, failing that, its
-  exact amount) and to a workspace by the payer's email (recent intent first,
+* the payment is matched to a product by its known page id and to a workspace by the payer's email (recent intent first,
   then the one workspace that has a user with that email);
 * each Razorpay payment id is applied at most once (payment_page_payments is
   UNIQUE on it), because Razorpay sends several events for the same payment.
@@ -71,18 +70,13 @@ def record_intent(db: Any, tenant_id: int, user_id: int, email: str, product: st
 # ---------------------------------------------------------------- matching
 
 def _product_for(payload: dict, payment: dict) -> Optional[str]:
-    """The page id anywhere in the event wins; the exact amount is the fallback,
-    used only for a plain captured payment that is not a subscription charge."""
+    """Require a known page ID; amount alone is ambiguous on this merchant account."""
     raw = json.dumps(payload)
     for product, page in PAGES.items():
         if page["page_id"] in raw:
             return product
     if payment.get("invoice_id") or payment.get("subscription_id"):
         return None
-    amount = payment.get("amount")
-    for product, page in PAGES.items():
-        if amount == page["amount_paise"]:
-            return product
     return None
 
 

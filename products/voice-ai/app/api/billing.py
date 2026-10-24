@@ -492,6 +492,12 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
             (event_id, event_type, json.dumps(payload)),
         )
 
+    from app.services.subscription_button_service import prepare_webhook
+    button_result = prepare_webhook(db, event_type, payload)
+    if button_result:
+        db.commit()
+        return {"status": "processed", "subscription_button": button_result}
+
     # Plan / number bought on a Razorpay Payment Page: one paid month.
     page_result = payment_page_service.handle_webhook(db, event_type, payload)
     if page_result:
@@ -629,3 +635,16 @@ def resume_auto_renewal(body: AutoRenewalCancelIn, admin: dict = Depends(current
         raise
     except Exception:
         raise HTTPException(502,"Could not reopen authorisation. Refresh billing and try again.") from None
+
+
+@router.post("/subscription-button", summary="Workspace-bound Razorpay checkout")
+def subscription_button_checkout(body: AutoRenewalIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services.subscription_button_service import begin
+    try:
+        return begin(db, admin, body.product)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(502, "Could not open checkout. Please try again later.") from None
