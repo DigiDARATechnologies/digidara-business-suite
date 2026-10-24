@@ -274,6 +274,18 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks, d
 
     payload = await request.json()
 
+    # Only this shared Meta app is trusted by CRM. Other customers' own-app
+    # signatures remain handled locally and are never forwarded to this CRM.
+    if _verify_meta_signature(raw_body, signature):
+        from whatsapp_status_relay import relay_statuses
+        try:
+            await run_in_threadpool(relay_statuses, payload, raw_body, signature)
+        except RuntimeError:
+            # Before inbound message claims/jobs: a Meta retry must not lose an
+            # AI reply through idempotency. Do not acknowledge lost status events.
+            logger.warning("CRM delivery status relay unavailable; requesting Meta retry")
+            raise HTTPException(status_code=503, detail="Status relay temporarily unavailable")
+
     # Meta expects a fast 200 regardless of what we do with the payload --
     # any non-2xx response makes it retry the same delivery on a backoff
     # schedule, so processing errors are caught and logged, never raised.
