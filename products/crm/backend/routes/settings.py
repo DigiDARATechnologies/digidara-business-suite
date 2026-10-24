@@ -67,6 +67,9 @@ def integration_payload(settings):
             "business_account_id": whatsapp_config["waba_id"] or "",
             "app_id": integration_config("whatsapp").get("app_id") or "",
             "secret_configured": bool(whatsapp_token),
+            "display_phone_number": integration_config("whatsapp").get("display_phone_number") or "",
+            "business_name": integration_config("whatsapp").get("business_name") or "",
+            "connection_method": integration_config("whatsapp").get("connection_method") or "manual",
         },
         "gmail": {
             "configured": bool(gmail_address and gmail_password),
@@ -277,6 +280,18 @@ def update_integrations():
     provider = data.get("provider")
     if provider not in INTEGRATION_FIELDS:
         return jsonify({"message": "Choose a valid integration"}), 400
+    if provider == "whatsapp":
+        from models import WhatsAppConnection
+        from sqlalchemy import or_
+        phone = str(data.get("whatsapp_phone_number_id") or "").strip()
+        waba = str(data.get("whatsapp_business_account_id") or "").strip()
+        managed = WhatsAppConnection.query.filter_by(tenant_id=current_tenant_id()).first()
+        if managed and ((phone and managed.phone_number_id != phone) or (waba and managed.waba_id != waba)):
+            return jsonify({"message": "Use guided setup or contact support before replacing a connected number."}), 409
+        conflict = WhatsAppConnection.query.filter(WhatsAppConnection.tenant_id != current_tenant_id(),
+            or_(WhatsAppConnection.phone_number_id == phone, WhatsAppConnection.waba_id == waba)).first()
+        if conflict:
+            return jsonify({"message": "This WhatsApp account is already linked to another workspace."}), 409
     settings = row()
     for field in INTEGRATION_FIELDS[provider]:
         if field not in data:
@@ -285,6 +300,8 @@ def update_integrations():
         if field in SECRET_FIELDS and not value:
             continue
         if field in {"whatsapp_business_account_id", "whatsapp_app_id"}:
+            continue
+        if field == "whatsapp_api_token":
             continue
         setattr(settings, field, value)
     if provider == "gmail" and settings.gmail_address and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", settings.gmail_address):
@@ -297,6 +314,8 @@ def update_integrations():
             return jsonify({"message": "WhatsApp Business Account ID must contain numbers only"}), 400
         if app_id and not app_id.isdigit():
             return jsonify({"message": "Meta App ID must contain numbers only"}), 400
+        if data.get("whatsapp_api_token"):
+            settings.whatsapp_api_token = ""
         save_integration_config("whatsapp", {
             "api_url": current.get("api_url") or f"https://graph.facebook.com/{current_app.config.get('WHATSAPP_GRAPH_API_VERSION', 'v23.0')}",
             "sender_number": settings.whatsapp_phone_number_id,
@@ -557,3 +576,152 @@ def save_permissions():
             return jsonify({"message": str(exc), "code": exc.code}), 402
     db.session.commit()
     return jsonify(permission_response())
+
+
+@bp.post("/whatsapp/signup-session")
+@admin_required
+@permission_required("settings", "update")
+def whatsapp_signup_session():
+    import secrets
+    import hashlib
+    import uuid
+    from datetime import datetime, timedelta
+    from models import OAuthLoginTransaction
+    from services.meta_signup_service import ready
+    from routes.integrations import _inbound_rate_limited
+    if not ready():
+        return jsonify({"message": "Guided WhatsApp setup is not available yet. Contact your administrator."}), 503
+    if _inbound_rate_limited("wa_signup", str(current_user().id), 10):
+        db.session.commit()
+        return jsonify({"message": "Please wait a minute before trying again."}), 429
+    state = secrets.token_urlsafe(32)
+    db.session.add(OAuthLoginTransaction(id=str(uuid.uuid4()), tenant_id=current_tenant_id(),
+        provider="whatsapp", state_hash=hashlib.sha256(state.encode()).hexdigest(),
+        nonce=str(current_user().id), return_path="/settings", expires_at=datetime.utcnow()+timedelta(minutes=5)))
+    db.session.commit()
+    response = jsonify({"session": state, "app_id": current_app.config["CRM_META_APP_ID"],
+        "config_id": current_app.config["CRM_META_CONFIG_ID"],
+        "version": current_app.config.get("WHATSAPP_GRAPH_API_VERSION", "v23.0"), "expires_in": 300})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.post("/whatsapp/connect")
+@admin_required
+@permission_required("settings", "update")
+def whatsapp_embedded_connect():
+    import hashlib
+    from datetime import datetime
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy import or_
+    from models import Integration, OAuthLoginTransaction, WhatsAppConnection
+    from services import meta_signup_service as meta
+    from services.integration_crypto import encrypt
+    if not meta.ready():
+        return jsonify({"message": "Guided WhatsApp setup is not available yet."}), 503
+    data = request.get_json(silent=True) or {}
+    code, state, waba, phone = (data.get(k) for k in ("code", "session", "waba_id", "phone_number_id"))
+    if not all(isinstance(v, str) for v in (code, state, waba, phone)) or not (1 <= len(code) <= 4096 and 20 <= len(state) <= 128) or not all(re.fullmatch(r"[0-9]{1,64}", v) for v in (waba, phone)):
+        return jsonify({"message": "The Meta signup response is incomplete. Please connect again."}), 400
+    tid = current_tenant_id()
+    now = datetime.utcnow()
+    consumed = OAuthLoginTransaction.query.filter_by(provider="whatsapp", tenant_id=tid,
+        nonce=str(current_user().id), state_hash=hashlib.sha256(state.encode()).hexdigest(), consumed_at=None).filter(
+        OAuthLoginTransaction.expires_at > now).update({"consumed_at": now}, synchronize_session=False)
+    db.session.commit()
+    if not consumed:
+        return jsonify({"message": "This connection attempt expired or was already used. Please connect again."}), 409
+    try:
+        existing = WhatsAppConnection.query.filter_by(tenant_id=tid).first()
+        if existing and (existing.waba_id != waba or existing.phone_number_id != phone):
+            raise meta.SignupError("A different WhatsApp number is already connected. Contact support before replacing it.", 409)
+        conflict = WhatsAppConnection.query.filter(WhatsAppConnection.tenant_id != tid,
+            or_(WhatsAppConnection.waba_id == waba, WhatsAppConnection.phone_number_id == phone)).first()
+        manual_conflict = Integration.query.filter(Integration.type == "whatsapp", Integration.tenant_id != tid,
+            or_(Integration.config["waba_id"].as_string() == waba, Integration.config["sender_number"].as_string() == phone)).first()
+        legacy_conflict = CompanySettings.query.filter(CompanySettings.tenant_id != tid,
+            CompanySettings.whatsapp_phone_number_id == phone).first()
+        if conflict or manual_conflict or legacy_conflict:
+            raise meta.SignupError("This WhatsApp account is already linked to another workspace.", 409)
+        token, selected = meta.exchange_and_validate(code, waba, phone)
+        if not selected.get("display_phone_number"):
+            raise meta.SignupError("Meta did not confirm the business phone number.", 502)
+        if not existing:
+            existing = WhatsAppConnection(tenant_id=tid, waba_id=waba, phone_number_id=phone,
+                display_phone_number=selected["display_phone_number"], business_name=selected.get("verified_name", ""))
+            db.session.add(existing)
+        pending = integration_config("whatsapp")
+        same_pending = pending.get("pending_signup_waba") == waba and pending.get("pending_signup_phone") == phone
+        reconnect = bool(existing.connected_at) or bool(same_pending and pending.get("pending_registration_complete"))
+        db.session.flush()  # Unique database claims prevent concurrent tenant takeovers.
+        def save_pin(pin):
+            save_integration_config("whatsapp", {"encrypted_registration_pin": encrypt(pin),
+                "pending_signup_waba": waba, "pending_signup_phone": phone, "pending_registration_complete": False})
+            db.session.commit()  # Preserve PIN/ownership before the external registration.
+        def mark_registered():
+            save_integration_config("whatsapp", {"pending_registration_complete": True})
+            db.session.commit()
+        from services.integration_crypto import decrypt
+        previous_pin = decrypt(pending["encrypted_registration_pin"]) if same_pending and pending.get("encrypted_registration_pin") else None
+        pin = meta.subscribe_and_register(token, waba, phone, reconnect=reconnect,
+            registration_pin=previous_pin, save_pin=save_pin, mark_registered=mark_registered)
+        updates = {"api_key": token, "api_url": f"https://graph.facebook.com/{current_app.config['WHATSAPP_GRAPH_API_VERSION']}",
+            "waba_id": waba, "sender_number": phone, "app_id": current_app.config["CRM_META_APP_ID"],
+            "connection_method": "embedded_signup", "token_expires_at": selected.get("token_expires_at", 0), "display_phone_number": selected["display_phone_number"],
+            "business_name": selected.get("verified_name", "")}
+        if pin: updates["encrypted_registration_pin"] = encrypt(pin)
+        save_integration_config("whatsapp", updates)
+        existing.connected_at = datetime.utcnow()
+        settings = row()
+        settings.whatsapp_phone_number_id = phone
+        settings.whatsapp_api_token = ""
+        log_activity(current_user().id, "connected WhatsApp through Meta", "settings", settings.id, "whatsapp")
+        db.session.commit()
+        return jsonify(integration_payload(settings))
+    except meta.SignupError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), exc.status
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({"message": "This WhatsApp account is already being connected. Please try again."}), 409
+
+
+@bp.get("/whatsapp/webhook")
+def whatsapp_webhook_verification():
+    import hmac
+    token = current_app.config.get("CRM_META_WEBHOOK_VERIFY_TOKEN") or ""
+    if token and request.args.get("hub.mode") == "subscribe" and hmac.compare_digest(request.args.get("hub.verify_token", ""), token):
+        return request.args.get("hub.challenge", ""), 200, {"Content-Type": "text/plain"}
+    return jsonify({"message": "Invalid webhook verification"}), 403
+
+
+@bp.post("/whatsapp/webhook")
+def whatsapp_embedded_webhook():
+    import hmac
+    import hashlib
+    from models import WhatsAppConnection
+    from services.campaign_service import process_webhook_payload
+    from services.whatsapp_template_status import process_template_status_webhook
+    secret = current_app.config.get("CRM_META_APP_SECRET") or ""
+    raw = request.get_data()
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    if not secret or not hmac.compare_digest(signature, "sha256="+hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()):
+        return jsonify({"message": "Invalid Meta signature"}), 403
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("entry"), list):
+        return jsonify({"message": "Invalid webhook payload"}), 400
+    processed = 0
+    for entry in payload["entry"]:
+        if not isinstance(entry, dict): continue
+        connection = WhatsAppConnection.query.filter_by(waba_id=str(entry.get("id") or "")).first()
+        if not connection or not connection.connected_at: continue
+        changes = []
+        for change in entry.get("changes", []):
+            if not isinstance(change, dict) or not isinstance(change.get("value"), dict): continue
+            incoming_phone = str((change["value"].get("metadata") or {}).get("phone_number_id") or "")
+            if change.get("field") == "messages" and incoming_phone != connection.phone_number_id: continue
+            changes.append(change)
+        scoped = {"entry": [{"id": connection.waba_id, "changes": changes}]}
+        processed += process_webhook_payload(scoped, tenant_id=connection.tenant_id)["processed"]
+        process_template_status_webhook(scoped, tenant_id=connection.tenant_id)
+    return jsonify({"processed": processed})

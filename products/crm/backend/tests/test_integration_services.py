@@ -121,7 +121,7 @@ class IntegrationServiceTestCase(unittest.TestCase):
 
         self.assertEqual(Integration.query.filter_by(agency_id=2, type="email").count(), 2)
 
-    def test_agency_gmail_is_the_system_fallback_for_an_unconfigured_tenant(self):
+    def test_other_tenant_gmail_is_never_a_fallback(self):
         db.session.add(Tenant(id=2, name="Second Tenant", slug="second-tenant", status="active"))
         db.session.add(Integration(
             name="Gmail",
@@ -140,8 +140,8 @@ class IntegrationServiceTestCase(unittest.TestCase):
 
         _, address, password, _, _ = email_credentials(2)
 
-        self.assertEqual(address, "system@example.com")
-        self.assertEqual(password, "systemapppassword")
+        self.assertEqual(address, "")
+        self.assertEqual(password, "")
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ from models import AuthSession, Role
 
 
 MYSQL_REQUIRED_TABLES = {
+    "whatsapp_connections",
     "account_tokens",
     "tenants",
     "tenant_sync_sources",

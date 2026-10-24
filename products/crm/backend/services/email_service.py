@@ -1,11 +1,9 @@
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from flask import current_app
-from extensions import db
 from models import CompanySettings
 from routes.utils import current_tenant_id
-from services.integration_service import agency_integration_configs, integration_config
+from services.integration_service import integration_config
 
 
 def email_credentials(tenant_id=None):
@@ -13,6 +11,8 @@ def email_credentials(tenant_id=None):
     settings = CompanySettings.query.filter_by(tenant_id=tenant_id).first()
     configured = integration_config("gmail", tenant_id=tenant_id)
 
+    # Customer email must use only this workspace. Platform account email
+    # has its own service and must not imply a workspace Gmail connection.
     # Prefer a complete workspace-specific pair. Incomplete local values must
     # never be combined with a password belonging to another sender.
     candidates = [
@@ -21,14 +21,6 @@ def email_credentials(tenant_id=None):
             "from_email": settings.gmail_address if settings else "",
             "app_password": settings.gmail_app_password if settings else "",
         },
-        {
-            "smtp_host": current_app.config.get("SMTP_HOST") or "smtp.gmail.com",
-            "smtp_port": current_app.config.get("SMTP_PORT", 587),
-            "from_email": current_app.config.get("SMTP_USER") or "",
-            "app_password": current_app.config.get("SMTP_PASS") or "",
-            "use_tls": True,
-        },
-        *agency_integration_configs("gmail", exclude_tenant_id=tenant_id),
     ]
     source = next((item for item in candidates if item.get("from_email") and item.get("app_password")), {})
     host = source.get("smtp_host") or "smtp.gmail.com"
