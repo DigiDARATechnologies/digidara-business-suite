@@ -48,16 +48,19 @@ def create_customer(name: str, email: str) -> dict[str, Any]:
 
 
 def create_subscription(razorpay_plan_id: str, customer_id: str, total_count: int = 120,
-                        notes: dict[str, Any] | None = None) -> dict[str, Any]:
+                        notes: dict[str, Any] | None = None, start_at: int | None = None) -> dict[str, Any]:
     """total_count=120 (~10 years of monthly cycles) -- Razorpay subscriptions
     require a finite count; cancellation is handled via cancel_subscription,
     not by letting this run out."""
-    return _client().subscription.create({
+    payload = {
         "plan_id": razorpay_plan_id,
         "customer_notify": 1,
         "total_count": total_count,
         "notes": {"razorpay_customer_id": customer_id, **(notes or {})},
-    })
+    }
+    if start_at is not None:
+        payload["start_at"] = start_at
+    return _client().subscription.create(payload)
 
 
 def create_order(amount_paise: int, receipt: str, notes: dict[str, Any]) -> dict[str, Any]:
@@ -86,3 +89,11 @@ def verify_webhook_signature(payload: bytes, signature: str) -> bool:
         return False
     expected = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature)
+
+
+def fetch_plan(plan_id: str) -> dict[str, Any]:
+    return _client().plan.fetch(plan_id)
+
+
+def fetch_subscription(subscription_id: str) -> dict[str, Any]:
+    return _client().subscription.fetch(subscription_id)

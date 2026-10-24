@@ -157,7 +157,7 @@ def record_checkout(db: Any, tenant_id: int, razorpay_subscription_id: str) -> i
     return int(cursor.lastrowid)
 
 
-_ACTIVE = {"active", "authenticated"}
+_ACTIVE = {"active"}
 _ENDED = {"cancelled", "completed", "expired", "halted"}
 
 
@@ -168,21 +168,34 @@ def apply_razorpay_event(db: Any, entity: dict, releaser=None) -> Optional[str]:
     if not sub_id:
         return None
     cursor = db.cursor()
-    cursor.execute("SELECT id, tenant_id FROM number_slots WHERE razorpay_subscription_id=%s", (sub_id,))
+    cursor.execute("SELECT id, tenant_id, source, paid_until FROM number_slots WHERE razorpay_subscription_id=%s", (sub_id,))
     row = cursor.fetchone()
     if not row:
         return None
     status = entity.get("status", "")
     end = entity.get("current_end")
     paid_until = datetime.utcfromtimestamp(int(end)) if end else None
+    if status == "authenticated":
+        return status  # Mandate authorisation is not a paid number slot.
     if status in _ACTIVE:
+        if (entity.get("notes") or {}).get("billing_mode") == "auto_renewal" and not entity.get("paid_count",0):
+            return status
+        if not paid_until:
+            return status  # No paid cycle end: do not grant indefinite access.
         cursor.execute(
-            "UPDATE number_slots SET status='active', paid_until=COALESCE(%s, paid_until), ended_at=NULL WHERE id=%s",
-            (paid_until, row["id"]),
+            "UPDATE number_slots SET source='razorpay', status='active', paid_until=GREATEST(COALESCE(paid_until,%s), %s), ended_at=NULL WHERE id=%s",
+            (paid_until, paid_until, row["id"]),
         )
         db.commit()
         return "active"
     if status in _ENDED:
+        # A cancelled scheduled renewal must not release an already paid number.
+        if row.get("paid_until") and row["paid_until"] > _now():
+            if status == "halted":
+                return status  # Retain correlation so a resumed charge can renew it.
+            cursor.execute("UPDATE number_slots SET source='manual',razorpay_subscription_id=NULL,cancel_at_period_end=FALSE WHERE id=%s", (row["id"],))
+            db.commit()
+            return "active"
         cursor.execute("UPDATE number_slots SET status='ended', ended_at=%s WHERE id=%s", (_now(), row["id"]))
         db.commit()
         release_excess_numbers(db, int(row["tenant_id"]), releaser=releaser)

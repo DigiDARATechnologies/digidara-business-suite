@@ -113,6 +113,7 @@ class GrantTests(unittest.TestCase):
 class ApiTests(unittest.TestCase):
     def test_payment_page_url_records_intent_and_prefills_email(self):
         db = MagicMock()
+        db.cursor.return_value.fetchone.return_value = None  # no recurring checkout
         out = billing.open_payment_page(billing.PaymentPageIn(product="premium"),
                                         admin={"tenant_id": 12, "id": 3, "email": "a@b.in"}, db=db)
         self.assertEqual("https://pages.razorpay.com/pl_TrFYQtgZBmGupE/view?email=a%40b.in", out["url"])

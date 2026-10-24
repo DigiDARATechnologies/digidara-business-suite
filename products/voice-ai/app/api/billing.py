@@ -129,6 +129,16 @@ def open_payment_page(body: PaymentPageIn, admin: dict = Depends(current_admin),
     arrives) and returns the page URL with the admin's email prefilled."""
     if not payment_page_service.has_page(body.product):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "No payment page for that product.")
+    if body.product == payment_page_service.NUMBER_PRODUCT:
+        cursor = db.cursor()
+        cursor.execute("SELECT id FROM number_slots WHERE tenant_id=%s AND source='manual' AND status='active' AND razorpay_subscription_id IS NOT NULL LIMIT 1", (admin["tenant_id"],))
+        if cursor.fetchone():
+            raise HTTPException(409,"A number renewal is already scheduled. Cancel it before paying once to renew.")
+    if body.product != payment_page_service.NUMBER_PRODUCT:
+        cursor = db.cursor()
+        cursor.execute("SELECT id FROM subscriptions WHERE tenant_id=%s AND status IN ('created','authenticated','active','pending','halted','paused') LIMIT 1", (admin["tenant_id"],))
+        if cursor.fetchone():
+            raise HTTPException(409,"Cancel your recurring checkout before making a one-time plan payment.")
     payment_page_service.record_intent(db, admin["tenant_id"], admin["id"], admin["email"], body.product)
     return {"url": payment_page_service.page_url(body.product, admin["email"])}
 
@@ -161,6 +171,7 @@ class NumberSlotOut(BaseModel):
     status: str
     paid_until: Optional[str] = None
     cancel_at_period_end: bool = False
+    auto_renewal_pending: bool = False
 
 
 class NumberSlotsOut(BaseModel):
@@ -190,7 +201,8 @@ def list_number_slots(admin: dict = Depends(current_admin), db=Depends(get_db)):
         "slots": [
             {"id": r["id"], "source": r["source"], "status": r["status"],
              "paid_until": r["paid_until"].isoformat() if r.get("paid_until") else None,
-             "cancel_at_period_end": bool(r.get("cancel_at_period_end"))}
+             "cancel_at_period_end": bool(r.get("cancel_at_period_end")),
+             "auto_renewal_pending": bool(r.get("razorpay_subscription_id")) and (r["source"] == "manual" or r["status"] == "pending")}
             for r in rows
         ],
         "checkout_enabled": checkout_enabled(),
@@ -514,7 +526,7 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
     if razorpay_subscription_id and razorpay_status:
         cursor.execute(
             "UPDATE subscriptions SET status=%s, "
-            "current_period_start=FROM_UNIXTIME(%s), current_period_end=FROM_UNIXTIME(%s) "
+            "current_period_start=COALESCE(FROM_UNIXTIME(%s), current_period_start), current_period_end=COALESCE(FROM_UNIXTIME(%s), current_period_end) "
             "WHERE razorpay_subscription_id=%s",
             (
                 razorpay_status,
@@ -528,7 +540,13 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
             (razorpay_subscription_id,),
         )
         sub = cursor.fetchone()
-        if sub and razorpay_status in _GRANTS_PLAN:
+        recurring_paid = True
+        if (entity.get("notes") or {}).get("billing_mode") == "auto_renewal":
+            import time
+            recurring_paid = bool(entity.get("paid_count", 0) > 0 and entity.get("current_start")
+                                  and entity.get("current_end") and entity["current_start"] <= time.time()
+                                  and entity["current_end"] > entity["current_start"])
+        if sub and razorpay_status in _GRANTS_PLAN and recurring_paid:
             # Paid: the workspace gets this plan, its call limit and period.
             cursor.execute(
                 "UPDATE tenants o "
@@ -543,11 +561,12 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
                     sub["tenant_id"],
                 ),
             )
-        elif sub and razorpay_status in _ORG_STATUS and razorpay_status not in _UNPAID:
+        elif sub and razorpay_status in _ORG_STATUS and razorpay_status not in _UNPAID and razorpay_status not in _GRANTS_PLAN:
             # Payment trouble or the end of a subscription only affects the
             # workspace if it is the plan the workspace is actually on.
             cursor.execute(
                 "UPDATE tenants SET subscription_status=%s WHERE id=%s AND plan_code=%s "
+                "AND (current_period_end IS NULL OR current_period_end<=UTC_TIMESTAMP()) "
                 "AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.tenant_id=%s "
                 "AND s.status='active' AND s.razorpay_subscription_id<>%s)",
                 (
@@ -558,3 +577,44 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
 
     db.commit()
     return {"status": "processed"}
+
+
+class AutoRenewalIn(BaseModel):
+    product: str
+    slot_id: Optional[int] = None
+
+
+class AutoRenewalCancelIn(BaseModel):
+    slot_id: Optional[int] = None
+
+
+@router.get("/auto-renewal", summary="Recurring plan status and next charge")
+def auto_renewal_status(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services.auto_renewal_service import state
+    return state(db, admin["tenant_id"])
+
+
+@router.post("/auto-renewal", summary="Opt in to monthly recurring checkout")
+def start_auto_renewal(body: AutoRenewalIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services.auto_renewal_service import begin
+    try:
+        return begin(db,admin,body.product,body.slot_id)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(502,"Could not start recurring checkout. Refresh billing before trying again.") from None
+
+
+@router.post("/auto-renewal/cancel", summary="Stop recurring billing without removing paid access")
+def stop_auto_renewal(body: AutoRenewalCancelIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services.auto_renewal_service import cancel
+    try:
+        return cancel(db,admin,body.slot_id)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(502,"Could not confirm cancellation. Refresh billing and try again.") from None

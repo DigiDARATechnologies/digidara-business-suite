@@ -3764,3 +3764,12 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Razorpay does not document whether the page id is in payment webhook payloads; amount fallback covers it. Unverified until the first real payment.
 - Verification: new tests/test_payment_pages.py (18) and billing suites pass; full python -m unittest discover -s tests -q: 1256 run, only 2 local errors in test_google_tts (google-cloud-texttospeech not installed on this PC; it is in requirements so CI installs it). npm run build passed (existing chunk-size warning).
 - User authorized push and deploy. Razorpay dashboard webhook must point at https://voiceai.digidaraaibusiness.com/api/billing/webhook (events payment.captured, order.paid) with the same secret as server RAZORPAY_WEBHOOK_SECRET.
+
+
+## 2026-10-24 - Opt-in monthly Voice AI auto-renewal
+- User authorised adding auto-renewal alongside Pay once. Live API verified all four monthly INR plans; corrected dedicated number ID to plan_Trh4dQPdTlKzlt. No secret values committed.
+- Added auto_renewal_service and admin-only status/start/cancel routes; validates live provider amount/currency/frequency and local price, locks tenant for duplicate protection, schedules first charge after prepaid expiry, restricts early paid plan switching, and attaches renewal to an existing number slot. Cancellation preserves paid access. Authorisation alone does not grant access.
+- Frontend shows Pay once, Enable auto-renewal, gross monthly prices, status/date and cancellation, with existing/new number options. Existing call/STT/TTS code untouched. Added unit and mocked browser regression coverage.
+- Live webhook only has payment.captured/order.paid enabled. Attempted event-only API PATCH returned 404, no confirmed mutation. User deferred dashboard subscription-event setup. BILLING_AUTO_RENEWAL_ENABLED defaults off until those events are verified; see AUTO_RENEWAL.md. No real subscriptions, mandates, payments or calls created.
+- Interim checks: full suite 1270 tests passed (one skipped), production frontend build passed, mocked browser desktop/mobile authorisation and cancellation passed. Final gate/number-halt tests and rerun results follow. No push/deployment at this entry.
+- Final validation: python -m unittest discover -s tests -q passed 1272 tests, skipped 1, 8.432s, exit 0. npm run build passed; mocked browser checkout/cancel/number/mobile check passed. No real payment or subscription created. Implementation committed locally; not pushed/deployed, activation deferred with the user dashboard step.

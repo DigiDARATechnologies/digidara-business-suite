@@ -2,7 +2,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
 import {
-  Plan, minutesLeft, useBuyMinutePack, useBuyNumberSlot, useCancelNumberSlot, useCancelSubscription, useCheckout,
+  useAutoRenewal, useStartAutoRenewal, useStopAutoRenewal, Plan, minutesLeft, useBuyMinutePack, useBuyNumberSlot, useCancelSubscription, useCheckout,
   useMinutePacks, useNumberSlots, usePaymentPage, usePlans, useSubscription, useUsage,
 } from "../api/billing";
 import { Button } from "./ui/Button";
@@ -39,6 +39,36 @@ function currentUser(): { full_name?: string; email?: string } {
 
 export function PlanSubscriptionPanel() {
   const plans = usePlans();
+  const renewal = useAutoRenewal();
+  const startRenewal = useStartAutoRenewal();
+  const stopRenewal = useStopAutoRenewal();
+  const [renewing, setRenewing] = useState(false);
+  const refreshBilling = () => { renewal.refetch(); subscription.refetch(); numberSlots.refetch(); };
+  const displayDate = (value: string) => new Date(/Z$|[+]\d\d:\d\d$/.test(value) ? value : value.replace(" ","T")+"Z").toLocaleDateString();
+  async function enableRenewal(product: string, basePaise: number, slotId?: number) {
+    if (!window.Razorpay) { toast.error("Payment widget is not ready. Refresh and try again."); return; }
+    const total = (Math.round(basePaise*1.18)/100).toLocaleString("en-IN",{minimumFractionDigits:2});
+    if (!window.confirm(`Authorise monthly auto-renewal of Rs ${total} including GST? Existing paid time is preserved. Razorpay may require an initial authorisation payment and additional approval for charges above Rs 15,000.`)) return;
+    setRenewing(true);
+    try {
+      const data = await startRenewal.mutateAsync({product,slot_id:slotId});
+      refreshBilling();
+      const user=currentUser();
+      new window.Razorpay({key:data.razorpay_key_id,subscription_id:data.razorpay_subscription_id,
+        name:"DigiDARA Technologies",description:`${product} monthly auto-renewal`,
+        prefill:{name:user.full_name,email:user.email},theme:{color:"#0057c2"},
+        handler:()=>{toast.success("Authorisation submitted. Billing updates after Razorpay confirms it.");refreshBilling();[5000,15000,30000].forEach(delay=>setTimeout(refreshBilling,delay));},
+        modal:{ondismiss:()=>{setRenewing(false);refreshBilling();}},
+      }).open();
+    } catch(error) {toast.error(getErrorMessage(error));refreshBilling();}
+    finally {setRenewing(false);}
+  }
+  async function disableRenewal(slotId?: number) {
+    if (!window.confirm("Cancel auto-renewal? Already paid access stays until its expiry.")) return;
+    try {const data=await stopRenewal.mutateAsync(slotId);toast.success(data.message);refreshBilling();}
+    catch(error) {toast.error(getErrorMessage(error));}
+  }
+
   const subscription = useSubscription();
   const checkout = useCheckout();
   const cancelSubscription = useCancelSubscription();
@@ -50,7 +80,6 @@ export function PlanSubscriptionPanel() {
   const [buyingPack, setBuyingPack] = useState<number | null>(null);
   const numberSlots = useNumberSlots();
   const buyNumber = useBuyNumberSlot();
-  const cancelNumber = useCancelNumberSlot();
   const [buyingNumber, setBuyingNumber] = useState(false);
   const paymentPage = usePaymentPage();
   const [openingPage, setOpeningPage] = useState<string | null>(null);
@@ -94,15 +123,6 @@ export function PlanSubscriptionPanel() {
       toast.error(getErrorMessage(err));
     } finally {
       setBuyingNumber(false);
-    }
-  }
-
-  async function stopNumber(slotId: number) {
-    try {
-      const res = await cancelNumber.mutateAsync(slotId);
-      toast.success(res.message);
-    } catch (err) {
-      toast.error(getErrorMessage(err));
     }
   }
 
@@ -202,7 +222,8 @@ export function PlanSubscriptionPanel() {
   const out = left === 0;
   const pct = allowance ? Math.max(0, Math.min(100, ((allowance - used) / allowance) * 100)) : 100;
   const planName = plans.data?.find((plan) => plan.code === activePlanCode)?.name;
-  const paidByPage = !!subscription.data?.paid_by_payment_page;
+  const recurring = renewal.data?.subscription;
+  const paidByPage = !!subscription.data?.paid_by_payment_page && !recurring;
   const anyPaymentPage = (plans.data || []).some((plan) => plan.payment_page);
   const statusLine =
     status === "active"
@@ -243,7 +264,7 @@ export function PlanSubscriptionPanel() {
       {anyPaymentPage ? (
         <p className="billing-notice">
           Plans and numbers are paid securely on Razorpay. Use your login email ({currentUser().email || "your account email"}) on
-          the payment page so the payment reaches this workspace. Each payment covers one month.
+          the payment page so the payment reaches this workspace. Pay once covers one month. Auto-renewal is a separate opt-in and requires Razorpay authorisation.
         </p>
       ) : !onlinePayment && (
         <p className="billing-notice">Online payment is opening soon. To choose a plan, buy minutes or add a number, contact DigiDARA.</p>
@@ -272,10 +293,10 @@ export function PlanSubscriptionPanel() {
                 <Button
                   variant={isCurrent ? "secondary" : "primary"}
                   onClick={() => goToPaymentPage(plan.code)}
-                  disabled={openingPage !== null || (hasLivePlan && !paidByPage)}
+                  disabled={openingPage !== null || !!recurring || (hasLivePlan && !paidByPage)}
                   title={hasLivePlan && !paidByPage ? "Your plan renews automatically; cancel it before paying here" : undefined}
                 >
-                  {openingPage === plan.code ? "Opening payment page…" : isCurrent ? "Pay for next month" : "Subscribe"}
+                  {openingPage === plan.code ? "Opening payment page…" : isCurrent ? "Pay once for next month" : "Pay once"}
                 </Button>
               ) : !onlinePayment && !isCurrent ? (
                 <Button variant="secondary" disabled title="Online payment is opening soon">
@@ -294,11 +315,24 @@ export function PlanSubscriptionPanel() {
                   {checkingOutPlan === plan.code ? "Opening checkout…" : hasLivePlan ? "Cancel current plan to switch" : "Subscribe"}
                 </Button>
               )}
+              {renewal.data?.available && ["starter","pro","premium"].includes(plan.code) && <>
+                <Button variant="secondary" className="mt-2" disabled={renewing || !!recurring || (hasLivePlan && plan.code !== activePlanCode)}
+                  onClick={() => enableRenewal(plan.code,plan.price_inr_paise)}>
+                  {renewing ? "Opening authorisation..." : "Enable auto-renewal"}
+                </Button>
+                <small>Rs {(Math.round(plan.price_inr_paise*1.18)/100).toLocaleString("en-IN")} / month including GST</small>
+              </>}
             </article>
           );
         })}
       </div>
-      {status === "active" && !paidByPage && !subscription.data?.cancel_at_period_end && (
+      {recurring && <div className="billing-notice" role="status">
+        <strong>Auto-renewal: {recurring.status === "authenticated" ? "authorised" : recurring.status}</strong>
+        <p>{recurring.plan_code}{recurring.next_charge_at ? ` - Next scheduled billing: ${displayDate(recurring.next_charge_at)}` : " - Complete authorisation in Razorpay"}.
+          {recurring.cancel_at_period_end ? " Renewal cancellation requested." : " Payment confirmation controls access; authorisation alone does not activate a plan."}</p>
+        {!recurring.cancel_at_period_end && <Button variant="ghost" onClick={()=>disableRenewal()} disabled={stopRenewal.isPending}>Cancel auto-renewal</Button>}
+      </div>}
+      {status === "active" && !paidByPage && !recurring && !subscription.data?.cancel_at_period_end && (
         <Button variant="ghost" className="mt-2" onClick={cancel} disabled={cancelSubscription.isPending}>
           Cancel subscription
         </Button>
@@ -362,20 +396,22 @@ export function PlanSubscriptionPanel() {
                       ? `${numberSlots.data.numbers_used} of ${numberSlots.data.live_slots} paid number${numberSlots.data.live_slots === 1 ? "" : "s"} in use.`
                       : "No dedicated number yet."}
                   </p>
-                  {numberSlots.data.slots.filter((slot) => slot.status === "active").map((slot) => (
+                  {numberSlots.data.slots.filter((slot) => slot.status === "active" || slot.status === "pending").map((slot) => (
                     <div className="number-slot" key={slot.id}>
                       <span>
                         Number slot #{slot.id} ·{" "}
-                        {slot.source === "legacy"
+                        {slot.status === "pending" ? "awaiting authorisation/payment" : slot.source === "legacy"
                           ? "included"
                           : slot.paid_until
                             ? `${slot.cancel_at_period_end ? "ends" : slot.source === "razorpay" ? "renews" : "paid until"} ${new Date(slot.paid_until + "Z").toLocaleDateString()}`
                             : "active"}
                       </span>
-                      {slot.source === "razorpay" && !slot.cancel_at_period_end && (
-                        <Button variant="ghost" onClick={() => stopNumber(slot.id)} disabled={cancelNumber.isPending}>
-                          Cancel
-                        </Button>
+                      {slot.auto_renewal_pending && <small>Recurring authorisation pending or scheduled</small>}
+                      {(slot.source === "razorpay" || slot.auto_renewal_pending) && !slot.cancel_at_period_end && (
+                        <Button variant="ghost" onClick={() => disableRenewal(slot.id)} disabled={stopRenewal.isPending}>Cancel auto-renewal</Button>
+                      )}
+                      {slot.source === "manual" && !slot.auto_renewal_pending && renewal.data?.available && (
+                        <Button variant="ghost" onClick={()=>enableRenewal("phone_number",numberPrice,slot.id)} disabled={renewing}>Enable auto-renewal for this number</Button>
                       )}
                     </div>
                   ))}
@@ -394,6 +430,10 @@ export function PlanSubscriptionPanel() {
                   Contact DigiDARA
                 </Button>
               )}
+              {renewal.data?.available && <Button variant="secondary" className="mt-2" onClick={()=>enableRenewal("phone_number",numberPrice)} disabled={renewing}>
+                Add a number with auto-renewal
+              </Button>}
+              <p className="billing-sub">Auto-renewal requires your authorisation. Existing paid time is preserved. Cancel future renewals from this page.</p>
             </div>
             <p className="billing-card-price">
               {formatPrice(numberPrice).replace("/mo", "")}<span>/month per number</span>

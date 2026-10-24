@@ -124,6 +124,7 @@ export interface NumberSlot {
   status: string;
   paid_until: string | null;
   cancel_at_period_end: boolean;
+  auto_renewal_pending?: boolean;
 }
 
 export interface NumberSlots {
@@ -165,4 +166,21 @@ export function usePaymentPage() {
   return useMutation({
     mutationFn: async (product: string) => (await api.post<{ url: string }>("/billing/payment-page", { product })).data,
   });
+}
+
+
+export interface AutoRenewalStatus {
+  available: boolean;
+  subscription: { plan_code: string; status: string; next_charge_at: string | null; cancel_at_period_end: boolean } | null;
+}
+export function useAutoRenewal() {
+  return useQuery({queryKey:["billing","auto-renewal"],queryFn:async () => (await api.get<AutoRenewalStatus>("/billing/auto-renewal")).data});
+}
+export function useStartAutoRenewal() {
+  return useMutation({mutationFn:async (body:{product:string;slot_id?:number}) =>
+    (await api.post<{razorpay_subscription_id:string;razorpay_key_id:string;first_charge_at:string|null;amount_paise:number}>("/billing/auto-renewal",body)).data});
+}
+export function useStopAutoRenewal() {
+  return useMutation({mutationFn:async (slotId?:number) =>
+    (await api.post<{message:string}>("/billing/auto-renewal/cancel",{slot_id:slotId})).data});
 }
