@@ -233,11 +233,7 @@ export function PlanSubscriptionPanel() {
         </div>
       </div>
 
-      {anyPaymentPage ? (
-        <p className="billing-notice">
-          Choose Subscribe to open Razorpay, then select Subscription for monthly renewal or OneTime for one month. Payment is linked to this workspace. Recurring payments require authorisation; this button supports cards for subscriptions.
-        </p>
-      ) : !onlinePayment && (
+      {!anyPaymentPage && !onlinePayment && (
         <p className="billing-notice">Online payment is opening soon. To choose a plan, buy minutes or add a number, contact DigiDARA.</p>
       )}
 
