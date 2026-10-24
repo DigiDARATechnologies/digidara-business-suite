@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
 import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
@@ -94,6 +94,14 @@ const emptySmartFilters = {
   created_from: "",
   created_to: "",
 };
+const smartFilterFields = [
+  { key: "search", label: "Search leads" },
+  { key: "source", label: "Source" },
+  { key: "status", label: "Status" },
+  { key: "created_from", label: "From date" },
+  { key: "created_to", label: "To date" },
+];
+const smartFilterFieldKeys = new Set(smartFilterFields.map((field) => field.key));
 const advancedFilterKeys = Object.keys(emptyAdvanced);
 const isBlankLeadValue = (value) => value === null || value === undefined || String(value).trim() === "";
 function formatLeadCreatedAt(value) {
@@ -145,6 +153,8 @@ export default function Leads() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advanced, setAdvanced] = useState(emptyAdvanced);
   const [smartFilters, setSmartFilters] = useState(() => smartFiltersFromSearch(searchParams));
+  const [editingSmartFilters, setEditingSmartFilters] = useState(false);
+  const [hiddenSmartFilters, setHiddenSmartFilters] = useState(() => readHiddenSmartFilters(user));
   const [savedViews, setSavedViews] = useState([]);
   const [viewName, setViewName] = useState("");
   const [view, setView] = useState("table");
@@ -272,6 +282,11 @@ export default function Leads() {
   }, [searchParams]);
 
   useEffect(() => {
+    setHiddenSmartFilters(readHiddenSmartFilters(user));
+    setEditingSmartFilters(false);
+  }, [user?.id, user?.tenant?.id]);
+
+  useEffect(() => {
     setExpandedPipelineStages({});
   }, [filterQueryKey]);
 
@@ -346,6 +361,31 @@ export default function Leads() {
     setSmartFilters(emptySmartFilters);
     setSearchParams(next);
   };
+
+  const saveHiddenSmartFilters = (keys) => {
+    setHiddenSmartFilters(keys);
+    localStorage.setItem(smartFilterPreferenceKey(user), JSON.stringify(keys));
+  };
+
+  const hideSmartFilter = (key) => {
+    if (!smartFilterFieldKeys.has(key)) return;
+    saveHiddenSmartFilters([...new Set([...hiddenSmartFilters, key])]);
+    setSmartFilters((current) => ({ ...current, [key]: "" }));
+    const next = new URLSearchParams(searchParams);
+    if (key === "source") {
+      next.delete("source");
+      next.delete("source_system");
+    } else if (key === "status") {
+      next.delete("status");
+      next.delete("stage");
+    } else {
+      next.delete(key);
+    }
+    setSearchParams(next);
+  };
+
+  const restoreSmartFilter = (key) => saveHiddenSmartFilters(hiddenSmartFilters.filter((item) => item !== key));
+  const restoreAllSmartFilters = () => saveHiddenSmartFilters([]);
 
   const applyAdvancedFilters = (filters = advanced) => {
     const next = new URLSearchParams(searchParams);
@@ -792,7 +832,7 @@ export default function Leads() {
     <div className="page leads-page">
       <section className="lead-workspace-head">
         <div><span>Lead workspace</span><h2>{leadCustomization.business_neutral ? "Leads and opportunities" : "Course, internship and project enquiries"}</h2><p>Move every enquiry from first contact to a clear outcome.</p></div>
-        <div className="lead-workspace-total"><strong>{overview.total}</strong><span>Total leads</span></div>
+        <button type="button" className={`lead-page-edit-button ${editingSmartFilters ? "active" : ""}`} aria-pressed={editingSmartFilters} onClick={() => setEditingSmartFilters((value) => !value)}><IconEdit size={17} />{editingSmartFilters ? "Done editing" : "Edit page"}</button>
         {canCreateLead && <Button type="button" className="btn primary lead-add-button" onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
       </section>
 
@@ -800,13 +840,17 @@ export default function Leads() {
         {categoryTabs.map((tab) => <button type="button" className={categoryFilter === tab.value ? "active" : ""} onClick={() => selectCategory(tab.value)} key={tab.value}>{categoryTabIcon(tab.kind || tab.value)}<span>{tab.label}</span><b>{categoryCount(tab.value)}</b></button>)}
       </nav>
 
-      <section className="lead-control-bar smart-lead-controls">
+      <section className={`lead-control-bar smart-lead-controls ${editingSmartFilters ? "editing-filters" : ""}`}>
+        <div className="lead-filter-edit-head">
+          <div><strong>Quick filters</strong><span>{editingSmartFilters ? "Remove any filter field with X. Table and Pipeline always stay available." : "Keep only the fields you use most."}</span></div>
+        </div>
+        {editingSmartFilters && hiddenSmartFilters.length > 0 && <div className="hidden-smart-filters"><span>Hidden filters</span>{smartFilterFields.filter((field) => hiddenSmartFilters.includes(field.key)).map((field) => <button type="button" onClick={() => restoreSmartFilter(field.key)} key={field.key}><IconPlus size={14} />{field.label}</button>)}<button type="button" className="restore-all-filters" onClick={restoreAllSmartFilters}>Restore all</button></div>}
         <form className="lead-smart-filter" onSubmit={applySmartFilters}>
-          <label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>
-          <label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}{hasVoiceAI && <option value={VOICE_AI_SOURCE}>Voice AI</option>}<option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>
-          <label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>
-          <label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>
-          <label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>
+          {!hiddenSmartFilters.includes("search") && <div className="editable-smart-filter smart-search-wrap"><label className="smart-search-field"><span>Search leads</span><div><IconSearch size={17} /><input value={smartFilters.search} onChange={(e) => setSmartFilter("search", e.target.value)} placeholder="Name, phone or email" /></div></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("search")} aria-label="Hide Search leads filter" title="Hide Search leads"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("source") && <div className="editable-smart-filter"><label><span>Source</span><select value={smartFilters.source} onChange={(e) => setSmartFilter("source", e.target.value)}><option value="">All sources</option>{sourceFilters.map((source) => <option value={source.value} key={source.value}>{source.label}</option>)}{hasVoiceAI && <option value={VOICE_AI_SOURCE}>Voice AI</option>}<option value={AUTOMATION_SOURCE}>Automation (all channels)</option></select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("source")} aria-label="Hide Source filter" title="Hide Source"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("status") && <div className="editable-smart-filter"><label><span>Status</span><select value={smartFilters.status} onChange={(e) => setSmartFilter("status", e.target.value)}><option value="">All statuses</option><option value="open">Open leads</option>{leadCustomization.statuses.map((status) => <option value={status.key} key={status.key}>{status.label}</option>)}</select></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("status")} aria-label="Hide Status filter" title="Hide Status"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("created_from") && <div className="editable-smart-filter"><label><span>From date</span><input type="date" value={smartFilters.created_from} onChange={(e) => setSmartFilter("created_from", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_from")} aria-label="Hide From date filter" title="Hide From date"><IconX size={13} /></button>}</div>}
+          {!hiddenSmartFilters.includes("created_to") && <div className="editable-smart-filter"><label><span>To date</span><input type="date" value={smartFilters.created_to} onChange={(e) => setSmartFilter("created_to", e.target.value)} /></label>{editingSmartFilters && <button type="button" className="remove-smart-filter" onClick={() => hideSmartFilter("created_to")} aria-label="Hide To date filter" title="Hide To date"><IconX size={13} /></button>}</div>}
           <div className="smart-filter-actions">
             <Button><IconSearch size={17} />Search</Button>
             <button type="button" className="smart-clear" onClick={clearSmartFilters}>Clear</button>
@@ -1202,6 +1246,19 @@ function smartFiltersFromSearch(searchParams) {
     created_from: searchParams.get("created_from") || "",
     created_to: searchParams.get("created_to") || "",
   };
+}
+
+function smartFilterPreferenceKey(user) {
+  return `crm_lead_hidden_filters:${user?.tenant?.id || "tenant"}:${user?.id || "user"}`;
+}
+
+function readHiddenSmartFilters(user) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(smartFilterPreferenceKey(user)) || "[]");
+    return Array.isArray(saved) ? saved.filter((key) => smartFilterFieldKeys.has(key)) : [];
+  } catch {
+    return [];
+  }
 }
 
 function categoryTabIcon(value) {

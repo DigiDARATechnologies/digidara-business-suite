@@ -116,6 +116,11 @@ class ReportScopingTestCase(unittest.TestCase):
 
         self.assertEqual(staff["summary"]["leads"], 2)
         self.assertEqual([row["name"] for row in staff["employees"]], ["Staff A"])
+        self.assertEqual(staff["summary"]["customers_total"], 1)
+        self.assertEqual(sum(row["value"] for row in staff["customer_statuses"]), 1)
+        self.assertEqual({row["name"] for row in staff["services"]}, {"Course", "Internship"})
+        course = next(row for row in staff["services"] if row["name"] == "Course")
+        self.assertEqual((course["leads"], course["customers"]), (1, 1))
 
     def test_owner_report_staff_cannot_see_other_staff_metrics(self):
         staff = self.client.get("/api/reports/owner-report", headers=self.staff_b_headers).get_json()
@@ -123,6 +128,29 @@ class ReportScopingTestCase(unittest.TestCase):
         self.assertEqual(staff["summary"]["leads"], 1)
         self.assertEqual(staff["summary"]["won"], 1)
         self.assertEqual(staff["employees"][0]["leads_won"], 1)  # only B's own win
+        self.assertEqual(staff["summary"]["customers_total"], 1)
+
+    def test_owner_report_isolated_to_the_signed_in_tenant(self):
+        other_tenant = Tenant(name="Other Tenant", slug="other-tenant", status="active")
+        db.session.add(other_tenant)
+        db.session.flush()
+        other_admin = User(name="Other Admin", email="other@example.com", role="admin", is_active=1, tenant_id=other_tenant.id)
+        other_admin.set_password("Admin@1234")
+        db.session.add(other_admin)
+        db.session.flush()
+        other_lead = Lead(name="Private Other Lead", phone="8000000001", service="Private Service", status="won", assigned_to=other_admin.id, tenant_id=other_tenant.id)
+        db.session.add(other_lead)
+        db.session.flush()
+        db.session.add(Customer(lead_id=other_lead.id, name="Private Customer", phone="8000000001", service="Private Service", assigned_to=other_admin.id, tenant_id=other_tenant.id))
+        db.session.commit()
+
+        headers = {"Authorization": f"Bearer {create_access_token(identity=str(other_admin.id))}"}
+        report = self.client.get("/api/reports/owner-report?period=all", headers=headers).get_json()
+
+        self.assertEqual(report["summary"]["leads"], 1)
+        self.assertEqual(report["summary"]["customers_total"], 1)
+        self.assertEqual([row["name"] for row in report["services"]], ["Private Service"])
+        self.assertNotIn("Course", {row["name"] for row in report["services"]})
 
     # --- trend / funnel / revenue / source ----------------------------------
 

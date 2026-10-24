@@ -152,6 +152,10 @@ See [docs/API.md](docs/API.md).
 
 See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Product and Usability Audit
+
+See [CRM_AUDIT_REPORT.md](CRM_AUDIT_REPORT.md) for the non-technical buyer audit, unnecessary or overlapping feature review, recommended navigation, implementation priorities, and no-break safeguards.
+
 ## Testing Guide
 
 See [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md).

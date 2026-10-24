@@ -8,7 +8,6 @@ import { pageRequiresPlan, planAllowsPage } from "./planAccess.js";
 
 const AIChat = lazy(() => import("./pages/AIChat.jsx"));
 const AIFollowups = lazy(() => import("./pages/AIFollowups.jsx"));
-const Calendar = lazy(() => import("./pages/Calendar.jsx"));
 const Campaigns = lazy(() => import("./pages/Campaigns.jsx"));
 const Communication = lazy(() => import("./pages/Communication.jsx"));
 const ConnectedProducts = lazy(() => import("./pages/ConnectedProducts.jsx"));
@@ -110,7 +109,7 @@ export default function App() {
           <Route path="/leads" element={<PrivateRoute page="leads"><Leads /></PrivateRoute>} />
           <Route path="/customers" element={<PrivateRoute page="customers"><Customers /></PrivateRoute>} />
           <Route path="/tasks" element={<PrivateRoute page="tasks"><Tasks /></PrivateRoute>} />
-          <Route path="/calendar" element={<PrivateRoute page="calendar"><Calendar /></PrivateRoute>} />
+          <Route path="/calendar" element={<PrivateRoute page="calendar"><Navigate to="/tasks?display=calendar" replace /></PrivateRoute>} />
           <Route path="/ai-chat" element={<PrivateRoute page="ai_chat"><AIChat /></PrivateRoute>} />
           <Route path="/ai-copilot" element={<Navigate to="/ai-chat" replace />} />
           <Route path="/ai-followups" element={<PrivateRoute page="ai_followups"><AIFollowups /></PrivateRoute>} />

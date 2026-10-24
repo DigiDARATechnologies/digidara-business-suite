@@ -147,6 +147,63 @@ def owner_report_data(period_value="90", user=None):
 
     loss_reasons = loss_reason_breakdown(leads, lost)
 
+    # Services are intentionally derived from the tenant's live records rather
+    # than a fixed catalogue. This keeps reports accurate when a workspace adds,
+    # renames or retires a service while preserving historical rows.
+    service_groups = leads.with_entities(
+        Lead.service,
+        func.count(Lead.id),
+        func.sum(case((Lead.status.in_(OPEN_STATUSES), 1), else_=0)),
+        func.sum(case((Lead.status == "won", 1), else_=0)),
+        func.sum(case((Lead.status == "lost", 1), else_=0)),
+    ).group_by(Lead.service).all()
+    base_customers = scoped_customers(user)
+    customer_service_groups = base_customers.with_entities(
+        Customer.service, func.count(Customer.id)
+    ).group_by(Customer.service).all()
+    customer_counts_by_service = {
+        str(service or "Not specified").strip() or "Not specified": int(count or 0)
+        for service, count in customer_service_groups
+    }
+    services_by_name = {}
+    for service, service_leads, service_open, service_won, service_lost in service_groups:
+        name = str(service or "Not specified").strip() or "Not specified"
+        service_leads = int(service_leads or 0)
+        service_won = int(service_won or 0)
+        services_by_name[name] = {
+            "id": name, "key": name, "name": name,
+            "leads": service_leads,
+            "open": int(service_open or 0),
+            "won": service_won,
+            "lost": int(service_lost or 0),
+            "customers": customer_counts_by_service.get(name, 0),
+            "conversion_rate": round(service_won / max(service_leads, 1) * 100, 1),
+        }
+    for name, customer_count in customer_counts_by_service.items():
+        services_by_name.setdefault(name, {
+            "id": name, "key": name, "name": name, "leads": 0, "open": 0,
+            "won": 0, "lost": 0, "customers": customer_count,
+            "conversion_rate": 0,
+        })
+    services = sorted(
+        services_by_name.values(),
+        key=lambda row: (row["leads"], row["customers"], row["name"].lower()),
+        reverse=True,
+    )
+
+    customer_total = base_customers.count()
+    customer_status_groups = base_customers.with_entities(
+        Customer.status, func.count(Customer.id)
+    ).group_by(Customer.status).all()
+    customer_statuses = [{
+        "id": status or "not_specified",
+        "key": status or "not_specified",
+        "name": (status or "Not specified").replace("_", " ").replace("followup", "follow-up").title(),
+        "value": int(count or 0),
+        "share": round(int(count or 0) / max(customer_total, 1) * 100, 1),
+    } for status, count in customer_status_groups]
+    customer_statuses.sort(key=lambda row: (-row["value"], row["name"]))
+
     trend_start = start or shift_month(today.replace(day=1), -11)
     month_cursor = trend_start.replace(day=1)
     current_month = today.replace(day=1)
@@ -158,6 +215,7 @@ def owner_report_data(period_value="90", user=None):
             "leads": base_leads.filter(Lead.created_at >= month_cursor, Lead.created_at < month_end).count(),
             "won": base_leads.filter(Lead.status == "won", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
             "lost": base_leads.filter(Lead.status == "lost", Lead.updated_at >= month_cursor, Lead.updated_at < month_end).count(),
+            "customers": base_customers.filter(Customer.created_at >= month_cursor, Customer.created_at < month_end).count(),
         })
         month_cursor = month_end
 
@@ -168,9 +226,11 @@ def owner_report_data(period_value="90", user=None):
     hot = current_open.filter(Lead.tag == "hot").count()
     overdue_tasks = scoped_tasks(user).filter(Task.status != "done", Task.due_date < today).count()
     tasks_due_today = scoped_tasks(user).filter(Task.status != "done", Task.due_date == today).count()
-    new_customers = period_query(scoped_customers(user), Customer.created_at, start).count()
+    new_customers = period_query(base_customers, Customer.created_at, start).count()
     contact_cutoff = today - timedelta(days=7)
-    customers_contact_overdue = scoped_customers(user).filter(Customer.status.in_(("active", "followup")), or_(Customer.last_contact.is_(None), Customer.last_contact <= contact_cutoff)).count()
+    customers_contact_overdue = base_customers.filter(Customer.status.in_(("active", "followup")), or_(Customer.last_contact.is_(None), Customer.last_contact <= contact_cutoff)).count()
+    active_customers = base_customers.filter(Customer.status == "active").count()
+    followup_customers = base_customers.filter(Customer.status == "followup").count()
 
     aging_buckets = []
     for name, low, high in (("0–2 days", 0, 2), ("3–7 days", 3, 7), ("8–14 days", 8, 14), ("15+ days", 15, 36500)):
@@ -235,6 +295,8 @@ def owner_report_data(period_value="90", user=None):
             "current_open": current_open.count(), "unassigned": unassigned, "stale": stale,
             "hot": hot, "overdue_tasks": overdue_tasks, "tasks_due_today": tasks_due_today,
             "customer_contact_overdue": customers_contact_overdue,
+            "customers_total": customer_total, "active_customers": active_customers,
+            "followup_customers": followup_customers,
         },
         "categories": category_rows, "sources": sources, "best_source": best_source,
         "pipeline": pipeline,
@@ -245,6 +307,7 @@ def owner_report_data(period_value="90", user=None):
             "average_days_to_win": average_days_to_win,
         },
         "loss_reasons": loss_reasons, "trend": trend, "aging": aging_buckets,
+        "customer_statuses": customer_statuses, "services": services,
         "employees": employees, "actions": actions,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
     }

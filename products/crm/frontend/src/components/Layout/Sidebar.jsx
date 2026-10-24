@@ -1,4 +1,4 @@
-import { IconBrandWhatsapp, IconBriefcase, IconBuildingCommunity, IconCalendar, IconChartBar, IconChecklist, IconGitBranch, IconLayoutDashboard, IconMessage, IconPlugConnected, IconRobot, IconRocket, IconSettings, IconTargetArrow, IconUsers, IconX } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconBuildingCommunity, IconChartBar, IconChecklist, IconGitBranch, IconLayoutDashboard, IconMessage, IconRobot, IconRocket, IconSettings, IconTargetArrow, IconUsers, IconX } from "@tabler/icons-react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { can } from "../../permissions.js";
@@ -10,7 +10,6 @@ const items = [
   ["Management", "Leads", "/leads", IconTargetArrow, "leads"],
   ["Management", "Customers", "/customers", IconBriefcase, "customers"],
   ["Management", "Tasks", "/tasks", IconChecklist, "tasks"],
-  ["Management", "Calendar", "/calendar", IconCalendar, "calendar"],
   ["Management", "Customer Communication", "/communication", IconMessage, "communication"],
   ["Management", "WhatsApp messages", "/communication/whatsapp", IconBrandWhatsapp, "whatsapp_messages"],
   ["Intelligence", "AI chat", "/ai-chat", IconRobot, "ai_chat"],
@@ -19,7 +18,6 @@ const items = [
   ["Administration", "Lead Campaigns", "/campaigns", IconRocket, "campaigns"],
   ["Administration", "Reports", "/reports", IconChartBar, "reports"],
   ["Administration", "Employees", "/employees", IconUsers, "employees"],
-  ["Administration", "Connected Products", "/connected-products", IconPlugConnected, "settings"],
   ["Administration", "Settings", "/settings", IconSettings, "settings"],
   ["DigiDARA", "Super Admin", "/super-admin", IconBuildingCommunity, "super_admin"],
 ];

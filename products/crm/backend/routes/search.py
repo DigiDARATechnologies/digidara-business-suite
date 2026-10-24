@@ -16,7 +16,7 @@ FEATURES = (
     ("leads", "Leads", "/leads", "lead enquiry prospect pipeline opportunity"),
     ("customers", "Customers", "/customers", "customer client account relationship"),
     ("tasks", "Tasks", "/tasks", "task work todo assignment"),
-    ("calendar", "Calendar", "/calendar", "calendar meeting schedule agenda reminder"),
+    ("calendar", "Task calendar", "/tasks?display=calendar", "calendar meeting schedule agenda reminder"),
     ("communication", "Communication", "/communication", "communication message email whatsapp send"),
     ("whatsapp_messages", "WhatsApp messages", "/communication/whatsapp", "whatsapp conversation chat message"),
     ("ai_chat", "AI chat", "/ai-chat", "ai assistant copilot chat"),

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconCalendarEvent, IconCheck, IconChevronLeft, IconChevronRight, IconListCheck } from "@tabler/icons-react";
+import { IconCalendarEvent, IconCheck, IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { Link } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
@@ -9,7 +9,7 @@ import Toast from "../components/UI/Toast.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 
-export default function Calendar() {
+export default function CalendarWorkspace() {
   const { user } = useAuth();
   const [items, setItems] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
@@ -43,9 +43,7 @@ export default function Calendar() {
 
   const goToday = () => { setAnchor(startOfToday()); setMode("day"); setStatus("open"); };
 
-  return <div className="page calendar-page">
-    <div className="calendar-page-head"><div><span>Execution calendar</span><h2>{can(user, "tasks", "assign") ? "Team due dates" : "My due dates"}</h2><p>Tasks and the calendar use the same assignments, due dates and completion statuses.</p></div><Link className="btn primary" to="/tasks"><IconListCheck size={17} />Manage tasks</Link></div>
-
+  return <section className="task-calendar-view calendar-page" aria-label="Task calendar">
     <div className="calendar-summary">
       <Link to="/tasks?view=today"><span>Due today</span><strong>{metrics.today}</strong></Link>
       <Link className="danger" to="/tasks?view=overdue"><span>Overdue</span><strong>{metrics.overdue}</strong></Link>
@@ -75,7 +73,7 @@ export default function Calendar() {
       </section>)}
     </div>
     <Toast toast={toast} />
-  </div>;
+  </section>;
 }
 
 function startOfToday() { const value = new Date(); value.setHours(0, 0, 0, 0); return value; }

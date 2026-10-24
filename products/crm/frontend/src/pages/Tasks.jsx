@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconCalendar, IconCheck, IconEdit, IconPlus, IconTrash } from "@tabler/icons-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { IconCalendar, IconCheck, IconEdit, IconList, IconPlus, IconTrash } from "@tabler/icons-react";
+import { useSearchParams } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
@@ -12,13 +12,16 @@ import { can } from "../permissions.js";
 import CustomFields from "../components/shared/CustomFields.jsx";
 import CustomFilters from "../components/shared/CustomFilters.jsx";
 import { defaultValues, fieldDisplay, applicableValues } from "../utils/customFields.js";
+import CalendarWorkspace from "./Calendar.jsx";
 
 const emptyTask = { title: "", notes: "", related_type: "internal", related_name: "", due_date: "", reminder_at: "", assigned_to: "", priority: "Medium", status: "pending" };
 
 export default function Tasks() {
   const { user } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedTaskId = Number(searchParams.get("task") || 0);
+  const canViewCalendar = can(user, "calendar");
+  const workspaceView = canViewCalendar && searchParams.get("display") === "calendar" ? "calendar" : "list";
   const isManager = can(user, "tasks", "assign");
   const mayCreate = can(user, "tasks", "create");
   const mayUpdate = can(user, "tasks", "update");
@@ -62,9 +65,15 @@ export default function Tasks() {
     return task.status !== "done";
   });
 
+  const setWorkspaceView = (nextView) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextView === "calendar") next.set("display", "calendar");
+    else next.delete("display");
+    setSearchParams(next);
+  };
   const set = (key, value) => setForm((old) => ({ ...old, [key]: value }));
   const resetForm = () => { setEditing(null); setShowForm(false); setForm({ ...emptyTask, assigned_to: String(user?.id || "") }); };
-  const startNew = () => { setEditing(null); setForm({ ...emptyTask, custom_fields: defaultValues(customFields), assigned_to: String(user?.id || "") }); setShowForm(true); };
+  const startNew = () => { setWorkspaceView("list"); setEditing(null); setForm({ ...emptyTask, custom_fields: defaultValues(customFields), assigned_to: String(user?.id || "") }); setShowForm(true); };
   const edit = (task) => { setEditing(task); setForm({ ...emptyTask, ...task, assigned_to: String(task.assigned_to || user?.id || ""), due_date: task.due_date || "", reminder_at: task.reminder_at?.slice(0, 16) || "" }); setShowForm(true); };
 
   const save = (event) => {
@@ -100,8 +109,9 @@ export default function Tasks() {
   ];
 
   return <div className="page tasks-page">
-    <div className="task-page-head"><div><span>Team execution</span><h2>{isManager ? "Assign and track work" : "My assigned work"}</h2><p>{isManager ? "Keep assignments, due dates and next actions clear." : "Focus on what is due, complete the work and keep your manager informed."}</p></div>{mayCreate && <Button onClick={startNew}><IconPlus size={17} />New task</Button>}</div>
+    <div className="task-page-head"><div><span>Team execution</span><h2>{isManager ? "Assign and track work" : "My assigned work"}</h2><p>{workspaceView === "calendar" ? "See assigned work by due date without leaving Tasks." : isManager ? "Keep assignments, due dates and next actions clear." : "Focus on what is due, complete the work and keep your manager informed."}</p></div><div className="task-head-actions">{canViewCalendar && <div className="task-view-switch" role="tablist" aria-label="Task view"><button type="button" role="tab" aria-selected={workspaceView === "list"} className={workspaceView === "list" ? "active" : ""} onClick={() => setWorkspaceView("list")}><IconList size={17} />List</button><button type="button" role="tab" aria-selected={workspaceView === "calendar"} className={workspaceView === "calendar" ? "active" : ""} onClick={() => setWorkspaceView("calendar")}><IconCalendar size={17} />Calendar</button></div>}{mayCreate && <Button onClick={startNew}><IconPlus size={17} />New task</Button>}</div></div>
 
+    {workspaceView === "calendar" ? <CalendarWorkspace /> : <>
     <div className="task-summary focused">
       <button className={filter === "mine" ? "active" : ""} onClick={() => setFilter("mine")}><span>My open tasks</span><strong>{metrics.myOpen}</strong></button>
       {isManager && <button className={filter === "open" ? "active" : ""} onClick={() => setFilter("open")}><span>Team open</span><strong>{metrics.teamOpen}</strong></button>}
@@ -126,10 +136,11 @@ export default function Tasks() {
       </form>
     </Card>}
 
-    <div className="task-list-toolbar"><div className="tabs">{[["open", isManager ? "Team open" : "My open"], ["mine", "Assigned to me"], ["today", "Today"], ["upcoming", "Upcoming"], ["overdue", "Overdue"], ["done", "Completed"]].filter(([key]) => isManager || key !== "mine").map(([key, label]) => <button className={filter === key ? "active" : ""} key={key} onClick={() => setFilter(key)}>{label}</button>)}</div><Link to="/calendar"><IconCalendar size={16} />Open calendar</Link></div>
+    <div className="task-list-toolbar"><div className="tabs">{[["open", isManager ? "Team open" : "My open"], ["mine", "Assigned to me"], ["today", "Today"], ["upcoming", "Upcoming"], ["overdue", "Overdue"], ["done", "Completed"]].filter(([key]) => isManager || key !== "mine").map(([key, label]) => <button className={filter === key ? "active" : ""} key={key} onClick={() => setFilter(key)}>{label}</button>)}</div></div>
     <div className="form-grid"><CustomFilters fields={customFields} values={customFilters} onChange={(key, value) => setCustomFilters((old) => ({ ...old, [key]: value }))} /></div>
     <div className="desktop-task-table"><DataTable columns={cols} data={rows} onRow={can(user, "tasks", "update") ? edit : undefined} empty="No tasks match this view." /></div>
     <div className="mobile-task-list">{rows.map((task) => <article className="mobile-task-card" key={task.id}><header><div><strong className={isOverdue(task) ? "danger-text" : ""}>{task.title}</strong><span>{task.related_name || "Internal work"}</span></div><Badge tone={priorityTone(task.priority)}>{task.priority}</Badge></header><p>{task.notes || "No instruction added"}</p><div className="mobile-task-meta"><span>{task.due_date ? formatDate(task.due_date) : "No due date"}</span>{isManager && <span>{task.assigned_name || "Unassigned"}</span>}<Badge tone={task.status === "done" ? "teal" : isOverdue(task) ? "red" : "purple"}>{task.status === "done" ? "Completed" : isOverdue(task) ? "Overdue" : dueToday(task) ? "Due today" : "Open"}</Badge></div><footer>{actions(task)}</footer></article>)}{!rows.length && <div className="empty">No tasks match this view.</div>}</div>
+    </>}
     <Toast toast={toast} />
   </div>;
 }

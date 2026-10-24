@@ -86,7 +86,7 @@ const SECTIONS = [
           {
             title: "10. Plan the next action",
             summary: "Every customer promise should have an owner and a due date.",
-            steps: ["Create a task for the next call, message, document or internal action.", "Assign the responsible employee and select a realistic due date and priority.", "Use Calendar for meetings and time-specific commitments.", "Update the task status as work progresses and mark it complete only after the action is finished."],
+            steps: ["Create a task for the next call, message, document or internal action.", "Assign the responsible employee and select a realistic due date and priority.", "Open Tasks and switch to Calendar for meetings and time-specific commitments.", "Update the task status as work progresses and mark it complete only after the action is finished."],
             action: ["Open Tasks", "/tasks"],
           },
           {
@@ -491,8 +491,8 @@ const SECTIONS = [
         steps: ["Create the task from Tasks or from a related record.", "Assign the person responsible and set a realistic due date.", "Update status as work changes.", "Mark Complete only after the action is finished; do not delete completed work simply to clear the list."],
       },
       {
-        title: "Calendar",
-        text: "Calendar displays scheduled meetings, reminders and dated work. Use it to understand workload and avoid missed appointments.",
+        title: "Calendar view",
+        text: "Inside Tasks, switch from List to Calendar to see scheduled meetings, reminders and dated work. Use it to understand workload and avoid missed appointments.",
         steps: ["Choose the required date or view.", "Create the event with time, owner and related record.", "Check the date, time zone and attendee details before saving.", "Update or cancel the event when plans change so the team sees the correct schedule."],
       },
     ],

@@ -112,7 +112,7 @@ export default function Dashboard() {
 
       <aside className="control-side-column">
         <Panel title="Action Centre" icon={IconBriefcase} badge={`${owner.attention_count || 0} urgent`}><ActionCentre owner={owner} /></Panel>
-        <Panel title="Recent Activity" icon={IconClockHour4} action={<Link to="/calendar">View calendar</Link>}><RecentActivity data={activity} /></Panel>
+        <Panel title="Recent Activity" icon={IconClockHour4} action={<Link to="/tasks?display=calendar">View calendar</Link>}><RecentActivity data={activity} /></Panel>
         {!isStaff && <Panel title="AI Assistant Activity" subtitle="Latest proposed and completed actions" icon={IconRobot} action={<Link to="/ai-chat">Open assistant</Link>}><AIActionActivity data={aiActions} /></Panel>}
         <Panel title="System Status" subtitle="Core services operational" icon={IconDatabase}><SystemStatus /></Panel>
       </aside>
