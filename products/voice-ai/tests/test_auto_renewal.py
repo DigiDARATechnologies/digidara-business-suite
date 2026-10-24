@@ -121,3 +121,28 @@ class RolloutGateTests(unittest.TestCase):
         db=db_with({"id":5,"tenant_id":12,"source":"razorpay","paid_until":datetime.utcnow()+timedelta(days=5)})
         self.assertEqual(slots.apply_razorpay_event(db,{"id":"sub_n","status":"halted"}),"halted")
         self.assertEqual(db.cursor.return_value.execute.call_count,1)
+
+
+class ResumeTests(unittest.TestCase):
+    def test_resume_uses_existing_subscription_without_creating_or_charging(self):
+        db=db_with({"razorpay_subscription_id":"sub_existing"})
+        with patch.object(provider,"fetch_subscription",return_value={"status":"created","paid_count":0,"short_url":"https://rzp.io/rzp/test-authorisation"}) as fetch,patch.object(provider,"create_subscription") as create:
+            result=renewal.resume(db,ADMIN)
+        fetch.assert_called_once_with("sub_existing");create.assert_not_called()
+        self.assertEqual(result["url"],"https://rzp.io/rzp/test-authorisation")
+        self.assertEqual(db.cursor.return_value.execute.call_args.args[1],(12,))
+        db.commit.assert_not_called()
+    def test_other_workspace_number_is_not_resumed(self):
+        db=db_with(None)
+        with patch.object(provider,"fetch_subscription") as fetch:
+            with self.assertRaises(HTTPException):renewal.resume(db,ADMIN,99)
+        self.assertEqual(db.cursor.return_value.execute.call_args.args[1],(99,12));fetch.assert_not_called()
+    def test_completed_authorisation_is_not_reopened(self):
+        db=db_with({"razorpay_subscription_id":"sub_existing"})
+        with patch.object(provider,"fetch_subscription",return_value={"status":"active","paid_count":1}):
+            with self.assertRaises(HTTPException) as error:renewal.resume(db,ADMIN)
+        self.assertEqual(error.exception.status_code,409)
+    def test_untrusted_provider_redirect_is_rejected(self):
+        for url in ["http://rzp.io/test","https://rzp.io.evil.example/test","https://evil.example/test","https://user:password@rzp.io/test"]:
+            with self.subTest(url=url),patch.object(provider,"fetch_subscription",return_value={"status":"created","paid_count":0,"short_url":url}):
+                with self.assertRaises(HTTPException):renewal.resume(db_with({"razorpay_subscription_id":"sub_existing"}),ADMIN)

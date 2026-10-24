@@ -2,7 +2,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
 import {
-  useAutoRenewal, useStartAutoRenewal, useStopAutoRenewal, Plan, minutesLeft, useBuyMinutePack, useBuyNumberSlot, useCancelSubscription, useCheckout,
+  useResumeAutoRenewal, useAutoRenewal, useStartAutoRenewal, useStopAutoRenewal, Plan, minutesLeft, useBuyMinutePack, useBuyNumberSlot, useCancelSubscription, useCheckout,
   useMinutePacks, useNumberSlots, usePaymentPage, usePlans, useSubscription, useUsage,
 } from "../api/billing";
 import { Button } from "./ui/Button";
@@ -40,6 +40,7 @@ function currentUser(): { full_name?: string; email?: string } {
 export function PlanSubscriptionPanel() {
   const plans = usePlans();
   const renewal = useAutoRenewal();
+  const resumeRenewal = useResumeAutoRenewal();
   const startRenewal = useStartAutoRenewal();
   const stopRenewal = useStopAutoRenewal();
   const [renewing, setRenewing] = useState(false);
@@ -62,6 +63,12 @@ export function PlanSubscriptionPanel() {
       }).open();
     } catch(error) {toast.error(getErrorMessage(error));refreshBilling();}
     finally {setRenewing(false);}
+  }
+  async function continueRenewal(slotId?: number) {
+    try {
+      const {url}=await resumeRenewal.mutateAsync(slotId);
+      window.location.assign(url);
+    } catch(error) {toast.error(getErrorMessage(error));refreshBilling();}
   }
   async function disableRenewal(slotId?: number) {
     if (!window.confirm("Cancel auto-renewal? Already paid access stays until its expiry.")) return;
@@ -330,7 +337,10 @@ export function PlanSubscriptionPanel() {
         <strong>Auto-renewal: {recurring.status === "authenticated" ? "authorised" : recurring.status}</strong>
         <p>{recurring.plan_code}{recurring.next_charge_at ? ` - Next scheduled billing: ${displayDate(recurring.next_charge_at)}` : " - Complete authorisation in Razorpay"}.
           {recurring.cancel_at_period_end ? " Renewal cancellation requested." : " Payment confirmation controls access; authorisation alone does not activate a plan."}</p>
-        {!recurring.cancel_at_period_end && <Button variant="ghost" onClick={()=>disableRenewal()} disabled={stopRenewal.isPending}>Cancel auto-renewal</Button>}
+        {recurring.status === "created" && <Button onClick={()=>continueRenewal()} disabled={resumeRenewal.isPending}>
+          {resumeRenewal.isPending ? "Opening Razorpay..." : "Continue authorisation"}
+        </Button>}
+        {!recurring.cancel_at_period_end && <Button variant="secondary" className="mt-2" onClick={()=>disableRenewal()} disabled={stopRenewal.isPending}>Cancel auto-renewal</Button>}
       </div>}
       {status === "active" && !paidByPage && !recurring && !subscription.data?.cancel_at_period_end && (
         <Button variant="ghost" className="mt-2" onClick={cancel} disabled={cancelSubscription.isPending}>
@@ -406,7 +416,10 @@ export function PlanSubscriptionPanel() {
                             ? `${slot.cancel_at_period_end ? "ends" : slot.source === "razorpay" ? "renews" : "paid until"} ${new Date(slot.paid_until + "Z").toLocaleDateString()}`
                             : "active"}
                       </span>
-                      {slot.auto_renewal_pending && <small>Recurring authorisation pending or scheduled</small>}
+                      {slot.auto_renewal_pending && <>
+                        <small>Recurring authorisation pending or scheduled</small>
+                        <Button onClick={()=>continueRenewal(slot.id)} disabled={resumeRenewal.isPending}>Continue authorisation</Button>
+                      </>}
                       {(slot.source === "razorpay" || slot.auto_renewal_pending) && !slot.cancel_at_period_end && (
                         <Button variant="ghost" onClick={() => disableRenewal(slot.id)} disabled={stopRenewal.isPending}>Cancel auto-renewal</Button>
                       )}

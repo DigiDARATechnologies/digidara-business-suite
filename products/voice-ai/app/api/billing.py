@@ -618,3 +618,14 @@ def stop_auto_renewal(body: AutoRenewalCancelIn, admin: dict = Depends(current_a
     except Exception:
         db.rollback()
         raise HTTPException(502,"Could not confirm cancellation. Refresh billing and try again.") from None
+
+
+@router.post("/auto-renewal/resume", summary="Continue an existing recurring authorisation")
+def resume_auto_renewal(body: AutoRenewalCancelIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services.auto_renewal_service import resume
+    try:
+        return resume(db,admin,body.slot_id)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502,"Could not reopen authorisation. Refresh billing and try again.") from None

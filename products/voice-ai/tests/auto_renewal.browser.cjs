@@ -16,7 +16,8 @@ const assert=require('node:assert/strict');
   await context.route('**/mock-api/**',async route=>{
    const path=new URL(route.request().url()).pathname;const method=route.request().method();let body={};
    if(method==='POST')writes.push({path,data:route.request().postDataJSON()});
-   if(path.endsWith('/billing/auto-renewal/cancel')){recurring=null;body={message:'Cancelled'};}
+   if(path.endsWith('/billing/auto-renewal/resume'))body={url:'https://rzp.io/rzp/mock-authorisation'};
+   else if(path.endsWith('/billing/auto-renewal/cancel')){recurring=null;body={message:'Cancelled'};}
    else if(path.endsWith('/billing/auto-renewal')){
     if(method==='POST'){recurring={plan_code:'starter',status:'created',next_charge_at:'2026-11-24T00:00:00',cancel_at_period_end:false};body={razorpay_subscription_id:'sub_mock',razorpay_key_id:'rzp_live_mock',first_charge_at:'2026-11-24T00:00:00Z',amount_paise:176882};}
     else body={available:true,subscription:recurring};
@@ -43,10 +44,15 @@ const assert=require('node:assert/strict');
   await page.waitForFunction(()=>window.checkoutOpened===true);
   assert.equal((await page.evaluate(()=>window.mockCheckout)).subscription_id,'sub_mock');
   await page.getByText('Auto-renewal: created',{exact:true}).waitFor();
+  await context.route('https://rzp.io/rzp/mock-authorisation',route=>route.fulfill({body:'Mock Razorpay authorisation',contentType:'text/html'}));
+  await page.getByRole('button',{name:'Continue authorisation',exact:true}).click();
+  await page.waitForURL('https://rzp.io/rzp/mock-authorisation');
+  await page.goto(process.env.TEST_ORIGIN || 'http://127.0.0.1:5186/billing');
+  await page.getByText('Auto-renewal: created',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Pay once for next month',exact:true}).isEnabled(),false);
   await page.getByRole('button',{name:'Cancel auto-renewal',exact:true}).click();
   await page.getByText('Auto-renewal: created',{exact:true}).waitFor({state:'hidden'});
-  assert.equal(writes.length,2);assert.equal(writes[0].data.product,'starter');
+  assert.equal(writes.length,3);assert.ok(writes[1].path.endsWith("/auto-renewal/resume"));assert.equal(writes[0].data.product,'starter');
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.deepEqual(errors,[]);

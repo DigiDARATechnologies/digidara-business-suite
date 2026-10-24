@@ -136,3 +136,25 @@ def cancel(db, admin, slot_id=None):
     c.execute("INSERT INTO audit_logs (tenant_id,actor_user_id,action,resource_type,resource_id,result) VALUES (%s,%s,'auto_renewal_cancel','subscription',%s,'success')", (tid,admin["id"],row["razorpay_subscription_id"]))
     db.commit()
     return {"message":"Auto-renewal cancelled. Existing paid access is preserved until its expiry."}
+
+
+
+def resume(db, admin, slot_id=None):
+    """Return the existing hosted authorisation link; never create a subscription."""
+    from urllib.parse import urlsplit
+    c = db.cursor()
+    if slot_id is None:
+        c.execute("SELECT razorpay_subscription_id FROM subscriptions WHERE tenant_id=%s AND status='created' ORDER BY id DESC LIMIT 1", (admin["tenant_id"],))
+    else:
+        c.execute("SELECT razorpay_subscription_id FROM number_slots WHERE id=%s AND tenant_id=%s AND razorpay_subscription_id IS NOT NULL", (slot_id,admin["tenant_id"]))
+    row = c.fetchone()
+    if not row:
+        raise HTTPException(404,"No pending authorisation was found. Refresh billing.")
+    remote = provider.fetch_subscription(row["razorpay_subscription_id"])
+    if remote.get("status") != "created" or remote.get("paid_count",0):
+        raise HTTPException(409,"This subscription is no longer awaiting authorisation. Refresh billing.")
+    url = remote.get("short_url") or ""
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname not in {"rzp.io","rzp.pay","pages.razorpay.com"} or parsed.username or parsed.password or parsed.port not in (None,443):
+        raise HTTPException(502,"Razorpay did not provide a valid secure authorisation link.")
+    return {"url":url}

@@ -184,3 +184,9 @@ export function useStopAutoRenewal() {
   return useMutation({mutationFn:async (slotId?:number) =>
     (await api.post<{message:string}>("/billing/auto-renewal/cancel",{slot_id:slotId})).data});
 }
+
+
+export function useResumeAutoRenewal() {
+  return useMutation({mutationFn:async (slotId?:number) =>
+    (await api.post<{url:string}>("/billing/auto-renewal/resume",{slot_id:slotId})).data});
+}

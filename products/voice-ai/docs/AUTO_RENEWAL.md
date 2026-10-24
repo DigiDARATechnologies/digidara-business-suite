@@ -32,3 +32,6 @@ Customer approval may be required for card/UPI charges above INR 15,000; Premium
 ## Validation and limits
 
 Full unittest results and browser/build verification are recorded in AI_WORK_SESSION_LOG.md. Browser tests mock all payment APIs and the Razorpay widget. Real mandate authorisation, cancellation and renewal payment remain untested and need a consenting customer after activation. Events discarded before webhook setup cannot be reconstructed automatically. Provider create responses lost before local persistence still need operator reconciliation; do not blindly retry or grant access. No live customer test payments should be initiated by deployment.
+
+## Incomplete checkout recovery
+Created subscriptions show Continue authorisation. The authenticated /billing/auto-renewal/resume endpoint fetches the tenant-owned pending subscription, checks current provider state, and returns its allowlisted HTTPS short_url. Navigation opens hosted Razorpay in the same tab, avoiding a new subscription or popup dependency. Number checkouts use the tenant-owned slot ID. Already authorised/paid subscriptions cannot be reopened by this endpoint.
