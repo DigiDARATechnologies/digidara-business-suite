@@ -4,6 +4,7 @@ import { IconAlertCircle, IconArrowUpRight, IconBolt, IconBriefcase, IconChartBa
 import { Link } from "react-router-dom";
 import api from "../api/client";
 import Card from "../components/UI/Card.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 const SOURCE_COLORS = ["#2374f5", "#19b979", "#8b5cf6", "#f5b51b", "#ef5a67"];
@@ -61,13 +62,13 @@ export default function Dashboard() {
 
   return <div className="page dashboard-page control-dashboard">
     <section className="dashboard-welcome">
-      <div><span><IconSparkles size={18} /> {greeting()}, {firstName}</span><h1>{isStaff ? "Here is your work overview" : "Here is your complete business overview"}</h1><p>{isStaff ? "Track your assigned leads, customers, tasks and follow-up performance from one place." : "Review leads, customers, losses, team execution and growth across every business category."}</p></div>
-      <div className="welcome-summary"><span>{isStaff ? "My active leads" : "Business attention"}</span><strong>{isStaff ? owner.open_leads || 0 : owner.attention_count || 0}</strong><small>{isStaff ? "still being worked" : "items need action"}</small></div>
+      <div><span><IconSparkles size={18} /> {greeting()}, {firstName}</span><div className="title-with-explanation"><h1>{isStaff ? "Here is your work overview" : "Here is your complete business overview"}</h1><HoverExplanation label="About your dashboard">{isStaff ? "Track your assigned leads, customers, tasks and follow-up performance from one place." : "Review leads, customers, losses, team execution and growth across every business category."}</HoverExplanation></div></div>
+      <div className="welcome-summary" title={isStaff ? "Leads that are still being worked" : "Items that need action"}><span>{isStaff ? "My active leads" : "Business attention"}</span><strong>{isStaff ? owner.open_leads || 0 : owner.attention_count || 0}</strong></div>
     </section>
 
     <section className="control-health-panel">
       <div className="health-score" style={{ "--health": `${healthScore * 3.6}deg` }}><div><strong>{healthScore}</strong><span>/ 100</span></div></div>
-      <div className="health-copy"><span>Business Health</span><h2>{!hasPerformanceData ? "No performance data yet" : healthScore >= 75 ? "Performance is improving" : "Performance needs attention"}</h2><p>{isStaff ? "Your assigned pipeline, tasks and follow-ups at a glance." : "Live pipeline, conversion and execution signals across the business."}</p></div>
+      <div className="health-copy"><span>Business Health</span><div className="title-with-explanation"><h2>{!hasPerformanceData ? "No performance data yet" : healthScore >= 75 ? "Performance is improving" : "Performance needs attention"}</h2><HoverExplanation label="About business health">{isStaff ? "Your assigned pipeline, tasks and follow-ups at a glance." : "Live pipeline, conversion and execution signals across the business."}</HoverExplanation></div></div>
       <div className="health-metrics">
         <HealthMetric icon={IconChartBar} label="Active leads" value={owner.open_leads || 0} note="still being worked" tone="blue" />
         <HealthMetric icon={IconBolt} label="Conversion" value={`${owner.conversion_rate || 0}%`} note={`${won} leads won`} tone="green" />
@@ -129,16 +130,16 @@ function calculateHealthScore({ total, won, taskTotal, taskRate }) {
 }
 
 function Panel({ title, subtitle, icon: Icon, action, badge, className = "", children }) {
-  return <section className={`control-panel ${className}`}><header className="control-panel-head"><div className="control-panel-title">{Icon && <Icon size={18} />}<div><h3>{title}</h3>{subtitle && <p>{subtitle}</p>}</div></div><div className="control-panel-action">{badge && <b>{badge}</b>}{action}</div></header>{children}</section>;
+  return <section className={`control-panel ${className}`}><header className="control-panel-head"><div className="control-panel-title" title={subtitle || undefined}>{Icon && <Icon size={18} />}<div><h3>{title}</h3></div></div><div className="control-panel-action">{badge && <b>{badge}</b>}{action}</div></header>{children}</section>;
 }
 
 function HealthMetric({ icon: Icon, label, value, note, tone }) {
-  return <div className="health-metric"><span className={`metric-icon ${tone}`}><Icon size={19} /></span><div><small>{label}</small><strong>{value}</strong><em>{note}</em></div></div>;
+  return <div className="health-metric" title={note}><span className={`metric-icon ${tone}`}><Icon size={19} /></span><div><small>{label}</small><strong>{value}</strong></div></div>;
 }
 
 function ControlKpi({ icon: Icon, label, value, delta, description, tone, to }) {
   const displayedValue = value === null || value === undefined || value === "" ? 0 : value;
-  return <Link className="control-kpi" to={to}><span className={`control-kpi-icon ${tone}`}><Icon size={25} /></span><div><small>{label}</small><strong className="control-kpi-value">{displayedValue}</strong><em>{delta}</em><p>{description}</p></div><svg className="control-kpi-trend" viewBox="0 0 92 30" aria-hidden="true"><path d="M2 25 C16 24 18 16 31 18 C44 20 47 11 60 13 C72 15 76 4 90 3" /></svg></Link>;
+  return <Link className="control-kpi" to={to} title={description}><span className={`control-kpi-icon ${tone}`}><Icon size={25} /></span><div><small>{label}</small><strong className="control-kpi-value">{displayedValue}</strong><em>{delta}</em></div><svg className="control-kpi-trend" viewBox="0 0 92 30" aria-hidden="true"><path d="M2 25 C16 24 18 16 31 18 C44 20 47 11 60 13 C72 15 76 4 90 3" /></svg></Link>;
 }
 
 function BusinessBreakdown({ data, isStaff }) {
@@ -162,10 +163,10 @@ function BusinessBreakdown({ data, isStaff }) {
   });
 
   return <section className="business-breakdown">
-    <header className="business-breakdown-head"><div><span>Business category details</span><h2>{isStaff ? "Your leads and customer results" : "Leads, customers and losses by business type"}</h2><p>“Customers” means leads marked as won. “Active” means new, contacted or qualified leads that are still in progress.</p></div><Link to="/reports">Open full reports <IconArrowUpRight size={16} /></Link></header>
+    <header className="business-breakdown-head"><div><span>Business category details</span><div className="title-with-explanation"><h2>{isStaff ? "Your leads and customer results" : "Leads, customers and losses by business type"}</h2><HoverExplanation label="About these business results">“Customers” means leads marked as won. “Active” means new, contacted or qualified leads that are still in progress.</HoverExplanation></div></div><Link to="/reports">Open full reports <IconArrowUpRight size={16} /></Link></header>
     <div className="business-breakdown-body">
       <div className="business-category-cards">{categories.map((item) => <BusinessCategoryCard item={item} key={item.key} />)}</div>
-      <div className="business-bar-chart"><div><h3>Business performance comparison</h3><p>Total leads compared with customers won and leads lost.</p></div><ResponsiveContainer width="100%" height={280}><BarChart data={categories} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="key" tick={{ fill: "var(--text2)", fontSize: 13 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 13 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 13 }} /><Bar dataKey="total" name="Total leads" fill="#2374f5" radius={[5, 5, 0, 0]} /><Bar dataKey="won" name="Customers won" fill="#19b979" radius={[5, 5, 0, 0]} /><Bar dataKey="lost" name="Lost leads" fill="#ef5a67" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div>
+      <div className="business-bar-chart"><div className="title-with-explanation"><h3>Business performance comparison</h3><HoverExplanation label="About this chart">Total leads compared with customers won and leads lost.</HoverExplanation></div><ResponsiveContainer width="100%" height={280}><BarChart data={categories} margin={{ top: 14, right: 8, left: -18, bottom: 4 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="key" tick={{ fill: "var(--text2)", fontSize: 13 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 13 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 13 }} /><Bar dataKey="total" name="Total leads" fill="#2374f5" radius={[5, 5, 0, 0]} /><Bar dataKey="won" name="Customers won" fill="#19b979" radius={[5, 5, 0, 0]} /><Bar dataKey="lost" name="Lost leads" fill="#ef5a67" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div>
     </div>
   </section>;
 }
@@ -204,7 +205,7 @@ function ActionCentre({ owner }) {
     { icon: IconClockHour4, tone: "orange", value: owner.stale_leads || 0, label: "leads untouched for 7+ days", note: "Re-engage these leads", action: "Contact", to: "/leads?stage=open" },
     { icon: IconRobot, tone: "purple", value: owner.ai_followups?.failed_today || 0, label: "AI follow-ups failed", note: "Check and retry", action: "Retry", to: "/ai-followups?status=failed" },
   ];
-  return <div className="action-list">{actions.map(({ icon: Icon, ...item }) => <Link className={`action-item ${item.tone}`} to={item.to} key={item.label}><span><Icon size={19} /></span><div><strong>{item.value} {item.label}</strong><small>{item.note}</small></div><b>{item.action}</b></Link>)}</div>;
+  return <div className="action-list">{actions.map(({ icon: Icon, ...item }) => <Link className={`action-item ${item.tone}`} to={item.to} title={item.note} key={item.label}><span><Icon size={19} /></span><div><strong>{item.value} {item.label}</strong></div><b>{item.action}</b></Link>)}</div>;
 }
 
 function RecentActivity({ data }) {
@@ -223,14 +224,14 @@ function TeamMomentum({ data }) {
       <TeamHighlight icon={IconBolt} tone="purple" label="Tasks completed" value={totals.tasks} note="Execution this period" />
     </div>}
     <div className="team-momentum-content">
-      {rows.length > 0 && <div className="team-chart-card"><div className="team-section-caption"><div><strong>Team activity comparison</strong><span>Compare workload and outcomes employee by employee.</span></div><b>Live data</b></div><div className="team-momentum-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tickFormatter={(name) => String(name).split(" ")[0]} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="leads_assigned" name="Assigned leads" fill="#2374f5" radius={[5, 5, 0, 0]} /><Bar dataKey="leads_won" name="Customers won" fill="#19b979" radius={[5, 5, 0, 0]} /><Bar dataKey="tasks_completed" name="Tasks completed" fill="#8b5cf6" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div></div>}
-      <div className="team-scorecard"><div className="team-section-caption"><div><strong>Performance leaderboard</strong><span>Ranked by customers won, conversion and completed work.</span></div></div><div className="performance-leaderboard">{rows.map((row, index) => { const score = Math.min(99, Math.round(55 + (row.win_rate || 0) * .35 + Math.min(row.tasks_completed || 0, 20))); const tone = score >= 80 ? "high" : score >= 65 ? "mid" : "low"; return <Link to="/employees" className="performance-person" key={row.name}><b className="performance-rank">#{index + 1}</b><span className="performance-avatar">{initials(row.name)}</span><div className="performance-person-main"><strong>{row.name}</strong><span>{row.win_rate || 0}% lead-to-customer conversion</span><div className="performance-metrics"><span><b>{row.leads_assigned}</b> Leads</span><span><b>{row.leads_won}</b> Won</span><span><b>{row.tasks_completed}</b> Tasks</span></div></div><div className={`performance-score ${tone}`}><strong>{score}</strong><span>Momentum</span><div><i style={{ width: `${score}%` }} /></div></div></Link>; })}{!rows.length && <div className="empty-control">No team performance data yet.</div>}</div></div>
+      {rows.length > 0 && <div className="team-chart-card"><div className="team-section-caption"><div><strong title="Compare workload and outcomes employee by employee.">Team activity comparison</strong></div><b>Live data</b></div><div className="team-momentum-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={rows} margin={{ top: 8, right: 4, left: -24, bottom: 0 }}><CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} /><XAxis dataKey="name" tickFormatter={(name) => String(name).split(" ")[0]} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} tick={{ fill: "var(--text2)", fontSize: 12 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={tooltipStyle} /><Legend wrapperStyle={{ fontSize: 12 }} /><Bar dataKey="leads_assigned" name="Assigned leads" fill="#2374f5" radius={[5, 5, 0, 0]} /><Bar dataKey="leads_won" name="Customers won" fill="#19b979" radius={[5, 5, 0, 0]} /><Bar dataKey="tasks_completed" name="Tasks completed" fill="#8b5cf6" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div></div>}
+      <div className="team-scorecard"><div className="team-section-caption"><div><strong title="Ranked by customers won, conversion and completed work.">Performance leaderboard</strong></div></div><div className="performance-leaderboard">{rows.map((row, index) => { const score = Math.min(99, Math.round(55 + (row.win_rate || 0) * .35 + Math.min(row.tasks_completed || 0, 20))); const tone = score >= 80 ? "high" : score >= 65 ? "mid" : "low"; return <Link to="/employees" className="performance-person" key={row.name}><b className="performance-rank">#{index + 1}</b><span className="performance-avatar">{initials(row.name)}</span><div className="performance-person-main"><strong>{row.name}</strong><span>{row.win_rate || 0}% lead-to-customer conversion</span><div className="performance-metrics"><span><b>{row.leads_assigned}</b> Leads</span><span><b>{row.leads_won}</b> Won</span><span><b>{row.tasks_completed}</b> Tasks</span></div></div><div className={`performance-score ${tone}`}><strong>{score}</strong><span>Momentum</span><div><i style={{ width: `${score}%` }} /></div></div></Link>; })}{!rows.length && <div className="empty-control">No team performance data yet.</div>}</div></div>
     </div>
   </div>;
 }
 
 function TeamHighlight({ icon: Icon, tone, label, value, note }) {
-  return <div className={`team-highlight ${tone}`}><span><Icon size={21} /></span><div><small>{label}</small><strong>{value}</strong><em>{note}</em></div></div>;
+  return <div className={`team-highlight ${tone}`} title={note}><span><Icon size={21} /></span><div><small>{label}</small><strong>{value}</strong></div></div>;
 }
 
 function CommunicationPerformance({ data }) {

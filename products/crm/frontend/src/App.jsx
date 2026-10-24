@@ -36,7 +36,10 @@ function PrivateRoute({ children, page, superAdmin = false }) {
   if (user.email_verification_required && !user.email_verified_at) return <Navigate to="/account/verify" replace />;
   if (superAdmin && !user.is_super_admin) return <Navigate to="/dashboard" replace />;
   if (page && !can(user, page)) return <Shell><div className="access-denied"><strong>Access denied</strong><span>You do not have permission to open this page.</span><Link to="/dashboard">Back to dashboard</Link></div></Shell>;
-  if (pageRequiresPlan(page) && planLoading) return <div className="boot">Checking your CRM plan...</div>;
+  if (!superAdmin && planLoading) return <div className="boot">Checking your CRM plan...</div>;
+  if (!superAdmin && subscription?.read_only && page !== "settings") {
+    return <Navigate to="/settings?tab=billing&trial=ended" replace />;
+  }
   if (pageRequiresPlan(page) && !planAllowsPage(subscription, page)) {
     return <Navigate to={`/settings?tab=billing&upgrade=${encodeURIComponent(page)}`} replace />;
   }

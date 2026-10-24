@@ -1,7 +1,7 @@
 """CRM plans and plan limits (approved launch pricing, Oct 2026).
 
 Basic / Pro / Premium, flat per workspace with users included; prices exclude
-GST. New and transitioned workspaces get a 3-day trial with Pro limits. The
+GST. New and transitioned workspaces get a 7-day trial with Premium limits. The
 verified DigiDARA company workspace is explicitly exempt. A trial that has
 ended, or a cancelled/unpaid plan, makes the workspace read-only until a plan
 is chosen (billing, login and settings still work).
@@ -15,17 +15,17 @@ import os
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-TRIAL_DAYS = 3
+TRIAL_DAYS = 7
 INTERNAL_COMPANY_EMAIL = os.getenv("CRM_INTERNAL_BILLING_EMAIL", "digidaratechnologies@gmail.com").strip().lower()
 
 PLAN_CATALOG: list[dict[str, Any]] = [
-    {"code": "starter", "name": "Basic", "price_paise": 99_900, "users": 3, "extra_user_paise": 29_900,
+    {"code": "starter", "name": "Basic", "price_paise": 69_900, "users": 3, "extra_user_paise": 29_900,
      "workflows": 0, "sources": 1, "campaigns": False, "ai_scoring": False, "ai_followups": False, "ai_chat": False,
      "voice_webhooks": False, "custom_roles": False, "support": "Email", "sort_order": 1},
-    {"code": "pro", "name": "Pro", "price_paise": 249_900, "users": 10, "extra_user_paise": 29_900,
+    {"code": "pro", "name": "Pro", "price_paise": 149_900, "users": 10, "extra_user_paise": 29_900,
      "workflows": 10, "sources": 3, "campaigns": True, "ai_scoring": True, "ai_followups": True, "ai_chat": False,
      "voice_webhooks": True, "custom_roles": False, "support": "Email + chat", "sort_order": 2},
-    {"code": "premium", "name": "Premium", "price_paise": 599_900, "users": 25, "extra_user_paise": 29_900,
+    {"code": "premium", "name": "Premium", "price_paise": 249_900, "users": 25, "extra_user_paise": 29_900,
      "workflows": 50, "sources": 10, "campaigns": True, "ai_scoring": True, "ai_followups": True, "ai_chat": True,
      "voice_webhooks": True, "custom_roles": True, "support": "Priority + onboarding call", "sort_order": 3},
 ]
@@ -107,25 +107,25 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
     """The workspace's billing state and the limits that apply right now."""
     now = now or datetime.utcnow()
     status = getattr(tenant, "subscription_status", None) or "trialing"
-    code = getattr(tenant, "plan_code", None) or "pro"
+    code = getattr(tenant, "plan_code", None) or "premium"
     period_end = getattr(tenant, "current_period_end", None)
     if status == "testing":
         # Test entitlements disappear automatically when real billing is
         # configured; a verified checkout/webhook must then grant Premium.
         from services import razorpay_service
         if razorpay_service.configured():
-            status, code = "trialing", "pro"
+            status, code = "trialing", "premium"
     if bool(getattr(tenant, "billing_exempt", False)):
         return {"status": "exempt", "plan_code": "premium", "read_only": False,
                 "limits": dict(UNLIMITED), "period_end": None}
     if status == "legacy":
-        status, code = "trialing", "pro"
+        status, code = "trialing", "premium"
     if status == "trialing" and period_end is None:
         created_at = getattr(tenant, "created_at", None) or now
         period_end = created_at + timedelta(days=TRIAL_DAYS)
     expired = status in {"cancelled", "halted", "expired"} or (period_end is not None and now >= period_end)
     if status == "trialing":
-        limits = {key: PLANS["pro"][key] for key in UNLIMITED}
+        limits = {key: PLANS["premium"][key] for key in UNLIMITED}
     else:
         plan = PLANS.get(code, PLANS["starter"])
         limits = {key: plan[key] for key in UNLIMITED}
@@ -142,7 +142,7 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
 
 def start_trial(tenant: Any, now: Optional[datetime] = None) -> None:
     now = now or datetime.utcnow()
-    tenant.plan_code = "pro"
+    tenant.plan_code = "premium"
     tenant.subscription_status = "trialing"
     tenant.current_period_end = now + timedelta(days=TRIAL_DAYS)
 

@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     name       VARCHAR(190) NOT NULL,
     slug       VARCHAR(190) NOT NULL,
     status     VARCHAR(20) NOT NULL DEFAULT 'active',
-    plan_code  VARCHAR(40) NOT NULL DEFAULT 'pro',
+    plan_code  VARCHAR(40) NOT NULL DEFAULT 'premium',
     subscription_status VARCHAR(30) NOT NULL DEFAULT 'trialing',
     current_period_end DATETIME NULL,
     billing_exempt TINYINT(1) NOT NULL DEFAULT 0,

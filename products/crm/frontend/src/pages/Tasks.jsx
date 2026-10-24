@@ -6,6 +6,7 @@ import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
@@ -109,7 +110,7 @@ export default function Tasks() {
   ];
 
   return <div className="page tasks-page">
-    <div className="task-page-head"><div><span>Team execution</span><h2>{isManager ? "Assign and track work" : "My assigned work"}</h2><p>{workspaceView === "calendar" ? "See assigned work by due date without leaving Tasks." : isManager ? "Keep assignments, due dates and next actions clear." : "Focus on what is due, complete the work and keep your manager informed."}</p></div><div className="task-head-actions">{canViewCalendar && <div className="task-view-switch" role="tablist" aria-label="Task view"><button type="button" role="tab" aria-selected={workspaceView === "list"} className={workspaceView === "list" ? "active" : ""} onClick={() => setWorkspaceView("list")}><IconList size={17} />List</button><button type="button" role="tab" aria-selected={workspaceView === "calendar"} className={workspaceView === "calendar" ? "active" : ""} onClick={() => setWorkspaceView("calendar")}><IconCalendar size={17} />Calendar</button></div>}{mayCreate && <Button onClick={startNew}><IconPlus size={17} />New task</Button>}</div></div>
+    <div className="task-page-head"><div><span>Team execution</span><div className="title-with-explanation"><h2>{isManager ? "Assign and track work" : "My assigned work"}</h2><HoverExplanation label="About this task view">{workspaceView === "calendar" ? "See assigned work by due date without leaving Tasks." : isManager ? "Keep assignments, due dates and next actions clear." : "Focus on what is due, complete the work and keep your manager informed."}</HoverExplanation></div></div><div className="task-head-actions">{canViewCalendar && <div className="task-view-switch" role="tablist" aria-label="Task view"><button type="button" role="tab" aria-selected={workspaceView === "list"} className={workspaceView === "list" ? "active" : ""} onClick={() => setWorkspaceView("list")}><IconList size={17} />List</button><button type="button" role="tab" aria-selected={workspaceView === "calendar"} className={workspaceView === "calendar" ? "active" : ""} onClick={() => setWorkspaceView("calendar")}><IconCalendar size={17} />Calendar</button></div>}{mayCreate && <Button onClick={startNew}><IconPlus size={17} />New task</Button>}</div></div>
 
     {workspaceView === "calendar" ? <CalendarWorkspace /> : <>
     <div className="task-summary focused">

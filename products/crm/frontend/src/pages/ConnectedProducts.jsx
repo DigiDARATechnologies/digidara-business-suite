@@ -31,6 +31,9 @@ const PRODUCTS = {
   "voice-ai": {
     source: "voice_ai",
     label: "Voice AI",
+    preview: `${import.meta.env.BASE_URL}assets/product-previews/voice-ai-dashboard.webp`,
+    previewAlt: "DigiDARA Voice AI operations dashboard",
+    previewNote: "AI calling for campaigns, live conversations, qualified leads and call reporting in one workspace.",
     url: "https://voiceai.digidaraaibusiness.com/settings?section=integrations",
     openLabel: "Open Voice AI integration settings",
     instruction: "In Voice AI, open Profile > Settings > Integrations > DigiDARA CRM, paste the code and select Connect.",
@@ -38,6 +41,9 @@ const PRODUCTS = {
   automation: {
     source: "chatbot",
     label: "Automation",
+    preview: `${import.meta.env.BASE_URL}assets/product-previews/automation-dashboard.webp`,
+    previewAlt: "DigiDARA multi-channel automation dashboard",
+    previewNote: "Automate Website, WhatsApp, Voice AI, Instagram and Facebook conversations from one workspace.",
     url: "https://automation.digidaraaibusiness.com/dashboard?view=crm-connection",
     purchaseUrl: "https://automation.digidaraaibusiness.com/dashboard?view=billing",
     openLabel: "Open Automation CRM connection",
@@ -45,7 +51,7 @@ const PRODUCTS = {
   },
 };
 
-export default function ConnectedProducts() {
+export default function ConnectedProducts({ embedded = false }) {
   const { user, subscription, planLoading } = useAuth();
   const [connections, setConnections] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -70,19 +76,20 @@ export default function ConnectedProducts() {
   const voiceConnection = connections.find((item) => item.source_system === PRODUCTS["voice-ai"].source);
   const automationConnection = connections.find((item) => item.source_system === PRODUCTS.automation.source);
 
-  return <div className="page connected-products-page">
+  return <div className={`${embedded ? "connected-products-embedded" : "page"} connected-products-page`}>
     <section id="connect-products" className="product-connection-center product-connection-center-first">
       <header>
-        <div><span className="eyebrow">Start here</span><h1>Connect your workspace</h1><p>Open the product you want, purchase a plan when required, then generate a secure code and paste it into that product's CRM connection screen.</p></div>
+        <div>{!embedded && <span className="eyebrow">DigiDARA products</span>}{embedded ? <h2>Connected products</h2> : <h1>Connect your workspace</h1>}{!embedded && <p>Open the product you want, purchase a plan when required, then generate a secure code and paste it into that product's CRM connection screen.</p>}</div>
         <Button type="button" variant="ghost" disabled={loading} onClick={loadConnections}><IconRefresh size={17} />{loading ? "Refreshing..." : "Refresh status"}</Button>
       </header>
       {!voiceEnabled && !planLoading && <div className="connected-product-plan-note"><IconBolt size={20} /><span><strong>Voice AI connection is not included in the current CRM plan.</strong> An eligible plan is required to generate its connection code.</span></div>}
       <div className="product-connection-grid">
-        <ProductConnectionCard product="voice-ai" connection={voiceConnection} enabled={voiceEnabled} mayManage={mayManage} setToast={setToast} reload={loadConnections} />
-        <div id="connect-automation"><ProductConnectionCard product="automation" connection={automationConnection} enabled mayManage={mayManage} setToast={setToast} reload={loadConnections} /></div>
+        <ProductConnectionCard product="voice-ai" connection={voiceConnection} enabled={voiceEnabled} mayManage={mayManage} setToast={setToast} reload={loadConnections} compact={embedded} />
+        <div id="connect-automation"><ProductConnectionCard product="automation" connection={automationConnection} enabled mayManage={mayManage} setToast={setToast} reload={loadConnections} compact={embedded} /></div>
       </div>
     </section>
 
+    {!embedded && <>
     <section className="connected-product-hero">
       <div className="connected-product-hero-copy">
         <span className="connected-product-kicker"><IconMicrophone2 size={17} />DigiDARA connected product</span>
@@ -175,6 +182,7 @@ export default function ConnectedProducts() {
         <p>The connect code is single-use and expires. Only an administrator can generate or disconnect it. Linking does not automatically import every record; lead synchronization is started from the CRM Leads page.</p>
       </aside>
     </section>
+    </>}
 
     <Toast toast={toast} />
   </div>;
@@ -222,7 +230,7 @@ function AutomationProductPreview() {
   </div>;
 }
 
-function ProductConnectionCard({ product, connection, enabled, mayManage, setToast, reload }) {
+function ProductConnectionCard({ product, connection, enabled, mayManage, setToast, reload, compact = false }) {
   const config = PRODUCTS[product];
   const [code, setCode] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -264,10 +272,14 @@ function ProductConnectionCard({ product, connection, enabled, mayManage, setToa
   };
 
   return <article className={`product-connect-card ${connection ? "is-connected" : ""}`}>
-    <header><span className="product-connect-icon">{product === "voice-ai" ? <IconMicrophone2 size={24} /> : <IconRobot size={24} />}</span><div><h3>{config.label}</h3><p>{product === "voice-ai" ? "AI calling, campaigns and qualified-lead synchronization." : "Chatbot and channel automation lead synchronization."}</p></div><Badge tone={connection ? "teal" : "amber"}>{connection ? "Connected" : "Not connected"}</Badge></header>
+    <header><span className="product-connect-icon">{product === "voice-ai" ? <IconMicrophone2 size={24} /> : <IconRobot size={24} />}</span><div><h3>{config.label}</h3>{!compact && <p>{product === "voice-ai" ? "AI calling, campaigns and qualified-lead synchronization." : "Chatbot and channel automation lead synchronization."}</p>}</div><Badge tone={connection ? "teal" : "amber"}>{connection ? "Connected" : "Not connected"}</Badge></header>
+    {!connection && <div className="product-card-preview">
+      <img src={config.preview} alt={config.previewAlt} loading="lazy" />
+      <p><strong>See what you get</strong><span>{config.previewNote}</span></p>
+    </div>}
     <div className="product-primary-actions">
       <a className="btn ghost" href={product === "voice-ai" ? "https://voiceai.digidaraaibusiness.com/" : "https://automation.digidaraaibusiness.com/dashboard"} target="_blank" rel="noopener noreferrer">Open {config.label}<IconExternalLink size={16} /></a>
-      {product === "automation" && <a className="btn purchase-product-button" href={config.purchaseUrl} target="_blank" rel="noopener noreferrer"><IconShoppingCart size={16} />View plans & purchase</a>}
+      {product === "automation" && !connection && <a className="btn purchase-product-button" href={config.purchaseUrl} target="_blank" rel="noopener noreferrer"><IconShoppingCart size={16} />View plans & purchase</a>}
     </div>
     {mayManage && enabled && !connection && <div className="product-code-actions product-code-actions-first">
       <Button type="button" disabled={busy} onClick={generate}>{busy ? "Generating..." : code ? "Generate a new code" : "Generate connect code"}</Button>
@@ -277,7 +289,7 @@ function ProductConnectionCard({ product, connection, enabled, mayManage, setToa
     {connection ? <div className="product-connected-details">
       <span><small>Connected workspace</small><strong>{connection.source_tenant_name || `Workspace ${connection.source_tenant_id}`}</strong></span>
       <span><small>Last synchronization</small><strong>{connection.last_sync?.at ? `${formatDate(connection.last_sync.at + "Z")} · ${connection.last_sync.delivered || 0} accepted` : "Not synced yet"}</strong></span>
-    </div> : <ol><li><b>1</b><span>Open the product, purchase a plan when required, and generate the code above.</span></li><li><b>2</b><span>{config.instruction}</span></li><li><b>3</b><span>Return here, refresh status, then open Leads and select the matching Sync action.</span></li></ol>}
+    </div> : !compact && <ol><li><b>1</b><span>Open the product, purchase a plan when required, and generate the code above.</span></li><li><b>2</b><span>{config.instruction}</span></li><li><b>3</b><span>Return here, refresh status, then open Leads and select the matching Sync action.</span></li></ol>}
     {!enabled && !connection && <p className="product-connect-disabled">An eligible CRM plan is required to connect this product.</p>}
     {mayManage && connection && <div className="product-connect-footer"><span><a href={config.url} target="_blank" rel="noopener noreferrer">Open connection settings <IconExternalLink size={16} /></a></span><Button type="button" variant="ghost" disabled={busy} onClick={disconnect}>{busy ? "Disconnecting..." : "Disconnect"}</Button></div>}
     {!mayManage && <small className="product-admin-note">Only a CRM administrator with Settings permission can connect or disconnect products.</small>}

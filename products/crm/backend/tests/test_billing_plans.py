@@ -57,21 +57,21 @@ class BillingTestCase(unittest.TestCase):
             for p in plan_service.PLAN_CATALOG
         }
         self.assertEqual(table, {
-            "starter": ("Basic", 999, 3, 1, 0, 299),
-            "pro": ("Pro", 2499, 10, 3, 10, 299),
-            "premium": ("Premium", 5999, 25, 10, 50, 299),
+            "starter": ("Basic", 699, 3, 1, 0, 299),
+            "pro": ("Pro", 1499, 10, 3, 10, 299),
+            "premium": ("Premium", 2499, 25, 10, 50, 299),
         })
 
     def test_every_rule_points_at_a_real_route(self):
         endpoints = {rule.endpoint for rule in self.app.url_map.iter_rules()}
         self.assertEqual(set(plan_service.ENDPOINT_RULES) - endpoints, set())
 
-    def test_uninitialized_workspace_gets_a_bounded_pro_trial(self):
+    def test_uninitialized_workspace_gets_a_bounded_premium_trial(self):
         current = plan_service.state(self.tenant)
         self.assertEqual(current["status"], "trialing")
         self.assertFalse(current["read_only"])
-        self.assertEqual(current["limits"]["users"], 10)
-        self.assertFalse(current["limits"]["ai_chat"])
+        self.assertEqual(current["limits"]["users"], 25)
+        self.assertTrue(current["limits"]["ai_chat"])
         self.assertIsNotNone(current["period_end"])
 
     def test_internal_exemption_is_unlimited_and_never_expires(self):
@@ -88,14 +88,14 @@ class BillingTestCase(unittest.TestCase):
         self.assertFalse(plan_service.available(self.tenant, "campaigns"))
         self.assertFalse(plan_service.available(self.tenant, "ai_scoring"))
 
-    def test_new_workspace_gets_a_3_day_pro_trial(self):
+    def test_new_workspace_gets_a_7_day_premium_trial(self):
         tenant = Tenant(name="New", slug="new", status="active")
         plan_service.start_trial(tenant)
         current = plan_service.state(tenant)
-        self.assertEqual((current["status"], current["limits"]["users"], current["limits"]["campaigns"]), ("trialing", 10, True))
+        self.assertEqual((tenant.plan_code, current["status"], current["limits"]["users"], current["limits"]["ai_chat"]), ("premium", "trialing", 25, True))
         remaining = tenant.current_period_end - datetime.utcnow()
-        self.assertGreater(remaining.total_seconds(), 2 * 24 * 60 * 60)
-        self.assertLessEqual(remaining.total_seconds(), 3 * 24 * 60 * 60)
+        self.assertGreater(remaining.total_seconds(), 6 * 24 * 60 * 60)
+        self.assertLessEqual(remaining.total_seconds(), 7 * 24 * 60 * 60)
 
     def test_starter_blocks_pro_features_with_402(self):
         self._plan("starter")
@@ -132,7 +132,7 @@ class BillingTestCase(unittest.TestCase):
     @patch("services.razorpay_service.update_subscription")
     def test_active_pro_subscription_can_upgrade_to_premium(self, update_subscription, _checkout_ready):
         self._plan("pro")
-        db.session.add(CrmPlan(code="premium", name="Premium", price_paise=599_900,
+        db.session.add(CrmPlan(code="premium", name="Premium", price_paise=249_900,
                                razorpay_plan_id="plan_premium", is_active=True))
         db.session.add(CrmSubscription(tenant_id=7, plan_code="pro", razorpay_subscription_id="sub_pro",
                                        status="active", current_period_end=self.tenant.current_period_end))
@@ -172,7 +172,7 @@ class BillingTestCase(unittest.TestCase):
         db.session.refresh(self.tenant)
         self.assertEqual((self.tenant.extra_user_count, response.get_json()["user_limit"]), (2, 5))
         self.assertIsNotNone(response.get_json()["renewal_date"])
-        create_plan.assert_called_once_with("starter-plus-2-users", "Basic + 2 extra users", 159_700)
+        create_plan.assert_called_once_with("starter-plus-2-users", "Basic + 2 extra users", 129_700)
         update_subscription.assert_called_once_with("sub_basic", "plan_basic_plus_2")
         reminders = Notification.query.filter_by(tenant_id=7, type="billing_renewal").order_by(Notification.user_id).all()
         self.assertEqual({row.user_id for row in reminders}, {self.admin.id, staff.id})
@@ -201,8 +201,8 @@ class BillingTestCase(unittest.TestCase):
 
         current = plan_service.state(self.tenant)
 
-        self.assertEqual((current["plan_code"], current["status"]), ("pro", "trialing"))
-        self.assertFalse(current["limits"]["ai_chat"])
+        self.assertEqual((current["plan_code"], current["status"]), ("premium", "trialing"))
+        self.assertTrue(current["limits"]["ai_chat"])
 
     def test_user_limit(self):
         self._plan("starter")
@@ -355,6 +355,7 @@ class BillingTestCase(unittest.TestCase):
     @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
     @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
     def test_payment_page_capture_rejects_an_amount_for_another_plan(self, _amount):
+        self.tenant.plan_code = "starter"
         db.session.add(CrmPaymentPageIntent(
             tenant_id=7, user_id=self.admin.id, email="owner@example.com", plan_code="premium",
         ))

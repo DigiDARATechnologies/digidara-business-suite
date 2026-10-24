@@ -7,6 +7,7 @@ import Card from "../components/UI/Card.jsx";
 import Drawer from "../components/UI/Drawer.jsx";
 import KpiCard from "../components/UI/KpiCard.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { sentenceCase } from "../utils/text.js";
@@ -179,7 +180,7 @@ export default function AIFollowups() {
   const m = data.metrics;
   return <div className="page ai-followups-page ai-operations-page">
     <section className="ai-ops-head">
-      <div><span>Sequence operations</span><h2>AI follow-up control center</h2><p>Monitor due follow-ups, delivery health, and conversions.</p></div>
+      <div><span>Sequence operations</span><div className="title-with-explanation"><h2>AI follow-up control center</h2><HoverExplanation label="About AI follow-ups">Monitor due follow-ups, delivery health, and conversions.</HoverExplanation></div></div>
       <div className="row-actions">
         {user?.role === "admin" && <Button variant="secondary" onClick={loadTemplates} disabled={busy}>Manage templates</Button>}
         {can(user, "ai_followups", "run") && <Button onClick={runDue} disabled={busy}>Run due now</Button>}

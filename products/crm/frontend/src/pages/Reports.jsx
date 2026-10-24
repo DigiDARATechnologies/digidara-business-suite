@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import api from "../api/client";
 import Card from "../components/UI/Card.jsx";
 import KpiCard from "../components/UI/KpiCard.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
@@ -61,7 +62,7 @@ export default function Reports() {
 
   return <div className="page reports-page report-command-center">
     <section className="report-owner-intro report-hero">
-      <div><span>LIVE TENANT ANALYTICS</span><h2>Understand the business at a glance</h2><p>Clear visual reports for leads, customers, services, conversion and team performance. Every number is calculated from this workspace only.</p></div>
+      <div><span>LIVE TENANT ANALYTICS</span><div className="title-with-explanation"><h2>Understand the business at a glance</h2><HoverExplanation label="About tenant reports">Clear visual reports for leads, customers, services, conversion and team performance. Every number is calculated from this workspace only.</HoverExplanation></div></div>
       <div className="report-hero-actions">
         <button className="btn ghost" disabled={loading} onClick={load}><IconRefresh className={loading ? "spinning" : ""} size={17} /> Refresh</button>
         {can(user, "reports", "export") && <button className="btn primary report-export" disabled={exporting} onClick={download}><IconDownload size={18} /> {exporting ? "Preparing..." : "Export report"}</button>}
@@ -190,11 +191,11 @@ function ConversionReport({ data }) {
 }
 
 function ChartCard({ title, subtitle, children, className = "" }) {
-  return <Card className={`report-chart-card graph-card ${className}`}><div className="graph-card-heading"><div><h3>{title}</h3><p>{subtitle}</p></div><IconChartBar size={20} /></div>{children}</Card>;
+  return <Card className={`report-chart-card graph-card ${className}`}><div className="graph-card-heading"><div className="title-with-explanation"><h3>{title}</h3><HoverExplanation label={`About ${title}`}>{subtitle}</HoverExplanation></div><IconChartBar size={20} /></div>{children}</Card>;
 }
 
 function SectionTitle({ eyebrow, title, text }) {
-  return <div className="report-section-heading report-tab-heading"><div><span>{eyebrow}</span><h2>{title}</h2></div><p>{text}</p></div>;
+  return <div className="report-section-heading report-tab-heading"><div><span>{eyebrow}</span><div className="title-with-explanation"><h2>{title}</h2><HoverExplanation label={`About ${title}`}>{text}</HoverExplanation></div></div></div>;
 }
 
 function NoChartData({ label = "No data is available for this period." }) {
@@ -280,21 +281,21 @@ function ConversionIntelligence({ insights = {} }) {
 
 function SourceQuality({ rows = [] }) {
   const columns = useMemo(() => [{ label: "Source", key: "name" }, { label: "Leads", key: "leads" }, { label: "Won", key: "won" }, { label: "Lost", key: "lost" }, { label: "Conversion", key: "conversion_rate", render: row => `${row.conversion_rate}%` }], []);
-  return <Card className="report-table-card"><div className="report-card-head"><div><h3>Source quality</h3><p>Ranked by conversion rate, then lead volume.</p></div><IconTargetArrow size={23} /></div><div className="report-desktop-table"><DataTable columns={columns} data={rows} empty="No source data in this period." /></div><div className="report-mobile-list">{rows.map((row) => <article key={row.id}><header><strong>{row.name}</strong><b>{row.conversion_rate}%</b></header><span>{row.leads} leads · {row.won} won · {row.lost} lost</span></article>)}</div></Card>;
+  return <Card className="report-table-card"><div className="report-card-head"><div className="title-with-explanation"><h3>Source quality</h3><HoverExplanation label="About source quality">Ranked by conversion rate, then lead volume.</HoverExplanation></div><IconTargetArrow size={23} /></div><div className="report-desktop-table"><DataTable columns={columns} data={rows} empty="No source data in this period." /></div><div className="report-mobile-list">{rows.map((row) => <article key={row.id}><header><strong>{row.name}</strong><b>{row.conversion_rate}%</b></header><span>{row.leads} leads · {row.won} won · {row.lost} lost</span></article>)}</div></Card>;
 }
 
 function LossReasons({ rows = [] }) {
-  return <Card><div className="report-card-head"><div><h3>Why leads were lost</h3><p>Focus on the objections and gaps with the highest share.</p></div><IconChartBar size={23} /></div><div className="report-loss-list">{rows.map((row) => <Link to={`/leads?status=lost&lost_reason=${encodeURIComponent(row.key || row.name)}`} key={row.id}><div><strong>{row.name}</strong><span>{row.count} lost lead{row.count === 1 ? "" : "s"}</span></div><b>{row.share}%</b><div><i style={{ width: `${Math.min(row.share, 100)}%` }} /></div></Link>)}{!rows.length && <div className="empty compact-empty">No leads were lost in this period.</div>}</div></Card>;
+  return <Card><div className="report-card-head"><div className="title-with-explanation"><h3>Why leads were lost</h3><HoverExplanation label="About lost lead reasons">Focus on the objections and gaps with the highest share.</HoverExplanation></div><IconChartBar size={23} /></div><div className="report-loss-list">{rows.map((row) => <Link to={`/leads?status=lost&lost_reason=${encodeURIComponent(row.key || row.name)}`} key={row.id}><div><strong>{row.name}</strong><span>{row.count} lost lead{row.count === 1 ? "" : "s"}</span></div><b>{row.share}%</b><div><i style={{ width: `${Math.min(row.share, 100)}%` }} /></div></Link>)}{!rows.length && <div className="empty compact-empty">No leads were lost in this period.</div>}</div></Card>;
 }
 
 function TeamAccountability({ rows = [] }) {
   const columns = useMemo(() => [{ label: "Employee", key: "name", render: row => <div className="report-person"><strong>{row.name}</strong><span>{row.department}</span></div> }, { label: "Assigned", key: "leads_assigned" }, { label: "Won", key: "leads_won" }, { label: "Conversion", key: "win_rate", render: row => `${row.win_rate}%` }, { label: "Completed Tasks", key: "tasks_completed" }, { label: "Open Tasks", key: "open_tasks" }, { label: "Stale Leads", key: "stale_leads" }, { label: "Overdue", key: "overdue_tasks" }], []);
-  return <Card className="report-table-card team-report-table"><div className="report-card-head"><div><h3>Team details</h3><p>Full workload, conversion and follow-up accountability.</p></div><IconUsers size={23} /></div><div className="report-desktop-table"><DataTable columns={columns} data={rows} empty="No active team performance data is available." /></div><div className="report-mobile-list team">{rows.map((row) => <article key={row.id}><header><div><strong>{row.name}</strong><span>{row.department}</span></div><b>{row.win_rate}% converted</b></header><dl><div><dt>Assigned</dt><dd>{row.leads_assigned}</dd></div><div><dt>Won</dt><dd>{row.leads_won}</dd></div><div><dt>Completed</dt><dd>{row.tasks_completed}</dd></div><div><dt>Open tasks</dt><dd>{row.open_tasks}</dd></div><div><dt>Stale</dt><dd>{row.stale_leads}</dd></div><div><dt>Overdue</dt><dd>{row.overdue_tasks}</dd></div></dl></article>)}</div></Card>;
+  return <Card className="report-table-card team-report-table"><div className="report-card-head"><div className="title-with-explanation"><h3>Team details</h3><HoverExplanation label="About team details">Full workload, conversion and follow-up accountability.</HoverExplanation></div><IconUsers size={23} /></div><div className="report-desktop-table"><DataTable columns={columns} data={rows} empty="No active team performance data is available." /></div><div className="report-mobile-list team">{rows.map((row) => <article key={row.id}><header><div><strong>{row.name}</strong><span>{row.department}</span></div><b>{row.win_rate}% converted</b></header><dl><div><dt>Assigned</dt><dd>{row.leads_assigned}</dd></div><div><dt>Won</dt><dd>{row.leads_won}</dd></div><div><dt>Completed</dt><dd>{row.tasks_completed}</dd></div><div><dt>Open tasks</dt><dd>{row.open_tasks}</dd></div><div><dt>Stale</dt><dd>{row.stale_leads}</dd></div><div><dt>Overdue</dt><dd>{row.overdue_tasks}</dd></div></dl></article>)}</div></Card>;
 }
 
 function ServiceTable({ rows = [] }) {
   const columns = useMemo(() => [{ label: "Service", key: "name" }, { label: "Leads", key: "leads" }, { label: "Open", key: "open" }, { label: "Won", key: "won" }, { label: "Lost", key: "lost" }, { label: "Customers", key: "customers" }, { label: "Conversion", key: "conversion_rate", render: row => `${row.conversion_rate}%` }], []);
-  return <Card className="report-table-card"><div className="report-card-head"><div><h3>Service details</h3><p>Every service currently present in this tenant's lead or customer records.</p></div><IconChartBar size={23} /></div><div className="report-desktop-table"><DataTable columns={columns} data={rows} empty="No service data is available." /></div><div className="report-mobile-list">{rows.map((row) => <article key={row.id}><header><strong>{row.name}</strong><b>{row.conversion_rate}%</b></header><span>{row.leads} leads · {row.won} won · {row.customers} customers</span></article>)}</div></Card>;
+  return <Card className="report-table-card"><div className="report-card-head"><div className="title-with-explanation"><h3>Service details</h3><HoverExplanation label="About service details">Every service currently present in this tenant's lead or customer records.</HoverExplanation></div><IconChartBar size={23} /></div><div className="report-desktop-table"><DataTable columns={columns} data={rows} empty="No service data is available." /></div><div className="report-mobile-list">{rows.map((row) => <article key={row.id}><header><strong>{row.name}</strong><b>{row.conversion_rate}%</b></header><span>{row.leads} leads · {row.won} won · {row.customers} customers</span></article>)}</div></Card>;
 }
 
 function formatGenerated(value) {

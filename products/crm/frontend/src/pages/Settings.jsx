@@ -15,10 +15,11 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import PlanBilling from "../components/settings/PlanBilling.jsx";
 import { planAllowsFeature } from "../planAccess.js";
+import ConnectedProducts from "./ConnectedProducts.jsx";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TABS = [
-  ["integrations", "Company & Integrations", "Identity and delivery channels", "Update your company profile, logo and contact details, then connect services such as WhatsApp, Gmail and Google Reviews."],
+  ["integrations", "Company & Integrations", "Identity, connected products and delivery channels", "Update your company profile, connect DigiDARA Voice AI or Automation, and manage services such as WhatsApp, Gmail and Google Reviews."],
   ["whatsapp_templates", "WhatsApp Templates", "Create, submit and automate messages", "Create reusable WhatsApp messages, submit templates for approval and manage the content used by campaigns and automations."],
   ["employee_setup", "Branches & Departments", "Manage employee organization", "Create the branch and department choices used when adding employees, assigning work and organizing your CRM team."],
   ["lead_customization", "Fields and Forms", "Configure your CRM from scratch", "Customize lead and customer fields, pipeline choices, sources and forms so the CRM matches your business process."],
@@ -70,6 +71,10 @@ export default function Settings() {
 
   useEffect(() => {
     if (planLoading) return;
+    if (subscription?.read_only) {
+      if (tab !== "billing") setTab("billing");
+      return;
+    }
     const blocked = (tab === "ai_followups" && !planAllowsFeature(subscription, "ai_followups"))
       || (tab === "whatsapp_templates" && !planAllowsFeature(subscription, "campaigns"));
     if (blocked) setTab("billing");
@@ -374,6 +379,7 @@ export default function Settings() {
   const hasAIFollowups = planAllowsFeature(subscription, "ai_followups");
   const hasVoiceWebhooks = planAllowsFeature(subscription, "voice_webhooks");
   const visibleTabs = TABS.filter(([key]) => {
+    if (subscription?.read_only) return key === "billing";
     if (key === "permissions" && !mayManage) return false;
     if (key === "whatsapp_templates" && !hasCampaigns) return false;
     if (key === "ai_followups" && !hasAIFollowups) return false;
@@ -386,9 +392,7 @@ export default function Settings() {
     <div className="page settings-page">
       <section className="settings-hero">
         <div>
-          <span className="eyebrow">Administration control center</span>
           <h2>CRM settings</h2>
-          <p>Manage business choices, connected channels, automation rules and employee access from one place.</p>
         </div>
         <div className="settings-health">
           <StatusPill good={integrations.whatsapp?.configured} label="WhatsApp" />
@@ -398,10 +402,10 @@ export default function Settings() {
       </section>
 
       <nav className="settings-nav" aria-label="Settings sections">
-        {visibleTabs.map(([key, label, description, helpText]) => (
+        {visibleTabs.map(([key, label, , helpText]) => (
           <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)} aria-describedby={`settings-tab-help-${key}`}>
-            <strong>{label}</strong><span className="settings-tab-summary">{description}</span>
-            <span className="settings-tab-tooltip" id={`settings-tab-help-${key}`} role="tooltip"><b>{label}</b>{helpText}<small>Click to open this section</small></span>
+            <strong>{label}</strong>
+            <span className="settings-tab-tooltip" id={`settings-tab-help-${key}`} role="tooltip"><b>{label}</b>{helpText}</span>
           </button>
         ))}
       </nav>
@@ -420,7 +424,6 @@ export default function Settings() {
                     {workspaceCodeCopied ? "Copied" : "Copy"}
                   </Button>
                 </div>
-                <small>Share this code with staff who need to sign in. It is managed by the server and cannot be edited here.</small>
               </div>
               <div className="company-logo-setting field wide">
                 <span>Company logo</span>
@@ -428,7 +431,7 @@ export default function Settings() {
                   <div className="company-logo-preview">
                     <img src={form.logo_url || `${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="Company logo preview" />
                   </div>
-                  <div><strong>Logo image</strong><small>PNG, JPEG or WebP. Maximum 1 MB.</small></div>
+                  <div><strong>Logo image</strong></div>
                   {mayUpdate && <label className="btn ghost logo-upload-button"><IconPhoto size={17} />Upload logo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={selectCompanyLogo} /></label>}
                   {mayUpdate && form.logo_url && <button className="btn ghost logo-remove-button" type="button" onClick={() => set("logo_url", "")}><IconTrash size={17} />Remove</button>}
                 </div>
@@ -446,7 +449,6 @@ export default function Settings() {
               <Field label="GST number"><input value={form.gst_number || ""} onChange={(e) => set("gst_number", e.target.value)} /></Field>
               <Field label="Short tagline" wide><input value={form.tagline || ""} onChange={(e) => set("tagline", e.target.value)} placeholder="How your team describes the business" /></Field>
             </div>
-            <p className="required-note">* Required company information. Logo, GST number and tagline are optional.</p>
           </Card>
 
           <div className="integration-grid">
@@ -471,9 +473,11 @@ export default function Settings() {
               <div className="integration-login-fallback-note"><strong>Email login fallback</strong><span>When WhatsApp is not configured, employees receive their six-digit login code at the email address saved in Employees.</span></div>
             </IntegrationCard>
             <IntegrationCard title="Google Reviews" description="Send customers directly to your Google review page." state={integrations.google_reviews} saving={saving === "google_reviews"} onSave={() => saveIntegration("google_reviews")} canSave={mayUpdate}>
-              <Field label="Review URL"><input value={integrationDraft.google_review_url || ""} onChange={(e) => setIntegration("google_review_url", e.target.value.trim())} placeholder="https://g.page/.../review" /><small>Customer-facing link used when sending a review request.</small></Field>
+              <Field label="Review URL"><input value={integrationDraft.google_review_url || ""} onChange={(e) => setIntegration("google_review_url", e.target.value.trim())} placeholder="https://g.page/.../review" /></Field>
             </IntegrationCard>
           </div>
+
+          <ConnectedProducts embedded />
 
           {user?.role === "admin" && hasVoiceWebhooks && <InboundWebhookCard setToast={setToast} />}
         </div>
@@ -488,9 +492,9 @@ export default function Settings() {
             {[
               ["branches", "Branches", "Office, location or remote-work choices", "Example: Madurai"],
               ["departments", "Departments", "Teams used to organize CRM employees", "Example: Customer Success"],
-            ].map(([key, title, hint, placeholder]) => (
+            ].map(([key, title, , placeholder]) => (
               <section className="option-editor" key={key}>
-                <div className="option-editor-head"><div><h3>{title}</h3><p>{hint}</p></div><Badge tone="teal">{employeeOptions[key].length}</Badge></div>
+                <div className="option-editor-head"><div><h3>{title}</h3></div><Badge tone="teal">{employeeOptions[key].length}</Badge></div>
                 <form className="option-add" onSubmit={(event) => addEmployeeOption(key, event)}>
                   <input disabled={!mayUpdate || saving === `employee_${key}`} maxLength={100} placeholder={placeholder} value={newEmployeeOption[key]} onChange={(event) => setNewEmployeeOption((old) => ({ ...old, [key]: event.target.value }))} />
                   {mayUpdate && <Button disabled={saving === `employee_${key}`}>{saving === `employee_${key}` ? "Saving..." : "Add"}</Button>}
@@ -498,7 +502,6 @@ export default function Settings() {
                 <div className="option-list employee-option-list">
                   {employeeOptions[key].map((item) => <div key={item}><span>{item}</span>{mayUpdate && <button type="button" aria-label={`Delete ${item}`} title={`Delete ${item}`} disabled={saving === `employee_${key}` || employeeOptions[key].length === 1} onClick={() => removeEmployeeOption(key, item)}><IconTrash size={15} /></button>}</div>)}
                 </div>
-                <small className="employee-option-note">Deleting a choice removes it from future employee forms. Existing employee records are not changed.</small>
               </section>
             ))}
           </div>
@@ -523,14 +526,14 @@ export default function Settings() {
 
       {tab === "ai_followups" && (
         <Card>
-          <SettingsHead title="AI Follow-up Policy" description="Control when automation runs, how often it contacts leads, and when it must stop." helpHref="/help-center#ai-followup-policy" action={mayUpdate && <Button disabled={saving === "ai"} onClick={saveAI}>{saving === "ai" ? "Saving..." : "Save Policy"}</Button>} />
+          <SettingsHead title="AI Follow-up Policy" description="Control when automation runs, how often it contacts leads, and when it must stop." helpHref="/help-center?section=getting-started&article=6" action={mayUpdate && <Button disabled={saving === "ai"} onClick={saveAI}>{saving === "ai" ? "Saving..." : "Save Policy"}</Button>} />
           <label className={`automation-switch ${form.ai_followups_enabled ? "on" : ""}`}>
             <input type="checkbox" checked={Boolean(form.ai_followups_enabled)} onChange={(e) => set("ai_followups_enabled", e.target.checked)} />
-            <span><strong>{form.ai_followups_enabled ? "Automation enabled" : "Automation paused"}</strong><small>Existing lead follow-up data stays available when paused.</small></span>
+            <span><strong>{form.ai_followups_enabled ? "Automation enabled" : "Automation paused"}</strong></span>
           </label>
           <div className="ai-settings-grid">
             <section className="settings-subcard">
-              <h3>Lead cadence</h3><p>Days between follow-ups by lead temperature.</p>
+              <h3>Lead cadence</h3>
               <div className="cadence-grid">
                 <NumberField label="Hot" value={form.ai_followup_hot_interval_days ?? 2} onChange={(value) => set("ai_followup_hot_interval_days", value)} />
                 <NumberField label="Warm" value={form.ai_followup_warm_interval_days ?? 4} onChange={(value) => set("ai_followup_warm_interval_days", value)} />
@@ -538,7 +541,7 @@ export default function Settings() {
               </div>
             </section>
             <section className="settings-subcard">
-              <h3>Operating window</h3><p>Messages are scheduled only during this local business window.</p>
+              <h3>Operating window</h3>
               <div className="time-grid">
                 <Field label="Start"><input type="time" value={startTime} onChange={(e) => set("ai_followup_business_hours", `${e.target.value}-${endTime}`)} /></Field>
                 <Field label="End"><input type="time" value={endTime} onChange={(e) => set("ai_followup_business_hours", `${startTime}-${e.target.value}`)} /></Field>
@@ -546,14 +549,14 @@ export default function Settings() {
               <div className="day-picker">{DAYS.map((day) => <label key={day} className={workingDays.includes(day) ? "selected" : ""}><input type="checkbox" checked={workingDays.includes(day)} onChange={(e) => set("ai_followup_working_days", toggleDay(workingDays, day, e.target.checked).join(","))} /><span>{day}</span></label>)}</div>
             </section>
             <section className="settings-subcard">
-              <h3>Safety limits</h3><p>Prevent excessive outreach to unresponsive leads.</p>
+              <h3>Safety limits</h3>
               <div className="time-grid">
                 <NumberField label="Maximum follow-ups (0 disables outreach)" min={0} max={10} unit="times" value={form.ai_followup_max_count ?? 10} onChange={(value) => set("ai_followup_max_count", value)} />
                 <NumberField label="Stop after no response (0 runs full sequence)" min={0} max={10} unit="times" value={form.ai_followup_stop_after_no_response ?? 0} onChange={(value) => set("ai_followup_stop_after_no_response", value)} />
               </div>
             </section>
             <section className="settings-subcard">
-              <h3>Delivery and AI</h3><p>Use a configured channel and the approved generation model.</p>
+              <h3>Delivery and AI</h3>
               <div className="settings-form compact">
                 <Field label="Preferred channel"><select value={form.ai_followup_preferred_channel || "WhatsApp"} onChange={(e) => set("ai_followup_preferred_channel", e.target.value)}><option>WhatsApp</option><option>Email</option></select></Field>
                 <Field label="AI model"><input value={form.ai_followup_llm_model || "llama3-8b-8192"} onChange={(e) => set("ai_followup_llm_model", e.target.value)} /></Field>
@@ -568,7 +571,7 @@ export default function Settings() {
       {tab === "permissions" && mayManage && (
         <div className="permission-workspace">
           <aside className="role-selector">
-            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3><p>Permissions apply to every active user assigned to that role.</p>{user?.role === "admin" && <Link className="btn primary role-settings-add" to="/employees?tab=roles">+ Add role{hasCustomRoles ? "" : " · Premium"}</Link>}</div>
+            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3>{user?.role === "admin" && <Link className="btn primary role-settings-add" to="/employees?tab=roles">+ Add role{hasCustomRoles ? "" : " · Premium"}</Link>}</div>
             <div className="role-selector-list">
               {visiblePermissionRoles.map((role) => (
                 <button key={role.key} className={selectedRole === role.key ? "active" : ""} onClick={() => setSelectedRole(role.key)}>
@@ -597,7 +600,7 @@ export default function Settings() {
                 return (
                   <section key={page.key} className={`permission-page ${enabled ? "enabled" : ""}`}>
                     <div className="permission-page-main">
-                      <div><strong>{page.label}</strong><span>{pageDescription(page.key)}</span></div>
+                      <div><strong>{page.label}</strong></div>
                       <label className="page-access-toggle"><input type="checkbox" disabled={isAdminRole} checked={enabled} onChange={(e) => setPermission(page.key, "view", e.target.checked)} /><span>{enabled ? "Page enabled" : "No page access"}</span></label>
                     </div>
                     <div className="permission-actions">
@@ -622,8 +625,8 @@ export default function Settings() {
   );
 }
 
-function SettingsHead({ title, description, action, helpHref, help }) {
-  return <div className="settings-header"><div className={help ? "connected-products-help-parent" : undefined}><div className={help ? "settings-title-with-help connected-products-help-heading" : "settings-title-with-help"}><h2>{title}</h2>{help && <WhatsAppFieldHelp label={title}>{help}</WhatsAppFieldHelp>}{helpHref && <Link className="settings-help-link" to={helpHref} aria-label={`Open help for ${title}`} title={`Learn how to use ${title}`}><IconHelpCircle size={18} /></Link>}</div><p>{description}</p></div>{action}</div>;
+function SettingsHead({ title, action, helpHref, help }) {
+  return <div className="settings-header"><div className={help ? "connected-products-help-parent" : undefined}><div className={help ? "settings-title-with-help connected-products-help-heading" : "settings-title-with-help"}><h2>{title}</h2>{help && <WhatsAppFieldHelp label={title}>{help}</WhatsAppFieldHelp>}{helpHref && <Link className="settings-help-link" to={helpHref} aria-label={`Open help for ${title}`} title={`Learn how to use ${title}`}><IconHelpCircle size={18} /></Link>}</div></div>{action}</div>;
 }
 
 function Field({ label, children, wide = false, help }) {
@@ -643,10 +646,10 @@ function NumberField({ label, value, onChange, min = 1, max = 90, unit = "days" 
   return <Field label={label}><div className="number-with-unit"><input type="number" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} /><span>{unit}</span></div></Field>;
 }
 
-function IntegrationCard({ id, title, description, state, saving, onSave, canSave, children }) {
+function IntegrationCard({ id, title, state, saving, onSave, canSave, children }) {
   return (
     <section id={id} className="card integration-card">
-      <div className="integration-head"><div><h2>{title}</h2><p>{description}</p></div><Badge tone={state?.configured ? "teal" : "amber"}>{state?.configured ? "Configured" : "Setup needed"}</Badge></div>
+      <div className="integration-head"><div><h2>{title}</h2></div><Badge tone={state?.configured ? "teal" : "amber"}>{state?.configured ? "Configured" : "Setup needed"}</Badge></div>
       <div className="settings-form compact">{children}</div>
       {canSave && <Button disabled={saving} onClick={onSave}>{saving ? "Saving..." : "Save Configuration"}</Button>}
       <small className="credential-note">Secret credentials are stored securely and are never shown again after saving.</small>
@@ -761,10 +764,4 @@ function formatDate(value) {
 
 function actionLabel(action) {
   return ({ create: "Create", update: "Edit", delete: "Delete", assign: "Assign", convert: "Convert", classify: "AI classify", complete: "Complete", send: "Send", schedule: "Schedule", export: "Export", manage: "Manage access", generate: "Generate", run: "Run automation", ask: "Ask AI", send_review: "Send review", sync_review: "Sync review" })[action] || action.replaceAll("_", " ");
-}
-
-function pageDescription(key) {
-  return ({
-    dashboard: "Business and operational summaries", leads: "Course, internship and project enquiries", customers: "Converted customer records", tasks: "Assigned employee work", notifications: "Topbar bell notifications", calendar: "Task due dates and schedules", ai_chat: "Questions against live CRM data", ai_followups: "Automated lead follow-up workspace", workflows: "Automation rules", campaigns: "Lead outreach campaigns", communication: "Single and bulk customer communication", whatsapp_messages: "WhatsApp conversation history", reports: "Business reports and exports", employees: "Users, roles and employment access", settings: "Company, integrations and access controls",
-  })[key] || "CRM workspace access";
 }

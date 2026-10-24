@@ -5,6 +5,7 @@ import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 
 const PLAN_NAMES = { starter: "Basic", pro: "Pro", premium: "Premium" };
 const STATUS_TONES = { active: "teal", trialing: "amber", exempt: "teal", expired: "red", cancelled: "red", halted: "red", past_due: "amber" };
@@ -172,7 +173,7 @@ export default function SuperAdmin() {
 
   return <div className="page super-admin-page">
     <section className="super-admin-hero">
-      <div><span>DIGIDARA INTERNAL</span><h2>Tenant access control</h2><p>Manage every CRM workspace, registered account, plan and expiration from one protected console.</p></div>
+      <div><span>DIGIDARA INTERNAL</span><div className="title-with-explanation"><h2>Tenant access control</h2><HoverExplanation label="About tenant access control">Manage every CRM workspace, registered account, plan and expiration from one protected console.</HoverExplanation></div></div>
       <Badge tone="teal"><IconShieldCheck size={16} /> Super Admin</Badge>
     </section>
 

@@ -7,6 +7,7 @@ import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Modal from "../components/UI/Modal.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 import { sentenceCase } from "../utils/text.js";
@@ -198,8 +199,7 @@ export default function Workflows() {
     <Card>
       <div className="card-head">
         <div>
-          <h2>Workflow automation</h2>
-          <small>Rule-based lead automation for assignment, notifications and messages.</small>
+          <div className="title-with-explanation"><h2>Workflow automation</h2><HoverExplanation label="About workflow automation">Rule-based lead automation for assignment, notifications and messages.</HoverExplanation></div>
         </div>
         {mayManage && <Button onClick={startCreate}><IconPlus size={16} /> New Rule</Button>}
       </div>

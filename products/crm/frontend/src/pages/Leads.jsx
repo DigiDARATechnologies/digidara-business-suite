@@ -9,6 +9,7 @@ import Card from "../components/UI/Card.jsx";
 import Drawer from "../components/UI/Drawer.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import Modal from "../components/UI/Modal.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import DataTable from "../components/shared/DataTable.jsx";
 import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
@@ -831,7 +832,7 @@ export default function Leads() {
   return (
     <div className="page leads-page">
       <section className="lead-workspace-head">
-        <div><span>Lead workspace</span><h2>{leadCustomization.business_neutral ? "Leads and opportunities" : "Course, internship and project enquiries"}</h2><p>Move every enquiry from first contact to a clear outcome.</p></div>
+        <div><span>Lead workspace</span><div className="title-with-explanation"><h2>{leadCustomization.business_neutral ? "Leads and opportunities" : "Course, internship and project enquiries"}</h2><HoverExplanation label="About the lead workspace">Move every enquiry from first contact to a clear outcome.</HoverExplanation></div></div>
         <button type="button" className={`lead-page-edit-button ${editingSmartFilters ? "active" : ""}`} aria-pressed={editingSmartFilters} onClick={() => setEditingSmartFilters((value) => !value)}><IconEdit size={17} />{editingSmartFilters ? "Done editing" : "Edit page"}</button>
         {canCreateLead && <Button type="button" className="btn primary lead-add-button" onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
       </section>

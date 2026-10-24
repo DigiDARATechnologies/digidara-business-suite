@@ -37,7 +37,7 @@ export default function Sidebar({ open = false, onClose }) {
         return <div key={href}>{head && <p className="nav-head">{group}</p>}<NavLink to={href} end><Icon size={18} />{label}</NavLink></div>;
       })}</nav>
       {user.role === "admin" && !user.is_super_admin && subscription && <div className="sidebar-plan-link">
-        <span>Current plan</span><strong>{planName(subscription.plan_code)}</strong>
+        <span>{subscription.status === "trialing" ? "7-day trial" : "Current plan"}</span><strong>{planName(subscription.plan_code)}</strong>
         <Link to={`/settings?tab=billing${upgradePlan ? `&upgrade_plan=${upgradePlan}` : ""}`}>
           {upgradePlan ? `Upgrade to ${planName(upgradePlan)}` : "View plan"}
         </Link>

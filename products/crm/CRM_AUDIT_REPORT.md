@@ -40,7 +40,7 @@ These recommendations have already been implemented in the current working versi
 1. **Reports were changed to a graph-first layout.** Reports now organize lead, customer, team, service, conversion, and performer information into understandable sections using tenant-scoped data.
 2. **The Leads page became user-customizable.** A tenant user can enter Edit Page mode, hide unnecessary quick-filter fields, and restore them later. Table and Pipeline remain fixed.
 3. **Calendar was removed as a separate sidebar item.** Calendar is now a view inside Tasks: `Tasks → List | Calendar`. The old `/calendar` address redirects safely and existing permissions remain protected.
-4. **Connected Products was removed as a separate sidebar item.** Integration configuration remains available in `Settings → Company & Integrations`, while the existing Connected Products route is preserved for compatibility.
+4. **Connected Products was moved into Settings.** Voice AI and Automation connection status, secure code generation, and disconnect controls now appear in `Settings → Company & Integrations`. The separate sidebar item is removed, while the existing Connected Products route is preserved for compatibility.
 
 ## Non-technical buyer experience
 

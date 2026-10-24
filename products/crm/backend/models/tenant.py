@@ -11,7 +11,7 @@ class Tenant(db.Model):
     status = db.Column(db.String(20), nullable=False, default="active")
     # Signup persists the exact trial end; these defaults also protect tenants
     # created by trusted imports/tests that bypass the normal signup service.
-    plan_code = db.Column(db.String(40), nullable=False, default="pro")
+    plan_code = db.Column(db.String(40), nullable=False, default="premium")
     subscription_status = db.Column(db.String(30), nullable=False, default="trialing")
     current_period_end = db.Column(db.DateTime, nullable=True)
     billing_exempt = db.Column(db.Boolean, nullable=False, default=False)

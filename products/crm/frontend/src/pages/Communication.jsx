@@ -5,6 +5,7 @@ import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
+import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { can } from "../permissions.js";
 
@@ -115,7 +116,7 @@ export default function Communication() {
   const toggleVisible = () => setSelectedCustomerIds((old) => allVisibleSelected ? old.filter((id) => !visibleIds.includes(id)) : [...new Set([...old, ...visibleIds])]);
 
   return <div className="page communication-page focused-communication">
-    <div className="communication-head"><div><span>Customer communication</span><h2>Send WhatsApp messages to customers</h2><p>Select one customer for a personal update or select multiple customers for a personalized bulk message.</p></div><div className="whatsapp-mark"><IconBrandWhatsapp size={28} /><span>WhatsApp</span></div></div>
+    <div className="communication-head"><div><span>Customer communication</span><div className="title-with-explanation"><h2>Send WhatsApp messages to customers</h2><HoverExplanation label="About customer messaging">Select one customer for a personal update or select multiple customers for a personalized bulk message.</HoverExplanation></div></div><div className="whatsapp-mark"><IconBrandWhatsapp size={28} /><span>WhatsApp</span></div></div>
 
     <div className="communication-summary">
       <Card><span>Available customers</span><strong>{recipientTotal}</strong><small>{limited ? "Showing first 200" : "Within your access"}</small></Card>

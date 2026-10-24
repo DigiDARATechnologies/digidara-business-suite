@@ -71,7 +71,7 @@ export default function AccountMenu() {
     {open && <div className="account-menu sidebar-account-menu" role="menu" aria-label="Account menu">
       <div className="account-menu-user">
         <ProfileAvatar user={user} className="account-menu-avatar" />
-        <div><strong>{user.name}</strong><span>{subscription ? `${planName(subscription.plan_code)} plan` : user.role_label || "CRM user"}</span><small>{user.email || user.login_id}</small></div>
+        <div><strong>{user.name}</strong><span>{subscription ? `${planName(subscription.plan_code)} ${subscription.status === "trialing" ? "trial" : "plan"}` : user.role_label || "CRM user"}</span><small>{user.email || user.login_id}</small></div>
       </div>
       <div className="account-menu-section">
         {user.role === "admin" && !user.is_super_admin && can(user, "settings") && <Link to={`/settings?tab=billing${upgradePlan ? `&upgrade_plan=${upgradePlan}` : ""}`} role="menuitem"><IconCreditCard size={19} /><span>{upgradePlan ? "Upgrade plan" : "View plan"}</span></Link>}

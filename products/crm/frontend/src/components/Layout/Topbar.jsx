@@ -7,6 +7,7 @@ import { sentenceCase } from "../../utils/text.js";
 import ProfileAvatar from "./ProfileAvatar.jsx";
 import Toast from "../UI/Toast.jsx";
 import Modal from "../UI/Modal.jsx";
+import HoverExplanation from "../UI/HoverExplanation.jsx";
 import { readProfileImage } from "../../utils/profileImage.js";
 import { can } from "../../permissions.js";
 import { nextPlanCode, planName } from "../../planAccess.js";
@@ -27,7 +28,7 @@ const titles = {
   whatsapp: ["WhatsApp messages", "Read bot conversations and AI summaries by contact"],
   reports: ["Reports", "Conversion, demand, sources and team accountability"],
   employees: ["Employees", "Team access, departments and permissions"],
-  settings: ["Settings", "Company profile and business integrations"],
+  settings: ["Settings", ""],
   "super-admin": ["DigiDARA Super Admin", "Tenants, subscriptions and platform access"],
 };
 
@@ -228,8 +229,11 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
     <header className="topbar">
       <button className="icon-btn mobile-menu-button" type="button" onClick={onMenuClick} aria-label="Open CRM navigation" aria-expanded={navigationOpen} aria-controls="crm-navigation"><IconMenu2 size={20} /></button>
       <div className="page-title">
-        <h1>{title}</h1>
-        <span>{subtitle}</span>
+        <div className="title-with-explanation">
+          <h1>{title}</h1>
+          {subtitle && key !== "dashboard" && <HoverExplanation label={`About ${title}`}>{subtitle}</HoverExplanation>}
+        </div>
+        {subtitle && key === "dashboard" && <span>{subtitle}</span>}
       </div>
       <time className="topbar-date" dateTime={todayDateTime}><IconCalendarStats size={16} aria-hidden="true" />{today}</time>
       {maySearch && <div className="global-search">
@@ -291,7 +295,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
         {accountOpen && <div className="account-menu" role="menu" aria-label="Account menu">
           <div className="account-menu-user">
             <ProfileAvatar user={user} className="account-menu-avatar" />
-            <div><strong>{user.name}</strong><span>{subscription ? `${planName(subscription.plan_code)} plan` : user.role_label || "CRM user"}</span><small>{user.email || user.login_id}</small></div>
+            <div><strong>{user.name}</strong><span>{subscription ? `${planName(subscription.plan_code)} ${subscription.status === "trialing" ? "trial" : "plan"}` : user.role_label || "CRM user"}</span><small>{user.email || user.login_id}</small></div>
           </div>
           <div className="account-menu-section">
             {user.role === "admin" && !user.is_super_admin && can(user, "settings") && <Link to={`/settings?tab=billing${nextPlanCode(subscription) ? `&upgrade_plan=${nextPlanCode(subscription)}` : ""}`} role="menuitem"><IconCreditCard size={19} /><span>{nextPlanCode(subscription) ? "Manage plan" : "View plan"}</span></Link>}

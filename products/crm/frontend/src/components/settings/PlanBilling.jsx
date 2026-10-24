@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import api from "../../api/client";
 import Badge from "../UI/Badge.jsx";
 import Button from "../UI/Button.jsx";
@@ -57,6 +58,7 @@ function planPresentation(plan) {
 
 export default function PlanBilling({ isAdmin, setToast }) {
   const { refreshSubscription } = useAuth();
+  const navigate = useNavigate();
   const [plans, setPlans] = useState([]);
   const [sub, setSub] = useState(null);
   const [busy, setBusy] = useState("");
@@ -83,20 +85,23 @@ export default function PlanBilling({ isAdmin, setToast }) {
     }
     setBusy(code);
     api.post("/billing/claim-recent-payment", { plan_code: code, payment_id: paymentId || undefined })
-      .then(({ data }) => {
+      .then(async ({ data }) => {
         setToast({ type: "success", message: data.message });
         const url = new URL(window.location.href);
         url.searchParams.delete("upgrade_plan");
         [...url.searchParams.keys()].filter((key) => key.startsWith("razorpay_")).forEach((key) => url.searchParams.delete(key));
         window.history.replaceState({}, "", url);
         window.localStorage.removeItem("crm_payment_page_plan");
+        await load();
+        navigate("/dashboard", { replace: true });
       })
-      .catch((error) => {
+      .catch(async (error) => {
         if (error?.response?.status !== 404) {
           setToast({ type: "error", message: error?.response?.data?.message || "Could not verify the recent payment" });
         }
+        await load();
       })
-      .finally(() => { setBusy(""); load(); });
+      .finally(() => { setBusy(""); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const subscribe = async (code, selectedExtraUsers = Number(extraUsers[code] || 0)) => {
@@ -123,6 +128,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
       const { data } = await api.post("/billing/upgrade", { plan_code: code, extra_users: Number(selectedExtraUsers) });
       setToast({ type: "success", message: data.message || "Your plan has been upgraded." });
       await load();
+      navigate("/dashboard", { replace: true });
     } catch (error) {
       setToast({ type: "error", message: error?.response?.data?.message || error.message || "Checkout failed" });
     } finally {
@@ -153,6 +159,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
       const { data } = await api.post("/billing/test-upgrade", { plan_code: "premium" });
       setToast({ type: "success", message: data.message });
       await load();
+      navigate("/dashboard", { replace: true });
     } catch (error) {
       setToast({ type: "error", message: error?.response?.data?.message || "Could not enable Premium test access" });
     } finally {
@@ -170,6 +177,18 @@ export default function PlanBilling({ isAdmin, setToast }) {
   const highlightedUpgrade = requestedPlan === nextUpgrade ? requestedPlan : nextUpgrade;
   return (
     <div className="settings-stack">
+      {sub.status === "trialing" && (
+        <div className="access-denied" role="status">
+          <strong>Your 7-day Premium trial is active</strong>
+          <span>You can use every Premium feature until {billingDate(sub.period_end)}. Choose any plan before the trial ends to keep uninterrupted access.</span>
+        </div>
+      )}
+      {sub.status === "expired" && (
+        <div className="access-denied" role="status">
+          <strong>Your 7-day Premium trial has ended</strong>
+          <span>Choose a plan below to reactivate your workspace and continue to the dashboard.</span>
+        </div>
+      )}
       {sub.payment_test_mode && (
         <div className="access-denied" role="status">
           <strong>Razorpay Test Mode</strong>
