@@ -78,7 +78,7 @@ export default function BillingView({
     try {
       const paid = await subscribePlan(token, plan, email);
       if (paid) {
-        setNotice({ ok: true, text: `Payment received — ${plan.label} activates in a moment with ${formatCompact(plan.tokens)} AI tokens a month.` });
+        setNotice({ ok: true, text: `Authorisation submitted — ${plan.label} activates after Razorpay confirms payment. Monthly renewal requires your authorisation.` });
         setTimeout(() => { reload(); onBalanceChange(); }, 4000);
       }
     } catch (e) {
@@ -195,17 +195,17 @@ export default function BillingView({
             <p className="text-xs text-fg-3">
               {billing.subscription_status === "active"
                 ? `You're on ${billing.plans.find((p) => p.code === billing.plan)?.label ?? billing.plan}${billing.current_period_end ? ` · renews ${new Date(billing.current_period_end + "Z").toLocaleDateString()}` : ""}.`
-                : "AI tokens reset every month. Prices exclude 18% GST."}
+                : "Monthly auto-renewal. AI tokens reset every month. Prices exclude 18% GST."}
             </p>
           </div>
-          {billing.subscription_status === "active" && (
-            <button type="button" onClick={handleCancel} className="text-xs font-semibold text-fg-3 underline">Cancel plan</button>
+          {["active", "created", "authenticated", "past_due", "paused"].includes(billing.subscription_status) && (
+            <button type="button" onClick={handleCancel} className="text-xs font-semibold text-fg-3 underline">Cancel auto-renewal</button>
           )}
         </div>
         <div className="grid gap-5 pt-3 sm:grid-cols-3">
           {billing.plans.map((plan) => {
             const current = billing.subscription_status === "active" && billing.plan === plan.code;
-            const locked = billing.subscription_status === "active" || billing.subscription_status === "past_due";
+            const locked = billing.subscription_status === "active" || ["past_due", "paused"].includes(billing.subscription_status);
             return (
               <div key={plan.code} className={`relative flex flex-col rounded-2xl border p-6 ${plan.popular ? "border-indigo-500" : "border-line"}`}>
                 {plan.popular && (
@@ -222,7 +222,7 @@ export default function BillingView({
                   onClick={() => handleSubscribe(plan)}
                   className="mt-auto rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {current ? "Current plan" : buying === `plan:${plan.code}` ? "Opening checkout…" : !billing.razorpay_configured ? "Contact DigiDARA to subscribe" : locked ? "Cancel current plan to switch" : `Choose ${plan.label}`}
+                  {current ? "Current plan" : buying === `plan:${plan.code}` ? "Opening checkout…" : !billing.razorpay_configured ? "Contact DigiDARA to subscribe" : locked ? "Cancel current plan to switch" : `Subscribe to ${plan.label}`}
                 </button>
               </div>
             );

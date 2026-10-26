@@ -133,8 +133,10 @@ def subscribe(
 ) -> SubscribeOut:
     if not billing_service.checkout_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=billing_service.CHECKOUT_CLOSED_MESSAGE)
+    if user.role not in ("owner", "admin"):
+        raise HTTPException(403, "Only workspace administrators can manage subscriptions.")
     tenant = db.get(Tenant, user.tenant_id)
-    if tenant.subscription_status in ("active", "past_due"):
+    if tenant.subscription_status in ("active", "past_due", "paused"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cancel your current plan before choosing another.")
     try:
         sub_id = subscription_service.start_subscription(db, tenant, body.plan_code)
@@ -151,12 +153,18 @@ def subscribe(
 @router.post("/cancel")
 def cancel(user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)) -> dict[str, str]:
     tenant = db.get(Tenant, user.tenant_id)
-    if not tenant.razorpay_subscription_id or tenant.subscription_status != "active":
+    if user.role not in ("owner", "admin"):
+        raise HTTPException(403, "Only workspace administrators can manage subscriptions.")
+    if not tenant.razorpay_subscription_id or tenant.subscription_status not in ("active", "created", "authenticated", "past_due", "paused"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active plan to cancel.")
     try:
         subscription_service.cancel_subscription(tenant)
     except httpx.HTTPError:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach the payment provider.")
+    if tenant.subscription_status != "active":
+        tenant.subscription_status = "cancelled"
+        db.commit()
+        return {"message": "Auto-renewal cancelled."}
     return {"message": "Your plan will end at the close of the current billing period."}
 
 

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from billing_plans import PLANS
 from database import SessionLocal
 from main import app
-from models import KnowledgeSource, Tenant
+from models import KnowledgeSource, Tenant, RazorpayPlan
 from rate_limit import auth_limiter, chat_limiter
 
 WH_SECRET = "whsec_plans"
@@ -96,9 +96,9 @@ class MonthlyPlanTests(unittest.TestCase):
 
     def _webhook(self, event_name, payment_id="pay_1", status="active"):
         body = json.dumps({"event": event_name, "payload": {
-            "subscription": {"entity": {"id": "sub_1", "status": status, "current_end": int(time.time()) + 30 * 86400,
+            "subscription": {"entity": {"id": "sub_1", "plan_id": "plan_pro", "status": status, "current_end": int(time.time()) + 30 * 86400,
                                         "notes": {"product": "automation", "tenant_id": self.tenant_id, "plan_code": "pro"}}},
-            "payment": {"entity": {"id": payment_id}},
+            "payment": {"entity": {"id": payment_id, "status": "captured", "currency": "INR", "amount": 149900}},
         }}).encode()
         sig = hmac.new(WH_SECRET.encode(), body, hashlib.sha256).hexdigest()
         with mock.patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": WH_SECRET}):
@@ -108,6 +108,10 @@ class MonthlyPlanTests(unittest.TestCase):
         import billing_service
         with SessionLocal() as db:
             before = db.get(Tenant, self.tenant_id).token_balance
+        with SessionLocal() as db:
+            db.get(Tenant, self.tenant_id).razorpay_subscription_id = "sub_1"
+            db.merge(RazorpayPlan(code="pro", amount_paise=149900, razorpay_plan_id="plan_pro"))
+            db.commit()
         self._webhook("subscription.charged")
         self._webhook("subscription.charged")  # retried delivery
         with SessionLocal() as db:
@@ -119,6 +123,22 @@ class MonthlyPlanTests(unittest.TestCase):
         data = self.client.get("/api/billing", headers=self.headers).json()
         self.assertEqual(data["token_allowance"], 12_000_000)
         self.assertEqual(data["channel_slots"], 2)
+
+    def test_authorisation_alone_does_not_grant_paid_access(self):
+        with SessionLocal() as db:
+            db.get(Tenant, self.tenant_id).razorpay_subscription_id = "sub_1"
+            db.commit()
+        self._webhook("subscription.authenticated", status="authenticated")
+        self._webhook("subscription.activated")
+        with SessionLocal() as db:
+            tenant = db.get(Tenant, self.tenant_id)
+            self.assertNotEqual(tenant.subscription_status, "active")
+            self.assertEqual(tenant.plan, "free")
+
+    def test_unmatched_subscription_does_not_activate(self):
+        self._webhook("subscription.charged")
+        with SessionLocal() as db:
+            self.assertNotEqual(db.get(Tenant, self.tenant_id).subscription_status, "active")
 
     def test_billing_shows_plans_and_subscribing_needs_a_razorpay_plan(self):
         data = self.client.get("/api/billing", headers=self.headers).json()

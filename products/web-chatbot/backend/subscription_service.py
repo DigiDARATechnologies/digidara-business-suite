@@ -16,7 +16,7 @@ from billing_plans import get_plan
 from billing_service import RAZORPAY_API, _keys
 from models import BillingTransaction, RazorpayPlan, Tenant
 
-_LAPSED = {"halted": "halted", "cancelled": "cancelled", "completed": "cancelled", "expired": "cancelled", "pending": "past_due"}
+_LAPSED = {"halted": "halted", "cancelled": "cancelled", "completed": "cancelled", "expired": "cancelled", "pending": "past_due", "paused": "paused"}
 
 
 class PlanNotAvailable(Exception):
@@ -36,12 +36,24 @@ def create_razorpay_plan(code: str) -> str:
 
 
 def start_subscription(db: Session, tenant: Tenant, code: str) -> str:
+    tenant = db.scalar(select(Tenant).where(Tenant.id == tenant.id).with_for_update().execution_options(populate_existing=True))
+    if tenant.subscription_status in ("active", "past_due", "paused"):
+        raise PlanNotAvailable("Cancel your current subscription before choosing another.")
     plan = get_plan(code)
     if plan is None:
         raise ValueError("Unknown plan")
     row = db.get(RazorpayPlan, code)
     if row is None or row.amount_paise != plan["amount_paise"]:
         raise PlanNotAvailable("This plan is not available for online payment yet.")
+    # Resume an unfinished mandate instead of creating duplicate renewals.
+    if tenant.razorpay_subscription_id:
+        existing = httpx.get(f"{RAZORPAY_API}/subscriptions/{tenant.razorpay_subscription_id}", auth=_keys(), timeout=15)
+        existing.raise_for_status()
+        sub = existing.json()
+        if sub.get("status") not in ("cancelled", "completed", "expired"):
+            if sub.get("plan_id") != row.razorpay_plan_id:
+                raise PlanNotAvailable("Finish or cancel your existing subscription before choosing another plan.")
+            return sub["id"]
     response = httpx.post(
         f"{RAZORPAY_API}/subscriptions", auth=_keys(), timeout=15,
         json={"plan_id": row.razorpay_plan_id, "total_count": 120, "customer_notify": 1,
@@ -50,6 +62,7 @@ def start_subscription(db: Session, tenant: Tenant, code: str) -> str:
     response.raise_for_status()
     sub_id = response.json()["id"]
     tenant.razorpay_subscription_id = sub_id
+    tenant.subscription_status = "created"
     db.commit()
     return sub_id
 
@@ -57,7 +70,7 @@ def start_subscription(db: Session, tenant: Tenant, code: str) -> str:
 def cancel_subscription(tenant: Tenant) -> None:
     response = httpx.post(
         f"{RAZORPAY_API}/subscriptions/{tenant.razorpay_subscription_id}/cancel",
-        auth=_keys(), timeout=15, json={"cancel_at_cycle_end": 1},
+        auth=_keys(), timeout=15, json={"cancel_at_cycle_end": 1 if tenant.subscription_status == "active" else 0},
     )
     response.raise_for_status()
 
@@ -73,6 +86,9 @@ def handle_event(db: Session, event: dict) -> str:
     plan = get_plan(notes.get("plan_code", ""))
     if tenant is None or plan is None:
         return "unknown"
+    # Only the subscription created for this workspace may change its access.
+    if not sub.get("id") or tenant.razorpay_subscription_id != sub["id"]:
+        return "unmatched"
     status = sub.get("status", "")
     period_end = datetime.fromtimestamp(sub["current_end"], tz=timezone.utc).replace(tzinfo=None) if sub.get("current_end") else None
 
@@ -80,6 +96,13 @@ def handle_event(db: Session, event: dict) -> str:
         payment = (payload.get("payment") or {}).get("entity") or {}
         if not payment.get("id"):
             return "no_payment"
+        row = db.get(RazorpayPlan, plan["code"])
+        if (not row or sub.get("plan_id") != row.razorpay_plan_id
+                or payment.get("status") != "captured" or payment.get("currency") != "INR"
+                or payment.get("amount") != plan["amount_paise"] or not period_end):
+            return "invalid_payment"
+        if tenant.current_period_end and period_end < tenant.current_period_end:
+            return "stale"
         tenant.plan = plan["code"]
         tenant.subscription_status = "active"
         tenant.current_period_end = period_end
@@ -100,11 +123,10 @@ def handle_event(db: Session, event: dict) -> str:
         db.commit()
         return "credited"
 
-    if status in ("active", "authenticated"):
-        tenant.plan = plan["code"]
-        tenant.subscription_status = "active"
-        tenant.current_period_end = period_end
-    elif status in _LAPSED and tenant.razorpay_subscription_id == sub.get("id"):
+    # Authorisation/activation is not proof of a paid billing cycle.
+    if status in ("created", "authenticated") and tenant.subscription_status != "active":
+        tenant.subscription_status = status
+    elif status in _LAPSED:
         tenant.subscription_status = _LAPSED[status]
     db.commit()
     return "updated"
