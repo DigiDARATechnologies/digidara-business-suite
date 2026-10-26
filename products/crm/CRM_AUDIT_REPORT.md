@@ -211,8 +211,8 @@ The owner should understand reports without knowing CRM terminology. The recomme
 3. Rename Customer Communication to `Send messages`.
 4. Rename WhatsApp Messages to `Conversations` or `WhatsApp inbox`.
 5. Move Connected Products into Settings → Integrations. **Completed in navigation.**
-
-### Phase 2 — Group related work
+<!--  -->
+<!--  -->### Phase 2 — Group related work
 
 1. Create the Communication parent workspace.
 2. Create the Automation parent workspace.

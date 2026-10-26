@@ -127,6 +127,32 @@ def organization_name(value):
     return re.sub(r"\s+", " ", str(value or "").strip())
 
 
+def google_profile_picture(value):
+    """Accept only the HTTPS Google-hosted photo URL from a verified ID token."""
+    picture = str(value or "").strip()
+    if not picture or len(picture) > 2048:
+        return None
+    parsed = urlparse(picture)
+    hostname = str(parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not (
+        hostname == "googleusercontent.com" or hostname.endswith(".googleusercontent.com")
+    ):
+        return None
+    return picture
+
+
+def sync_google_profile(user, claims):
+    """Use profile fields Google signed, without replacing a user-uploaded photo."""
+    display_name = organization_name(claims.get("name"))
+    if user.signup_method == "google" and display_name:
+        user.name = display_name[:150]
+        user.avatar_initials = "".join(part[0] for part in display_name.split()[:2]).upper() or "A"
+    picture = google_profile_picture(claims.get("picture"))
+    current_picture = str(user.avatar_url or "").strip()
+    if picture and (not current_picture or google_profile_picture(current_picture)):
+        user.avatar_url = picture
+
+
 def normalized_signup_phone(value):
     raw = str(value or "").strip()
     digits = phone_digits(raw)
@@ -651,6 +677,7 @@ def complete_google_signup(transaction, now):
         privacy_accepted_at=transaction.consent_accepted_at,
         consent_version=transaction.consent_version,
         avatar_initials="".join(part[0] for part in display_name.split()[:2]).upper() or "A",
+        avatar_url=google_profile_picture(claims.get("picture")),
     )
     user.set_password(secrets.token_urlsafe(32))
     db.session.add(user)
@@ -926,6 +953,7 @@ def google_callback():
         current_app.logger.info("Google login denied: inactive user tenant_id=%s user_id=%s", tenant.id, user.id)
         return google_error_redirect(transaction, "account_inactive")
 
+    sync_google_profile(user, claims)
     identity.provider_email = email
     identity.email_verified = 1
     identity.last_login_at = now

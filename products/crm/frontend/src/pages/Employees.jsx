@@ -16,8 +16,6 @@ import PhoneInput from "../components/shared/PhoneInput.jsx";
 import { planAllowsFeature } from "../planAccess.js";
 
 const emptyEmployee = { name: "", phone: "", email: "", password: "", confirm_password: "", branch: "", department: "", role: "staff" };
-const emptyRole = { key: "", label: "", description: "", template: "staff", permissions: {} };
-
 function uniqueRoles(roles = []) {
   const seen = new Set();
   return roles.filter((role) => {
@@ -35,9 +33,7 @@ export default function Employees() {
   const [roleData, setRoleData] = useState({ roles: [], pages: [] });
   const [employeeOptions, setEmployeeOptions] = useState({ branches: [], departments: [] });
   const [form, setForm] = useState(emptyEmployee);
-  const [roleForm, setRoleForm] = useState(emptyRole);
   const [editing, setEditing] = useState(null);
-  const [showRoleForm, setShowRoleForm] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [createdLoginId, setCreatedLoginId] = useState("");
@@ -128,38 +124,12 @@ export default function Employees() {
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Employee could not be deleted." }));
   };
 
-  const startRole = (role = null) => {
-    const template = role || roleData.roles.find((item) => item.key === "staff") || roleData.roles[0];
-    setRoleForm(role ? { key: role.key, label: role.label, description: role.description || "", template: role.key, permissions: structuredClone(role.permissions || {}) } : { ...emptyRole, template: template?.key || "staff", permissions: structuredClone(template?.permissions || {}) });
-    setShowRoleForm(true);
-  };
-  const applyTemplate = (key) => {
-    const template = roleData.roles.find((role) => role.key === key);
-    setRoleForm((current) => ({ ...current, template: key, permissions: structuredClone(template?.permissions || {}) }));
-  };
-  const setRolePermission = (page, action, allowed) => setRoleForm((current) => ({ ...current, permissions: { ...current.permissions, [page]: { ...(current.permissions[page] || {}), [action]: allowed } } }));
-  const saveRole = (event) => {
-    event.preventDefault();
-    setSaving(true);
-    const request = roleForm.key ? api.put(`/employees/roles/${roleForm.key}`, roleForm.key === "admin" || roleForm.key === "staff" ? { permissions: roleForm.permissions } : roleForm) : api.post("/employees/roles", roleForm);
-    request.then(() => {
-      setToast({ type: "success", message: roleForm.key ? "Role permissions updated." : "New CRM role created." });
-      setShowRoleForm(false);
-      setRoleForm(emptyRole);
-      return load();
-    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Role could not be saved." }))
-      .finally(() => setSaving(false));
-  };
   const deleteRole = (role) => {
     const assigned = Number(role.user_count || 0);
     const reassignment = assigned ? ` ${assigned} assigned employee${assigned === 1 ? "" : "s"} will be moved to Staff.` : "";
     if (!window.confirm(`Permanently delete the ${role.label} role from the database?${reassignment} This cannot be undone.`)) return;
     api.delete(`/employees/roles/${role.key}`).then(({ data }) => {
       setToast({ type: "success", message: data?.message || "Role permanently deleted." });
-      if (roleForm.key === role.key) {
-        setShowRoleForm(false);
-        setRoleForm(emptyRole);
-      }
       return load();
     }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Role could not be deleted." }));
   };
@@ -173,11 +143,10 @@ export default function Employees() {
 
     {tab === "team" && <TeamGrid items={items} canEdit={can(user, "employees", "update")} canDelete={can(user, "employees", "delete")} currentUserId={user?.id} onEdit={setEditing} canInvite={can(user, "employees", "create")} onDelete={deleteEmployee} onResendInvite={(id) => api.post(`/employees/${id}/invitation/resend`).then(({data}) => setToast({type: "success", message: data.message})).catch(error => setToast({type: "error", message: error.response?.data?.message || "Invitation could not be resent."}))} />}
     {tab === "add employee" && can(user, "employees", "create") && <Card className="employee-create-card"><div className="employee-form-head"><div className="employee-form-icon"><IconUserPlus /></div><div><span>New CRM user</span><div className="title-with-explanation"><h2>Create employee access</h2><HoverExplanation label="About new employee access">The employee receives a unique login ID and the permissions assigned to the selected role.</HoverExplanation></div></div></div><EmployeeForm form={form} setForm={setForm} roles={assignableRoles} branches={employeeOptions.branches} departments={employeeOptions.departments} showPassword={showPassword} setShowPassword={setShowPassword} showConfirm={showConfirm} setShowConfirm={setShowConfirm} onSubmit={saveEmployee} saving={saving} /></Card>}
-    {tab === "roles" && isAdministrator && <RolesWorkspace roles={availableRoles} canCreate={customRolesEnabled} onCreate={() => startRole()} onConfigure={startRole} onDelete={deleteRole} />}
+    {tab === "roles" && isAdministrator && <RolesWorkspace roles={availableRoles} canCreate={customRolesEnabled} onDelete={deleteRole} />}
 
     <Modal open={Boolean(editing)} title="Edit CRM user" onClose={() => setEditing(null)}>{editing && <EmployeeEditForm employee={editing} setEmployee={setEditing} roles={activeRoles} branches={employeeOptions.branches} departments={employeeOptions.departments} editingSelf={editingSelf} isAdministrator={isAdministrator} onPhotoChange={selectEmployeePhoto} onSubmit={saveEdit} onClose={() => setEditing(null)} saving={saving} />}</Modal>
 
-    <Modal open={showRoleForm} title={roleForm.key ? `Configure ${roleForm.label}` : "Create CRM role"} onClose={() => setShowRoleForm(false)}><RoleForm form={roleForm} pages={roleData.pages} roles={roleData.roles} setForm={setRoleForm} setPermission={setRolePermission} applyTemplate={applyTemplate} onSubmit={saveRole} onClose={() => setShowRoleForm(false)} saving={saving} /></Modal>
     <Toast toast={toast} />
   </div>;
 }
@@ -218,13 +187,8 @@ function withCurrentOption(options, current) {
   return [current, ...options];
 }
 
-function RolesWorkspace({ roles, canCreate, onCreate, onConfigure, onDelete }) {
-  return <><div className="role-workspace-head"><div><span>Role library</span><div className="title-with-explanation"><h2>{canCreate ? "Reusable CRM access roles" : "Basic admin and staff permissions"}</h2><HoverExplanation label="About CRM roles">{canCreate ? "Create a role once, configure its permissions, then assign it to any employee." : "Configure the included Administrator and Staff roles. Custom roles are available with Premium."}</HoverExplanation></div></div>{canCreate ? <Button onClick={onCreate}>+ Add role</Button> : <Link className="btn primary" to="/settings?tab=billing&upgrade=custom_roles">+ Add role · Premium</Link>}</div><div className="role-card-grid">{roles.map((role) => { const canConfigure = role.is_system || canCreate; return <Card className={`role-card ${role.is_active ? "" : "inactive"}`} key={role.key}><header><div className="role-icon"><IconShield /></div><Badge tone={role.is_system ? "teal" : role.is_active ? "purple" : "red"}>{role.is_system ? "System" : role.is_active ? "Custom" : "Inactive"}</Badge></header><h3>{role.label}</h3><p>{role.description || "Custom CRM access role"}</p><div className="role-users"><strong>{role.active_user_count}</strong><span>Active users · {role.user_count} total</span></div><small>{countAllowed(role.permissions)} allowed activities</small><div className="role-card-actions">{canConfigure && <button className="btn ghost" onClick={() => onConfigure(role)}>Configure permissions</button>}{!role.is_system && <button className="danger-btn" onClick={() => onDelete(role)}>Delete role</button>}</div></Card>; })}</div></>;
-}
-
-function RoleForm({ form, pages, roles, setForm, setPermission, applyTemplate, onSubmit, onClose, saving }) {
-  const system = form.key === "admin" || form.key === "staff";
-  return <form className="role-form" onSubmit={onSubmit}>{!system && <div className="role-basics"><label className="field"><span>Role name*</span><input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} placeholder="Example: Sales Manager" required /></label><label className="field"><span>Start from</span><select value={form.template} onChange={(e) => applyTemplate(e.target.value)}>{roles.filter((role) => role.is_active).map((role) => <option value={role.key} key={role.key}>{role.label}</option>)}</select></label><label className="field wide"><span>Description</span><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="What this role is responsible for" /></label></div>}<div className="role-permission-note"><IconShield size={18} /><span><strong>Set least-privilege access</strong><small>Enable only the pages and actions needed for this role.</small></span></div><div className="role-permission-list">{pages.map((page) => <section key={page.key}><header><strong>{page.label}</strong><button type="button" onClick={() => page.actions.forEach((action) => setPermission(page.key, action, true))}>Allow all</button></header><div>{page.actions.map((action) => <label key={action}><input type="checkbox" checked={Boolean(form.permissions?.[page.key]?.[action])} onChange={(e) => setPermission(page.key, action, e.target.checked)} /><span>{action.replaceAll("_", " ")}</span></label>)}</div></section>)}</div><div className="employee-modal-actions"><Button variant="ghost" type="button" onClick={onClose}>Cancel</Button><Button disabled={saving}>{saving ? "Saving role..." : form.key ? "Save permissions" : "Create role"}</Button></div></form>;
+function RolesWorkspace({ roles, canCreate, onDelete }) {
+  return <><div className="role-workspace-head"><div><span>Role library</span><div className="title-with-explanation"><h2>{canCreate ? "Reusable CRM access roles" : "Basic admin and staff permissions"}</h2><HoverExplanation label="About CRM roles">{canCreate ? "Create roles and configure their permissions in Settings, then assign them to employees here." : "Configure the included Administrator and Staff roles. Custom roles are available with Premium."}</HoverExplanation></div></div>{canCreate ? <Link className="btn primary" to="/settings?tab=permissions&create_role=1">+ Add role</Link> : <Link className="btn primary" to="/settings?tab=billing&upgrade=custom_roles">+ Add role · Premium</Link>}</div><div className="role-card-grid">{roles.map((role) => { const canConfigure = role.is_system || canCreate; return <Card className={`role-card ${role.is_active ? "" : "inactive"}`} key={role.key}><header><div className="role-icon"><IconShield /></div><Badge tone={role.is_system ? "teal" : role.is_active ? "purple" : "red"}>{role.is_system ? "System" : role.is_active ? "Custom" : "Inactive"}</Badge></header><h3>{role.label}</h3><p>{role.description || "Custom CRM access role"}</p><div className="role-users"><strong>{role.active_user_count}</strong><span>Active users · {role.user_count} total</span></div><small>{countAllowed(role.permissions)} allowed activities</small><div className="role-card-actions">{canConfigure && <Link className="btn ghost" to={`/settings?tab=permissions&role=${encodeURIComponent(role.key)}`}>Configure permissions</Link>}{!role.is_system && <button className="danger-btn" onClick={() => onDelete(role)}>Delete role</button>}</div></Card>; })}</div></>;
 }
 
 function countAllowed(permissions = {}) {

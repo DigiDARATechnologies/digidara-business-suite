@@ -120,19 +120,6 @@ h1, h2, h3, p { margin-top: 0; }
   min-height: 100vh;
 }
 
-/* Match the density of a browser at 90% while the browser itself remains at
-   100%. CSS zoom performs its own layout compensation; forcing an enlarged
-   width pushes right-aligned actions outside the viewport. */
-@media (min-width: 1101px) {
-  .shell {
-    zoom: .9;
-  }
-
-  .shell .sidebar {
-    height: 111.111vh;
-  }
-}
-
 .shell > main { width: 100%; min-width: 0; }
 .mobile-menu-button, .sidebar-close, .sidebar-backdrop { display: none; }
 

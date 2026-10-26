@@ -92,6 +92,8 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
             "sub": "google-subject-1",
             "email": "member@example.com",
             "email_verified": True,
+            "name": "Vinitha Karthik",
+            "picture": "https://lh3.googleusercontent.com/a/test-profile-photo",
             "nonce": transaction.nonce,
             "iat": now,
             "exp": now + 300,
@@ -120,7 +122,24 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         self.assertEqual(self.acme_user.id, identity.user_id)
         self.assertEqual(1, identity.tenant_id)
         self.assertEqual("google-subject-1", identity.provider_subject)
+        self.assertEqual("https://lh3.googleusercontent.com/a/test-profile-photo", self.acme_user.avatar_url)
         self.assertEqual(1, AuthSession.query.count())
+
+    def test_google_profile_photo_is_synced_without_replacing_a_manual_upload(self):
+        self.acme_user.avatar_url = "data:image/png;base64,manual-photo"
+        db.session.commit()
+        state, transaction = self.start()
+
+        self.callback(state, self.claims(transaction))
+
+        self.assertEqual("data:image/png;base64,manual-photo", self.acme_user.avatar_url)
+
+    def test_untrusted_google_picture_url_is_ignored(self):
+        state, transaction = self.start()
+
+        self.callback(state, self.claims(transaction, picture="https://attacker.example/profile.svg"))
+
+        self.assertIsNone(self.acme_user.avatar_url)
 
     def test_returning_identity_reuses_user_and_does_not_duplicate_link(self):
         state, transaction = self.start()

@@ -1,8 +1,8 @@
 import WhatsAppConnect from "../components/settings/WhatsAppConnect.jsx";
 import WhatsAppSetupGuide, { WhatsAppFieldHelp } from "../components/settings/WhatsAppSetupGuide.jsx";
 import { IconCheck, IconCopy, IconExternalLink, IconHelpCircle, IconPhoto, IconTrash } from "@tabler/icons-react";
-import { cloneElement, useEffect, useId, useMemo, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { cloneElement, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
@@ -40,6 +40,7 @@ function initialSettingsTab() {
 
 export default function Settings() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, subscription, planLoading, updateTenantBranding } = useAuth();
   const [tab, setTab] = useState(initialSettingsTab);
   const [form, setForm] = useState({});
@@ -47,16 +48,20 @@ export default function Settings() {
   const [integrationDraft, setIntegrationDraft] = useState({});
   const [permissionConfig, setPermissionConfig] = useState({ roles: [], pages: [], permissions: {} });
   const [selectedRole, setSelectedRole] = useState("staff");
+  const [newRole, setNewRole] = useState({ label: "", description: "", template: "staff" });
+  const roleCreateRef = useRef(false);
   const [employeeOptions, setEmployeeOptions] = useState({ branches: [], departments: [] });
   const [newEmployeeOption, setNewEmployeeOption] = useState({ branches: "", departments: "" });
   const [saving, setSaving] = useState("");
   const [toast, setToast] = useState(null);
   const mayUpdate = can(user, "settings", "update");
   const mayManage = can(user, "settings", "manage");
+  const isAdministrator = user?.role === "admin" || user?.permission_role === "admin";
   const hasCustomRoles = planAllowsFeature(subscription, "custom_roles");
   const [workspaceCodeCopied, setWorkspaceCodeCopied] = useState(false);
   const [leadCustomization, setLeadCustomization] = useState(null);
   const [savedLeadCustomization, setSavedLeadCustomization] = useState(null);
+  const createRoleRequested = new URLSearchParams(location.search).get("create_role") === "1";
 
   useEffect(() => {
     const requestedTab = new URLSearchParams(location.search).get("tab");
@@ -333,6 +338,10 @@ export default function Settings() {
       setSelectedRole(visiblePermissionRoles.find((role) => role.key === "staff")?.key || visiblePermissionRoles[0].key);
     }
   }, [visiblePermissionRoles, selectedRoleInfo]);
+  useEffect(() => {
+    const requestedRole = new URLSearchParams(location.search).get("role");
+    if (requestedRole && visiblePermissionRoles.some((role) => role.key === requestedRole)) setSelectedRole(requestedRole);
+  }, [location.search, permissionConfig.roles, hasCustomRoles]);
   const rolePermissions = permissionConfig.permissions?.[selectedRole] || {};
   const isAdminRole = selectedRole === "admin";
   const enabledPages = useMemo(
@@ -375,6 +384,37 @@ export default function Settings() {
     }
   };
 
+  const createRole = async (event) => {
+    event.preventDefault();
+    if (roleCreateRef.current || !isAdministrator || !hasCustomRoles) return;
+    const label = newRole.label.trim();
+    if (label.length < 2) {
+      setToast({ type: "error", message: "Enter a role name with at least two characters" });
+      return;
+    }
+    roleCreateRef.current = true;
+    setSaving("role_create");
+    try {
+      const template = visiblePermissionRoles.find((role) => role.key === newRole.template)?.key || "staff";
+      const { data } = await api.post("/employees/roles", {
+        label,
+        description: newRole.description.trim(),
+        template,
+        permissions: structuredClone(permissionConfig.permissions?.[template] || {}),
+      });
+      setNewRole({ label: "", description: "", template: "staff" });
+      await load();
+      setSelectedRole(data.key);
+      setToast({ type: "success", message: `${data.label} role created. Review and save its access below.` });
+      navigate(`/settings?tab=permissions&role=${encodeURIComponent(data.key)}`, { replace: true });
+    } catch (error) {
+      notifyError(error, "Role could not be created", setToast);
+    } finally {
+      roleCreateRef.current = false;
+      setSaving("");
+    }
+  };
+
   const hasCampaigns = planAllowsFeature(subscription, "campaigns");
   const hasAIFollowups = planAllowsFeature(subscription, "ai_followups");
   const hasVoiceWebhooks = planAllowsFeature(subscription, "voice_webhooks");
@@ -403,7 +443,7 @@ export default function Settings() {
 
       <nav className="settings-nav" aria-label="Settings sections">
         {visibleTabs.map(([key, label, , helpText]) => (
-          <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)} aria-describedby={`settings-tab-help-${key}`}>
+          <button key={key} data-settings-tab={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)} aria-describedby={`settings-tab-help-${key}`}>
             <strong>{label}</strong>
             <span className="settings-tab-tooltip" id={`settings-tab-help-${key}`} role="tooltip"><b>{label}</b>{helpText}</span>
           </button>
@@ -412,7 +452,7 @@ export default function Settings() {
 
       {tab === "integrations" && (
         <div className="settings-stack">
-          <Card>
+          <Card className="company-profile-settings">
             <SettingsHead title="Company Profile" description="Core identity used in CRM communication and reports." action={mayUpdate && <Button disabled={saving === "company"} onClick={saveCompany}>{saving === "company" ? "Saving..." : "Save Profile"}</Button>} />
             <div className="settings-form profile-form">
               <div className="field wide">
@@ -483,10 +523,10 @@ export default function Settings() {
         </div>
       )}
 
-      {tab === "whatsapp_templates" && <Card><WhatsAppTemplateManager /></Card>}
+      {tab === "whatsapp_templates" && <Card className="whatsapp-templates-settings"><WhatsAppTemplateManager /></Card>}
 
       {tab === "employee_setup" && (
-        <Card>
+        <Card className="employee-setup-settings">
           <SettingsHead title="Branches & Departments" description="Manage the choices shown when administrators create or edit employees. Every change is saved to this workspace's database." />
           <div className="employee-option-grid">
             {[
@@ -525,7 +565,7 @@ export default function Settings() {
       )}
 
       {tab === "ai_followups" && (
-        <Card>
+        <Card className="ai-followup-settings">
           <SettingsHead title="AI Follow-up Policy" description="Control when automation runs, how often it contacts leads, and when it must stop." helpHref="/help-center?section=getting-started&article=6" action={mayUpdate && <Button disabled={saving === "ai"} onClick={saveAI}>{saving === "ai" ? "Saving..." : "Save Policy"}</Button>} />
           <label className={`automation-switch ${form.ai_followups_enabled ? "on" : ""}`}>
             <input type="checkbox" checked={Boolean(form.ai_followups_enabled)} onChange={(e) => set("ai_followups_enabled", e.target.checked)} />
@@ -568,10 +608,25 @@ export default function Settings() {
 
       {tab === "billing" && <PlanBilling isAdmin={user?.role === "admin"} setToast={setToast} />}
 
-      {tab === "permissions" && mayManage && (
+      {tab === "permissions" && mayManage && createRoleRequested && hasCustomRoles && isAdministrator && (
+        <Card className="settings-role-create">
+          <SettingsHead title="Create CRM role" description="Create one reusable role here, then configure its access in the same Permissions workspace." />
+          <form className="role-form" onSubmit={createRole}>
+            <div className="role-basics">
+              <label className="field"><span>Role name*</span><input autoFocus value={newRole.label} onChange={(event) => setNewRole((current) => ({ ...current, label: event.target.value }))} placeholder="Example: Sales Manager" maxLength={80} required /></label>
+              <label className="field"><span>Start from</span><select value={newRole.template} onChange={(event) => setNewRole((current) => ({ ...current, template: event.target.value }))}>{visiblePermissionRoles.filter((role) => role.is_active).map((role) => <option value={role.key} key={role.key}>{role.label}</option>)}</select></label>
+              <label className="field wide"><span>Description</span><input value={newRole.description} onChange={(event) => setNewRole((current) => ({ ...current, description: event.target.value }))} placeholder="What this role is responsible for" maxLength={255} /></label>
+            </div>
+            <p className="credential-note">The new role starts with the selected template's permissions. You will review and adjust those permissions immediately after creation.</p>
+            <div className="employee-modal-actions"><Button variant="ghost" type="button" disabled={saving === "role_create"} onClick={() => navigate("/settings?tab=permissions", { replace: true })}>Cancel</Button><Button disabled={saving === "role_create"}>{saving === "role_create" ? "Creating role..." : "Create role"}</Button></div>
+          </form>
+        </Card>
+      )}
+
+      {tab === "permissions" && mayManage && (!createRoleRequested || !hasCustomRoles || !isAdministrator) && (
         <div className="permission-workspace">
           <aside className="role-selector">
-            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3>{user?.role === "admin" && <Link className="btn primary role-settings-add" to="/employees?tab=roles">+ Add role{hasCustomRoles ? "" : " · Premium"}</Link>}</div>
+            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3>{isAdministrator && (hasCustomRoles ? <Link className="btn primary role-settings-add" to="/settings?tab=permissions&create_role=1">+ Add role</Link> : <Link className="btn primary role-settings-add" to="/settings?tab=billing&upgrade=custom_roles">+ Add role · Premium</Link>)}</div>
             <div className="role-selector-list">
               {visiblePermissionRoles.map((role) => (
                 <button key={role.key} className={selectedRole === role.key ? "active" : ""} onClick={() => setSelectedRole(role.key)}>

@@ -134,6 +134,7 @@ export default function Leads() {
   const [automationSync, setAutomationSync] = useState(null);
   const automationSummaryController = useRef(null);
   const automationSyncControllers = useRef({});
+  const advancedPanelRef = useRef(null);
   useEffect(() => {
     const controllers = automationSyncControllers.current;
     return () => {
@@ -292,6 +293,14 @@ export default function Leads() {
   }, [filterQueryKey]);
 
   useEffect(() => {
+    if (!advancedOpen) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      advancedPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [advancedOpen]);
+
+  useEffect(() => {
     api.get("/settings/lead-options")
       .then(({ data }) => {
         if (data.lead_customization) setLeadCustomization(data.lead_customization);
@@ -389,6 +398,16 @@ export default function Leads() {
   const restoreAllSmartFilters = () => saveHiddenSmartFilters([]);
 
   const applyAdvancedFilters = (filters = advanced) => {
+    const minimum = String(filters?.min_value ?? "").trim();
+    const maximum = String(filters?.max_value ?? "").trim();
+    if (minimum && maximum && Number(minimum) > Number(maximum)) {
+      setToast({ type: "error", message: "The minimum deal value cannot be greater than the maximum" });
+      return false;
+    }
+    if (filters?.expected_from && filters?.expected_to && filters.expected_from > filters.expected_to) {
+      setToast({ type: "error", message: "The expected close From date must be before the To date" });
+      return false;
+    }
     const next = new URLSearchParams(searchParams);
     advancedFilterKeys.forEach((key) => {
       const value = String(filters?.[key] ?? "").trim();
@@ -397,6 +416,7 @@ export default function Leads() {
     });
     setSearchParams(next);
     setAdvanced(advancedFromSearch(next));
+    return true;
   };
 
   const clearMoreFilters = () => {
@@ -458,6 +478,23 @@ export default function Leads() {
     setForm({ ...emptyLead, ...lead, lead_form_key: lead.lead_form_key || legacyForm?.key || "", assigned_to: String(lead.assigned_to || (canAssignLead ? "" : user?.id || "")) });
     setDrawer(null);
     setFormOpen(true);
+  };
+
+  const clearLeadForm = () => {
+    if (editing || leadSaving) return;
+    const currentForms = leadCustomization.forms || fallbackLeadCustomization.forms;
+    const selectedForm = currentForms.find((item) => item.key === form.lead_form_key)
+      || currentForms.find((item) => item.enabled)
+      || currentForms[0];
+    const currentSources = activeSources(leadCustomization);
+    setForm({
+      ...emptyLead,
+      ...defaultValues(selectedForm?.fields || []),
+      lead_form_key: selectedForm?.key || "",
+      lead_category: selectedForm?.kind || "generic",
+      source: currentSources.some((item) => item.key === emptyLead.source) ? emptyLead.source : currentSources[0]?.key || "",
+      assigned_to: canAssignLead ? "" : String(user?.id || ""),
+    });
   };
 
   const openMessage = (lead, channel) => {
@@ -859,9 +896,38 @@ export default function Leads() {
           <div className="lead-view-actions">
             <button type="button" className={view === "table" ? "active" : ""} onClick={() => setView("table")}><IconLayoutList size={16} />Table</button>
             <button type="button" className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")}><IconColumns3 size={16} />Pipeline</button>
-            <button type="button" className={advancedOpen ? "active" : ""} onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
+            <button type="button" className={advancedOpen ? "active" : ""} aria-expanded={advancedOpen} aria-controls="lead-more-filters" onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
           </div>
         </form>
+        {advancedOpen && <div id="lead-more-filters" className="advanced-filter-region" ref={advancedPanelRef}>
+          <div className="filter-head">
+            <div>
+              <h2>More filters</h2>
+              <span>Narrow results by priority, interest, value or expected close date.</span>
+            </div>
+            <button type="button" className="ghost-action compact" onClick={clearMoreFilters} disabled={!appliedFilterCount && !advancedFilterKeys.some((key) => advanced[key])}>Clear filters</button>
+          </div>
+          <div className="lead-filter-grid">
+            <label className="field"><span>Priority</span><select value={advanced.tag} onChange={(e) => setAdvancedField("tag", e.target.value)}><option value="">All priorities</option>{["new", "hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>
+            <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
+            <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
+            <label className="field"><span>Service or interest</span><input value={advanced.service} onChange={(e) => setAdvancedField("service", e.target.value)} placeholder="Any interest" /></label>
+            <label className="field"><span>Minimum deal value</span><input type="number" min="0" value={advanced.min_value} onChange={(e) => setAdvancedField("min_value", e.target.value)} placeholder="No minimum" /></label>
+            <label className="field"><span>Maximum deal value</span><input type="number" min="0" value={advanced.max_value} onChange={(e) => setAdvancedField("max_value", e.target.value)} placeholder="No maximum" /></label>
+            <label className="field"><span>Expected close from</span><input type="date" value={advanced.expected_from} onChange={(e) => setAdvancedField("expected_from", e.target.value)} /></label>
+            <label className="field"><span>Expected close to</span><input type="date" value={advanced.expected_to} onChange={(e) => setAdvancedField("expected_to", e.target.value)} /></label>
+            <CustomFilters fields={[...new Map(configuredForms.flatMap((item) => item.fields).map((field) => [field.key, field])).values()]} values={Object.fromEntries(searchParams)} onChange={(key, value) => { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }} />
+          </div>
+          <div className="filter-apply-row">
+            <span>{appliedFilterCount ? `${appliedFilterCount} filter${appliedFilterCount === 1 ? "" : "s"} applied` : "No additional filters applied"}</span>
+            <Button type="button" onClick={() => applyAdvancedFilters()}>Apply filters</Button>
+          </div>
+          <div className="saved-view-row">
+            <input value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Saved view name" />
+            <Button type="button" onClick={saveView}>Save View</Button>
+            {savedViews.map((item) => <button type="button" className="saved-chip" key={item.id} onClick={() => applySavedView(item)}>{item.name}</button>)}
+          </div>
+        </div>}
       </section>
 
       <div className="lead-utility-actions">
@@ -890,36 +956,6 @@ export default function Leads() {
       </Card>}
 
       {!!duplicates.length && <Card className="duplicate-list"><div className="card-head"><div><h2>Possible duplicates</h2><small>Review leads sharing the same phone or email.</small></div><button className="ghost-action compact" onClick={() => setDuplicates([])}>Close</button></div>{duplicates.map((group) => <div key={group.match}><strong>{group.match}</strong><span>{group.leads.map((lead) => lead.name).join(", ")}</span></div>)}</Card>}
-
-      {advancedOpen && <Card className="filter-panel">
-        <div className="filter-head">
-          <div>
-            <h2>More filters</h2>
-            <span>Narrow results by priority, interest, value or expected close date.</span>
-          </div>
-          <button type="button" className="ghost-action compact" onClick={clearMoreFilters} disabled={!appliedFilterCount && !advancedFilterKeys.some((key) => advanced[key])}>Clear filters</button>
-        </div>
-        <div className="lead-filter-grid">
-          <label className="field"><span>Priority</span><select value={advanced.tag} onChange={(e) => setAdvancedField("tag", e.target.value)}><option value="">All priorities</option>{["new", "hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>
-          <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
-          <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
-          <label className="field"><span>Service or interest</span><input value={advanced.service} onChange={(e) => setAdvancedField("service", e.target.value)} placeholder="Any interest" /></label>
-          <label className="field"><span>Minimum deal value</span><input type="number" min="0" value={advanced.min_value} onChange={(e) => setAdvancedField("min_value", e.target.value)} placeholder="No minimum" /></label>
-          <label className="field"><span>Maximum deal value</span><input type="number" min="0" value={advanced.max_value} onChange={(e) => setAdvancedField("max_value", e.target.value)} placeholder="No maximum" /></label>
-          <label className="field"><span>Expected close from</span><input type="date" value={advanced.expected_from} onChange={(e) => setAdvancedField("expected_from", e.target.value)} /></label>
-          <label className="field"><span>Expected close to</span><input type="date" value={advanced.expected_to} onChange={(e) => setAdvancedField("expected_to", e.target.value)} /></label>
-          <CustomFilters fields={[...new Map(configuredForms.flatMap((item) => item.fields).map((field) => [field.key, field])).values()]} values={Object.fromEntries(searchParams)} onChange={(key, value) => { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }} />
-        </div>
-        <div className="filter-apply-row">
-          <span>{appliedFilterCount ? `${appliedFilterCount} filter${appliedFilterCount === 1 ? "" : "s"} applied` : "No additional filters applied"}</span>
-          <Button onClick={() => applyAdvancedFilters()}>Apply filters</Button>
-        </div>
-        <div className="saved-view-row">
-          <input value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Saved view name" />
-          <Button onClick={saveView}>Save View</Button>
-          {savedViews.map((item) => <button type="button" className="saved-chip" key={item.id} onClick={() => applySavedView(item)}>{item.name}</button>)}
-        </div>
-      </Card>}
 
       {view === "table" ? (
         <section className="lead-results">
@@ -996,7 +1032,7 @@ export default function Leads() {
       )}
 
       <Drawer open={formOpen && (editing ? canUpdateLead : canCreateLead)} title={editing ? "Edit Lead" : "Add Lead"} onClose={() => setFormOpen(false)} closeOnBackdrop={Boolean(editing)} closeOnEscape={Boolean(editing)}>
-        {(editing ? canUpdateLead : canCreateLead) && <LeadForm form={form} set={set} save={save} saving={leadSaving} editing={editing} onCancel={() => setFormOpen(false)} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} customization={leadCustomization} />}
+        {(editing ? canUpdateLead : canCreateLead) && <LeadForm form={form} set={set} save={save} saving={leadSaving} editing={editing} onClear={clearLeadForm} onCancel={() => setFormOpen(false)} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} customization={leadCustomization} />}
       </Drawer>
 
       <Drawer open={messageOpen} title={`Send ${messageChannel}`} onClose={() => setMessageOpen(false)}>
@@ -1100,7 +1136,7 @@ export default function Leads() {
   );
 }
 
-function LeadForm({ form, set, save, saving, editing, onCancel, canConvert, canAssign, assignees, customization }) {
+function LeadForm({ form, set, save, saving, editing, onClear, onCancel, canConvert, canAssign, assignees, customization }) {
   const forms = customization.forms || fallbackLeadCustomization.forms;
   const selectedForm = forms.find((item) => item.key === form.lead_form_key) || forms.find((item) => item.kind === form.lead_category) || forms[0];
   const visibleForms = editing ? forms.filter((item) => item.key === selectedForm?.key) : forms.filter((item) => item.enabled);
@@ -1119,10 +1155,11 @@ function LeadForm({ form, set, save, saving, editing, onCancel, canConvert, canA
     <form className="lead-form" onSubmit={save}>
       <div className="lead-form-banner">
         <div className="lead-form-icon">{iconFor(selectedForm?.kind)}</div>
-        <div>
+        <div className="lead-form-banner-copy">
           <strong>{editing ? "Update Lead Profile" : "Create New Lead"}</strong>
           <span>Capture accurate details and notes. AI assigns the hot, warm or cold priority after saving.</span>
         </div>
+        {!editing && <button type="button" className="ghost-action compact lead-form-clear" onClick={onClear} disabled={saving}>Clear form</button>}
       </div>
 
       <div className="category-picker lead-form-picker">

@@ -8,6 +8,7 @@ import {
   IconLogout,
   IconMail,
   IconNotes,
+  IconRefresh,
   IconSettings,
   IconShield,
   IconUserCircle,
@@ -74,7 +75,7 @@ export default function AccountMenu() {
         <div><strong>{user.name}</strong><span>{subscription ? `${planName(subscription.plan_code)} ${subscription.status === "trialing" ? "trial" : "plan"}` : user.role_label || "CRM user"}</span><small>{user.email || user.login_id}</small></div>
       </div>
       <div className="account-menu-section">
-        {user.role === "admin" && !user.is_super_admin && can(user, "settings") && <Link to={`/settings?tab=billing${upgradePlan ? `&upgrade_plan=${upgradePlan}` : ""}`} role="menuitem"><IconCreditCard size={19} /><span>{upgradePlan ? "Upgrade plan" : "View plan"}</span></Link>}
+        {user.role === "admin" && !user.is_super_admin && can(user, "settings") && <Link to={`/settings?tab=billing${upgradePlan ? `&upgrade_plan=${upgradePlan}` : ""}`} role="menuitem"><IconCreditCard size={19} /><span>Manage Plan</span></Link>}
         <button type="button" role="menuitem" onClick={openProfile}><IconUserCircle size={19} /><span>Profile</span></button>
         {can(user, "settings") && <Link to="/settings" role="menuitem"><IconSettings size={19} /><span>Settings</span></Link>}
       </div>
@@ -82,6 +83,7 @@ export default function AccountMenu() {
         <button className={helpOpen ? "active" : ""} type="button" role="menuitem" onClick={() => setHelpOpen((value) => !value)} aria-expanded={helpOpen}><IconHelpCircle size={19} /><span>Help</span><IconChevronRight className="account-menu-chevron" size={17} /></button>
         {helpOpen && <div className="account-help-menu" role="menu" aria-label="Help menu">
           <Link to="/help-center" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); setHelpOpen(false); window.dispatchEvent(new CustomEvent("crm:restart-tour")); }}><IconRefresh size={18} /><span>Restart tour</span></button>
           <Link to="/support" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
           <div className="account-menu-divider" />
           <Link to="/contact-support" role="menuitem"><IconMail size={18} /><span>Contact Support</span></Link>

@@ -175,6 +175,9 @@ export default function PlanBilling({ isAdmin, setToast }) {
   const requestedPlan = new URLSearchParams(window.location.search).get("upgrade_plan");
   const requestedExtraUsers = Math.max(0, Math.min(100, Number(new URLSearchParams(window.location.search).get("extra_users")) || 0));
   const highlightedUpgrade = requestedPlan === nextUpgrade ? requestedPlan : nextUpgrade;
+  const selectedMemberCount = current
+    ? Math.max(1, Number(extraUsers[sub.plan_code] ?? (requestedExtraUsers || 1)))
+    : 1;
   return (
     <div className="settings-stack">
       {sub.status === "trialing" && (
@@ -207,44 +210,6 @@ export default function PlanBilling({ isAdmin, setToast }) {
           <span>{sub.online_payment_message || "Online payment is not available on this server."} {sub.test_upgrade_enabled ? "Testing-only Premium access is available below." : "Your current plan remains active; Premium access is granted only after a verified upgrade."}</span>
         </div>
       )}
-      {requestedExtraUsers > 0 && current && (
-        <Card className="extra-user-billing-card">
-          <div>
-            <span>EXTRA CRM ACCESS</span>
-            <h2>Add employees to your {current.name} plan</h2>
-            <p>Your plan includes {current.users} users including the admin. Additional users cost {rupees(current.extra_user_paise)} per user/month.</p>
-          </div>
-          <label>
-            <span>Extra users</span>
-            <select value={extraUsers[sub.plan_code] || requestedExtraUsers} onChange={(event) => setExtraUsers((old) => ({ ...old, [sub.plan_code]: Number(event.target.value) }))}>
-              <option value="1">1 user</option>
-              <option value="2">2 users</option>
-            </select>
-          </label>
-          <div className="extra-user-total">
-            <span>Additional monthly cost</span>
-            <strong>{rupees(current.extra_user_paise * Number(extraUsers[sub.plan_code] || requestedExtraUsers))}</strong>
-          </div>
-          {isAdmin ? <Button disabled={!!busy} onClick={() => paidLive ? addSeats(extraUsers[sub.plan_code] || requestedExtraUsers) : subscribe(sub.plan_code, extraUsers[sub.plan_code] || requestedExtraUsers)}>{busy === "seats" ? "Adding seats..." : paidLive ? `Add ${extraUsers[sub.plan_code] || requestedExtraUsers} extra user${Number(extraUsers[sub.plan_code] || requestedExtraUsers) === 1 ? "" : "s"}` : `Pay for ${current.name} securely`}</Button> : <small className="credential-note">Ask an admin to add paid users.</small>}
-        </Card>
-      )}
-
-      {sub.extra_user_count > 0 && current && (
-        <Card className="employee-seat-summary">
-          <div className="employee-seat-summary-head">
-            <div><span>EMPLOYEE SEAT BILLING</span><h2>{sub.extra_user_count} additional employee seat{sub.extra_user_count === 1 ? "" : "s"}</h2><p>Extra seats are included in the workspace's monthly plan renewal.</p></div>
-            <Badge tone="teal">Monthly</Badge>
-          </div>
-          <div className="employee-seat-summary-grid">
-            <div><span>Total seat capacity</span><strong>{sub.limits?.users ?? "Unlimited"}</strong></div>
-            <div><span>Monthly seat charge</span><strong>{rupees(sub.extra_user_count * (sub.extra_user_price_paise || current.extra_user_paise))}</strong></div>
-            <div><span>Seats added</span><strong>{billingDate(sub.seat_added_at)}</strong></div>
-            <div><span>Next renewal</span><strong>{billingDate(sub.period_end)}</strong></div>
-          </div>
-          <p className="employee-seat-reminder-note">All active employees receive a CRM notification when seats are added and after each monthly renewal.</p>
-        </Card>
-      )}
-
       <section className="billing-catalog-head">
         <div>
           <span>CRM PLAN ACCESS</span>
@@ -289,6 +254,55 @@ export default function PlanBilling({ isAdmin, setToast }) {
         })}
       </div>
       <small className="credential-note billing-footnote">Prices exclude 18% GST. Annual billing (12 months for the price of 10) is available on request.</small>
+
+      {current && <section className="member-addon-section" aria-labelledby="member-addon-title">
+        <h2 id="member-addon-title">Add-ons</h2>
+        <Card className="extra-user-billing-card">
+          <div className="member-addon-copy">
+            <div className="member-addon-heading"><h3>Additional CRM member</h3><Badge tone="purple">Add-on</Badge></div>
+            <ul>
+              <li>Give one more employee their own secure CRM login</li>
+              <li>Available with every plan; add only the members you need</li>
+              <li>Billed monthly with your workspace subscription</li>
+            </ul>
+            <p>Your {current.name} plan includes {current.users} member{current.users === 1 ? "" : "s"}, including the administrator. You currently have {sub.extra_user_count || 0} paid add-on member{sub.extra_user_count === 1 ? "" : "s"}.</p>
+          </div>
+          <div className="member-addon-price">
+            <strong>{rupees(current.extra_user_paise)}</strong>
+            <span>/month per member</span>
+          </div>
+          <div className="member-addon-purchase">
+            <label>
+              <span>Members to add</span>
+              <select value={selectedMemberCount} disabled={!!busy} onChange={(event) => setExtraUsers((old) => ({ ...old, [sub.plan_code]: Number(event.target.value) }))}>
+                {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => <option value={count} key={count}>{count} member{count === 1 ? "" : "s"}</option>)}
+              </select>
+            </label>
+            <div className="extra-user-total">
+              <span>Additional monthly cost</span>
+              <strong>{rupees(current.extra_user_paise * selectedMemberCount)}</strong>
+            </div>
+            {isAdmin ? <Button disabled={!!busy || !sub.online_payment || ["exempt", "testing"].includes(sub.status)} onClick={() => paidLive ? addSeats(selectedMemberCount) : subscribe(sub.plan_code, selectedMemberCount)}>{busy === "seats" ? "Adding members..." : busy === sub.plan_code ? "Opening payment..." : paidLive ? `Add ${selectedMemberCount} member${selectedMemberCount === 1 ? "" : "s"}` : `Continue with ${current.name}`}</Button> : <small className="credential-note">Ask an administrator to add paid members.</small>}
+            {!sub.online_payment && <small className="credential-note">Member checkout becomes available when online billing is connected.</small>}
+          </div>
+        </Card>
+      </section>}
+
+      {sub.extra_user_count > 0 && current && (
+        <Card className="employee-seat-summary">
+          <div className="employee-seat-summary-head">
+            <div><span>EMPLOYEE SEAT BILLING</span><h2>{sub.extra_user_count} additional employee seat{sub.extra_user_count === 1 ? "" : "s"}</h2><p>Extra seats are included in the workspace's monthly plan renewal.</p></div>
+            <Badge tone="teal">Monthly</Badge>
+          </div>
+          <div className="employee-seat-summary-grid">
+            <div><span>Total seat capacity</span><strong>{sub.limits?.users ?? "Unlimited"}</strong></div>
+            <div><span>Monthly seat charge</span><strong>{rupees(sub.extra_user_count * (sub.extra_user_price_paise || current.extra_user_paise))}</strong></div>
+            <div><span>Seats added</span><strong>{billingDate(sub.seat_added_at)}</strong></div>
+            <div><span>Next renewal</span><strong>{billingDate(sub.period_end)}</strong></div>
+          </div>
+          <p className="employee-seat-reminder-note">All active employees receive a CRM notification when seats are added and after each monthly renewal.</p>
+        </Card>
+      )}
     </div>
   );
 }
