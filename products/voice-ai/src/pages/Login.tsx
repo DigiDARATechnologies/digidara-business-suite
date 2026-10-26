@@ -135,7 +135,7 @@ function LoginForm() {
         localStorage.setItem("digidara-user-email", response.user.email);
         localStorage.setItem("digidara-workspace-slug", response.user.workspace_slug);
       }
-      navigate("/dashboard");
+      navigate(response.requires_workspace_setup ? "/settings?section=general&setup=1" : "/dashboard", {replace:true});
     } catch (caught) {
       const failure = getLoginFailure(caught);
       setError(failure.message || getErrorMessage(caught));

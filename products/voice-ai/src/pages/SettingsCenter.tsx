@@ -46,6 +46,7 @@ export function SettingsCenter() {
           <p>Manage your workspace, connections to other tools, role permissions and assistant access.</p>
         </div>
       </div>
+      {params.get("setup") === "1" && <section className="settings-welcome" aria-label="Welcome setup"><h2>Welcome! Set up your business greeting</h2><p>Confirm the name customers should hear, listen to the greeting, then complete setup.</p></section>}
       <section className="settings-shell">
         <nav className="panel settings-menu" aria-label="Settings sections">
           {SECTIONS.map(({ key, label, hint, icon: Icon }) => (
@@ -54,7 +55,7 @@ export function SettingsCenter() {
               type="button"
               className={section === key ? "active" : ""}
               aria-current={section === key ? "page" : undefined}
-              onClick={() => setParams({ section: key }, { replace: true })}
+              onClick={() => setParams({ section: key, ...(params.get("setup") === "1" ? {setup:"1"} : {}) }, { replace: true })}
             >
               <Icon size={18} />
               <span>
@@ -69,7 +70,7 @@ export function SettingsCenter() {
           {section === "general" && (
             <>
               <SettingsPanel title="Organization">
-                <TenantNameForm />
+                <TenantNameForm onboarding={params.get("setup") === "1"} />
               </SettingsPanel>
               <SettingsPanel title="Theme">
                 <p className="text-sm text-slate-500">Use the sun/moon button in the top bar. Your choice is saved in this browser.</p>

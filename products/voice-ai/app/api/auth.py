@@ -206,7 +206,7 @@ def create_workspace(request: Request, data: WorkspaceInput, db=Depends(get_db))
         )
     except workspace_service.WorkspaceConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"token": issue_token(user), "user": user}
+    return {"token": issue_token(user), "user": user, "requires_workspace_setup": True}
 
 @router.post("/auth/login")
 @limiter.limit("20/minute")
@@ -306,7 +306,7 @@ def google_login(request: Request, data: GoogleAuthInput, db=Depends(get_db)):
                 "Sign in with your workspace ID and password instead.",
             },
         )
-    return {"token": issue_token(user), "user": {
+    return {"token": issue_token(user), "requires_workspace_setup": bool(user.get("is_new_workspace")), "user": {
         k: user[k] for k in
         ("id", "tenant_id", "tenant_name", "workspace_slug", "email", "full_name", "role_code")
     }}
@@ -319,6 +319,8 @@ def update_tenant(data: TenantUpdateInput, admin=Depends(current_admin), db=Depe
     in conversation_policy_service.py), so a change here takes effect on
     the very next call — no redeploy needed."""
     name = data.name.strip()
+    if len(name) < 2:
+        raise HTTPException(422, "Enter a business name with at least 2 characters.")
     cur = db.cursor()
     cur.execute("UPDATE tenants SET name=%s WHERE id=%s", (name, admin["tenant_id"]))
     cur.execute(
@@ -349,3 +351,19 @@ def create_admin(data: TeamMemberInput, admin=Depends(current_admin), db=Depends
         (admin["tenant_id"],admin["id"],str(new_id),json.dumps({"role_code": data.role_code})),
     ); db.commit()
     return {"message": f"{'Administrator' if data.role_code == 'admin' else 'Team member'} created"}
+
+
+class GreetingPreviewInput(BaseModel):
+    language: str = Field(pattern="^(english|tamil)$")
+
+
+@router.post("/tenants/me/greeting-preview")
+@limiter.limit("5/minute")
+async def greeting_preview(request: Request, data: GreetingPreviewInput, admin=Depends(current_admin), db=Depends(get_db)):
+    from app.services.greeting_preview_service import generate_preview
+    try:
+        return await generate_preview(db, admin["tenant_id"], data.language)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(502, "Could not prepare the greeting audio. Please try again or contact support.") from None

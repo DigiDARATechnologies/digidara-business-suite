@@ -33,3 +33,7 @@ export async function createAdmin(payload:AdminPayload){return (await api.post("
 export async function updateTenantName(name:string){return (await api.patch("/tenants/me",{name})).data as {tenant_name:string}}
 export async function requestPasswordReset(email:string){return (await api.post("/auth/forgot-password",{email})).data as {message:string}}
 export async function resetPassword(token:string,password:string){return (await api.post("/auth/reset-password",{token,password})).data as {message:string; email:string; workspace_slug:string}}
+
+export async function previewGreeting(language:"english"|"tamil", signal?:AbortSignal){
+ return (await api.post<{text:string;audio_base64:string;mime_type:string;tenant_name:string;language:string}>("/tenants/me/greeting-preview",{language},{signal})).data;
+}

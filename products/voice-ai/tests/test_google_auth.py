@@ -63,6 +63,7 @@ class FindOrCreateUserViaGoogleTests(unittest.TestCase):
         )
         self.assertEqual(user["id"], 9)
         self.assertEqual(user["workspace_slug"], "acme")
+        self.assertFalse(user.get("is_new_workspace",False))
         update_call = cursor.execute.call_args_list[-1]
         self.assertIn("last_login_at", update_call.args[0])
         conn.commit.assert_called()
@@ -91,6 +92,7 @@ class FindOrCreateUserViaGoogleTests(unittest.TestCase):
             conn, email="new.person@acme.com", full_name="New Person"
         )
         self.assertEqual(user["role_code"], "admin")
+        self.assertTrue(user["is_new_workspace"])
         self.assertEqual(user["email"], "new.person@acme.com")
         insert_calls = [c for c in cursor.execute.call_args_list if "INSERT INTO app_users" in c.args[0]]
         self.assertEqual(len(insert_calls), 1)

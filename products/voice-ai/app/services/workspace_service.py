@@ -231,4 +231,5 @@ def find_or_create_user_via_google(db, *, email: str, full_name: str) -> dict:
         "email": email,
         "full_name": (full_name or email.split("@")[0]).strip(),
         "role_code": "admin",
+        "is_new_workspace": True,
     }

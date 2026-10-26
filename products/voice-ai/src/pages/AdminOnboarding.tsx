@@ -20,9 +20,10 @@ export function AdminOnboarding() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [slugEdited, setSlugEdited] = useState(false);
+  const [authDestination,setAuthDestination]=useState<string|null>(null);
 
   if (localStorage.getItem("digidara-token")) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={authDestination || "/dashboard"} replace />;
   }
 
   async function submit(event: FormEvent) {
@@ -45,7 +46,7 @@ export function AdminOnboarding() {
       localStorage.setItem("digidara-user", JSON.stringify(response.user));
       localStorage.setItem("digidara-user-email", response.user.email);
       localStorage.setItem("digidara-workspace-slug", response.user.workspace_slug);
-      navigate("/dashboard");
+      setAuthDestination(response.requires_workspace_setup === false ? "/dashboard" : "/settings?section=general&setup=1");
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
@@ -62,7 +63,7 @@ export function AdminOnboarding() {
       localStorage.setItem("digidara-user", JSON.stringify(response.user));
       localStorage.setItem("digidara-user-email", response.user.email);
       localStorage.setItem("digidara-workspace-slug", response.user.workspace_slug);
-      navigate("/dashboard");
+      setAuthDestination(response.requires_workspace_setup ? "/settings?section=general&setup=1" : "/dashboard");
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
