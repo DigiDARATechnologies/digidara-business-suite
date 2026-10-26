@@ -3829,3 +3829,7 @@ User approved three further fixes directly from the Call 123 investigation, agai
 2026-10-26: User requested Voice AI monthly-only auto-renewal like Automation. Replaced active combined Subscription/OneTime buttons with the existing verified /billing/auto-renewal native Razorpay checkout for plans and new number slots. Kept existing paid-period protection, resume/cancel and one-time minute packs. Missing SDK is checked before creating a mandate. Existing payment callbacks remain for historical purchases. Validation pending below.
 
 Verification: full backend unittest suite ran 1302 tests (1 skipped), exit 0. Frontend build passed. Updated mocked browser test passed monthly plan and number checkout, prepaid restrictions, continue/cancel, missing SDK protection and mobile overflow. Live server reports zero active calls and recurring availability enabled. No real payments or subscriptions created.
+
+Deployment verification: pushed 5881fc0 to product/voice-ai. CI 40303541691 passed backend, frontend and deployment. Server VERSION matches. Monthly-only browser flow passed against the deployed frontend with all payment APIs mocked. Real payment and renewal verification remains pending.
+
+2026-10-26: User explicitly requested no Cancel auto-renewal button anywhere on Voice AI. Removed plan, number-slot and legacy subscription cancellation controls from Billing; kept backend support endpoints and updated Help to direct renewal management requests to support. Razorpay duration disclosure unchanged.

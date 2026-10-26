@@ -2,7 +2,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
 import {
-  useResumeAutoRenewal, useAutoRenewal, useStartAutoRenewal, useStopAutoRenewal, Plan, minutesLeft, useBuyMinutePack, useCancelSubscription,
+  useResumeAutoRenewal, useAutoRenewal, useStartAutoRenewal, Plan, minutesLeft, useBuyMinutePack,
   useMinutePacks, useNumberSlots, usePlans, useSubscription, useUsage,
 } from "../api/billing";
 import { Button } from "./ui/Button";
@@ -41,7 +41,6 @@ export function PlanSubscriptionPanel() {
   const plans = usePlans();
   const renewal = useAutoRenewal();
   const resumeRenewal = useResumeAutoRenewal();
-  const stopRenewal = useStopAutoRenewal();
   const refreshBilling = () => { renewal.refetch(); subscription.refetch(); numberSlots.refetch(); };
   const displayDate = (value: string) => new Date(/Z$|[+]\d\d:\d\d$/.test(value) ? value : value.replace(" ","T")+"Z").toLocaleDateString();
   async function continueRenewal(slotId?: number) {
@@ -50,15 +49,9 @@ export function PlanSubscriptionPanel() {
       window.location.assign(url);
     } catch(error) {toast.error(getErrorMessage(error));refreshBilling();}
   }
-  async function disableRenewal(slotId?: number) {
-    if (!window.confirm("Cancel auto-renewal? Already paid access stays until its expiry.")) return;
-    try {const data=await stopRenewal.mutateAsync(slotId);toast.success(data.message);refreshBilling();}
-    catch(error) {toast.error(getErrorMessage(error));}
-  }
 
   const subscription = useSubscription();
   const startRenewal = useStartAutoRenewal();
-  const cancelSubscription = useCancelSubscription();
   // Every hook runs before the loading return below (React needs the same hooks each render).
   const usage = useUsage();
   const minutePacks = useMinutePacks();
@@ -139,14 +132,6 @@ export function PlanSubscriptionPanel() {
     finally { setCheckingOutPlan(null); }
   }
 
-  async function cancel() {
-    try {
-      await cancelSubscription.mutateAsync();
-      toast.success("Subscription will cancel at the end of the current period.");
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    }
-  }
 
   if (plans.isLoading || subscription.isLoading) {
     return <div className="panel empty-state">Loading plans…</div>;
@@ -259,13 +244,8 @@ export function PlanSubscriptionPanel() {
         {recurring.status === "created" && <Button onClick={()=>continueRenewal()} disabled={resumeRenewal.isPending}>
           {resumeRenewal.isPending ? "Opening Razorpay..." : "Continue authorisation"}
         </Button>}
-        {!recurring.cancel_at_period_end && <Button variant="secondary" className="mt-2" onClick={()=>disableRenewal()} disabled={stopRenewal.isPending}>Cancel auto-renewal</Button>}
       </div>}
-      {status === "active" && !paidByPage && !recurring && !subscription.data?.cancel_at_period_end && (
-        <Button variant="ghost" className="mt-2" onClick={cancel} disabled={cancelSubscription.isPending}>
-          Cancel subscription
-        </Button>
-      )}
+
 
       {/* ── Extra minutes (below the plans) ── */}
       {minutePacks.data?.packs.length ? (
@@ -339,9 +319,7 @@ export function PlanSubscriptionPanel() {
                         <small>Recurring authorisation pending or scheduled</small>
                         <Button onClick={()=>continueRenewal(slot.id)} disabled={resumeRenewal.isPending}>Continue authorisation</Button>
                       </>}
-                      {(slot.source === "razorpay" || slot.auto_renewal_pending) && !slot.cancel_at_period_end && (
-                        <Button variant="ghost" onClick={() => disableRenewal(slot.id)} disabled={stopRenewal.isPending}>Cancel auto-renewal</Button>
-                      )}
+
 
                     </div>
                   ))}
@@ -356,7 +334,7 @@ export function PlanSubscriptionPanel() {
                   Contact DigiDARA
                 </Button>
               )}
-              <p className="billing-sub">This checkout adds a new number slot. Contact support to renew an existing number. Cancel future renewals from this page.</p>
+              <p className="billing-sub">This checkout adds a new number slot. Contact support to renew an existing number. Contact support to manage future renewals.</p>
             </div>
             <p className="billing-card-price">
               {formatPrice(numberPrice).replace("/mo", "")}<span>/month per number</span>
