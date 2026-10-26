@@ -36,6 +36,8 @@ function audio(){const b=Buffer.alloc(44+96000);b.write('RIFF');b.writeUInt32LE(
  for(const [label,value] of [['Organization name','Sample Workspace'],['Administrator name','Test Admin'],['Work email','test@example.invalid'],['Password (10+ characters)','test-password-only'],['Confirm password','test-password-only']])await page.getByLabel(label,{exact:true}).fill(value);
  await page.getByRole('button',{name:'Create workspace',exact:true}).click();
  await page.waitForURL('**/settings?section=general&setup=1');
+ const tour=page.getByRole('dialog',{name:'Start with your business name'});
+ await tour.waitFor();await tour.getByRole('button',{name:'Skip tour',exact:true}).last().click();
  await page.getByRole('heading',{name:'Welcome! Set up your business greeting'}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Play greeting',exact:true}).isEnabled(),false);
  await page.getByLabel('Business / workspace name').fill('Example Business');

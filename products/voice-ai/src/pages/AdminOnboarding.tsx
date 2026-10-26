@@ -1,3 +1,4 @@
+import { markSignupTour } from "../components/tour/tourState";
 import { FormEvent, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Building2, ShieldCheck } from "lucide-react";
@@ -46,6 +47,7 @@ export function AdminOnboarding() {
       localStorage.setItem("digidara-user", JSON.stringify(response.user));
       localStorage.setItem("digidara-user-email", response.user.email);
       localStorage.setItem("digidara-workspace-slug", response.user.workspace_slug);
+      if(response.requires_workspace_setup !== false)markSignupTour(response.user);
       setAuthDestination(response.requires_workspace_setup === false ? "/dashboard" : "/settings?section=general&setup=1");
     } catch (caught) {
       setError(getErrorMessage(caught));
@@ -63,6 +65,7 @@ export function AdminOnboarding() {
       localStorage.setItem("digidara-user", JSON.stringify(response.user));
       localStorage.setItem("digidara-user-email", response.user.email);
       localStorage.setItem("digidara-workspace-slug", response.user.workspace_slug);
+      if(response.requires_workspace_setup)markSignupTour(response.user);
       setAuthDestination(response.requires_workspace_setup ? "/settings?section=general&setup=1" : "/dashboard");
     } catch (caught) {
       setError(getErrorMessage(caught));

@@ -1,4 +1,5 @@
-import { BookOpen, Bug, ChevronDown, ChevronRight, CreditCard, FileText, HelpCircle, LifeBuoy, LogOut, Mail, Settings, ShieldCheck, UserRound, X } from "lucide-react";
+import { TOUR_EVENT } from "../tour/tourState";
+import { BookOpen, Bug, Compass, ChevronDown, ChevronRight, CreditCard, FileText, HelpCircle, LifeBuoy, LogOut, Mail, Settings, ShieldCheck, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
@@ -72,6 +73,7 @@ export function ProfileMenu() {
           <button type="button" className={helpOpen ? "active" : ""} aria-expanded={helpOpen} aria-controls="voice-help-menu" onClick={()=>setHelpOpen(value=>!value)}><HelpCircle size={18}/>Help<ChevronRight size={17}/></button>
           {helpOpen && <nav id="voice-help-menu" className="account-help-submenu" aria-label="Help menu">
             <Link to="/help-center"><LifeBuoy size={18}/>Help Center</Link>
+            <button type="button" onClick={()=>{setOpen(false);window.dispatchEvent(new Event(TOUR_EVENT));}}><Compass size={18}/>Restart tour</button>
             <Link to="/support"><BookOpen size={18}/>Release Notes</Link>
             <hr/>
             <Link to="/contact-support"><Mail size={18}/>Contact Support</Link>

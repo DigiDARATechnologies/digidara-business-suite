@@ -1,3 +1,5 @@
+import { TOUR_EVENT } from "../tour/tourState";
+import { GuidedTour } from "../tour/GuidedTour";
 import { ArrowLeft, ChevronRight, Home, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -8,6 +10,7 @@ import { MinutesExhaustedBanner } from "../MinutesExhaustedBanner";
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  useEffect(()=>{const close=()=>setMobileOpen(false);window.addEventListener(TOUR_EVENT,close);return()=>window.removeEventListener(TOUR_EVENT,close);},[]);
   const location = useLocation();
   useEffect(()=>setMobileOpen(false),[location.pathname,location.search]);
   const navigate = useNavigate();
@@ -56,6 +59,7 @@ export function AppLayout() {
         <Outlet />
       </main>
       <AssistantChat />
+      <GuidedTour />
     </div>
   );
 }

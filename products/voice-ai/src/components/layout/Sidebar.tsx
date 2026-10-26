@@ -37,6 +37,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <NavLink
             key={link.to}
             to={link.to}
+            data-voice-tour={`nav-${link.to.slice(1)}`}
             onClick={onNavigate}
             className={({ isActive }) =>
               `sidebar-link ${isActive ? "sidebar-link-active" : ""}`

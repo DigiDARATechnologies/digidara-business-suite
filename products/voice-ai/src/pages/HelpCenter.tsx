@@ -1,3 +1,4 @@
+import { TOUR_EVENT } from "../components/tour/tourState";
 import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, HelpCircle, LifeBuoy, Search, ShieldCheck, Users } from "lucide-react";
 import { useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -16,6 +17,7 @@ export function HelpCenter() {
  function search(value:string){const next=new URLSearchParams(params);if(value)next.set("q",value);else next.delete("q");setParams(next,{replace:true});}
  return <div className="voice-help">
   <header className="vh-hero"><span className="vh-eyebrow">DigiDARA Voice AI documentation</span><h1>{article ? article.title : category ? category.title : "How can we help?"}</h1><p>{article?.summary || category?.summary || "Find clear instructions for setup, conversations, calling campaigns and your workspace."}</p>
+   <button className="vh-tour-start" type="button" onClick={()=>window.dispatchEvent(new Event(TOUR_EVENT))}>Start guided tour</button>
    <label className="vh-search"><Search size={21}/><input aria-label="Search Voice AI help" value={query} onChange={e=>search(e.target.value)} placeholder="Search calls, campaigns, billing, numbers..."/>{query && <button onClick={()=>search("")} type="button">Clear</button>}</label>
   </header>
   {(term || category) && <Link className="vh-back" to="/help-center"><ArrowLeft size={17}/>All guides</Link>}

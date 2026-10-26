@@ -41,6 +41,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
  ]}
 ];
 export const HELP_FAQS = [
+ ["How can I replay the guided tour?","Open Account menu > Help > Restart tour, or choose Start guided tour in Help Center. The tour does not place calls or change your business data."],
  ["Does a created subscription mean my plan is active?","No. It means checkout exists. Authorisation and a successful payment are separate steps; access requires payment confirmation."],
  ["Why has my number not appeared after payment?","A paid slot and an approved, provisioned calling number are separate. Review Settings > Calling Number and any business-verification requests."],
  ["Does connecting CRM automatically move all leads?","No. Use Sync Voice AI on the CRM Leads page after linking the correct workspaces."],
