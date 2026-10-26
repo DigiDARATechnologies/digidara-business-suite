@@ -155,7 +155,8 @@ export function PlanSubscriptionPanel() {
   const pct = allowance ? Math.max(0, Math.min(100, ((allowance - used) / allowance) * 100)) : 100;
   const planName = plans.data?.find((plan) => plan.code === activePlanCode)?.name;
   const recurring = renewal.data?.subscription;
-  const paidByPage = !!subscription.data?.paid_by_payment_page && !recurring;
+  const unfinishedCheckout = recurring?.status === "created";
+  const paidByPage = !!subscription.data?.paid_by_payment_page && (!recurring || unfinishedCheckout);
   const statusLine =
     status === "active"
       ? `You're on ${planName ?? activePlanCode}${subscription.data?.current_period_end ? ` · ${paidByPage ? "paid until" : "renews"} ${new Date(subscription.data.current_period_end).toLocaleDateString()}` : ""}${subscription.data?.cancel_at_period_end ? " · cancels at period end" : ""}`
@@ -226,8 +227,8 @@ export function PlanSubscriptionPanel() {
               ) : (
                 <Button
                   onClick={() => subscribe(plan.code)}
-                  disabled={checkingOutPlan !== null || startRenewal.isPending || !!recurring || (hasLivePlan && (!paidByPage || !isCurrent))}
-                  title={recurring ? "Manage your existing auto-renewal below" : hasLivePlan && !isCurrent ? "Choose your current paid plan or wait until its expiry" : undefined}
+                  disabled={checkingOutPlan !== null || startRenewal.isPending || (!!recurring && !unfinishedCheckout) || (hasLivePlan && (!paidByPage || !isCurrent))}
+                  title={recurring && !unfinishedCheckout ? "Manage your existing auto-renewal below" : hasLivePlan && !isCurrent ? "Choose your current paid plan or wait until its expiry" : undefined}
                 >
                   {checkingOutPlan === plan.code ? "Opening checkout…" : hasLivePlan && !isCurrent ? "Current plan must end first" : "Subscribe"}
                 </Button>
@@ -241,6 +242,7 @@ export function PlanSubscriptionPanel() {
         <strong>Auto-renewal: {recurring.status === "authenticated" ? "authorised" : recurring.status}</strong>
         <p>{recurring.plan_code}{recurring.next_charge_at ? ` - Next scheduled billing: ${displayDate(recurring.next_charge_at)}` : " - Complete authorisation in Razorpay"}.
           {recurring.cancel_at_period_end ? " Renewal cancellation requested." : " Payment confirmation controls access; authorisation alone does not activate a plan."}</p>
+        {recurring.status === "created" && <p>You can choose another plan above before completing authorisation.</p>}
         {recurring.status === "created" && <Button onClick={()=>continueRenewal()} disabled={resumeRenewal.isPending}>
           {resumeRenewal.isPending ? "Opening Razorpay..." : "Continue authorisation"}
         </Button>}

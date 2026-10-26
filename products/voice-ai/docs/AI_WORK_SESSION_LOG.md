@@ -3833,3 +3833,7 @@ Verification: full backend unittest suite ran 1302 tests (1 skipped), exit 0. Fr
 Deployment verification: pushed 5881fc0 to product/voice-ai. CI 40303541691 passed backend, frontend and deployment. Server VERSION matches. Monthly-only browser flow passed against the deployed frontend with all payment APIs mocked. Real payment and renewal verification remains pending.
 
 2026-10-26: User explicitly requested no Cancel auto-renewal button anywhere on Voice AI. Removed plan, number-slot and legacy subscription cancellation controls from Billing; kept backend support endpoints and updated Help to direct renewal management requests to support. Razorpay duration disclosure unchanged.
+
+2026-10-26: User reported a pending unpaid Pro checkout blocks selection of another plan. Allow plan selection while local subscription is created. Under workspace row lock, verify Razorpay still reports created with zero paid cycles; reuse same plan or cancel/confirm the unpaid checkout before creating the replacement. Reject authorised/paid/provider-progressed subscriptions, preserve prepaid plan restrictions, retain no cancellation buttons.
+
+Validation: full unittest suite passed 1306 tests (1 skipped). Mocked browser test passed same-plan resume, unpaid plan selection, paid-plan restriction, absent cancellation controls, SDK failure guard, number checkout and mobile layout. No real subscriptions modified during validation.

@@ -41,6 +41,37 @@ class RenewalTests(unittest.TestCase):
         db=db_with(org(),{"price_inr_paise":149900},{"id":9})
         with self.assertRaises(HTTPException):renewal.begin(db,ADMIN,"starter")
         self.create.assert_not_called()
+    def test_unpaid_checkout_can_switch_plan_after_provider_cancellation(self):
+        pending={"id":9,"status":"created","plan_code":"pro","razorpay_subscription_id":"sub_old"}
+        db=db_with(org(),{"price_inr_paise":149900},pending)
+        with patch.object(provider,"fetch_subscription",return_value={"status":"created","paid_count":0}),patch.object(provider,"cancel_subscription",return_value={"status":"cancelled","paid_count":0}) as cancel:
+            renewal.begin(db,ADMIN,"starter")
+        cancel.assert_called_once_with("sub_old",cancel_at_cycle_end=False)
+        self.create.assert_called_once()
+        self.assertIn("UPDATE subscriptions SET status='cancelled'", " ".join(c.args[0] for c in db.cursor.return_value.execute.call_args_list))
+
+    def test_same_unpaid_plan_reuses_checkout(self):
+        pending={"id":9,"status":"created","plan_code":"starter","razorpay_subscription_id":"sub_old"}
+        db=db_with(org(),{"price_inr_paise":149900},pending)
+        with patch.object(provider,"fetch_subscription",return_value={"status":"created","paid_count":0}),patch.object(provider,"cancel_subscription") as cancel:
+            result=renewal.begin(db,ADMIN,"starter")
+        self.assertEqual(result["razorpay_subscription_id"],"sub_old")
+        self.create.assert_not_called();cancel.assert_not_called()
+
+    def test_provider_authorised_or_paid_checkout_cannot_be_replaced(self):
+        for remote in [{"status":"authenticated","paid_count":0},{"status":"active","paid_count":1},{"status":"created","paid_count":1}]:
+            with self.subTest(remote=remote):
+                db=db_with(org(),{"price_inr_paise":149900},{"id":9,"status":"created","plan_code":"pro","razorpay_subscription_id":"sub_old"})
+                with patch.object(provider,"fetch_subscription",return_value=remote),patch.object(provider,"cancel_subscription") as cancel:
+                    with self.assertRaises(HTTPException):renewal.begin(db,ADMIN,"starter")
+                cancel.assert_not_called();self.create.assert_not_called()
+
+    def test_failed_remote_cancellation_never_creates_second_subscription(self):
+        db=db_with(org(),{"price_inr_paise":149900},{"id":9,"status":"created","plan_code":"pro","razorpay_subscription_id":"sub_old"})
+        with patch.object(provider,"fetch_subscription",return_value={"status":"created","paid_count":0}),patch.object(provider,"cancel_subscription",return_value={"status":"active"}):
+            with self.assertRaises(HTTPException):renewal.begin(db,ADMIN,"starter")
+        self.create.assert_not_called()
+
     def test_provider_price_mismatch_creates_nothing(self):
         self.fetch.return_value={"period":"monthly","interval":1,"item":{"currency":"INR","amount":100}}
         db=db_with(org(),{"price_inr_paise":149900},None)

@@ -55,6 +55,7 @@ def begin(db, admin, product, slot_id=None):
     if not org: raise HTTPException(404, "Workspace not found.")
     start = None
     slot = None
+    pending = None
     if product == "phone_number":
         if slot_id is not None:
             c.execute("SELECT id,source,status,paid_until,razorpay_subscription_id FROM number_slots WHERE id=%s AND tenant_id=%s FOR UPDATE", (slot_id,tid))
@@ -74,8 +75,10 @@ def begin(db, admin, product, slot_id=None):
         plan = c.fetchone()
         if not plan: raise HTTPException(422, "Plan is not available.")
         base = int(plan["price_inr_paise"])
-        c.execute("SELECT id FROM subscriptions WHERE tenant_id=%s AND status IN ('created','authenticated','active','pending','halted','paused') LIMIT 1", (tid,))
-        if c.fetchone(): raise HTTPException(409, "Auto-renewal already exists or is awaiting authorisation. Cancel it before starting another.")
+        c.execute("SELECT id,plan_code,status,razorpay_subscription_id FROM subscriptions WHERE tenant_id=%s AND status IN ('created','authenticated','active','pending','halted','paused') ORDER BY id DESC LIMIT 1 FOR UPDATE", (tid,))
+        pending = c.fetchone()
+        if pending and pending.get("status") != "created":
+            raise HTTPException(409, "An authorised subscription already exists. Contact support to change its plan.")
         paid_end = as_datetime(org.get("current_period_end"))
         if org.get("subscription_status") == "active" and paid_end and paid_end > datetime.utcnow():
             if org["plan_code"] != product:
@@ -89,6 +92,18 @@ def begin(db, admin, product, slot_id=None):
     item = remote.get("item") or {}
     if remote.get("period") != "monthly" or remote.get("interval") != 1 or item.get("currency") != "INR" or item.get("amount") != expected_total:
         raise HTTPException(409, "Razorpay plan does not match the displayed monthly price.")
+    if pending:
+        previous = provider.fetch_subscription(pending["razorpay_subscription_id"])
+        if previous.get("status") not in ("created", "cancelled", "expired") or previous.get("paid_count") != 0:
+            raise HTTPException(409, "This subscription has progressed beyond unpaid checkout. Refresh billing or contact support.")
+        if previous["status"] == "created" and pending["plan_code"] == product:
+            return {"razorpay_subscription_id": pending["razorpay_subscription_id"], "razorpay_key_id": provider.key_id(),
+                    "first_charge_at": start.isoformat()+"Z" if start else None, "amount_paise": expected_total}
+        if previous["status"] == "created":
+            cancelled = provider.cancel_subscription(pending["razorpay_subscription_id"], cancel_at_cycle_end=False)
+            if cancelled.get("status") != "cancelled" or cancelled.get("paid_count") != 0:
+                raise HTTPException(409, "Could not confirm replacement of the unfinished checkout. Refresh billing before trying again.")
+        c.execute("UPDATE subscriptions SET status='cancelled' WHERE id=%s AND tenant_id=%s AND status='created'", (pending["id"], tid))
     # UTC explicitly: Windows/local timezone must not shift a prepaid expiry.
     start_at = int(start.replace(tzinfo=timezone.utc).timestamp()) if start and start > datetime.utcnow() else None
     customer_id = org.get("razorpay_customer_id")
