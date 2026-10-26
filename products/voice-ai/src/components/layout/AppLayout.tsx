@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronRight, Home, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
@@ -9,11 +9,12 @@ import { MinutesExhaustedBanner } from "../MinutesExhaustedBanner";
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
+  useEffect(()=>setMobileOpen(false),[location.pathname,location.search]);
   const navigate = useNavigate();
   const parts = location.pathname === "/dashboard"
     ? []
     : location.pathname.split("/").filter(Boolean);
-  const labels: Record<string,string> = {customers:"Customers",campaigns:"Campaigns",new:"New Campaign",edit:"Edit Campaign","live-calls":"Live Calls",calls:"Call History","bulk-calling":"Bulk Calling",leads:"Leads",analytics:"Analytics","knowledge-base":"Knowledge Base","my-knowledge-base":"My Knowledge Base",playground:"Playground",integrations:"Integrations","plivo-number":"Calling Number",team:"Team & Roles",billing:"Usage & Billing",security:"Security","audit-logs":"Audit Logs",settings:"Settings"};
+  const labels: Record<string,string> = {customers:"Customers",campaigns:"Campaigns",new:"New Campaign",edit:"Edit Campaign","live-calls":"Live Calls",calls:"Call History","bulk-calling":"Bulk Calling",leads:"Leads",analytics:"Analytics","knowledge-base":"Knowledge Base","my-knowledge-base":"My Knowledge Base",playground:"Playground",integrations:"Integrations","plivo-number":"Calling Number",team:"Team & Roles",billing:"Usage & Billing",security:"Security","audit-logs":"Audit Logs",settings:"Settings","help-center":"Help Center",support:"Release Notes","contact-support":"Contact Support",terms:"Terms of Service",privacy:"Privacy Policy"};
   const breadcrumbLabels = parts.map(x=>labels[x] || (/^\d+$/.test(x)?"Details":x));
   const currentLabel = breadcrumbLabels[breadcrumbLabels.length - 1];
   function goBack() {

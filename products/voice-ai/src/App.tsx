@@ -1,3 +1,6 @@
+import { HelpCenter } from "./pages/HelpCenter";
+import { VoiceSupport, VoiceReleaseNotes } from "./pages/VoiceSupport";
+import { VoiceLegal } from "./pages/VoiceLegal";
 import { SettingsCenter } from "./pages/SettingsCenter";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
@@ -31,6 +34,11 @@ export default function App() {
         <Route path="/onboarding" element={<AdminOnboarding />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
+            <Route path="/help-center" element={<HelpCenter />} />
+            <Route path="/support" element={<VoiceReleaseNotes />} />
+            <Route path="/contact-support" element={<VoiceSupport key="support" />} />
+            <Route path="/terms" element={<VoiceLegal policy="terms" />} />
+            <Route path="/privacy" element={<VoiceLegal policy="privacy" />} />
             {/* Agents: each page follows Settings > Permissions (admins see everything). */}
             <Route element={<PermissionRoute page="customers" />}>
               <Route path="/customers" element={<Customers />} />
