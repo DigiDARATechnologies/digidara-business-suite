@@ -127,6 +127,42 @@ class AIWriteActionsTestCase(unittest.TestCase):
         db.session.add(CompanySettings(tenant_id=1, lead_customization_json=json.dumps(configuration)))
         db.session.commit()
 
+    def use_duplicate_course_labels(self):
+        from copy import deepcopy
+        from models import CompanySettings
+        self.use_custom_course_lead_config()
+        settings=CompanySettings.query.filter_by(tenant_id=1).one()
+        config=json.loads(settings.lead_customization_json)
+        course=next(f for f in config["forms"][0]["fields"] if f["key"]=="cf_course_choice")
+        course["options"].append({"key":"opt_gen_ai","label":"Gen Ai & Agentic Ai","active":True})
+        historical={**deepcopy(course),"key":"cf_historical_course","type":"text","required":False,"options":[]}
+        config["forms"].append({"key":"historical_leads","name":"Historical Leads","kind":"generic","enabled":False,"is_default":False,"fields":[historical]})
+        config["form_fields"]=config["forms"][0]["fields"]
+        settings.lead_customization_json=json.dumps(config)
+        db.session.commit()
+
+    def test_course_reply_uses_selected_form_not_historical_duplicate_label(self):
+        self.use_duplicate_course_labels()
+        first=self.client.post("/api/ai-chat/ask",json={"prompt":"i want to create a lead"},headers=self.admin_headers).get_json()
+        second=self.client.post("/api/ai-chat/ask",json={"conversation_id":first["conversation_id"],"prompt":"Example Student, 9000000961"},headers=self.admin_headers).get_json()
+        self.assertEqual(second["structured"]["pending_write"]["missing_fields"],["cf_course_choice"])
+        self.assertIn("Gen Ai & Agentic Ai",second["response"])
+        third=self.client.post("/api/ai-chat/ask",json={"conversation_id":first["conversation_id"],"prompt":"Gen AI & Agentic AI"},headers=self.admin_headers).get_json()
+        self.assertEqual(third["status"],"awaiting_confirmation",third)
+        fields=json.loads(AIActionLog.query.one().payload)["custom_fields"]
+        self.assertEqual(fields,{"cf_course_choice":"opt_gen_ai"})
+        self.assertEqual(Lead.query.filter_by(phone="9000000961").count(),0)
+
+    def test_existing_broken_conversation_recovers_historical_course_alias(self):
+        from models import AIInteraction
+        self.use_duplicate_course_labels()
+        pending={"tool":"lead_create","record_id":None,"changes":{"name":"Example Student","phone":"9000000962","custom_fields":{"cf_historical_course":"Gen AI & Agentic AI"}},"missing_fields":[]}
+        row=AIInteraction(tenant_id=1,user_id=self.admin.id,conversation_id="broken-course",conversation_title="Lead",prompt="Gen AI & Agentic AI",response="Unknown custom field",status="clarification",intent="clarification",response_data=json.dumps({"pending_write":pending}))
+        db.session.add(row);db.session.commit()
+        body=self.client.post("/api/ai-chat/ask",json={"conversation_id":"broken-course","prompt":"Gen AI & Agentic AI"},headers=self.admin_headers).get_json()
+        self.assertEqual(body["status"],"awaiting_confirmation",body)
+        self.assertEqual(json.loads(AIActionLog.query.one().payload)["custom_fields"],{"cf_course_choice":"opt_gen_ai"})
+
     # --- propose (via /ai-chat/ask with a mocked planner) -----------------
 
     @patch("routes.ai_copilot.llm_json")

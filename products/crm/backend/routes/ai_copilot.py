@@ -2008,13 +2008,13 @@ def pending_write_question(missing_fields):
     return "Please provide: " + ", ".join(items) + "."
 
 
-def _validation_missing_field(config, entity, message, changes):
+def _validation_missing_field(config, entity, message, changes, fields=None):
     """Turn tenant-form validation errors back into an actionable chat slot."""
     from services.lead_customization_service import all_entity_fields
 
     definitions = {
         str(field.get("label") or "").strip().casefold(): field
-        for field in all_entity_fields(config, entity)
+        for field in (fields if fields is not None else all_entity_fields(config, entity))
         if str(field.get("label") or "").strip()
     }
     lowered = str(message or "").strip().casefold()
@@ -2040,7 +2040,47 @@ def _validation_missing_field(config, entity, message, changes):
     return key
 
 
-def _canonicalize_tenant_choices(config, entity, changes):
+def action_form_fields(config, entity, changes, existing=None):
+    """Use the same form selection as the actual CRM record validator."""
+    from services.lead_customization_service import entity_fields, form_for_key
+    if entity != "leads":
+        return entity_fields(config, entity)
+    form = form_for_key(config, changes.get("lead_form_key") or getattr(existing, "lead_form_key", None),
+                        changes.get("lead_category") or getattr(existing, "lead_category", None),
+                        include_disabled=existing is not None)
+    return entity_fields(config, entity, form) if form else []
+
+
+def reconcile_historical_field_aliases(config, entity, changes, fields):
+    """Recover pending chat fields only through an unambiguous same-tenant label."""
+    from services.lead_customization_service import all_entity_fields, is_custom_key
+    incoming = changes.get("custom_fields")
+    if not isinstance(incoming, dict):
+        return
+    current = {field["key"]: field for field in fields if is_custom_key(field["key"])}
+    historical = {field["key"]: field for field in all_entity_fields(config, entity)}
+    for key in list(incoming):
+        if key in current or key not in historical:
+            continue
+        label = normalized_prompt(historical[key].get("label"))
+        matches = [field["key"] for field in current.values() if normalized_prompt(field.get("label")) == label and field.get("active", True)]
+        if len(matches) == 1:
+            target = matches[0]
+            value = incoming.pop(key)
+            if target not in incoming:
+                incoming[target] = value
+            else:
+                def comparable(item):
+                    normalized = normalized_prompt(item)
+                    for option in current[target].get("options") or []:
+                        if isinstance(option, dict) and normalized in {normalized_prompt(option.get("key")), normalized_prompt(option.get("label"))}:
+                            return option.get("key")
+                    return normalized
+                if comparable(incoming[target]) != comparable(value):
+                    raise ValueError(f"Choose one value for {current[target]['label']}")
+
+
+def _canonicalize_tenant_choices(config, entity, changes, fields=None):
     """Resolve configured keys and labels without treating letter case as data."""
     from services.lead_customization_service import all_entity_fields
 
@@ -2065,7 +2105,7 @@ def _canonicalize_tenant_choices(config, entity, changes):
                 changes[field] = canonical_choice(changes[field], options)
 
     custom = changes.get("custom_fields")
-    for definition in all_entity_fields(config, entity):
+    for definition in (fields if fields is not None else all_entity_fields(config, entity)):
         if definition.get("type") not in {"select", "multiselect"}:
             continue
         key = definition.get("key")
@@ -2127,11 +2167,13 @@ def proposal_answer(plan, conversation_id):
         config = config_for_tenant(current_tenant_id())
         model = Lead if tool.startswith("lead_") else Customer if tool.startswith("customer_") else Task
         entity = "leads" if model == Lead else "customers" if model == Customer else "tasks"
-        _canonicalize_tenant_choices(config, entity, changes)
         existing_record = scoped_query(model).filter(model.id == record_id).first() if record_id else None
+        fields = action_form_fields(config, entity, changes, existing_record)
         if record_id and not existing_record:
             raise AIQueryClarification("The record is unavailable in your authorized scope.")
         try:
+            reconcile_historical_field_aliases(config, entity, changes, fields)
+            _canonicalize_tenant_choices(config, entity, changes, fields)
             if tool.startswith("lead_"):
                 validate_manual_lead(changes, config, existing=existing_record)
             else:
@@ -2144,7 +2186,7 @@ def proposal_answer(plan, conversation_id):
                 labels = [item.strip() for item in message.split(":", 1)[1].split(",") if item.strip()]
                 label_to_key = {
                     str(field.get("label") or "").strip().casefold(): field.get("key")
-                    for field in all_entity_fields(config, "leads")
+                    for field in fields
                 }
                 missing_keys = [label_to_key[label.casefold()] for label in labels if label.casefold() in label_to_key]
             elif "valid Status" in message:
@@ -2154,7 +2196,7 @@ def proposal_answer(plan, conversation_id):
                 missing_keys = ["source"]
                 changes.pop("source", None)
             else:
-                invalid_key = _validation_missing_field(config, entity, message, changes)
+                invalid_key = _validation_missing_field(config, entity, message, changes, fields)
                 if invalid_key:
                     missing_keys = [invalid_key]
             pending = {**plan, "changes": changes, "missing_fields": missing_keys}
