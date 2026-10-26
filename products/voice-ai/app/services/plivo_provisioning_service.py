@@ -83,6 +83,32 @@ def get_verified_tenant_calling_credentials(db, tenant_id: int) -> Optional[dict
     return None
 
 
+def get_shared_outbound_credentials(db, tenant_id: int) -> Optional[dict[str, str]]:
+    """Operator-only grants: target:owner IDs, never a general env fallback.
+
+    Resolve the owner's currently verified number without copying credentials or
+    compliance ownership. Grants cannot chain and do not grant inbound routing.
+    """
+    grants = {}
+    for entry in os.getenv("PLIVO_SHARED_OUTBOUND_GRANTS", "").split(","):
+        parts = entry.strip().split(":")
+        if len(parts) == 2 and all(part.isdigit() for part in parts):
+            target, owner = map(int, parts)
+            if target > 0 and owner > 0 and target != owner:
+                grants[target] = owner
+    owner = grants.get(int(tenant_id))
+    if owner is None:
+        return None
+    if get_verified_tenant_calling_credentials(db, tenant_id):
+        return None
+    cursor = db.cursor()
+    cursor.execute("SELECT id FROM tenants WHERE id IN (%s,%s) AND status=%s",
+                   (tenant_id, owner, "active"))
+    if {row["id"] for row in cursor.fetchall() or []} != {int(tenant_id), owner}:
+        return None
+    return get_verified_tenant_calling_credentials(db, owner)
+
+
 def canonical_indian_number(number: str) -> str:
     """Digits with the 91 country code: 918031452648 / +91 80 3145 2648 / 08031452648."""
     digits = "".join(ch for ch in str(number or "") if ch.isdigit())

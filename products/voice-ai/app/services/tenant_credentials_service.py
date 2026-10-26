@@ -218,6 +218,11 @@ def delete_credential(db, tenant_id: int, provider: str) -> None:
 
 def resolve_plivo_credentials(db, tenant_id: Optional[int]) -> dict[str, Optional[str]]:
     """Per-tenant Plivo credentials if configured, else the shared .env values."""
+    if tenant_id:
+        from app.services.plivo_provisioning_service import get_shared_outbound_credentials
+        shared = get_shared_outbound_credentials(db, tenant_id)
+        if shared:
+            return shared
     stored = get_credential(db, tenant_id, "plivo") if tenant_id else None
     if _complete("plivo", stored):
         # the tenant's own account: id and token always come from the same source

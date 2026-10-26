@@ -17,6 +17,7 @@ from app.services.plivo_provisioning_service import (
     APPROVED_COMPLIANCE_STATUSES,
     canonical_indian_number,
     get_verified_tenant_calling_credentials,
+    get_shared_outbound_credentials,
 )
 
 DIRECTIONS = ("inbound", "outbound", "both")
@@ -46,6 +47,9 @@ def list_tenant_numbers(db: Any, tenant_id: int) -> list[dict]:
     calling = get_verified_tenant_calling_credentials(db, tenant_id) or {}
     # A bought number is set up for inbound automatically (provision_number).
     add(calling.get("from_number"), inbound=True, outbound=True)
+    shared = get_shared_outbound_credentials(db, tenant_id) or {}
+    add(shared.get("from_number"), outbound=True)
+
     cursor = db.cursor()
     cursor.execute(
         "SELECT status, provisioned_number FROM plivo_compliance_applications WHERE tenant_id=%s",
@@ -75,6 +79,8 @@ def validate_campaign_number(
     entry = available.get(digits)
     if entry is None:
         raise CampaignNumberError("That number is not one of this workspace's numbers")
+    if direction in ("inbound", "both") and not entry["inbound"]:
+        raise CampaignNumberError("This number is available for outbound calls only.")
     if direction in ("outbound", "both") and not entry["outbound"]:
         raise CampaignNumberError("That number cannot place outbound calls yet")
     return _display(digits)

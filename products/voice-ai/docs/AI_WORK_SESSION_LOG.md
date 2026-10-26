@@ -3837,3 +3837,9 @@ Deployment verification: pushed 5881fc0 to product/voice-ai. CI 40303541691 pass
 2026-10-26: User reported a pending unpaid Pro checkout blocks selection of another plan. Allow plan selection while local subscription is created. Under workspace row lock, verify Razorpay still reports created with zero paid cycles; reuse same plan or cancel/confirm the unpaid checkout before creating the replacement. Reject authorised/paid/provider-progressed subscriptions, preserve prepaid plan restrictions, retain no cancellation buttons.
 
 Validation: full unittest suite passed 1306 tests (1 skipped). Mocked browser test passed same-plan resume, unpaid plan selection, paid-plan restriction, absent cancellation controls, SDK failure guard, number checkout and mobile layout. No real subscriptions modified during validation.
+
+
+## 2026-10-26 - Explicit shared outbound number access
+User requested outbound-only number access for ranjeethrahith@gmail.com. Added operator-controlled PLIVO_SHARED_OUTBOUND_GRANTS target:owner allowlist. Resolves only active workspaces and a currently verified owner number; no chained grants, credential copies, compliance transfers, inbound ownership changes, or quota/DNC bypass. Dedicated verified numbers take precedence. Campaign selection rejects inbound/both for outbound-only numbers. Regression tests cover grant scope, inactive/unverified sources, own number precedence, credential resolution and inbound rejection. Deployment and final verification recorded below when complete.
+
+Verification: full unittest suite passed 1312 tests (1 skipped); git diff --check passed. Server has zero active calls. Backed up server .env and configured explicit 12:42 grant for Digidara-Next using DigiDARA verified caller +918031727125. No calls placed.

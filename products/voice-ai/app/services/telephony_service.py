@@ -100,11 +100,12 @@ def has_owned_call_context(
 
 
 def has_verified_tenant_calling_number(db, tenant_id: int) -> bool:
-    """Whether this tenant completed dedicated-number provisioning.
+    """Whether this tenant owns a verified number or has an explicit outbound grant.
 
     This deliberately does not consult the shared Plivo environment fallback.
     """
-    return plivo_provisioning_service.get_verified_tenant_calling_credentials(db, tenant_id) is not None
+    return (plivo_provisioning_service.get_verified_tenant_calling_credentials(db, tenant_id)
+            or plivo_provisioning_service.get_shared_outbound_credentials(db, tenant_id)) is not None
 
 
 def calling_number_setup_required_result() -> dict:
@@ -159,8 +160,8 @@ def start_outbound_call(
             "status": "inbound_only_campaign",
         }
 
-    # Never instantiate a provider until this tenant has its own approved
-    # caller number.  get_telephony_provider has a legacy shared-env fallback;
+    # Never instantiate a provider without an approved owned number or an
+    # explicit operator-managed outbound grant.  get_telephony_provider has a legacy shared-env fallback;
     # using it here would let a new workspace spend against DigiDARA's account.
     if not has_verified_tenant_calling_number(db, tenant_id):
         return calling_number_setup_required_result()
