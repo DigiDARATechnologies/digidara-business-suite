@@ -1,9 +1,8 @@
-import { SubscriptionButtonCheckout } from "./SubscriptionButtonCheckout";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
 import {
-  useResumeAutoRenewal, useAutoRenewal, useStopAutoRenewal, Plan, minutesLeft, useBuyMinutePack, useBuyNumberSlot, useCancelSubscription, useCheckout,
+  useResumeAutoRenewal, useAutoRenewal, useStartAutoRenewal, useStopAutoRenewal, Plan, minutesLeft, useBuyMinutePack, useCancelSubscription,
   useMinutePacks, useNumberSlots, usePlans, useSubscription, useUsage,
 } from "../api/billing";
 import { Button } from "./ui/Button";
@@ -58,7 +57,7 @@ export function PlanSubscriptionPanel() {
   }
 
   const subscription = useSubscription();
-  const checkout = useCheckout();
+  const startRenewal = useStartAutoRenewal();
   const cancelSubscription = useCancelSubscription();
   // Every hook runs before the loading return below (React needs the same hooks each render).
   const usage = useUsage();
@@ -67,35 +66,40 @@ export function PlanSubscriptionPanel() {
   const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
   const [buyingPack, setBuyingPack] = useState<number | null>(null);
   const numberSlots = useNumberSlots();
-  const buyNumber = useBuyNumberSlot();
   const [buyingNumber, setBuyingNumber] = useState(false);
-  async function addNumber() {
-    setBuyingNumber(true);
+  async function openMonthlyCheckout(product: string) {
+    // Check before creating a mandate so a blocked SDK cannot strand checkout.
+    if (!window.Razorpay) {
+      toast.error("Payment widget failed to load. Please refresh and try again.");
+      return;
+    }
     try {
-      const data = await buyNumber.mutateAsync();
-      if (!window.Razorpay) {
-        toast.error("Payment widget failed to load. Please refresh and try again.");
-        return;
-      }
+      const data = await startRenewal.mutateAsync({ product });
       const user = currentUser();
       new window.Razorpay({
         key: data.razorpay_key_id,
         subscription_id: data.razorpay_subscription_id,
         name: "DigiDARA Technologies",
-        description: "Dedicated calling number (monthly)",
+        description: product === "phone_number" ? "Dedicated calling number - monthly auto-renewal" : `${product} plan - monthly auto-renewal`,
         prefill: { name: user.full_name, email: user.email },
         theme: { color: "#0057c2" },
         handler: () => {
-          toast.success("Payment received — your number slot is ready in a minute. Then pick a number on the Calling Number page.");
-          [4000, 15000, 30000].forEach((delay) => setTimeout(() => numberSlots.refetch(), delay));
+          toast.success("Authorisation submitted. Paid access updates after Razorpay confirms payment.");
+          refreshBilling();
+          [4000, 15000, 30000].forEach((delay) => setTimeout(refreshBilling, delay));
         },
-        modal: { ondismiss: () => setBuyingNumber(false) },
+        modal: { ondismiss: refreshBilling },
       }).open();
-    } catch (err) {
-      toast.error(getErrorMessage(err));
+    } catch (error) {
+      toast.error(getErrorMessage(error));
     } finally {
-      setBuyingNumber(false);
+      refreshBilling();
     }
+  }
+  async function addNumber() {
+    setBuyingNumber(true);
+    try { await openMonthlyCheckout("phone_number"); }
+    finally { setBuyingNumber(false); }
   }
 
   async function buyMinutes(minutes: number) {
@@ -131,37 +135,8 @@ export function PlanSubscriptionPanel() {
 
   async function subscribe(planCode: string) {
     setCheckingOutPlan(planCode);
-    try {
-      const data = await checkout.mutateAsync(planCode);
-      if (!window.Razorpay) {
-        toast.error("Payment widget failed to load. Please refresh and try again.");
-        return;
-      }
-      const user = currentUser();
-      const razorpay = new window.Razorpay({
-        key: data.razorpay_key_id,
-        subscription_id: data.razorpay_subscription_id,
-        name: "DigiDARA Technologies",
-        description: `${planCode} plan subscription`,
-        prefill: { name: user.full_name, email: user.email },
-        theme: { color: "#0057c2" },
-        handler: () => {
-          toast.success("Payment received — your plan updates within a minute.");
-          // The plan is applied only when Razorpay confirms the payment (webhook),
-          // so check again for a short while instead of once.
-          subscription.refetch();
-          [5000, 15000, 30000, 60000].forEach((delay) => setTimeout(() => subscription.refetch(), delay));
-        },
-        modal: {
-          ondismiss: () => setCheckingOutPlan(null),
-        },
-      });
-      razorpay.open();
-    } catch (err) {
-      toast.error(getErrorMessage(err));
-    } finally {
-      setCheckingOutPlan(null);
-    }
+    try { await openMonthlyCheckout(planCode); }
+    finally { setCheckingOutPlan(null); }
   }
 
   async function cancel() {
@@ -180,7 +155,7 @@ export function PlanSubscriptionPanel() {
   const activePlanCode = subscription.data?.plan_code;
   // Online payment is closed while Razorpay runs on test keys: show how to
   // subscribe instead of a button that can only fail.
-  const onlinePayment = plans.data?.[0]?.checkout_enabled !== false;
+  const onlinePayment = renewal.data?.available === true;
   const numberPrice = plans.data?.find((plan) => plan.phone_number_price_paise)?.phone_number_price_paise ?? null;
   const status = subscription.data?.subscription_status;
   // One live subscription per workspace: other plans can be chosen after cancelling.
@@ -196,7 +171,6 @@ export function PlanSubscriptionPanel() {
   const planName = plans.data?.find((plan) => plan.code === activePlanCode)?.name;
   const recurring = renewal.data?.subscription;
   const paidByPage = !!subscription.data?.paid_by_payment_page && !recurring;
-  const anyPaymentPage = (plans.data || []).some((plan) => plan.payment_page);
   const statusLine =
     status === "active"
       ? `You're on ${planName ?? activePlanCode}${subscription.data?.current_period_end ? ` · ${paidByPage ? "paid until" : "renews"} ${new Date(subscription.data.current_period_end).toLocaleDateString()}` : ""}${subscription.data?.cancel_at_period_end ? " · cancels at period end" : ""}`
@@ -233,14 +207,14 @@ export function PlanSubscriptionPanel() {
         </div>
       </div>
 
-      {!anyPaymentPage && !onlinePayment && (
+      {!onlinePayment && (
         <p className="billing-notice">Online payment is opening soon. To choose a plan, buy minutes or add a number, contact DigiDARA.</p>
       )}
 
       {/* ── Monthly plans ── */}
       <div className="billing-section-head">
         <h3>Monthly plans</h3>
-        <p>Prices exclude 18% GST.</p>
+        <p>Monthly auto-renewal. Prices exclude 18% GST.</p>
       </div>
       <div className="billing-grid">
         {(plans.data || []).map((plan) => {
@@ -256,23 +230,21 @@ export function PlanSubscriptionPanel() {
               <ul>
                 {planFeatures(plan).map((feature) => <li key={feature}>✓ {feature}</li>)}
               </ul>
-              {plan.payment_page ? (
-                <SubscriptionButtonCheckout product={plan.code} disabled={!!recurring || (hasLivePlan && !paidByPage)} />
-              ) : !onlinePayment && !isCurrent ? (
+              {!onlinePayment ? (
                 <Button variant="secondary" disabled title="Online payment is opening soon">
                   Contact DigiDARA to subscribe
                 </Button>
-              ) : isCurrent ? (
+              ) : isCurrent && !paidByPage ? (
                 <Button variant="secondary" disabled>
                   Current plan
                 </Button>
               ) : (
                 <Button
                   onClick={() => subscribe(plan.code)}
-                  disabled={checkingOutPlan === plan.code || hasLivePlan}
-                  title={hasLivePlan ? "Cancel your current plan before choosing another" : undefined}
+                  disabled={checkingOutPlan !== null || startRenewal.isPending || !!recurring || (hasLivePlan && (!paidByPage || !isCurrent))}
+                  title={recurring ? "Manage your existing auto-renewal below" : hasLivePlan && !isCurrent ? "Choose your current paid plan or wait until its expiry" : undefined}
                 >
-                  {checkingOutPlan === plan.code ? "Opening checkout…" : hasLivePlan ? "Cancel current plan to switch" : "Subscribe"}
+                  {checkingOutPlan === plan.code ? "Opening checkout…" : hasLivePlan && !isCurrent ? "Current plan must end first" : "Subscribe"}
                 </Button>
               )}
               <small>Rs {(Math.round(plan.price_inr_paise*1.18)/100).toLocaleString("en-IN")} including GST</small>
@@ -375,10 +347,8 @@ export function PlanSubscriptionPanel() {
                   ))}
                 </div>
               )}
-              {numberSlots.data?.payment_page ? (
-                <SubscriptionButtonCheckout product="phone_number" />
-              ) : numberSlots.data?.checkout_enabled ? (
-                <Button onClick={addNumber} disabled={buyingNumber}>
+              {onlinePayment ? (
+                <Button onClick={addNumber} disabled={buyingNumber || startRenewal.isPending}>
                   {buyingNumber ? "Opening checkout…" : "Add a number"}
                 </Button>
               ) : (

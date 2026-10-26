@@ -35,3 +35,5 @@ Full unittest results and browser/build verification are recorded in AI_WORK_SES
 
 ## Incomplete checkout recovery
 Created subscriptions show Continue authorisation. The authenticated /billing/auto-renewal/resume endpoint fetches the tenant-owned pending subscription, checks current provider state, and returns its allowlisted HTTPS short_url. Navigation opens hosted Razorpay in the same tab, avoiding a new subscription or popup dependency. Number checkouts use the tenant-owned slot ID. Already authorised/paid subscriptions cannot be reopened by this endpoint.
+
+2026-10-26: The active Voice AI billing UI now uses monthly-only native Razorpay subscription checkout via /billing/auto-renewal for plans and new number slots. It no longer mounts the combined Subscription/OneTime widget. Existing payment-page and widget callbacks remain for historical payments. Minute packs remain one-time purchases.
