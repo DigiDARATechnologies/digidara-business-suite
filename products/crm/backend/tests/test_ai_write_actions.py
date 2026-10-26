@@ -431,6 +431,86 @@ class AIWriteActionsTestCase(unittest.TestCase):
         self.assertEqual(unrelated.status_code, 404)
         self.assertEqual(AIActionLog.query.count(), 0)
 
+    @patch("routes.ai_copilot.llm_json", side_effect=AssertionError("Campaign selection must not be guessed by a model"))
+    def test_request_to_run_whatsapp_campaign_asks_which_one_then_proposes(self, _llm):
+        from models import Campaign
+        campaign=Campaign(name="Spring offer",channel="WhatsApp",status="draft",created_by=self.admin.id,tenant_id=1)
+        db.session.add(campaign);db.session.commit()
+        first=self.client.post("/api/ai-chat/ask",json={"prompt":"can you run the whatsapp campaigns"},headers=self.admin_headers).get_json()
+        self.assertEqual(first["status"],"clarification",first)
+        self.assertIn("Spring offer",first["response"])
+        self.assertEqual(AIActionLog.query.count(),0)
+        second=self.client.post("/api/ai-chat/ask",json={"conversation_id":first["conversation_id"],"prompt":"Spring offer"},headers=self.admin_headers).get_json()
+        self.assertEqual(second["status"],"awaiting_confirmation",second)
+        action=AIActionLog.query.one()
+        self.assertEqual((action.tool,action.target_id),("campaign_send",campaign.id))
+        self.assertEqual(db.session.get(Campaign,campaign.id).status,"draft")
+
+    def test_campaign_request_cannot_list_another_tenants_campaign(self):
+        from models import Campaign
+        db.session.add(Tenant(id=2,name="Other",slug="other",status="active"))
+        db.session.add(Campaign(name="Private offer",channel="WhatsApp",status="draft",created_by=self.admin.id,tenant_id=2))
+        db.session.commit()
+        body=self.client.post("/api/ai-chat/ask",json={"prompt":"can you run the whatsapp campaigns"},headers=self.admin_headers).get_json()
+        self.assertEqual(body["status"],"clarification")
+        self.assertNotIn("Private offer",body["response"])
+        self.assertEqual(AIActionLog.query.count(),0)
+
+    def test_campaign_without_send_permission_is_not_prepared(self):
+        from routes import ai_copilot
+        real_permission=ai_copilot.has_permission
+        with patch.object(ai_copilot,"has_permission",side_effect=lambda user,page,action:False if (page,action)==("campaigns","send") else real_permission(user,page,action)):
+            body=self.client.post("/api/ai-chat/ask",json={"prompt":"can you run the whatsapp campaigns"},headers=self.admin_headers).get_json()
+        self.assertEqual(body["intent"],"permission_limited")
+        self.assertEqual(AIActionLog.query.count(),0)
+
+    def test_named_whatsapp_campaign_can_be_queued_only_after_confirmation(self):
+        from models import Campaign
+        campaign=Campaign(name="Spring offer",channel="WhatsApp",status="draft",created_by=self.admin.id,tenant_id=1)
+        db.session.add(campaign);db.session.commit()
+        body=self.client.post("/api/ai-chat/ask",json={"prompt":"Run campaign Spring offer"},headers=self.admin_headers).get_json()
+        self.assertEqual(body["status"],"awaiting_confirmation",body)
+        action=AIActionLog.query.one()
+        with patch("routes.campaigns.validate_campaign",return_value=([],{})),patch("routes.campaigns.snapshot_campaign"):
+            confirmed=self.client.post(f"/api/ai-chat/actions/{action.id}/confirm",headers=self.admin_headers)
+        self.assertEqual(confirmed.status_code,200,confirmed.get_json())
+        self.assertEqual(db.session.get(Campaign,campaign.id).status,"queued")
+
+    def test_already_launched_campaign_cannot_be_queued_again(self):
+        from models import Campaign
+        campaign=Campaign(name="Already queued",channel="WhatsApp",status="queued",created_by=self.admin.id,tenant_id=1)
+        db.session.add(campaign);db.session.commit()
+        self.client.post("/api/ai-chat/ask",json={"prompt":"Run campaign Already queued"},headers=self.admin_headers)
+        action=AIActionLog.query.one()
+        with patch("routes.campaigns.snapshot_campaign") as snapshot:
+            response=self.client.post(f"/api/ai-chat/actions/{action.id}/confirm",headers=self.admin_headers)
+        self.assertEqual(response.status_code,400,response.get_json())
+        snapshot.assert_not_called()
+        self.assertEqual(db.session.get(Campaign,campaign.id).status,"queued")
+
+    def test_new_read_question_is_not_consumed_as_pending_lead_field(self):
+        first=self.client.post("/api/ai-chat/ask",json={"prompt":"Create a new lead"},headers=self.admin_headers).get_json()
+        response=self.client.post("/api/ai-chat/ask",json={"conversation_id":first["conversation_id"],"prompt":"How many leads are in my workspace?"},headers=self.admin_headers)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.get_json()["intent"],"database_query")
+        self.assertEqual(AIActionLog.query.count(),0)
+
+    def test_nested_write_arguments_can_edit_customer_by_email(self):
+        from models import Customer
+        source=Lead(name="Source",phone="9000000910",service="Course",tenant_id=1)
+        db.session.add(source);db.session.flush()
+        customer=Customer(lead_id=source.id,name="Customer Example",service="Course",phone="9000000911",email="customer@example.invalid",tenant_id=1,assigned_to=self.admin.id)
+        db.session.add(customer);db.session.commit()
+        plan={"tool":"customer_update","arguments":{"changes":{"company":"Example Company"}}}
+        with patch("routes.ai_copilot.llm_json",return_value=plan):
+            response=self.client.post("/api/ai-chat/ask",json={"prompt":"Edit customer customer@example.invalid company to Example Company"},headers=self.admin_headers)
+        self.assertEqual(response.status_code,200,response.get_json())
+        action=AIActionLog.query.one()
+        self.assertEqual(action.target_id,customer.id)
+        confirmed=self.client.post(f"/api/ai-chat/actions/{action.id}/confirm",headers=self.admin_headers)
+        self.assertEqual(confirmed.status_code,200,confirmed.get_json())
+        self.assertEqual(db.session.get(Customer,customer.id).company,"Example Company")
+
     def test_local_planner_updates_and_deletes_lead_by_exact_name(self):
         update = self.client.post(
             "/api/ai-chat/ask",

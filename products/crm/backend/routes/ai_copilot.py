@@ -23,7 +23,7 @@ TABLE_LIMIT = 100
 IST_OFFSET = timedelta(hours=5, minutes=30)
 AGENT_TOOLS = {
     "leads", "conversion", "demand", "customers", "tasks", "followups",
-    "communications", "employees", "campaigns", "notifications", "workflows", "records", "overview",
+    "communications", "employees", "campaigns", "notifications", "workflows", "records", "overview", "workspace",
 }
 READ_TOOL_ALIASES = {
     "lead_search": "leads", "lead_get": "leads",
@@ -142,7 +142,7 @@ def allowed_sources():
     user = current_user()
     # Every user may ask for their own profile. scoped_query(User) guarantees
     # that a non-admin can never see another employee's row.
-    sources = ["employees"]
+    sources = ["employees", "workspace"]
     for page, source in (
         ("leads", "leads"), ("customers", "customers"), ("tasks", "tasks"),
         ("notifications", "notifications"), ("communication", "communications"),
@@ -211,6 +211,8 @@ def resolve_plan_owner(plan, prompt):
     """
     repaired = dict(plan)
     text = normalized_prompt(prompt)
+    if re.search(r"\b(?:my|our|this|the)\s+workspace\b", text) and not re.search(r"\b(?:assigned to|owned by|my (?:leads?|customers?|tasks?))\b", text):
+        repaired.update(owner_id=None, owner_requested=False, scope="none")
     matches = []
     for owner in available_owners():
         name = normalized_prompt(owner.get("name"))
@@ -1205,7 +1207,7 @@ def openai_json(system_prompt, payload):
             "model": model,
             "input": [
                 {"role": "developer", "content": f"{system_prompt}\nReturn one JSON object only."},
-                {"role": "user", "content": json.dumps(payload, default=str)[:16000]},
+                {"role": "user", "content": json.dumps(payload, default=str)},
             ],
             "text": {"format": {"type": "json_object"}},
             "store": False,
@@ -1254,7 +1256,7 @@ def llm_json(system_prompt, payload):
                     model=model,
                     messages=[
                         {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": json.dumps(payload, default=str)[:16000]},
+                        {"role": "user", "content": json.dumps(payload, default=str)},
                     ],
                     temperature=0.1,
                     response_format={"type": "json_object"},
@@ -1344,6 +1346,14 @@ def _command_record_id(model, label, prompt, context, name_field):
         record_id = int(direct.group(1))
         return record_id if scoped_query(model).filter(model.id == record_id).first() else None
     query = scoped_query(model)
+    if hasattr(model, "email"):
+        email = re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", str(prompt or ""))
+        if email:
+            matches = query.filter(func.lower(model.email) == email.group(0).lower()).limit(2).all()
+            if len(matches) == 1:
+                return matches[0].id
+            if len(matches) > 1:
+                raise AIQueryClarification(f"More than one {label} uses that email. Please include its exact name or ID.")
     rows = query.order_by(model.id.desc()).limit(200).all()
     searchable = normalized_prompt(prompt)
     if re.search(r"\b(it|this|that|same)\b", searchable) and context:
@@ -1507,8 +1517,24 @@ def _workflow_changes(prompt, creating=False):
     return changes
 
 
+def local_campaign_plan(prompt, context):
+    if re.search(r"\b(?:do not|don't|dont|never)\s+(?:run|launch|start|send)\b", normalized_prompt(prompt)):
+        return None
+    if not re.search(r"\b(?:run|launch|start|send)\b.{0,60}\bcampaigns?\b", normalized_prompt(prompt)):
+        return None
+    if not has_permission(current_user(), "campaigns", "send"):
+        raise PermissionError("You do not have permission to launch campaigns.")
+    record_id = _command_record_id(Campaign, "campaign", prompt, context, "name")
+    return {"tool": "campaign_send", "record_id": record_id, "changes": {},
+            "summary": "Launch WhatsApp campaign", "missing_fields": [] if record_id else ["campaign name or ID"],
+            "planner": "local-write-fallback"}
+
+
 def local_write_plan(prompt, context):
     """Prepare core CRM writes even when the external planning model is unavailable."""
+    campaign = local_campaign_plan(prompt, context)
+    if campaign:
+        return campaign
     normalized = normalized_prompt(prompt)
     if not normalized or not re.search(rf"\b(?:{WRITE_VERBS})\b", normalized):
         return None
@@ -1650,6 +1676,12 @@ def _coerce_pending_value(field, value):
         return normalized_prompt(value).replace(" ", "_")
     if field == "priority":
         return value.title()
+    if field == "assigned_to":
+        if normalized_prompt(value) in {"me", "myself", "assign to me"}:
+            return current_user().id
+        owner = _mentioned_employee(value)
+        if owner:
+            return owner["id"]
     if field in {"deal_value", "probability", "related_id", "dependency_task_id", "assigned_to"}:
         number = re.search(r"\d+", value)
         return int(number.group(0)) if number else value
@@ -1735,7 +1767,14 @@ def _resume_pending_write(prompt, context):
     if re.search(rf"\b(?:{WRITE_VERBS})\b", normalized) and re.search(r"\b(lead|task|workflow|automation)\b", normalized):
         return None
 
+    if re.match(r"^(?:how many|how much|what(?:'s| is| are)?|which|show|list|who|when|where|summari[sz]e|compare|count)\b", normalized):
+        return None
     tool = str(pending.get("tool") or "")
+    if tool == "campaign_send":
+        record_id = _command_record_id(Campaign, "campaign", "campaign " + str(prompt), [], "name")
+        if record_id:
+            return {**pending, "record_id": record_id, "missing_fields": [], "planner": "conversation-write-continuation"}
+        return pending
     creating = tool.endswith("_create")
     if tool.startswith("lead_"):
         extracted = _lead_followup_changes(prompt, pending.get("changes") or {}) if creating else _lead_changes(prompt, creating=False)
@@ -1937,6 +1976,10 @@ def response_blocks(answer, structured):
 
 
 def pending_write_question(missing_fields):
+    if "campaign name or ID" in missing_fields:
+        campaigns = scoped_query(Campaign).filter(Campaign.channel == "WhatsApp", Campaign.status.in_(("draft", "validated", "paused"))).order_by(Campaign.id.desc()).limit(8).all()
+        options = "; ".join(f"{row.name} (ID {row.id})" for row in campaigns)
+        return "Which WhatsApp campaign should I run? Reply with its name or ID. " + ("Available campaigns: " + options + "." if options else "Create a campaign in Lead Campaigns first, selecting its approved template and audience.")
     """Render exact tenant field labels and choices without an LLM rewrite."""
     from services.lead_customization_service import all_entity_fields, config_for_tenant
     config = config_for_tenant(current_tenant_id())
@@ -2055,12 +2098,16 @@ def proposal_answer(plan, conversation_id):
         refusal = result(str(exc), "Action not supported", [], intent="action_refused", notes=["No CRM data was changed."])
         refusal["structured"]["blocks"] = response_blocks(refusal["answer"], refusal["structured"])
         return refusal, active_ai_model()
-    if not tool.endswith("_create") and tool not in {"settings_update", "meeting_schedule"} and record_id is None:
-        raise AIQueryClarification("Please identify the CRM record before I prepare this action.")
     target_model = next((model for prefix, model in (
         ("lead_", Lead), ("customer_", Customer), ("task_", Task),
         ("campaign_", Campaign), ("workflow_", WorkflowRule), ("employee_", User),
     ) if tool.startswith(prefix)), None)
+    if not tool.endswith("_create") and tool not in {"settings_update", "meeting_schedule"} and record_id is None:
+        if target_model is not None:
+            prompt = str((request.get_json(silent=True) or {}).get("prompt") or "")
+            record_id = _command_record_id(target_model, spec.target_type, prompt, [], "title" if target_model is Task else "name")
+        if record_id is None:
+            raise AIQueryClarification("Please identify the CRM record by its name, email, phone number or ID before I prepare this action.")
     if record_id is not None and target_model is not None:
         if not scoped_query(target_model).filter(target_model.id == record_id).first():
             raise AIQueryClarification("The record is unavailable in your authorized scope.")
@@ -2226,6 +2273,34 @@ def combine_observations(prompt, observations, tone):
     return combined
 
 
+def normalize_agent_plan(plan):
+    """Normalize nested model JSON; downstream authorization remains mandatory."""
+    if not isinstance(plan, dict):
+        return plan
+    normalized = dict(plan)
+    allowed = {"dataset", "operation", "filters", "group_by", "order_by", "order_direction",
+               "record_id", "changes", "summary", "missing_fields", "scope", "owner_requested", "owner_id"}
+    for key in ("query", "arguments"):
+        nested = normalized.get(key)
+        if isinstance(nested, dict):
+            for field in allowed:
+                if field not in normalized and field in nested:
+                    normalized[field] = nested[field]
+            if key == "query":
+                normalized.pop(key)
+    if isinstance(normalized.get("queries"), list):
+        normalized["queries"] = [normalize_agent_plan(item) for item in normalized["queries"] if isinstance(item, dict)][:6]
+    return normalized
+
+
+def workspace_answer(prompt):
+    tenant = db.session.get(Tenant, current_tenant_id())
+    if tenant is None:
+        raise AIQueryClarification("Your current workspace could not be found.")
+    return result(f"Your workspace is {tenant.name} (workspace code: {tenant.slug}).",
+                  "Your workspace", ["workspace"], points=[f"Workspace name: {tenant.name}", f"Workspace code: {tenant.slug}"], scope="Current workspace only")
+
+
 def planned_database_answer(prompt, context, preplanned=None, finalize=True):
     if preplanned is None and re.search(
         r"\b(?:another|other|different)\s+(?:tenant|workspace|organization|organisation)\b|\bcross[- ]tenant\b",
@@ -2238,6 +2313,14 @@ def planned_database_answer(prompt, context, preplanned=None, finalize=True):
         )
         observation["structured"]["blocks"] = response_blocks(answer, observation["structured"])
         return observation, "local-security-boundary"
+    if preplanned is None and re.search(r"\b(?:workspace|organisation|organization)\b.{0,20}\b(?:name|code|slug)\b|\b(?:name|code|slug)\b.{0,20}\b(?:workspace|organisation|organization)\b", normalized_prompt(prompt)) and not re.search(rf"\b(?:{WRITE_VERBS})\b", normalized_prompt(prompt)):
+        observation = workspace_answer(prompt)
+        observation["structured"]["blocks"] = response_blocks(observation["answer"], observation["structured"])
+        return observation, "local-workspace-query"
+    simple_count = re.fullmatch(r"how many (leads|customers|tasks) (?:do we have|we have|are there|(?:are )?in (?:my|our|this|the) workspace)", normalized_prompt(prompt).rstrip("?.! ")) if preplanned is None else None
+    if simple_count:
+        return planned_database_answer(prompt, context, preplanned={"tool": simple_count.group(1), "query": prompt,
+            "owner_requested": False, "scope": "none", "planner": "local-read-fallback", "direct_count": True}, finalize=finalize)
     social = social_reply(prompt, context) if preplanned is None else None
     if social:
         return social
@@ -2245,7 +2328,8 @@ def planned_database_answer(prompt, context, preplanned=None, finalize=True):
     if continued_action:
         return proposal_answer(continued_action, None)
     local_action = local_write_plan(prompt, context) if preplanned is None else None
-    if local_action and local_action.get("missing_fields") and str(local_action.get("tool") or "").endswith("_create"):
+    if local_action and local_action.get("tool") == "campaign_send":
+        # A model must not pick an arbitrary campaign for a generic launch request.
         return proposal_answer(local_action, None)
     complete_local_action = local_action if local_action and not local_action.get("missing_fields") else None
     plan = preplanned or complete_local_action or llm_json(PLANNER_SYSTEM_PROMPT, {
@@ -2262,6 +2346,7 @@ def planned_database_answer(prompt, context, preplanned=None, finalize=True):
             if (not spec.admin_only or current_user().role == "admin") and has_permission(current_user(), spec.page, spec.action)
         },
     })
+    plan = normalize_agent_plan(plan)
     if local_action and (not isinstance(plan, dict) or str(plan.get("tool") or "").lower() not in TOOL_REGISTRY):
         plan = local_action
     elif local_action and isinstance(plan, dict) and str(plan.get("tool") or "").lower() == local_action["tool"]:
@@ -2350,6 +2435,7 @@ def planned_database_answer(prompt, context, preplanned=None, finalize=True):
         "workflows": lambda value: simple_module_answer(value, WorkflowRule, "workflows", WorkflowRule.created_at, (("id", "ID"), ("name", "Workflow"), ("entity", "Entity"), ("trigger", "Trigger"), ("active", "Active"), ("created", "Created")), lambda x: {"id": x.id, "name": x.name, "entity": x.entity_type.title(), "trigger": x.trigger_type.replace("_", " ").title(), "active": "Yes" if x.is_active else "No", "created": fmt_date(x.created_at)}, "workflows", owner_id),
         "records": lambda value: records_answer(value, plan),
         "overview": overview_answer,
+        "workspace": workspace_answer,
     }
     permission_for_tool = {
         "leads": ("leads", "view"), "conversion": ("leads", "view"),
@@ -2430,7 +2516,7 @@ def planned_database_answer(prompt, context, preplanned=None, finalize=True):
         "dataset": plan.get("dataset"),
         "query": str(plan.get("query") or prompt)[:500],
     }
-    if finalize:
+    if finalize and not plan.get("direct_count"):
         observation = naturalize_observation(prompt, context, observation, tone)
     observation["structured"]["blocks"] = response_blocks(observation["answer"], observation["structured"])
     return observation, "local-database-planner" if used_local_planner else active_ai_model()

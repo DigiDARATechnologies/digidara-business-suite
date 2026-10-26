@@ -770,6 +770,48 @@ class AIChatConversationTestCase(unittest.TestCase):
 
         self.assertEqual(result, {"tool": "leads", "query": "Vinita leads"})
 
+    @patch("routes.ai_copilot.llm_json")
+    def test_nested_model_query_counts_current_workspace_leads(self, llm):
+        db.session.add(Tenant(id=2,name="Other workspace",slug="other",status="active"))
+        db.session.add_all([Lead(name="Ours",phone="9000000901",service="Course",tenant_id=1), Lead(name="Theirs",phone="9000000902",service="Course",tenant_id=2)])
+        db.session.commit()
+        llm.return_value={"tool":"records","query":{"dataset":"leads","operation":"count","filters":[]},"owner_requested":False,"owner_id":None,"scope":"none"}
+        response=self.client.post("/api/ai-chat/ask",json={"prompt":"Count matching leads in a dataset"},headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        body=response.get_json()
+        self.assertEqual(body["intent"],"database_query")
+        self.assertEqual(body["structured"]["metrics"][0]["value"],1)
+        self.assertNotIn("Theirs",str(body))
+
+    @patch("routes.ai_copilot.llm_json",return_value=None)
+    def test_workspace_name_uses_signed_in_workspace_without_employee_lookup(self, llm):
+        response=self.client.post("/api/ai-chat/ask",json={"prompt":"What is my workspace name?"},headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        self.assertIn("Test Tenant",response.get_json()["response"])
+        self.assertEqual(response.get_json()["intent"],"database_query")
+        llm.assert_not_called()
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_exact_lead_count_question_uses_workspace_records(self, llm):
+        db.session.add(Lead(name="Count Example",phone="9000000955",service="Course",tenant_id=1))
+        db.session.commit()
+        llm.side_effect=AssertionError("Simple counts must not call a model")
+        body=self.client.post("/api/ai-chat/ask",json={"prompt":"how many leads we have"},headers=self.headers).get_json()
+        self.assertEqual(body["intent"],"database_query")
+        self.assertEqual(body["structured"]["metrics"][0]["value"],1)
+
+    def test_planner_payload_preserves_complete_json_larger_than_old_limit(self):
+        from routes.ai_copilot import openai_json
+        self.app.config["OPENAI_API_KEY"]="fake-test-key"
+        payload={"question":"show leads","catalogue":"x"*20000}
+        response=unittest.mock.Mock()
+        response.json.return_value={"output":[{"content":[{"type":"output_text","text":"{}"}]}]}
+        with self.app.test_request_context(),patch("routes.ai_copilot.requests.post",return_value=response) as post,patch("routes.ai_copilot.record_usage"):
+            openai_json("Return JSON",payload)
+        encoded=post.call_args.kwargs["json"]["input"][1]["content"]
+        import json
+        self.assertEqual(json.loads(encoded),payload)
+
     def test_empty_model_response_uses_next_configured_model(self):
         calls = []
 

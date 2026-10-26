@@ -271,6 +271,8 @@ def execute_action(action, user, tenant_id):
             if errors: raise ToolError("Campaign validation failed: " + "; ".join(errors))
             snapshot_campaign(campaign, user); campaign.status, campaign.scheduled_at = "scheduled", scheduled_at
         elif tool == "campaign_send":
+            if campaign.status in {"queued", "sending", "completed", "sent"}:
+                raise ToolError("Campaign has already been launched. Create a new campaign to send again.")
             from routes.campaigns import snapshot_campaign, validate_campaign
             errors, _ = validate_campaign(campaign)
             if errors: raise ToolError("Campaign validation failed: " + "; ".join(errors))
