@@ -1,6 +1,7 @@
 """Signed Plivo Voice callbacks and Plivo XML answer flow."""
 
 from __future__ import annotations
+from app.services.telephony.plivo_provider import automatic_machine_hangup_enabled
 
 import asyncio
 import hmac
@@ -415,7 +416,7 @@ async def answer(
         # No provider <Speak>: the DTMF menu is a pre-rendered clip, and OpenAI
         # Realtime owns the single greeting/voice once the stream connects.
         xml = build_language_prompt_xml(action_url, play_url, stream_url, record_url, stream_status_url)
-    if log and str(data.get("Machine") or "").lower() == "true":
+    if log and str(data.get("Machine") or "").lower() == "true" and automatic_machine_hangup_enabled(log["tenant_id"]):
         cur = db.cursor()
         cur.execute("UPDATE call_logs SET conversation_end_reason='voicemail_detected' WHERE id=%s AND tenant_id=%s", (log["id"], log["tenant_id"]))
         db.commit()
@@ -484,7 +485,7 @@ async def hangup(
     except (TypeError, ValueError):
         duration = 0
     if log and call_id:
-        if str(data.get("Machine") or "").lower() == "true":
+        if str(data.get("Machine") or "").lower() == "true" and automatic_machine_hangup_enabled(log["tenant_id"]):
             cur = db.cursor()
             cur.execute("UPDATE call_logs SET conversation_end_reason='voicemail_detected' WHERE id=%s AND tenant_id=%s", (log["id"], log["tenant_id"]))
             db.commit()

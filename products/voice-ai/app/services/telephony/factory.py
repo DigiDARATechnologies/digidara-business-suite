@@ -29,5 +29,6 @@ def get_telephony_provider(
             auth_id=creds.get("auth_id"),
             auth_token=creds.get("auth_token"),
             from_number=creds.get("from_number"),
+            tenant_id=tenant_id,
         )
     return PlivoProvider()

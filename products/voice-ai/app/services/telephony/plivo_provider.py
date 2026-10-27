@@ -15,12 +15,20 @@ def _value(obj: Any, name: str, default: Any = None) -> Any:
     return getattr(obj, name, default)
 
 
+def automatic_machine_hangup_enabled(tenant_id: int | None) -> bool:
+    """Explicit operator-managed exception for false AMD positives."""
+    excluded = {int(value.strip()) for value in
+                os.getenv("PLIVO_NO_MACHINE_HANGUP_TENANT_IDS", "").split(",")
+                if value.strip().isdigit()}
+    return tenant_id is None or int(tenant_id) not in excluded
+
+
 class PlivoProvider:
     name = "plivo"
 
     def __init__(
         self, auth_id: str | None = None, auth_token: str | None = None,
-        from_number: str | None = None, client: Any = None,
+        from_number: str | None = None, client: Any = None, tenant_id: int | None = None,
     ) -> None:
         self.auth_id = (auth_id or os.getenv("PLIVO_AUTH_ID") or "").strip()
         self.auth_token = (auth_token or os.getenv("PLIVO_AUTH_TOKEN") or "").strip()
@@ -33,6 +41,7 @@ class PlivoProvider:
             else raw_from_number
         )
         self._client = client
+        self.tenant_id = tenant_id
 
     @property
     def client(self) -> Any:
@@ -58,6 +67,8 @@ class PlivoProvider:
         self, *, to: str, answer_url: str, ring_url: str,
         hangup_url: str, fallback_url: str, time_limit_seconds: int,
     ) -> CreateCallResult:
+        machine_options = ({"machine_detection": "hangup", "machine_detection_time": 5000}
+                           if automatic_machine_hangup_enabled(self.tenant_id) else {})
         response = self.client.calls.create(
             from_=self.from_number,
             to_=to,
@@ -70,8 +81,7 @@ class PlivoProvider:
             fallback_url=fallback_url,
             fallback_method="POST",
             time_limit=time_limit_seconds,
-            machine_detection="hangup",
-            machine_detection_time=5000,
+            **machine_options,
         )
         request_id = str(_value(response, "request_uuid") or "")
         if not request_id:
