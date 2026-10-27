@@ -312,7 +312,11 @@ def finalize_call_log(
     )
     if transcript and not summary_is_reusable:
         try:
-            analysis_json = groq_service.analyze_conversation(transcript)
+            call_reference = log.get("created_at")
+            if isinstance(call_reference, str):
+                call_reference = datetime.datetime.fromisoformat(call_reference)
+            call_date = call_reference.date() if isinstance(call_reference, datetime.datetime) else call_reference
+            analysis_json = groq_service.analyze_conversation(transcript, call_date=call_date)
             provider_name = (
                 "groq" if groq_service.client is not None
                 else "openai" if (os.getenv("OPENAI_API_KEY") or "").strip()

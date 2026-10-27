@@ -139,3 +139,11 @@ class LatestCallRegressionTests(unittest.TestCase):
   from app.services.call_summary import build_call_summary
   full,_=build_call_summary({"customer_need":"Trip", "unresolved_requests":"Contact number not supplied; customer frustrated by deferrals"},"user: Give me contact details", "completed")
   self.assertIn("Contact number not supplied",full);self.assertIn("frustrated",full)
+
+ def test_relative_dates_use_call_date_for_historical_analysis(self):
+  from datetime import date
+  fake=MagicMock()
+  fake.chat.completions.create.return_value.choices=[MagicMock(message=MagicMock(content="{}"))]
+  with patch.object(groq_service,"client",fake):
+   groq_service.analyze_conversation("user: Call tomorrow",call_date=date(2026,10,27))
+  self.assertIn("2026-10-27",fake.chat.completions.create.call_args.kwargs["messages"][0]["content"])

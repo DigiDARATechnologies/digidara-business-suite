@@ -344,10 +344,10 @@ def _current_date_context(today: Optional[datetime.date] = None) -> str:
     return f"Today's real date is {resolved.isoformat()}. Use this as the reference point for every relative date the customer mentioned (e.g. \"next week\", \"tomorrow\", \"call me in September\") when computing followup_date and joining_date."
 
 
-def analyze_conversation(conversation_text: str):
+def analyze_conversation(conversation_text: str, call_date: Optional[datetime.date] = None):
     """Analyse a completed call with Groq, or OpenAI when Groq is disabled."""
     messages = [
-        {"role": "system", "content": f"{_current_date_context()}\n\n{ANALYSIS_PROMPT}"},
+        {"role": "system", "content": f"{_current_date_context(call_date)}\n\n{ANALYSIS_PROMPT}"},
         {"role": "user", "content": conversation_text},
     ]
     if client is not None:
