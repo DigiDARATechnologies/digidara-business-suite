@@ -70,7 +70,7 @@ class GreetingPreviewTests(unittest.IsolatedAsyncioTestCase):
    tts.speak=AsyncMock(side_effect=speak);self.assertEqual(language,"english");return tts
   with patch.object(preview,"voice_key",return_value=("google","voice")),patch.object(preview.google,"google_tts_enabled",return_value=True),patch.object(preview.google,"GoogleSpeechSession",side_effect=factory),patch.object(preview.realtime_prewarm,"_connect",new=AsyncMock(return_value=ws)),patch.object(preview,"resolve_realtime_model",return_value="configured-model"),patch.object(preview,"build_greeting_instruction",return_value="live greeting policy") as policy:
    result=await preview._render("Example Business","english","test-key")
-  policy.assert_called_once_with("english",{"name":"","investigated_course":"our services"},0,"Example Business")
+  policy.assert_called_once_with("english",{"name":""},0,"Example Business")
   self.assertEqual(json.loads(ws.send.call_args_list[1].args[0])["response"]["instructions"],"live greeting policy")
   self.assertEqual(base64.b64decode(result["audio_base64"])[:4],b"RIFF")
   tts.stop.assert_awaited_once()

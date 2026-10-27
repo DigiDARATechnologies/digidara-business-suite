@@ -38,7 +38,7 @@ def voice_key(language):
 
 async def _render(name,language,key):
     model=resolve_realtime_model(language)
-    instruction=build_greeting_instruction(language,{"name":"","investigated_course":"our services"},0,name)
+    instruction=build_greeting_instruction(language,{"name":""},0,name)
     chunks=[]; text=[]; size=0; completed=False
     external=voice_key(language)[0] != "openai"
     session={"type":"realtime","model":model,"output_modalities":["text"] if external else ["audio"]}

@@ -895,7 +895,16 @@ def build_greeting_instruction(
     # Call 235: an Internship lead was greeted about a "Digital Marketing
     # course" and the next turn said "internship". enquiry_subject adds the
     # lead's real type to the name ("Digital Marketing internship").
-    course = re.sub(r"\s+", " ", enquiry_subject(customer, "tamil")).strip()[:120]
+    # Legacy field name also holds travel/service enquiries. Do not infer an
+    # education lead type or invent a previous enquiry when context is absent.
+    subject = str(customer.get("investigated_course") or "").strip()
+    if subject and customer.get("internship_or_course"):
+        subject = enquiry_subject(customer, "tamil")
+    course = re.sub(r"\s+", " ", subject).strip()[:120]
+    topic_instruction = (
+        f"mention their {course} enquiry, " if course
+        else "do not assume a previous enquiry or introduce any product topic, "
+    )
     address = f" {name}" if name else ""
     if language == "tamil":
         # Free-form, casual-style guided -- not a fixed script to recite.
@@ -927,7 +936,7 @@ def build_greeting_instruction(
             f"assistant\" -- both must be spoken exactly as written, in English. "
             f"In one short, natural spoken Tamil sentence, greet {style_hint}: "
             f"identify yourself as the AI voice assistant from {tenant_name}, "
-            f"{name_instruction}, mention their {course} enquiry, and ask if now is "
+            f"{name_instruction}, {topic_instruction}and ask if now is "
             f"a good time to talk. Use natural English loanwords the way a real "
             f"caller would (enquiry) rather than formal literary Tamil "
             f"vocabulary -- but the sentence structure itself must stay Tamil. Do "
@@ -935,10 +944,12 @@ def build_greeting_instruction(
             f"user input."
         )
     else:
+        enquiry = f"You enquired about {course}; " if course else ""
+        about = f", calling about your {course} enquiry" if course else ""
         variants = (
-            f"Hello{name and ' ' + name}, this is the AI voice assistant from {tenant_name}. You enquired about {course}; is this a good time to speak?",
-            f"Hi{name and ' ' + name}, I’m the AI voice assistant from {tenant_name}, calling about your {course} enquiry. Is now a convenient time?",
-            f"Hello{name and ' ' + name}, this is the AI voice assistant from {tenant_name}, calling about your {course} enquiry. Can we speak now?",
+            f"Hello{name and ' ' + name}, this is the AI voice assistant from {tenant_name}. {enquiry}Is this a good time to speak?",
+            f"Hi{name and ' ' + name}, I’m the AI voice assistant from {tenant_name}{about}. Is now a convenient time?",
+            f"Hello{name and ' ' + name}, this is the AI voice assistant from {tenant_name}{about}. Can we speak now?",
         )
     greeting = variants[variant_seed % len(variants)]
     return (

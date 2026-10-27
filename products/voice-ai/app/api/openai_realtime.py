@@ -277,21 +277,6 @@ def _greeting_instruction(
                 else " Then ask one short open question about how you can help."
             )
         )
-    if language == "english":
-        name = (customer.get("name") or "Customer").strip()
-        # Call 235: name the lead's real type ("Digital Marketing internship"),
-        # not always "course".
-        course = (
-            enquiry_subject(customer, "tamil")
-            if customer.get("investigated_course")
-            else "AI and Machine Learning course"
-        ).strip()
-        return (
-            "Speak now. Say one short natural English greeting that clearly "
-            f"identifies you as the AI voice assistant from {tenant_name}, address "
-            f"{name}, mention their {course} enquiry, and ask whether this is "
-            "a good time to talk. Do not wait for user input."
-        )
     return build_greeting_instruction(
         language, customer, customer.get("id") or 0, tenant_name,
     )
