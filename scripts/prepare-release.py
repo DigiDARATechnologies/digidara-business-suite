@@ -29,6 +29,13 @@ def prepare(root, sha):
     for route in ROUTES:
         (root / route).mkdir(exist_ok=True)
         shutil.copy2(root / 'index.html', root / route / 'index.html')
+    for route in ('', *ROUTES, *PRODUCTS):
+        page = root / route / 'index.html'
+        html = page.read_text(encoding='utf-8')
+        canonical = '<link rel="canonical" href="https://bizdara.com' + ('/' + route if route else '/') + '"/>'
+        html = re.sub(r'<link\b[^>]*rel=["\']canonical["\'][^>]*>', '', html, flags=re.I)
+        html = html.replace('</head>', canonical + '</head>') if '</head>' in html else canonical + html
+        page.write_text(html, encoding='utf-8')
     validate(root)
     (root / 'VERSION').write_text(sha + '\n', encoding='utf-8')
     (root / 'release.json').write_text(json.dumps({'commit': sha, 'routes': ['', *ROUTES, *PRODUCTS]}, indent=2) + '\n', encoding='utf-8')

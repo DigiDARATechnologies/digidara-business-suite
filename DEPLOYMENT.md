@@ -11,7 +11,7 @@ No API keys, SSH secrets, backend restarts or Nginx reloads are needed.
 The helper validates the commit, fixed artifact directory, files and assets; serializes
 activations with flock; preserves the previous release and deployment metadata;
 copies into a new timestamped release (including old hashed assets for open browsers);
-and atomically switches `/www/wwwroot/digidaraaibusiness.com/current`.
+and atomically switches `/www/wwwroot/bizdara.com/current`.
 Both HTTPS domains, VERSION, HTML and referenced assets are checked against the artifact.
 The existing /automation redirect to automation.digidaraaibusiness.com is preserved.
 Failed health checks restore the previous symlink and fail the workflow.
@@ -48,3 +48,5 @@ Verification: suite-home and standalone CRM production builds passed. Browser ch
 of production output matched all h1/h2 headings against the live CRM root; verified
 /crm business links, CRM login/signup destinations, loaded images, no horizontal
 overflow at 1440/390 widths and no browser errors. Desktop screenshot reviewed.
+
+Main website migrated to bizdara.com; release storage and deployment base use /www/wwwroot/bizdara.com. Product subdomains still depend on the old domain until individually migrated.

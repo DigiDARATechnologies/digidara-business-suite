@@ -23,7 +23,8 @@ class ReleaseTests(unittest.TestCase):
         prepare.prepare(self.source,SHA)
     def test_routes_and_version(self):
         with patch.object(deploy,'WORKSPACE',self.source): deploy.validate(self.source,SHA)
-        self.assertEqual((self.source/'about/index.html').read_bytes(),(self.source/'index.html').read_bytes())
+        self.assertIn('https://bizdara.com/about', (self.source/'about/index.html').read_text())
+        self.assertIn('https://bizdara.com/', (self.source/'index.html').read_text())
     def test_missing_asset_blocks_activation(self):
         (self.source/'assets/app.js').unlink()
         with patch.object(deploy,'WORKSPACE',self.source),self.assertRaises(ValueError):deploy.validate(self.source,SHA)

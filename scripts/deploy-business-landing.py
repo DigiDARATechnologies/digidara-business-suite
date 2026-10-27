@@ -12,7 +12,7 @@ import sys
 import tempfile
 from urllib.parse import quote
 
-BASE = Path('/www/wwwroot/digidaraaibusiness.com')
+BASE = Path('/www/wwwroot/bizdara.com')
 WORKSPACE = Path('/home/gh-runner/actions-runner/_work/digidara-business-suite/digidara-business-suite/dist')
 ROUTES = ('', 'about', 'contact', 'solutions', 'story', 'ai-people-management',
           'ai-finance', 'help', 'privacy', 'terms', 'crm', 'voiceai', 'automation', 'people', 'finance')
@@ -50,7 +50,7 @@ def fetch(host, path):
         '--resolve', f'{host}:443:127.0.0.1', f'https://{host}/{quote(path, safe="/?=&%")}'])
 
 def smoke(release, sha):
-    for host in ('digidaraaibusiness.com', 'www.digidaraaibusiness.com'):
+    for host in ('bizdara.com', 'www.bizdara.com'):
         if fetch(host, f'VERSION?release={sha}').decode().strip() != sha:
             raise ValueError('Live VERSION mismatch')
         for route in ROUTES:
