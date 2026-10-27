@@ -58,7 +58,7 @@ def smoke(release, sha):
                 headers = subprocess.check_output(['curl', '--fail', '--silent', '--show-error', '--head',
                     '--connect-timeout', '5', '--max-time', '20', '--resolve', f'{host}:443:127.0.0.1',
                     f'https://{host}/automation']).decode().lower()
-                if 'location: https://automation.digidaraaibusiness.com' not in headers:
+                if 'location: https://automation.bizdara.com' not in headers:
                     raise ValueError('Existing Automation redirect changed')
                 continue
             expected = (release / route / 'index.html').read_bytes()

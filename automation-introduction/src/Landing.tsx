@@ -1,6 +1,6 @@
 "use client";
 
-const APP_URL = import.meta.env.VITE_AUTOMATION_APP_URL || "https://automation.digidaraaibusiness.com";
+const APP_URL = import.meta.env.VITE_AUTOMATION_APP_URL || "https://automation.bizdara.com";
 function Link({ href, children, ...props }: any) {
  return <a href={href.startsWith("/") ? `${APP_URL}${href}` : href} {...props}>{children}</a>;
 }

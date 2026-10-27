@@ -37,7 +37,7 @@ const faqs = [
 
 /* ── Component ────────────────────────────────────────────────── */
 export function LandingPage() {
-  const appUrl = import.meta.env.VITE_VOICE_APP_URL || "https://voiceai.digidaraaibusiness.com";
+  const appUrl = import.meta.env.VITE_VOICE_APP_URL || "https://voiceai.bizdara.com";
   const navigate = (path: string) => window.location.assign(`${appUrl}${path}`);
   const [dark, setDark]       = useState(() => localStorage.getItem("digidara-voice-intro-theme") === "dark");
   const loggedIn = false;

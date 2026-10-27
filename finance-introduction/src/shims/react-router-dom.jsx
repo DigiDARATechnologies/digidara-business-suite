@@ -1,6 +1,6 @@
 // The copied Finance home components use react-router <Link to="/login">.
 // Here those routes live on the Finance app's own domain, so links go there.
-const APP_URL = import.meta.env.VITE_FINANCE_APP_URL || "https://finance.digidaraaibusiness.com";
+const APP_URL = import.meta.env.VITE_FINANCE_APP_URL || "https://finance.bizdara.com";
 
 export function Link({ to = "/", children, ...props }) {
   const href = typeof to === "string" && to.startsWith("#") ? to : `${APP_URL}${to}`;

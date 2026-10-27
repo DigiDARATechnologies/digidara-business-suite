@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Sun, Moon, Menu, X, ChevronDown, ChevronRight, ArrowRight } from 'lucide-react'
 import { BRAND, SOLUTIONS, PRODUCTS, UPCOMING } from '../data'
-const CRM_APP_URL = 'https://crm.digidaraaibusiness.com'
+const CRM_APP_URL = 'https://crm.bizdara.com'
 
 // Categories shown in the Products mega menu
 const MEGA_CATS = [

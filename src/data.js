@@ -58,7 +58,7 @@ export const BRAND = {
 export const PRODUCTS = [
   {
     id: 'chatbot',
-    url: 'https://automation.digidaraaibusiness.com/website-ai-chatbot',
+    url: 'https://automation.bizdara.com/website-ai-chatbot',
     cta: 'Build a chatbot',
     icon: Bot,
     name: 'Website AI Chatbot',
@@ -74,7 +74,7 @@ export const PRODUCTS = [
   },
   {
     id: 'whatsapp',
-    url: 'https://automation.digidaraaibusiness.com/whatsapp-ai-automation',
+    url: 'https://automation.bizdara.com/whatsapp-ai-automation',
     cta: 'Automate WhatsApp',
     icon: MessageCircle,
     name: 'WhatsApp AI Automation',
@@ -90,7 +90,7 @@ export const PRODUCTS = [
   },
   {
     id: 'instagram',
-    url: 'https://automation.digidaraaibusiness.com/instagram-ai-automation',
+    url: 'https://automation.bizdara.com/instagram-ai-automation',
     cta: 'Automate Instagram',
     icon: Instagram,
     name: 'Instagram AI Automation',
@@ -106,7 +106,7 @@ export const PRODUCTS = [
   },
   {
     id: 'messenger',
-    url: 'https://automation.digidaraaibusiness.com/facebook-messenger-ai-automation',
+    url: 'https://automation.bizdara.com/facebook-messenger-ai-automation',
     cta: 'Automate Messenger',
     icon: Facebook,
     name: 'Messenger AI Automation',

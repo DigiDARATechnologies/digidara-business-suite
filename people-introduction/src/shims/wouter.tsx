@@ -1,7 +1,7 @@
-// The copied People Navbar uses wouter. On digidaraaibusiness.com/people the
+// The copied People Navbar uses wouter. On bizdara.com/people the
 // page is "/" and app routes (employee/admin login) live on the People app's domain.
 import type { AnchorHTMLAttributes } from "react";
-const APP_URL = import.meta.env.VITE_PEOPLE_APP_URL || "https://people.digidaraaibusiness.com";
+const APP_URL = import.meta.env.VITE_PEOPLE_APP_URL || "https://people.bizdara.com";
 
 export function Link({ href = "/", children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) {
   const target = href.startsWith("#") ? href : `${APP_URL}${href}`;

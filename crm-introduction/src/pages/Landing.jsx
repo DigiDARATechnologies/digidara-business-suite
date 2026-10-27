@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-const CRM_APP_URL = "https://crm.digidaraaibusiness.com";
+const CRM_APP_URL = "https://crm.bizdara.com";
 function Link({ to, children, ...props }) {
   return <a href={to.startsWith("/") ? `${CRM_APP_URL}${to}` : to} {...props}>{children}</a>;
 }

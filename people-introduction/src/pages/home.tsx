@@ -43,7 +43,7 @@ export default function Home() {
 
     setLoading(true);
     try {
-      const res = await fetch(`${import.meta.env.VITE_PEOPLE_APP_URL || "https://people.digidaraaibusiness.com"}/api/contact`, {
+      const res = await fetch(`${import.meta.env.VITE_PEOPLE_APP_URL || "https://people.bizdara.com"}/api/contact`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData)
