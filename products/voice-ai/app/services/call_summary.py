@@ -70,11 +70,11 @@ def _shorten(text: str, limit: int = 300) -> str:
 def _fallback_next_action(customer_turns: list[str]) -> str:
     joined = " ".join(customer_turns).casefold()
     if "visit" in joined:
-        return "Share the location and arrange course counselling when the customer visits."
+        return "Review the requested visit details with this workspace's team."
     if "contact" in joined or "team" in joined:
-        return "The counselling team should provide batch, fee, and enrolment details when contacted."
+        return "The team should review the customer's requested information."
     if "callback" in joined or "call back" in joined:
-        return "A counsellor should call back and confirm the requested course details."
+        return "Review the callback request and the requested details; scheduling is not confirmed."
     return "No confirmed follow-up was captured; review the call before scheduling the next contact."
 
 

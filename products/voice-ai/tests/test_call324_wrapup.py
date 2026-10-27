@@ -26,7 +26,7 @@ class WrapUpTests(unittest.TestCase):
 class ConfirmedTopicsTests(unittest.TestCase):
     def test_campaign_topics_count_as_confirmed(self):
         self.assertIn("confirmed தான்", build_response_instruction("tamil", "Prompt Engineering-ல என்ன சொல்லித் தருவீங்க"))
-        self.assertIn("never repeat that counsellor", build_response_instruction("english", "what do you teach in prompt engineering"))
+        self.assertIn("never repeat that representative", build_response_instruction("english", "what do you teach in prompt engineering"))
 
 
 if __name__ == "__main__":

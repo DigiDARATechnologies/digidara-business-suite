@@ -525,6 +525,9 @@ def init_db():
         "started_at": "TIMESTAMP NULL",
         "answered_at": "TIMESTAMP NULL",
         "completed_at": "TIMESTAMP NULL",
+        "followup_time": "VARCHAR(5) NULL",
+        "followup_timezone": "VARCHAR(64) NULL",
+        "followup_status": "VARCHAR(20) NULL",
         "receptionist_id": "INT NULL",
         # Set to 'inbound' by app/api/plivo.py for a receptionist-answered
         # call; every other call (manual, campaign, sheet-driven) keeps the

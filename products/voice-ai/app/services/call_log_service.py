@@ -115,7 +115,7 @@ def bind_provider_call(
     cursor = conn.cursor()
     cursor.execute(
         """UPDATE call_logs SET provider_call_id=%s, call_sid=%s,
-           provider_status=COALESCE(%s,provider_status)
+           provider_status=CASE WHEN status IN ('completed','busy','no-answer','canceled','failed') THEN status ELSE COALESCE(%s,provider_status) END
            WHERE correlation_id=%s""",
         (call_id, call_id, provider_status, correlation_id),
     )
@@ -179,8 +179,10 @@ def update_call_log_status(conn: Any, call_sid: str, status: str) -> Optional[Di
            started_at=COALESCE(started_at,IF(%s IN ('initiated','queued','ringing','in-progress'),NOW(),NULL)),
            answered_at=COALESCE(answered_at,IF(%s IN ('answered','in-progress'),NOW(),NULL)),
            provider_status=%s
-           WHERE provider_call_id=%s OR provider_request_id=%s OR call_sid=%s""",
-        (status, status, status.lower(), status.lower(), status, call_sid, call_sid, call_sid)
+           WHERE (provider_call_id=%s OR provider_request_id=%s OR call_sid=%s)
+           AND (status NOT IN ('completed','busy','no-answer','canceled','failed')
+                OR %s IN ('completed','busy','no-answer','canceled','failed'))""",
+        (status, status, status.lower(), status.lower(), status, call_sid, call_sid, call_sid, status.lower())
     )
     conn.commit()
     
@@ -256,8 +258,8 @@ def finalize_call_log(
     elif transcript is None:
         # Retrieve conversation history since the call started
         cursor.execute(
-            "SELECT speaker, message FROM conversations WHERE customer_id = %s AND timestamp >= %s ORDER BY id ASC",
-            (customer_id, created_at)
+            "SELECT cv.speaker, cv.message FROM conversations cv JOIN customers cu ON cu.id=cv.customer_id WHERE cv.customer_id=%s AND cu.tenant_id=%s AND cv.timestamp >= %s AND (cv.call_sid=%s OR cv.call_sid IS NULL) ORDER BY cv.id ASC",
+            (customer_id, log["tenant_id"], created_at, call_sid)
         )
         conversations = cursor.fetchall()
 
@@ -347,9 +349,29 @@ def finalize_call_log(
         except Exception as e:
             print("Failed to generate summary:", e)
 
+    from app.services.followup_details import validate_followup_details
+    callback_reference = log.get("created_at")
+    if isinstance(callback_reference, str):
+        try: callback_reference = datetime.datetime.fromisoformat(callback_reference)
+        except ValueError: callback_reference = None
+    callback_details = validate_followup_details(analysis_dict, now=callback_reference)
+    if analysis_dict.get("callback_requested") is False:
+        followup_required = False
+        followup_date = None
+    if callback_details["status"] == "requested":
+        followup_required = True
+        followup_date = callback_details["date"]
+        cursor.execute(
+            "UPDATE call_logs SET followup_time=%s,followup_timezone=%s,followup_status=%s WHERE id=%s AND tenant_id=%s",
+            (callback_details["time"],callback_details["timezone"],"requested",log["id"],log["tenant_id"]),
+        )
     summary, quick_summary = build_call_summary(
         analysis_dict, transcript or "", status, failure_reason
     )
+    if callback_details["status"] == "requested":
+        callback_label = "Callback requested (not a booked appointment)"
+        when = " ".join(x for x in (callback_details["date"],callback_details["time"],callback_details["timezone"] if callback_details["date"] else None) if x)
+        summary += "\n" + callback_label + (": " + when if when else "; time not confirmed.")
     # Calendar booking is a durable Voice-owned outcome. Preserve it alongside
     # (rather than instead of) the generated call summary during finalization.
     cursor.execute(
@@ -374,6 +396,7 @@ def finalize_call_log(
                lead_score = %s, lead_status = %s, qualification = %s,
                followup_required = %s, followup_date = %s, joining_date = %s,
                reminder_consent = %s, reminder_call_date = %s,
+               provider_status=CASE WHEN status IN ('completed','busy','no-answer','canceled','failed') THEN status ELSE provider_status END,
                completed_at=CASE WHEN %s IN ('completed','busy','no-answer','canceled','failed') THEN NOW() ELSE completed_at END
            WHERE call_sid = %s""",
         (status, status, duration, transcript, summary, quick_summary,

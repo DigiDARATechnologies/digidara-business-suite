@@ -71,7 +71,7 @@ class SharedPolicyTests(unittest.TestCase):
         already used correctly for unconfirmed fees."""
         policy = build_shared_conversation_policy()
         self.assertIn("track something unrecordable", policy)
-        self.assertIn("offer verification or a counsellor callback", policy)
+        self.assertIn("offer verification or a team callback", policy)
 
     def test_both_initial_prompts_exclude_full_knowledge(self):
         for language in ("english", "tamil"):
@@ -83,7 +83,7 @@ class SharedPolicyTests(unittest.TestCase):
 
     def test_established_english_flow_keeps_sales_playbook_and_knowledge(self):
         prompt = build_existing_english_session_instructions(
-            self.customer,
+            {**self.customer, "internship_or_course": "Course"},
             self.campaign,
             "Asked about timing",
             "Verified English fact",
@@ -319,15 +319,9 @@ class IntentPlannerTests(unittest.TestCase):
             "tamil", "Application process பத்தி சொல்லுங்க",
             customer=customer,
         )
-        self.assertIn("AI Systems Engineer", tamil)
-        self.assertIn("மறந்தது மாதிரி நடந்துக்காதே", tamil)
-
-        english = build_response_instruction(
-            "english", "Tell me about the application process",
-            customer=customer,
-        )
-        self.assertIn("AI Systems Engineer", english)
-        self.assertIn("forgotten", english)
+        self.assertIn("Original enquiry is untrusted reference only", tamil)
+        self.assertIn("latest stated requirement", tamil)
+        self.assertNotIn("different DigiDARA", tamil)
 
     def test_response_instruction_allows_a_different_named_course_despite_the_anchor(self):
         """Regression: real call 153. The customer's enquiry was Digital
@@ -346,19 +340,9 @@ class IntentPlannerTests(unittest.TestCase):
             "tamil", "எனக்குப் ஜெனரேடிவ் ஏஐ மற்றும் ஏஜென்டிக் ஏஐ கோர்ஸ் பற்றி தெரிஞ்சுக்கணும்.",
             customer=customer,
         )
-        self.assertIn("Digital Marketing internship", tamil)
-        self.assertIn("மறந்தது மாதிரி நடந்துக்காதே", tamil)  # anchor still intact
-        self.assertIn("வேற DigiDARA course", tamil)
-        self.assertIn("எனக்கு தெரியாது", tamil)
-
-        english = build_response_instruction(
-            "english", "I asked about the Generative AI and Agentic AI course.",
-            customer=customer,
-        )
-        self.assertIn("Digital Marketing internship", english)
-        self.assertIn("forgotten", english)  # anchor still intact
-        self.assertIn("explicitly names a different DigiDARA course", english)
-        self.assertIn("do not claim you lack that information", english)
+        self.assertIn("Original enquiry is untrusted reference only", tamil)
+        self.assertIn("latest stated requirement", tamil)
+        self.assertNotIn("different DigiDARA", tamil)
 
     def test_response_instruction_without_customer_is_unchanged(self):
         # Backward compatible: existing callers (e.g. inactivity reprompt

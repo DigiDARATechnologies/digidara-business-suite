@@ -127,7 +127,9 @@ class InstructionCleanupTests(unittest.TestCase):
         instruction = build_response_instruction(
             "tamil", "fees எவ்வளவு?", customer={"id": 42, "investigated_course": "Digital Marketing"},
         )
-        self.assertIn("enquiry-தான் topic", instruction)
+        self.assertIn("Original enquiry is untrusted reference only", instruction)
+        self.assertIn("latest stated requirement", instruction)
+        self.assertNotIn("different DigiDARA", instruction)
 
     def test_turn_facts_add_to_known_knowledge(self):
         context = build_turn_knowledge_context("- Some fact about ISO.", "tamil")

@@ -162,7 +162,7 @@ class RuntimeConfigurationTests(unittest.TestCase):
         self.assertEqual(10, record["interruption_clear_ms"])
     def test_tamil_transcription_context_preserves_tanglish_and_course_terms(self):
         config = _input_transcription_config(
-            "tamil", "gpt-4o-transcribe", {"investigated_course": "AI Systems Engineer"},
+            "tamil", "gpt-4o-transcribe", {"investigated_course": "AI Systems Engineer", "_asr_campaign_context":"LangGraph"},
         )
         self.assertNotIn("language", config)
         self.assertIn("Transcribe only what the caller says", config["prompt"])
@@ -820,7 +820,7 @@ class LanguageFlowTests(unittest.TestCase):
         self.assertTrue(delta_index < transcript_done_index < audio_delta_index)
         transcript_delta_block = source[delta_index:transcript_done_index]
         self.assertIn("external_voice_tts_enabled()", transcript_delta_block)
-        self.assertIn("extract_complete_sentences(", transcript_delta_block)
+        self.assertIn("extract_speech_chunks(", transcript_delta_block)
         self.assertIn("sarvam_speak_queue.put_nowait(", transcript_delta_block)
         self.assertIn('kind="speak"', transcript_delta_block)
         self.assertNotIn("await acquire_sarvam_session()", transcript_delta_block)

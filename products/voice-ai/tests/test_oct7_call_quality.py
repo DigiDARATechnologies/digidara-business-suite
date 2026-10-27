@@ -67,7 +67,7 @@ class SingleCourseTests(unittest.TestCase):
     def test_named_course_rule_in_turn_and_session_instructions(self):
         source = inspect.getsource(policy)
         self.assertIn("talk only about that", source)
-        self.assertIn("Asked about one course? Discuss only it.", policy.build_english_language_policy())
+        self.assertIn("Asked about one product or service? Discuss only it.", policy.build_english_language_policy())
         self.assertIn("மத்த courses list பண்ணாதே", source)
 
 

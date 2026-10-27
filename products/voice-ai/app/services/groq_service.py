@@ -289,14 +289,16 @@ Required fields:
   "status": "completed",
   "next_action": "A factual agreed next step, or No confirmed follow-up was captured",
   "followup_date": "YYYY-MM-DD or N/A",
+  "followup_time": "HH:MM in 24-hour business time or N/A",
+  "callback_requested": false,
   "joining_date": "YYYY-MM-DD or N/A",
   "reminder_consent": "yes or no or not_asked",
   "reminder_days_before": 1
 }
 
 Lead scoring rules — be precise:
-- lead_score 80-100 → qualification "hot": Customer explicitly confirmed joining date OR said "yes I want to join" with a specific timeline
-- lead_score 50-79 → qualification "warm": Showed genuine interest, asked detailed questions about course/fee, no firm date yet
+- lead_score 80-100 → qualification "hot": Customer explicitly confirmed a purchase, booking, enrolment or service commitment with a specific timeline
+- lead_score 50-79 → qualification "warm": Showed genuine interest, asked detailed questions about the offered products/services/prices, no firm date yet
 - lead_score 20-49 → qualification "cold": Lukewarm, hesitant, needs more convincing, asked for callback without commitment
 - lead_score 0-19 → qualification "unqualified": Not interested, wrong number, didn't engage, busy and hung up
 - Do not default to "cold" just because the call ended without a firm date. A customer who asked several substantive questions and engaged without hesitation or objection is "warm", even if they end the call politely without committing. Reserve "cold" for calls where the customer actually showed hesitation, reluctance, or needed convincing.
@@ -315,9 +317,11 @@ Rules:
 - Base lead_score strictly on what the customer actually said — do not guess
 - Ignore greetings, AI disclosures, and repeated assistant sales text when summarizing
 - Focus on the customer's questions, answers received, interest, objections, decision, and next action
-- For Tamil/Tanglish transcripts, write the operational summary in clear English while preserving names and course terms
+- For Tamil/Tanglish transcripts, write the operational summary in clear English while preserving names and the workspace's actual product/service terms
 - Never use vague summaries such as "call completed successfully" without saying what was discussed
 - Produce enough factual detail for 3-4 simple History lines: customer need, discussion, outcome, and next action
+- joining_date is only an explicitly agreed enrolment/joining date, never a holiday departure, hotel stay or callback date.
+- Keep event/travel dates separate from callback dates and times. callback_requested is true only when the customer explicitly requests or agrees to a callback; an assistant promise alone is not consent. Save only the final agreed callback date/time; do not replace an unknown time. A callback request is not an executed or booked appointment. Use this business context, never add courses/counselling for unrelated businesses.
 - Never invent a callback, joining date or appointment. A polite goodbye is not callback consent.
 - Never put N/A, null, unknown or YYYY-MM-DD placeholders inside next_action. Mention a date only if explicitly agreed in the transcript and present in followup_date/joining_date.
 """

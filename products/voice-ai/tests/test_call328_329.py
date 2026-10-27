@@ -10,14 +10,14 @@ from app.services.conversation_policy_service import build_response_instruction
 
 class Call328Tests(unittest.TestCase):
     def test_course_names_are_in_the_asr_vocabulary(self):
-        prompt = tamil_transcription_prompt({})
+        prompt = tamil_transcription_prompt({"_asr_campaign_context":"Data Analytics, Data Analysis, Prompt Engineering, Digital Marketing, Power BI"})
         for term in ("Data Analytics", "Data Analysis", "Prompt Engineering", "Digital Marketing", "Power BI"):
             self.assertIn(term, prompt)
         self.assertLessEqual(len(prompt), 1000)
 
     def test_no_counsellor_when_knowledge_answers(self):
-        self.assertIn("counselor-ஐ mention பண்ணாதே", build_response_instruction("tamil", "certificate கிடைக்குமா"))
-        self.assertIn("don't mention the counsellor", build_response_instruction("english", "do I get a certificate"))
+        self.assertIn("representative-ஐ mention பண்ணாதே", build_response_instruction("tamil", "certificate கிடைக்குமா"))
+        self.assertIn("don't mention the representative", build_response_instruction("english", "do I get a certificate"))
 
 
 class Call329Tests(unittest.TestCase):

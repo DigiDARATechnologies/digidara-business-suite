@@ -46,6 +46,9 @@ export type CampaignPayload = Omit<Campaign, "id" | "call_direction" | "phone_nu
   Partial<Pick<Campaign, "call_direction" | "phone_number">>;
 
 export interface CallLog {
+  followup_time?: string | null;
+  followup_timezone?: string | null;
+  followup_status?: "requested" | null;
   id: number;
   customer_id?: number | null;
   campaign_id?: number | null;

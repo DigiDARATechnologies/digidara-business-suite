@@ -34,7 +34,7 @@ class AcknowledgementTests(unittest.TestCase):
     def test_does_not_ask_anything_else_twice(self):
         prev = "சரி, counselor callback-ல் confirm பண்ணிக்கலாம். வேற ஏதாவது தெரிஞ்சுக்கணுமா?"
         text = build_response_instruction("tamil", "சரி", previous_answer=prev)
-        self.assertIn("திரும்ப", text)
+        self.assertIn("Do not repeat", text)
         self.assertNotIn("'வேற ஏதாவது தெரிஞ்சுக்கணுமா?' மாதிரி ஒரு short", text)
 
     def test_first_ok_still_offers_help(self):
