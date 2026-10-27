@@ -96,12 +96,12 @@ def subscription():
 @bp.post("/test-upgrade")
 @admin_required
 def test_upgrade():
-    """Temporarily enable Premium for an explicitly configured test server."""
+    """Temporarily enable Platinum for an explicitly configured test server."""
     if not razorpay_service.test_upgrade_enabled():
         return jsonify({"message": "Testing upgrades are disabled on this server."}), 403
     payload = request.get_json(silent=True) or {}
     if payload.get("plan_code") != "premium":
-        return jsonify({"message": "Only Premium test access is supported."}), 400
+        return jsonify({"message": "Only Platinum test access is supported."}), 400
     tenant = db.session.get(Tenant, current_tenant_id())
     tenant.plan_code = "premium"
     tenant.subscription_status = "testing"
@@ -110,7 +110,7 @@ def test_upgrade():
     log_activity(current_user().id, "billing_test_premium_enabled", "subscription", None, "premium")
     db.session.commit()
     return jsonify({
-        "message": "Premium test access is enabled. It will be disabled automatically when Razorpay is configured.",
+        "message": "Platinum test access is enabled. It will be disabled automatically when Razorpay is configured.",
         "plan_code": "premium",
         "status": "testing",
     })
@@ -480,7 +480,8 @@ def add_seats():
         tenant.id,
         "billing_renewal",
         "Employee seats added",
-        f"{additional_users} employee seat{'s were' if additional_users != 1 else ' was'} added at ₹299 per user/month. "
+        f"{additional_users} CRM license{'s were' if additional_users != 1 else ' was'} added at "
+        f"₹{catalog['extra_user_paise'] // 100:,} per license/month. "
         f"The workspace now has {catalog['users'] + total_extra_users} seats and renews on {renewal_text}.",
     )
     db.session.add_all([subscription_row, tenant])
@@ -558,7 +559,8 @@ def webhook():
                 "billing_renewal",
                 "Employee seats renewed",
                 f"{sub.extra_user_count} additional employee seat{'s' if sub.extra_user_count != 1 else ''} "
-                f"at ₹299 per user/month renewed successfully. Next renewal: {renewal_text}.",
+                f"at ₹{plan_service.PLANS[sub.plan_code]['extra_user_paise'] // 100:,} per license/month "
+                f"renewed successfully. Next renewal: {renewal_text}.",
             )
     elif status in _STATUS and tenant.plan_code == sub.plan_code:
         other_active = CrmSubscription.query.filter(

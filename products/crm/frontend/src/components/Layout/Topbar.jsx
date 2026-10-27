@@ -192,6 +192,19 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
     }
   };
 
+  const removeProfilePhoto = async () => {
+    setProfileUploading(true);
+    try {
+      const { data } = await api.put("/auth/profile-photo", { avatar_url: null });
+      updateCurrentUser(data);
+      setProfileToast({ type: "success", message: "Profile photo removed." });
+    } catch (error) {
+      setProfileToast({ type: "error", message: error.response?.data?.message || "Profile photo could not be removed." });
+    } finally {
+      setProfileUploading(false);
+    }
+  };
+
   const changePassword = async (event) => {
     event.preventDefault();
     if (passwordForm.new_password !== passwordForm.password_confirmation) {
@@ -326,7 +339,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
         <div className="profile-dialog">
           <section className="profile-dialog-hero">
             <ProfileAvatar user={user} className="profile-dialog-avatar" />
-            <div><h3>{user.name}</h3><p>{user.role_label || "CRM user"} · {user.tenant?.name || "CRM workspace"}</p><button className="btn ghost" type="button" disabled={profileUploading} onClick={() => profileInputRef.current?.click()}><IconCamera size={16} />{profileUploading ? "Uploading..." : "Change profile photo"}</button></div>
+            <div><h3>{user.name}</h3><p>{user.role_label || "CRM user"} · {user.tenant?.name || "CRM workspace"}</p><div className="profile-photo-actions"><button className="btn ghost" type="button" disabled={profileUploading} onClick={() => profileInputRef.current?.click()}><IconCamera size={16} />{profileUploading ? "Updating..." : "Change profile photo"}</button>{user.avatar_url && <button className="btn ghost profile-photo-remove" type="button" disabled={profileUploading} onClick={removeProfilePhoto}>Remove photo</button>}</div><small className="profile-photo-help">PNG, JPG or WebP. Large photos are resized automatically.</small></div>
           </section>
           <dl className="profile-detail-grid">
             <div><dt>Full name</dt><dd>{user.name || "—"}</dd></div>

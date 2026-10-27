@@ -626,7 +626,7 @@ export default function Settings() {
       {tab === "permissions" && mayManage && (!createRoleRequested || !hasCustomRoles || !isAdministrator) && (
         <div className="permission-workspace">
           <aside className="role-selector">
-            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3>{isAdministrator && (hasCustomRoles ? <Link className="btn primary role-settings-add" to="/settings?tab=permissions&create_role=1">+ Add role</Link> : <Link className="btn primary role-settings-add" to="/settings?tab=billing&upgrade=custom_roles">+ Add role · Premium</Link>)}</div>
+            <div><span className="eyebrow">Access roles</span><h3>Choose a role</h3>{isAdministrator && (hasCustomRoles ? <Link className="btn primary role-settings-add" to="/settings?tab=permissions&create_role=1">+ Add role</Link> : <Link className="btn primary role-settings-add" to="/settings?tab=billing&upgrade=custom_roles">+ Add role · Platinum</Link>)}</div>
             <div className="role-selector-list">
               {visiblePermissionRoles.map((role) => (
                 <button key={role.key} className={selectedRole === role.key ? "active" : ""} onClick={() => setSelectedRole(role.key)}>

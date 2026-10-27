@@ -127,7 +127,7 @@ def update_tenant(tenant_id):
     if "plan_code" in data:
         code = str(data["plan_code"] or "").strip().lower()
         if code not in plan_service.PLANS:
-            return jsonify({"message": "Select Basic, Pro or Premium."}), 400
+            return jsonify({"message": "Select Basic, Pro or Platinum."}), 400
         tenant.plan_code = code
         changed["plan_code"] = code
     if "subscription_status" in data:
@@ -146,9 +146,9 @@ def update_tenant(tenant_id):
         try:
             extra_users = int(data["extra_user_count"])
         except (TypeError, ValueError):
-            return jsonify({"message": "Extra users must be a whole number."}), 400
+            return jsonify({"message": "Additional licenses must be a whole number."}), 400
         if extra_users < 0 or extra_users > 1000:
-            return jsonify({"message": "Extra users must be between 0 and 1000."}), 400
+            return jsonify({"message": "Additional licenses must be between 0 and 1000."}), 400
         tenant.extra_user_count = extra_users
         changed["extra_user_count"] = extra_users
     if "billing_exempt" in data:

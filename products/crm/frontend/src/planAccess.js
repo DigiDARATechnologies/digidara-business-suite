@@ -13,7 +13,7 @@ const NEXT_PLAN = {
 const PLAN_NAMES = {
   starter: "Basic",
   pro: "Pro",
-  premium: "Premium",
+  premium: "Platinum",
 };
 
 export function nextPlanCode(subscription) {

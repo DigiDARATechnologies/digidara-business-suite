@@ -2016,6 +2016,9 @@ body { background: radial-gradient(circle at 85% 0%, rgba(201,162,74,.1), transp
 .profile-dialog { display:grid; gap:20px; }
 .profile-dialog-hero { display:flex; align-items:center; gap:18px; padding:18px; border:1px solid var(--border); border-radius:14px; background:linear-gradient(135deg,var(--primary-light),var(--surface-raised)); }
 .profile-dialog-avatar { width:76px; height:76px; flex:0 0 auto; font-size:22px; }
+.profile-photo-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.profile-photo-remove { color:var(--danger); }
+.profile-photo-help { display:block; margin-top:7px; color:var(--muted); font-size:12px; }
 .profile-dialog-hero>div { display:grid; gap:5px; min-width:0; }
 .profile-dialog-hero h3,.profile-password-heading h3 { margin:0; color:var(--ink); }
 .profile-dialog-hero p,.profile-password-heading p { margin:0; color:var(--text2); font-size:12px; line-height:1.45; }

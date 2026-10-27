@@ -7,7 +7,7 @@ import Card from "../components/UI/Card.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import HoverExplanation from "../components/UI/HoverExplanation.jsx";
 
-const PLAN_NAMES = { starter: "Basic", pro: "Pro", premium: "Premium" };
+const PLAN_NAMES = { starter: "Basic", pro: "Pro", premium: "Platinum" };
 const STATUS_TONES = { active: "teal", trialing: "amber", exempt: "teal", expired: "red", cancelled: "red", halted: "red", past_due: "amber" };
 
 function localDateTime(value) {
@@ -229,8 +229,8 @@ export default function SuperAdmin() {
             <label><span>CRM plan</span><select value={draft.plan_code} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, plan_code: event.target.value })}>{plans.map((plan) => <option value={plan.code} key={plan.code}>{plan.name}</option>)}</select></label>
             <label><span>Access status</span><select value={draft.subscription_status} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, subscription_status: event.target.value })}><option value="trialing">Trial</option><option value="active">Active</option><option value="past_due">Payment due</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="halted">Payment failed</option></select></label>
             <label><span>Expiration</span><input type="datetime-local" value={draft.current_period_end} disabled={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, current_period_end: event.target.value })} /></label>
-            <label><span>Extra users</span><input type="number" min="0" max="1000" value={draft.extra_user_count} onChange={(event) => setDraft({ ...draft, extra_user_count: event.target.value })} /></label>
-            <label className="tenant-exemption"><input type="checkbox" checked={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, billing_exempt: event.target.checked })} /><span><strong>Internal-company exemption</strong><small>Grants full Premium access without expiration.</small></span></label>
+            <label><span>Additional licenses</span><input type="number" min="0" max="1000" value={draft.extra_user_count} onChange={(event) => setDraft({ ...draft, extra_user_count: event.target.value })} /></label>
+            <label className="tenant-exemption"><input type="checkbox" checked={draft.billing_exempt} onChange={(event) => setDraft({ ...draft, billing_exempt: event.target.checked })} /><span><strong>Internal-company exemption</strong><small>Grants full Platinum access without expiration.</small></span></label>
             {draft.billing_exempt && <label className="wide"><span>Exemption reason</span><input value={draft.billing_exemption_reason} onChange={(event) => setDraft({ ...draft, billing_exemption_reason: event.target.value })} /></label>}
             <div className="tenant-plan-actions wide"><Button disabled={Boolean(busy)}>{busy === "save" ? "Saving..." : "Save plan & access"}</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(3)}>Extend 3 days</Button><Button type="button" variant="secondary" disabled={Boolean(busy) || selected.billing_exempt} onClick={() => extend(30)}>Extend 30 days</Button><button type="button" className="danger-btn" disabled={Boolean(busy) || selected.billing_exempt} onClick={expire}>Expire now</button></div>
           </form>
