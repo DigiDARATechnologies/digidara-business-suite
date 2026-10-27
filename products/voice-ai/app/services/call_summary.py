@@ -161,4 +161,10 @@ def build_call_summary(
         summary = fallback_full
     if len(quick) < 8 or quick.startswith("{"):
         quick = outcome or fallback_quick
-    return summary[:4000], quick[:180]
+    # Analysis sees conversation only, not an appointment tool result.
+    # Appointment confirmations are appended separately by the caller.
+    def request_wording(text):
+        text = re.sub(r"(?i)\b(scheduled|arranged|booked|set|confirmed)\s+(a\s+)?callback\b", "requested a callback", text)
+        text = re.sub(r"(?i)\bcallback\s+(?:was\s+|is\s+)?(scheduled|arranged|booked|set|confirmed)\b", "callback requested", text)
+        return text
+    return request_wording(summary)[:4000], request_wording(quick)[:180]

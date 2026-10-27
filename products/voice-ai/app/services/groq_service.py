@@ -283,9 +283,10 @@ Required fields:
   "outcome": "One short detail stating interest, objection, decision, or call result",
   "summary": "A concise factual compatibility summary of the complete call",
   "quick_summary": "One specific sentence under 120 characters describing the customer and outcome",
-  "lead_score": 85,
+  "lead_score": 0,
   "lead_status": "interested",
-  "qualification": "hot",
+  "qualification": "unqualified",
+  "commitment_evidence": null,
   "status": "completed",
   "next_action": "A factual agreed next step, or No confirmed follow-up was captured",
   "followup_date": "YYYY-MM-DD or N/A",
@@ -314,6 +315,9 @@ Rules:
 - Return ONLY raw JSON — no ```json, no explanation, no extra text
 - If a field is unknown, use null (not empty string)
 - joining_date and followup_date must be YYYY-MM-DD format or "N/A"
+- commitment_evidence must quote the customer explicitly agreeing to purchase/book/enrol, or null. A trip date, callback, enquiry or assistant promise is not a purchase commitment. Without commitment evidence, never score 80 or above.
+- Preserve unresolved requests, frustration, conflicting counts and unanswered questions in discussion/outcome. Distinguish information requested from information actually supplied.
+- In EVERY summary field say callback requested, never scheduled, arranged, booked or set: the analysis cannot verify a scheduling action.
 - Base lead_score strictly on what the customer actually said — do not guess
 - Ignore greetings, AI disclosures, and repeated assistant sales text when summarizing
 - Focus on the customer's questions, answers received, interest, objections, decision, and next action

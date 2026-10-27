@@ -3,6 +3,21 @@ import json
 import os
 from typing import List, Optional, Dict, Any
 
+def verified_lead_rating(analysis, transcript, score, qualification):
+    """Require verbatim customer commitment evidence before accepting hot."""
+    evidence = str(analysis.get("commitment_evidence") or "").strip()
+    customer_words = " ".join(
+        line.split(":", 1)[1].strip() for line in transcript.splitlines()
+        if line.lower().startswith(("user:", "customer:"))
+    )
+    if not evidence or evidence.casefold() not in customer_words.casefold():
+        if score is not None:
+            score = min(int(score), 79)
+        if qualification == "hot":
+            qualification = "warm" if (score or 0) >= 50 else "cold"
+    return score, qualification
+
+
 def row_to_dict(row: Any) -> Dict[str, Any]:
     """Helper to convert a row object to a standard Python dictionary."""
     if not row:
@@ -318,6 +333,7 @@ def finalize_call_log(
             lead_score = analysis_dict.get("lead_score", lead_score)
             lead_status = analysis_dict.get("lead_status") or analysis_dict.get("status") or lead_status
             qualification = analysis_dict.get("qualification") or qualification
+            lead_score, qualification = verified_lead_rating(analysis_dict, transcript or "", lead_score, qualification)
 
             # DATE columns need a real date or NULL — never the literal "N/A"
             # sentinel string the LLM is instructed to return.

@@ -393,6 +393,7 @@ def _validated_turn_instruction(
     if date_validation:
         instruction += "\n" + date_validation
     instruction += " For a nonstandard duration, acknowledge customization before listing standard packages; never claim only listed options exist unless approved policy forbids customization. For complaints, acknowledge the inconvenience, ask for a booking/reference if needed, and explain your access limits without claiming the business has no records."
+    instruction += "\nAnswer the latest request directly, using available approved facts before one brief access limit. Never repeat team-will-confirm deferrals or offer a rough price without approved pricing. Never speak internal terms like KB, knowledge base or retrieval. If asked for staff contact, give this workspace's approved contact first; never substitute another workspace's contact. A question about free calls concerns charges: do not reinterpret it as a transfer request, and do not promise free calling without evidence. When the caller is frustrated, acknowledge it and give one useful next step, not another topic menu. Start with a short complete answer sentence."
     # Every turn, not just the session start: a model that drifts languages
     # (call 205) is pulled back each time instead of being told once.
     instruction += "\n" + build_turn_language_directive(

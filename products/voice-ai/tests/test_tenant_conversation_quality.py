@@ -113,3 +113,24 @@ class ExplicitDateTests(unittest.TestCase):
    self.assertIn("2026-08-28 is in the past",note)
    self.assertIn("historical only",note)
   self.assertEqual(past_date_instruction("28 October 2026",today=date(2026,10,27)),"")
+
+class LatestCallRegressionTests(unittest.TestCase):
+ def test_summary_cannot_schedule_callback(self):
+  from app.services.call_summary import build_call_summary
+  full,quick=build_call_summary({"customer_need":"Two-day mountain trip", "discussion":"Arranged a callback", "outcome":"Customer scheduled a callback", "next_action":"Callback scheduled for tomorrow at 10:00", "quick_summary":"Customer scheduled a callback for tomorrow."}, "user: Please call tomorrow", "completed")
+  for text in (full,quick):
+   self.assertNotIn("scheduled",text.lower());self.assertNotIn("arranged",text.lower())
+  self.assertIn("10:00",full)
+ def test_contact_charges_and_frustration_guidance_is_workspace_scoped(self):
+  text=_validated_turn_instruction("Can I call for free?", "english", "Our team can help")
+  self.assertIn("charges",text);self.assertIn("workspace's approved contact",text)
+  self.assertIn("Never speak internal terms",text);self.assertIn("frustrated",text)
+ def test_analysis_requires_commitment_and_records_unresolved_requests(self):
+  self.assertIn('"commitment_evidence": null',groq_service.ANALYSIS_PROMPT)
+  self.assertIn("unanswered questions",groq_service.ANALYSIS_PROMPT)
+
+ def test_hot_requires_customer_evidence_not_assistant_promise(self):
+  rate=call_log_service.verified_lead_rating
+  self.assertEqual(rate({},"user: Call tomorrow",85,"hot"),(79,"warm"))
+  self.assertEqual(rate({"commitment_evidence":"I will book"},"assistant: I will book\nuser: Call tomorrow",85,"hot"),(79,"warm"))
+  self.assertEqual(rate({"commitment_evidence":"I will book today"},"user: I will book today",90,"hot"),(90,"hot"))
