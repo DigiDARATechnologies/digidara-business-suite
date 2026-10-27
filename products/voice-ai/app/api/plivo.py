@@ -496,6 +496,13 @@ async def hangup(
             await asyncio.to_thread(
                 call_log_service.finalize_call_log, db, call_id, status, duration
             )
+        # Preserve the signed terminal cause even when the CDR is not ready.
+        cause = str(data.get("HangupCauseName") or data.get("HangupCause") or "unknown")[:160]
+        db.cursor().execute(
+            "UPDATE call_logs SET conversation_end_reason=COALESCE(conversation_end_reason,%s) WHERE id=%s AND tenant_id=%s",
+            ("provider_hangup:" + cause, log["id"], log["tenant_id"]),
+        )
+        db.commit()
         # CDR data may lag the first hangup callback. Retried callbacks are
         # allowed to fill billing fields without repeating CRM side effects.
         try:
@@ -504,8 +511,12 @@ async def hangup(
             cursor = db.cursor()
             cursor.execute(
                 """UPDATE call_logs SET estimated_telephony_cost_usd=%s,
-                   provider_bill_duration_seconds=%s WHERE id=%s""",
-                (details.cost_usd, details.billed_duration_seconds, log["id"]),
+                   provider_bill_duration_seconds=%s,
+                   conversation_end_reason=CASE WHEN conversation_end_reason IS NULL OR conversation_end_reason='provider_hangup:unknown' THEN %s ELSE conversation_end_reason END
+                   WHERE id=%s AND tenant_id=%s""",
+                (details.cost_usd, details.billed_duration_seconds,
+                 "provider_hangup:" + str(data.get("HangupCauseName") or data.get("HangupCause") or details.metadata.get("hangup_cause") or "unknown")[:160],
+                 log["id"], log["tenant_id"]),
             )
             db.commit()
         except Exception as exc:

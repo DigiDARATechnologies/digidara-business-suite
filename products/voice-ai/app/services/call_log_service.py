@@ -398,12 +398,12 @@ def finalize_call_log(
                reminder_consent = %s, reminder_call_date = %s,
                provider_status=CASE WHEN status IN ('completed','busy','no-answer','canceled','failed') THEN status ELSE provider_status END,
                completed_at=CASE WHEN %s IN ('completed','busy','no-answer','canceled','failed') THEN NOW() ELSE completed_at END
-           WHERE call_sid = %s""",
+           WHERE call_sid = %s AND tenant_id = %s""",
         (status, status, duration, transcript, summary, quick_summary,
          lead_score, lead_status, qualification,
          followup_required, followup_date, joining_date,
          reminder_consent, reminder_call_date,
-         status.lower(), call_sid)
+         status.lower(), call_sid, log["tenant_id"])
     )
     conn.commit()
 

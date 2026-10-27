@@ -79,6 +79,10 @@ class ScopedCallbackPersistenceTests(unittest.TestCase):
     call_log_service.finalize_call_log(db,"sid-"+str(call),"completed",90,transcript="user: Please call me today at 6 PM.\nassistant: Request noted.")
     write=next(c for c in cursor.execute.call_args_list if "SET followup_time" in c.args[0])
     self.assertEqual(write.args[1],("18:00","Asia/Kolkata","requested",call,tenant))
+    final=next(c for c in cursor.execute.call_args_list if "followup_required = %s" in c.args[0])
+    self.assertEqual(final.args[0].count("%s"),len(final.args[1]))
+    self.assertIn("WHERE call_sid = %s AND tenant_id = %s",final.args[0])
+    self.assertEqual(final.args[1][-1],tenant)
  def test_late_nonterminal_status_has_a_terminal_state_guard(self):
   db=MagicMock();db.cursor.return_value.fetchone.return_value=None
   call_log_service.update_call_log_status(db,"test-call","in-progress")
