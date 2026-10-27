@@ -134,3 +134,8 @@ class LatestCallRegressionTests(unittest.TestCase):
   self.assertEqual(rate({},"user: Call tomorrow",85,"hot"),(79,"warm"))
   self.assertEqual(rate({"commitment_evidence":"I will book"},"assistant: I will book\nuser: Call tomorrow",85,"hot"),(79,"warm"))
   self.assertEqual(rate({"commitment_evidence":"I will book today"},"user: I will book today",90,"hot"),(90,"hot"))
+
+ def test_summary_preserves_unanswered_contact_and_frustration(self):
+  from app.services.call_summary import build_call_summary
+  full,_=build_call_summary({"customer_need":"Trip", "unresolved_requests":"Contact number not supplied; customer frustrated by deferrals"},"user: Give me contact details", "completed")
+  self.assertIn("Contact number not supplied",full);self.assertIn("frustrated",full)

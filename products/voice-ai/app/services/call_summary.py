@@ -129,6 +129,9 @@ def build_call_summary(
     fallback_full, fallback_quick = fallback_summary(transcript, status, failure_reason)
     customer_need = _clean(analysis.get("customer_need"))
     discussion = _clean(analysis.get("discussion"))
+    unresolved = _clean(analysis.get("unresolved_requests"))
+    if unresolved:
+        discussion = (discussion + "; " if discussion else "") + "Unresolved: " + unresolved
     outcome = _clean(analysis.get("outcome"))
     legacy_summary = _clean(analysis.get("summary"))
     quick = _clean(analysis.get("quick_summary"))

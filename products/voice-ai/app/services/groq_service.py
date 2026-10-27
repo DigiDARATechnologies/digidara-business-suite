@@ -287,6 +287,7 @@ Required fields:
   "lead_status": "interested",
   "qualification": "unqualified",
   "commitment_evidence": null,
+  "unresolved_requests": "Unanswered requests and expressed frustration, or null",
   "status": "completed",
   "next_action": "A factual agreed next step, or No confirmed follow-up was captured",
   "followup_date": "YYYY-MM-DD or N/A",
