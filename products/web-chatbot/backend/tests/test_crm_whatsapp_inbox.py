@@ -57,6 +57,26 @@ class SharedInboxSecurityTests(unittest.TestCase):
         result=read_inbox(self.db,{"tenant_id":"a","phone_number_id":"111","phone":"918888888888"})
         self.assertEqual(result["messages"],[])
 
+    def test_corrupt_foreign_message_and_other_channel_are_not_exposed(self):
+        self.db.add(Message(id="corrupt",tenant_id="b",conversation_id="conversation-a",
+                            sender="agent",text="foreign-secret",created_at=datetime(2026,10,28,13)))
+        self.db.add(Conversation(id="website",tenant_id="a",agent_id="agent-a",channel="website",visitor_id="919999999999"))
+        self.db.add(Message(id="web-message",tenant_id="a",conversation_id="website",
+                            sender="agent",text="website-secret",created_at=datetime(2026,10,28,13)))
+        self.db.commit()
+        result=read_inbox(self.db,{"tenant_id":"a","phone_number_id":"111","phone":"919999999999"})
+        self.assertEqual([m["text"] for m in result["messages"]],["private-a"])
+
+    def test_older_history_pages_are_bounded_and_do_not_overlap(self):
+        self.db.add_all([Message(id=f"history-{i:04}",tenant_id="a",conversation_id="conversation-a",
+                        sender="agent",text="history",created_at=datetime(2026,10,28,13)) for i in range(501)])
+        self.db.commit()
+        body={"tenant_id":"a","phone_number_id":"111","phone":"919999999999"}
+        first=read_inbox(self.db,body);older=read_inbox(self.db,{**body,"offset":first["next_offset"]})
+        self.assertEqual(len(first["messages"]),500)
+        self.assertEqual(len(older["messages"]),2)
+        self.assertFalse({m['id'] for m in first['messages']} & {m['id'] for m in older['messages']})
+
     def test_bad_pages_and_phone_are_rejected(self):
         for extra in ({"offset":-1},{"offset":100001},{"phone":"' OR 1=1"}):
             with self.assertRaises(HTTPException):
