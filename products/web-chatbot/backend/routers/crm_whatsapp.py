@@ -8,6 +8,7 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -104,4 +105,4 @@ async def inbox(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invalid request")
     if not isinstance(body, dict):
         raise HTTPException(400, "Invalid request")
-    return JSONResponse(read_inbox(db, body), headers={"Cache-Control": "no-store"})
+    return JSONResponse(await run_in_threadpool(read_inbox, db, body), headers={"Cache-Control": "no-store"})
