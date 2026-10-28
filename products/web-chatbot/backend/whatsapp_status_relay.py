@@ -12,7 +12,8 @@ def relay_statuses(payload, raw_body, signature):
     ):
         return
     # Operator configuration only. Never derive the destination from webhook data.
-    if url != "https://crm.digidaraaibusiness.com/api/campaigns/meta-status-events":
+    if url not in {"https://crm.digidaraaibusiness.com/api/campaigns/meta-status-events",
+                   "https://crm.bizdara.com/api/campaigns/meta-status-events"}:
         raise RuntimeError("Invalid CRM status relay configuration")
     try:
         response = httpx.post(url, content=raw_body, headers={

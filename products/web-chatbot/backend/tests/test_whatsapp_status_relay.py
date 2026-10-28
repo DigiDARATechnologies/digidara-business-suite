@@ -7,6 +7,11 @@ from whatsapp_status_relay import relay_statuses
 URL="https://crm.digidaraaibusiness.com/api/campaigns/meta-status-events"
 PAYLOAD={"entry":[{"changes":[{"value":{"statuses":[{"id":"known","status":"delivered"}]}}]}]}
 class RelayTests(unittest.TestCase):
+    def test_new_domain_is_allowed_without_redirects(self):
+        with patch.dict(os.environ,{"CRM_WHATSAPP_STATUS_URL":"https://crm.bizdara.com/api/campaigns/meta-status-events"}),patch("whatsapp_status_relay.httpx.post",return_value=Mock(status_code=200)) as post:
+            relay_statuses(PAYLOAD,b"raw","sig")
+            self.assertFalse(post.call_args.kwargs["follow_redirects"])
+
     def test_original_bytes_and_signature_preserved(self):
         with patch.dict(os.environ,{"CRM_WHATSAPP_STATUS_URL":URL}),patch("whatsapp_status_relay.httpx.post",return_value=Mock(status_code=200)) as post:
             relay_statuses(PAYLOAD,b"original-signed-bytes","sha256=signature")
