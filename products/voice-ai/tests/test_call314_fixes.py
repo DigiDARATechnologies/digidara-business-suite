@@ -43,9 +43,10 @@ class SummaryTests(unittest.TestCase):
 
 
 class NextStepAndClarifyTests(unittest.TestCase):
-    def test_farewell_offers_counsellor_follow_up_when_interested(self):
-        self.assertIn("counselor", conversation_end.farewell_instruction("tamil"))
-        self.assertIn("counsellor will call", conversation_end.farewell_instruction("english"))
+    def test_farewell_never_manufactures_callback_consent(self):
+        for language in ("tamil", "english"):
+            self.assertIn("Do not promise", conversation_end.farewell_instruction(language))
+            self.assertNotIn("counsellor will call", conversation_end.farewell_instruction(language))
 
     def test_unclear_personal_words_are_confirmed_not_assumed(self):
         self.assertIn("confirm பண்ணு", build_response_instruction("tamil", "நான் மீன் விற்கிறேன்"))

@@ -327,6 +327,7 @@ Rules:
 - Produce enough factual detail for 3-4 simple History lines: customer need, discussion, outcome, and next action
 - joining_date is only an explicitly agreed enrolment/joining date, never a holiday departure, hotel stay or callback date.
 - Keep event/travel dates separate from callback dates and times. callback_requested is true only when the customer explicitly requests or agrees to a callback; an assistant promise alone is not consent. Save only the final agreed callback date/time; do not replace an unknown time. A callback request is not an executed or booked appointment. Use this business context, never add courses/counselling for unrelated businesses.
+- A transcript is fallible speech recognition, not a recording. Do not claim the customer thanked you or chose to end merely because a closing token appears; if an unanswered request precedes an abrupt goodbye, preserve that unresolved request and describe the ending as uncertain. Never turn year shorthand (26 meaning 2026) into a travel date range. Unclear date corrections remain unconfirmed. Assistant farewells and callback promises are not customer decisions.
 - Never invent a callback, joining date or appointment. A polite goodbye is not callback consent.
 - Never put N/A, null, unknown or YYYY-MM-DD placeholders inside next_action. Mention a date only if explicitly agreed in the transcript and present in followup_date/joining_date.
 """

@@ -78,17 +78,9 @@ def is_customer_goodbye(text: str, language: str = "english") -> bool:
     return any(re.search(pattern, normalized, re.IGNORECASE) for pattern in _EXPLICIT_PATTERNS)
 
 
-# Call 314 (9 Oct 2026): an interested caller hung up with no next step.
-INTERESTED_NEXT_STEP_TA = (
-    "Customer இந்த call-ல ஒரு course-ல interest காட்டியிருந்தா (declined "
-    "இல்லைன்னா), farewell-க்கு முன்னாடி 'நம்ம counselor உங்களுக்கு details-ஓட "
-    "call பண்ணுவாங்க.' னு ஒரு sentence சேர்த்துக்கோ."
-)
-INTERESTED_NEXT_STEP_EN = (
-    "If the customer showed interest in a course during this call (and did not "
-    "decline), add one sentence before the farewell: 'Our counsellor will call "
-    "you with the details.'"
-)
+# Farewells must not manufacture follow-up consent or scheduled actions.
+INTERESTED_NEXT_STEP_TA = "Do not promise a counsellor/team callback or any new action."
+INTERESTED_NEXT_STEP_EN = "Do not promise a counsellor/team callback or any new action."
 
 
 def farewell_instruction(language: str) -> str:

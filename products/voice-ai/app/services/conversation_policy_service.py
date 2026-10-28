@@ -780,6 +780,7 @@ def build_response_instruction(
             "you'd like to know?'"
         )
     if intent == "callback":
+        correction = "Latest explicit correction replaces the old time: not today 6 PM, tomorrow 11 AM means tomorrow 11 AM. Confirm only the corrected value; ask if unclear. Do not repeat scheduling disclaimers or claim the callback is booked. "
         has_time = bool(re.search(
             r"\b(?:today|tomorrow|morning|evening|\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b|"
             r"இன்று|நாளை|காலை|மாலை",
@@ -787,14 +788,14 @@ def build_response_instruction(
             re.IGNORECASE,
         ))
         if language == "tamil":
-            return (
+            return correction + (
                 "Customer callback கேட்டிருக்காங்க. Selling நிறுத்து. "
                 + (
                     "குறிப்பிட்ட timing-ஐ ஒரு short sentence-ல் confirm பண்ணு."
                     if has_time else "ஒரு suitable callback time மட்டும் கேள்."
                 )
             )
-        return (
+        return correction + (
             "The customer requested a callback. Stop selling. "
             + (
                 "Confirm the stated time in one short sentence."
@@ -849,7 +850,13 @@ def build_response_instruction(
         "replies in a row, and don't mention the representative when the knowledge "
         "answers the question."
     )
-    parts = [base, f"Internal intent: {intent}. Do not say this label."]
+    parts = [base, f"Internal intent: {intent}. Do not say this label.",
+             "The latest explicit correction replaces the old value: e.g. not today 6 PM, tomorrow 11 AM means tomorrow 11 AM, never 6 PM. Confirm only the corrected value. "
+             "If date/month/year is unclear, ask which date; never turn a year shorthand into a date range or answer date-change policy instead. "
+             "For what else can you do, give at most two relevant approved services, without a clarification menu. "
+             "For human/contact/office questions, answer the exact requested detail from workspace facts. Explain whose number it is; after interruption finish missing digit groups only if needed. "
+             "Do not equate similar-sounding service words (courier/cruise); confirm the word once if uncertain. "
+             "Use known facts instead of repeatedly deferring. If unavailable, state that once, without repeating disclaimers. Never promise an unrequested callback, including in farewells."]
     if len(re.findall(r"\w+", customer_text)) <= 4:
         # A short, intelligible business topic is not an unintelligible turn.
         # No tenant names, phone numbers or catalogue items are baked in here.
