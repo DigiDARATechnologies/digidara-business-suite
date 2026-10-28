@@ -1,7 +1,9 @@
 import base64
+import ast
 import io
 import unittest
 import wave
+from pathlib import Path
 from unittest.mock import patch
 
 import requests
@@ -13,6 +15,43 @@ from app.services.conversation_end import farewell_instruction
 
 
 class CallerEndingTests(unittest.TestCase):
+    def test_transcript_goodbye_cannot_arm_hangup_in_either_language_path(self):
+        tree = ast.parse(Path("app/api/openai_realtime.py").read_text(encoding="utf-8"))
+        branches = [node for node in ast.walk(tree) if isinstance(node, ast.If)
+                    and ast.unparse(node.test) == "latest_intent in {'end_call', 'not_interested'}"]
+        self.assertEqual(len(branches), 2)  # Tamil planner and English ASR paths
+        for branch in branches:
+            scope = {"latest_intent": "end_call", "end_call_intent_count": 0,
+                     "customer_requested_end": False, "call_sid": None}
+            exec(compile(ast.Module(body=branch.body, type_ignores=[]), "bridge", "exec"), scope)
+            self.assertEqual(scope["end_call_intent_count"], 1)
+            self.assertFalse(scope["customer_requested_end"])
+
+    def test_veto_clears_stale_state_before_next_response_done(self):
+        tree = ast.parse(Path("app/api/openai_realtime.py").read_text(encoding="utf-8"))
+        veto = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
+                    and ast.unparse(node.test) == "not verified['end_confirmed'] or caller_resumed")
+        resets = []
+        for statement in veto.body:
+            if not isinstance(statement, ast.Assign):
+                break
+            resets.append(statement)
+        gate = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
+                    and ast.unparse(node.test) == 'customer_requested_end and (not pending_response_items)')
+        for confirmed, resumed in ((False, False), (True, True)):
+            scope = {"customer_requested_end": True, "pending_tool_call": ("old", "customer_goodbye"),
+                     "final_farewell_requested": True, "call_lifecycle_state": "ENDING",
+                     "ending_trigger": "end_call:customer_goodbye", "pending_response_items": []}
+            if not confirmed or resumed:
+                exec(compile(ast.Module(body=resets, type_ignores=[]), "bridge", "exec"), scope)
+            self.assertFalse(eval(compile(ast.Expression(gate.test), "bridge", "eval"), scope))
+            self.assertIsNone(scope["pending_tool_call"])
+            self.assertFalse(scope["final_farewell_requested"])
+            self.assertEqual(scope["call_lifecycle_state"], "ACTIVE")
+        # An actually authorised end still reaches the normal playback hangup.
+        self.assertTrue(eval(compile(ast.Expression(gate.test), "bridge", "eval"),
+                             {"customer_requested_end": True, "pending_response_items": []}))
+
     @patch("app.services.call_end_verification.requests.post")
     def test_question_audio_rejects_false_realtime_goodbye(self, post):
         post.return_value.json.return_value = {"choices": [{"message": {"content":

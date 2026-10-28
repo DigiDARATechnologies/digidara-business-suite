@@ -2832,7 +2832,7 @@ async def openai_realtime(
                     pass  # reply offers alternatives (RETENTION_INSTRUCTION) instead of ending
                 elif latest_intent in {"end_call", "not_interested"}:
                     end_call_intent_count += 1
-                    customer_requested_end = True
+                    # Transcript intent is telemetry only; the end_call tool authorises hangup.
                     if call_sid:
                         cur = db.cursor()
                         if is_do_not_call_intent(text):
@@ -3291,7 +3291,7 @@ async def openai_realtime(
                                         pass  # model replies; its own end_call is vetoed once below
                                     elif latest_intent in {"end_call", "not_interested"}:
                                         end_call_intent_count += 1
-                                        customer_requested_end = True
+                                        # Transcript intent is telemetry only; the end_call tool authorises hangup.
                                         if call_sid:
                                             cur = db.cursor()
                                             if is_do_not_call_intent(text):
@@ -3426,6 +3426,11 @@ async def openai_realtime(
                                             transcript_lines[index] = "user: " + verified["caller_words"]
                                             break
                                 if not verified["end_confirmed"] or caller_resumed:
+                                    customer_requested_end = False
+                                    pending_tool_call = None
+                                    final_farewell_requested = False
+                                    call_lifecycle_state = "ACTIVE"
+                                    ending_trigger = None
                                     print(f"[OpenAI Realtime] audio end check kept call open | available={verified['available']} caller_resumed={caller_resumed} call={call_sid}")
                                     await openai_ws.send(json.dumps({"type": "conversation.item.create", "item": {
                                         "type": "function_call_output", "call_id": call_id,
