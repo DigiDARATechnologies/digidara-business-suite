@@ -6,6 +6,8 @@ Security: service API key plus a protocol-specific HMAC over timestamp and exact
 
 Status relay allows only the exact old/new CRM status endpoints and preserves Meta signature bytes. An unrelated endpoint or redirect is rejected.
 
-Verification: 406 pytest tests and 22 subtests passed locally. New security tests cover same-visitor cross-tenant access, wrong number, missing authentication, expired/tampered signatures, cross-protocol replay, invalid pagination/phone input, duplicate reads and oversized request rejection. CRM-side permission tests and deployment smoke results are recorded in its shared-inbox report. Initial unittest discovery did not execute pytest database fixtures; the proper pytest full suite passed. No dependency or secret was added.
+Verification: 408 pytest tests and 22 subtests passed locally. New security tests cover same-visitor cross-tenant access, wrong number, missing authentication, expired/tampered signatures, cross-protocol replay, invalid pagination/phone input, duplicate reads and oversized request rejection. CRM-side permission tests and deployment smoke results are recorded in its shared-inbox report. Initial unittest discovery did not execute pytest database fixtures; the proper pytest full suite passed. No dependency or secret was added.
 
 Scope: CRM displays Automation customer, AI and human messages. Replies/handoffs remain in Automation. CRM campaign analytics/message logs remain the CRM sending history; this change does not mirror CRM-origin campaign messages into Automation. There is no background polling worker or new webhook recipient. Refresh reads current data, and Load older messages retrieves older pages.
+
+Security hardening: private conversation responses are no-store; malformed non-ASCII credential headers are rejected rather than raising a server error. Corrupt cross-tenant message rows and other channels are excluded; history pagination tested without overlapping pages.

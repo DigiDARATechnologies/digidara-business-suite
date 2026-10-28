@@ -7,6 +7,7 @@ import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -26,8 +27,8 @@ def verify_request(raw, headers):
     except (ValueError, TypeError):
         timely = False
     expected = hmac.new(secret.encode(), SIGNATURE_CONTEXT + stamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
-    if not (key and secret and timely and hmac.compare_digest(headers.get("X-CRM-API-Key", ""), key)
-            and hmac.compare_digest(headers.get("X-CRM-Signature", ""), expected)):
+    if not (key and secret and timely and hmac.compare_digest(headers.get("X-CRM-API-Key", "").encode(), key.encode())
+            and hmac.compare_digest(headers.get("X-CRM-Signature", "").encode(), expected.encode())):
         raise HTTPException(401, "Invalid inbox credentials")
 
 
@@ -103,4 +104,4 @@ async def inbox(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(400, "Invalid request")
     if not isinstance(body, dict):
         raise HTTPException(400, "Invalid request")
-    return read_inbox(db, body)
+    return JSONResponse(read_inbox(db, body), headers={"Cache-Control": "no-store"})

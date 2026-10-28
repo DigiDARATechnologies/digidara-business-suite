@@ -89,7 +89,7 @@ class SharedInboxSecurityTests(unittest.TestCase):
             headers={"X-CRM-API-Key":"key","X-CRM-Timestamp":stamp,"X-CRM-Signature":signature}
             verify_request(raw,headers)
             for data,change in ((raw+b' ',{}),(raw,{"X-CRM-Timestamp":"1"}),
-                                (raw,{"X-CRM-API-Key":"wrong"}), (raw,{"X-CRM-Signature":hmac.new(b'secret',stamp.encode()+b'.'+raw,hashlib.sha256).hexdigest()})):
+                                (raw,{"X-CRM-API-Key":"wrong"}), (raw,{"X-CRM-API-Key":"\u00df"}), (raw,{"X-CRM-Signature":hmac.new(b'secret',stamp.encode()+b'.'+raw,hashlib.sha256).hexdigest()})):
                 with self.assertRaises(HTTPException): verify_request(data,{**headers,**change})
 
     def test_duplicate_reads_do_not_create_messages_or_send_replies(self):
