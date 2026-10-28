@@ -26,7 +26,7 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         self.context.push()
         db.drop_all()
         db.create_all()
-        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active"))
+        db.session.add(Tenant(id=1, name="Test Tenant", slug="test-tenant", status="active", extra_user_count=5, subscription_status="active"))
         db.session.flush()
         self.admin = User(name="Admin", email="admin@example.com", role="admin", is_active=1, tenant_id=1)
         self.admin.set_password("Admin@1234")

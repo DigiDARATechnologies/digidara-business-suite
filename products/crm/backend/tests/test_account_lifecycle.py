@@ -17,7 +17,7 @@ class AccountLifecycleTest(unittest.TestCase):
   self.app=create_app();self.app.config.update(TESTING=True,SMTP_HOST='mail.example.invalid',SMTP_USER='sender@example.invalid',SMTP_PASS='fake',CRM_SUPPORT_EMAIL='sender@example.invalid',CRM_FRONTEND_URL='https://crm.example.invalid')
   self.ctx=self.app.app_context();self.ctx.push();db.drop_all();db.create_all()
   for tid in (1,2):
-   db.session.add(Tenant(id=tid,name=str(tid),slug=str(tid)));db.session.flush();db.session.add(Role(tenant_id=tid,key='staff',label='Staff',is_system=1))
+   db.session.add(Tenant(id=tid,name=str(tid),slug=str(tid),extra_user_count=5,subscription_status='active'));db.session.flush();db.session.add(Role(tenant_id=tid,key='staff',label='Staff',is_system=1))
   self.user=User(tenant_id=1,name='Admin',email='admin@example.invalid',role='admin',phone='+12025550101',is_active=1);self.user.set_password('OldPassword123!');db.session.add(self.user);db.session.commit()
   self.client=self.app.test_client();self.headers={'Authorization':'Bearer '+create_access_token(identity=str(self.user.id))}
  def tearDown(self):

@@ -483,6 +483,13 @@ def create_summary():
 @bp.get("/whatsapp-sessions")
 @permission_required("communication", "view")
 def whatsapp_sessions():
+    from services.shared_whatsapp_service import shared_inbox
+    offset = request.args.get("offset", 0, type=int)
+    shared = shared_inbox(offset=offset)
+    if shared is not None:
+        response = jsonify(shared)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     if not legacy_bot_access_allowed():
         return legacy_bot_access_error()
     try:
@@ -514,6 +521,13 @@ def whatsapp_sessions():
 @bp.get("/whatsapp-history/<path:phone>")
 @permission_required("communication", "view")
 def whatsapp_history(phone):
+    from services.shared_whatsapp_service import shared_inbox
+    offset = request.args.get("offset", 0, type=int)
+    shared = shared_inbox(phone=phone, offset=offset)
+    if shared is not None:
+        response = jsonify(shared)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     if not legacy_bot_access_allowed():
         return legacy_bot_access_error()
     normalized, without_country, with_country = normalize_phone(phone)

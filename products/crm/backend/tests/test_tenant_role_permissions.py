@@ -23,8 +23,8 @@ class TenantRolePermissionsTest(unittest.TestCase):
         db.drop_all()
         db.create_all()
         db.session.add_all([
-            Tenant(id=1, name="One", slug="one", status="active", plan_code="premium", subscription_status="active"),
-            Tenant(id=2, name="Two", slug="two", status="active", plan_code="premium", subscription_status="active"),
+            Tenant(id=1, name="One", slug="one", status="active", plan_code="premium", subscription_status="active", extra_user_count=5),
+            Tenant(id=2, name="Two", slug="two", status="active", plan_code="premium", subscription_status="active", extra_user_count=5),
         ])
         db.session.flush()
         self.admins = []

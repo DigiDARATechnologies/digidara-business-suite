@@ -14,22 +14,29 @@ export default function WhatsAppMessages() {
   const [syncing, setSyncing] = useState(false);
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState(null);
+  const [shared, setShared] = useState(false);
+  const [nextOffset, setNextOffset] = useState(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const chatRef = useRef(null);
 
-  const loadSessions = () => {
+  const loadSessions = (offset = 0) => {
     setLoading(true);
-    api.get("/communication/whatsapp-sessions")
+    api.get("/communication/whatsapp-sessions", { params: { offset } })
       .then(({ data }) => {
         const conversations = consolidateSessions(data.items || []);
-        setSessions(conversations);
-        setRowCount(data.total || 0);
+        setSessions((previous) => offset ? consolidateSessions([...previous, ...conversations]) : conversations);
+        setShared(data.source === "automation");
+        setNextOffset(data.next_offset ?? null);
+        if (!offset) setRefreshVersion((value) => value + 1);
+        setRowCount((current) => offset ? current + (data.total || 0) : (data.total || 0));
         if (data.error) setToast({ type: "error", message: data.error });
         setSelected((current) => {
+          if (offset) return current;
           if (current) return conversations.find((item) => item.phone === current.phone) || null;
           return window.matchMedia("(min-width: 761px)").matches ? conversations[0] || null : null;
         });
       })
-      .catch(() => setToast({ type: "error", message: "Could not load WhatsApp conversations" }))
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not load WhatsApp conversations" }))
       .finally(() => setLoading(false));
   };
 
@@ -48,16 +55,19 @@ export default function WhatsAppMessages() {
       setHistory(null);
       return;
     }
+    let cancelled = false;
     setHistory(null);
     setHistoryLoading(true);
     api.get(`/communication/whatsapp-history/${encodeURIComponent(selected.phone)}`)
       .then(({ data }) => {
+        if (cancelled) return;
         setHistory(data);
         if (data.error) setToast({ type: "error", message: data.error });
       })
-      .catch(() => setToast({ type: "error", message: "Could not load conversation" }))
-      .finally(() => setHistoryLoading(false));
-  }, [selected?.phone]);
+      .catch(() => { if (!cancelled) setToast({ type: "error", message: "Could not load conversation" }); })
+      .finally(() => { if (!cancelled) setHistoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [selected?.phone, refreshVersion]);
 
   useEffect(() => {
     if (chatRef.current && !historyLoading) chatRef.current.scrollTop = chatRef.current.scrollHeight;
@@ -81,11 +91,11 @@ export default function WhatsAppMessages() {
 
   return <div className={`whatsapp-live-page refined-whatsapp ${selected ? "has-selection" : ""}`}>
     <aside className="wa-live-sidebar">
-      <div className="wa-live-title"><div className="wa-live-icon"><IconBrandWhatsapp size={22} /></div><div><h2>Conversations</h2><span>{sessions.length} contacts · {rowCount} database rows</span></div><button className="wa-refresh-icon" type="button" onClick={syncLeads} disabled={syncing} title="Sync contacts to leads"><IconUserPlus className={syncing ? "spinning" : ""} size={17} /></button><button className="wa-refresh-icon" type="button" onClick={loadSessions} disabled={loading} title="Refresh conversations"><IconRefresh className={loading ? "spinning" : ""} size={17} /></button></div>
+      <div className="wa-live-title"><div className="wa-live-icon"><IconBrandWhatsapp size={22} /></div><div><h2>Conversations</h2><span>{sessions.length} contacts · {rowCount} database rows</span></div><button className="wa-refresh-icon" type="button" onClick={syncLeads} disabled={syncing || shared} title="Sync contacts to leads"><IconUserPlus className={syncing ? "spinning" : ""} size={17} /></button><button className="wa-refresh-icon" type="button" onClick={() => loadSessions()} disabled={loading} title="Refresh conversations"><IconRefresh className={loading ? "spinning" : ""} size={17} /></button></div>
 
       <label className="wa-live-search"><IconSearch size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, phone or message" />{query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><IconX size={15} /></button>}</label>
 
-      <div className="wa-list-status"><span>{query ? `${filtered.length} matching` : `${filtered.length} conversations`}</span><Badge tone="teal">Lead sync ready</Badge></div>
+      <div className="wa-list-status"><span>{query ? `${filtered.length} matching` : `${filtered.length} conversations`}</span><Badge tone="teal">{shared ? "Automation inbox" : "Lead sync ready"}</Badge></div>
 
       <div className="wa-session-list">
         {loading && <ConversationSkeleton />}
@@ -94,8 +104,9 @@ export default function WhatsAppMessages() {
           <div className="wa-session-copy"><div><strong>{item.name || "Unknown contact"}</strong><time>{compactDate(item.updated_at || item.chat_date)}</time></div><span>{formatPhone(item.phone)}</span><small>{lastText(item)}</small></div>
           <div className="wa-session-count"><IconMessageCircle size={13} /><span>{item.message_count}</span></div>
         </button>)}
-        {!loading && !filtered.length && <div className="wa-empty wa-list-empty"><IconSearch size={24} /><strong>{query ? "No matching conversations" : "No WhatsApp conversations"}</strong><span>{query ? "Try a different name, phone number or message." : "Bot database conversations will appear here."}</span></div>}
+        {!loading && !filtered.length && <div className="wa-empty wa-list-empty"><IconSearch size={24} /><strong>{query ? "No matching conversations" : "No WhatsApp conversations"}</strong><span>{query ? "Try a different name, phone number or message." : "Your WhatsApp conversations will appear here."}</span></div>}
       </div>
+      {nextOffset !== null && <button type="button" disabled={loading} onClick={() => loadSessions(nextOffset)}>Load more conversations</button>}
     </aside>
 
     <section className="wa-live-chat">
@@ -104,17 +115,26 @@ export default function WhatsAppMessages() {
           <button className="wa-mobile-back" type="button" onClick={() => setSelected(null)} aria-label="Back to conversations"><IconArrowLeft size={19} /></button>
           <div className="wa-avatar">{initialFor({ name: activeName, phone: selected.phone })}</div>
           <div className="wa-chat-identity"><h2>{activeName}</h2><span>{formatPhone(selected.phone)}</span></div>
-          <div className="wa-chat-meta"><span><IconMessageCircle size={14} />{activeMessages.length || selected.message_count} messages</span><span><IconCalendar size={14} />{history?.total_days || selected.day_count || 1} days</span><Badge tone="teal">Bot history</Badge></div>
+          <div className="wa-chat-meta"><span><IconMessageCircle size={14} />{activeMessages.length || selected.message_count} messages</span><span><IconCalendar size={14} />{history?.total_days || selected.day_count || 1} days</span><Badge tone="teal">{shared ? "Shared conversation" : "Bot history"}</Badge></div>
         </header>
+        {shared && <div className="wa-list-status"><span>Read your Automation conversations here.</span><a href="https://automation.bizdara.com/dashboard" target="_blank" rel="noopener noreferrer">Reply in Automation</a></div>}
 
         <div className="wa-live-chat-window" ref={chatRef}>
           {historyLoading && <ChatSkeleton />}
-          {!historyLoading && activeMessages.length > 0 && Object.entries(groupedMessages).map(([date, messages]) => <div className="wa-day-group" key={date}><div className="wa-date-divider">{formatDate(date)}</div>{messages.map((message, index) => <div className={`wa-message-row ${message.role}`} key={`${date}-${message.time}-${index}`}><div className="wa-bubble">{message.role === "user" && <strong>{activeName}</strong>}<p>{message.text}</p><time>{message.time}</time></div></div>)}</div>)}
-          {!historyLoading && !activeMessages.length && <div className="wa-empty wa-chat-empty"><IconMessageCircle size={28} /><strong>No parsed messages</strong><span>This database conversation does not contain messages in the supported [User/Bot HH:MM] format.</span></div>}
+          {!historyLoading && activeMessages.length > 0 && Object.entries(groupedMessages).map(([date, messages]) => <div className="wa-day-group" key={date}><div className="wa-date-divider">{formatDate(date)}</div>{messages.map((message, index) => <div className={`wa-message-row ${message.role}`} key={`${date}-${message.time}-${index}`}><div className="wa-bubble">{message.role === "user" && <strong>{activeName}</strong>}{message.author === "human" && <strong>Team member</strong>}<p>{message.text}</p><time>{message.time}</time></div></div>)}</div>)}
+          {!historyLoading && !activeMessages.length && <div className="wa-empty wa-chat-empty"><IconMessageCircle size={28} /><strong>No parsed messages</strong><span>No messages are available for this contact.</span></div>}
         </div>
 
+        {history?.next_offset != null && <button type="button" disabled={historyLoading} onClick={async () => {
+          setHistoryLoading(true);
+          try {
+            const { data } = await api.get(`/communication/whatsapp-history/${encodeURIComponent(selected.phone)}`, { params: { offset: history.next_offset } });
+            setHistory((current) => ({ ...current, messages: [...data.messages, ...current.messages], next_offset: data.next_offset }));
+          } catch { setToast({ type: "error", message: "Could not load older messages" }); }
+          finally { setHistoryLoading(false); }
+        }}>Load older messages</button>}
         {history?.summaries?.length > 0 && <details className="wa-live-summaries"><summary><span><IconDatabase size={15} />AI conversation summaries</span><Badge>{history.summaries.length}</Badge></summary><div>{history.summaries.map((summary) => <article key={`${summary.summary_date}-${summary.summary_text}`}><time>{formatDate(summary.summary_date)}</time><p>{summary.summary_text}</p></article>)}</div></details>}
-      </> : <div className="wa-empty wa-chat-placeholder"><div className="wa-placeholder-icon"><IconBrandWhatsapp size={34} /></div><strong>Select a conversation</strong><span>Choose a contact to read their complete bot conversation history.</span></div>}
+      </> : <div className="wa-empty wa-chat-placeholder"><div className="wa-placeholder-icon"><IconBrandWhatsapp size={34} /></div><strong>Select a conversation</strong><span>Choose a contact to read their conversation history.</span></div>}
     </section>
     <Toast toast={toast} />
   </div>;
