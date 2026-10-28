@@ -78,6 +78,42 @@ class LeadClassificationTestCase(unittest.TestCase):
         result = classify_lead(lead("Not interested. Do not contact me today."))
         self.assertEqual(result["tag"], "cold")
 
+    def test_informal_negative_wording_is_not_mistaken_for_immediate_intent(self):
+        notes = "He just enquiry\nhe is not interest to join immediately\nmaybe he join later."
+
+        self.assertEqual(note_intent_signal(notes), "cold")
+        result = classify_lead(lead(notes))
+
+        self.assertEqual(result["tag"], "cold")
+        self.assertLessEqual(result["score"], 30)
+
+    def test_tentative_later_interest_is_warm_not_hot(self):
+        result = classify_lead(lead("Maybe she will join later after discussing with her family."))
+
+        self.assertEqual(result["tag"], "warm")
+        self.assertLess(result["score"], 75)
+
+    def test_affirmative_immediate_joining_remains_hot(self):
+        result = classify_lead(lead("She wants to join immediately."))
+
+        self.assertEqual(result["tag"], "hot")
+        self.assertGreaterEqual(result["score"], 82)
+
+    @patch("groq.Groq")
+    def test_llm_cannot_promote_negated_immediate_intent(self, groq):
+        self.app.config["GROQ_API_KEY"] = "test-key"
+        response = MagicMock()
+        response.choices[0].message.content = (
+            '{"tag":"hot","score":95,"reason":"Immediate keyword",'
+            '"factors":"join immediately","next_best_action":"Call now"}'
+        )
+        groq.return_value.chat.completions.create.return_value = response
+
+        result = classify_lead(lead("He is not interest to join immediately; maybe he will join later."))
+
+        self.assertEqual(result["tag"], "cold")
+        self.assertLessEqual(result["score"], 30)
+
     @patch("groq.Groq")
     def test_llm_warm_response_cannot_downgrade_explicit_immediate_intent(self, groq):
         self.app.config["GROQ_API_KEY"] = "test-key"

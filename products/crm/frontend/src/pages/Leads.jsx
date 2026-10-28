@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
@@ -174,6 +174,7 @@ export default function Leads() {
   const [messageBody, setMessageBody] = useState("");
   const [messageSending, setMessageSending] = useState(false);
   const [form, setForm] = useState(emptyLead);
+  const [leadFormError, setLeadFormError] = useState("");
   const [leadSaving, setLeadSaving] = useState(false);
   const leadSavingRef = useRef(false);
   const [assignees, setAssignees] = useState([]);
@@ -330,7 +331,10 @@ export default function Leads() {
     return acc;
   }, {}), [leads]);
 
-  const set = (key, value) => setForm((old) => ({ ...old, [key]: value }));
+  const set = (key, value) => {
+    setLeadFormError("");
+    setForm((old) => ({ ...old, [key]: value }));
+  };
   const toggleSelected = (id) => setSelectedIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]);
   const selectedCount = selectedIds.length;
   const setAdvancedField = (key, value) => setAdvanced((old) => ({ ...old, [key]: value }));
@@ -449,6 +453,7 @@ export default function Leads() {
   };
 
   const openAdd = async () => {
+    setLeadFormError("");
     let currentCustomization = leadCustomization;
     try {
       const { data } = await api.get("/settings/lead-customization");
@@ -473,6 +478,7 @@ export default function Leads() {
   };
 
   const openEdit = (lead) => {
+    setLeadFormError("");
     const legacyForm = configuredForms.find((item) => item.kind === lead.lead_category);
     setEditing(lead);
     setForm({ ...emptyLead, ...lead, lead_form_key: lead.lead_form_key || legacyForm?.key || "", assigned_to: String(lead.assigned_to || (canAssignLead ? "" : user?.id || "")) });
@@ -482,6 +488,7 @@ export default function Leads() {
 
   const clearLeadForm = () => {
     if (editing || leadSaving) return;
+    setLeadFormError("");
     const currentForms = leadCustomization.forms || fallbackLeadCustomization.forms;
     const selectedForm = currentForms.find((item) => item.key === form.lead_form_key)
       || currentForms.find((item) => item.enabled)
@@ -545,17 +552,18 @@ export default function Leads() {
     const required = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.required && field.key !== "lead_type");
     const missing = required.find((field) => isBlankLeadValue(form[field.key]) && (!editing || !isBlankLeadValue(editing[field.key])));
     if (missing) {
-      setToast({ type: "error", message: `${missing.label} is required` });
+      setLeadFormError(`${missing.label} is required`);
       return;
     }
     leadSavingRef.current = true;
     setLeadSaving(true);
     const request = editing ? api.put(`/leads/${editing.id}`, payload()) : api.post("/leads", payload());
     request.then(() => {
+      setLeadFormError("");
       setToast({ type: "success", message: form.status === "won" ? (editing ? "Converted to customer; lead retained with Won status" : "Lead added and converted to customer") : editing ? "Lead updated" : "Lead added and acknowledgement queued" });
       setFormOpen(false);
       load();
-    }).catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Lead save failed" }))
+    }).catch((error) => setLeadFormError(error.response?.data?.message || "Lead save failed"))
       .finally(() => {
         leadSavingRef.current = false;
         setLeadSaving(false);
@@ -1032,7 +1040,7 @@ export default function Leads() {
       )}
 
       <Drawer open={formOpen && (editing ? canUpdateLead : canCreateLead)} title={editing ? "Edit Lead" : "Add Lead"} onClose={() => setFormOpen(false)} closeOnBackdrop={Boolean(editing)} closeOnEscape={Boolean(editing)}>
-        {(editing ? canUpdateLead : canCreateLead) && <LeadForm form={form} set={set} save={save} saving={leadSaving} editing={editing} onClear={clearLeadForm} onCancel={() => setFormOpen(false)} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} customization={leadCustomization} />}
+        {(editing ? canUpdateLead : canCreateLead) && <LeadForm form={form} set={set} save={save} saving={leadSaving} editing={editing} error={leadFormError} onClear={clearLeadForm} onCancel={() => { setLeadFormError(""); setFormOpen(false); }} canConvert={can(user, "leads", "convert")} canAssign={canAssignLead} assignees={assignees} customization={leadCustomization} />}
       </Drawer>
 
       <Drawer open={messageOpen} title={`Send ${messageChannel}`} onClose={() => setMessageOpen(false)}>
@@ -1136,7 +1144,7 @@ export default function Leads() {
   );
 }
 
-function LeadForm({ form, set, save, saving, editing, onClear, onCancel, canConvert, canAssign, assignees, customization }) {
+function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, canConvert, canAssign, assignees, customization }) {
   const forms = customization.forms || fallbackLeadCustomization.forms;
   const selectedForm = forms.find((item) => item.key === form.lead_form_key) || forms.find((item) => item.kind === form.lead_category) || forms[0];
   const visibleForms = editing ? forms.filter((item) => item.key === selectedForm?.key) : forms.filter((item) => item.enabled);
@@ -1190,6 +1198,8 @@ function LeadForm({ form, set, save, saving, editing, onClear, onCancel, canConv
 
       {form.status === "won" && customization.entities?.customers?.fields?.length > 0 && <div className="form-section wide"><h3>Customer information</h3><div className="lead-form-grid"><CustomFields fields={customization.entities.customers.fields} values={form.customer_custom_fields || defaultValues(customization.entities.customers.fields)} onChange={(key, value) => set("customer_custom_fields", { ...defaultValues(customization.entities.customers.fields), ...form.customer_custom_fields, [key]: value })} /></div></div>}
 
+      {error && <p className="lead-form-error wide" role="alert">{error}</p>}
+
       <div className="composer-actions wide">
         <button type="button" className="ghost-action" onClick={onCancel} disabled={saving}>Cancel</button>
         <Button disabled={saving}>{saving ? (editing ? "Updating Lead..." : "Adding Lead...") : (editing ? "Update Lead" : form.whatsapp_opt_in ? "Add Lead and Send Message" : "Add Lead")}</Button>
@@ -1216,9 +1226,36 @@ function ConfiguredLeadField({ field, form, set, sources, statuses, canConvert, 
   if (key === "preferred_contact_time") return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="time" {...common} /></label>;
   if (key === "preferred_contact_method") return <label className="field"><span>{label}{required ? " *" : ""}</span><select {...common}><option value="">Select method</option><option>Phone</option><option>WhatsApp</option><option>Email</option><option>In Person</option></select></label>;
   if (["deal_value", "quantity_seats"].includes(key)) return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="number" min="0" {...common} /></label>;
-  if (key === "email") return <label className="field"><span>{label}{required ? " *" : ""}</span><input type="email" {...common} /></label>;
+  if (key === "email") return <EmailField label={label} required={required} value={form[key] ?? ""} onChange={(value) => set(key, value)} placeholder={field.placeholder || ""} />;
   if (key === "phone") return <label className="field"><span>{label}{required ? " *" : ""}</span><PhoneInput value={form[key] ?? ""} onChange={(value) => set(key, value)} required={required} placeholder={field.placeholder || "98765 43210"} /></label>;
   return <label className="field"><span>{label}{required ? " *" : ""}</span><input {...common} /></label>;
+}
+
+function EmailField({ label, required, value, onChange, placeholder }) {
+  const [touched, setTouched] = useState(false);
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
+  const trimmedValue = String(value || "").trim();
+  const isValid = !trimmedValue || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedValue);
+  const showError = touched && Boolean(trimmedValue) && !isValid;
+
+  return <label className="field">
+    <span>{label}{required ? " *" : ""}</span>
+    <input
+      id={inputId}
+      type="email"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onBlur={() => setTouched(true)}
+      onInvalid={() => setTouched(true)}
+      required={required}
+      placeholder={placeholder}
+      pattern="[^\s@]+@[^\s@]+\.[^\s@]{2,}"
+      aria-invalid={showError}
+      aria-describedby={showError ? errorId : undefined}
+    />
+    {showError && <small className="field-error" id={errorId} role="alert">Enter a valid email address.</small>}
+  </label>;
 }
 
 function renderLeadCell(lead, key, sources, statusLabels, forms) {

@@ -53,6 +53,9 @@ export default function PhoneInput({ value, onChange, required = false, placehol
   const selectedCountry = countries.find((country) => country.code === code);
   const phoneNumber = local ? parsePhoneNumberFromString(`${code}${local}`) : null;
   const isValid = !local || Boolean(phoneNumber?.isValid());
+  const validationMessage = code === "+91"
+    ? "Enter a valid 10-digit phone number."
+    : `Enter a valid phone number for ${selectedCountry?.label || "the selected country"}.`;
   const inputId = id || `phone-${generatedId.replace(/:/g, "")}`;
   const errorId = `${inputId}-error`;
 
@@ -64,9 +67,9 @@ export default function PhoneInput({ value, onChange, required = false, placehol
 
   useEffect(() => {
     inputRef.current?.setCustomValidity(
-      local && !isValid ? `Enter a valid phone number for ${selectedCountry?.label || "the selected country"}.` : "",
+      local && !isValid ? validationMessage : "",
     );
-  }, [isValid, local, selectedCountry?.label]);
+  }, [isValid, local, validationMessage]);
 
   const update = (nextCode, nextLocal) => {
     const nationalMax = countries.find((country) => country.code === nextCode)?.nationalMax || 15 - nextCode.length + 1;
@@ -97,13 +100,14 @@ export default function PhoneInput({ value, onChange, required = false, placehol
         value={local}
         onChange={(event) => update(code, event.target.value)}
         onBlur={() => setTouched(true)}
+        onInvalid={() => setTouched(true)}
         placeholder={placeholder}
         required={required}
         maxLength={selectedCountry?.nationalMax || 15}
         aria-invalid={Boolean(local && !isValid)}
         aria-describedby={touched && local && !isValid ? errorId : undefined}
       />
-      {touched && local && !isValid && <span className="phone-input-error" id={errorId}>Enter a valid number for {selectedCountry?.label || "this country"}.</span>}
+      {touched && local && !isValid && <span className="phone-input-error" id={errorId} role="alert">{validationMessage}</span>}
     </div>
   );
 }

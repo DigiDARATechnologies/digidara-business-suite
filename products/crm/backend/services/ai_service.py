@@ -7,7 +7,7 @@ from services.billing_usage_service import record_usage
 
 
 STRONG_NEGATIVE_NOTE_PATTERNS = (
-    r"\bnot interested\b",
+    r"\bnot (?:currently |really |at all )?(?:interested|interest)\b",
     r"\bno longer interested\b",
     r"\bdo not contact\b",
     r"\bdon['’]?t contact\b",
@@ -15,6 +15,8 @@ STRONG_NEGATIVE_NOTE_PATTERNS = (
     r"\bwrong number\b",
     r"\balready (?:joined|enrolled) elsewhere\b",
     r"\bno (?:current )?(?:need|requirement|interest)\b",
+    r"\b(?:cannot|can['’]?t|won['’]?t|will not|do not|don['’]?t|does not|doesn['’]?t)\s+(?:currently\s+|now\s+)?(?:join|enrol|enroll|register|start|proceed|pay)\b",
+    r"\bnot (?:currently |now |yet )?(?:ready|planning|looking) to (?:join|enrol|enroll|register|start|proceed|pay)\b",
 )
 URGENCY_NOTE_PATTERN = re.compile(
     r"\b(?:immediate(?:ly)?|asap|right away|today|this week|at once|urgent(?:ly)?|earliest)\b",
@@ -34,6 +36,11 @@ INTEREST_NOTE_PATTERN = re.compile(
     r"\b(?:interested|fees?|pricing|price|cost|details?|brochure|syllabus|availability|batch)\b",
     re.IGNORECASE,
 )
+DEFERRED_INTENT_NOTE_PATTERN = re.compile(
+    r"\b(?:(?:maybe|perhaps|possibly|might|may)\b.{0,32}\b(?:later|sometime|future)|"
+    r"(?:join|joining|enrol|enroll|register|start|proceed|pay)\b.{0,20}\b(?:later|sometime|in the future))\b",
+    re.IGNORECASE,
+)
 
 
 def _intent_in_excerpt(text):
@@ -44,6 +51,8 @@ def _intent_in_excerpt(text):
     if URGENCY_NOTE_PATTERN.search(text) and COMMITMENT_NOTE_PATTERN.search(text):
         return "hot"
     if INTEREST_NOTE_PATTERN.search(text):
+        return "warm"
+    if DEFERRED_INTENT_NOTE_PATTERN.search(text):
         return "warm"
     return None
 
@@ -165,8 +174,11 @@ def classify_lead(lead, message_count=0, successful_messages=0, open_tasks=0):
             "changing stage alone must never change hot/warm/cold priority. "
             "Return only valid JSON with tag, score, reason, factors, and next_best_action. "
             "tag must be exactly hot, warm, or cold; score must be an integer from 0 to 100. "
-            "Classification rules, in priority order: (1) Cold when notes explicitly say not interested, do not contact, "
-            "wrong number, or no requirement. (2) Hot when notes say the person wants, needs, or is ready to join, "
+            "Classification rules, in priority order: (1) Cold when notes explicitly say not interested (including informal "
+            "wording such as 'not interest'), not ready, cannot join now, do not contact, wrong number, or no requirement. "
+            "Negation applies to the intent phrase: 'not interested to join immediately' is Cold, never Hot. A tentative "
+            "future possibility such as 'maybe join later' is not immediate commitment and cannot make a lead Hot. "
+            "(2) Hot when notes affirmatively say the person wants, needs, or is ready to join, "
             "enrol, register, start, proceed, or pay immediately, today, this week, ASAP, or at the earliest; this remains "
             "hot even when the stage is New. A payment/registration request is also hot. (3) A fees, pricing, brochure, "
             "or details enquiry without commitment or urgency is warm. (4) Cold means weak, unclear, or no current intent. "
