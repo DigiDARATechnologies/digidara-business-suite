@@ -9,7 +9,6 @@ import { ReactNode, useEffect, useState } from "react";
 
 import { BrandLogo } from "./components/BrandLogo";
 import { ChannelIcon } from "./components/ui";
-import { ThemeToggle } from "./components/ThemeToggle";
 
 /* ─── Small building blocks ─────────────────────────────────────── */
 
@@ -244,7 +243,6 @@ export default function HomePage() {
             ))}
           </nav>
           <div className="flex items-center gap-2.5">
-            <ThemeToggle />
             <Link href="/login" className="hidden px-2 text-sm font-semibold text-fg-2 transition hover:text-fg sm:inline">Log in</Link>
             <Link href="/signup" className="hidden rounded-xl bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-indigo-500/25 transition hover:-translate-y-px sm:inline-flex">
               Start free trial

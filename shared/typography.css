@@ -1,0 +1,111 @@
+/* Shared typography + colour system for the main, CRM and Voice AI landing pages.
+   Mirrors the product/web-chatbot Automation landing page (components/marketing/zoho.css + parts.tsx):
+   Plus Jakarta Sans everywhere, light 500-weight headings, slate body copy, blue→indigo→violet accent,
+   uppercase gradient buttons and an uppercase eyebrow with a short accent rule.
+   Import AFTER each page's own stylesheet so these rules win. */
+
+:root {
+  --bz-font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --bz-heading: #0b0f1f;
+  --bz-body: #475569;
+  --bz-blue: #2563eb;
+  --bz-blue-d: #1d4ed8;
+  --bz-indigo: #4f46e5;
+  --bz-violet: #7c3aed;
+  --bz-tint: #f3f6fc;
+  --bz-grad: linear-gradient(90deg, #2563eb 0%, #4f46e5 50%, #7c3aed 100%);
+  --bz-btn: linear-gradient(90deg, #2563eb, #4f46e5);
+  --bz-band: linear-gradient(120deg, #0a4fd6 0%, #3f4be0 55%, #6d3df0 100%);
+}
+
+/* ── Family, weight, rhythm ─────────────────────────────────────── */
+body, .cx, .vx { font-family: var(--bz-font); text-rendering: optimizeLegibility; }
+h1, h2, h3, h4,
+.cx h1, .cx h2, .cx h3, .cx h4, .vx h1, .vx h2, .vx h3, .vx h4 {
+  font-family: var(--bz-font);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: var(--bz-heading);
+}
+h3, .cx h3, .vx h3 { letter-spacing: -0.015em; }
+strong, b, .cx strong, .vx strong, .cx b, .vx b { font-weight: 600; }
+
+/* ── Sizes (h1 48→60→70px, h2 36→52px, lead 20px/36px) ──────────── */
+.cx h1, .vx h1, .hero h1 { font-size: clamp(3rem, 5.2vw + 1rem, 4.4rem); line-height: 1.06; }
+.cx h2, .vx h2, .section-head h2 { font-size: clamp(2.25rem, 3vw + 1rem, 3.25rem); line-height: 1.12; }
+.cx h3, .vx h3 { font-size: 1.25rem; line-height: 1.3; }
+.cx-lead, .vx-lead, .hero p.lead { font-size: 1.25rem; line-height: 1.8; color: var(--bz-body); }
+.cx-head p, .vx-head p, .section-head p { font-size: 1.125rem; line-height: 1.8; color: var(--bz-body); }
+.cx-card p, .vx-card p, .cx p, .vx p { color: var(--bz-body); }
+
+/* ── Gradient emphasis ──────────────────────────────────────────── */
+.cx h1 em, .cx h2 em, .vx h1 em, .vx h2 em, .grad-text {
+  background: var(--bz-grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+  font-style: normal; animation: none;
+}
+
+/* ── Eyebrow / kicker: uppercase, wide tracking, blue-700 ───────── */
+.cx-kicker, .vx-kicker {
+  background: none; padding: 0; border-radius: 0;
+  color: var(--bz-blue-d); font-size: 0.875rem; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase;
+}
+.cx-kicker-w, .vx-kicker-w { background: none; color: #dbeafe; }
+/* short accent rule under section titles */
+.cx-head h2::after, .vx-head h2::after, .section-head h2::after {
+  content: ""; display: block; width: 48px; height: 3px; border-radius: 3px; background: var(--bz-blue); margin: 24px auto 0;
+}
+.cx-ai h2::after, .vx-final h2::after, .cx-cta h2::after { background: rgba(255,255,255,.7); }
+
+/* ── Buttons: uppercase, bold, 8px radius, blue→indigo ──────────── */
+.cx-btn-lg, .vx-btn-lg, .btn {
+  font-family: var(--bz-font); font-size: 0.9375rem; font-weight: 700; letter-spacing: 0.025em; text-transform: uppercase; border-radius: 8px;
+}
+.cx-btn-lg, .vx-btn-lg { padding: 16px 32px; }
+.cx-btn-primary, .vx-btn-primary, .btn-primary {
+  background: var(--bz-btn); color: #fff; box-shadow: 0 10px 24px -8px rgba(37,99,235,.4); animation: none;
+}
+.cx-btn-primary:hover, .vx-btn-primary:hover, .btn-primary:hover { background: var(--bz-btn); box-shadow: 0 16px 30px -8px rgba(37,99,235,.55); }
+.cx-btn-outline, .vx-btn-outline, .btn-ghost {
+  background: rgba(255,255,255,.7); color: var(--bz-blue-d); border: 2px solid var(--bz-blue);
+}
+.cx-btn-outline:hover, .vx-btn-outline:hover, .btn-ghost:hover { background: #eff6ff; color: var(--bz-blue-d); border-color: var(--bz-blue); }
+
+/* ── Colour tokens ──────────────────────────────────────────────── */
+.cx, .vx { --blue: var(--bz-blue); --blue-d: var(--bz-blue-d); --muted: var(--bz-body); --soft: var(--bz-tint); --ink: var(--bz-heading); }
+.cx-soft, .vx-soft { background: var(--bz-tint); }
+.cx-ai { background: var(--bz-band); }
+.cx-ai h2, .cx-ai h3, .vx-final h2 { color: #fff; }
+.cx-cta, .vx-final { background: var(--bz-band); }
+
+/* main landing page (light theme) */
+[data-theme="light"] {
+  --text: var(--bz-heading);
+  --muted: var(--bz-body);
+  --primary: var(--bz-indigo);
+  --accent: var(--bz-blue);
+  --pink: var(--bz-violet);
+  --grad: var(--bz-grad);
+  --bg: #ffffff;
+  --bg-2: var(--bz-tint);
+}
+
+/* ── Main-site navbar: light, calm weights like the Automation navbar ── */
+.nav-links a, .nav-dd-btn { font-size: 16px; font-weight: 500; letter-spacing: -0.01em; color: var(--bz-heading); }
+.nav-links a:hover, .nav-dd:hover .nav-dd-btn, .nav-dd:focus-within .nav-dd-btn, .nav-dd-btn.is-open { color: #0a6cff; }
+.nav-dd-menu a { font-weight: 500; color: var(--bz-heading); }
+.nav-cta .btn, .nav .btn { border-radius: 8px; padding: 12px 22px; font-size: 14px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+
+/* ── Navbar logo: compact, Zoho-style (≈40px tall, vertically centred in a slim bar) ── */
+.nav .logo-img { height: 40px; width: auto; max-width: none; }
+.nav-inner, .nav.scrolled .nav-inner { padding: 16px 0; align-items: center; }
+.sn .sn-top-in { height: 76px; }
+.sn .sn-logo { display: flex; align-items: center; }
+.sn .sn-logo img, .sn .sn-top .sn-logo img { height: 40px; width: auto; }
+@media (max-width: 900px) { .nav .logo-img { height: 32px; } .nav-inner, .nav.scrolled .nav-inner { padding: 10px 0; } }
+@media (max-width: 680px) { .sn .sn-logo img { height: 30px; } .sn .sn-top-in { height: 62px; } }
+
+/* main-page navbar logo: same compact size as the Voice AI and CRM top bar */
+.nav .logo-img { height: 30px !important; width: auto; }
+.nav-inner, .nav.scrolled .nav-inner { padding: 14px 0 !important; }
+@media (max-width: 900px) { .nav .logo-img { height: 26px !important; } }
+@media (max-width: 680px) { .nav .logo-img { height: 24px !important; } }
