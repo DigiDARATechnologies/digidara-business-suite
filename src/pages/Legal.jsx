@@ -26,7 +26,7 @@ export function Privacy() {
     <Doc
       eyebrow="Legal"
       title="Privacy Policy"
-      intro={`DigiDARA Technologies ("DigiDARA", "we", "us") respects your privacy. This policy explains what information we collect when you use the DigiDARA AI Business Suite and this website, how we use it, and the choices you have.`}
+      intro={`DigiDARA Technologies ("DigiDARA", "we", "us") respects your privacy. This policy explains what information we collect when you use the BizDARA AI Business Suite and this website, how we use it, and the choices you have.`}
       sections={[
         ['Information we collect', 'We collect information you give us and information generated when you use our services:', [
           'Account details such as your name, business name, email address and phone number.',
@@ -59,7 +59,7 @@ export function Terms() {
     <Doc
       eyebrow="Legal"
       title="Terms of Service"
-      intro="These terms govern your use of the DigiDARA AI Business Suite and this website provided by DigiDARA Technologies. By using our services you agree to them."
+      intro="These terms govern your use of the BizDARA AI Business Suite and this website provided by DigiDARA Technologies. By using our services you agree to them."
       sections={[
         ['Using the services', 'You must be able to form a binding contract and use the services for lawful business purposes. You are responsible for your account, its credentials and all activity under it.'],
         ['Acceptable use', 'You agree not to:', [

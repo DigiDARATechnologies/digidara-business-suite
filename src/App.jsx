@@ -37,22 +37,21 @@ export default function App() {
   const SubPage = route?.Page
 
   useEffect(() => {
-    if (route) document.title = `${route.title} | DigiDARA AI Business Suite`
+    if (route) document.title = `${route.title} | BizDARA AI Business Suite`
   }, [route])
 
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('theme') || 'dark' } catch { return 'dark' }
-  })
+  // Light theme only (dark mode removed)
+  const theme = 'light'
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    try { localStorage.setItem('theme', theme) } catch {}
-  }, [theme])
+    document.documentElement.setAttribute('data-theme', 'light')
+    try { localStorage.removeItem('theme') } catch {}
+  }, [])
 
   return (
     <>
       <Background />
-      <Navbar isCrmPage={isCrmPage} theme={theme} toggleTheme={() => setTheme(t => (t === 'dark' ? 'light' : 'dark'))} />
+      <Navbar isCrmPage={isCrmPage} theme={theme} />
       <main>
         {SubPage ? <SubPage /> : (
         <>

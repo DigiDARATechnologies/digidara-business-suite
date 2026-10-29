@@ -16,7 +16,7 @@ export default function Background() {
 
   useEffect(() => {
     const move = e => { mx.set(e.clientX); my.set(e.clientY) }
-    window.addEventListener('pointermove', move)
+    window.addEventListener('pointermove', move, { passive: true })
     return () => window.removeEventListener('pointermove', move)
   }, [mx, my])
 
@@ -29,13 +29,13 @@ export default function Background() {
           <motion.div
             key={i}
             className="blob"
-            style={{ background: b.c, width: b.s, height: b.s, left: b.x, top: b.y }}
-            animate={{ x: [0, 80, -60, 0], y: [0, -60, 50, 0], scale: [1, 1.15, 0.9, 1] }}
+            style={{ '--c': b.c, width: b.s * 1.5, height: b.s * 1.5, left: b.x, top: b.y }}
+            animate={{ x: [0, 80, -60, 0], y: [0, -60, 50, 0] }}
             transition={{ duration: b.d, repeat: Infinity, ease: 'easeInOut' }}
           />
         ))}
       </div>
-      <motion.div className="cursor-glow" style={{ left: x, top: y }} />
+      <motion.div className="cursor-glow" style={{ x, y }} />
     </>
   )
 }

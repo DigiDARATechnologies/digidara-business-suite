@@ -71,7 +71,7 @@ function Shot({ name, alt, priority = false, single = false }: { name: string; a
         <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
         <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
         <span className="ml-3 flex-1 truncate rounded-md bg-white px-3 py-1 text-center text-[11px] text-fg-3 ring-1 ring-line dark:bg-white/5">
-          DigiDARA Business · dashboard
+          BizDARA · dashboard
         </span>
       </div>
       {single ? (
@@ -198,7 +198,7 @@ const FAQS = [
 export default function HomePage() {
 
   const [menu, setMenu] = useState(false);
-  // The logo is large at the top of the page (like the DigiDARA Business site) and shrinks once you scroll,
+  // The logo is large at the top of the page (like the BizDARA site) and shrinks once you scroll,
   // so a sticky navbar never takes over the screen.
   const [scrolled, setScrolled] = useState(false);
   const [tab, setTab] = useState(SHOWCASE[0].id);
@@ -235,7 +235,7 @@ export default function HomePage() {
       {/* ── Navbar: solid-ish background that follows the theme, so the transparent logo always sits on it cleanly ── */}
       <header className="sticky top-0 z-40 border-b border-line bg-white/85 backdrop-blur-xl dark:bg-[#070716]/85">
         <div className={`mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 transition-[padding] duration-300 sm:px-8 ${scrolled ? "py-2" : "py-3 sm:py-4"}`}>
-          <Link href="/" aria-label="DigiDARA Business home" className="shrink-0">
+          <Link href="/" aria-label="BizDARA home" className="shrink-0">
             <BrandLogo className={`transition-all duration-300 ${scrolled ? "h-11 sm:h-12" : "h-12 sm:h-16 lg:h-20"}`} />
           </Link>
           <nav className="hidden items-center gap-7 lg:flex" aria-label="Main">
@@ -290,7 +290,7 @@ export default function HomePage() {
             <span className={GRADIENT_TEXT}>Capture every lead.</span>
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-balance text-lg leading-8 text-fg-2 sm:text-xl">
-            DigiDARA Business gives your company an AI assistant that replies in seconds, learns from your own content, collects verified lead details, and hands the chat to you the moment a customer needs a person.
+            BizDARA gives your company an AI assistant that replies in seconds, learns from your own content, collects verified lead details, and hands the chat to you the moment a customer needs a person.
           </p>
           <div className="mt-8 flex flex-col items-center justify-center gap-3.5 sm:flex-row">
             <Link href="/signup" className={PRIMARY_BTN}>
@@ -319,7 +319,7 @@ export default function HomePage() {
         <div className="relative mx-auto mt-10 max-w-6xl">
           <div aria-hidden className="absolute -inset-4 rounded-[2.5rem] bg-gradient-to-br from-indigo-500/25 via-fuchsia-500/15 to-cyan-500/25 blur-3xl" />
           <div className="relative">
-            <Shot name="overview" alt="DigiDARA Business dashboard showing conversations, leads, credits and activity charts" priority />
+            <Shot name="overview" alt="BizDARA dashboard showing conversations, leads, credits and activity charts" priority />
           </div>
           <div className="lp-float absolute -left-2 top-[14%] hidden items-center gap-3 rounded-2xl border border-line bg-white/95 px-4 py-3 shadow-xl backdrop-blur dark:bg-[#12122e]/95 md:flex lg:-left-10">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/15 text-lg">🔥</span>
@@ -533,7 +533,7 @@ export default function HomePage() {
               <Link key={l.href} href={l.href} className="text-sm text-fg-2 transition hover:text-fg">{l.label}</Link>
             ))}
           </nav>
-          <p className="text-xs text-fg-3">© 2026 DigiDARA Business. All rights reserved.</p>
+          <p className="text-xs text-fg-3">© 2026 BizDARA. All rights reserved.</p>
         </div>
       </footer>
     </div>

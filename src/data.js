@@ -49,8 +49,8 @@ export const SOLUTIONS = [
 
 // ✏️ Edit brand details here
 export const BRAND = {
-  name: 'DigiDARA',
-  suffix: 'Business',
+  name: 'BizDARA',
+  suffix: '',
   tagline: 'One AI suite for every customer conversation',
   email: 'support@digidaratechnologies.com',
 }

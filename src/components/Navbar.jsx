@@ -64,7 +64,7 @@ export default function Navbar({ theme, toggleTheme, isCrmPage = false }) {
       <div className="container">
         <div className="nav-inner">
           <a href="/" className="logo">
-            <img className="logo-img" src={theme === 'dark' ? '/logo-transparent-dark.png' : '/logo-transparent-light.png'} alt={`${BRAND.name} ${BRAND.suffix}`} />
+            <img className="logo-img" src={theme === 'dark' ? '/bizdara-logo-dark.png' : '/bizdara-logo-light.png'} alt="BizDARA" />
           </a>
           <nav className="nav-links">
             {pageLinks.map(x => x === 'products' ? (
@@ -91,20 +91,6 @@ export default function Navbar({ theme, toggleTheme, isCrmPage = false }) {
             ) : <a key={x[1]} href={x[1]} onMouseEnter={() => setMega(false)}>{x[0]}</a>)}
           </nav>
           <div className="nav-actions">
-            <button className="icon-btn" onClick={toggleTheme} aria-label="Toggle theme">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={theme}
-                  initial={{ rotate: -90, opacity: 0, scale: 0.5 }}
-                  animate={{ rotate: 0, opacity: 1, scale: 1 }}
-                  exit={{ rotate: 90, opacity: 0, scale: 0.5 }}
-                  transition={{ duration: 0.25 }}
-                  style={{ display: 'grid' }}
-                >
-                  {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-                </motion.span>
-              </AnimatePresence>
-            </button>
             <a href={isCrmPage ? `${CRM_APP_URL}/login` : trialHref} className="btn btn-primary" style={{ padding: '11px 20px' }}>{isCrmPage ? 'Open CRM' : 'Start free trial'}</a>
             <button className="icon-btn menu-btn" onClick={() => setOpen(o => !o)} aria-label="Menu">
               {open ? <X size={18} /> : <Menu size={18} />}
@@ -141,7 +127,7 @@ export default function Navbar({ theme, toggleTheme, isCrmPage = false }) {
             transition={{ duration: 0.18 }}
           >
             <div className="mega-top">
-              <b>DigiDARA AI Business Suite</b>
+              <b>BizDARA AI Business Suite</b>
               <a href={`${pre}#products`} onClick={() => setMega(false)}>Explore all products <ArrowRight size={15} /></a>
               <button type="button" className="mega-x" onClick={() => setMega(false)} aria-label="Close menu"><X size={20} /></button>
             </div>

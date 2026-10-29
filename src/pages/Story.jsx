@@ -32,7 +32,7 @@ const CHAPTERS = [
   {
     id: 'c4', tag: 'Today', title: 'So we started building',
     body: [
-      'That belief became the DigiDARA AI Business Suite — AI chatbots for your website, automation for WhatsApp, Instagram and Messenger, voice agents that answer calls, and an AI CRM that keeps every lead in one place.',
+      'That belief became the BizDARA AI Business Suite — AI chatbots for your website, automation for WhatsApp, Instagram and Messenger, voice agents that answer calls, and an AI CRM that keeps every lead in one place.',
       'We build it for the shop owner who has never written a line of code. Simple to set up. Honest in price. Friendly to your customers the way you would be, if you could be everywhere at once.',
     ],
     cta: { href: '/#products', label: 'See what we’ve built' },

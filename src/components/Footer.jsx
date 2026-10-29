@@ -20,7 +20,7 @@ export default function Footer({ theme }) {
         <div className="footer-grid">
           <div>
             <a href="/" className="logo">
-              <img className="logo-img" src={theme === 'dark' ? '/logo-transparent-dark.png' : '/logo-transparent-light.png'} alt={`${BRAND.name} ${BRAND.suffix}`} />
+              <img className="logo-img" src={theme === 'dark' ? '/bizdara-logo-dark.png' : '/bizdara-logo-light.png'} alt="BizDARA" />
             </a>
             <p>{BRAND.tagline}. Chatbots, social automation, voice agents and CRM — powered by one AI.</p>
           </div>
@@ -71,7 +71,7 @@ export default function Footer({ theme }) {
         </div>
 
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} {BRAND.name} Technologies. All rights reserved.</span>
+          <span>© {new Date().getFullYear()} DigiDARA Technologies. All rights reserved.</span>
           <span>Made with ♥ in Trichy, India</span>
         </div>
       </div>

@@ -30,7 +30,7 @@ const CYCLE_MS = 4500
 const RING = 520
 
 const css = `
-.hx-grid{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
+.hx-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:64px;align-items:center}.hx-grid>*{min-width:0}
 .hx-title{font-size:clamp(2.3rem,4.4vw,3.9rem);line-height:1.06;letter-spacing:-0.035em;font-weight:800;margin:0;text-wrap:balance}
 .hx-white{background:linear-gradient(180deg,var(--hx-title-a) 35%,var(--hx-title-b));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .hx-name{display:block;margin-top:6px;white-space:nowrap}
@@ -42,7 +42,7 @@ const css = `
 @keyframes hxShine{to{transform:translateX(120%)}}
 @keyframes hxPing{0%{transform:scale(.9);opacity:.7}100%{transform:scale(1.5);opacity:0}}
 @media (max-width:1100px){.hx-name{white-space:normal}.hx-orbit{display:none!important}}
-@media (max-width:900px){.hx-grid{grid-template-columns:1fr;gap:44px}}
+@media (max-width:900px){.hx-grid{grid-template-columns:minmax(0,1fr);gap:44px}}@media (max-width:680px){.hx-title{font-size:clamp(2rem,9vw,2.6rem);line-height:1.18}.hx-name{margin-top:4px}.hx-chip{font-size:13px;padding:8px 12px 8px 8px}.hx-cta{max-width:100%}}
 `
 
 export default function Hero({ theme: pageTheme = 'dark' }) {
@@ -80,16 +80,16 @@ export default function Hero({ theme: pageTheme = 'dark' }) {
           maskImage: 'radial-gradient(ellipse at 50% 35%, #000 20%, transparent 75%)',
         }}
       />
-      <div style={{ position: 'absolute', top: -240, left: '50%', width: 900, height: 420, transform: 'translateX(-50%)', background: `radial-gradient(ellipse at center, ${t.beam}, transparent 70%)`, filter: 'blur(40px)', pointerEvents: 'none' }} />
+      <div style={{ position: 'absolute', top: -240, left: '50%', width: 900, height: 420, transform: 'translateX(-50%)', background: `radial-gradient(ellipse at center, ${t.beam}, transparent 70%)`, pointerEvents: 'none' }} />
       <motion.div
-        animate={{ background: op.color, x: [0, 40, 0], y: [0, 30, 0] }}
-        transition={{ background: { duration: 0.8 }, x: { duration: 14, repeat: Infinity }, y: { duration: 14, repeat: Infinity } }}
-        style={{ position: 'absolute', top: '-8%', left: '-6%', width: 480, height: 480, borderRadius: '50%', filter: 'blur(140px)', opacity: 0.26, pointerEvents: 'none' }}
+        animate={{ x: [0, 40, 0], y: [0, 30, 0] }}
+        transition={{ x: { duration: 14, repeat: Infinity }, y: { duration: 14, repeat: Infinity } }}
+        style={{ position: 'absolute', top: '-14%', left: '-12%', width: 720, height: 720, borderRadius: '50%', background: `radial-gradient(circle, ${op.color}, transparent 68%)`, opacity: 0.3, pointerEvents: 'none', willChange: 'transform' }}
       />
       <motion.div
-        animate={{ background: theme.to, x: [0, -40, 0], y: [0, -30, 0] }}
-        transition={{ background: { duration: 0.8 }, x: { duration: 16, repeat: Infinity }, y: { duration: 16, repeat: Infinity } }}
-        style={{ position: 'absolute', bottom: '-12%', right: '-5%', width: 520, height: 520, borderRadius: '50%', filter: 'blur(150px)', opacity: 0.24, pointerEvents: 'none' }}
+        animate={{ x: [0, -40, 0], y: [0, -30, 0] }}
+        transition={{ x: { duration: 16, repeat: Infinity }, y: { duration: 16, repeat: Infinity } }}
+        style={{ position: 'absolute', bottom: '-20%', right: '-12%', width: 760, height: 760, borderRadius: '50%', background: `radial-gradient(circle, ${theme.to}, transparent 68%)`, opacity: 0.28, pointerEvents: 'none', willChange: 'transform' }}
       />
 
       <div className="container hx-grid" style={{ position: 'relative', zIndex: 1 }}>

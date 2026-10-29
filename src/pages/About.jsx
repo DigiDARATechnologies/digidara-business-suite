@@ -27,7 +27,7 @@ const SECTIONS = [
     id: 'building', nav: 'Now we build', title: 'Then we listened — and started building',
     body: [
       'The more we taught, the more we listened. And the stories we heard were rarely about technology. They were about missed messages, lost customers and owners stretched too thin.',
-      'Learning AI was not enough for them — they needed AI that already worked. So we began building the DigiDARA AI Business Suite for MSMEs: chatbots for your website, automation for WhatsApp, Instagram and Messenger, voice agents that answer calls, and an AI CRM that keeps every lead in one place.',
+      'Learning AI was not enough for them — they needed AI that already worked. So we began building the BizDARA AI Business Suite for MSMEs: chatbots for your website, automation for WhatsApp, Instagram and Messenger, voice agents that answer calls, and an AI CRM that keeps every lead in one place.',
       'Built for the owner who has never written a line of code. Simple to set up. Honest in price. Warm with your customers.',
     ],
   },
