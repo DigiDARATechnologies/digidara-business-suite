@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Automation } from "../../lib/marketing";
 import { SiteNavbar } from "../SiteNavbar";
+import { SuiteSection } from "./SuitePromo";
 import { ChannelIcon } from "../ui";
 import {
   AutomationCards, ChatMockup, FaqList, FinalCta, GRADIENT_TEXT, HeroGlow, Icon, MarketingFooter, PRIMARY_BTN, SECONDARY_BTN, SectionHeading, Tick,
@@ -112,6 +113,7 @@ export function ChannelLanding({ a }: { a: Automation }) {
         <FaqList items={a.faqs} />
       </section>
 
+      <SuiteSection />
       <FinalCta title={`Ready to put ${a.name} to work?`} />
       <MarketingFooter />
     </div>

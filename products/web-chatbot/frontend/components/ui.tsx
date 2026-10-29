@@ -1,4 +1,4 @@
-import { ButtonHTMLAttributes, InputHTMLAttributes, LabelHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import { useId, ButtonHTMLAttributes, InputHTMLAttributes, LabelHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { SYSTEM_PROMPT_EXAMPLES } from "../lib/agents";
 
 const fieldClass =
@@ -166,22 +166,26 @@ export function IconWhatsApp({ className = "h-5 w-5" }: { className?: string }) 
 }
 
 export function IconInstagram({ className = "h-5 w-5" }: { className?: string }) {
+  // unique ids per instance: a shared id breaks every copy when the first one sits in a hidden (display:none) element
+  const uid = useId().replace(/:/g, "");
+  const corner = `ig-corner-${uid}`;
+  const top = `ig-top-${uid}`;
   return (
     <svg className={className} viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <radialGradient id="ig-corner-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(7 41) rotate(-45) scale(40)">
+        <radialGradient id={corner} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(7 41) rotate(-45) scale(40)">
           <stop offset="0%" stopColor="#FFDD55" />
           <stop offset="25%" stopColor="#FF543E" />
           <stop offset="65%" stopColor="#C837AB" />
         </radialGradient>
-        <radialGradient id="ig-top-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(41 7) rotate(135) scale(40)">
+        <radialGradient id={top} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(41 7) rotate(135) scale(40)">
           <stop offset="0%" stopColor="#3771C8" />
           <stop offset="45%" stopColor="#6038B3" />
           <stop offset="100%" stopColor="#C837AB" stopOpacity="0" />
         </radialGradient>
       </defs>
-      <rect width="48" height="48" rx="13" fill="url(#ig-corner-glow)" />
-      <rect width="48" height="48" rx="13" fill="url(#ig-top-glow)" />
+      <rect width="48" height="48" rx="13" fill={`url(#${corner})`} />
+      <rect width="48" height="48" rx="13" fill={`url(#${top})`} />
       <rect x="11.5" y="11.5" width="25" height="25" rx="7.5" stroke="#FFFFFF" strokeWidth="2.8" />
       <circle cx="24" cy="24" r="6.2" stroke="#FFFFFF" strokeWidth="2.8" />
       <circle cx="31.2" cy="16.8" r="1.6" fill="#FFFFFF" />
@@ -190,17 +194,19 @@ export function IconInstagram({ className = "h-5 w-5" }: { className?: string })
 }
 
 export function IconMessenger({ className = "h-5 w-5" }: { className?: string }) {
+  const uid = useId().replace(/:/g, "");
+  const grad = `fb-msg-${uid}`;
   return (
     <svg className={className} viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <linearGradient id="fb-msg-gradient" x1="0" y1="48" x2="48" y2="0" gradientUnits="userSpaceOnUse">
+        <linearGradient id={grad} x1="0" y1="48" x2="48" y2="0" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#006AFF" />
           <stop offset="45%" stopColor="#0084FF" />
           <stop offset="70%" stopColor="#A033FF" />
           <stop offset="100%" stopColor="#FF5280" />
         </linearGradient>
       </defs>
-      <circle cx="24" cy="24" r="23" fill="url(#fb-msg-gradient)" />
+      <circle cx="24" cy="24" r="23" fill={`url(#${grad})`} />
       <path
         fill="#FFFFFF"
         fillRule="evenodd"

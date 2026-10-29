@@ -180,3 +180,11 @@
 /* Simple line-art product mark (no tile), like Zoho's product icons */
 .sn .sn-sub .sn-prod-mark { width: 50px; height: 50px; flex-shrink: 0; display: block; }
 @media (max-width: 760px) { .sn .sn-sub .sn-prod-mark { width: 40px; height: 40px; } }
+
+/* ───── Compact BizDARA suite bar, matching bizdara.com and the Voice AI / CRM pages ───── */
+.sn .bz .bz-logo img { height: 30px; }
+.sn .bz .bz-inner { padding: 19px 0; }
+.sn .bz .bz-btn { background: #2563eb; box-shadow: 0 8px 18px -10px rgba(37, 99, 235, .8); animation: none; border-radius: 8px; padding: 11px 20px; }
+.sn .bz .bz-btn:hover { background: #1d4ed8; box-shadow: 0 12px 24px -12px rgba(37, 99, 235, .9); }
+@media (max-width: 900px) { .sn .bz .bz-logo img { height: 28px; } .sn .bz .bz-inner { padding: 14px 0; } }
+@media (max-width: 680px) { .sn .bz .bz-logo img { height: 26px; max-width: 54vw; } .sn .bz .bz-btn { padding: 9px 14px; font-size: 13px; } }

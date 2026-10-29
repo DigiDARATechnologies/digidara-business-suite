@@ -17,8 +17,9 @@ import BillingView from "./BillingView";
 import OverviewView from "./OverviewView";
 import ConversationsView from "./ConversationsView";
 import CrmConnectionView from "./CrmConnectionView";
-import { BrandLogo } from "../../components/BrandLogo";
+import { AutomationLockup } from "../../components/AutomationLockup";
 import "./dash.css";
+import { SuiteDashboardCard, SUITE_PROMOS } from "../../components/marketing/SuitePromo";
 import { HelpView } from "../help/HelpView";
 
 /* ─── Constants ─────────────────────────────────────────────────── */
@@ -77,8 +78,8 @@ export default function DashboardPage() {
   // off-canvas drawer instead of always-visible, or the content column next to
   // it never fits (see "horizontal overflow at 390px" bug).
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [groups, setGroups] = useState({ automations: true, workspace: true, account: true });
-  const toggleGroup = (g: "automations" | "workspace" | "account") => setGroups((x) => ({ ...x, [g]: !x[g] }));
+  const [groups, setGroups] = useState({ automations: true, workspace: true, account: true, suite: true });
+  const toggleGroup = (g: "automations" | "workspace" | "account" | "suite") => setGroups((x) => ({ ...x, [g]: !x[g] }));
   const [collapsed, setCollapsed] = useState(false);
   useEffect(() => { try { setCollapsed(localStorage.getItem("sidebar") === "collapsed"); } catch { /* ignore */ } }, []);
   const toggleCollapsed = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem("sidebar", n ? "collapsed" : "open"); } catch { /* ignore */ } return n; });
@@ -244,7 +245,7 @@ export default function DashboardPage() {
 
         {/* Brand: plain logo, no card, to leave room for the automations */}
         <div className="dz-brand flex shrink-0 items-center justify-between border-b border-white/5 px-5 py-4">
-          <span className="dz-brand-logo"><BrandLogo className="h-9" onDark /></span>
+          <span className="dz-brand-logo"><AutomationLockup onDark /></span>
           <button type="button" onClick={toggleCollapsed} className="dz-toggle hidden h-8 w-8 items-center justify-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white md:flex" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} style={{ transform: collapsed ? "rotate(180deg)" : "none" }}><path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" /></svg>
           </button>
@@ -324,6 +325,21 @@ export default function DashboardPage() {
                 </button>
               );
             })}
+          </nav>
+
+          <button type="button" onClick={() => toggleGroup("suite")} aria-expanded={groups.suite} className="dz-group-head">
+            <svg className="dz-group-ico" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}><path strokeLinecap="round" strokeLinejoin="round" d="M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.3 7.2 17.9l.9-5.4L4.2 8.7l5.4-.8L12 3z" /></svg>
+            <span className="dz-group-label">More from BizDARA</span>
+            <svg className="dz-chev" style={{ transform: groups.suite ? "rotate(180deg)" : "none" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+          </button>
+          <nav className={`dz-group-body dz-suite flex flex-col ${groups.suite ? "" : "hidden"}`}>
+            {SUITE_PROMOS.map(({ id, name, url, Icon }) => (
+              <a key={id} href={url} target="_blank" rel="noopener noreferrer" title={name} className="dz-suite-link">
+                <Icon size={20} />
+                <span className="min-w-0 flex-1 truncate text-[15px]">{id === "voice" ? "Voice AI" : "AI CRM"}</span>
+                <svg className="dz-ext" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7 17L17 7M9 7h8v8" /></svg>
+              </a>
+            ))}
           </nav>
         </div>
 
@@ -476,6 +492,7 @@ export default function DashboardPage() {
             <>
               <SetupAttention agents={agents} onContinue={openAgentStep} />
               <OverviewView token={token} email={user?.email} refreshKey={refreshKey} onOpenBilling={() => setView("billing")} />
+              <SuiteDashboardCard />
             </>
           ) : view === "billing" ? (
             <BillingView token={token} email={user?.email} onBalanceChange={() => token && refreshUsage(token)} />

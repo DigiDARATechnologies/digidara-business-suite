@@ -8,6 +8,7 @@ import { AUTOMATIONS } from "../lib/marketing";
 import { FAQS, USE_CASES } from "../lib/content";
 import { UseCaseIcon } from "../components/marketing/icons";
 import { SiteNavbar } from "../components/SiteNavbar";
+import { SuiteSection } from "../components/marketing/SuitePromo";
 import {
   AutomationCards, ChatMockup, FaqList, FinalCta, GRADIENT_TEXT, HeroGlow, Icon, MarketingFooter, PRIMARY_BTN, SECONDARY_BTN, SectionHeading,
 } from "../components/marketing/parts";
@@ -227,6 +228,8 @@ export default function HomePage() {
         <FaqList items={FAQS.slice(0, 5)} />
         <p className="mt-8 text-center"><Link href="/faq" className="inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-blue-700">More questions<Icon name="arrow" className="h-4 w-4" /></Link></p>
       </section>
+
+      <SuiteSection />
 
       <FinalCta title="Be there for every customer, even when you can't be." text="Start your free trial today and let your AI assistant take care of the rest, so you can get back to what you love about your business." />
       <MarketingFooter />

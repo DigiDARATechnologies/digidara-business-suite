@@ -82,3 +82,13 @@
   .dz[data-collapsed="true"] .dz-group-body { display: flex !important; }
   .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button { padding-left: 0; }
 }
+
+/* "More from BizDARA" links in the sidebar: same flat rows, with a small external-link arrow */
+.dz .dz-sidebar .dz-suite-link { display: flex; align-items: center; gap: 14px; padding: 12px 22px 12px 34px; color: rgb(255 255 255 / .88); text-decoration: none; transition: background .15s; }
+.dz .dz-sidebar .dz-suite-link:hover { background: rgb(255 255 255 / .07); color: #fff; }
+.dz .dz-sidebar .dz-suite-link svg:first-child { color: #8ea2ff; flex-shrink: 0; }
+.dz .dz-sidebar .dz-suite-link .dz-ext { width: 14px; height: 14px; color: rgb(255 255 255 / .5); flex-shrink: 0; }
+@media (min-width: 768px) {
+  .dz[data-collapsed="true"] .dz-suite-link { justify-content: center; padding-left: 0; padding-right: 0; }
+  .dz[data-collapsed="true"] .dz-suite-link .min-w-0, .dz[data-collapsed="true"] .dz-suite-link .dz-ext { display: none; }
+}
