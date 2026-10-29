@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useState } from "react";
 import { BrandLogo } from "../BrandLogo";
-import { ThemeToggle } from "../ThemeToggle";
 import { Spinner } from "../ui";
 import { clearAdminSession } from "../../lib/admin";
 
@@ -58,7 +57,7 @@ export default function AdminShell({
         }`}
       >
         <div className="border-b border-white/5 px-5 py-3">
-          <BrandLogo className="h-14" onDark />
+          <BrandLogo className="h-9" onDark />
           <p className="mt-1 text-sm font-semibold tracking-wide text-fuchsia-300">Admin Console</p>
         </div>
 
@@ -121,7 +120,6 @@ export default function AdminShell({
             {subtitle && <p className="truncate text-xs text-fg-3">{subtitle}</p>}
           </div>
           {actions}
-          <ThemeToggle />
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-8">

@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Card } from "./ui";
 import { SiteNavbar } from "./SiteNavbar";
+import "./marketing/zoho.css";
 
 const HIGHLIGHTS = [
   { title: "Set up an AI agent in minutes", desc: "Give it a name, tone, and rules — no code required." },
@@ -10,11 +11,11 @@ const HIGHLIGHTS = [
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
+    <div className="zl flex min-h-screen flex-col bg-slate-50">
       <SiteNavbar />
       <main className="relative flex flex-1">
       {/* Left: brand / value-prop panel (hidden on small screens) */}
-      <div className="relative hidden w-[44%] max-w-xl flex-col justify-between overflow-hidden bg-gradient-to-br from-indigo-600 via-indigo-700 to-fuchsia-700 px-10 py-12 text-white lg:flex">
+      <div className="relative hidden w-[46%] max-w-2xl flex-col justify-between overflow-hidden bg-gradient-to-br zl-band zl-dark px-12 py-14 text-white lg:flex">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 opacity-40"
@@ -26,10 +27,10 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
         <div aria-hidden />
 
         <div className="relative flex flex-col gap-8">
-          <h2 className="text-3xl font-bold leading-tight tracking-tight">
+          <h2 className="text-5xl leading-[1.1]">
             Turn every conversation into a lead.
           </h2>
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-6">
             {HIGHLIGHTS.map((h) => (
               <div key={h.title} className="flex items-start gap-3">
                 <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/25">
@@ -42,8 +43,8 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
                   </svg>
                 </span>
                 <div>
-                  <p className="text-sm font-semibold text-white">{h.title}</p>
-                  <p className="mt-0.5 text-sm text-white/70">{h.desc}</p>
+                  <p className="text-lg font-semibold text-white">{h.title}</p>
+                  <p className="mt-1 text-base leading-7 text-blue-50/90">{h.desc}</p>
                 </div>
               </div>
             ))}
@@ -59,11 +60,11 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           aria-hidden
           className="pointer-events-none absolute left-1/2 top-[-12rem] h-[28rem] w-[42rem] -translate-x-1/2 rounded-full bg-indigo-200/40 blur-3xl dark:bg-indigo-600/20 lg:hidden"
         />
-        <div className="relative flex w-full max-w-sm flex-col gap-6 animate-fade-in-up">
-          <Card className="p-8">
+        <div className="relative flex w-full max-w-md flex-col gap-6 animate-fade-in-up">
+          <Card className="p-9 [&_input]:py-3 [&_input]:text-base [&_label]:text-[15px] [&_button]:text-[15px] [&_p]:text-[15px]">
             <div className="mb-6 text-center">
-              <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-              {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+              <h1 className="text-3xl text-slate-900">{title}</h1>
+              {subtitle && <p className="mt-2 text-base text-slate-500">{subtitle}</p>}
             </div>
             {children}
           </Card>

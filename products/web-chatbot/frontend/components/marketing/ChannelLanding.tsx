@@ -3,13 +3,13 @@ import { Automation } from "../../lib/marketing";
 import { SiteNavbar } from "../SiteNavbar";
 import { ChannelIcon } from "../ui";
 import {
-  AutomationCards, ChatMockup, FaqList, FinalCta, GRADIENT_TEXT, HeroGlow, Icon, MarketingFooter, Pricing, PRIMARY_BTN, SECONDARY_BTN, SectionHeading, Tick,
+  AutomationCards, ChatMockup, FaqList, FinalCta, GRADIENT_TEXT, HeroGlow, Icon, MarketingFooter, PRIMARY_BTN, SECONDARY_BTN, SectionHeading, Tick,
 } from "./parts";
 
 /** Landing page for one automation. All copy comes from lib/marketing.ts. */
 export function ChannelLanding({ a }: { a: Automation }) {
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-canvas text-fg">
+    <div className="zl relative min-h-screen overflow-x-clip bg-canvas text-fg">
       <HeroGlow glow={a.glow} />
       <SiteNavbar />
 
@@ -35,7 +35,7 @@ export function ChannelLanding({ a }: { a: Automation }) {
               <a href="#how-it-works" className={SECONDARY_BTN}>See how it works</a>
             </div>
             <ul className="mt-6 flex flex-wrap justify-center gap-x-7 gap-y-2 text-sm font-medium text-fg-2 lg:justify-start">
-              {["Free trial credits", "No credit card", "Live in minutes"].map((t) => (
+              {["14-day free trial", "No credit card", "Live in minutes"].map((t) => (
                 <li key={t} className="flex items-center gap-2"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"><Icon name="tick" className="h-3 w-3" /></span>{t}</li>
               ))}
             </ul>
@@ -94,7 +94,7 @@ export function ChannelLanding({ a }: { a: Automation }) {
           </div>
           <div className="mt-10 text-center">
             <Link href="/signup" className={PRIMARY_BTN}>Start free trial<Icon name="arrow" className="h-4 w-4 transition group-hover:translate-x-0.5" /></Link>
-            <ul className="mx-auto mt-5 flex max-w-md flex-col gap-2 text-sm sm:max-w-none sm:flex-row sm:justify-center sm:gap-7"><Tick>Free trial credits</Tick><Tick>No credit card</Tick></ul>
+            <ul className="mx-auto mt-5 flex max-w-md flex-col gap-2 text-sm sm:max-w-none sm:flex-row sm:justify-center sm:gap-7"><Tick>14-day free trial</Tick><Tick>No credit card</Tick></ul>
           </div>
         </div>
       </section>
@@ -105,7 +105,6 @@ export function ChannelLanding({ a }: { a: Automation }) {
         <AutomationCards exclude={a.slug} />
       </section>
 
-      <Pricing />
 
       {/* ── FAQ ── */}
       <section id="faq" className="relative z-10 mx-auto max-w-3xl scroll-mt-24 px-5 py-24 sm:px-8">

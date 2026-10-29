@@ -3,13 +3,17 @@ import { ReactNode } from "react";
 import { Automation, AUTOMATIONS } from "../../lib/marketing";
 import { BrandLogo } from "../BrandLogo";
 import { ChannelIcon } from "../ui";
+import { Instagram, Linkedin, Twitter, Youtube } from "lucide-react";
+import { ACADEMY_URL, PHONE, SITE, SOLUTIONS, SUITE_PRODUCTS, SUPPORT_EMAIL, TAGLINE, isExternal } from "../../lib/suite";
+import "../biz-nav.css";
+import "./zoho.css";
 
 export const GRADIENT_TEXT =
-  "bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 bg-clip-text text-transparent dark:from-indigo-400 dark:via-violet-400 dark:to-fuchsia-400";
+  "bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent";
 export const PRIMARY_BTN =
-  "group inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-7 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-indigo-500/35";
+  "group inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-8 py-4 text-[15px] font-bold uppercase tracking-wide text-white shadow-lg shadow-blue-600/25 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-600/35";
 export const SECONDARY_BTN =
-  "inline-flex items-center justify-center gap-2 rounded-2xl border border-line bg-white/70 px-7 py-3.5 text-base font-semibold text-fg backdrop-blur transition hover:-translate-y-0.5 hover:bg-white dark:bg-white/5 dark:hover:bg-white/10";
+  "inline-flex items-center justify-center gap-2 rounded-lg border-2 border-blue-600 bg-white/70 px-8 py-[0.9rem] text-[15px] font-bold uppercase tracking-wide text-blue-700 transition hover:-translate-y-0.5 hover:bg-blue-50";
 
 const PATHS: Record<string, string> = {
   arrow: "M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3",
@@ -34,12 +38,13 @@ export function Icon({ name, className = "h-5 w-5" }: { name: keyof typeof PATHS
   );
 }
 
-export function SectionHeading({ eyebrow, title, subtitle }: { eyebrow: string; title: ReactNode; subtitle?: string }) {
+export function SectionHeading({ eyebrow, title, subtitle, light = false }: { eyebrow: string; title: ReactNode; subtitle?: string; light?: boolean }) {
   return (
-    <div className="mx-auto mb-12 max-w-3xl text-center">
-      <span className="mb-4 inline-flex rounded-full border border-indigo-500/30 bg-indigo-500/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">{eyebrow}</span>
-      <h2 className="text-balance text-3xl font-black tracking-tight text-fg sm:text-5xl">{title}</h2>
-      {subtitle && <p className="mt-4 text-balance text-lg leading-8 text-fg-2">{subtitle}</p>}
+    <div className="mx-auto mb-14 max-w-3xl text-center">
+      <p className={`mb-4 text-sm font-bold uppercase tracking-[0.18em] ${light ? "text-blue-100" : "text-blue-700"}`}>{eyebrow}</p>
+      <h2 className="text-balance text-4xl leading-[1.12] text-fg sm:text-[3.25rem]">{title}</h2>
+      <span className={`mx-auto mt-6 block h-[3px] w-12 rounded ${light ? "bg-white/70" : "bg-blue-600"}`} />
+      {subtitle && <p className={`mt-6 text-balance text-lg leading-8 sm:text-xl ${light ? "text-blue-50" : "text-fg-2"}`}>{subtitle}</p>}
     </div>
   );
 }
@@ -114,61 +119,23 @@ export function ChatMockup({ automation, className = "" }: { automation: Automat
 }
 
 /** The four automations as cards, each linking to its own page. `exclude` hides the current page's automation. */
+const CARD_TINT: Record<string, string> = { website: "zl-card-blue", whatsapp: "zl-card-mint", instagram: "zl-card-peach", messenger: "zl-card-violet" };
+
 export function AutomationCards({ exclude }: { exclude?: string }) {
   const list = AUTOMATIONS.filter((a) => a.slug !== exclude);
   return (
     <div className={`grid gap-5 sm:grid-cols-2 ${list.length === 4 ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
       {list.map((a) => (
-        <Link key={a.slug} href={`/${a.slug}`} className="group relative flex flex-col overflow-hidden rounded-3xl border border-line bg-surface p-6 shadow-card transition duration-300 hover:-translate-y-1.5 hover:shadow-xl">
-          <div aria-hidden className={`absolute -right-10 -top-10 h-36 w-36 rounded-full bg-gradient-to-br ${a.tone} opacity-15 blur-2xl transition group-hover:opacity-35`} />
-          <span className="relative mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-line bg-white shadow-sm dark:bg-white/5"><ChannelIcon channel={a.channel} className="h-9 w-9" /></span>
-          <h3 className="relative text-lg font-bold leading-snug text-fg">{a.name}</h3>
-          <p className="relative mt-2 flex-1 text-sm leading-6 text-fg-2">{a.short}</p>
-          <span className="relative mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-indigo-600 dark:text-indigo-300">
-            See how it works <Icon name="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />
+        <Link key={a.slug} href={`/${a.slug}`} className={`group relative flex flex-col overflow-hidden rounded-3xl p-8 transition duration-300 hover:-translate-y-1 hover:shadow-xl ${CARD_TINT[a.channel] ?? "zl-card-blue"}`}>
+          <span className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-white shadow-sm"><ChannelIcon channel={a.channel} className="h-10 w-10" /></span>
+          <h3 className="text-2xl leading-snug text-fg">{a.name}</h3>
+          <p className="mt-3 flex-1 text-base leading-7 text-fg-2">{a.short}</p>
+          <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-blue-700">
+            Learn more <Icon name="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />
           </span>
         </Link>
       ))}
     </div>
-  );
-}
-
-const PACKS = [
-  { name: "Starter", price: "₹149", tokens: "500K", note: "To try it on real customers", popular: false },
-  { name: "Growth", price: "₹499", tokens: "2M", note: "For a busy website and WhatsApp", popular: true },
-  { name: "Scale", price: "₹1,999", tokens: "10M", note: "For high-volume businesses", popular: false },
-];
-
-export function Pricing() {
-  return (
-    <section id="pricing" className="relative z-10 scroll-mt-24 bg-white/50 py-24 dark:bg-white/[0.02]">
-      <div className="mx-auto max-w-6xl px-5 sm:px-8">
-        <SectionHeading eyebrow="Pricing" title={<>Start free. <span className={GRADIENT_TEXT}>Pay only for what you use.</span></>} subtitle="Credits are prepaid and used by your AI replies. Your own replies, and the time an agent is paused, cost nothing." />
-        <div className="grid gap-6 lg:grid-cols-4">
-          <div className="flex flex-col rounded-3xl border border-line bg-surface p-7 shadow-card">
-            <p className="text-sm font-bold uppercase tracking-wider text-fg-3">Free trial</p>
-            <p className="mt-3 text-4xl font-black text-fg">₹0</p>
-            <p className="mt-1 text-sm text-fg-2">100K trial credits when you sign up</p>
-            <ul className="mt-6 flex-1 space-y-3 text-sm"><Tick>All features included</Tick><Tick>No credit card</Tick><Tick>All four automations</Tick></ul>
-            <Link href="/signup" className={`${SECONDARY_BTN} mt-7 w-full`}>Start free</Link>
-          </div>
-          {PACKS.map((p) => (
-            <div key={p.name} className={`relative flex flex-col rounded-3xl border p-7 shadow-card ${p.popular ? "border-indigo-500/50 bg-gradient-to-b from-indigo-500/10 to-fuchsia-500/10 shadow-xl shadow-indigo-500/10" : "border-line bg-surface"}`}>
-              {p.popular && <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-indigo-600 to-fuchsia-600 px-4 py-1 text-xs font-bold text-white shadow">Most popular</span>}
-              <p className="text-sm font-bold uppercase tracking-wider text-fg-3">{p.name}</p>
-              <p className="mt-3 text-4xl font-black text-fg">{p.price}</p>
-              <p className="mt-1 text-sm text-fg-2">{p.tokens} credits (tokens)</p>
-              <p className="mt-4 text-sm text-fg-3">{p.note}</p>
-              <ul className="mt-6 flex-1 space-y-3 text-sm"><Tick>All features included</Tick><Tick>Top up whenever you like</Tick><Tick>Usage shown per agent</Tick></ul>
-              <Link href="/signup" className={`${p.popular ? PRIMARY_BTN : SECONDARY_BTN} mt-7 w-full`}>Get started</Link>
-            </div>
-          ))}
-        </div>
-        <p className="mx-auto mt-8 max-w-2xl text-center text-sm leading-7 text-fg-3">
-          One AI reply typically uses a few thousand credits, depending on how much knowledge you add. Prices are in Indian rupees and paid online. See what each agent has used in your dashboard.
-        </p>
-      </div>
-    </section>
   );
 }
 
@@ -193,56 +160,103 @@ export function FaqList({ items }: { items: { q: string; a: string }[] }) {
 export function FinalCta({ title = "Ready to never miss a customer again?", text = "Set up your first agent today and let it answer, qualify and follow up while you run your business." }: { title?: string; text?: string }) {
   return (
     <section className="relative z-10 mx-auto max-w-6xl px-5 pb-24 sm:px-8">
-      <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 px-8 py-16 text-center shadow-2xl shadow-indigo-500/30 sm:px-16">
+      <div className="zl-band zl-dark relative overflow-hidden rounded-[2rem] px-8 py-16 text-center shadow-2xl shadow-blue-700/25 sm:px-16">
         <div aria-hidden className="absolute -left-16 -top-16 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
         <div aria-hidden className="absolute -bottom-20 -right-10 h-72 w-72 rounded-full bg-cyan-300/20 blur-3xl" />
-        <h2 className="relative text-balance text-3xl font-black text-white sm:text-5xl">{title}</h2>
-        <p className="relative mx-auto mt-4 max-w-2xl text-lg text-indigo-100">{text}</p>
+        <h2 className="relative text-balance text-4xl leading-[1.12] sm:text-5xl">{title}</h2>
+        <p className="relative mx-auto mt-5 max-w-2xl text-lg leading-8 text-blue-50 sm:text-xl">{text}</p>
         <div className="relative mt-9 flex flex-col items-center justify-center gap-3.5 sm:flex-row">
-          <Link href="/signup" className="group lp-pulse inline-flex items-center gap-2 rounded-2xl bg-white px-8 py-4 text-base font-bold text-indigo-700 shadow-xl transition hover:-translate-y-0.5">
+          <Link href="/signup" className="group inline-flex items-center gap-2 rounded-lg bg-white px-8 py-4 text-[15px] font-bold uppercase tracking-wide text-blue-700 shadow-xl transition hover:-translate-y-0.5">
             Start free trial<Icon name="arrow" className="h-4 w-4 transition group-hover:translate-x-0.5" />
           </Link>
-          <Link href="/login" className="inline-flex items-center rounded-2xl border border-white/30 bg-white/10 px-8 py-4 text-base font-semibold text-white backdrop-blur transition hover:bg-white/20">Log in</Link>
+          <Link href="/login" className="inline-flex items-center rounded-lg border-2 border-white/60 px-8 py-[0.9rem] text-[15px] font-bold uppercase tracking-wide text-white transition hover:bg-white/10">Log in</Link>
         </div>
-        <p className="relative mt-5 text-sm text-indigo-100/80">Free trial credits · No credit card · Live in minutes</p>
+        <p className="relative mt-6 text-sm text-blue-100">14-day free trial · No credit card · Live in minutes</p>
       </div>
     </section>
   );
 }
 
+const SOCIALS = [
+  { Icon: Linkedin, label: "LinkedIn", href: "https://www.linkedin.com/in/senthilrajamarthandan/" },
+  { Icon: Twitter, label: "X (Twitter)", href: "https://x.com/SenthilRaj16078" },
+  { Icon: Instagram, label: "Instagram", href: "https://www.instagram.com/digidara.ai/" },
+  { Icon: Youtube, label: "YouTube", href: "https://www.youtube.com/@SenthilRajamarthandan" },
+];
+const FOOTER_LEGAL = [
+  { label: "Contact Us", href: "/contact" },
+  { label: "Help Centre", href: "/help" },
+  { label: "Privacy Policy", href: "/privacy" },
+  { label: "Terms of Service", href: "/terms" },
+  { label: "Refunds", href: "/refund" },
+  { label: "Cookies", href: "/cookies" },
+  { label: "Data deletion", href: "/data-deletion" },
+];
+
+/** Same footer as bizdara.com. In-app pages use Link; links to the rest of the suite go to the main site. */
 export function MarketingFooter() {
-  const legal = [
-    { label: "Help centre", href: "/help" },
-    { label: "Privacy", href: "/privacy" },
-    { label: "Terms", href: "/terms" },
-    { label: "Refunds", href: "/refund" },
-    { label: "Cookies", href: "/cookies" },
-    { label: "Data deletion", href: "/data-deletion" },
-    { label: "Contact", href: "/contact" },
-  ];
+  const anchor = (label: string, href: string, extra?: ReactNode) =>
+    isExternal(href)
+      ? <a href={href}>{label}{extra}</a>
+      : <Link href={href}>{label}{extra}</Link>;
   return (
-    <footer className="relative z-10 border-t border-line bg-white/70 py-12 dark:bg-[#070716]/70">
-      <div className="mx-auto grid max-w-7xl gap-10 px-5 sm:px-8 md:grid-cols-[1.2fr_1fr_1fr]">
-        <div>
-          <BrandLogo className="h-14" />
-          <p className="mt-4 max-w-xs text-sm leading-6 text-fg-2">AI assistants for your website, WhatsApp, Instagram and Facebook Messenger. Answer every customer and capture every lead.</p>
+    <footer className="bzf">
+      <div className="bzf-wrap">
+        <div className="bzf-grid">
+          <div>
+            <a href={SITE} aria-label="BizDARA home"><img className="bzf-logo" src="/brand/bizdara-logo-light.png" alt="BizDARA" /></a>
+            <p>{TAGLINE}. Chatbots, social automation, voice agents and CRM — powered by one AI.</p>
+          </div>
+          <div>
+            <h4>Products</h4>
+            <ul>
+              {SUITE_PRODUCTS.map((p) => <li key={p.id}>{anchor(p.name, p.url, p.soon ? <em className="bzf-soon">Soon</em> : null)}</li>)}
+            </ul>
+          </div>
+          <div>
+            <h4>Solutions</h4>
+            <ul>{SOLUTIONS.map(([n, id]) => <li key={id}><a href={`${SITE}/solutions#${id}`}>{n.replace("DigiDARA for ", "")}</a></li>)}</ul>
+          </div>
+          <div>
+            <h4>Learn</h4>
+            <ul>
+              <li><a href={ACADEMY_URL} target="_blank" rel="noopener noreferrer">DigiDARA AI Academy ↗</a></li>
+              <li><Link href="/help">Help Centre</Link></li>
+              <li><Link href="/#faq">FAQ</Link></li>
+              <li><Link href="/pricing">Pricing</Link></li>
+            </ul>
+          </div>
+          <div>
+            <h4>Company</h4>
+            <ul>
+              <li><a href={`${SITE}/about`}>About Us</a></li>
+              <li><a href={`${SITE}/story`}>Our Story</a></li>
+              <li><Link href="/contact">Contact</Link></li>
+            </ul>
+            <h4 style={{ marginTop: 26 }}>Contact Us</h4>
+            <ul>
+              <li><a href={PHONE.tel}>{PHONE.label}</a></li>
+              <li><a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></li>
+            </ul>
+          </div>
         </div>
-        <nav aria-label="Automations">
-          <p className="mb-3 text-xs font-bold uppercase tracking-wider text-fg-3">Automations</p>
-          <ul className="space-y-2">
-            {AUTOMATIONS.map((a) => <li key={a.slug}><Link href={`/${a.slug}`} className="text-sm text-fg-2 transition hover:text-fg">{a.name}</Link></li>)}
-          </ul>
-        </nav>
-        <nav aria-label="Company">
-          <p className="mb-3 text-xs font-bold uppercase tracking-wider text-fg-3">Company</p>
-          <ul className="grid grid-cols-2 gap-x-6 gap-y-2">
-            <li><Link href="/signup" className="text-sm text-fg-2 transition hover:text-fg">Sign up</Link></li>
-            <li><Link href="/login" className="text-sm text-fg-2 transition hover:text-fg">Log in</Link></li>
-            {legal.map((l) => <li key={l.href}><Link href={l.href} className="text-sm text-fg-2 transition hover:text-fg">{l.label}</Link></li>)}
-          </ul>
-        </nav>
+
+        <div className="bzf-center">
+          <div className="bzf-socials">
+            {SOCIALS.map(({ Icon, label, href }) => (
+              <a key={label} href={href} aria-label={label} target="_blank" rel="noopener noreferrer"><Icon size={17} /></a>
+            ))}
+          </div>
+          <nav className="bzf-legal" aria-label="Legal">
+            {FOOTER_LEGAL.map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}
+          </nav>
+        </div>
+
+        <div className="bzf-bottom">
+          <span>© {new Date().getFullYear()} DigiDARA Technologies. All rights reserved.</span>
+          <span>Made with ♥ in Trichy, India</span>
+        </div>
       </div>
-      <p className="mx-auto mt-10 max-w-7xl px-5 text-xs text-fg-3 sm:px-8">© {new Date().getFullYear()} DigiDARA Automation, a product of Digidara Technologies. All rights reserved.</p>
     </footer>
   );
 }

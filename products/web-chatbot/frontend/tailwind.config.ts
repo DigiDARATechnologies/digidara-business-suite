@@ -3,7 +3,7 @@ import type { Config } from "tailwindcss";
 const config: Config = {
   content: ["./app/**/*.{js,ts,jsx,tsx,mdx}", "./components/**/*.{js,ts,jsx,tsx,mdx}"],
   // `dark:` utilities apply under <html data-theme="dark"> (set by the inline
-  // script in app/layout.tsx and the ThemeToggle).
+  // script in app/layout.tsx).
   darkMode: ["variant", '&:where([data-theme="dark"], [data-theme="dark"] *)'],
   theme: {
     extend: {

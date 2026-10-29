@@ -1,0 +1,25 @@
+/* Marketing typography, modelled on zoho.com: light, large headings in a clean geometric sans, calm body text,
+   generous line height, short accent rule under section titles and uppercase buttons. Scoped to .zl so the
+   dashboard and admin are untouched. Sizes are set on the headings themselves; this file sets weight, family,
+   colour and rhythm. */
+.zl { font-family: var(--font-jakarta), var(--font-sans), system-ui, sans-serif; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+.zl h1, .zl h2, .zl h3 { font-family: var(--font-jakarta), var(--font-sans), system-ui, sans-serif; font-weight: 500; letter-spacing: -0.025em; color: #0b0f1f; }
+.zl h3 { letter-spacing: -0.015em; }
+.zl strong, .zl b { font-weight: 600; }
+
+/* headings on a coloured band */
+.zl .zl-dark h1, .zl .zl-dark h2, .zl .zl-dark h3 { color: #fff; }
+
+/* alternating section backgrounds */
+.zl .zl-tint { background: #f3f6fc; }
+.zl .zl-white { background: #fff; }
+.zl .zl-band { background: linear-gradient(120deg, #0a4fd6 0%, #3f4be0 55%, #6d3df0 100%); color: #fff; }
+
+/* soft pastel cards, like Zoho's product tiles */
+.zl .zl-card-blue { background: linear-gradient(160deg, #f2f7ff, #e6efff); border: 1px solid #dbe7fb; }
+.zl .zl-card-violet { background: linear-gradient(160deg, #f8f3ff, #f0e7ff); border: 1px solid #e6dafb; }
+.zl .zl-card-mint { background: linear-gradient(160deg, #f1fbf6, #e2f6ec); border: 1px solid #d3eede; }
+.zl .zl-card-peach { background: linear-gradient(160deg, #fff6ef, #ffeadb); border: 1px solid #fbdcc4; }
+
+/* Transparent hero cut-out: soften the bottom and right edges so the people sit on the page, not in a box */
+.zl .hero-cutout { filter: drop-shadow(0 24px 40px rgba(20, 40, 120, .18)); -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 99%), linear-gradient(to left, transparent 0, #000 9%), linear-gradient(to right, transparent 0, #000 9%); -webkit-mask-composite: source-in, source-in; mask-image: linear-gradient(to bottom, #000 72%, transparent 99%), linear-gradient(to left, transparent 0, #000 9%), linear-gradient(to right, transparent 0, #000 9%); mask-composite: intersect, intersect; }

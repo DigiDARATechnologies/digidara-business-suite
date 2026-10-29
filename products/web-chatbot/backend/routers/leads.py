@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 import ai_engine
@@ -18,7 +18,7 @@ from lead_validation import DEFAULT_PHONE_REGION, validate_field_value
 from models import Agent, Conversation, CrmOutboxEvent, Lead, Message, Tenant
 from rate_limit import enforce_leads_limits
 from lead_capture import active_fields, capture_enabled
-from schemas import LeadCaptureRequest, LeadCaptureResponse, LeadOut, LeadUpdate
+from schemas import LeadCaptureRequest, LeadCaptureResponse, LeadOut, LeadPageOut, LeadUpdate
 from team_alert import queue_team_alert
 from widget_domains import enforce_widget_origin
 
@@ -41,6 +41,34 @@ def list_leads(
         .limit(limit)
     )
     return list(db.scalars(statement))
+
+
+@router.get("/page", response_model=LeadPageOut)
+def list_leads_page(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    score: Literal["Hot", "Warm", "Cold"] | None = None,
+    channel: str | None = Query(default=None, max_length=50),
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> LeadPageOut:
+    """One page of the tenant's leads (newest first), filtered on the server, with the Hot/Warm/Cold counts."""
+    base = select(Lead).where(Lead.tenant_id == user.tenant_id)
+    if channel:
+        base = base.where(Lead.channel == channel)
+    filtered = base.where(Lead.lead_score == score) if score else base
+    total = db.scalar(select(func.count()).select_from(filtered.subquery())) or 0
+    items = list(db.scalars(filtered.order_by(Lead.created_at.desc(), Lead.id).offset(offset).limit(limit)))
+    count_stmt = select(Lead.lead_score, func.count()).where(Lead.tenant_id == user.tenant_id)
+    if channel:
+        count_stmt = count_stmt.where(Lead.channel == channel)
+    rows = db.execute(count_stmt.group_by(Lead.lead_score)).all()
+    counts = {"Hot": 0, "Warm": 0, "Cold": 0, "All": 0}
+    for sc, n in rows:
+        counts["All"] += n
+        if sc in counts:
+            counts[sc] = n
+    return LeadPageOut(items=items, total=total, counts=counts)
 
 
 @router.delete("/{lead_id}", status_code=status.HTTP_204_NO_CONTENT)

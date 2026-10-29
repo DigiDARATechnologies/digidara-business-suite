@@ -376,7 +376,16 @@ class LeadOut(BaseModel):
     created_at: datetime
 
 
+class LeadPageOut(BaseModel):
+    """One page of leads plus the counts the dashboard tiles need."""
+
+    items: list[LeadOut]
+    total: int  # leads matching the current filters
+    counts: dict[str, int]  # Hot / Warm / Cold / All, for the selected channel
+
+
 LEAD_STAGES = ("New", "Contacted", "Qualified", "Won", "Lost")
+LEAD_SCORES = ("Hot", "Warm", "Cold")
 
 
 class LeadUpdate(BaseModel):
@@ -388,7 +397,15 @@ class LeadUpdate(BaseModel):
     email: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=50)
     stage: str | None = None
+    lead_score: str | None = None
     custom_fields: dict[str, str] | None = None
+
+    @field_validator("lead_score")
+    @classmethod
+    def validate_score(cls, v: str | None) -> str | None:
+        if v is not None and v not in LEAD_SCORES:
+            raise ValueError(f"lead_score must be one of: {', '.join(LEAD_SCORES)}")
+        return v
 
     @field_validator("stage")
     @classmethod

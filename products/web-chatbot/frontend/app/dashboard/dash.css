@@ -1,0 +1,84 @@
+/* Dashboard type scale. The dashboard is information-dense, so the tiny Tailwind sizes are lifted a little and the
+   page uses the same font as the marketing site. Scoped to .dz so nothing else changes. */
+.dz { font-family: var(--font-jakarta), var(--font-sans), system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.dz .text-\[10px\] { font-size: 11.5px; }
+.dz .text-\[11px\] { font-size: 12.5px; }
+.dz .text-xs { font-size: 13.5px; line-height: 1.55; }
+.dz .text-sm { font-size: 15px; line-height: 1.6; }
+.dz .text-base { font-size: 16.5px; }
+.dz .text-lg { font-size: 19px; }
+.dz .text-xl { font-size: 22px; }
+.dz input, .dz select, .dz textarea, .dz button { font-family: inherit; }
+.dz input, .dz select, .dz textarea { font-size: 15px; }
+.dz h1, .dz h2, .dz h3 { letter-spacing: -0.01em; }
+
+/* ───── Sidebar (modelled on the Zoho app sidebar): charcoal-navy, flat full-width rows, medium-weight text,
+   solid highlight on the active item. Change the two colours below to re-colour it (keep them dark). ───── */
+.dz { --sidebar-top: #232a3b; --sidebar-bottom: #1b2130; --sidebar-active: #5b6cf0; }
+.dz .dz-sidebar { background: linear-gradient(180deg, var(--sidebar-top) 0%, var(--sidebar-bottom) 100%); border-right: 0; }
+.dz .dz-sidebar .sidebar-scroll { padding: 8px 0 12px; }
+.dz .dz-sidebar nav { gap: 0; margin-bottom: 8px; }
+/* section labels */
+.dz .dz-sidebar .uppercase { color: rgb(255 255 255 / .5); font-size: 11.5px; font-weight: 600; letter-spacing: .12em; padding: 14px 22px 8px; margin: 0; }
+.dz .dz-sidebar .sidebar-scroll > div:first-child { padding: 6px 22px 6px 0; margin: 0; }
+.dz .dz-sidebar .sidebar-scroll > div:first-child .uppercase { padding: 10px 22px 6px; }
+.dz .dz-sidebar .sidebar-scroll > div:first-child span { color: rgb(255 255 255 / .5); font-weight: 500; }
+/* rows */
+.dz .dz-sidebar nav button { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 12px 22px; gap: 14px; color: rgb(255 255 255 / .88); }
+.dz .dz-sidebar nav button:hover { background: rgb(255 255 255 / .07); color: #fff; }
+.dz .dz-sidebar nav button[aria-current="page"] { background: var(--sidebar-active); color: #fff; box-shadow: none; }
+.dz .dz-sidebar nav button .text-sm, .dz .dz-sidebar nav button .text-\[15px\] { font-size: 15.5px; font-weight: 500; color: inherit; }
+.dz .dz-sidebar nav button svg { stroke-width: 1.6; color: rgb(255 255 255 / .85); }
+.dz .dz-sidebar nav button[aria-current="page"] svg { color: #fff; }
+/* automation rows: logo + name, with a quieter status line */
+.dz .dz-sidebar nav button .text-xs { font-size: 12.5px; font-weight: 400; color: rgb(255 255 255 / .6); }
+.dz .dz-sidebar nav button[aria-current="page"] .text-xs { color: rgb(255 255 255 / .85); }
+/* badges */
+.dz .dz-sidebar nav button .rounded-full.px-2 { font-size: 12px; font-weight: 600; background: rgb(255 255 255 / .12); color: #fff; }
+/* footer */
+.dz .dz-sidebar > div:last-child { border-top: 1px solid rgb(255 255 255 / .08); }
+.dz .dz-sidebar > div:first-child { border-bottom: 1px solid rgb(255 255 255 / .08); }
+.dz .dz-sidebar > div:last-child span { font-weight: 500; }
+
+/* Compact automation rows so more fits without scrolling; Account block is pinned at the bottom */
+.dz .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button { padding-top: 9px; padding-bottom: 9px; }
+.dz .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button .h-7 { height: 24px; width: 24px; }
+.dz .dz-sidebar .dz-pinned .uppercase { padding: 10px 22px 4px; }
+.dz .dz-sidebar .dz-pinned nav { margin-bottom: 0; }
+.dz .dz-sidebar .dz-pinned nav button { padding-top: 10px; padding-bottom: 10px; }
+
+/* ───── Collapsible sidebar: slim icon rail on desktop ───── */
+.dz .dz-sidebar { transition: width .2s ease, transform .2s ease; }
+@media (min-width: 768px) {
+  .dz .dz-main { transition: padding-left .2s ease; }
+  .dz[data-collapsed="true"] .dz-sidebar { width: 76px; }
+  .dz[data-collapsed="true"] .dz-main { padding-left: 76px; }
+  .dz[data-collapsed="true"] .dz-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+  .dz[data-collapsed="true"] .dz-brand-logo { display: none; }
+  .dz[data-collapsed="true"] .dz-sidebar .uppercase,
+  .dz[data-collapsed="true"] .sidebar-scroll > div:first-child { display: none; }
+  .dz[data-collapsed="true"] .dz-sidebar nav button { justify-content: center; padding-left: 0; padding-right: 0; }
+  .dz[data-collapsed="true"] .dz-sidebar nav button .min-w-0,
+  .dz[data-collapsed="true"] .dz-sidebar nav button .rounded-full.px-2 { display: none; }
+  .dz[data-collapsed="true"] .dz-sidebar > div:last-child > div > span:not(:first-child) { display: none; }
+  .dz[data-collapsed="true"] .dz-sidebar > div:last-child > div { flex-direction: column; gap: 6px; padding-left: 0; padding-right: 0; }
+  .dz[data-collapsed="true"] .dz-sidebar .sidebar-scroll nav + nav { border-top: 1px solid rgb(255 255 255 / .08); margin-top: 6px; padding-top: 6px; }
+}
+
+/* ───── Collapsible groups (Zoho-style): header with icon, label, count and chevron ───── */
+.dz .dz-group-head { display: flex; width: 100%; align-items: center; gap: 12px; padding: 12px 22px; color: #fff; background: transparent; border: 0; text-align: left; cursor: pointer; }
+.dz .dz-group-head:hover { background: rgb(255 255 255 / .06); }
+.dz .dz-group-ico { width: 20px; height: 20px; flex-shrink: 0; color: #8ea2ff; }
+.dz .dz-group-label { flex: 1; font-size: 15.5px; font-weight: 600; }
+.dz .dz-group-count { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: rgb(255 255 255 / .12); color: #fff; }
+.dz .dz-chev { width: 16px; height: 16px; flex-shrink: 0; color: rgb(255 255 255 / .6); transition: transform .2s; }
+/* children sit slightly indented under their group */
+.dz .dz-sidebar .dz-group-body button { padding-left: 34px; }
+.dz .dz-sidebar .dz-pinned { padding-top: 2px; }
+.dz .dz-sidebar .dz-pinned .dz-group-head { padding-top: 10px; padding-bottom: 10px; }
+@media (min-width: 768px) {
+  /* in the slim rail every item stays visible and headers are hidden */
+  .dz[data-collapsed="true"] .dz-group-head { display: none; }
+  .dz[data-collapsed="true"] .dz-group-body { display: flex !important; }
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button { padding-left: 0; }
+}

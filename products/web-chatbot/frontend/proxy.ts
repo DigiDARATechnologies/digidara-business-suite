@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/privacy", "/terms", "/data-deletion", "/help", "/refund", "/cookies", "/contact", "/website-ai-chatbot", "/whatsapp-ai-automation", "/instagram-ai-automation", "/facebook-messenger-ai-automation", "/auth/google/complete"];
+const PUBLIC_PATHS = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/privacy", "/terms", "/data-deletion", "/help", "/refund", "/cookies", "/contact", "/pricing", "/features", "/use-cases", "/faq", "/website-ai-chatbot", "/whatsapp-ai-automation", "/instagram-ai-automation", "/facebook-messenger-ai-automation", "/auth/google/complete"];
 const ADMIN_COOKIE = "admin_token";
 
 export default function proxy(request: NextRequest) {
@@ -10,7 +10,7 @@ export default function proxy(request: NextRequest) {
     if (request.cookies.get(ADMIN_COOKIE)?.value) return NextResponse.next();
     return NextResponse.redirect(new URL("/login", request.url));
   }
-  const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/_next") || pathname.startsWith("/api");
+  const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/platform/") || pathname.startsWith("/use-cases/") || pathname.startsWith("/features/") || pathname.startsWith("/_next") || pathname.startsWith("/api");
   if (isPublic) return NextResponse.next();
 
   const hasSession = Boolean(request.cookies.get("session_token")?.value);

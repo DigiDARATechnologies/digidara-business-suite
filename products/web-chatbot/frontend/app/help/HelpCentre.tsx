@@ -15,7 +15,7 @@ const CATEGORIES: Category[] = [
     articles: [
       { q: "How do I set up my first AI agent?", a: "Sign in, open one of the automations in the left sidebar (Website, WhatsApp, Instagram or Messenger) and click Create Agent. Give it a name, tone and rules, add your business knowledge, then connect the channel. The checklist on the Overview page shows what is left to finish." },
       { q: "How many agents can I have?", a: "One agent per channel. Each automation in the sidebar holds the agent for that channel, so you can run Website, WhatsApp, Instagram and Messenger side by side." },
-      { q: "Do I need a credit card to start?", a: "No. New accounts get free trial credits and no card is asked for. You pay only when you buy a plan or a token pack." },
+      { q: "Do I need a credit card to start?", a: "No. New accounts get a 14-day free trial and no card is asked for. You pay only when you buy a plan or a token pack." },
       { q: "What does the status next to each automation mean?", a: "Live means an agent is set up, connected and replying. Setup incomplete means a step is still missing, so open it and follow the checklist. Paused means you switched the agent off. Not set up means you have not created an agent on that channel yet." },
     ],
   },

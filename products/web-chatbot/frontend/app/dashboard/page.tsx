@@ -5,11 +5,10 @@ import { FormEvent, useEffect, useState } from "react";
 import { Agent, AgentChannel, TONES, createAgent, listAgents, updateAgent } from "../../lib/agents";
 import { buildEmbedSnippet } from "../../lib/embed";
 import { clearSession, CurrentUser, fetchCurrentUser, fetchTenant, readSessionCookie, TenantInfo } from "../../lib/auth";
-import { deleteLead, generateLeadSummary, Lead, listLeads, updateLead } from "../../lib/leads";
+import { deleteLead, generateLeadSummary, Lead, LeadPage, listLeadsPage, updateLead } from "../../lib/leads";
 import { fetchUsageSummary, formatTokens, UsageSummary } from "../../lib/usage";
 import { Button, Card, ChannelBadge, ChannelIcon, FieldError, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 import { fetchBilling, formatCompact } from "../../lib/billing";
-import { ThemeToggle } from "../../components/ThemeToggle";
 import AgentWorkspace, { StepId } from "./AgentWorkspace";
 import AgentCard from "../../components/AgentCard";
 import SetupAttention from "../../components/SetupAttention";
@@ -19,6 +18,7 @@ import OverviewView from "./OverviewView";
 import ConversationsView from "./ConversationsView";
 import CrmConnectionView from "./CrmConnectionView";
 import { BrandLogo } from "../../components/BrandLogo";
+import "./dash.css";
 import { HelpView } from "../help/HelpView";
 
 /* ─── Constants ─────────────────────────────────────────────────── */
@@ -58,7 +58,8 @@ export default function DashboardPage() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [usage, setUsage]               = useState<UsageSummary | null>(null);
   const [tenant, setTenant]             = useState<TenantInfo | null>(null);
-  const [leads, setLeads]               = useState<Lead[]>([]);
+  const [leadTotal, setLeadTotal]         = useState(0);
+  const [leadsKey, setLeadsKey]           = useState(0);
   const [loadingLeads, setLoadingLeads] = useState(false);
   const [activeChannel, setActiveChannel] = useState<AgentChannel>("website");
   const [view, setView] = useState<"overview" | "channels" | "conversations" | "leads" | "billing" | "crm-connection" | "help">("overview");
@@ -76,6 +77,11 @@ export default function DashboardPage() {
   // off-canvas drawer instead of always-visible, or the content column next to
   // it never fits (see "horizontal overflow at 390px" bug).
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [groups, setGroups] = useState({ automations: true, workspace: true, account: true });
+  const toggleGroup = (g: "automations" | "workspace" | "account") => setGroups((x) => ({ ...x, [g]: !x[g] }));
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => { try { setCollapsed(localStorage.getItem("sidebar") === "collapsed"); } catch { /* ignore */ } }, []);
+  const toggleCollapsed = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem("sidebar", n ? "collapsed" : "open"); } catch { /* ignore */ } return n; });
 
   function refreshUsage(t: string) {
     fetchUsageSummary(t).then(setUsage).catch(() => {});
@@ -85,7 +91,8 @@ export default function DashboardPage() {
 
   function refreshLeads(t: string) {
     setLoadingLeads(true);
-    listLeads(t, 100).then(setLeads).catch(() => {}).finally(() => setLoadingLeads(false));
+    listLeadsPage(t, { limit: 1 }).then((pg) => setLeadTotal(pg.counts.All)).catch(() => {}).finally(() => setLoadingLeads(false));
+    setLeadsKey((k) => k + 1);
   }
 
   function goToChannel(channel: AgentChannel) {
@@ -99,12 +106,12 @@ export default function DashboardPage() {
     const loginUrl = `/login?redirect=${encodeURIComponent(here)}`;
     if (!sessionToken) { router.push(loginUrl); return; }
     setToken(sessionToken);
-    Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken), listLeads(sessionToken, 100)])
+    Promise.all([fetchCurrentUser(sessionToken), listAgents(sessionToken), fetchTenant(sessionToken), listLeadsPage(sessionToken, { limit: 1 })])
       .then(([currentUser, agentList, tenantData, leadList]) => {
         if (!currentUser) { router.push(loginUrl); return; }
         setUser(currentUser);
         setAgents(agentList);
-        setLeads(leadList);
+        setLeadTotal(leadList.counts.All);
         if (tenantData) setTenant(tenantData);
         refreshUsage(sessionToken);
         // Back from Instagram login: reopen that agent's Connect step so it can finish the connection.
@@ -211,7 +218,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="dz flex min-h-screen bg-slate-50" data-collapsed={collapsed}>
 
       {/* ── Ambient background ── */}
       <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -230,23 +237,62 @@ export default function DashboardPage() {
 
       {/* ── Left Sidebar: fixed on desktop, off-canvas drawer on mobile ── */}
       <aside
-        className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col border-r border-white/5 bg-[#09091f] transition-transform duration-200 md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-30 flex w-72 flex-col border-r border-white/5 dz-sidebar transition-transform duration-200 md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
 
         {/* Brand: plain logo, no card, to leave room for the automations */}
-        <div className="shrink-0 border-b border-white/5 px-5 py-3">
-          <BrandLogo className="h-14" onDark />
+        <div className="dz-brand flex shrink-0 items-center justify-between border-b border-white/5 px-5 py-4">
+          <span className="dz-brand-logo"><BrandLogo className="h-9" onDark /></span>
+          <button type="button" onClick={toggleCollapsed} className="dz-toggle hidden h-8 w-8 items-center justify-center rounded-lg text-white/70 transition hover:bg-white/10 hover:text-white md:flex" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} style={{ transform: collapsed ? "rotate(180deg)" : "none" }}><path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" /></svg>
+          </button>
         </div>
 
         {/* Nav */}
         <div className="sidebar-scroll flex-1 overflow-y-auto p-3">
-          <div className="mb-2 flex items-center justify-between px-3 pt-1">
-            <p className="text-xs font-bold uppercase tracking-widest text-indigo-300">Your Automations</p>
-            <span className="text-[11px] font-semibold text-white/40">{agents.length} agent{agents.length === 1 ? "" : "s"}</span>
-          </div>
-          <nav className="mb-4 flex flex-col gap-1">
+          <button type="button" onClick={() => toggleGroup("workspace")} aria-expanded={groups.workspace} className="dz-group-head">
+            <svg className="dz-group-ico" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}><path strokeLinecap="round" strokeLinejoin="round" d="M4 19V9m6 10V5m6 14v-7m4 7H2" /></svg>
+            <span className="dz-group-label">Workspace</span>
+            <svg className="dz-chev" style={{ transform: groups.workspace ? "rotate(180deg)" : "none" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+          </button>
+          <nav className={`dz-group-body mb-4 flex flex-col gap-1 ${groups.workspace ? "" : "hidden"}`}>
+            {([
+              { v: "overview" as const, label: "Overview", path: "M4 19V9m6 10V5m6 14v-7m4 7H2", badge: null },
+              { v: "conversations" as const, label: "Conversations", path: "M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z", badge: null },
+              { v: "leads" as const, label: "Leads", path: "M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z", badge: leadTotal },
+            ]).map((it) => (
+              <button
+                key={it.v}
+                type="button"
+                title={it.label}
+                onClick={() => { setView(it.v); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
+                aria-current={view === it.v ? "page" : undefined}
+                className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-200 ${
+                  view === it.v
+                    ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
+                    : "text-white/55 hover:bg-white/5 hover:text-white/85"
+                }`}
+              >
+                <svg className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d={it.path} />
+                </svg>
+                <span className={`min-w-0 flex-1 truncate text-[15px] font-semibold ${view === it.v ? "text-white" : ""}`}>{it.label}</span>
+                {it.badge !== null && (
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${view === it.v ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"}`}>{it.badge}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <button type="button" onClick={() => toggleGroup("automations")} aria-expanded={groups.automations} className="dz-group-head">
+            <svg className="dz-group-ico" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}><path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z" /></svg>
+            <span className="dz-group-label">Automations</span>
+            <span className="dz-group-count">{agents.length}</span>
+            <svg className="dz-chev" style={{ transform: groups.automations ? "rotate(180deg)" : "none" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+          </button>
+          <nav className={`dz-group-body mb-4 flex flex-col gap-1 ${groups.automations ? "" : "hidden"}`}>
             {NAV_ITEMS.map((item) => {
               const active = view === "channels" && activeChannel === item.value;
               const mine   = agents.filter(a => a.channel === item.value);
@@ -256,6 +302,7 @@ export default function DashboardPage() {
                   key={item.value}
                   type="button"
                   onClick={() => goToChannel(item.value)}
+                  title={item.label}
                   aria-current={active ? "page" : undefined}
                   className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-all duration-200 ${
                     active
@@ -278,37 +325,16 @@ export default function DashboardPage() {
               );
             })}
           </nav>
+        </div>
 
-          <p className="mb-2 px-3 pt-1 text-xs font-bold uppercase tracking-widest text-white/50">Workspace</p>
-          <nav className="mb-4 flex flex-col gap-1">
-            {([
-              { v: "overview" as const, label: "Overview", path: "M4 19V9m6 10V5m6 14v-7m4 7H2", badge: null },
-              { v: "conversations" as const, label: "Conversations", path: "M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z", badge: null },
-              { v: "leads" as const, label: "Leads", path: "M17 20h5v-1a4 4 0 00-3-3.87M9 20H4v-1a4 4 0 013-3.87m5-5.13a4 4 0 100-8 4 4 0 000 8zm6 3a4 4 0 10-8 0h8z", badge: leads.length },
-            ]).map((it) => (
-              <button
-                key={it.v}
-                type="button"
-                onClick={() => { setView(it.v); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
-                className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-200 ${
-                  view === it.v
-                    ? "bg-gradient-to-r from-indigo-600/30 to-fuchsia-600/10 text-white ring-1 ring-indigo-500/30"
-                    : "text-white/55 hover:bg-white/5 hover:text-white/85"
-                }`}
-              >
-                <svg className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d={it.path} />
-                </svg>
-                <span className={`min-w-0 flex-1 truncate text-[15px] font-semibold ${view === it.v ? "text-white" : ""}`}>{it.label}</span>
-                {it.badge !== null && (
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${view === it.v ? "bg-indigo-500/30 text-indigo-300" : "bg-white/5 text-white/55"}`}>{it.badge}</span>
-                )}
-              </button>
-            ))}
-          </nav>
-
-          <p className="mb-2 px-3 pt-1 text-xs font-bold uppercase tracking-widest text-white/50">Account</p>
-          <nav className="flex flex-col gap-1">
+        {/* Account: pinned so it is always visible, only Automations and Workspace scroll */}
+        <div className="dz-pinned shrink-0 border-t border-white/10 pb-1">
+          <button type="button" onClick={() => toggleGroup("account")} aria-expanded={groups.account} className="dz-group-head">
+            <svg className="dz-group-ico" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.7}><path strokeLinecap="round" strokeLinejoin="round" d="M5.121 17.804A9 9 0 1118.88 17.8M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+            <span className="dz-group-label">Account</span>
+            <svg className="dz-chev" style={{ transform: groups.account ? "rotate(180deg)" : "none" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+          </button>
+          <nav className={`dz-group-body flex flex-col ${groups.account ? "" : "hidden"}`}>
             {([
               { v: "crm-connection" as const, label: "CRM connection", path: "M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1", badge: null },
               { v: "billing" as const, label: "Billing & usage", path: "M3 10h18M5 6h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2zm3 8h3", badge: balance },
@@ -317,6 +343,7 @@ export default function DashboardPage() {
               <button
                 key={it.v}
                 type="button"
+                title={it.label}
                 onClick={() => { setView(it.v); setSelectedAgentId(null); setShowForm(false); setSidebarOpen(false); }}
                 aria-current={view === it.v ? "page" : undefined}
                 className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-200 ${
@@ -360,7 +387,7 @@ export default function DashboardPage() {
       </aside>
 
       {/* ── Right: top bar + content ───────────────── */}
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col md:pl-72">
+      <div className="dz-main flex min-h-screen min-w-0 flex-1 flex-col md:pl-72">
 
         {/* Top bar */}
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-xl sm:px-6">
@@ -412,7 +439,6 @@ export default function DashboardPage() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <ThemeToggle />
             {balance !== null && (
               <button
                 type="button"
@@ -460,7 +486,7 @@ export default function DashboardPage() {
           ) : view === "conversations" ? (
             <ConversationsView token={token} />
           ) : view === "leads" ? (
-            <LeadsPage token={token} leads={leads} loading={loadingLeads} onRefresh={() => token && refreshLeads(token)} />
+            <LeadsPage token={token} refreshKey={leadsKey} onRefresh={() => token && refreshLeads(token)} />
           ) : (
           <>
           {/* Hero banner */}
@@ -628,16 +654,51 @@ const LEAD_CHANNEL_FILTERS = ["All", "website", "whatsapp", "messenger", "instag
 
 const LEAD_STAGES = ["New", "Contacted", "Qualified", "Won", "Lost"] as const;
 
-function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null; leads: Lead[]; loading: boolean; onRefresh: () => void }) {
+const LEADS_PER_PAGE = 20;
+
+function LeadsPage({ token, refreshKey, onRefresh }: { token: string | null; refreshKey: number; onRefresh: () => void }) {
   const [scoreFilter, setScoreFilter] = useState<(typeof LEAD_SCORE_FILTERS)[number]>("All");
   const [channelFilter, setChannelFilter] = useState<(typeof LEAD_CHANNEL_FILTERS)[number]>("All");
+  const [page, setPage] = useState(1);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [data, setData] = useState<LeadPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const filtered = leads.filter(
-    (lead) =>
-      (scoreFilter === "All" || lead.lead_score === scoreFilter) &&
-      (channelFilter === "All" || lead.channel === channelFilter)
-  );
+  const leads = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const counts = data?.counts ?? { Hot: 0, Warm: 0, Cold: 0, All: 0 };
+  const pages = Math.max(1, Math.ceil(total / LEADS_PER_PAGE));
+
+  useEffect(() => {
+    if (!token) return;
+    let stale = false;
+    setLoading(true);
+    listLeadsPage(token, { limit: LEADS_PER_PAGE, offset: (page - 1) * LEADS_PER_PAGE, score: scoreFilter, channel: channelFilter })
+      .then((d) => {
+        if (stale) return;
+        // a page past the end (e.g. after deleting the last lead on it) steps back
+        if (d.items.length === 0 && d.total > 0 && page > 1) { setPage(Math.max(1, Math.ceil(d.total / LEADS_PER_PAGE))); return; }
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => { if (!stale) setError(e instanceof Error ? e.message : "Could not load leads."); })
+      .finally(() => { if (!stale) setLoading(false); });
+    return () => { stale = true; };
+  }, [token, page, scoreFilter, channelFilter, refreshKey]);
+
+  function changeScore(v: (typeof LEAD_SCORE_FILTERS)[number]) { setScoreFilter(v); setPage(1); }
+  function changeChannel(v: (typeof LEAD_CHANNEL_FILTERS)[number]) { setChannelFilter(v); setPage(1); }
+  function goTo(n: number) { setPage(Math.min(Math.max(1, n), pages)); setEditingId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }
+
+  // window of page numbers around the current one
+  const pageNumbers: (number | "…")[] = [];
+  for (let n = 1; n <= pages; n++) {
+    if (n === 1 || n === pages || Math.abs(n - page) <= 1) pageNumbers.push(n);
+    else if (pageNumbers[pageNumbers.length - 1] !== "…") pageNumbers.push("…");
+  }
+  const from = total === 0 ? 0 : (page - 1) * LEADS_PER_PAGE + 1;
+  const to = Math.min(page * LEADS_PER_PAGE, total);
 
   return (
     <div className="flex flex-col gap-5">
@@ -646,17 +707,17 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
         {(["Hot", "Warm", "Cold"] as const).map((score) => (
           <button
             key={score}
-            onClick={() => setScoreFilter(scoreFilter === score ? "All" : score)}
+            onClick={() => changeScore(scoreFilter === score ? "All" : score)}
             className={`flex flex-col gap-1 rounded-2xl border p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
               scoreFilter === score ? LEAD_SCORE_STYLES[score] : "border-slate-200 bg-white hover:border-slate-300"
             }`}
           >
-            <span className="text-xl font-black text-slate-900">{leads.filter((l) => l.lead_score === score).length}</span>
+            <span className="text-xl font-black text-slate-900">{counts[score]}</span>
             <span className="text-xs font-semibold text-slate-500">{LEAD_SCORE_DOTS[score]} {score}</span>
           </button>
         ))}
         <div className="flex flex-col gap-1 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <span className="text-xl font-black text-slate-900">{leads.length}</span>
+          <span className="text-xl font-black text-slate-900">{counts.All}</span>
           <span className="text-xs font-semibold text-slate-500">Total leads</span>
         </div>
       </div>
@@ -669,12 +730,12 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
             <p className="text-xs text-slate-400">Contacts captured across every connected channel.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value as typeof channelFilter)} className="w-auto py-1.5 text-xs">
+            <Select value={channelFilter} onChange={(e) => changeChannel(e.target.value as typeof channelFilter)} className="w-auto py-1.5 text-xs">
               {LEAD_CHANNEL_FILTERS.map((c) => (
                 <option key={c} value={c}>{c === "All" ? "All channels" : c.charAt(0).toUpperCase() + c.slice(1)}</option>
               ))}
             </Select>
-            <Select value={scoreFilter} onChange={(e) => setScoreFilter(e.target.value as typeof scoreFilter)} className="w-auto py-1.5 text-xs">
+            <Select value={scoreFilter} onChange={(e) => changeScore(e.target.value as typeof scoreFilter)} className="w-auto py-1.5 text-xs">
               {LEAD_SCORE_FILTERS.map((s) => (
                 <option key={s} value={s}>{s === "All" ? "All scores" : s}</option>
               ))}
@@ -682,7 +743,7 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
             <button
               onClick={onRefresh}
               disabled={loading}
-              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40"
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800 disabled:opacity-50"
             >
               {loading ? <Spinner className="h-3 w-3" /> : (
                 <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -693,16 +754,20 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
             </button>
           </div>
         </div>
-        {filtered.length === 0 ? (
+        {error ? (
+          <div className="px-5 py-10 text-center text-sm text-red-600">{error}</div>
+        ) : !data && loading ? (
+          <div className="flex items-center justify-center gap-2 px-5 py-16 text-sm text-slate-400"><Spinner className="h-4 w-4" />Loading leads…</div>
+        ) : leads.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-5 py-16 text-center">
             <span className="text-3xl">📭</span>
             <p className="text-sm text-slate-400">
-              {leads.length === 0 ? "No leads yet. Conversations will appear here automatically." : "No leads match this filter."}
+              {counts.All === 0 ? "No leads yet. Conversations will appear here automatically." : "No leads match this filter."}
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {filtered.map((lead) =>
+          <div className={`divide-y divide-slate-100 transition-opacity ${loading ? "opacity-60" : ""}`}>
+            {leads.map((lead) =>
               editingId === lead.id ? (
                 <LeadEditRow
                   key={lead.id}
@@ -747,6 +812,33 @@ function LeadsPage({ token, leads, loading, onRefresh }: { token: string | null;
                 <LeadSummary token={token} lead={lead} onUpdated={onRefresh} />
                 </div>
               )
+            )}
+          </div>
+        )}
+
+        {/* Pager */}
+        {total > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-4">
+            <p className="text-xs text-slate-500">Showing <b className="text-slate-800">{from}–{to}</b> of <b className="text-slate-800">{total}</b> leads</p>
+            {pages > 1 && (
+              <nav className="flex items-center gap-1" aria-label="Leads pages">
+                <button type="button" onClick={() => goTo(page - 1)} disabled={page === 1 || loading} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-40">‹ Previous</button>
+                {pageNumbers.map((n, i) => n === "…" ? (
+                  <span key={`gap-${i}`} className="px-1.5 text-xs text-slate-400">…</span>
+                ) : (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => goTo(n)}
+                    aria-current={n === page ? "page" : undefined}
+                    disabled={loading}
+                    className={`min-w-[2rem] rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${n === page ? "bg-indigo-600 text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+                  >
+                    {n}
+                  </button>
+                ))}
+                <button type="button" onClick={() => goTo(page + 1)} disabled={page === pages || loading} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-40">Next ›</button>
+              </nav>
             )}
           </div>
         )}
@@ -850,6 +942,7 @@ function LeadEditRow({ token, lead, onCancel, onSaved }: {
   const [email, setEmail] = useState(lead.email || "");
   const [phone, setPhone] = useState(lead.phone || "");
   const [stage, setStage] = useState(lead.stage);
+  const [score, setScore] = useState<string>(lead.lead_score ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -863,6 +956,7 @@ function LeadEditRow({ token, lead, onCancel, onSaved }: {
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
         stage,
+        ...(score && score !== lead.lead_score ? { lead_score: score as "Hot" | "Warm" | "Cold" } : {}),
       });
       onSaved();
     } catch (err) {
@@ -874,7 +968,7 @@ function LeadEditRow({ token, lead, onCancel, onSaved }: {
 
   return (
     <div className="flex flex-col gap-3 bg-indigo-50/40 px-5 py-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
         <div>
           <Label>Name</Label>
           <Input type="text" value={name} onChange={(e) => setName(e.target.value)} />
@@ -893,6 +987,15 @@ function LeadEditRow({ token, lead, onCancel, onSaved }: {
             {LEAD_STAGES.map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
+          </Select>
+        </div>
+        <div>
+          <Label>Category</Label>
+          <Select value={score} onChange={(e) => setScore(e.target.value)}>
+            {!lead.lead_score && <option value="">Not scored yet</option>}
+            <option value="Hot">🔴 Hot</option>
+            <option value="Warm">🟡 Warm</option>
+            <option value="Cold">🔵 Cold</option>
           </Select>
         </div>
       </div>
