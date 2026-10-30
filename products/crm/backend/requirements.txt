@@ -11,3 +11,5 @@ groq
 pymysql
 
 cryptography>=46,<51
+
+plivo==4.63.0

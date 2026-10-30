@@ -1,5 +1,5 @@
 from datetime import datetime, time, timedelta
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, and_
 from extensions import db
 from models import (
@@ -516,6 +516,12 @@ def delete_lead_records(rows):
     if not lead_ids:
         return 0
     tenant_id = current_tenant_id()
+    from models.lead_call import LeadCall
+    human_calls = LeadCall.query.filter(LeadCall.tenant_id == tenant_id, LeadCall.lead_id.in_(lead_ids))
+    if human_calls.filter(LeadCall.ended_at.is_(None)).first():
+        abort(409, description="End the active call before deleting this lead.")
+    # Retain the call's snapshots; deleting a lead must never delete private recordings silently.
+    human_calls.update({LeadCall.lead_id: None}, synchronize_session=False)
     customer_ids = [row.id for row in Customer.query.filter(
         Customer.tenant_id == tenant_id, Customer.lead_id.in_(lead_ids),
     ).all()]
@@ -880,6 +886,9 @@ def timeline(id):
     }]
     items += [{"kind": "message", "title": f"{m.channel} {m.status}", "body": m.message_body, "timestamp": m.sent_at.isoformat() if m.sent_at else None} for m in messages]
     items += [{"kind": "activity", "title": a.action.replace("_", " ").title(), "body": a.entity_name, "timestamp": a.created_at.isoformat() if a.created_at else None} for a in activity]
+    from models.lead_call import LeadCall
+    calls = LeadCall.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(LeadCall.created_at.desc()).limit(50).all()
+    items += [{"kind": "call", "title": "Human call", "timestamp": c.created_at.isoformat(), "call": c.public()} for c in calls]
     return jsonify(sorted(items, key=lambda item: item["timestamp"] or "", reverse=True))
 
 

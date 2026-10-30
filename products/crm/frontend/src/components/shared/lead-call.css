@@ -1,0 +1,6 @@
+.call-panel, .call-timeline-card { width:100%; border:1px solid var(--border, #ccc); border-radius:12px; padding:16px; background:var(--surface, white); overflow-wrap:anywhere; }
+.call-panel p, .call-timeline-card p { margin:8px 0; }
+.call-timeline-card audio { display:block; width:100%; margin-top:12px; }
+.call-timeline-card details { margin:12px 0; }
+.call-timeline-card summary { cursor:pointer; }
+.call-panel button, .call-timeline-card button { margin:4px; }

@@ -20,6 +20,7 @@ services:
       FLASK_DEBUG: "0"
       FLASK_ENV: production
       JWT_COOKIE_SECURE: "1"
+      CRM_CALL_RECORDING_DIR: /var/lib/crm/lead-call-recordings
       # LOCAL DEV: reach the one shared MySQL already running on the host
       # instead of this file's own `mysql` service, to avoid running a
       # second, separate MySQL server just for CRM. Mirrors Voice AI's and
@@ -34,6 +35,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - crm-customer-documents:/app/customer_documents
+      - crm-lead-call-recordings:/var/lib/crm/lead-call-recordings
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
     ports:
@@ -146,6 +148,26 @@ services:
       - crm-net
       - digidara-shared-net
 
+  # Durable human-call reconciliation and recording analysis; never initiates calls.
+  lead-call-worker:
+    <<: *app-security
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DB_HOST: shared-mysql
+      DB_PORT: "3306"
+      DB_NAME: digidara_crm12
+      CRM_CALL_RECORDING_DIR: /var/lib/crm/lead-call-recordings
+    command: ["python", "run_lead_calls.py"]
+    volumes:
+      - crm-lead-call-recordings:/var/lib/crm/lead-call-recordings
+    networks:
+      - crm-net
+      - digidara-shared-net
+
 networks:
   crm-net:
     driver: bridge
@@ -154,3 +176,4 @@ networks:
 
 volumes:
   crm-customer-documents:
+  crm-lead-call-recordings:

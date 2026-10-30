@@ -7,6 +7,7 @@ import Badge from "../components/UI/Badge.jsx";
 import Button from "../components/UI/Button.jsx";
 import Card from "../components/UI/Card.jsx";
 import Drawer from "../components/UI/Drawer.jsx";
+import { useLeadCall, LeadCallPanel, LeadCallCard } from "../components/shared/LeadCall.jsx";
 import Toast from "../components/UI/Toast.jsx";
 import Modal from "../components/UI/Modal.jsx";
 import HoverExplanation from "../components/UI/HoverExplanation.jsx";
@@ -788,18 +789,17 @@ export default function Leads() {
     setVoiceSync(null);
   };
 
-  const [callingLeadId, setCallingLeadId] = useState(null);
-
-  const callViaVoiceAI = (lead) => {
-    setCallingLeadId(lead.id);
-    api.post(`/integrations/leads/${lead.id}/call`)
-      .then(({ data }) => {
-        const toneByStatus = { initiated: "success", simulated: "success" };
-        setToast({ type: toneByStatus[data.status] || "error", message: data.message || `Call status: ${data.status}` });
-      })
-      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not place the call" }))
-      .finally(() => setCallingLeadId(null));
+  const callControl = useLeadCall(drawer?.id, user?.id);
+  useEffect(() => {
+    const leadId = sessionStorage.getItem(`crm-active-call-${user?.id}`);
+    if (leadId) api.get(`/leads/${leadId}`).then(({ data }) => openLead(data)).catch(() => {});
+  }, [user?.id]);
+  const refreshCallTimeline = () => {
+    if (drawer?.id) api.get(`/leads/${drawer.id}/timeline`).then(({ data }) => setLeadTimeline(data)).catch(() => {});
   };
+  useEffect(() => {
+    if (callControl.call) refreshCallTimeline();
+  }, [callControl.call?.id, callControl.call?.status, callControl.call?.processing_status, callControl.call?.recording_status]);
 
   const findDuplicates = () => {
     api.get("/leads/duplicates")
@@ -1061,7 +1061,7 @@ export default function Leads() {
         </form>}
       </Drawer>
 
-      <Drawer open={drawer} title={drawer?.name} onClose={() => setDrawer(null)}>
+      <Drawer open={drawer} title={drawer?.name} onClose={() => setDrawer(null)} closeDisabled={Boolean(callControl.locked)}>
         {drawer && <div className="detail">
           <Badge tone={drawer.lead_category === "business" ? "teal" : "purple"}>{formLabel(drawer, configuredForms)}</Badge>
           {drawer.opted_out && <Badge tone="red">Do Not Message</Badge>}
@@ -1085,12 +1085,12 @@ export default function Leads() {
           {drawer.ai_next_best_action && <p><strong>Next Best Action:</strong> {drawer.ai_next_best_action}</p>}
           {drawer.ai_scored_at && <p><strong>Scored At:</strong> {drawer.ai_scored_at.slice(0, 16).replace("T", " ")}</p>}</>}
           <div className="drawer-actions">
-            {can(user, "leads", "update") && <Button onClick={() => openEdit(drawer)}>Edit Lead</Button>}
+            {can(user, "leads", "update") && <Button disabled={callControl.locked} onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}
-            {hasVoiceAI && can(user, "communication", "send") && drawer.phone && <Button onClick={() => callViaVoiceAI(drawer)} disabled={callingLeadId === drawer.id}>{callingLeadId === drawer.id ? "Calling..." : "Call via Voice AI"}</Button>}
+            <LeadCallPanel control={callControl} canCall={can(user, "communication", "send")} />
             {hasAIScoring && can(user, "leads", "classify") && <Button onClick={() => classify(drawer)}>AI Classify</Button>}
-            {can(user, "leads", "delete") && <button className="danger-btn" onClick={() => remove(drawer)}>Delete</button>}
+            {can(user, "leads", "delete") && <button className="danger-btn" disabled={callControl.locked} onClick={() => remove(drawer)}>Delete</button>}
           </div>
           {hasAIFollowups && <div className="customer-section relation-list">
             <h3>AI follow-up automation</h3>
@@ -1117,7 +1117,7 @@ export default function Leads() {
           </div>}
           <div className="customer-section timeline-list">
             <h3>Lead timeline</h3>
-            {leadTimeline.map((item, index) => <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{item.timestamp || "-"}</span><p>{item.body || "-"}</p></div>)}
+            {leadTimeline.map((item, index) => item.kind === "call" ? <LeadCallCard key={item.call.id} call={item.call} canCall={can(user, "communication", "send")} onRefresh={refreshCallTimeline} /> : <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{item.timestamp || "-"}</span><p>{item.body || "-"}</p></div>)}
             {!leadTimeline.length && <div className="empty compact-empty">No timeline yet.</div>}
           </div>
         </div>}

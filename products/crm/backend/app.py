@@ -18,6 +18,7 @@ from routes.customers import bp as customers_bp
 from routes.employees import bp as employees_bp
 from routes.external_sources import bp as external_sources_bp
 from routes.integrations import bp as integrations_bp
+from routes.lead_calls import bp as lead_calls_bp
 from routes.leads import bp as leads_bp
 from routes.notifications import bp as notifications_bp
 from routes.reports import bp as reports_bp
@@ -44,6 +45,7 @@ MYSQL_REQUIRED_TABLES = {
     "role_permissions",
     "roles",
     "leads",
+    "lead_calls",
     "ai_followup_history",
     "ai_followup_prompt_logs",
     "ai_followup_templates",
@@ -907,7 +909,7 @@ def create_app():
     )
 
     for bp in [
-        auth_bp, account_bp, leads_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
+        auth_bp, account_bp, leads_bp, lead_calls_bp, customers_bp, tasks_bp, campaigns_bp, communication_bp,
         notifications_bp, reports_bp, employees_bp, settings_bp, search_bp,
         saved_views_bp, ai_copilot_bp, ai_followups_bp,
         workflows_bp, integrations_bp, external_sources_bp,

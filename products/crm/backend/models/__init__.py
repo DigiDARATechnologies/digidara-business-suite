@@ -1,3 +1,4 @@
+from .lead_call import LeadCall
 from .integration_receipt import IntegrationReceipt
 from .tenant import Tenant
 from .tenant_sync_source import IntegrationConnectCode, TenantSyncSource
