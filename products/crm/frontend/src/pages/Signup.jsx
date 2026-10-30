@@ -11,11 +11,11 @@ import PhoneInput from "../components/shared/PhoneInput.jsx";
 import "../styles/signup.css";
 
 const ERRORS = {
-  google_cancelled: "Google signup was cancelled.",
-  google_unavailable: "Google workspace signup is currently unavailable.",
-  google_auth_failed: "Google could not verify this signup. Please try again.",
-  google_signup_conflict: "This signup could not be completed. Please try again.",
-  account_already_exists: "This Google account is already registered. Sign in instead or ask your administrator to change your role.",
+  google_cancelled: "You cancelled Google signup. No workspace was created, and you can try again.",
+  google_unavailable: "Google workspace signup is not configured or is temporarily unavailable. You can still create the account with email.",
+  google_auth_failed: "Google could not verify this signup. The request may have expired or been interrupted. Please try again.",
+  google_signup_conflict: "A workspace or account already uses these Google details, so signup was stopped to prevent a duplicate. Sign in instead or contact support.",
+  account_already_exists: "This Google email is already registered. Sign in instead, or ask your administrator if you need different access.",
 };
 
 const previewColumns = [
@@ -52,32 +52,56 @@ export default function Signup() {
   const [form, setForm] = useState({ organization_name: "", full_name: "", email: "", phone: "", password: "", password_confirmation: "", accepted_terms: false });
   const [googleEnabled, setGoogleEnabled] = useState(false);
   const [busy, setBusy] = useState("");
+  const [googleError, setGoogleError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [toast, setToast] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("crm_theme", theme); }, [theme]);
-  useEffect(() => { api.get("/auth/google/signup/status").then(({ data }) => setGoogleEnabled(Boolean(data.enabled))).catch(() => setGoogleEnabled(false)); }, []);
+  useEffect(() => {
+    api.get("/auth/google/signup/status").then(({ data }) => {
+      setGoogleEnabled(Boolean(data.enabled));
+      if (!data.enabled) setGoogleError((current) => current || ERRORS.google_unavailable);
+    }).catch(() => {
+      setGoogleEnabled(false);
+      setGoogleError((current) => current || "The CRM server could not check Google signup availability. Check your connection or continue with email.");
+    });
+  }, []);
   useEffect(() => {
     const error = searchParams.get("auth_error");
     if (!error) return;
-    setToast({ type: "error", message: ERRORS[error] || ERRORS.google_auth_failed });
+    setGoogleError(ERRORS[error] || ERRORS.google_auth_failed);
     const clean = new URLSearchParams(searchParams);
     clean.delete("auth_error");
     setSearchParams(clean, { replace: true });
   }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    const makeGoogleAvailable = () => setBusy((current) => current === "google" ? "" : current);
+    const makeGoogleAvailableWhenVisible = () => {
+      if (document.visibilityState === "visible") makeGoogleAvailable();
+    };
+    window.addEventListener("pageshow", makeGoogleAvailable);
+    window.addEventListener("focus", makeGoogleAvailable);
+    document.addEventListener("visibilitychange", makeGoogleAvailableWhenVisible);
+    return () => {
+      window.removeEventListener("pageshow", makeGoogleAvailable);
+      window.removeEventListener("focus", makeGoogleAvailable);
+      document.removeEventListener("visibilitychange", makeGoogleAvailableWhenVisible);
+    };
+  }, []);
 
   const setField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
   async function startGoogleSignup() {
     if (!googleEnabled || busy) return;
+    setGoogleError("");
     if (form.organization_name.trim().length < 2) {
-      setToast({ type: "error", message: "Please enter your company name before continuing with Google." });
+      setGoogleError("Enter your company name before continuing with Google.");
       return;
     }
     if (!form.accepted_terms) {
-      setToast({ type: "error", message: "Please agree to the Terms of Service and Privacy Policy before continuing with Google." });
+      setGoogleError("Accept the Terms of Service and Privacy Policy before continuing with Google.");
       return;
     }
     setBusy("google");
@@ -85,7 +109,7 @@ export default function Signup() {
       const { data } = await api.post("/auth/google/signup/start", { organization_name: form.organization_name, accepted_terms: true });
       window.location.assign(data.authorization_url);
     } catch (error) {
-      setToast({ type: "error", message: error.response?.data?.message || "Unable to start Google signup." });
+      setGoogleError(error.response?.data?.message || "Google signup could not be started because the server did not respond. Please try again.");
       setBusy("");
     }
   }
@@ -124,7 +148,8 @@ export default function Signup() {
         <div className="signup-form-mark"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /></div>
         <span className="signup-step">YOUR PRIVATE CRM WORKSPACE</span><h2>Create your account</h2><p>Set up your DigiDARA AI Powered CRM account and company workspace.</p>
         <label className="signup-company-field"><span>Company name</span><div><input autoComplete="organization" value={form.organization_name} onChange={(event) => setField("organization_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Acme Technologies" required autoFocus /><IconCheck size={18} className={form.organization_name.trim().length >= 2 ? "valid" : ""} /></div></label>
-        <button className="signup-google-alternative" type="button" onClick={startGoogleSignup} disabled={!googleEnabled || Boolean(busy)}><GoogleIcon /><span>{busy === "google" ? "Opening Google..." : googleEnabled ? "Continue with Google" : "Google signup unavailable"}</span></button>
+        <button className="signup-google-alternative" type="button" onClick={startGoogleSignup} disabled={!googleEnabled || Boolean(busy)} aria-describedby={googleError ? "google-signup-error" : undefined}><GoogleIcon /><span>{busy === "google" ? "Opening Google..." : googleEnabled ? "Continue with Google" : "Google signup unavailable"}</span></button>
+        {googleError && <p id="google-signup-error" className="google-auth-error" role="alert">{googleError}</p>}
         <div className="signup-separator"><span>or continue with email</span></div>
         <div className="signup-field-grid">
           <label className="signup-company-field"><span>Full name</span><div><input autoComplete="name" value={form.full_name} onChange={(event) => setField("full_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Priya Sharma" required /></div></label>

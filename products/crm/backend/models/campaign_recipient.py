@@ -45,10 +45,32 @@ class CampaignRecipient(db.Model):
     lead = db.relationship("Lead", foreign_keys=[lead_id])
     customer = db.relationship("Customer", foreign_keys=[customer_id])
 
+    def rendered_message(self):
+        """Return the exact human-readable template text for this recipient."""
+        campaign = self.campaign
+        if not campaign:
+            return ""
+        snapshot = campaign.template_snapshot or {}
+        components = snapshot.get("components") or []
+        header = next((item for item in components if str(item.get("type") or "").upper() == "HEADER"), {})
+        footer = next((item for item in components if str(item.get("type") or "").upper() == "FOOTER"), {})
+        parts = []
+        if str(header.get("format") or "").upper() == "TEXT" and header.get("text"):
+            parts.append(str(header["text"]))
+        parts.append(str(campaign.message_body or snapshot.get("body_text") or ""))
+        footer_text = footer.get("text") or snapshot.get("footer_text")
+        if footer_text:
+            parts.append(str(footer_text))
+        message = "\n".join(part for part in parts if part)
+        for key, value in (self.rendered_variables or {}).items():
+            message = message.replace("{{" + str(key) + "}}", str(value or ""))
+        return message
+
     def to_dict(self):
         result = {
             column.name: (getattr(self, column.name).isoformat() if hasattr(getattr(self, column.name), "isoformat") else getattr(self, column.name))
             for column in self.__table__.columns
         }
         result["assigned_name"] = self.lead.assigned_user.name if self.lead and self.lead.assigned_user else None
+        result["rendered_message"] = self.rendered_message()
         return result

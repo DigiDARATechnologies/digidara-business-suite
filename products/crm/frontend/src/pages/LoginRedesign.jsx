@@ -11,15 +11,15 @@ import { CRM_TENANT_SLUG_KEY, useAuth } from "../context/AuthContext.jsx";
 import api, { API_BASE_URL } from "../api/client.js";
 
 const GOOGLE_ERRORS = {
-  google_cancelled: "Google sign-in was cancelled.",
-  google_account_not_invited: "This Google account has not been invited to this workspace.",
+  google_cancelled: "You cancelled Google sign-in. No account changes were made, and you can try again.",
+  google_account_not_invited: "This Google email is not registered in this CRM workspace. Ask your administrator to invite it, or choose the registered Google account.",
   account_inactive: "This CRM account is inactive. Contact your administrator.",
-  tenant_unavailable: "This workspace is unavailable or inactive.",
-  google_identity_conflict: "This Google account cannot be linked. Contact your administrator.",
-  google_account_ambiguous: "This Google account belongs to more than one company. Use your company's login link or contact your administrator.",
-  google_unavailable: "Google sign-in is not configured for this workspace.",
-  too_many_attempts: "Too many sign-in attempts. Please wait and try again.",
-  google_auth_failed: "Google sign-in could not be completed. Please try again.",
+  tenant_unavailable: "The CRM workspace for this account is inactive or no longer available. Contact your administrator.",
+  google_identity_conflict: "This Google account is already linked differently and cannot be signed in safely. Contact your administrator.",
+  google_account_ambiguous: "This Google email belongs to more than one CRM workspace. Open your company's specific login link, or contact your administrator.",
+  google_unavailable: "Google sign-in is not configured or is temporarily unavailable for this CRM workspace.",
+  too_many_attempts: "Too many Google sign-in attempts were made. Wait a few minutes, then try again.",
+  google_auth_failed: "Google could not verify this sign-in. The request may have expired or been interrupted. Please try again.",
 };
 
 function GoogleIcon() {
@@ -79,6 +79,7 @@ export default function LoginRedesign() {
   const [toast, setToast] = useState(null);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleError, setGoogleError] = useState("");
   const [googleStatus, setGoogleStatus] = useState({ enabled: false, tenant: null });
   const requestInFlight = useRef(false);
   const { login, verifyOtp, resendOtp, user, loading: authLoading } = useAuth();
@@ -94,7 +95,7 @@ export default function LoginRedesign() {
   useEffect(() => {
     const errorCode = searchParams.get("auth_error");
     if (!errorCode) return;
-    setToast({ type: "error", message: GOOGLE_ERRORS[errorCode] || GOOGLE_ERRORS.google_auth_failed });
+    setGoogleError(GOOGLE_ERRORS[errorCode] || GOOGLE_ERRORS.google_auth_failed);
     const clean = new URLSearchParams(searchParams); clean.delete("auth_error"); setSearchParams(clean, { replace: true });
   }, [searchParams, setSearchParams]);
   useEffect(() => {
@@ -102,8 +103,13 @@ export default function LoginRedesign() {
     const params = tenantSlug.trim() ? { tenant_slug: tenantSlug.trim().toLowerCase() } : {};
     api.get("/auth/google/status", { params }).then(({ data }) => {
       if (!active) return; setGoogleStatus(data);
+      if (!data.enabled) setGoogleError((current) => current || GOOGLE_ERRORS.google_unavailable);
       if (data.tenant?.slug) localStorage.setItem(CRM_TENANT_SLUG_KEY, data.tenant.slug);
-    }).catch(() => { if (active) setGoogleStatus({ enabled: false, tenant: null }); });
+    }).catch(() => {
+      if (!active) return;
+      setGoogleStatus({ enabled: false, tenant: null });
+      setGoogleError((current) => current || "The CRM server could not check Google sign-in availability. Check your connection and try again.");
+    });
     return () => { active = false; };
   }, [tenantSlug]);
   useEffect(() => {
@@ -111,13 +117,36 @@ export default function LoginRedesign() {
     const timer = window.setInterval(() => setResendIn((seconds) => Math.max(0, seconds - 1)), 1000);
     return () => window.clearInterval(timer);
   }, [resendIn]);
+  useEffect(() => {
+    // Browser back can restore the pre-Google page from the back-forward
+    // cache, while mobile OAuth may return from an external tab. Clear the
+    // preserved loading state whenever this login page becomes active again.
+    const makeGoogleAvailable = () => setGoogleLoading(false);
+    const makeGoogleAvailableWhenVisible = () => {
+      if (document.visibilityState === "visible") makeGoogleAvailable();
+    };
+    window.addEventListener("pageshow", makeGoogleAvailable);
+    window.addEventListener("focus", makeGoogleAvailable);
+    document.addEventListener("visibilitychange", makeGoogleAvailableWhenVisible);
+    return () => {
+      window.removeEventListener("pageshow", makeGoogleAvailable);
+      window.removeEventListener("focus", makeGoogleAvailable);
+      document.removeEventListener("visibilitychange", makeGoogleAvailableWhenVisible);
+    };
+  }, []);
 
   function startGoogleLogin() {
     if (!googleStatus.enabled || googleLoading) return;
+    setGoogleError("");
     setGoogleLoading(true);
     const params = new URLSearchParams({ return_to: "/dashboard" });
     if (googleStatus.tenant?.slug) params.set("tenant_slug", googleStatus.tenant.slug);
-    window.location.assign(`${API_BASE_URL}/auth/google/start?${params}`);
+    try {
+      window.location.assign(`${API_BASE_URL}/auth/google/start?${params}`);
+    } catch {
+      setGoogleLoading(false);
+      setGoogleError("Your browser could not open Google sign-in. Check pop-up or navigation restrictions, then try again.");
+    }
   }
 
   async function submit(e) {
@@ -162,7 +191,7 @@ export default function LoginRedesign() {
       <section className="login-showcase" aria-label="DigiDARA AI Powered CRM overview"><OrbitArtwork /><div className="showcase-copy"><i /><h1>Your CRM is ready<br /><em>when you are.</em></h1><p>AI-powered conversations and follow-ups working together to move your business forward.</p></div><div className="preview-stage"><ChatPreview /><FollowupPreview /><FeatureTag className="chat-label" icon={<IconMessageChatbot size={20} />} title="AI Chatbot">Get instant answers<br />for your customers.</FeatureTag><FeatureTag className="followup-label" icon={<IconChartBar size={21} />} title="AI Follow-ups">Get suggested next actions<br />and the best time to reach out.</FeatureTag></div><div className="showcase-features"><FeatureTag className="purple" icon={<IconMessageChatbot size={18} />} title="AI-Powered Chat">Turn conversations<br />into opportunities.</FeatureTag><FeatureTag className="gold" icon={<IconChartBar size={19} />} title="Smart Follow-ups">Never miss<br />your next step.</FeatureTag><FeatureTag className="green" icon={<IconUsers size={20} />} title="All in One CRM">Leads, campaigns<br />and conversations together.</FeatureTag></div></section>
       <section className="login-form-panel"><form onSubmit={submit} className={`login-card${challenge ? " otp-card" : ""}`} autoComplete="off"><Brand /><div className="login-card-heading"><h2>{challenge ? "Verify your login" : "Welcome back"}</h2><p>{challenge ? `Enter the 6-digit OTP sent to your ${challenge.delivery_channel === "email" ? "email address" : "WhatsApp number"} ${challenge.destination_hint || challenge.phone_hint}.` : "Log in to your workspace and continue where you left off."}</p></div>
         {challenge ? <><label>One-time password<div className="login-input-wrap"><IconShieldCheck size={19} /><input className="otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} required autoFocus /></div></label><Button disabled={loading || otp.length !== 6}>{loading ? "Verifying..." : <><span>Verify and sign in</span><IconArrowRight size={18} /></>}</Button><div className="otp-actions"><button type="button" onClick={backToLogin}>Back to login</button><button type="button" onClick={resend} disabled={loading || resendIn > 0}>{resendIn > 0 ? `Resend in ${resendIn}s` : "Resend OTP"}</button></div></> : <>
-          <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading}><GoogleIcon />{googleLoading ? "Opening Google..." : "Continue with Google"}</button><div className="login-separator"><span>or use your CRM credentials</span></div>
+          <button className="google-signin" type="button" onClick={startGoogleLogin} disabled={!googleStatus.enabled || googleLoading} aria-describedby={googleError ? "google-login-error" : undefined}><GoogleIcon />{googleLoading ? "Opening Google..." : googleStatus.enabled ? "Continue with Google" : "Google sign-in unavailable"}</button>{googleError && <p id="google-login-error" className="google-auth-error" role="alert">{googleError}</p>}<div className="login-separator"><span>or use your CRM credentials</span></div>
           <div className="seg" aria-label="Login type"><button type="button" aria-pressed={loginType === "admin"} onClick={() => chooseLoginType("admin")}><IconShieldCheck size={17} /> Admin Login</button><button type="button" aria-pressed={loginType === "staff"} onClick={() => chooseLoginType("staff")}><IconUser size={17} /> Staff Login</button></div>
           <label>Email or login ID<div className="login-input-wrap"><IconMail size={19} /><input autoComplete="off" readOnly={!credentialsEditable} value={form.email} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@company.com or your-login-id" required /></div></label>
           <label className="login-password-field">Password<div className="password-input login-input-wrap"><IconLock size={19} /><input type={showPassword ? "text" : "password"} autoComplete="new-password" readOnly={!credentialsEditable} value={form.password} onFocus={() => setCredentialsEditable(true)} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="Enter your password" required /><button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={20} /> : <IconEye size={20} />}</button></div></label>

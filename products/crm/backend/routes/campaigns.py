@@ -524,9 +524,17 @@ def export_campaign(campaign_id):
 
     @stream_with_context
     def rows():
-        yield "\ufeff" + csv_line(["Lead", "Phone", "Status", "Skip Reason", "Error Code", "Error Message", "Sent At", "Delivered At", "Read At", "Reply", "Reply At"])
+        yield "\ufeff" + csv_line([
+            "Lead", "Phone", "Template", "Message Sent", "Delivery Status", "Meta Message ID",
+            "Skip Reason", "Error Code", "Error Message", "Sent At", "Delivered At", "Read At",
+            "Reply", "Reply At",
+        ])
         for row in CampaignRecipient.query.filter_by(tenant_id=campaign.tenant_id, campaign_id=campaign.id).order_by(CampaignRecipient.id).yield_per(500):
-            yield csv_line([row.recipient_name, row.recipient_phone, row.status, row.skip_reason, row.error_code, row.error_message, row.sent_at, row.delivered_at, row.read_at, row.last_reply_text, row.last_reply_at])
+            yield csv_line([
+                row.recipient_name, row.recipient_phone, campaign.template_name, row.rendered_message(),
+                row.status, row.provider_message_id, row.skip_reason, row.error_code, row.error_message,
+                row.sent_at, row.delivered_at, row.read_at, row.last_reply_text, row.last_reply_at,
+            ])
     log_activity(current_user().id, "campaign_results_exported", "campaign", campaign.id, campaign.name)
     db.session.commit()
     return Response(rows(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="campaign-{campaign.id}-results.csv"'})

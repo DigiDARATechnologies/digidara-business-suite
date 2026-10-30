@@ -238,6 +238,15 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.assertEqual(recipient.provider_message_id, "wamid.campaign-1")
         self.assertEqual(campaign.sent_count, 1)
         self.assertEqual(campaign.opened_count, 0)
+        report = self.client.get(f"/api/campaigns/{campaign.id}/recipients", headers=self.headers)
+        self.assertEqual(report.status_code, 200)
+        report_row = report.get_json()["items"][0]
+        self.assertEqual(report_row["rendered_message"], "Hi Hot Lead, explore AI Course\nReply STOP to opt out")
+        self.assertIsNotNone(report_row["sent_at"])
+        exported = self.client.get(f"/api/campaigns/{campaign.id}/export", headers=self.headers)
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn("Message Sent", exported.get_data(as_text=True))
+        self.assertIn("Hi Hot Lead, explore AI Course", exported.get_data(as_text=True))
         send.assert_called_once()
 
     @patch("services.campaign_service.send_whatsapp_template")
@@ -302,6 +311,9 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.assertEqual(recipient.status, "opted_out")
         self.assertEqual(recipient.last_reply_text, "STOP")
         self.assertEqual(recipient.reply_count, 1)
+        report = self.client.get(f"/api/campaigns/{campaign.id}/recipients", headers=self.headers).get_json()["items"][0]
+        self.assertIsNotNone(report["delivered_at"])
+        self.assertIsNotNone(report["read_at"])
         self.assertTrue(self.hot.opted_out)
         self.assertFalse(self.hot.ai_followup_enabled)
         self.assertEqual(MessageEvent.query.count(), 3)

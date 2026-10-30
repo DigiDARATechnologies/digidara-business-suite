@@ -45,6 +45,20 @@ function reasonLabel(value) {
   return ({ invalid_or_missing_phone: "Missing / invalid phone", opted_out: "Opted out", consent_required: "Consent pending", duplicate_phone: "Duplicate phone", missing_template_variable: "Missing template value" })[value] || sentenceCase(value);
 }
 
+function reportTime(value) {
+  return value ? new Date(value).toLocaleString("en-IN") : "Not yet";
+}
+
+function deliveryLabel(status) {
+  return ({ accepted: "Sent to Meta", opted_out: "Opted out" })[status] || sentenceCase(status || "queued");
+}
+
+function deliveryTone(status) {
+  if (["delivered", "read", "replied"].includes(status)) return "teal";
+  if (status === "failed") return "red";
+  return "purple";
+}
+
 export default function Campaigns() {
   const { user } = useAuth();
   const [campaigns, setCampaigns] = useState([]);
@@ -68,8 +82,10 @@ export default function Campaigns() {
   const [campaignId, setCampaignId] = useState(null);
   const [selectedCampaign, setSelectedCampaign] = useState(null);
   const [recipients, setRecipients] = useState([]);
+  const [recipientTotal, setRecipientTotal] = useState(0);
   const [recipientSearch, setRecipientSearch] = useState("");
   const [recipientStatus, setRecipientStatus] = useState("");
+  const [reportLoading, setReportLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [configuration, setConfiguration] = useState(null);
@@ -204,13 +220,32 @@ export default function Campaigns() {
   };
   const loadRecipients = async (campaign = selectedCampaign) => {
     if (!campaign) return;
-    const { data } = await api.get(`/campaigns/${campaign.id}/recipients`, { params: { per_page: 100, search: recipientSearch, status: recipientStatus } });
-    setRecipients(data.items || []);
+    try {
+      setReportLoading(true);
+      const { data } = await api.get(`/campaigns/${campaign.id}/recipients`, { params: { per_page: 200, search: recipientSearch, status: recipientStatus } });
+      setRecipients(data.items || []);
+      setRecipientTotal(data.total || 0);
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Could not load the recipient delivery report" });
+    } finally { setReportLoading(false); }
   };
-  const inspectCampaign = async (campaign) => {
+  const inspectCampaign = async (campaign, reportFilters = { search: "", status: "" }) => {
     setSelectedCampaign(campaign);
-    setRecipientSearch(""); setRecipientStatus("");
-    const { data } = await api.get(`/campaigns/${campaign.id}/recipients`, { params: { per_page: 100 } }); setRecipients(data.items || []);
+    setRecipientSearch(reportFilters.search); setRecipientStatus(reportFilters.status);
+    setReportLoading(true);
+    try {
+      const [statsResponse, recipientsResponse] = await Promise.all([
+        api.get(`/campaigns/${campaign.id}/stats`),
+        api.get(`/campaigns/${campaign.id}/recipients`, { params: { per_page: 200, ...reportFilters } }),
+      ]);
+      const current = statsResponse.data;
+      setSelectedCampaign(current);
+      setCampaigns((items) => items.map((item) => item.id === current.id ? current : item));
+      setRecipients(recipientsResponse.data.items || []);
+      setRecipientTotal(recipientsResponse.data.total || 0);
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Could not load the campaign delivery report" });
+    } finally { setReportLoading(false); }
   };
 
   const campaignColumns = [
@@ -222,10 +257,10 @@ export default function Campaigns() {
   ];
   const recipientColumns = [
     { label: "Lead", key: "recipient_name", render: (row) => <div><strong>{row.recipient_name}</strong><small>{row.recipient_phone}</small></div> },
-    { label: "Status", key: "status", render: (row) => <Badge>{sentenceCase(row.status)}</Badge> },
-    { label: "Reason / error", key: "skip_reason", render: (row) => reasonLabel(row.skip_reason || row.error_message || "-") },
-    { label: "Reply", key: "last_reply_text", render: (row) => row.last_reply_text || "-" },
-    { label: "Reply time", key: "last_reply_at", render: (row) => row.last_reply_at ? new Date(row.last_reply_at).toLocaleString("en-IN") : "-" },
+    { label: "Message sent", key: "rendered_message", render: (row) => <p className="campaign-message-report">{row.rendered_message || "No message was sent"}</p> },
+    { label: "Delivery report", key: "status", render: (row) => <div className="campaign-delivery-report"><Badge tone={deliveryTone(row.status)}>{deliveryLabel(row.status)}</Badge><small><b>Sent:</b> {reportTime(row.sent_at)}</small><small><b>Delivered:</b> {reportTime(row.delivered_at)}</small><small><b>Read:</b> {reportTime(row.read_at)}</small>{row.provider_message_id && <small className="campaign-provider-id" title={row.provider_message_id}>Meta ID: {row.provider_message_id}</small>}</div> },
+    { label: "Reason / error", key: "skip_reason", render: (row) => <div className={row.error_message ? "campaign-recipient-error" : ""}>{row.error_code && <strong>{reasonLabel(row.error_code)}</strong>}<span>{reasonLabel(row.skip_reason || row.error_message || "-")}</span></div> },
+    { label: "Reply", key: "last_reply_text", render: (row) => <div><span>{row.last_reply_text || "No reply"}</span><small>{row.last_reply_at ? reportTime(row.last_reply_at) : ""}</small></div> },
   ];
 
   const totals = campaigns.reduce((sum, campaign) => ({ sent: sum.sent + (campaign.sent_count || 0), delivered: sum.delivered + (campaign.delivered_count || 0), read: sum.read + (campaign.read_count || 0) }), { sent: 0, delivered: 0, read: 0 });
@@ -263,7 +298,13 @@ export default function Campaigns() {
     </Card>}
 
     <Card className="campaign-history"><header><div><span>CAMPAIGN ANALYTICS</span><h3>Real recipient delivery results</h3></div><Button className="ghost" onClick={loadCampaigns}><IconRefresh size={17} />Refresh</Button></header><DataTable columns={campaignColumns} data={campaigns} empty="No campaigns created yet." /></Card>
-    {selectedCampaign && <Card className="campaign-detail"><header><div><span>RECIPIENT DETAIL</span><h3>{selectedCampaign.name}</h3></div><div>{can(user, "campaigns", "export") && <Button className="ghost" onClick={async () => { const { data } = await api.get(`/campaigns/${selectedCampaign.id}/export`, { responseType: "blob" }); downloadBlob(data, `campaign-${selectedCampaign.id}.csv`); }}><IconDownload size={17} />Export results</Button>}<button className="campaign-close" onClick={() => setSelectedCampaign(null)}>Close</button></div></header><div className="delivery-funnel">{[["Queued", selectedCampaign.queued_count], ["Sent", selectedCampaign.sent_count], ["Delivered", selectedCampaign.delivered_count], ["Read", selectedCampaign.read_count], ["Replied", selectedCampaign.replied_count]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value || 0}</strong></div>)}</div><div className="recipient-filters"><input value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} placeholder="Search name or phone" /><select value={recipientStatus} onChange={(event) => setRecipientStatus(event.target.value)}><option value="">All delivery states</option>{["queued", "accepted", "sent", "delivered", "read", "replied", "failed", "skipped", "opted_out"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select><Button className="ghost" onClick={() => loadRecipients()}><IconSearch size={16} />Filter</Button></div><DataTable columns={recipientColumns} data={recipients} empty="No recipient records yet." /></Card>}
+    {selectedCampaign && <Card className="campaign-detail">
+      <header><div><span>RECIPIENT DELIVERY REPORT</span><h3>{selectedCampaign.name}</h3><small>{selectedCampaign.template_name} · personalized message and Meta delivery events</small></div><div><Button className="ghost" onClick={() => inspectCampaign(selectedCampaign, { search: recipientSearch, status: recipientStatus })} disabled={reportLoading}><IconRefresh size={17} />{reportLoading ? "Refreshing…" : "Refresh report"}</Button>{can(user, "campaigns", "export") && <Button className="ghost" onClick={async () => { const { data } = await api.get(`/campaigns/${selectedCampaign.id}/export`, { responseType: "blob" }); downloadBlob(data, `campaign-${selectedCampaign.id}.csv`); }}><IconDownload size={17} />Export detailed CSV</Button>}<button className="campaign-close" onClick={() => setSelectedCampaign(null)}>Close</button></div></header>
+      <div className="delivery-funnel">{[["Queued", selectedCampaign.queued_count], ["Sent", selectedCampaign.sent_count], ["Delivered", selectedCampaign.delivered_count], ["Read", selectedCampaign.read_count], ["Replied", selectedCampaign.replied_count], ["Failed", selectedCampaign.failed_count]].map(([label, value]) => <div key={label}><span>{label}</span><strong>{value || 0}</strong></div>)}</div>
+      <div className="recipient-filters"><input value={recipientSearch} onChange={(event) => setRecipientSearch(event.target.value)} placeholder="Search name or phone" /><select value={recipientStatus} onChange={(event) => setRecipientStatus(event.target.value)}><option value="">All delivery states</option>{["queued", "accepted", "sent", "delivered", "read", "replied", "failed", "skipped", "opted_out"].map((value) => <option value={value} key={value}>{deliveryLabel(value)}</option>)}</select><Button className="ghost" onClick={() => loadRecipients()} disabled={reportLoading}><IconSearch size={16} />Apply filter</Button></div>
+      <div className="campaign-report-summary"><span>Showing <b>{recipients.length}</b> of <b>{recipientTotal}</b> matching recipients.</span><small>Delivery and read times appear after Meta sends the corresponding webhook event.</small></div>
+      <DataTable columns={recipientColumns} data={recipients} loading={reportLoading && !recipients.length} empty="No recipients match this report filter." />
+    </Card>}
     <Toast toast={toast} />
   </div>;
 }

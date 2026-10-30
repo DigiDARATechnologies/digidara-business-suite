@@ -1853,12 +1853,22 @@ body { background: radial-gradient(circle at 85% 0%, rgba(201,162,74,.1), transp
 .row-actions button { display:inline-flex; align-items:center; gap:4px; }
 .campaign-detail>header>div:last-child { display:flex; gap:8px; }
 .campaign-close { border:0; color:var(--text2); background:transparent; font-weight:900; }
-.delivery-funnel { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; }
+.delivery-funnel { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; }
 .delivery-funnel>div { display:grid; gap:4px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--surface2); }
 .delivery-funnel span { color:var(--text2); font-size:11px; }
 .delivery-funnel strong { font-size:24px; }
+.campaign-detail .data-table { min-width:1120px; }
 .campaign-detail .data-table td>div { display:grid; gap:2px; }
 .campaign-detail .data-table small { color:var(--text2); }
+.campaign-message-report { min-width:240px; max-width:360px; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); font-size:12px; line-height:1.5; }
+.campaign-delivery-report { min-width:190px; gap:4px !important; }
+.campaign-delivery-report .badge { width:fit-content; margin-bottom:3px; }
+.campaign-delivery-report small b { color:var(--text); }
+.campaign-provider-id { max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.campaign-recipient-error { max-width:250px; color:var(--red); }
+.campaign-recipient-error strong { font-size:11px; }
+.campaign-report-summary { display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--text2); font-size:12px; }
+.campaign-report-summary small { color:var(--text3); }
 .recipient-filters { display:grid; grid-template-columns:minmax(220px,1fr) minmax(180px,260px) auto; gap:8px; }
 .recipient-filters input,.recipient-filters select { min-height:42px; padding:0 11px; border:1px solid var(--border-strong); border-radius:9px; color:var(--text); background:var(--surface); }
 :root[data-theme="dark"] .phone-frame { background:#171c1b; }
@@ -4122,6 +4132,15 @@ button.notify-item { font: inherit; cursor: pointer; }
 .google-signin:hover { border-color: var(--primary); transform: translateY(-1px); }
 .google-signin:focus-visible { outline: 3px solid color-mix(in srgb, var(--primary) 18%, transparent); outline-offset: 2px; }
 .google-signin:disabled { cursor: wait; opacity: .7; transform: none; }
+.google-auth-error {
+  margin: -3px 1px 1px;
+  color: #971f2d;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: left;
+}
+:root[data-theme="dark"] .google-auth-error { color: #ff9da7; }
 .login-separator { display: flex; align-items: center; gap: 10px; color: var(--text3); font-size: 11px; text-align: center; }
 .login-separator::before, .login-separator::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .login-separator span { white-space: nowrap; }
