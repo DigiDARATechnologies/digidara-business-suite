@@ -164,3 +164,16 @@
 .vx .vx-story h2, .vx .vx-final h2 { color: #fff; }
 .vx .vx-plans + .vx-note { margin-top: 40px; }
 .vx .vx-more-row { margin-top: 36px; }
+
+/* Contact page: details only, no enquiry form */
+.vx-contact-simple { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 940px; margin: 0 auto; }
+.vx-ct { display: flex; align-items: center; gap: 18px; padding: 26px 28px; text-decoration: none; color: inherit; }
+.vx-ct-wide { grid-column: 1 / -1; }
+.vx-ct-col { flex-direction: column; align-items: flex-start; gap: 14px; }
+.vx-ct small { display: block; color: var(--muted); font-size: 14px; margin-bottom: 4px; }
+.vx-ct b { font-size: 19px; font-weight: 600; color: #0b0f1f; overflow-wrap: anywhere; }
+.vx-ct-col small { margin: 0; }
+.vx-socials { display: flex; gap: 12px; }
+.vx-socials a { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line); background: #fff; color: #1d4ed8; transition: transform .2s, border-color .2s; }
+.vx-socials a:hover { transform: translateY(-3px); border-color: #2563eb; }
+@media (max-width: 700px) { .vx-contact-simple { grid-template-columns: 1fr; } .vx-ct-wide { grid-column: auto; } }

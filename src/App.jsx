@@ -7,7 +7,6 @@ import Products from './components/Products'
 import Showcase from './components/Showcase'
 import HowItWorks from './components/HowItWorks'
 import Stats from './components/Stats'
-import Pricing from './components/Pricing'
 import FAQ from './components/FAQ'
 import CTA from './components/CTA'
 import Footer from './components/Footer'
@@ -15,6 +14,7 @@ import About from './pages/About'
 import Contact from './pages/Contact'
 import Help from './pages/Help'
 import Story from './pages/Story'
+import Pricing from './pages/Pricing'
 import ProductLanding from './pages/ProductLanding'
 import Solutions from './pages/Solutions'
 import { Privacy, Terms } from './pages/Legal'
@@ -23,6 +23,7 @@ const PAGES = {
   '/about': { Page: About, title: 'About us' },
   '/contact': { Page: Contact, title: 'Contact us' },
   '/solutions': { Page: Solutions, title: 'Solutions' },
+  '/pricing': { Page: Pricing, title: 'Pricing' },
   '/story': { Page: Story, title: 'Our Story' },
   '/ai-people-management': { Page: () => <ProductLanding id="people" />, title: 'AI People Management' },
   '/ai-finance': { Page: () => <ProductLanding id="finance" />, title: 'AI Finance' },
@@ -61,7 +62,6 @@ export default function App() {
         <Showcase />
         <HowItWorks />
         <Stats />
-        <Pricing />
         <FAQ />
         <CTA />
         </>

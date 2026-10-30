@@ -3,6 +3,7 @@
     { "source": "/about", "destination": "/index.html" },
     { "source": "/contact", "destination": "/index.html" },
     { "source": "/solutions", "destination": "/index.html" },
+    { "source": "/pricing", "destination": "/index.html" },
     { "source": "/story", "destination": "/index.html" },
     { "source": "/ai-people-management", "destination": "/index.html" },
     { "source": "/ai-finance", "destination": "/index.html" },

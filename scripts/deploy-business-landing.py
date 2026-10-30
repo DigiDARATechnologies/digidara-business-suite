@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 BASE = Path('/www/wwwroot/bizdara.com')
 WORKSPACE = Path('/home/gh-runner/actions-runner/_work/digidara-business-suite/digidara-business-suite/dist')
-ROUTES = ('', 'about', 'contact', 'solutions', 'story', 'ai-people-management',
+ROUTES = ('', 'about', 'contact', 'solutions', 'story', 'pricing', 'ai-people-management',
           'ai-finance', 'help', 'privacy', 'terms', 'crm', 'voiceai', 'automation', 'people', 'finance')
 
 def validate(source, sha):

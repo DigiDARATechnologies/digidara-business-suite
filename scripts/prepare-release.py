@@ -5,7 +5,7 @@ import re
 import shutil
 import sys
 
-ROUTES = ('about', 'contact', 'solutions', 'story', 'ai-people-management',
+ROUTES = ('about', 'contact', 'solutions', 'story', 'pricing', 'ai-people-management',
           'ai-finance', 'help', 'privacy', 'terms')
 PRODUCTS = ('crm', 'voiceai', 'automation', 'people', 'finance')
 

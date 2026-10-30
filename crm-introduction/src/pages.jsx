@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   IconArrowRight, IconBook2, IconBrandWhatsapp, IconCalendarCheck, IconChartBar, IconCheck, IconChevronDown, IconClock, IconDatabase,
   IconLock, IconMail, IconMessageCircle, IconMinus, IconPhone, IconPlug, IconRobot, IconShieldCheck, IconSparkles, IconTrendingUp,
-  IconUserPlus, IconUsers, IconSettings, IconBolt, IconCircleCheck, IconBrandGoogle, IconWebhook, IconMicrophone,
+  IconUserPlus, IconUsers, IconMapPin, IconBrandLinkedin, IconBrandTwitter, IconBrandInstagram, IconBrandYoutube, IconSettings, IconBolt, IconCircleCheck, IconBrandGoogle, IconWebhook, IconMicrophone,
 } from "@tabler/icons-react";
 import { CtaBand, INDUSTRIES, Layout, PageHero, SectionHead, appLink, href } from "./site.jsx";
 import { COMPARE, FAQS, MAIL, PLANS, POLICY_DATE, PRIVACY, TERMS } from "./content.js";
@@ -297,42 +297,39 @@ export function HelpPage() {
 }
 
 /* ── Contact ──────────────────────────────────────────────────────── */
+const SOCIALS = [
+  { Icon: IconBrandLinkedin, label: "LinkedIn", href: "https://www.linkedin.com/in/senthilrajamarthandan/" },
+  { Icon: IconBrandTwitter, label: "X (Twitter)", href: "https://x.com/SenthilRaj16078" },
+  { Icon: IconBrandInstagram, label: "Instagram", href: "https://www.instagram.com/digidara.ai/" },
+  { Icon: IconBrandYoutube, label: "YouTube", href: "https://www.youtube.com/@SenthilRajamarthandan" },
+];
+
 export function ContactPage() {
-  const [sent, setSent] = useState(false);
-  const submit = (e) => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.currentTarget).entries());
-    const body = `Name: ${d.name}\nWork email: ${d.email}\nPhone: ${d.phone || "-"}\nOrganisation: ${d.org}\nTeam size: ${d.size || "-"}\n\n${d.message || ""}`;
-    window.location.href = `mailto:support@digidaratechnologies.com?subject=${encodeURIComponent("CRM demo request")}&body=${encodeURIComponent(body)}`;
-    setSent(true);
-  };
   return (
     <Layout title="Contact us">
-      <PageHero eyebrow="Contact us" title={<>See the CRM with <em>your own leads.</em></>} lead="Tell us a little about your team and we will show you how every lead and follow-up can live in one calm place." />
+      <PageHero eyebrow="Contact us" title={<>We’d love to <em>hear from you.</em></>} lead="Questions about the CRM or a business you want to grow with AI — write or call and a real person will get back to you." />
       <section className="cx-sec cx-tight">
-        <div className="cx-wrap cx-contact">
-          <form className="cx-form" data-reveal onSubmit={submit}>
-            <div className="cx-row">
-              <label>Full name *<input name="name" required autoComplete="name" /></label>
-              <label>Work email *<input name="email" type="email" required autoComplete="email" /></label>
+        <div className="cx-wrap cx-contact-simple">
+          <a href="mailto:support@digidaratechnologies.com" className="cx-card cx-ct cx-ct-wide" data-reveal>
+            <Tone tone="blue"><IconMail size={24} /></Tone>
+            <div><small>Email us</small><b>support@digidaratechnologies.com</b></div>
+          </a>
+          <a href="tel:+919500406945" className="cx-card cx-ct" data-reveal>
+            <Tone tone="green"><IconPhone size={24} /></Tone>
+            <div><small>Call us</small><b>+91 95004 06945</b></div>
+          </a>
+          <div className="cx-card cx-ct" data-reveal>
+            <Tone tone="amber"><IconMapPin size={24} /></Tone>
+            <div><small>Based in</small><b>Trichy, Tamil Nadu, India</b></div>
+          </div>
+          <div className="cx-card cx-ct cx-ct-col" data-reveal>
+            <small>Follow our journey</small>
+            <div className="cx-socials">
+              {SOCIALS.map(({ Icon, label, href: to }) => (
+                <a key={label} href={to} aria-label={label} target="_blank" rel="noopener noreferrer"><Icon size={20} /></a>
+              ))}
             </div>
-            <div className="cx-row">
-              <label>Phone<input name="phone" type="tel" autoComplete="tel" /></label>
-              <label>Organisation *<input name="org" required autoComplete="organization" /></label>
-            </div>
-            <label>Team size
-              <select name="size" defaultValue=""><option value="">Select</option><option>Just me</option><option>2 – 5</option><option>6 – 20</option><option>20+</option></select>
-            </label>
-            <label>What would you like to improve?<textarea name="message" rows={4} /></label>
-            <p className="cx-form-note">By sending this you agree that we may contact you about the CRM. See our <a href={href("privacy")}>Privacy Policy</a>.</p>
-            <button className="cx-btn cx-btn-primary cx-btn-lg" type="submit">Request a demo <IconArrowRight size={18} /></button>
-            {sent && <p className="cx-sent" role="status"><IconCircleCheck size={18} /> Thanks! Your email app should open with your request ready to send.</p>}
-          </form>
-          <aside className="cx-contact-side" data-reveal>
-            <div className="cx-card"><Tone tone="blue"><IconMail size={24} /></Tone><h3>Email</h3><p><a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a></p></div>
-            <div className="cx-card"><Tone tone="green"><IconPhone size={24} /></Tone><h3>Phone</h3><p><a href="tel:+919500406945">+91 95004 06945</a></p></div>
-            <div className="cx-card"><Tone tone="amber"><IconClock size={24} /></Tone><h3>Reply time</h3><p>We usually reply within one working day.</p></div>
-          </aside>
+          </div>
         </div>
       </section>
     </Layout>

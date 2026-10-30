@@ -15,7 +15,7 @@ const MEGA_CATS = [
   { id: "soon", label: "Coming soon", ids: ["people", "finance"] },
 ];
 const RESOURCES = [["Help centre", "/help"], ["FAQ", "/#faq"], ["Privacy Policy", "/privacy"], ["Terms of Service", "/terms"]];
-const PLAIN = [["How it works", "/#how"], ["Pricing", "/#pricing"]];
+const PLAIN = [["How it works", "/#how"], ["Pricing", "/pricing"]];
 const PLAIN_AFTER = [["About", "/about"], ["Our Story", "/story"], ["Contact", "/contact"]];
 
 
@@ -173,7 +173,7 @@ export default function SuiteNav({ product, logo }) {
               </div>
               {PLAIN_AFTER.map(([l, h]) => <a key={l} href={abs(h)} onMouseEnter={() => setMega(false)}>{l}</a>)}
             </nav>
-            <div className="bz-actions"><a href={abs("/#pricing")} className="bz-btn">Start free trial</a></div>
+            <div className="bz-actions"><a href={abs("/pricing")} className="bz-btn">Start free trial</a></div>
           </div>
         </div>
 
@@ -246,7 +246,7 @@ export default function SuiteNav({ product, logo }) {
             <p>BizDARA suite</p>
             {all.map(([n, u, s]) => <a key={n} href={abs(u)}>{n}{s ? " (soon)" : ""}</a>)}
             {[...PLAIN, ...PLAIN_AFTER].map(([l, h]) => <a key={l} href={abs(h)}>{l}</a>)}
-            <a className="sn-trial sn-trial-m" href={abs("/#pricing")}>Start free trial</a>
+            <a className="sn-trial sn-trial-m" href={abs("/pricing")}>Start free trial</a>
           </div>
         </div>
       </div>

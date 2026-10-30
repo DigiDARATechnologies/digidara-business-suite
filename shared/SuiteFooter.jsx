@@ -41,7 +41,7 @@ export default function SuiteFooter({ logo }) {
               <li><a href={ACADEMY_URL} target="_blank" rel="noopener noreferrer">DigiDARA AI Academy ↗</a></li>
               <li><a href={abs("/help")}>Help Centre</a></li>
               <li><a href={abs("/#faq")}>FAQ</a></li>
-              <li><a href={abs("/#pricing")}>Pricing</a></li>
+              <li><a href={abs("/pricing")}>Pricing</a></li>
             </ul>
           </div>
           <div>

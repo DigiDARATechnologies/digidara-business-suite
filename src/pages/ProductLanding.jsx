@@ -22,11 +22,11 @@ export default function ProductLanding({ id }) {
           <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }}>
             <span className="pl-badge"><Sparkles size={14} /> Coming soon · Early access open</span>
             <div className="pl-name"><span style={{ background: `${c}26`, color: c }}><Icon size={20} /></span>{page.title}</div>
-            <h1>{page.heroTitle[0]}<br /><span style={{ color: c }}>{page.heroTitle[1]}</span></h1>
+            <h1>{page.heroTitle[0]}<br /><span style={{ color: `color-mix(in srgb, ${c} 80%, #000)` }}>{page.heroTitle[1]}</span></h1>
             <p>{page.heroText}</p>
             <div className="pl-btns">
               <a href="#early-access" className="btn btn-primary">Get early access <ArrowRight size={18} /></a>
-              <a href="tel:+919500406945" className="btn btn-ghost" style={{ color: '#fff', borderColor: 'rgba(255,255,255,.25)' }}><Phone size={17} /> +91 95004 06945</a>
+              <a href="tel:+919500406945" className="btn btn-ghost" style={{ color: '#15122e', borderColor: 'rgba(21,18,46,.25)' }}><Phone size={17} /> +91 95004 06945</a>
             </div>
           </motion.div>
 

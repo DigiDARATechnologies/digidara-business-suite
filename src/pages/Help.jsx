@@ -31,7 +31,7 @@ const TOPICS = [
   {
     icon: CreditCard, title: 'Billing & account',
     items: [
-      ['How does pricing work?', 'Plans are billed monthly and differ by channels, AI conversations and voice minutes. See the Pricing section on the home page for details.'],
+      ['How does pricing work?', 'Plans are billed monthly and differ by channels, AI conversations and voice minutes. See the Pricing page for each product’s plans.'],
       ['Can I change or cancel my plan?', 'You can change or cancel at any time from your account. Contact support if you need a hand.'],
       ['Where can I get an invoice?', `Write to ${BRAND.email} with your account email and we will send it across.`],
     ],

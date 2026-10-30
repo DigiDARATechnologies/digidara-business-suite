@@ -115,7 +115,7 @@ export default function About() {
           <h2>Ready to grow with AI?</h2>
           <p>Let’s get you started.</p>
           <div className="ab-cta-btns">
-            <a href="/#pricing" className="btn btn-primary">Start free trial <ArrowRight size={18} /></a>
+            <a href="/pricing" className="btn btn-primary">Start free trial <ArrowRight size={18} /></a>
             <a href="/contact" className="btn btn-ghost">Talk to us</a>
           </div>
         </div>

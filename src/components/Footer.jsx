@@ -41,7 +41,7 @@ export default function Footer({ theme }) {
               <li><a href={ACADEMY_URL} target="_blank" rel="noopener noreferrer">DigiDARA AI Academy ↗</a></li>
               <li><a href="/help">Help Centre</a></li>
               <li><a href="/#faq">FAQ</a></li>
-              <li><a href="/#pricing">Pricing</a></li>
+              <li><a href="/pricing">Pricing</a></li>
             </ul>
           </div>
           <div>

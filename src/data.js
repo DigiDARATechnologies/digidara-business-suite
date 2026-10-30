@@ -58,7 +58,7 @@ export const BRAND = {
 export const PRODUCTS = [
   {
     id: 'chatbot',
-    url: 'https://automation.bizdara.com/website-ai-chatbot',
+    url: 'https://bizdara.com/automation',
     cta: 'Build a chatbot',
     icon: Bot,
     name: 'Website AI Chatbot',
@@ -74,7 +74,7 @@ export const PRODUCTS = [
   },
   {
     id: 'whatsapp',
-    url: 'https://automation.bizdara.com/whatsapp-ai-automation',
+    url: 'https://bizdara.com/automation',
     cta: 'Automate WhatsApp',
     icon: MessageCircle,
     name: 'WhatsApp AI Automation',
@@ -90,7 +90,7 @@ export const PRODUCTS = [
   },
   {
     id: 'instagram',
-    url: 'https://automation.bizdara.com/instagram-ai-automation',
+    url: 'https://bizdara.com/automation',
     cta: 'Automate Instagram',
     icon: Instagram,
     name: 'Instagram AI Automation',
@@ -106,7 +106,7 @@ export const PRODUCTS = [
   },
   {
     id: 'messenger',
-    url: 'https://automation.bizdara.com/facebook-messenger-ai-automation',
+    url: 'https://bizdara.com/automation',
     cta: 'Automate Messenger',
     icon: Facebook,
     name: 'Messenger AI Automation',
@@ -194,28 +194,6 @@ export const STATS = [
   { value: 10, suffix: ' min', label: 'To launch your first bot' },
 ]
 
-export const PLANS = [
-  {
-    name: 'Starter',
-    monthly: 1999,
-    desc: 'For solo founders & small shops.',
-    features: ['1 Website Chatbot', 'WhatsApp automation', '1,000 AI conversations/mo', 'Basic CRM', 'Email support'],
-  },
-  {
-    name: 'Growth',
-    monthly: 4999,
-    popular: true,
-    desc: 'For growing teams selling on social.',
-    features: ['5 Chatbots', 'WhatsApp + Instagram + Messenger', '10,000 AI conversations/mo', 'AI CRM with lead scoring', '500 voice minutes', 'Priority support'],
-  },
-  {
-    name: 'Enterprise',
-    monthly: null,
-    desc: 'For brands that need scale & control.',
-    features: ['Unlimited bots & channels', 'Custom voice agents', 'Dedicated account manager', 'SSO & advanced roles', 'Custom integrations & SLA'],
-  },
-]
-
 export const INTEGRATIONS = [
   'Shopify', 'WooCommerce', 'Google Sheets', 'Zapier', 'HubSpot', 'Razorpay',
   'Stripe', 'Calendly', 'Slack', 'Zoho', 'Gmail', 'Webhooks',
@@ -226,5 +204,5 @@ export const FAQS = [
   { q: 'Is the WhatsApp integration official?', a: 'Yes. We use the official WhatsApp Business Cloud API, so your number stays safe and verified.' },
   { q: 'Which languages does the Voice Agent speak?', a: 'English, Hindi and regional Indian languages with natural, human-like voices.' },
   { q: 'Can I connect my existing CRM?', a: 'Yes. Use our built-in AI CRM or sync contacts and deals with HubSpot, Zoho, Google Sheets and more.' },
-  { q: 'Is there a free trial?', a: 'Every plan comes with a 14-day free trial. No credit card required.' },
+  { q: 'Is there a free trial?', a: 'Automation and Voice AI come with a 14-day free trial, and AI CRM with a 7-day free trial. See the Pricing page for each product’s plans.' },
 ]

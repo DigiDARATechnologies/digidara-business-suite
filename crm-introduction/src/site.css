@@ -182,3 +182,16 @@
 
 @media (max-width: 1020px) { .cx-lang { grid-template-columns: minmax(0, 1fr); gap: 40px; } .cx-steps4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .cx-board { grid-template-columns: minmax(0, 1fr); } .cx-steps4 { grid-template-columns: minmax(0, 1fr); } .cx-faq-item button { padding: 16px; font-size: 15.5px; } .cx-faq-a p { padding-inline: 16px; } }
+
+/* Contact page: details only, no enquiry form */
+.cx-contact-simple { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 940px; margin: 0 auto; }
+.cx-ct { display: flex; align-items: center; gap: 18px; padding: 26px 28px; text-decoration: none; color: inherit; }
+.cx-ct-wide { grid-column: 1 / -1; }
+.cx-ct-col { flex-direction: column; align-items: flex-start; gap: 14px; }
+.cx-ct small { display: block; color: var(--muted); font-size: 14px; margin-bottom: 4px; }
+.cx-ct b { font-size: 19px; font-weight: 600; color: #0b0f1f; overflow-wrap: anywhere; }
+.cx-ct-col small { margin: 0; }
+.cx-socials { display: flex; gap: 12px; }
+.cx-socials a { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line); background: #fff; color: #1d4ed8; transition: transform .2s, border-color .2s; }
+.cx-socials a:hover { transform: translateY(-3px); border-color: #2563eb; }
+@media (max-width: 700px) { .cx-contact-simple { grid-template-columns: 1fr; } .cx-ct-wide { grid-column: auto; } }

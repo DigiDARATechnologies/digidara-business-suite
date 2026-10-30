@@ -18,7 +18,7 @@ const links = [
   'products',
   'solutions',
   ['How it works', '#how'],
-  ['Pricing', '#pricing'],
+  ['Pricing', '/pricing'],
   'resources',
   ['About', '/about'],
   ['Our Story', '/story'],
@@ -29,7 +29,7 @@ export default function Navbar({ theme, toggleTheme, isCrmPage = false }) {
   // on sub pages (/about, /contact …) in-page anchors must point back to the home page
   const pre = window.location.pathname === '/' ? '' : '/'
   const pageLinks = isCrmPage ? [['Features', '#crm-features'], ['Workflow', '#crm-workflow'], ['Access controls', '#crm-security'], ['Contact', '#crm-support']] : links.map(x => (typeof x === 'string' ? x : [x[0], x[1].startsWith('#') ? pre + x[1] : x[1]]))
-  const trialHref = `${pre}#pricing`
+  const trialHref = '/pricing'
   const [scrolled, setScrolled] = useState(false)
   const [open, setOpen] = useState(false)
   const [mega, setMega] = useState(false)

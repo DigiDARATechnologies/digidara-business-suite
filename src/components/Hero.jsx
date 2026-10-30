@@ -51,7 +51,7 @@ export default function Hero({ theme: pageTheme = 'dark' }) {
   const [paused, setPaused] = useState(false)
   const op = PRODUCTS[active]
   const theme = THEMES[op.id]
-  const external = op.url.startsWith('http')
+  const external = op.url.startsWith('http') && !op.url.startsWith('https://bizdara.com/')
 
   // auto-advance one product at a time; restarts whenever the active product changes
   useEffect(() => {
@@ -194,7 +194,7 @@ export default function Hero({ theme: pageTheme = 'dark' }) {
 
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
             <a
-              href="#pricing"
+              href="/pricing"
               className="btn hx-cta"
               style={{ background: ACCENT, color: '#fff', border: 'none', fontWeight: 700, boxShadow: '0 14px 36px -10px rgba(99,102,241,.9)' }}
             >

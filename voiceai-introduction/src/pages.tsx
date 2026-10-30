@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import {
   ArrowRight, BarChart3, Check, CheckCircle2, ChevronDown, Clock, Database, FileAudio, Globe, Headphones, Languages, Lock,
-  Mail, MessageSquare, Minus, Phone, ShieldCheck, Sparkles, Target, TrendingUp, Upload, Users,
+  Mail, MapPin, MessageSquare, Minus, Phone, ShieldCheck, Sparkles, Target, TrendingUp, Upload, Users,
+  Instagram, Linkedin, Twitter, Youtube,
 } from "lucide-react";
 import { CtaBand, INDUSTRIES, Layout, PageHero, SectionHead, go, href } from "./site";
 import { COMPARE, FAQS, PLANS } from "./content";
@@ -315,42 +316,39 @@ export function HelpPage() {
 }
 
 /* ── Contact / demo ───────────────────────────────────────────────── */
+const SOCIALS = [
+  { Icon: Linkedin, label: "LinkedIn", href: "https://www.linkedin.com/in/senthilrajamarthandan/" },
+  { Icon: Twitter, label: "X (Twitter)", href: "https://x.com/SenthilRaj16078" },
+  { Icon: Instagram, label: "Instagram", href: "https://www.instagram.com/digidara.ai/" },
+  { Icon: Youtube, label: "YouTube", href: "https://www.youtube.com/@SenthilRajamarthandan" },
+];
+
 export function ContactPage() {
-  const [sent, setSent] = useState(false);
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.currentTarget).entries()) as Record<string, string>;
-    const body = `Name: ${d.name}\nWork email: ${d.email}\nPhone: ${d.phone || "-"}\nOrganisation: ${d.org}\nCalls per month: ${d.volume || "-"}\n\n${d.message || ""}`;
-    window.location.href = `mailto:support@digidaratechnologies.com?subject=${encodeURIComponent("Voice AI demo request")}&body=${encodeURIComponent(body)}`;
-    setSent(true);
-  };
   return (
     <Layout title="Contact us">
-      <PageHero eyebrow="Contact us" title={<>See Voice AI on <em>your own leads.</em></>} lead="Tell us a little about your team and we will show you how the first stage of your calling could run on its own." />
+      <PageHero eyebrow="Contact us" title={<>We’d love to <em>hear from you.</em></>} lead="Questions about Voice AI or a business you want to grow with AI — write or call and a real person will get back to you." />
       <section className="vx-sec vx-tight">
-        <div className="vx-wrap vx-contact">
-          <form className="vx-form vx-reveal" onSubmit={submit}>
-            <div className="vx-row">
-              <label>Full name *<input name="name" required autoComplete="name" /></label>
-              <label>Work email *<input name="email" type="email" required autoComplete="email" /></label>
+        <div className="vx-wrap vx-contact-simple">
+          <a href="mailto:support@digidaratechnologies.com" className="vx-card vx-ct vx-ct-wide vx-reveal">
+            <span className="vx-ico"><Mail size={22} /></span>
+            <div><small>Email us</small><b>support@digidaratechnologies.com</b></div>
+          </a>
+          <a href="tel:+919500406945" className="vx-card vx-ct vx-reveal">
+            <span className="vx-ico"><Phone size={22} /></span>
+            <div><small>Call us</small><b>+91 95004 06945</b></div>
+          </a>
+          <div className="vx-card vx-ct vx-reveal">
+            <span className="vx-ico"><MapPin size={22} /></span>
+            <div><small>Based in</small><b>Trichy, Tamil Nadu, India</b></div>
+          </div>
+          <div className="vx-card vx-ct vx-ct-col vx-reveal">
+            <small>Follow our journey</small>
+            <div className="vx-socials">
+              {SOCIALS.map(({ Icon, label, href: to }) => (
+                <a key={label} href={to} aria-label={label} target="_blank" rel="noopener noreferrer"><Icon size={18} /></a>
+              ))}
             </div>
-            <div className="vx-row">
-              <label>Phone<input name="phone" type="tel" autoComplete="tel" /></label>
-              <label>Organisation *<input name="org" required autoComplete="organization" /></label>
-            </div>
-            <label>Calls or leads per month
-              <select name="volume" defaultValue=""><option value="">Select</option><option>Under 500</option><option>500 – 2,000</option><option>2,000 – 10,000</option><option>10,000+</option></select>
-            </label>
-            <label>How would you use Voice AI?<textarea name="message" rows={4} /></label>
-            <p className="vx-form-note">By sending this you agree that we may contact you about Voice AI. See our <a href={href("privacy")}>Privacy Policy</a>.</p>
-            <button className="vx-btn vx-btn-primary vx-btn-lg" type="submit">Request a demo <ArrowRight size={18} /></button>
-            {sent && <p className="vx-sent" role="status"><CheckCircle2 size={18} /> Thanks! Your email app should open with your request ready to send.</p>}
-          </form>
-          <aside className="vx-contact-side vx-reveal">
-            <div className="vx-card"><span className="vx-ico"><Mail size={22} /></span><h3>Email</h3><p><a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a></p></div>
-            <div className="vx-card"><span className="vx-ico"><Phone size={22} /></span><h3>Phone</h3><p><a href="tel:+919500406945">+91 95004 06945</a></p></div>
-            <div className="vx-card"><span className="vx-ico"><Clock size={22} /></span><h3>Reply time</h3><p>We usually reply within one working day.</p></div>
-          </aside>
+          </div>
         </div>
       </section>
     </Layout>
