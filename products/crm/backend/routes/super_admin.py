@@ -3,7 +3,9 @@ import json
 from datetime import datetime, timezone
 from functools import wraps
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
+from sqlalchemy import MetaData, Table, inspect
+from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import ActivityLog, AuthSession, Tenant, User
@@ -244,9 +246,24 @@ def restore_tenant(tenant_id):
 
 def permanently_delete_tenant_rows(tenant_id):
     """Delete every row directly owned by a tenant, children before parents."""
+    # Older deployments created this table before Google workspace ownership
+    # moved to user_identities. It is intentionally not an active ORM model,
+    # but its RESTRICT foreign key still blocks permanent tenant deletion.
+    # Reflect only this allow-listed legacy table so installations that never
+    # had it remain compatible.
+    legacy_tables = {"google_signup_owners": "tenant_id"}
+    database_inspector = inspect(db.engine)
+    existing_tables = set(database_inspector.get_table_names())
+    for table_name, column_name in legacy_tables.items():
+        if table_name not in existing_tables:
+            continue
+        table = Table(table_name, MetaData(), autoload_with=db.engine)
+        if column_name in table.c:
+            db.session.execute(table.delete().where(table.c[column_name] == tenant_id))
+
     user_ids = [row[0] for row in db.session.query(User.id).filter_by(tenant_id=tenant_id).all()]
     if user_ids:
-        db.session.execute(AuthSession.__table__.delete().where(AuthSession.user_id.in_(user_ids)))
+        AuthSession.query.filter(AuthSession.user_id.in_(user_ids)).delete(synchronize_session="fetch")
 
     for table in reversed(db.metadata.sorted_tables):
         if table.name == Tenant.__tablename__:
@@ -291,17 +308,24 @@ def permanently_delete_tenant(tenant_id):
 
     deleted_name = tenant.name
     deleted_slug = tenant.slug
-    permanently_delete_tenant_rows(tenant.id)
-    db.session.add(ActivityLog(
-        tenant_id=actor.tenant_id,
-        user_id=actor.id,
-        action="super_admin_permanently_deleted_tenant",
-        entity_type="tenant",
-        entity_id=tenant_id,
-        entity_name=deleted_name,
-        meta=json.dumps({"slug": deleted_slug}),
-    ))
-    db.session.commit()
+    try:
+        permanently_delete_tenant_rows(tenant.id)
+        db.session.add(ActivityLog(
+            tenant_id=actor.tenant_id,
+            user_id=actor.id,
+            action="super_admin_permanently_deleted_tenant",
+            entity_type="tenant",
+            entity_id=tenant_id,
+            entity_name=deleted_name,
+            meta=json.dumps({"slug": deleted_slug}),
+        ))
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        current_app.logger.exception("Permanent tenant deletion blocked tenant_id=%s", tenant_id)
+        return jsonify({
+            "message": "Tenant data could not be permanently deleted because a related database record still exists. No data was deleted; check the server log for the blocking table."
+        }), 409
     return jsonify({
         "message": f"{deleted_name} and all of its CRM data were permanently deleted. Its users can sign up again.",
         "deleted_tenant_id": tenant_id,

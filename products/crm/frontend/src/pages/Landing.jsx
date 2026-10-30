@@ -270,7 +270,7 @@ export default function Landing() {
             <a href="#pipeline" onClick={closeMenu}>Product <IconChevronDown size={14} /></a>
             <a href="#features" onClick={closeMenu}>Features <IconChevronDown size={14} /></a>
             <a href="#how-it-works" onClick={closeMenu}>Solutions <IconChevronDown size={14} /></a>
-            <a href="#pricing" onClick={closeMenu}>Pricing</a>
+            <Link to="/pricing" onClick={closeMenu}>Pricing</Link>
             <div className="mobile-nav-actions"><Link to="/login">Login</Link><Link className="nav-signup" to="/signup">Free Sign Up</Link></div>
           </nav>
           {menuOpen && <button className="nav-backdrop" type="button" aria-label="Close menu" onClick={closeMenu} />}
@@ -338,7 +338,7 @@ export default function Landing() {
           </div>
         </section>
 
-        <section className="final-cta-section" id="pricing" data-reveal>
+        <section className="final-cta-section" id="get-started" data-reveal>
           <div className="landing-container final-cta">
             <GoldenFlowLines className="cta-gold-lines" />
             <div className="cta-grid-lines" />
@@ -354,7 +354,7 @@ export default function Landing() {
         <div className="landing-container footer-grid">
           <div className="footer-intro"><Brand footer /><p>One intelligent workspace for every lead, conversation, campaign and follow-up.</p><span><i />All systems operational</span></div>
           <div className="footer-column"><strong>Product</strong><a href="#pipeline">Visual pipeline</a><a href="#ai">AI assistant</a><a href="#features">WhatsApp campaigns</a></div>
-          <div className="footer-column"><strong>Explore</strong><a href="#how-it-works">How it works</a><a href="#pricing">Get started</a><Link to="/support">Support</Link></div>
+          <div className="footer-column"><strong>Explore</strong><a href="#how-it-works">How it works</a><Link to="/pricing">Pricing</Link><Link to="/support">Support</Link></div>
           <div className="footer-column"><strong>Account</strong><Link to="/login">Log in</Link><Link to="/signup">Create workspace</Link><Link to="/account/verify">Verify email</Link></div>
           <div className="footer-bottom"><small>© {new Date().getFullYear()} DigiDARA Technologies. All rights reserved.</small><nav aria-label="Legal navigation"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><a href="#top">Back to top ↑</a></nav></div>
         </div>
