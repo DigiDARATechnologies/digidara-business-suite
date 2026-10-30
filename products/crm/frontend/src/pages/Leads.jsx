@@ -1088,10 +1088,11 @@ export default function Leads() {
             {can(user, "leads", "update") && <Button disabled={callControl.locked} onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}
-            <LeadCallPanel control={callControl} canCall={can(user, "communication", "send")} />
             {hasAIScoring && can(user, "leads", "classify") && <Button onClick={() => classify(drawer)}>AI Classify</Button>}
+            {can(user, "communication", "send") && <Button onClick={callControl.start} disabled={callControl.sending || callControl.checking || callControl.call?.active || callControl.failures > 0}>Call Lead</Button>}
             {can(user, "leads", "delete") && <button className="danger-btn" disabled={callControl.locked} onClick={() => remove(drawer)}>Delete</button>}
           </div>
+          {(callControl.checking || callControl.call || callControl.error) && <LeadCallPanel control={callControl} canCall={can(user, "communication", "send")} showStart={false} />}
           {hasAIFollowups && <div className="customer-section relation-list">
             <h3>AI follow-up automation</h3>
             <div className="customer-facts">

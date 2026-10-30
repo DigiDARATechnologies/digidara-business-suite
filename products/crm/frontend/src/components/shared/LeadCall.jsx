@@ -69,7 +69,7 @@ export function useLeadCall(leadId, userId) {
     allowLeave: () => setLeave(true) };
 }
 
-export function LeadCallPanel({ control, canCall }) {
+export function LeadCallPanel({ control, canCall, showStart = true }) {
   const { call, checking, sending, error, failures, start, action, allowLeave } = control;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -79,7 +79,7 @@ export function LeadCallPanel({ control, canCall }) {
   }, [call?.active, call?.connected_at]);
   const duration = call?.active && call.connected_at ? Math.max(0, Math.floor((now - Date.parse(call.connected_at)) / 1000)) : call?.duration_seconds;
   return <section className="call-panel" aria-label="Lead call" aria-live="polite">
-    {canCall && !call?.active && <Button onClick={start} disabled={sending || checking || failures > 0}>Call Lead</Button>}
+    {showStart && canCall && !call?.active && <Button onClick={start} disabled={sending || checking || failures > 0}>Call Lead</Button>}
     {checking && <p>Checking for an active call…</p>}
     {call && <><strong>{labels[call.status] || "Status unconfirmed"}</strong><p>{call.staff_name} → {call.lead_name}</p>
       {call.connected_at && <p>Connected duration: {duration || 0}s</p>}
