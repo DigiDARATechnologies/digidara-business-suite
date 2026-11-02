@@ -9,11 +9,16 @@ import { nextPlanCode, planName } from "../../planAccess.js";
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 const billingDate = (value) => value ? new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "Pending provider confirmation";
+const APPROVED_PLAN_DISPLAY = {
+  starter: { name: "Basic", price_paise: 79_900 },
+  pro: { name: "Pro", price_paise: 249_900 },
+  premium: { name: "Premium", price_paise: 499_900 },
+};
 const UPGRADE_LABELS = {
-  ai_chat: "AI chat requires the Platinum plan.",
-  ai_followups: "AI follow-ups require the Pro or Platinum plan.",
-  workflows: "Workflow automation requires the Pro or Platinum plan.",
-  campaigns: "Lead Campaigns require the Pro or Platinum plan.",
+  ai_chat: "AI chat requires the Premium plan.",
+  ai_followups: "AI follow-ups require the Pro or Premium plan.",
+  workflows: "Workflow automation requires the Pro or Premium plan.",
+  campaigns: "Lead Campaigns require the Pro or Premium plan.",
 };
 
 function planPresentation(plan) {
@@ -65,7 +70,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
 
   const load = () => Promise.all([api.get("/billing/plans"), api.get("/billing/subscription")])
     .then(([planResponse, subResponse]) => {
-      setPlans(planResponse.data.plans);
+      setPlans(planResponse.data.plans.map((plan) => ({ ...plan, ...APPROVED_PLAN_DISPLAY[plan.code] })));
       setSub(subResponse.data);
       refreshSubscription().catch(() => {});
     })
@@ -134,8 +139,8 @@ export default function PlanBilling({ isAdmin, setToast }) {
     }
   };
 
-  const enableTestPlatinum = async () => {
-    if (!window.confirm("Enable Platinum for testing? This access will stop when Razorpay is configured.")) return;
+  const enableTestPremium = async () => {
+    if (!window.confirm("Enable Premium for testing? This access will stop when Razorpay is configured.")) return;
     setBusy("premium-test");
     try {
       const { data } = await api.post("/billing/test-upgrade", { plan_code: "premium" });
@@ -143,7 +148,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
       await load();
       navigate("/dashboard", { replace: true });
     } catch (error) {
-      setToast({ type: "error", message: error?.response?.data?.message || "Could not enable Platinum test access" });
+      setToast({ type: "error", message: error?.response?.data?.message || "Could not enable Premium test access" });
     } finally {
       setBusy("");
     }
@@ -159,20 +164,20 @@ export default function PlanBilling({ isAdmin, setToast }) {
     <div className="settings-stack">
       {sub.status === "trialing" && (
         <div className="access-denied" role="status">
-          <strong>Your 7-day Platinum trial is active</strong>
-          <span>You can use every Platinum feature until {billingDate(sub.period_end)}. Choose any plan before the trial ends to keep uninterrupted access.</span>
+          <strong>Your 7-day Premium trial is active</strong>
+          <span>You can use every Premium feature until {billingDate(sub.period_end)}. Choose any plan before the trial ends to keep uninterrupted access.</span>
         </div>
       )}
       {sub.status === "expired" && (
         <div className="access-denied" role="status">
-          <strong>Your 7-day Platinum trial has ended</strong>
+          <strong>Your 7-day Premium trial has ended</strong>
           <span>Choose a plan below to reactivate your workspace and continue to the dashboard.</span>
         </div>
       )}
       {sub.payment_test_mode && (
         <div className="access-denied" role="status">
           <strong>Razorpay Test Mode</strong>
-          <span>Basic is {rupees(sub.payment_validation_amounts_paise?.starter || 100)}, Pro is {rupees(sub.payment_validation_amounts_paise?.pro || 200)}, and Platinum is {rupees(sub.payment_validation_amounts_paise?.premium || 300)}. No real money is charged.</span>
+          <span>Basic is {rupees(sub.payment_validation_amounts_paise?.starter || 100)}, Pro is {rupees(sub.payment_validation_amounts_paise?.pro || 200)}, and Premium is {rupees(sub.payment_validation_amounts_paise?.premium || 300)}. No real money is charged.</span>
         </div>
       )}
       {UPGRADE_LABELS[requestedUpgrade] && (
@@ -183,8 +188,8 @@ export default function PlanBilling({ isAdmin, setToast }) {
       )}
       {isAdmin && !sub.online_payment && (
         <div className="access-denied" role="status">
-          <strong>Platinum checkout is unavailable</strong>
-          <span>{sub.online_payment_message || "Online payment is not available on this server."} {sub.test_upgrade_enabled ? "Testing-only Platinum access is available below." : "Your current plan remains active; Platinum access is granted only after a verified upgrade."}</span>
+          <strong>Premium checkout is unavailable</strong>
+          <span>{sub.online_payment_message || "Online payment is not available on this server."} {sub.test_upgrade_enabled ? "Testing-only Premium access is available below." : "Your current plan remains active; Premium access is granted only after a verified upgrade."}</span>
         </div>
       )}
       <section className="billing-catalog-head">
@@ -212,18 +217,37 @@ export default function PlanBilling({ isAdmin, setToast }) {
               {isCurrent ? <Button variant="secondary" disabled>Current plan</Button> : canChoosePlan ? (
                 <Button disabled={!!busy} onClick={() => {
                   if (sub.test_upgrade_enabled && plan.code === "premium") {
-                    enableTestPlatinum();
+                    enableTestPremium();
                     return;
                   }
                   subscribe(plan.code);
                 }}>
-                  {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? "Opening payment..." : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Platinum access" : `${paidLive ? "Upgrade to" : "Pay for"} ${plan.name}${validationAmount ? ` · ${rupees(validationAmount)}` : ""}`}
+                  {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? "Opening payment..." : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Premium access" : `${paidLive ? "Upgrade to" : "Pay for"} ${plan.name}${validationAmount ? ` · ${rupees(validationAmount)}` : ""}`}
                 </Button>
               ) : isUpgradeTarget ? <small className="credential-note">Ask an admin to upgrade to {plan.name}.</small> : null}
             </Card>
           );
         })}
       </div>
+      <section className="billing-enterprise-row" aria-labelledby="enterprise-plan-title">
+        <Card className="billing-plan enterprise-plan">
+          <div className="integration-head"><div><h2 className="billing-plan-name" id="enterprise-plan-title">Enterprise</h2></div><Badge>Custom</Badge></div>
+          <p className="billing-price enterprise-price">Contact us<small>tailored pricing</small></p>
+          <p>For larger teams that need custom capacity, rollout support, security planning and integrations.</p>
+          <h3>Everything in Premium, plus:</h3>
+          <ul className="enterprise-feature-grid">
+            <li>Custom integrations</li>
+            <li>Advanced security</li>
+            <li>Data migration</li>
+            <li>Enterprise limits</li>
+            <li>Dedicated setup</li>
+            <li>Priority support</li>
+          </ul>
+          {isAdmin
+            ? <Button onClick={() => navigate("/contact-support?topic=Enterprise plan")}>Contact Enterprise Sales</Button>
+            : <small className="credential-note">Ask an administrator to contact Enterprise Sales.</small>}
+        </Card>
+      </section>
       <small className="credential-note billing-footnote">Each price is for one active CRM user license, including the administrator. Prices exclude 18% GST. Annual billing (12 months for the price of 10) is available on request.</small>
     </div>
   );

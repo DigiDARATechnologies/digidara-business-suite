@@ -58,8 +58,8 @@ class BillingTestCase(unittest.TestCase):
         }
         self.assertEqual(table, {
             "starter": ("Basic", 799, 1, 1, 0, 799),
-            "pro": ("Pro", 1599, 1, 3, 10, 1599),
-            "premium": ("Platinum", 2799, 1, 10, 50, 2799),
+            "pro": ("Pro", 2499, 1, 3, 10, 2499),
+            "premium": ("Premium", 4999, 1, 10, 50, 4999),
         })
 
     def test_every_rule_points_at_a_real_route(self):
@@ -132,7 +132,7 @@ class BillingTestCase(unittest.TestCase):
     @patch("services.razorpay_service.update_subscription")
     def test_active_pro_subscription_can_upgrade_to_premium(self, update_subscription, _checkout_ready):
         self._plan("pro")
-        db.session.add(CrmPlan(code="premium", name="Platinum", price_paise=279_900,
+        db.session.add(CrmPlan(code="premium", name="Premium", price_paise=499_900,
                                razorpay_plan_id="plan_premium", is_active=True))
         db.session.add(CrmSubscription(tenant_id=7, plan_code="pro", razorpay_subscription_id="sub_pro",
                                        status="active", current_period_end=self.tenant.current_period_end))
@@ -226,7 +226,7 @@ class BillingTestCase(unittest.TestCase):
         db.session.commit()
         data = self.client.get("/api/billing/subscription", headers=self.headers).get_json()
         self.assertEqual((data["plan_code"], data["limits"]["users"], data["usage"]["users"]), ("pro", 1, 1))
-        self.assertEqual(data["extra_user_price_paise"], 159_900)
+        self.assertEqual(data["extra_user_price_paise"], 249_900)
         self.assertEqual(data["provider_usage"]["services"]["whatsapp"]["units"], 1)
         self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
         self.assertEqual(CrmUsageEvent.query.count(), 2)

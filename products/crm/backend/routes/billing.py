@@ -96,12 +96,12 @@ def subscription():
 @bp.post("/test-upgrade")
 @admin_required
 def test_upgrade():
-    """Temporarily enable Platinum for an explicitly configured test server."""
+    """Temporarily enable Premium for an explicitly configured test server."""
     if not razorpay_service.test_upgrade_enabled():
         return jsonify({"message": "Testing upgrades are disabled on this server."}), 403
     payload = request.get_json(silent=True) or {}
     if payload.get("plan_code") != "premium":
-        return jsonify({"message": "Only Platinum test access is supported."}), 400
+        return jsonify({"message": "Only Premium test access is supported."}), 400
     tenant = db.session.get(Tenant, current_tenant_id())
     tenant.plan_code = "premium"
     tenant.subscription_status = "testing"
@@ -110,7 +110,7 @@ def test_upgrade():
     log_activity(current_user().id, "billing_test_premium_enabled", "subscription", None, "premium")
     db.session.commit()
     return jsonify({
-        "message": "Platinum test access is enabled. It will be disabled automatically when Razorpay is configured.",
+        "message": "Premium test access is enabled. It will be disabled automatically when Razorpay is configured.",
         "plan_code": "premium",
         "status": "testing",
     })

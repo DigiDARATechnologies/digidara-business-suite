@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { IconArrowRight, IconCheck, IconChevronLeft } from "@tabler/icons-react";
 import { Link } from "react-router-dom";
 import "../styles/pricing.css";
+
+const SALES_EMAIL = "support@digidaraaiagents.com";
 
 const plans = [
   {
@@ -14,16 +17,16 @@ const plans = [
   {
     key: "pro",
     name: "Pro",
-    price: "₹1,599",
+    price: "₹2,499",
     description: "AI scoring, follow-ups and workflow automation for growing teams.",
     featureIntro: "Everything in Basic +",
     features: ["Lead Assignment", "WhatsApp Messaging", "AI Scoring", "AI Follow-ups", "Workflow Rules", "Source Sync", "Bulk WhatsApp", "Chat Support"],
     popular: true,
   },
   {
-    key: "platinum",
-    name: "Platinum",
-    price: "₹2,799",
+    key: "premium",
+    name: "Premium",
+    price: "₹4,999",
     description: "Advanced control, reporting and assistance for larger operations.",
     featureIntro: "Everything in Pro +",
     features: ["AI Assistant", "Custom Roles", "Access Control", "Advanced Reports", "Team Analytics", "Activity Logs", "Higher Limits", "Setup Session", "Data Assistance"],
@@ -69,6 +72,28 @@ function Brand() {
 }
 
 export default function Pricing() {
+  const [enterpriseForm, setEnterpriseForm] = useState({ name: "", company: "", email: "", phone: "", teamSize: "", message: "" });
+
+  const updateEnterpriseForm = (field) => (event) => {
+    setEnterpriseForm((current) => ({ ...current, [field]: event.target.value }));
+  };
+
+  const contactEnterpriseSales = (event) => {
+    event.preventDefault();
+    const subject = `DigiDARA CRM enterprise enquiry — ${enterpriseForm.company}`;
+    const body = [
+      `Name: ${enterpriseForm.name}`,
+      `Company: ${enterpriseForm.company}`,
+      `Work email: ${enterpriseForm.email}`,
+      `Phone: ${enterpriseForm.phone || "Not provided"}`,
+      `Team size: ${enterpriseForm.teamSize}`,
+      "",
+      "Requirements:",
+      enterpriseForm.message || "Please contact me to discuss an Enterprise CRM plan.",
+    ].join("\n");
+    window.location.href = `mailto:${SALES_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
   return (
     <div className="pricing-page">
       <a className="pricing-skip" href="#pricing-main">Skip to pricing</a>
@@ -96,8 +121,8 @@ export default function Pricing() {
         <section className="pricing-plans" aria-labelledby="plan-visuals-title">
           <div className="pricing-container">
             <div className="pricing-section-heading">
-              <div><span>SEE THE DIFFERENCE</span><h2 id="plan-visuals-title">Four plans. One clear path.</h2></div>
-              <p>Each higher plan includes every feature from the plans before it.</p>
+              <div><span>SEE THE DIFFERENCE</span><h2 id="plan-visuals-title">Three plans. One clear path.</h2></div>
+              <p>Choose Basic, Pro or Premium. Enterprise options are available separately below.</p>
             </div>
             <div className="pricing-card-grid">
               {plans.map((plan) => (
@@ -131,7 +156,7 @@ export default function Pricing() {
                 <thead><tr><th>Feature</th>{plans.map((plan) => <th key={plan.key}><span>{plan.name}</span><strong>{plan.price}</strong></th>)}</tr></thead>
                 <tbody>
                   {groups.flatMap(([group, rows]) => [
-                    <tr className="pricing-group-row" key={`${group}-heading`}><th colSpan="4">{group}</th></tr>,
+                    <tr className="pricing-group-row" key={`${group}-heading`}><th colSpan={plans.length + 1}>{group}</th></tr>,
                     ...rows.map(([feature, minimum]) => (
                       <tr key={feature}>
                         <th>{feature}</th>
@@ -145,9 +170,36 @@ export default function Pricing() {
           </div>
         </section>
 
+        <section className="pricing-enterprise" id="enterprise-contact" aria-labelledby="enterprise-contact-title">
+          <div className="pricing-container pricing-enterprise-layout">
+            <div className="pricing-enterprise-copy">
+              <span>ENTERPRISE CRM</span>
+              <h2 id="enterprise-contact-title">Let’s build the right plan for your organization.</h2>
+              <p>Tell us about your team, integrations and rollout needs. Our enterprise team will contact you with a tailored plan and pricing.</p>
+              <ul>
+                <li><IconCheck size={17} /> Custom onboarding and migration</li>
+                <li><IconCheck size={17} /> Integration and security planning</li>
+                <li><IconCheck size={17} /> Enterprise limits and priority support</li>
+              </ul>
+            </div>
+            <form className="pricing-enterprise-form" onSubmit={contactEnterpriseSales}>
+              <div className="pricing-form-grid">
+                <label><span>Your name</span><input value={enterpriseForm.name} onChange={updateEnterpriseForm("name")} autoComplete="name" required /></label>
+                <label><span>Company name</span><input value={enterpriseForm.company} onChange={updateEnterpriseForm("company")} autoComplete="organization" required /></label>
+                <label><span>Work email</span><input type="email" value={enterpriseForm.email} onChange={updateEnterpriseForm("email")} autoComplete="email" required /></label>
+                <label><span>Phone number</span><input type="tel" value={enterpriseForm.phone} onChange={updateEnterpriseForm("phone")} autoComplete="tel" /></label>
+                <label className="pricing-form-wide"><span>Team size</span><select value={enterpriseForm.teamSize} onChange={updateEnterpriseForm("teamSize")} required><option value="">Select team size</option><option>10–25 users</option><option>26–50 users</option><option>51–100 users</option><option>101–250 users</option><option>251+ users</option></select></label>
+                <label className="pricing-form-wide"><span>What does your organization need?</span><textarea rows="5" value={enterpriseForm.message} onChange={updateEnterpriseForm("message")} placeholder="Share your integration, migration, security or rollout requirements." /></label>
+              </div>
+              <button type="submit">Request Enterprise Contact <IconArrowRight size={17} /></button>
+              <small>Submitting opens your email application with the enquiry prepared for {SALES_EMAIL}.</small>
+            </form>
+          </div>
+        </section>
+
         <section className="pricing-final">
           <div className="pricing-container">
-            <div><span>7-DAY PLATINUM TRIAL</span><h2>Experience the complete CRM.</h2><p>Try the full workspace before choosing the plan that fits your team.</p></div>
+            <div><span>7-DAY PREMIUM TRIAL</span><h2>Experience the complete CRM.</h2><p>Try the full workspace before choosing the plan that fits your team.</p></div>
             <Link to="/signup">Start free <IconArrowRight size={18} /></Link>
           </div>
         </section>

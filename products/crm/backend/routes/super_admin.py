@@ -129,7 +129,7 @@ def update_tenant(tenant_id):
     if "plan_code" in data:
         code = str(data["plan_code"] or "").strip().lower()
         if code not in plan_service.PLANS:
-            return jsonify({"message": "Select Basic, Pro or Platinum."}), 400
+            return jsonify({"message": "Select Basic, Pro or Premium."}), 400
         tenant.plan_code = code
         changed["plan_code"] = code
     if "subscription_status" in data:

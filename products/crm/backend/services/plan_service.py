@@ -1,7 +1,7 @@
 """CRM plans and plan limits (approved per-license pricing, Oct 2026).
 
-Basic / Pro / Platinum, priced per active user license; prices exclude GST.
-New and transitioned workspaces get a 7-day trial with Platinum limits. The
+Basic / Pro / Premium, priced per active user license; prices exclude GST.
+New and transitioned workspaces get a 7-day trial with Premium limits. The
 verified DigiDARA company workspace is explicitly exempt. A trial that has
 ended, or a cancelled/unpaid plan, makes the workspace read-only until a plan
 is chosen (billing, login and settings still work).
@@ -22,10 +22,10 @@ PLAN_CATALOG: list[dict[str, Any]] = [
     {"code": "starter", "name": "Basic", "price_paise": 79_900, "users": 1, "extra_user_paise": 79_900,
      "workflows": 0, "sources": 1, "campaigns": False, "ai_scoring": False, "ai_followups": False, "ai_chat": False,
      "voice_webhooks": False, "custom_roles": False, "support": "Email", "sort_order": 1},
-    {"code": "pro", "name": "Pro", "price_paise": 159_900, "users": 1, "extra_user_paise": 159_900,
+    {"code": "pro", "name": "Pro", "price_paise": 249_900, "users": 1, "extra_user_paise": 249_900,
      "workflows": 10, "sources": 3, "campaigns": True, "ai_scoring": True, "ai_followups": True, "ai_chat": False,
      "voice_webhooks": True, "custom_roles": False, "support": "Email + chat", "sort_order": 2},
-    {"code": "premium", "name": "Platinum", "price_paise": 279_900, "users": 1, "extra_user_paise": 279_900,
+    {"code": "premium", "name": "Premium", "price_paise": 499_900, "users": 1, "extra_user_paise": 499_900,
      "workflows": 50, "sources": 10, "campaigns": True, "ai_scoring": True, "ai_followups": True, "ai_chat": True,
      "voice_webhooks": True, "custom_roles": True, "support": "Priority + onboarding call", "sort_order": 3},
 ]
@@ -39,8 +39,8 @@ FEATURE_LABELS = {
     "ai_scoring": ("AI lead classification and scoring", "Pro"),
     "ai_followups": ("AI follow-ups", "Pro"),
     "voice_webhooks": ("Voice AI and webhook integrations", "Pro"),
-    "ai_chat": ("AI Chat", "Platinum"),
-    "custom_roles": ("Custom roles", "Platinum"),
+    "ai_chat": ("AI Chat", "Premium"),
+    "custom_roles": ("Custom roles", "Premium"),
 }
 
 # endpoint -> what it needs. ("feature", name) | ("limit", name)
@@ -111,7 +111,7 @@ def state(tenant: Any, now: Optional[datetime] = None) -> dict[str, Any]:
     period_end = getattr(tenant, "current_period_end", None)
     if status == "testing":
         # Test entitlements disappear automatically when real billing is
-        # configured; a verified checkout/webhook must then grant Platinum.
+        # configured; a verified checkout/webhook must then grant Premium.
         from services import razorpay_service
         if razorpay_service.configured():
             status, code = "trialing", "premium"
@@ -213,7 +213,7 @@ def check(tenant: Any, kind: str, name: str) -> None:
     if used >= limit:
         messages = {
             "users": f"Your subscription includes {limit} active CRM license{'s' if limit != 1 else ''}. Contact your administrator to add another license.",
-            "workflows": "Workflow automation is available on Pro (10 rules) and Platinum (50 rules)." if limit == 0
+            "workflows": "Workflow automation is available on Pro (10 rules) and Premium (50 rules)." if limit == 0
             else f"Your plan includes {limit} workflow rules. Upgrade for a higher limit.",
             "sources": f"Your plan connects {limit} lead source. Upgrade to Pro to connect all of them.",
         }

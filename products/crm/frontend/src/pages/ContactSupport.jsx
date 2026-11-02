@@ -8,6 +8,7 @@ const TOPICS = [
   "General question",
   "Account and login",
   "Plan and billing",
+  "Enterprise plan",
   "CRM setup",
   "WhatsApp and integrations",
   "Feature request",
