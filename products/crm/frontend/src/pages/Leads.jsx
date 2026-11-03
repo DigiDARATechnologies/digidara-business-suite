@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconDownload, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
 import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
@@ -148,6 +148,7 @@ export default function Leads() {
   const [importFile, setImportFile] = useState(null);
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [duplicates, setDuplicates] = useState([]);
   const [leadTimeline, setLeadTimeline] = useState([]);
   const [followupData, setFollowupData] = useState({ history: [] });
@@ -212,6 +213,27 @@ export default function Leads() {
       const url = URL.createObjectURL(data);
       const link = document.createElement("a"); link.href = url; link.download = `${importFormKey}-lead-import-template.csv`; link.click(); URL.revokeObjectURL(url);
     } catch (error) { setToast({ type: "error", message: "Could not download the import template" }); }
+  };
+  const exportLeads = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const params = Object.fromEntries([...searchParams].filter(([, value]) => value !== ""));
+      const response = await api.get("/leads/export", { params, responseType: "blob", timeout: 120_000 });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setToast({ type: "success", message: `Exported ${resultTotal} matching lead${resultTotal === 1 ? "" : "s"}` });
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Could not export the filtered leads" });
+    } finally {
+      setExporting(false);
+    }
   };
   const openImport = () => {
     const enabledForm = configuredForms.find((item) => item.enabled);
@@ -878,8 +900,11 @@ export default function Leads() {
     <div className="page leads-page">
       <section className="lead-workspace-head">
         <div><span>Lead workspace</span><div className="title-with-explanation"><h2>{leadCustomization.business_neutral ? "Leads and opportunities" : "Course, internship and project enquiries"}</h2><HoverExplanation label="About the lead workspace">Move every enquiry from first contact to a clear outcome.</HoverExplanation></div></div>
-        <button type="button" className={`lead-page-edit-button ${editingSmartFilters ? "active" : ""}`} aria-pressed={editingSmartFilters} onClick={() => setEditingSmartFilters((value) => !value)}><IconEdit size={17} />{editingSmartFilters ? "Done editing" : "Edit page"}</button>
-        {canCreateLead && <Button type="button" className="btn primary lead-add-button" onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
+        <div className="lead-header-actions">
+          {can(user, "campaigns", "export") && <button type="button" className="lead-export-button" onClick={exportLeads} disabled={exporting}><IconDownload size={17} />{exporting ? "Exporting…" : "Export"}</button>}
+          <button type="button" className={`lead-page-edit-button ${editingSmartFilters ? "active" : ""}`} aria-pressed={editingSmartFilters} onClick={() => setEditingSmartFilters((value) => !value)}><IconEdit size={17} />{editingSmartFilters ? "Done editing" : "Edit page"}</button>
+          {canCreateLead && <Button type="button" className="btn primary lead-add-button" onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
+        </div>
       </section>
 
       <nav className="lead-segment-tabs" aria-label="Lead category">

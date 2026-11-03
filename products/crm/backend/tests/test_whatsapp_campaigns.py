@@ -1,5 +1,7 @@
+import csv
 import hashlib
 import hmac
+import io
 import json
 import os
 import time
@@ -125,6 +127,32 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         response = self.client.get("/api/leads/export?classification=hot", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertIn("'=HYPERLINK", response.get_data(as_text=True))
+
+    def test_lead_export_matches_leads_page_filters_and_visible_columns(self):
+        self.warm.city = "Chennai"
+        self.warm.deal_value = 250
+        self.warm.status = "contacted"
+        self.hot.city = "Chennai"
+        self.hot.deal_value = 50
+        db.session.commit()
+        query = "search=Warm&form_key=course_enquiry&status=contacted&city=Chennai&min_value=200&max_value=300"
+
+        visible = self.client.get(f"/api/leads?{query}", headers=self.headers).get_json()
+        exported = self.client.get(f"/api/leads/export?{query}", headers=self.headers)
+        text = exported.data.decode("utf-8-sig")
+        rows = list(csv.reader(io.StringIO(text)))
+        customization = self.client.get("/api/settings/lead-options", headers=self.headers).get_json()["lead_customization"]
+        expected_headers = [
+            column["label"] for column in customization["table_columns"]
+            if column.get("visible") and column.get("key") != "lead_type"
+        ]
+
+        self.assertEqual(visible["total"], 1)
+        self.assertEqual(visible["items"][0]["name"], "Warm Lead")
+        self.assertEqual(exported.status_code, 200)
+        self.assertEqual(rows[0], expected_headers)
+        self.assertIn("Warm Lead", text)
+        self.assertNotIn("Hot Lead", text)
 
     @patch("routes.campaigns.fetch_approved_templates")
     def test_template_refresh_only_persists_approved_templates(self, fetch):
