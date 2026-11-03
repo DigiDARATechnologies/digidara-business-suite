@@ -1,7 +1,7 @@
 import { ChannelLanding } from "../../components/marketing/ChannelLanding";
 import { getAutomation } from "../../lib/marketing";
 
-const automation = getAutomation("instagram-ai-automation");
+const automation = getAutomation("instagramai");
 
 export const metadata = {
   title: "Instagram AI Automation — turn DMs into qualified leads | DigiDARA Automation",

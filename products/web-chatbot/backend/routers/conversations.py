@@ -4,7 +4,7 @@ Everything is scoped to the signed-in user's tenant. Dashboard "test chat" conve
 """
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from auth import AuthenticatedUser, current_user
 from database import get_db
 from human_reply import ReplyError, max_chars, reply_status, send_human_reply, set_human_mode
+from media_store import MessageMedia
 from models import Agent, Conversation, Lead, Message
 from rate_limit import enforce_reply_limits
 
@@ -57,12 +58,19 @@ class ConversationList(BaseModel):
     total: int
 
 
+class MediaOut(BaseModel):
+    id: str
+    kind: str  # image | sticker
+    mime: str
+
+
 class TranscriptMessage(BaseModel):
     id: str
     sender: str
     text: str
     created_at: datetime
     human: bool = False  # typed by a person at the business, not the AI
+    media: list[MediaOut] = []  # pictures the customer sent with this message
 
 
 class LeadDetail(LeadBrief):
@@ -222,6 +230,23 @@ def list_conversations(
     return ConversationList(items=items, total=total)
 
 
+@router.get("/media/{media_id}")
+def get_media(
+    media_id: str,
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> Response:
+    """A picture a customer sent. Only the tenant that owns the conversation can fetch it."""
+    row = db.scalar(select(MessageMedia).where(MessageMedia.id == media_id, MessageMedia.tenant_id == user.tenant_id))
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return Response(
+        content=row.data,
+        media_type=row.mime,
+        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"},
+    )
+
+
 @router.get("/{conversation_id}", response_model=ConversationDetail)
 def get_conversation(
     conversation_id: str,
@@ -240,6 +265,16 @@ def get_conversation(
     )
     truncated = len(newest_first) > MAX_TRANSCRIPT_MESSAGES
     messages = list(reversed(newest_first[:MAX_TRANSCRIPT_MESSAGES]))
+
+    media_by_message: dict[str, list[MediaOut]] = {}
+    if messages:
+        # ids only: the pictures themselves are fetched one by one, never loaded here
+        for media_id, message_id, kind, mime in db.execute(
+            select(MessageMedia.id, MessageMedia.message_id, MessageMedia.kind, MessageMedia.mime).where(
+                MessageMedia.message_id.in_([m.id for m in messages]), MessageMedia.tenant_id == user.tenant_id
+            )
+        ):
+            media_by_message.setdefault(message_id, []).append(MediaOut(id=media_id, kind=kind, mime=mime))
 
     lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id, Lead.tenant_id == user.tenant_id))
     agent = db.get(Agent, conversation.agent_id)
@@ -264,7 +299,7 @@ def get_conversation(
             lead_score_reason=lead.lead_score_reason, conversation_summary=lead.conversation_summary,
         ) if lead else None,
         messages=[
-            TranscriptMessage(id=m.id, sender=m.sender, text=m.text, created_at=m.created_at, human=m.sent_by_user_id is not None)
+            TranscriptMessage(id=m.id, sender=m.sender, text=m.text, created_at=m.created_at, human=m.sent_by_user_id is not None, media=media_by_message.get(m.id, []))
             for m in messages
         ],
         messages_truncated=truncated,

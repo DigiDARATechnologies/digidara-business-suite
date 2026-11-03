@@ -14,10 +14,19 @@ export const metadata: Metadata = {
   title: "DigiDARA Automation | AI chatbot for WhatsApp, Instagram, Messenger & your website",
   description:
     "Answer every customer and capture every lead 24/7. DigiDARA Automation adds an AI assistant to your website, WhatsApp, Instagram and Messenger, with a lead inbox where you can step in any time.",
+  // Absolute base so the share image below resolves to a full https address (WhatsApp, Facebook and LinkedIn need that).
+  metadataBase: new URL(process.env.PUBLIC_APP_BASE_URL || "https://automation.bizdara.com"),
+  // Link preview (WhatsApp, Facebook, LinkedIn, X): the BizDARA logo. Title and description are left to each page.
+  openGraph: {
+    type: "website",
+    siteName: "BizDARA Automation",
+    images: [{ url: "/og-bizdara.png", width: 600, height: 600, type: "image/png", alt: "BizDARA" }],
+  },
+  twitter: { card: "summary", images: ["/og-bizdara.png"] },
   icons: {
-    icon: "/dilogo.png",
-    shortcut: "/dilogo.png",
-    apple: "/dilogo.png",
+    icon: "/bizdara-icon-512.png",
+    shortcut: "/favicon.ico",
+    apple: "/apple-touch-icon.png",
   },
 };
 

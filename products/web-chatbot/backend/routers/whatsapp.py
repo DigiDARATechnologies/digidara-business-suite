@@ -11,7 +11,8 @@ from starlette.concurrency import run_in_threadpool
 
 from ai_engine import get_or_create_conversation
 from auth import AuthenticatedUser, current_user
-from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
+import media_policy
+from channel_runtime import MediaRef, ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from crm_outbox_service import enqueue_lead
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
@@ -21,7 +22,7 @@ from routers.agents import _get_owned_agent
 from schemas import WhatsAppConnectRequest, WhatsAppConnectionOut
 from webhook_idempotency import claim_webhook_event
 from whatsapp_client import (
-    WhatsAppAPIError,
+    WhatsAppAPIError, download_whatsapp_photo,
     exchange_code_for_long_lived_token,
     fetch_display_phone_number,
     send_whatsapp_text,
@@ -381,9 +382,10 @@ def _handle_inbound_message(
     db: Session, phone_number_id: str, message: dict, profile_name: str | None = None
 ) -> ReplyJob | None:
     visitor_number = message.get("from")
+    kind = str(message.get("type", "")).lower()
     text = _message_text(message)
-    if not visitor_number or not text:
-        return None
+    if not visitor_number or (not text and kind != "reaction"):
+        return None  # a reaction is looked at below, once we know whose bot received it
 
     # This lookup is the entire tenant-isolation boundary: phone_number_id is
     # unique per WhatsAppConnection row, so whichever agent/tenant owns it is
@@ -403,9 +405,30 @@ def _handle_inbound_message(
         return None
 
     tenant_id = connection.tenant_id
+
+    # One tenant reads photos and stickers, understands contact cards and reactions, and answers other
+    # attachments with a fixed message (see media_policy).
+    handling = media_policy.treatment(kind) if kind not in ("text", "interactive", "button") and media_policy.rule_applies(db, tenant_id) else None
+    media: MediaRef | None = None
+    if handling == "image":
+        picture = message.get("sticker") if kind == "sticker" else message.get("image")
+        picture = picture or {}
+        if picture.get("id"):
+            media = MediaRef(kind="sticker" if kind == "sticker" else "image", ref=str(picture["id"]), caption=str(picture.get("caption") or ""))
+        else:
+            handling = None
+    elif handling == "text":
+        text = media_policy.attachment_text(kind, message)
+        handling = None
+    elif handling == "reply":
+        text = media_policy.rich_marker(kind, message) or text  # keeps the place or file name for the Conversations page
+    if not text and media is None:
+        return None  # e.g. a reaction for a bot that does not use them, or one that was taken back
+
     conversation = get_or_create_conversation(db, tenant_id, agent, visitor_number, "whatsapp")
 
-    db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=text))
+    if media is None:  # a photo is stored once it has been read, just before the reply
+        db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=text))
     db.flush()
 
     lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
@@ -452,6 +475,14 @@ def _handle_inbound_message(
         db.commit()
         return None
 
+    if handling == "reply":
+        reply = media_policy.fixed_reply(kind)
+        if media_policy.recently_sent(db, conversation.id, reply):
+            db.commit()
+        else:
+            _send_fixed_reply(db, tenant_id, conversation.id, phone_number_id, connection, visitor_number, reply)
+        return None
+
     db.commit()
     return arm_job(
         ReplyJob(
@@ -463,6 +494,7 @@ def _handle_inbound_message(
             connection_id=connection.id,
             profile=VisitorProfile(name=profile_name, phone=visitor_number),
             message_id=str(message.get("id", "")),
+            media=[media] if media else [],
         )
     )
 
@@ -490,4 +522,11 @@ def _typing_whatsapp(db: Session, job: ReplyJob) -> None:
     )
 
 
-register_channel("whatsapp", _send_whatsapp, None, _typing_whatsapp)
+def _fetch_whatsapp_photo(db: Session, job: ReplyJob, ref: MediaRef) -> tuple[bytes, str]:
+    connection = db.get(WhatsAppConnection, job.connection_id)
+    if connection is None or connection.tenant_id != job.tenant_id:
+        raise WhatsAppAPIError(f"WhatsApp connection {job.connection_id} no longer exists")
+    return download_whatsapp_photo(media_id=ref.ref, access_token=decrypt_token(connection.access_token))
+
+
+register_channel("whatsapp", _send_whatsapp, None, _typing_whatsapp, media_fetcher=_fetch_whatsapp_photo)

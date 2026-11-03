@@ -35,6 +35,8 @@ class PlanOut(BaseModel):
     tokens: int
     social_channels: int
     documents: int | None
+    channel_limit: int
+    allowed_channels: list[str]
     popular: bool = False
 
 
@@ -50,6 +52,8 @@ class BillingOut(BaseModel):
     trial_ends_at: str | None = None
     channel_slots: int | None = None
     channels_used: int = 0
+    allowed_channels: list[str] = []
+    selected_channels: list[str] = []
     extra_channel_price_paise: int = EXTRA_CHANNEL_PAISE
     razorpay_configured: bool
     razorpay_key_id: str | None
@@ -62,6 +66,7 @@ class BillingOut(BaseModel):
 
 class SubscribeRequest(BaseModel):
     plan_code: str = Field(min_length=1, max_length=50)
+    channels: list[str] | None = Field(default=None, max_length=4)
 
 
 class SubscribeOut(BaseModel):
@@ -115,8 +120,10 @@ def get_billing(user: AuthenticatedUser = Depends(current_user), db: Session = D
         token_allowance=tokens["allowance"],
         pack_tokens=tokens["credits"],
         trial_ends_at=tenant.trial_ends_at.isoformat() if tenant and plan_service.trial_active(tenant) else None,
-        channel_slots=plan_service.channel_slots(tenant),
-        channels_used=plan_service.social_channels_used(db, user.tenant_id),
+        channel_slots=plan_service.channel_policy(tenant)["limit"],
+        channels_used=len(plan_service.selected_channels(db, tenant)),
+        allowed_channels=plan_service.channel_policy(tenant)["allowed"],
+        selected_channels=plan_service.selected_channels(db, tenant),
         razorpay_configured=billing_service.is_configured() and billing_service.checkout_enabled(),
         razorpay_key_id=billing_service.razorpay_key_id(),
         packs=[PackOut(**p) for p in PACKS],
@@ -139,14 +146,16 @@ def subscribe(
     if tenant.subscription_status in ("active", "past_due", "paused"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cancel your current plan before choosing another.")
     try:
-        sub_id = subscription_service.start_subscription(db, tenant, body.plan_code)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown plan")
+        sub_id = subscription_service.start_subscription(db, tenant, body.plan_code, body.channels)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except (subscription_service.PlanNotAvailable, billing_service.BillingNotConfigured) as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
     except httpx.HTTPError as exc:
         logger.error("Razorpay subscription creation failed: %s", exc)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach the payment provider.")
+    from billing_whatsapp import record_cancellation
+    record_cancellation(user.tenant_id,False)
     return SubscribeOut(subscription_id=sub_id, key_id=billing_service.razorpay_key_id() or "", plan_code=body.plan_code)
 
 
@@ -161,6 +170,8 @@ def cancel(user: AuthenticatedUser = Depends(current_user), db: Session = Depend
         subscription_service.cancel_subscription(tenant)
     except httpx.HTTPError:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach the payment provider.")
+    from billing_whatsapp import record_cancellation
+    record_cancellation(user.tenant_id,True)
     if tenant.subscription_status != "active":
         tenant.subscription_status = "cancelled"
         db.commit()
@@ -217,7 +228,14 @@ def verify_payment(
 
 
 @router.post("/webhook", include_in_schema=False)
-async def razorpay_webhook(
+async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(default=""), db: Session = Depends(get_db)) -> dict[str, str]:
+    result = await _apply_razorpay_webhook(request, x_razorpay_signature, db)
+    from billing_notifications import safe_enqueue
+    safe_enqueue(json.loads(await request.body()))
+    return result
+
+
+async def _apply_razorpay_webhook(
     request: Request,
     x_razorpay_signature: str = Header(default=""),
     db: Session = Depends(get_db),
@@ -279,3 +297,46 @@ def list_transactions(
         )
         for t in rows
     ]
+
+
+class BillingWhatsAppIn(BaseModel):
+    consent: bool = False
+
+@router.get("/whatsapp-notifications")
+def whatsapp_billing_settings(user: AuthenticatedUser = Depends(current_user)):
+    if user.role not in ('owner','admin'): raise HTTPException(403, 'Workspace administrator required')
+    from billing_whatsapp import preferences
+    from billing_notifications import connect
+    db=connect()
+    try: return preferences(db,user.tenant_id)
+    finally: db.close()
+
+@router.put("/whatsapp-notifications")
+def save_whatsapp_billing_settings(body: BillingWhatsAppIn, user: AuthenticatedUser = Depends(current_user)):
+    if user.role not in ('owner','admin'): raise HTTPException(403, 'Workspace administrator required')
+    from billing_whatsapp import save_consent
+    from billing_notifications import connect
+    db=connect()
+    try: return save_consent(db,user.tenant_id,user.user_id,body.consent)
+    except ValueError as exc: raise HTTPException(422,str(exc)) from exc
+    finally: db.close()
+
+
+class PlatformSelection(BaseModel):
+    channels: list[str] = Field(max_length=4)
+
+
+@router.put("/platforms")
+def select_platforms(body: PlatformSelection, user: AuthenticatedUser = Depends(current_user), db: Session = Depends(get_db)):
+    if user.role not in ("owner", "admin"):
+        raise HTTPException(403, "Only workspace administrators can choose platforms.")
+    tenant = db.scalar(select(Tenant).where(Tenant.id == user.tenant_id).with_for_update())
+    if tenant is None:
+        raise HTTPException(404, "Workspace not found.")
+    policy = plan_service.channel_policy(tenant)
+    choices = list(dict.fromkeys(body.channels))
+    if any(c not in policy["allowed"] for c in choices) or (policy["limit"] is not None and len(choices) > policy["limit"]):
+        raise HTTPException(422, "Choose platforms within your current plan allowance.")
+    tenant.enabled_channels = choices
+    db.commit()
+    return {"channels": choices}

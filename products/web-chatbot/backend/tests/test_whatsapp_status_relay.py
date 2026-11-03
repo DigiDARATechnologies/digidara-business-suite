@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch, Mock
 from whatsapp_status_relay import relay_statuses
 
-URL="https://crm.digidaraaibusiness.com/api/campaigns/meta-status-events"
+URL="https://crm.bizdara.com/api/campaigns/meta-status-events"
 PAYLOAD={"entry":[{"changes":[{"value":{"statuses":[{"id":"known","status":"delivered"}]}}]}]}
 class RelayTests(unittest.TestCase):
     def test_new_domain_is_allowed_without_redirects(self):

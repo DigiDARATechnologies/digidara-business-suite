@@ -12,6 +12,8 @@ export type Plan = {
   amount_paise: number;
   tokens: number;
   social_channels: number;
+  channel_limit: number;
+  allowed_channels: string[];
   documents: number | null;
   popular: boolean;
 };
@@ -28,6 +30,8 @@ export type BillingInfo = {
   trial_ends_at: string | null;
   channel_slots: number | null;
   channels_used: number;
+  allowed_channels: string[];
+  selected_channels: string[];
   extra_channel_price_paise: number;
   razorpay_configured: boolean;
   razorpay_key_id: string | null;
@@ -107,10 +111,10 @@ function loadCheckoutScript(): Promise<void> {
 
 /** Opens Razorpay Checkout for a monthly plan. Resolves true once the
  *  payment window reports success (the plan activates via webhook). */
-export async function subscribePlan(token: string, plan: Plan, email: string | undefined): Promise<boolean> {
+export async function subscribePlan(token: string, plan: Plan, email: string | undefined, channels?: string[]): Promise<boolean> {
   const sub = await request<{ subscription_id: string; key_id: string }>(token, "/api/billing/subscribe", {
     method: "POST",
-    body: JSON.stringify({ plan_code: plan.code }),
+    body: JSON.stringify({ plan_code: plan.code, channels }),
   });
   await loadCheckoutScript();
   return new Promise<boolean>((resolve, reject) => {
@@ -166,3 +170,10 @@ export async function buyPack(token: string, pack: Pack, email: string | undefin
     rzp.open();
   });
 }
+
+
+export type BillingWhatsAppPreferences = { phone: string | null; consent: boolean | number };
+export function fetchBillingWhatsApp(token: string) { return request<BillingWhatsAppPreferences>(token,"/api/billing/whatsapp-notifications"); }
+export function saveBillingWhatsApp(token: string, value: BillingWhatsAppPreferences) { return request<BillingWhatsAppPreferences>(token,"/api/billing/whatsapp-notifications",{method:"PUT",body:JSON.stringify(value)}); }
+
+export const selectPlatforms = (token: string, channels: string[]) => request<{channels: string[]}>(token, "/api/billing/platforms", {method: "PUT", body: JSON.stringify({channels})});

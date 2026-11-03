@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import BillingPlatformDialog from "../../components/BillingPlatformDialog";
 import { ChannelIcon, Spinner } from "../../components/ui";
 import { EmptyNote, Glass, Panel, RangeSelect, Ring } from "../../components/dashboard/charts";
 import {
@@ -17,16 +18,13 @@ import {
   Transaction,
 } from "../../lib/billing";
 
-const CHANNEL_NAMES: Record<string, string> = { website: "Website chat", whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger" };
 
 function planPerks(plan: Plan): string[] {
   return [
     `${formatCompact(plan.tokens)} AI tokens every month`,
-    plan.social_channels >= 3
-      ? "Website chat + WhatsApp, Instagram & Messenger"
-      : `Website chat + ${plan.social_channels} channel${plan.social_channels === 1 ? "" : "s"} of your choice`,
+    plan.code === "social" ? "All 3 social platforms" : plan.channel_limit === 4 ? "All 4 platforms" : `Choose any ${plan.channel_limit} platform${plan.channel_limit === 1 ? "" : "s"}`,
     plan.documents == null ? "Unlimited knowledge documents" : `${plan.documents} knowledge documents`,
-    "Lead capture + Sync to DigiDARA CRM",
+    "Lead capture + Sync to BizDARA CRM",
     "Human handoff & replies",
   ];
 }
@@ -51,6 +49,7 @@ export default function BillingView({
   const [txs, setTxs] = useState<Transaction[]>([]);
   const [usage, setUsage] = useState<Overview | null>(null);
   const [days, setDays] = useState(30);
+  const [platformPlan, setPlatformPlan] = useState<Plan | null>(null);
   const [buying, setBuying] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -71,12 +70,20 @@ export default function BillingView({
     fetchOverview(token, days).then(setUsage).catch(() => {});
   }, [token, days]);
 
-  async function handleSubscribe(plan: Plan) {
+  function handleSubscribe(plan: Plan) {
+    if (["starter", "pro", "flex"].includes(plan.code)) {
+      setPlatformPlan(plan);
+      return;
+    }
+    void startCheckout(plan);
+  }
+
+  async function startCheckout(plan: Plan, channels?: string[]) {
     if (!token) return;
     setBuying(`plan:${plan.code}`);
     setNotice(null);
     try {
-      const paid = await subscribePlan(token, plan, email);
+      const paid = await subscribePlan(token, plan, email, channels);
       if (paid) {
         setNotice({ ok: true, text: `Authorisation submitted — ${plan.label} activates after Razorpay confirms payment. Monthly renewal requires your authorisation.` });
         setTimeout(() => { reload(); onBalanceChange(); }, 4000);
@@ -121,6 +128,7 @@ export default function BillingView({
   if (!billing) {
     return (
       <div className="flex flex-1 items-center justify-center py-24 text-indigo-500 dark:text-indigo-300">
+
         <Spinner className="h-6 w-6" />
       </div>
     );
@@ -141,6 +149,19 @@ export default function BillingView({
 
   return (
     <div className="flex flex-col gap-5">
+      {platformPlan && (
+        <BillingPlatformDialog
+          key={platformPlan.code}
+          plan={platformPlan}
+          initial={billing.selected_channels}
+          onClose={() => setPlatformPlan(null)}
+          onContinue={(channels) => {
+            const plan = platformPlan;
+            setPlatformPlan(null);
+            void startCheckout(plan, channels);
+          }}
+        />
+      )}
       {notice && (
         <div
           role="status"
@@ -180,7 +201,7 @@ export default function BillingView({
             </p>
             {slots != null && (
               <p className="mt-1 text-xs text-fg-3">
-                Channels: website chat + {billing.channels_used} of {slots} social channel{slots === 1 ? "" : "s"} in use.
+                Platforms: {billing.channels_used} of {slots} in use.
               </p>
             )}
           </div>
@@ -202,7 +223,7 @@ export default function BillingView({
             <button type="button" onClick={handleCancel} className="text-xs font-semibold text-fg-3 underline">Cancel auto-renewal</button>
           )}
         </div>
-        <div className="grid gap-5 pt-3 sm:grid-cols-3">
+        <div className="grid gap-5 pt-3 sm:grid-cols-2 xl:grid-cols-3">
           {billing.plans.map((plan) => {
             const current = billing.subscription_status === "active" && billing.plan === plan.code;
             const locked = billing.subscription_status === "active" || ["past_due", "paused"].includes(billing.subscription_status);
@@ -239,8 +260,8 @@ export default function BillingView({
           <p className="text-2xl font-black text-fg">{extraChannel}<span className="ml-1 text-sm font-semibold text-fg-3">/month per channel</span></p>
         </div>
         <ul className="mt-3 flex flex-col gap-1.5 text-xs text-fg-2">
-          <li>✓ Add WhatsApp, Instagram or Messenger without upgrading your plan</li>
-          <li>✓ Available on Starter and Pro</li>
+          <li>✓ Add another supported platform without upgrading your plan</li>
+          <li>✓ Available on Starter, Pro and Flex</li>
         </ul>
         <p className="mt-3 text-xs text-fg-3">To add a channel, contact DigiDARA.</p>
       </div>

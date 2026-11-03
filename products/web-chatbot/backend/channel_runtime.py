@@ -22,20 +22,33 @@ import os
 import threading
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Callable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+import ai_client
 from ai_engine import generate_agent_reply
+from billing_service import has_credit, record_usage
+from media_store import MessageMedia
 from database import SessionLocal
-from models import Agent, Conversation, Message
+from models import Agent, Conversation, Message, utcnow
 from prompt_builder import VisitorProfile
 
 logger = logging.getLogger("digidara.channels")
 
 DEBOUNCE_SECONDS = float(os.environ.get("REPLY_DEBOUNCE_SECONDS", 3))
+
+
+@dataclass
+class MediaRef:
+    """A photo the customer sent, to be fetched and read when the reply is prepared."""
+    kind: str
+    ref: str  # WhatsApp media id, or the Instagram photo link
+    caption: str = ""
+    received_at: datetime = field(default_factory=utcnow)
 
 
 @dataclass
@@ -49,6 +62,7 @@ class ReplyJob:
     profile: VisitorProfile = field(default_factory=VisitorProfile)
     # The platform's id of the customer's newest message (WhatsApp needs it for the typing indicator).
     message_id: str = ""
+    media: list[MediaRef] = field(default_factory=list)
     token: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 
@@ -56,7 +70,11 @@ Sender = Callable[[Session, ReplyJob, str], None]
 ProfileFetcher = Callable[[Session, ReplyJob], str | None]
 TypingSender = Callable[[Session, ReplyJob], None]
 
+MediaFetcher = Callable[[Session, ReplyJob, MediaRef], tuple[bytes, str]]
+
 _SENDERS: dict[str, Sender] = {}
+_MEDIA_FETCHERS: dict[str, MediaFetcher] = {}
+_pending_media: dict[str, list[MediaRef]] = {}  # conversation_id -> photos not yet read
 _PROFILE_FETCHERS: dict[str, ProfileFetcher] = {}
 _TYPING_SENDERS: dict[str, TypingSender] = {}
 _latest: dict[str, str] = {}  # conversation_id -> token of the newest job
@@ -65,9 +83,12 @@ _lock = threading.Lock()
 
 
 def register_channel(
-    channel: str, sender: Sender, profile_fetcher: ProfileFetcher | None = None, typing_sender: TypingSender | None = None
+    channel: str, sender: Sender, profile_fetcher: ProfileFetcher | None = None, typing_sender: TypingSender | None = None,
+    media_fetcher: MediaFetcher | None = None,
 ) -> None:
     _SENDERS[channel] = sender
+    if media_fetcher:
+        _MEDIA_FETCHERS[channel] = media_fetcher
     if profile_fetcher:
         _PROFILE_FETCHERS[channel] = profile_fetcher
     if typing_sender:
@@ -97,6 +118,9 @@ def arm_job(job: ReplyJob) -> ReplyJob:
     """Mark `job` as the newest for its conversation (older pending jobs stand down)."""
     with _lock:
         _latest[job.conversation_id] = job.token
+        if job.media:
+            # Kept per conversation, not per job: only the newest job answers, and it reads every photo.
+            _pending_media.setdefault(job.conversation_id, []).extend(job.media)
     return job
 
 
@@ -137,6 +161,7 @@ def answer_job(job: ReplyJob, db: Session | None = None) -> str | None:
         if agent is None or conversation is None or conversation.tenant_id != job.tenant_id:
             logger.error("Reply job for missing agent/conversation (conversation=%s)", job.conversation_id)
             return None
+        _read_pending_photos(session, job, conversation)
         text = pending_visitor_text(session, conversation.id)
         if not text.strip():
             return None
@@ -174,6 +199,65 @@ def answer_job(job: ReplyJob, db: Session | None = None) -> str | None:
                 _latest.pop(job.conversation_id, None)
         if owns_session:
             session.close()
+
+
+def _read_pending_photos(session: Session, job: ReplyJob, conversation: Conversation) -> None:
+    """Turn each photo the customer sent into a visitor message that says what it shows, so the normal
+    reply pipeline (text only) can answer about it. The photo read is billed like any other AI call."""
+    with _lock:
+        refs = _pending_media.pop(job.conversation_id, [])
+    for ref in refs:
+        text, saved = _describe_photo(session, job, conversation, ref)
+        _store_photo_message(session, job, conversation, ref, text, saved)
+
+
+def _store_photo_message(
+    session: Session, job: ReplyJob, conversation: Conversation, ref: MediaRef, text: str, saved: tuple[bytes, str] | None
+) -> None:
+    """Save the visitor message (and, if we have it, the picture itself so the Conversations page can show it).
+    Committed one photo at a time. If the picture cannot be stored the message still is: the reply must go out."""
+    for keep_picture in ((True, False) if saved is not None else (False,)):
+        try:
+            message = Message(conversation_id=conversation.id, tenant_id=job.tenant_id, sender="visitor", text=text, created_at=ref.received_at)
+            session.add(message)
+            if keep_picture:
+                session.flush()
+                session.add(MessageMedia(
+                    tenant_id=job.tenant_id, conversation_id=conversation.id, message_id=message.id,
+                    kind=ref.kind, mime=saved[1], size=len(saved[0]), data=saved[0],
+                ))
+            session.commit()
+            return
+        except Exception:  # noqa: BLE001
+            session.rollback()
+            logger.exception("Saving a customer's %s failed channel=%s conversation=%s", ref.kind, job.channel, job.conversation_id)
+
+
+def _describe_photo(
+    session: Session, job: ReplyJob, conversation: Conversation, ref: MediaRef
+) -> tuple[str, tuple[bytes, str] | None]:
+    """(text for the chat, (bytes, mime) of the picture if it could be fetched)."""
+    said = f' with the caption "{ref.caption[:300]}"' if ref.caption else ""
+    noun = "a sticker" if ref.kind == "sticker" else "a photo"
+    unreadable = f"[The visitor sent {noun}{said}, which could not be opened.]"
+    fetcher = _MEDIA_FETCHERS.get(job.channel)
+    if fetcher is None:
+        return unreadable, None
+    saved: tuple[bytes, str] | None = None
+    try:
+        if not has_credit(session, job.tenant_id):
+            return unreadable, None
+        data, mime = fetcher(session, job, ref)
+        saved = (data, mime)  # kept even if the AI cannot describe it
+        text, usage = ai_client.describe_image(data, mime, ref.caption or None, kind=ref.kind)
+        if not text.strip():
+            return unreadable, saved
+        record_usage(session, tenant_id=job.tenant_id, agent_id=job.agent_id, conversation_id=conversation.id, usage=usage, reply=False)
+        return f"[The visitor sent {noun}{said}. What it shows: {text.strip()[:1500]}]", saved
+    except Exception:  # noqa: BLE001 -- a photo we cannot read must not stop the reply
+        session.rollback()
+        logger.exception("Reading photo failed channel=%s conversation=%s", job.channel, job.conversation_id)
+        return unreadable, saved
 
 
 def _with_profile_name(db: Session, job: ReplyJob) -> VisitorProfile:

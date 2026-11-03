@@ -21,6 +21,13 @@ WH_SECRET = "whsec_plans"
 
 class MonthlyPlanTests(unittest.TestCase):
     def setUp(self):
+        from unittest.mock import patch
+        notifier = patch("billing_notifications.safe_enqueue")
+        notifier.start()
+        self.addCleanup(notifier.stop)
+        cancellation = patch("billing_whatsapp.record_cancellation")
+        cancellation.start()
+        self.addCleanup(cancellation.stop)
         auth_limiter._buckets.clear()
         chat_limiter._buckets.clear()
         self.client = TestClient(app)
@@ -41,7 +48,7 @@ class MonthlyPlanTests(unittest.TestCase):
     def test_catalogue_matches_the_approved_prices(self):
         self.assertEqual(
             [(p["code"], p["amount_paise"] // 100, p["tokens"], p["social_channels"], p["documents"]) for p in PLANS],
-            [("starter", 499, 3_000_000, 1, 20), ("pro", 1499, 12_000_000, 2, 100), ("premium", 2999, 40_000_000, 3, None)],
+            [("starter", 499, 3_000_000, 1, 5), ("pro", 1499, 12_000_000, 2, 10), ("social", 1999, 20_000_000, 3, 25), ("flex", 1999, 20_000_000, 3, 25), ("premium", 2999, 40_000_000, 4, None)],
         )
 
     def _slots(self, extra):
@@ -52,7 +59,7 @@ class MonthlyPlanTests(unittest.TestCase):
     def test_starter_gets_website_plus_one_channel_of_choice(self):
         self._set_plan("starter")
         self.assertEqual(self._agent("website").status_code, 201)
-        self.assertEqual(self._agent("instagram").status_code, 201)  # any one channel, not just WhatsApp
+        self.assertEqual(self._agent("instagram").status_code, 402)  # website occupies the one slot
         response = self._agent("whatsapp")
         self.assertEqual(response.status_code, 402)
         self.assertIn("extra channel", response.json()["detail"])
@@ -84,7 +91,7 @@ class MonthlyPlanTests(unittest.TestCase):
         self._set_plan("starter")
         agent_id = self._agent("website").json()["id"]
         with SessionLocal() as db:
-            for i in range(20):
+            for i in range(5):
                 db.add(KnowledgeSource(tenant_id=self.tenant_id, agent_id=agent_id, source_name=f"doc{i}", text="x"))
             db.commit()
         import plan_service
@@ -142,9 +149,9 @@ class MonthlyPlanTests(unittest.TestCase):
 
     def test_billing_shows_plans_and_subscribing_needs_a_razorpay_plan(self):
         data = self.client.get("/api/billing", headers=self.headers).json()
-        self.assertEqual([p["code"] for p in data["plans"]], ["starter", "pro", "premium"])
+        self.assertEqual([p["code"] for p in data["plans"]], ["starter", "pro", "social", "flex", "premium"])
         with mock.patch.dict(os.environ, {"RAZORPAY_KEY_ID": "rzp_test_x", "RAZORPAY_KEY_SECRET": "s"}):
-            response = self.client.post("/api/billing/subscribe", json={"plan_code": "pro"}, headers=self.headers)
+            response = self.client.post("/api/billing/subscribe", json={"plan_code": "pro", "channels": ["website", "whatsapp"]}, headers=self.headers)
         self.assertEqual(response.status_code, 503)
 
 

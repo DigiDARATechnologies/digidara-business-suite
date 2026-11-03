@@ -34,10 +34,10 @@ const channelTile = (channel: string) => <ChannelIcon channel={channel} classNam
 const lucideTile = (I: LucideIcon) => <I size={20} />;
 
 const CHANNEL_ITEMS: MenuItem[] = [
-  { title: "Website AI Chatbot", desc: "Turn visitors into leads", href: "/website-ai-chatbot", icon: channelTile("website") },
-  { title: "WhatsApp AI Automation", desc: "Reply to every WhatsApp message", href: "/whatsapp-ai-automation", icon: channelTile("whatsapp") },
-  { title: "Instagram AI Automation", desc: "Turn DMs into qualified leads", href: "/instagram-ai-automation", icon: channelTile("instagram") },
-  { title: "Messenger AI Automation", desc: "Answer your Page's messages", href: "/facebook-messenger-ai-automation", icon: channelTile("messenger") },
+  { title: "Website AI Chatbot", desc: "Turn visitors into leads", href: "/websiteai", icon: channelTile("website") },
+  { title: "WhatsApp AI Automation", desc: "Reply to every WhatsApp message", href: "/whatsappai", icon: channelTile("whatsapp") },
+  { title: "Instagram AI Automation", desc: "Turn DMs into qualified leads", href: "/instagramai", icon: channelTile("instagram") },
+  { title: "Messenger AI Automation", desc: "Answer your Page's messages", href: "/facebookai", icon: channelTile("messenger") },
 ];
 const CAPABILITY_ITEMS: MenuItem[] = [
   { title: "Lead capture & scoring", desc: "Hot, Warm or Cold with a summary", href: "/features/lead-scoring", icon: lucideTile(Users), tint: "#c026d3" },

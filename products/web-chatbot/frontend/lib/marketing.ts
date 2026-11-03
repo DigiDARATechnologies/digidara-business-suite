@@ -20,7 +20,7 @@ export type Automation = {
 
 export const AUTOMATIONS: Automation[] = [
   {
-    slug: "website-ai-chatbot",
+    slug: "websiteai",
     channel: "website",
     name: "Website AI Chatbot",
     short: "Turn website visitors into leads while they are still on the page.",
@@ -62,7 +62,7 @@ export const AUTOMATIONS: Automation[] = [
     ],
   },
   {
-    slug: "whatsapp-ai-automation",
+    slug: "whatsappai",
     channel: "whatsapp",
     name: "WhatsApp AI Automation",
     short: "Reply to every WhatsApp message instantly, day and night.",
@@ -104,7 +104,7 @@ export const AUTOMATIONS: Automation[] = [
     ],
   },
   {
-    slug: "instagram-ai-automation",
+    slug: "instagramai",
     channel: "instagram",
     name: "Instagram AI Automation",
     short: "Turn Instagram DMs into qualified leads automatically.",
@@ -146,7 +146,7 @@ export const AUTOMATIONS: Automation[] = [
     ],
   },
   {
-    slug: "facebook-messenger-ai-automation",
+    slug: "facebookai",
     channel: "messenger",
     name: "Facebook Messenger AI Automation",
     short: "Answer your Facebook Page messages 24/7 and capture every lead.",

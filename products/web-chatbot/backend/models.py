@@ -28,6 +28,8 @@ class Tenant(Base):
     subscription_status: Mapped[str] = mapped_column(String(30), nullable=False, default="none", server_default="none")
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     razorpay_subscription_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pricing_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    enabled_channels: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     # Safe to expose in a widget script; never use the internal tenant id publicly.
     widget_key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, default=lambda: uuid.uuid4().hex)
     # Carry-over pack tokens. Used only after the month's plan tokens run out

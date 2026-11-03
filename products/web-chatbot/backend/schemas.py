@@ -373,6 +373,8 @@ class LeadOut(BaseModel):
     lead_score: str | None
     lead_score_reason: str | None
     conversation_summary: str | None = None
+    # Messages the visitor sent. None = not counted for this response; 0 = lead was added without a chat.
+    message_count: int | None = None
     created_at: datetime
 
 

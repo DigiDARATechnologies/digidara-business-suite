@@ -83,6 +83,9 @@ def create_agent(
 ) -> Agent:
     import plan_service
 
+    # Serialise platform creation with platform selection for this tenant.
+    from models import Tenant
+    db.scalar(select(Tenant).where(Tenant.id == user.tenant_id).with_for_update())
     plan_service.check_channel(db, user.tenant_id, body.channel)
     # One agent per channel per tenant (also enforced at the DB level via
     # uq_agents_tenant_channel) — checked here first for a clean error

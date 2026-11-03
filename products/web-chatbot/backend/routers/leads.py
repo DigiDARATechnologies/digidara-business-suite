@@ -1,12 +1,17 @@
+import csv
 import hmac
+import io
 import logging
 import os
+import re
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 import ai_engine
@@ -15,6 +20,7 @@ from crm_outbox_service import deliver_pending, enqueue_lead, sync_tenant
 from database import get_db
 from lead_summary import refresh_lead_summary
 from lead_validation import DEFAULT_PHONE_REGION, validate_field_value
+from media_store import MessageMedia
 from models import Agent, Conversation, CrmOutboxEvent, Lead, Message, Tenant
 from rate_limit import enforce_leads_limits
 from lead_capture import active_fields, capture_enabled
@@ -25,6 +31,23 @@ from widget_domains import enforce_widget_origin
 logger = logging.getLogger("digidara.leads")
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
+
+
+def _with_message_counts(db: Session, leads: list[Lead]) -> list[Lead]:
+    """Attach `message_count` (messages the visitor sent) to each lead, in one query, so the
+    dashboard can say "no conversation yet" instead of promising a summary that cannot exist."""
+    ids = [lead.conversation_id for lead in leads if lead.conversation_id]
+    counts: dict[str, int] = {}
+    if ids:
+        rows = db.execute(
+            select(Message.conversation_id, func.count())
+            .where(Message.conversation_id.in_(ids), Message.sender == "visitor")
+            .group_by(Message.conversation_id)
+        ).all()
+        counts = {conversation_id: n for conversation_id, n in rows}
+    for lead in leads:
+        lead.message_count = counts.get(lead.conversation_id, 0)
+    return leads
 
 
 @router.get("", response_model=list[LeadOut])
@@ -40,7 +63,48 @@ def list_leads(
         .order_by(Lead.created_at.desc())
         .limit(limit)
     )
-    return list(db.scalars(statement))
+    return _with_message_counts(db, list(db.scalars(statement)))
+
+
+Stage = Literal["New", "Contacted", "Qualified", "Won", "Lost"]
+
+# The most leads one CSV export may hold (a safety cap, far above a normal account).
+EXPORT_MAX_ROWS = 20000
+
+
+def _filtered_leads(
+    tenant_id: str,
+    *,
+    channel: str | None = None,
+    score: str | None = None,
+    stage: str | None = None,
+    q: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    """The tenant's leads narrowed by the dashboard filters. `date_from` / `date_to` are whole
+    calendar days (both included), compared with the same clock the dashboard shows."""
+    stmt = select(Lead).where(Lead.tenant_id == tenant_id)
+    if channel:
+        stmt = stmt.where(Lead.channel == channel)
+    if score:
+        stmt = stmt.where(Lead.lead_score == score)
+    if stage:
+        stmt = stmt.where(Lead.stage == stage)
+    term = (q or "").strip()
+    if term:
+        like = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        stmt = stmt.where(or_(Lead.name.ilike(like, escape="\\"), Lead.email.ilike(like, escape="\\"), Lead.phone.ilike(like, escape="\\")))
+    if date_from:
+        stmt = stmt.where(Lead.created_at >= datetime.combine(date_from, time.min))
+    if date_to:
+        stmt = stmt.where(Lead.created_at < datetime.combine(date_to + timedelta(days=1), time.min))
+    return stmt
+
+
+def _check_dates(date_from: date | None, date_to: date | None) -> None:
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The start date must be on or before the end date.")
 
 
 @router.get("/page", response_model=LeadPageOut)
@@ -49,26 +113,76 @@ def list_leads_page(
     offset: int = Query(default=0, ge=0),
     score: Literal["Hot", "Warm", "Cold"] | None = None,
     channel: str | None = Query(default=None, max_length=50),
+    stage: Stage | None = None,
+    q: str | None = Query(default=None, max_length=100),
+    date_from: date | None = None,
+    date_to: date | None = None,
     db: Session = Depends(get_db),
     user: AuthenticatedUser = Depends(current_user),
 ) -> LeadPageOut:
-    """One page of the tenant's leads (newest first), filtered on the server, with the Hot/Warm/Cold counts."""
-    base = select(Lead).where(Lead.tenant_id == user.tenant_id)
-    if channel:
-        base = base.where(Lead.channel == channel)
-    filtered = base.where(Lead.lead_score == score) if score else base
+    """One page of the tenant's leads (newest first), filtered on the server, with the Hot/Warm/Cold counts.
+
+    The counts follow every filter except `score`, so the tiles show how the matching leads split."""
+    _check_dates(date_from, date_to)
+    common = dict(channel=channel, stage=stage, q=q, date_from=date_from, date_to=date_to)
+    filtered = _filtered_leads(user.tenant_id, score=score, **common)
     total = db.scalar(select(func.count()).select_from(filtered.subquery())) or 0
-    items = list(db.scalars(filtered.order_by(Lead.created_at.desc(), Lead.id).offset(offset).limit(limit)))
-    count_stmt = select(Lead.lead_score, func.count()).where(Lead.tenant_id == user.tenant_id)
-    if channel:
-        count_stmt = count_stmt.where(Lead.channel == channel)
-    rows = db.execute(count_stmt.group_by(Lead.lead_score)).all()
+    items = _with_message_counts(db, list(db.scalars(filtered.order_by(Lead.created_at.desc(), Lead.id).offset(offset).limit(limit))))
+    unscored = _filtered_leads(user.tenant_id, **common).subquery()
+    rows = db.execute(select(unscored.c.lead_score, func.count()).group_by(unscored.c.lead_score)).all()
     counts = {"Hot": 0, "Warm": 0, "Cold": 0, "All": 0}
     for sc, n in rows:
         counts["All"] += n
         if sc in counts:
             counts[sc] = n
     return LeadPageOut(items=items, total=total, counts=counts)
+
+
+_PLAIN_NUMBER = re.compile(r"^\+?[\d\s().-]+$")
+
+
+def _csv_cell(value: str | None) -> str:
+    """Stop a spreadsheet running a lead's text as a formula (=, +, -, @ at the start), while leaving
+    ordinary phone numbers such as +91 97152 70360 untouched."""
+    text = " ".join((value or "").split())
+    if text and text[0] in "=+-@" and not _PLAIN_NUMBER.match(text):
+        return "'" + text
+    return text
+
+
+@router.get("/export")
+def export_leads_csv(
+    date_from: date | None = None,
+    date_to: date | None = None,
+    score: Literal["Hot", "Warm", "Cold"] | None = None,
+    channel: str | None = Query(default=None, max_length=50),
+    stage: Stage | None = None,
+    q: str | None = Query(default=None, max_length=100),
+    db: Session = Depends(get_db),
+    user: AuthenticatedUser = Depends(current_user),
+) -> Response:
+    """Download the tenant's leads as a CSV (opens in Excel / Google Sheets), optionally for a date range
+    and the same filters the dashboard uses. Dates are whole days, both included."""
+    _check_dates(date_from, date_to)
+    stmt = _filtered_leads(user.tenant_id, channel=channel, score=score, stage=stage, q=q, date_from=date_from, date_to=date_to)
+    leads = list(db.scalars(stmt.order_by(Lead.created_at.desc(), Lead.id).limit(EXPORT_MAX_ROWS)))
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["Name", "Phone", "Email", "Channel", "Score", "Stage", "Score reason", "Conversation summary", "Form answers", "Captured on"])
+    for lead in leads:
+        answers = "; ".join(f"{k}: {v}" for k, v in (lead.custom_fields or {}).items() if v not in (None, ""))
+        writer.writerow([
+            _csv_cell(lead.name), _csv_cell(lead.phone), _csv_cell(lead.email), lead.channel.capitalize(),
+            lead.lead_score or "", lead.stage, _csv_cell(lead.lead_score_reason), _csv_cell(lead.conversation_summary),
+            _csv_cell(answers), lead.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+        ])
+    span = f"{date_from or 'start'}_to_{date_to or 'today'}"
+    # utf-8-sig: the byte-order mark makes Excel read names in any language correctly.
+    return Response(
+        content=out.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="leads_{span}.csv"', "Cache-Control": "no-store"},
+    )
 
 
 @router.delete("/{lead_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -89,6 +203,7 @@ def delete_lead(
     )
     db.execute(delete(CrmOutboxEvent).where(CrmOutboxEvent.lead_id == lead.id, CrmOutboxEvent.tenant_id == user.tenant_id))
     if conversation is not None:
+        db.execute(delete(MessageMedia).where(MessageMedia.conversation_id == conversation.id, MessageMedia.tenant_id == user.tenant_id))
         db.execute(delete(Message).where(Message.conversation_id == conversation.id, Message.tenant_id == user.tenant_id))
         conversation.visitor_id = f"deleted-{conversation.id}"
     db.delete(lead)
@@ -118,6 +233,7 @@ def generate_lead_summary(
         logger.exception("Lead summary failed for lead %s", lead_id)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not write the summary right now. Try again shortly.") from exc
     db.refresh(lead)
+    _with_message_counts(db, [lead])
     return lead
 
 

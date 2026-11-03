@@ -36,5 +36,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from database import Base, engine  # noqa: E402
 import models  # noqa: E402,F401  (registers every table on Base.metadata)
+import media_store  # noqa: E402,F401  (customers' pictures: its table is created by migration 0044 in production)
 
 Base.metadata.create_all(engine)

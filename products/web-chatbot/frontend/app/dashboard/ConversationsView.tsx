@@ -2,6 +2,8 @@
 
 import { Fragment, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ChannelIcon, Spinner } from "../../components/ui";
+import { previewOf } from "../../lib/messageMarkers";
+import { MessageContent, hasRichContent } from "./ConversationMedia";
 import {
   ConversationDetail,
   ConversationItem,
@@ -475,7 +477,7 @@ export default function ConversationsView({ token }: { token: string | null }) {
                         </span>
                         <span className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
                           <span className={`shrink-0 font-semibold ${fromYou ? "text-emerald-600" : fromBot ? "text-indigo-500" : "text-slate-400"}`}>{fromYou ? "You:" : fromBot ? "Bot:" : "Customer:"}</span>
-                          <span className="truncate">{c.last_message?.text ?? "No messages"}</span>
+                          <span className="truncate">{c.last_message ? previewOf(c.last_message.text) : "No messages"}</span>
                         </span>
                         <span className="mt-2 flex flex-wrap items-center gap-1.5">
                           <ChannelChip channel={c.channel} />
@@ -611,7 +613,7 @@ export default function ConversationsView({ token }: { token: string | null }) {
                                   : "rounded-bl-md border border-slate-200 bg-white text-slate-800"
                             }`}
                           >
-                            <RichText text={m.text} />
+                            {hasRichContent(m) ? <MessageContent message={m} token={token} /> : <RichText text={m.text} />}
                           </div>
                         </div>
                       </div>

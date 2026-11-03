@@ -211,6 +211,11 @@ def _prepare(
             db.commit()
             return AgentReply(text=gate_text, conversation_id=conversation.id, mode="lead_gate")
 
+    from plan_service import selected_channels
+    if not dry_run and agent.channel not in selected_channels(db, tenant):
+        db.commit()
+        return AgentReply(text=None, conversation_id=conversation.id, skipped_reason="platform_not_selected")
+
     if not has_credit(db, tenant.id):
         db.commit()
         return AgentReply(text=None, conversation_id=conversation.id, skipped_reason=SKIP_NO_CREDIT)
