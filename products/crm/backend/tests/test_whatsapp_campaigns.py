@@ -144,13 +144,15 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         customization = self.client.get("/api/settings/lead-options", headers=self.headers).get_json()["lead_customization"]
         expected_headers = [
             column["label"] for column in customization["table_columns"]
-            if column.get("visible") and column.get("key") != "lead_type"
+            if (column.get("visible") or column.get("key") in {"phone", "notes"}) and column.get("key") != "lead_type"
         ]
 
         self.assertEqual(visible["total"], 1)
         self.assertEqual(visible["items"][0]["name"], "Warm Lead")
         self.assertEqual(exported.status_code, 200)
         self.assertEqual(rows[0], expected_headers)
+        self.assertIn("Phone Number", rows[0])
+        self.assertIn("Notes", rows[0])
         self.assertIn("Warm Lead", text)
         self.assertNotIn("Hot Lead", text)
 

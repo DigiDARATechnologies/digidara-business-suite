@@ -135,7 +135,7 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
     field_definitions = {field["key"]: field for field in all_entity_fields(config)}
     export_columns = [
         row for row in (config or {}).get("table_columns", [])
-        if row.get("visible") and row.get("key") != "lead_type"
+        if (row.get("visible") or row.get("key") in {"phone", "notes"}) and row.get("key") != "lead_type"
     ]
     source_labels = {row["key"]: row["label"] for row in (config or {}).get("sources", [])}
     status_labels = {row["key"]: row["label"] for row in (config or {}).get("statuses", [])}
