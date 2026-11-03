@@ -13,7 +13,9 @@ from auth import AuthenticatedUser, current_user
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
 from crm_outbox_service import enqueue_lead
-from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
+import media_policy
+from channel_runtime import MediaRef, ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
+from media_download import download_instagram_image
 from instagram_client import (
     InstagramAPIError, exchange_code_for_ig_token, fetch_ig_user_name, fetch_ig_username, send_instagram_text, send_instagram_typing, subscribe_ig_account,
 )
@@ -174,7 +176,11 @@ def _process_webhook_payload(payload: dict, db: Session) -> list[ReplyJob]:
             # second AI reply/lead/charge.
             if not claim_webhook_event(db, "instagram", message.get("mid", "")):
                 continue
-            job = _handle_inbound_message(db, ig_account_id, str(event.get("sender", {}).get("id", "")), text)
+            attachments = message.get("attachments") or []
+            job = _handle_inbound_message(
+                db, ig_account_id, str(event.get("sender", {}).get("id", "")), text,
+                attachment=(attachments[0] or {}) if attachments and not (message.get("text") or "").strip() else None,
+            )
             if job is not None:
                 jobs.append(job)
     return jobs
@@ -186,7 +192,9 @@ def _process_and_reply(payload: dict, db: Session) -> list[str | None]:
     return answer_jobs_now(_process_webhook_payload(payload, db), db)
 
 
-def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, text: str) -> ReplyJob | None:
+def _handle_inbound_message(
+    db: Session, ig_account_id: str, visitor_id: str, text: str, attachment: dict | None = None
+) -> ReplyJob | None:
     if not visitor_id or not text:
         return None
     connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_account_id == ig_account_id))
@@ -200,7 +208,23 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
 
     tenant_id = connection.tenant_id
     conversation = get_or_create_conversation(db, tenant_id, agent, visitor_id, "instagram")
-    db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=text))
+
+    # One tenant reads photos and answers other attachments with a fixed message (see media_policy).
+    kind = str((attachment or {}).get("type", "")).lower()
+    handling = media_policy.treatment(kind) if attachment is not None and media_policy.rule_applies(db, tenant_id) else None
+    media: MediaRef | None = None
+    if handling == "image":
+        payload = (attachment or {}).get("payload") or {}
+        link = str(payload.get("url") or "")
+        if link:
+            media = MediaRef(kind="sticker" if payload.get("sticker_id") else "image", ref=link)
+        else:
+            handling = None
+    elif handling == "reply":
+        text = media_policy.rich_marker(kind, attachment or {}) or text  # keeps the reel or post link for the Conversations page
+
+    if media is None:  # a photo is stored once it has been read, just before the reply
+        db.add(Message(conversation_id=conversation.id, tenant_id=tenant_id, sender="visitor", text=text))
     db.flush()
     lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
     if lead is None:
@@ -216,6 +240,11 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
         except Exception:
             db.rollback()
             logger.exception("CRM outbox enqueue failed for lead %s", lead.id)
+    if handling == "reply":
+        reply = media_policy.fixed_reply(kind)
+        if not media_policy.recently_sent(db, conversation.id, reply):
+            _send_fixed_reply(db, connection, conversation.id, visitor_id, reply)
+        return None
     return arm_job(
         ReplyJob(
             channel="instagram",
@@ -224,8 +253,22 @@ def _handle_inbound_message(db: Session, ig_account_id: str, visitor_id: str, te
             agent_id=agent.id,
             visitor_id=visitor_id,
             connection_id=connection.id,
+            media=[media] if media else [],
         )
     )
+
+
+def _send_fixed_reply(db: Session, connection: InstagramConnection, conversation_id: str, visitor_id: str, text: str) -> None:
+    """Send a fixed (non-AI) message and record it in the conversation."""
+    db.add(Message(conversation_id=conversation_id, tenant_id=connection.tenant_id, sender="agent", text=text))
+    db.commit()
+    try:
+        send_instagram_text(
+            access_token=decrypt_token(connection.access_token), ig_account_id=connection.ig_account_id,
+            recipient_id=visitor_id, text=text,
+        )
+    except Exception:  # noqa: BLE001 -- logged; the customer simply gets no reply
+        logger.exception("Sending the fixed Instagram reply failed (conversation %s)", conversation_id)
 
 
 def _send_instagram(db: Session, job: ReplyJob, text: str) -> None:
@@ -254,4 +297,8 @@ def _typing_instagram(db: Session, job: ReplyJob) -> None:
     )
 
 
-register_channel("instagram", _send_instagram, _profile_name, _typing_instagram)
+def _fetch_instagram_photo(db: Session, job: ReplyJob, ref: MediaRef) -> tuple[bytes, str]:
+    return download_instagram_image(ref.ref)
+
+
+register_channel("instagram", _send_instagram, _profile_name, _typing_instagram, media_fetcher=_fetch_instagram_photo)

@@ -90,7 +90,8 @@ def token_allowance(tenant: Tenant | None) -> int | None:
     if tenant.plan == "legacy":
         return None
     if tenant.subscription_status == "active":
-        plan = get_plan(tenant.plan)
+        from plan_service import plan_for
+        plan = plan_for(tenant)
         return plan["tokens"] if plan else 0
     if tenant.trial_ends_at and tenant.trial_ends_at > datetime.utcnow():
         return TRIAL_PLAN_TOKENS

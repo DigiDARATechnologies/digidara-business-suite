@@ -66,7 +66,7 @@ export function PricingView() {
       {/* ── Plans ── */}
       {tab === "plans" && (
         <section className="relative z-10 mx-auto max-w-7xl px-5 pb-6 sm:px-8" aria-label="Monthly plans">
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {/* Trial */}
             <article className="flex flex-col rounded-3xl border border-line bg-white p-8 text-center shadow-card">
               <h2 className="text-2xl font-bold text-fg">Free trial</h2>
@@ -78,7 +78,7 @@ export function PricingView() {
               <ul className="mt-4 flex-1 space-y-3.5 text-left text-[15px] text-fg">
                 <li className="flex gap-3"><Check />{TRIAL.tokens} AI tokens</li>
                 <li className="flex gap-3"><Check />Pro plan limits</li>
-                <li className="flex gap-3"><Check />All four automations</li>
+                <li className="flex gap-3"><Check />Choose any 2 platforms</li>
                 <li className="flex gap-3"><Check />No credit card</li>
               </ul>
             </article>
@@ -141,27 +141,27 @@ export function PricingView() {
       {/* ── Compare ── */}
       <section className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8" aria-labelledby="compare-h">
         <h2 id="compare-h" className="text-center text-3xl font-extrabold tracking-tight text-fg sm:text-4xl">Compare plans</h2>
-        <p className="mx-auto mt-3 max-w-xl text-center text-fg-2">Every plan includes the full product. Plans differ by tokens, channels and documents.</p>
+        <p className="mx-auto mt-3 max-w-xl text-center text-fg-2">Plans differ by AI tokens, selected platforms and knowledge documents. Website chat uses a platform slot when selected.</p>
         <div className="mt-10 overflow-x-auto rounded-3xl border border-line bg-white shadow-card">
           <table className="w-full min-w-[720px] border-collapse text-left text-[15px]">
             <thead>
               <tr className="border-b border-line bg-slate-50 text-center">
                 <th scope="col" className="px-6 py-5 text-left text-sm font-semibold text-fg-3"><span className="sr-only">Feature</span></th>
-                {["Free trial", "Starter", "Pro", "Premium"].map((h) => (
+                {["Free trial", "Starter", "Pro", "Social", "Flex", "Premium"].map((h) => (
                   <th key={h} scope="col" className={`px-4 py-5 text-base font-bold ${h === "Pro" ? "text-indigo-700" : "text-fg"}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             {COMPARE.map((g) => (
               <tbody key={g.group}>
-                <tr><th colSpan={5} scope="colgroup" className="bg-indigo-500/5 px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-indigo-800">{g.group}</th></tr>
+                <tr><th colSpan={7} scope="colgroup" className="bg-indigo-500/5 px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-indigo-800">{g.group}</th></tr>
                 {g.rows.map((r) => (
                   <tr key={r.label} className="border-t border-line">
                     <th scope="row" className="px-6 py-4 font-medium text-fg">
                       {r.label}
                       {r.hint && <span className="mt-0.5 block text-xs font-normal text-fg-3">{r.hint}</span>}
                     </th>
-                    {([r.trial, r.starter, r.pro, r.premium] as (string | boolean)[]).map((v, i) => (
+                    {([r.trial, r.starter, r.pro, r.social, r.flex, r.premium] as (string | boolean)[]).map((v, i) => (
                       <td key={i} className="px-4 py-4 text-center"><Cell v={v} /></td>
                     ))}
                   </tr>

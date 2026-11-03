@@ -1,7 +1,7 @@
 # CRM delivery-status relay
 
 Deploy the CRM receiver first, then Automation. No Meta subscription/callback changes and no database migration are required.
-Set operator-only CRM_WHATSAPP_STATUS_URL=https://crm.digidaraaibusiness.com/api/campaigns/meta-status-events on the Automation backend to enable; blank disables. The destination is allowlisted. CRM_META_APP_SECRET must match Automation META_APP_SECRET for the shared approved Meta app. Never copy customer tokens or log signed payloads.
+Set operator-only CRM_WHATSAPP_STATUS_URL=https://crm.bizdara.com/api/campaigns/meta-status-events on the Automation backend to enable; blank disables. The destination is allowlisted. CRM_META_APP_SECRET must match Automation META_APP_SECRET for the shared approved Meta app. Never copy customer tokens or log signed payloads.
 
 Automation relays the original bytes and Meta signature only for payloads containing statuses signed by its shared app. Customer-owned apps are not relayed. CRM authenticates the bytes and processes status events only; inbound chats stay with Automation. CRM matches stored provider message IDs and checks the workspace's WABA and phone ID. Unknown messages are acknowledged and ignored. Existing event deduplication prevents repeated updates.
 

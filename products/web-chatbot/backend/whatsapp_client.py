@@ -122,6 +122,13 @@ def subscribe_app_to_waba(
         logger.warning("WhatsApp subscribe_app_to_waba refused for waba %s: %s", waba_id, resp.text[:300])
 
 
+def download_whatsapp_photo(*, media_id: str, access_token: str) -> tuple[bytes, str]:
+    """(bytes, mime type) of a photo a customer sent. Raises media_download.MediaError."""
+    from media_download import download_whatsapp_image
+
+    return download_whatsapp_image(GRAPH_BASE, media_id, access_token)
+
+
 def send_whatsapp_text(*, phone_number_id: str, access_token: str, to: str, text: str) -> None:
     resp = httpx.post(
         f"{GRAPH_BASE}/{phone_number_id}/messages",

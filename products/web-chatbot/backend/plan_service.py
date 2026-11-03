@@ -33,6 +33,9 @@ def plan_for(tenant: Tenant | None) -> dict:
     if tenant is not None and tenant.plan == "legacy":
         return LEGACY_PLAN
     if tenant is not None and tenant.subscription_status == "active":
+        snapshot = getattr(tenant, "pricing_snapshot", None)
+        if isinstance(snapshot, dict) and snapshot.get("code") == tenant.plan:
+            return snapshot
         return get_plan(tenant.plan) or PLANS[0]
     if trial_active(tenant):
         return get_plan("pro")
@@ -58,19 +61,40 @@ def _deny(message: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=message)
 
 
+def channel_policy(tenant: Tenant | None) -> dict:
+    plan = plan_for(tenant)
+    # Older paid catalogue included website in addition to social slots.
+    old = "channel_limit" not in plan
+    return {"allowed": plan.get("allowed_channels", ["website", "whatsapp", "instagram", "messenger"]),
+            "limit": channel_slots(tenant) if not old else (None if channel_slots(tenant) is None else channel_slots(tenant) + 1)}
+
+
+def selected_channels(db: Session, tenant: Tenant) -> list[str]:
+    policy = channel_policy(tenant)
+    choices = getattr(tenant, "enabled_channels", None)
+    if choices is None:
+        choices = list(db.scalars(select(Agent.channel).where(Agent.tenant_id == tenant.id).order_by(Agent.id)))
+    choices = [c for c in choices if c in policy["allowed"]]
+    return choices if policy["limit"] is None else choices[:policy["limit"]]
+
+
 def check_channel(db: Session, tenant_id: str, channel: str) -> None:
-    if channel == "website":
-        return  # website chat is included on every plan
     tenant = db.get(Tenant, tenant_id)
-    slots = channel_slots(tenant)
-    if slots is None:
+    policy = channel_policy(tenant)
+    if channel not in policy["allowed"]:
+        raise _deny("This plan does not include this platform. Choose another plan in Billing.")
+    plan = plan_for(tenant)
+    old = "channel_limit" not in plan
+    if old and channel == "website":
         return
-    if social_channels_used(db, tenant_id, excluding=channel) + 1 > slots:
-        rupees = EXTRA_CHANNEL_PAISE // 100
-        raise _deny(
-            f"Your plan includes {slots} channel{'s' if slots != 1 else ''} besides website chat. "
-            f"Add {channel.title()} as an extra channel for Rs {rupees}/month (contact DigiDARA) or upgrade your plan."
-        )
+    if not old and getattr(tenant, "enabled_channels", None) is not None and channel in selected_channels(db, tenant):
+        return  # Disabled older agents need not be deleted to use a selected platform.
+    query = select(func.count()).select_from(Agent).where(Agent.tenant_id == tenant_id, Agent.channel != channel)
+    if old:
+        query = query.where(Agent.channel != "website")
+    limit = channel_slots(tenant)
+    if limit is not None and int(db.scalar(query) or 0) + 1 > limit:
+        raise _deny(f"Your plan includes {limit} selectable platforms. Remove a platform, add an extra channel or upgrade your plan.")
 
 
 def check_document(db: Session, tenant_id: str, agent_id: str, source_name: str) -> None:

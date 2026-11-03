@@ -10,10 +10,10 @@ export const TAGLINE = "One AI suite for every customer conversation";
 export type SuiteProduct = { id: string; name: string; short: string; url: string; color: string; soon?: boolean };
 
 export const SUITE_PRODUCTS: SuiteProduct[] = [
-  { id: "chatbot", name: "Website AI Chatbot", short: "No-code AI chatbots trained on your website, docs and FAQs.", url: "/website-ai-chatbot", color: "#7c5cff" },
-  { id: "whatsapp", name: "WhatsApp AI Automation", short: "Official WhatsApp Business API with AI replies, broadcasts and catalogs.", url: "/whatsapp-ai-automation", color: "#25d366" },
-  { id: "instagram", name: "Instagram AI Automation", short: "Auto-reply to DMs, comments and story mentions — turn followers into buyers.", url: "/instagram-ai-automation", color: "#e1306c" },
-  { id: "messenger", name: "Messenger AI Automation", short: "Smart Messenger bots for ads, pages and lead generation.", url: "/facebook-messenger-ai-automation", color: "#0084ff" },
+  { id: "chatbot", name: "Website AI Chatbot", short: "No-code AI chatbots trained on your website, docs and FAQs.", url: "/websiteai", color: "#7c5cff" },
+  { id: "whatsapp", name: "WhatsApp AI Automation", short: "Official WhatsApp Business API with AI replies, broadcasts and catalogs.", url: "/whatsappai", color: "#25d366" },
+  { id: "instagram", name: "Instagram AI Automation", short: "Auto-reply to DMs, comments and story mentions — turn followers into buyers.", url: "/instagramai", color: "#e1306c" },
+  { id: "messenger", name: "Messenger AI Automation", short: "Smart Messenger bots for ads, pages and lead generation.", url: "/facebookai", color: "#0084ff" },
   { id: "voice", name: "AI Voice Agent Calling", short: "Human-like AI agents that make and answer calls in multiple languages.", url: `${SITE}/voiceai`, color: "#ff8a00" },
   { id: "crm", name: "AI CRM", short: "Every lead from every channel in one AI-powered pipeline.", url: `${SITE}/crm`, color: "#00d4ff" },
   { id: "people", name: "AI People Management", short: "AI-powered HR for growing teams — hiring, attendance, payroll and employee support in one place.", url: `${SITE}/ai-people-management`, color: "#14b8a6", soon: true },

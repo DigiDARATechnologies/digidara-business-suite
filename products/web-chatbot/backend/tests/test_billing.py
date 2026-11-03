@@ -34,6 +34,10 @@ def _sig(secret: str, msg: bytes) -> str:
 
 class BillingTests(unittest.TestCase):
     def setUp(self):
+        # The email/WhatsApp notification queue uses MySQL-only SQL; tests run on SQLite.
+        notifier = mock.patch("billing_notifications.safe_enqueue")
+        notifier.start()
+        self.addCleanup(notifier.stop)
         auth_limiter._buckets.clear()
         chat_limiter._buckets.clear()
         self.client = TestClient(app)

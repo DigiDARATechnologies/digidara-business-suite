@@ -32,6 +32,8 @@ export type TranscriptMessage = {
   created_at: string;
   /** Typed by a person at the business, not the AI. */
   human: boolean;
+  /** Pictures the customer sent with this message. */
+  media?: { id: string; kind: "image" | "sticker" | string; mime: string }[];
 };
 
 export type ConversationDetail = {
@@ -107,3 +109,10 @@ export const sendReply = (token: string, id: string, text: string) =>
 /** Take over a chat (enabled) or hand it back to the AI ("Resume AI"). */
 export const setHumanMode = (token: string, id: string, enabled: boolean) =>
   postJson<{ human_mode: boolean }>(`/api/conversations/${id}/human-mode`, token, { enabled }, "Could not change who is replying.");
+
+/** A picture a customer sent. It sits behind the login, so it is fetched with the token and shown from a blob. */
+export async function fetchMediaBlob(token: string, mediaId: string): Promise<Blob> {
+  const res = await fetch(apiUrl(`/api/conversations/media/${mediaId}`), { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error("Could not load the picture.");
+  return res.blob();
+}

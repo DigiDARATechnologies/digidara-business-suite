@@ -1,10 +1,10 @@
 import { ChannelLanding } from "../../components/marketing/ChannelLanding";
 import { getAutomation } from "../../lib/marketing";
 
-const automation = getAutomation("website-ai-chatbot");
+const automation = getAutomation("facebookai");
 
 export const metadata = {
-  title: "Website AI Chatbot — answer every visitor and capture every lead | DigiDARA Automation",
+  title: "Facebook Messenger AI Automation — answer your Page 24/7 | DigiDARA Automation",
   description: automation.sub,
 };
 

@@ -10,6 +10,8 @@ export type Lead = {
   lead_score: "Hot" | "Warm" | "Cold" | null;
   lead_score_reason: string | null;
   conversation_summary: string | null;
+  /** Messages the visitor sent; 0 means the lead has no conversation. */
+  message_count?: number | null;
   created_at: string;
 };
 
@@ -28,17 +30,60 @@ export async function listLeads(token: string, limit: number = 20): Promise<Lead
 
 export type LeadPage = { items: Lead[]; total: number; counts: { Hot: number; Warm: number; Cold: number; All: number } };
 
+export type LeadFilters = {
+  score?: string;
+  channel?: string;
+  stage?: string;
+  /** Free text matched against name, email and phone. */
+  q?: string;
+  /** Whole calendar days, "YYYY-MM-DD", both included. */
+  dateFrom?: string;
+  dateTo?: string;
+};
+
+function filterParams(f: LeadFilters): URLSearchParams {
+  const q = new URLSearchParams();
+  if (f.score && f.score !== "All") q.set("score", f.score);
+  if (f.channel && f.channel !== "All") q.set("channel", f.channel);
+  if (f.stage && f.stage !== "All") q.set("stage", f.stage);
+  if (f.q && f.q.trim()) q.set("q", f.q.trim());
+  if (f.dateFrom) q.set("date_from", f.dateFrom);
+  if (f.dateTo) q.set("date_to", f.dateTo);
+  return q;
+}
+
+async function errorMessage(res: Response, fallback: string): Promise<string> {
+  const detail = await res.json().catch(() => null);
+  return (detail && typeof detail.detail === "string" && detail.detail) || fallback;
+}
+
 /** One server-filtered page of leads (newest first) plus the Hot/Warm/Cold counts. */
 export async function listLeadsPage(
   token: string,
-  opts: { limit?: number; offset?: number; score?: string; channel?: string } = {},
+  opts: LeadFilters & { limit?: number; offset?: number } = {},
 ): Promise<LeadPage> {
-  const q = new URLSearchParams({ limit: String(opts.limit ?? 20), offset: String(opts.offset ?? 0) });
-  if (opts.score && opts.score !== "All") q.set("score", opts.score);
-  if (opts.channel && opts.channel !== "All") q.set("channel", opts.channel);
+  const q = filterParams(opts);
+  q.set("limit", String(opts.limit ?? 20));
+  q.set("offset", String(opts.offset ?? 0));
   const res = await fetch(apiUrl(`/api/leads/page?${q}`), { headers: { Authorization: `Bearer ${token}` } });
-  if (!res.ok) throw new Error("Could not load leads.");
+  if (!res.ok) throw new Error(await errorMessage(res, "Could not load leads."));
   return res.json();
+}
+
+/** Download the leads (optionally one date range and the same filters as the list) as a CSV file. */
+export async function downloadLeadsCsv(token: string, filters: LeadFilters): Promise<void> {
+  const res = await fetch(apiUrl(`/api/leads/export?${filterParams(filters)}`), { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(await errorMessage(res, "Could not export leads."));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  // Named here, not from the response header: the API is on another origin, which hides that header.
+  link.download = `leads_${filters.dateFrom || "start"}_to_${filters.dateTo || "today"}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 export type LeadUpdateInput = Partial<Pick<Lead, "name" | "email" | "phone" | "stage" | "lead_score">>;

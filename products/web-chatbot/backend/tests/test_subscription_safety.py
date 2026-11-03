@@ -15,9 +15,9 @@ class SubscriptionSafetyTests(unittest.TestCase):
             "payment":{"entity":{"id":"pay_a","status":"captured","amount":149900,"currency":"INR"}}}}
 
     def test_reopening_reuses_mandate(self):
-        response=Mock();response.json.return_value={"id":"sub_a","plan_id":"plan_pro","status":"created"}
+        response=Mock();response.json.return_value={"id":"sub_a","plan_id":"plan_pro","status":"created","notes":{"platforms":"[\"website\",\"whatsapp\"]"}}
         with patch.object(svc,"_keys",return_value=("test","test")),patch.object(svc.httpx,"get",return_value=response),patch.object(svc.httpx,"post") as post:
-            self.assertEqual(svc.start_subscription(self.db,self.tenant,"pro"),"sub_a")
+            self.assertEqual(svc.start_subscription(self.db,self.tenant,"pro",["website","whatsapp"]),"sub_a")
             post.assert_not_called()
 
     def test_invalid_payment_does_not_activate(self):

@@ -20,7 +20,8 @@ const CSP = [
   // checkout.razorpay.com serves Razorpay Checkout (Billing top-ups, see lib/billing.ts).
   "script-src 'self' 'unsafe-inline' https://connect.facebook.net https://checkout.razorpay.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https://*.razorpay.com",
+  // blob: lets the Conversations page show customers' pictures, which it fetches with the login token.
+  "img-src 'self' data: blob: https://*.razorpay.com",
   "font-src 'self' data:",
   `connect-src 'self' ${API_ORIGIN} https://graph.facebook.com https://*.facebook.com https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com`,
   "frame-src https://api.razorpay.com https://checkout.razorpay.com",
@@ -40,6 +41,16 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Old long landing-page URLs now redirect (308) to the short ones, so existing
+  // links, bookmarks and Meta app-review URLs keep working.
+  async redirects() {
+    return [
+      { source: "/website-ai-chatbot", destination: "/websiteai", permanent: true },
+      { source: "/whatsapp-ai-automation", destination: "/whatsappai", permanent: true },
+      { source: "/instagram-ai-automation", destination: "/instagramai", permanent: true },
+      { source: "/facebook-messenger-ai-automation", destination: "/facebookai", permanent: true },
+    ];
+  },
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },
