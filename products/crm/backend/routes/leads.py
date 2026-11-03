@@ -360,10 +360,6 @@ def filtered_leads(args):
     elif source:
         q = q.filter(Lead.source == source)
 
-    search = str(args.get("search") or "").strip()
-    if search:
-        match = f"%{search}%"
-        q = q.filter(or_(Lead.name.ilike(match), Lead.phone.ilike(match), Lead.email.ilike(match)))
     if args.get("city"):
         q = q.filter(Lead.city.ilike(f"%{args['city']}%"))
     if args.get("service"):
