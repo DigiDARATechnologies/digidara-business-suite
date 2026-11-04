@@ -4,6 +4,9 @@ import { Link } from "react-router-dom";
 import "../styles/pricing.css";
 
 const SALES_EMAIL = "support@digidaraaiagents.com";
+const BASIC_PAYMENT_URL = "https://rzp.io/rzp/qsfHsgT9";
+const PRO_PAYMENT_URL = "https://rzp.io/rzp/zNFn4M9g";
+const PREMIUM_PAYMENT_URL = "https://rzp.io/rzp/mfzroKIu";
 
 const plans = [
   {
@@ -13,6 +16,7 @@ const plans = [
     description: "Essential CRM organization for individuals and small teams.",
     featureIntro: "Core features",
     features: ["Lead Management", "Customer Management", "Task Management", "Pipeline View", "Standard Reports", "Global Search", "Data Export", "Email Support"],
+    paymentUrl: BASIC_PAYMENT_URL,
   },
   {
     key: "pro",
@@ -22,6 +26,7 @@ const plans = [
     featureIntro: "Everything in Basic +",
     features: ["Lead Assignment", "WhatsApp Messaging", "AI Scoring", "AI Follow-ups", "Workflow Rules", "Source Sync", "Bulk WhatsApp", "Chat Support"],
     popular: true,
+    paymentUrl: PRO_PAYMENT_URL,
   },
   {
     key: "premium",
@@ -30,6 +35,7 @@ const plans = [
     description: "Advanced control, reporting and assistance for larger operations.",
     featureIntro: "Everything in Pro +",
     features: ["AI Assistant", "Custom Roles", "Access Control", "Advanced Reports", "Team Analytics", "Activity Logs", "Higher Limits", "Setup Session", "Data Assistance"],
+    paymentUrl: PREMIUM_PAYMENT_URL,
   },
 ];
 
@@ -138,7 +144,9 @@ export default function Pricing() {
                     <strong>{plan.featureIntro}</strong>
                     <ul>{plan.features.map((feature) => <li key={feature}><IconCheck size={16} /><span>{feature}</span></li>)}</ul>
                   </div>
-                  <Link className="pricing-card-action" to="/signup">Choose {plan.name} <IconArrowRight size={16} /></Link>
+                  {plan.paymentUrl
+                    ? <a className="pricing-card-action" href={plan.paymentUrl} target="_blank" rel="noopener noreferrer">Choose {plan.name} <IconArrowRight size={16} /></a>
+                    : <Link className="pricing-card-action" to="/signup">Choose {plan.name} <IconArrowRight size={16} /></Link>}
                 </article>
               ))}
             </div>
