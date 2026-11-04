@@ -3806,6 +3806,8 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
 .filter-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .filter-head h2 { margin-bottom: 5px; }
 .filter-head span { color: var(--text2); font-size: 12px; }
+.filter-head-actions { display: flex; align-items: center; gap: 7px; }
+.filter-close-button { display: inline-flex; align-items: center; gap: 5px; }
 .lead-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .lead-filter-grid .filter-search { grid-column: span 2; }
 .filter-count { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: rgba(255, 255, 255, .2); color: inherit; font-size: 10px; }
@@ -3813,10 +3815,22 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
 .filter-apply-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
 .filter-apply-row span { color: var(--text2); font-size: 12px; }
 .filter-apply-row .btn { flex: 0 0 auto; }
-.saved-view-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
-.saved-view-row input { flex: 1 1 190px; min-width: 0; }
-.saved-view-row .btn { min-height: 42px; }
-.saved-chip { min-height: 34px; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface2); color: var(--text2); font-size: 11px; font-weight: 900; }
+.saved-view-manager { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding-top: 10px; border-top: 1px solid var(--border); }
+.saved-view-create { display: flex; align-items: center; gap: 7px; flex: 1 1 330px; min-width: 260px; }
+.saved-view-create input { flex: 1 1 190px; min-width: 120px; }
+.saved-view-create input, .saved-view-create .btn { min-height: 42px; }
+.saved-view-list { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; }
+.saved-view-item { display: inline-flex; align-items: center; overflow: hidden; min-height: 34px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); }
+.saved-view-item.active { border-color: var(--primary); background: var(--primary-soft); }
+.saved-view-apply { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 0 5px 0 11px; border: 0; background: transparent; text-align: left; }
+.saved-view-apply span { overflow: hidden; max-width: 180px; color: var(--ink); font-size: 11px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.saved-view-apply small { color: var(--primary-dark); font-size: 9px; font-weight: 900; }
+.saved-view-actions { display: flex; align-items: center; }
+.saved-view-actions button { min-height: 26px; margin-right: 3px; padding: 0 7px; border: 0; border-radius: 999px; background: transparent; color: var(--text2); font-size: 9px; font-weight: 900; }
+.saved-view-actions .saved-view-delete { display: grid; place-items: center; width: 28px; padding: 0; border-left: 1px solid var(--border); border-radius: 0; }
+.saved-view-actions .saved-view-delete:hover, .saved-view-actions .saved-view-delete-confirm { border-color: #dc5163; background: #ffe9ec; color: #b72e42; }
+.saved-view-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.saved-view-empty { color: var(--text2); font-size: 10px; }
 
 .lead-results { min-width: 0; }
 .lead-results-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px; padding: 0 2px; }
@@ -3940,7 +3954,10 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
   .bulk-delete-confirm { grid-template-columns:1fr; }
   .bulk-delete-actions { grid-column:auto; display:grid; grid-template-columns:1fr 1fr; }
   .filter-head { align-items: stretch; flex-direction: column; }
-  .saved-view-row .btn { width: 100%; }
+  .filter-head-actions { justify-content: flex-end; }
+  .saved-view-manager { align-items: stretch; }
+  .saved-view-create { display: grid; grid-template-columns: 1fr; min-width: 0; }
+  .saved-view-create .btn { width: 100%; }
   .lead-results-head { align-items: flex-start; }
   .lead-pagination { justify-content: space-between; }
   .lead-pagination button { padding-inline: 11px; }

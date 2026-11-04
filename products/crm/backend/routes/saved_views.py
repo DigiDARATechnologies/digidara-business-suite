@@ -1,6 +1,7 @@
 import json
 from flask import Blueprint, jsonify, request
 from extensions import db
+from sqlalchemy import func
 from models import SavedView
 from .utils import current_tenant_id, current_user, log_activity, permission_required
 
@@ -19,10 +20,24 @@ def list_saved_views():
 @permission_required("leads", "view")
 def create_saved_view():
     data = request.get_json() or {}
+    module = str(data.get("module") or "leads").strip()
+    name = str(data.get("name") or "").strip()
+    if not name:
+        return jsonify({"message": "Enter a saved view name"}), 400
+    if len(name) > 150:
+        return jsonify({"message": "Saved view names cannot exceed 150 characters"}), 400
+    duplicate = SavedView.query.filter(
+        SavedView.tenant_id == current_tenant_id(),
+        SavedView.user_id == current_user().id,
+        SavedView.module == module,
+        func.lower(SavedView.name) == name.lower(),
+    ).first()
+    if duplicate:
+        return jsonify({"message": "A saved view with this name already exists"}), 409
     view = SavedView(
         user_id=current_user().id,
-        module=data.get("module") or "leads",
-        name=data.get("name") or "Untitled view",
+        module=module,
+        name=name,
         filters=json.dumps(data.get("filters") or {}),
         is_default=bool(data.get("is_default")),
         tenant_id=current_tenant_id(),
@@ -39,6 +54,7 @@ def create_saved_view():
 @permission_required("leads", "view")
 def delete_saved_view(id):
     view = SavedView.query.filter_by(id=id, tenant_id=current_tenant_id(), user_id=current_user().id).first_or_404()
+    log_activity(current_user().id, "saved_view_deleted", view.module, None, view.name)
     db.session.delete(view)
     db.session.commit()
     return jsonify({"message": "Saved view deleted"})
