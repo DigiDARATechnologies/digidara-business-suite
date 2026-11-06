@@ -79,6 +79,7 @@ const emptyLead = {
   travel_date: "",
 };
 const emptyAdvanced = {
+  assigned_to: "",
   lost_reason: "",
   city: "",
   service: "",
@@ -957,7 +958,7 @@ export default function Leads() {
           <div className="filter-head">
             <div>
               <h2>More filters</h2>
-              <span>Narrow results by priority, loss category, location, interest or deal value.</span>
+              <span>Narrow results by assigned staff, priority, loss category, location, interest or deal value.</span>
             </div>
             <div className="filter-head-actions">
               <button type="button" className="ghost-action compact" onClick={clearMoreFilters} disabled={!appliedFilterCount && !advancedFilterKeys.some((key) => advanced[key])}>Clear filters</button>
@@ -965,6 +966,7 @@ export default function Leads() {
             </div>
           </div>
           <div className="lead-filter-grid">
+            {canAssignLead && <label className="field"><span>Assigned staff</span><select value={advanced.assigned_to} onChange={(e) => setAdvancedField("assigned_to", e.target.value)}><option value="">All staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label>}
             <label className="field"><span>Priority</span><select value={advanced.tag} onChange={(e) => setAdvancedField("tag", e.target.value)}><option value="">All priorities</option>{["new", "hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>
             <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
             <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
