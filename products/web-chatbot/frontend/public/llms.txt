@@ -1,0 +1,26 @@
+# BizDARA Automation
+
+> BizDARA Automation (by DigiDARA Technologies) adds an AI assistant to your website, WhatsApp, Instagram and Facebook Messenger. It answers customers from your own business knowledge in seconds, captures and scores leads (Hot, Warm, Cold) and lets you take over any conversation in one click. Built for small and growing businesses in India.
+
+Contact: support@digidaratechnologies.com, +91 95004 06945. Main site: https://bizdara.com
+
+## Channels
+- [Website AI Chatbot](https://automation.bizdara.com/websiteai): add one line of code and an AI assistant greets every visitor, answers from your content and collects their details.
+- [WhatsApp AI Automation](https://automation.bizdara.com/whatsappai): connect your WhatsApp number to answer questions, capture details and qualify leads any time of day.
+- [Instagram AI Automation](https://automation.bizdara.com/instagramai): an AI assistant answers every Instagram direct message and hands hot leads to you.
+- [Facebook Messenger AI Automation](https://automation.bizdara.com/facebookai): an AI assistant answers every Messenger chat and flags customers who need a person.
+
+## Pricing
+- [Pricing](https://automation.bizdara.com/pricing): 14-day free trial with no card, then monthly plans from ₹499 (Starter), ₹1,499 (Pro), ₹1,999 (Social or Flex) and ₹2,999 (Premium). Prices exclude 18% GST. Token top-up packs and extra channels (₹199 per month each) are available.
+
+## Learn more
+- [Features](https://automation.bizdara.com/features)
+- [Use cases by industry](https://automation.bizdara.com/use-cases)
+- [FAQ](https://automation.bizdara.com/faq)
+- [Security and data](https://automation.bizdara.com/platform/security)
+- [Help centre](https://automation.bizdara.com/help)
+- [Contact](https://automation.bizdara.com/contact)
+
+## Related BizDARA products
+- [BizDARA AI CRM](https://bizdara.com/crm)
+- [BizDARA Voice AI](https://bizdara.com/voiceai): AI phone calls in English and Tamil.

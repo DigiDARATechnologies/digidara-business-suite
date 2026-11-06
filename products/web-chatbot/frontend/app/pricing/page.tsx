@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { PricingView } from "../../components/marketing/PricingView";
+import { PRICING_FAQS } from "../../lib/pricing";
+import { JsonLd, faqSchema } from "../../lib/seo";
 
 export const metadata: Metadata = {
   title: "Pricing | BizDARA Automation",
@@ -7,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function PricingPage() {
-  return <PricingView />;
+  return (
+    <>
+      <JsonLd data={faqSchema(PRICING_FAQS)} />
+      <PricingView />
+    </>
+  );
 }
