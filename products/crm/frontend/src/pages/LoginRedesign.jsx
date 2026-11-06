@@ -27,7 +27,7 @@ function GoogleIcon() {
 }
 
 function Brand({ compact = false }) {
-  return <div className={`login-brand${compact ? " compact" : ""}`}><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><strong>DigiDARA <span>AI Powered CRM</span></strong></div>;
+  return <div className={`login-brand${compact ? " compact" : ""}`}><img src={`${import.meta.env.BASE_URL}assets/bizdara-logo.png`} alt="BizDARA" /></div>;
 }
 
 function OrbitArtwork() {
