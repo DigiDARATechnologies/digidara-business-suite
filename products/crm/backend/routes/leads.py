@@ -280,7 +280,7 @@ def import_leads():
                     if key in data:
                         setattr(lead, key, parse_date(data[key]))
                 if str(lead.notes or "").strip():
-                    score_and_apply_lead(lead)
+                    score_and_apply_lead(lead, allow_external=False)
                 else:
                     lead.tag = "warm"
                     lead.ai_score = 50

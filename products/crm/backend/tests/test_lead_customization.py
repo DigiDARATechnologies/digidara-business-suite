@@ -1,6 +1,7 @@
 import io
 import os
 import unittest
+from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
@@ -193,14 +194,16 @@ class LeadCustomizationTestCase(unittest.TestCase):
     def test_csv_import_uses_notes_to_classify_temperature(self):
         csv_data = "name,phone,notes\nCSV Lead,9000000197,I want to join immediately today\n"
 
-        response = self.client.post(
-            "/api/leads/import",
-            headers=self.headers_a,
-            data={"form_key": "course_enquiry", "file": (io.BytesIO(csv_data.encode("utf-8")), "leads.csv")},
-            content_type="multipart/form-data",
-        )
+        with patch("services.lead_scoring_service.classify_lead") as external_classifier:
+            response = self.client.post(
+                "/api/leads/import",
+                headers=self.headers_a,
+                data={"form_key": "course_enquiry", "file": (io.BytesIO(csv_data.encode("utf-8")), "leads.csv")},
+                content_type="multipart/form-data",
+            )
 
         self.assertEqual(response.status_code, 201, response.get_json())
+        external_classifier.assert_not_called()
         imported = Lead.query.filter_by(tenant_id=1, phone="9000000197").one()
         self.assertEqual(imported.tag, "hot")
 
