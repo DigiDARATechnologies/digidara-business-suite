@@ -36,7 +36,7 @@ const S = ({ n, title, children }: { n: number; title: string; children: ReactNo
   <div id={`s${n}`}><Section title={`${n}. ${title}`}>{children}</Section></div>
 );
 
-const MAIL = <a href="mailto:support@digidaraaiagents.com">support@digidaraaiagents.com</a>;
+const MAIL = <a href="mailto:support@digidaratechnologies.com">support@digidaratechnologies.com</a>;
 
 export function TermsPage() {
   const items = ["Acceptance of these terms", "Accounts and workspace administration", "Your business data and responsibilities", "Acceptable use", "AI-assisted features", "Integrations and third-party services", "Plans, billing and service changes", "Suspension and termination", "Availability and responsibility", "Contact"];

@@ -131,7 +131,7 @@ const FLAT_LINKS = [
 /** Header + footer + scroll-reveal shared by every CRM page. */
 export function Layout({ children, title }) {
   useEffect(() => {
-    document.title = title ? `${title} | BizDARA AI CRM` : "BizDARA CRM";
+    if (!document.documentElement.dataset.seo) document.title = title ? `${title} | BizDARA AI CRM` : "BizDARA CRM";
     if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
     else window.scrollTo(0, 0);
   }, [title]);

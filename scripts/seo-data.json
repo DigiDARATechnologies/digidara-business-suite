@@ -1,0 +1,359 @@
+{
+  "_note": "Single source of SEO copy. Page titles <= 60 chars, descriptions <= 160 chars. FAQs and use-case text are read from each site's content.js/content.ts/site.jsx by scripts/seo.py. Offer prices below mirror crm-introduction/src/content.js and voiceai-introduction/src/content.ts - update both together.",
+  "origin": "https://bizdara.com",
+  "brand": "BizDARA",
+  "legalName": "DigiDARA Technologies",
+  "logo": "https://bizdara.com/og-bizdara.png",
+  "phone": "+91 95004 06945",
+  "email": "support@digidaratechnologies.com",
+  "sameAs": ["https://www.youtube.com/@SenthilRajamarthandan"],
+  "areaServed": "India",
+  "organizationDescription": "BizDARA is an AI business suite from DigiDARA Technologies for small and growing businesses in India: website, WhatsApp, Instagram and Messenger chatbots, English and Tamil Voice AI calling, and an AI CRM.",
+  "aiBots": ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-User", "Claude-SearchBot", "anthropic-ai", "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended", "Bingbot", "Googlebot", "Amazonbot", "cohere-ai", "Meta-ExternalAgent", "DuckAssistBot"],
+  "keywords": {
+    "main": "AI business suite, AI chatbot for business, WhatsApp automation, Instagram automation, AI voice calling India, AI CRM, BizDARA",
+    "crm": "AI CRM, CRM for small business India, lead management software, WhatsApp CRM, AI follow-ups, sales pipeline software, BizDARA CRM",
+    "voiceai": "AI voice agent, AI calling India, Tamil voice AI, outbound AI calls, AI calling for sales, lead qualification calls, BizDARA Voice AI"
+  },
+  "sites": {
+    "main": {
+      "prefix": "",
+      "pages": {
+        "": {
+          "title": "BizDARA | AI Business Suite: Chatbot, Voice AI & CRM",
+          "description": "BizDARA is the AI business suite for India: website, WhatsApp, Instagram and Messenger chatbots, English and Tamil Voice AI calling, and an AI CRM. Start free.",
+          "h1": "One AI suite for every customer conversation",
+          "summary": "BizDARA brings website chatbots, WhatsApp, Instagram and Messenger automation, AI voice calling in English and Tamil, and an AI CRM into one platform, so small and growing businesses reply to every customer instantly and never lose a lead.",
+          "points": ["Website AI chatbot that answers visitors 24/7", "WhatsApp, Instagram and Messenger automation", "Voice AI that makes real phone calls in English and Tamil", "AI CRM that tracks every lead and schedules follow-ups", "Free trials available on each product"],
+          "links": [["BizDARA AI CRM", "/crm"], ["BizDARA Voice AI", "/voiceai"], ["Industry solutions", "/solutions"], ["Pricing", "/pricing"], ["About BizDARA", "/about"], ["Contact", "/contact"]],
+          "priority": "1.0", "changefreq": "weekly",
+          "faqs": [
+            ["What is BizDARA?", "BizDARA is an AI business suite from DigiDARA Technologies. It combines website, WhatsApp, Instagram and Messenger chatbots, English and Tamil Voice AI calling, and an AI CRM so businesses can respond to customers instantly and follow up on every lead."],
+            ["Who is BizDARA for?", "BizDARA is built for small and growing businesses in India, such as retail and e-commerce, real estate, clinics, schools and training institutes, agencies, restaurants, insurance and finance firms, and startups."],
+            ["Does BizDARA support Tamil?", "Yes. BizDARA Voice AI holds natural phone conversations in both English and Tamil."],
+            ["Can I try BizDARA before paying?", "Yes. BizDARA AI CRM includes a 7-day free trial with every Platinum feature, and BizDARA Voice AI has a free trial you can run with your own leads."],
+            ["How do I contact BizDARA?", "Email support@digidaratechnologies.com or call +91 95004 06945. See the contact page at https://bizdara.com/contact."]
+          ]
+        },
+        "about": {
+          "title": "About BizDARA | AI Business Suite by DigiDARA Technologies",
+          "description": "Learn who is behind BizDARA, the AI business suite from DigiDARA Technologies that helps Indian businesses answer customers instantly and grow with AI.",
+          "h1": "About BizDARA",
+          "summary": "BizDARA is built by DigiDARA Technologies to give small and growing businesses in India the same instant, always-on customer conversations that large companies have, using AI chatbots, Voice AI and an AI CRM.",
+          "points": ["Built in India for Indian businesses", "English and Tamil support", "One suite instead of many disconnected tools"],
+          "links": [["Our story", "/story"], ["Solutions", "/solutions"], ["Contact", "/contact"]],
+          "priority": "0.6", "changefreq": "monthly"
+        },
+        "story": {
+          "title": "Our Story | Why We Built BizDARA",
+          "description": "The story behind BizDARA: why DigiDARA Technologies built one AI suite so every customer enquiry gets an instant reply and every lead gets followed up.",
+          "h1": "Our story",
+          "summary": "BizDARA started from a simple observation: customers expect a reply right now, and small businesses cannot be online every minute. We built an AI suite that replies, follows up and keeps every conversation in one place.",
+          "points": ["Instant replies on website, WhatsApp, Instagram and Messenger", "AI calling in English and Tamil", "A CRM that remembers every lead"],
+          "links": [["About BizDARA", "/about"], ["Products", "/"]],
+          "priority": "0.5", "changefreq": "monthly"
+        },
+        "solutions": {
+          "title": "AI Solutions by Industry | BizDARA",
+          "description": "See how BizDARA chatbots, Voice AI and CRM work for e-commerce, real estate, healthcare, education, startups, agencies, restaurants and finance.",
+          "h1": "AI that fits your business",
+          "summary": "Whatever you sell, customers ask the same thing: can you reply now? BizDARA helps e-commerce and retail, real estate, healthcare and clinics, education and training, startups and SaaS, agencies and consultants, restaurants and hospitality, and finance and insurance businesses say yes every time.",
+          "points": ["E-commerce & retail: product, stock and delivery answers, cart recovery on WhatsApp", "Real estate: qualify enquiries, book site visits, one pipeline", "Healthcare & clinics: appointment booking and reminders by chat or call", "Education & training: admissions answers around the clock", "Finance & insurance: lead pre-qualification and renewal reminders"],
+          "links": [["AI CRM", "/crm"], ["Voice AI", "/voiceai"], ["Pricing", "/pricing"]],
+          "priority": "0.8", "changefreq": "monthly"
+        },
+        "pricing": {
+          "title": "BizDARA Pricing | Plans for Every AI Product",
+          "description": "Simple BizDARA pricing: pick the product you need and pay only for that. AI CRM from ₹799 per license per month and Voice AI Pro at ₹4,999 per month.",
+          "h1": "Simple pricing for every product",
+          "summary": "Each BizDARA product has its own plans and a free trial. AI CRM starts at ₹799 per license per month (excluding 18% GST) and Voice AI Pro is ₹4,999 per month.",
+          "points": ["AI CRM: Basic ₹799, Pro ₹1,599, Platinum ₹2,799 per license per month", "Voice AI: free trial, Pro ₹4,999 per month, custom Enterprise", "7-day CRM trial with every Platinum feature"],
+          "links": [["CRM pricing", "/crm/pricing"], ["Voice AI pricing", "/voiceai/pricing"], ["Contact sales", "/contact"]],
+          "priority": "0.9", "changefreq": "weekly"
+        },
+        "contact": {
+          "title": "Contact BizDARA | Talk to Our Team",
+          "description": "Contact BizDARA for a demo or questions about AI chatbots, Voice AI and CRM. Call +91 95004 06945 or email support@digidaratechnologies.com.",
+          "h1": "We'd love to hear from you",
+          "summary": "Questions, ideas or a business you want to grow with AI? Write or call and a real person will get back to you. Phone: +91 95004 06945. Email: support@digidaratechnologies.com.",
+          "points": [],
+          "links": [["Help centre", "/help"], ["Pricing", "/pricing"]],
+          "priority": "0.7", "changefreq": "monthly"
+        },
+        "help": {
+          "title": "BizDARA Help Centre | Answers & Support",
+          "description": "Find quick answers about BizDARA's AI chatbots, Voice AI and CRM, or reach the team for personal help.",
+          "h1": "How can we help you today?",
+          "summary": "Quick answers about BizDARA products, plus a way to reach the team for personal help.",
+          "points": [],
+          "links": [["Contact", "/contact"], ["CRM help", "/crm/help"], ["Voice AI help", "/voiceai/help"]],
+          "priority": "0.5", "changefreq": "monthly"
+        },
+        "ai-people-management": {
+          "title": "AI People Management for Indian Businesses | BizDARA",
+          "description": "AI-powered HR for growing Indian businesses: hiring, attendance, leave, payroll support and an AI HR assistant. Join early access.",
+          "h1": "Run your people, not your paperwork",
+          "summary": "AI People Management is coming soon: hiring, onboarding, attendance and leave, payroll support and an AI HR assistant for employee questions, built for small and growing Indian businesses.",
+          "points": ["Smart hiring and shortlisting", "Attendance and leave", "Payroll support", "AI HR assistant"],
+          "links": [["People product page", "/people"], ["Contact for early access", "/contact"]],
+          "priority": "0.5", "changefreq": "monthly"
+        },
+        "ai-finance": {
+          "title": "AI Finance for Small Businesses | BizDARA",
+          "description": "AI finance tools for growing Indian businesses: invoicing, payment reminders, expense tracking and clear money insights. Join early access.",
+          "h1": "AI Finance",
+          "summary": "AI Finance is coming soon: invoices, payment reminders, expenses and money insights for small and growing Indian businesses, designed to work with the rest of the BizDARA suite.",
+          "points": [],
+          "links": [["Finance product page", "/finance"], ["Contact for early access", "/contact"]],
+          "priority": "0.5", "changefreq": "monthly"
+        },
+        "privacy": {
+          "title": "Privacy Policy | BizDARA",
+          "description": "How BizDARA collects, uses and protects your information, and the choices you have.",
+          "h1": "Privacy Policy",
+          "summary": "What BizDARA collects, why we collect it and the choices you have.",
+          "points": [], "links": [["Terms of Service", "/terms"]],
+          "priority": "0.2", "changefreq": "yearly"
+        },
+        "terms": {
+          "title": "Terms of Service | BizDARA",
+          "description": "The terms for using BizDARA products and services.",
+          "h1": "Terms of Service",
+          "summary": "The rules for using BizDARA products and services.",
+          "points": [], "links": [["Privacy Policy", "/privacy"]],
+          "priority": "0.2", "changefreq": "yearly"
+        }
+      }
+    },
+    "crm": {
+      "prefix": "crm",
+      "app": {
+        "name": "BizDARA AI CRM",
+        "category": "BusinessApplication",
+        "description": "BizDARA AI CRM keeps every lead, conversation and follow-up in one visual pipeline, with WhatsApp and email campaigns, AI lead scoring, AI follow-ups and workflow automations.",
+        "offers": [["Basic", "799"], ["Pro", "1599"], ["Platinum", "2799"]],
+        "offerNote": "Price per CRM user license per month, excluding 18% GST. 7-day free trial."
+      },
+      "pages": {
+        "": {
+          "title": "BizDARA AI CRM | CRM with WhatsApp & AI Follow-ups",
+          "description": "BizDARA AI CRM captures every lead, scores it with AI, follows up on WhatsApp and email, and shows your pipeline in one place. 7-day free trial. From ₹799.",
+          "h1": "Every lead is a person. Don't let them slip away.",
+          "summary": "BizDARA CRM gathers your leads, conversations and follow-ups in one calm place. Visual pipeline, tasks and reminders, WhatsApp and email campaigns, AI lead classification and scoring, AI follow-ups and workflow automations for growing teams.",
+          "points": ["Visual lead pipeline and customer records", "WhatsApp and email campaigns from the same record", "AI lead classification, scoring and follow-ups", "AI Chat: ask your CRM in plain language (Platinum)", "7-day free trial with every Platinum feature", "Plans from ₹799 per license per month, excluding 18% GST"],
+          "links": [["Features", "/crm/features"], ["Pricing", "/crm/pricing"], ["How it works", "/crm/how-it-works"], ["Integrations", "/crm/integrations"], ["Use cases", "/crm/use-cases"], ["Security", "/crm/security"], ["Help", "/crm/help"]],
+          "faqs": "crm", "priority": "0.9", "changefreq": "weekly"
+        },
+        "features": {
+          "title": "AI CRM Features | Pipeline, WhatsApp, Automation | BizDARA",
+          "description": "Explore BizDARA CRM features: visual pipeline, tasks and reminders, WhatsApp and email campaigns, AI lead scoring, AI follow-ups, automations and reports.",
+          "h1": "Turn conversations into customers, with care",
+          "summary": "Capture every enquiry, nurture every relationship and grow with a CRM that feels like a helpful teammate: pipeline, tasks, reminders, calendar, campaigns, AI scoring, AI follow-ups, automations, roles and reports.",
+          "points": ["Visual pipeline from New to Won", "Tasks, reminders and calendar", "WhatsApp and email campaigns", "AI lead classification and scoring", "Workflow automations (10 on Pro, 50 on Platinum)", "Reports and dashboards", "Custom roles and permissions (Platinum)"],
+          "links": [["Pricing", "/crm/pricing"], ["Integrations", "/crm/integrations"]],
+          "priority": "0.8", "changefreq": "monthly"
+        },
+        "pricing": {
+          "title": "BizDARA CRM Pricing | From ₹799 per User, 7 Days Free",
+          "description": "BizDARA CRM pricing: Basic ₹799, Pro ₹1,599 and Platinum ₹2,799 per license per month (excl. 18% GST). Every workspace starts with a 7-day free trial.",
+          "h1": "Simple per-user pricing, 7 days free",
+          "summary": "Every new BizDARA CRM workspace starts with a 7-day trial that includes all Platinum features. Choose Basic, Pro or Platinum when you are ready and pay only for the people who use the CRM.",
+          "points": ["Basic ₹799 per license per month: pipeline, tasks, reports, 1 lead source", "Pro ₹1,599: adds WhatsApp and email campaigns, AI scoring and follow-ups, 10 automations, 3 lead sources", "Platinum ₹2,799: adds AI Chat, custom roles, 50 automations, 10 lead sources, priority support", "Prices exclude 18% GST; annual billing (12 months for the price of 10) on request"],
+          "links": [["Features", "/crm/features"], ["Contact sales", "/crm/contact"]],
+          "faqs": "crm", "priority": "0.9", "changefreq": "weekly"
+        },
+        "how-it-works": {
+          "title": "How BizDARA AI CRM Works | Set Up in Four Steps",
+          "description": "From workspace to real results in four steps: set up your team, bring in your leads and let AI help you move every conversation forward.",
+          "h1": "From workspace to real results in four steps",
+          "summary": "Get your team set up, bring in your leads and let AI help you move conversations forward with reminders, follow-ups and a clear pipeline.",
+          "points": [], "links": [["Features", "/crm/features"], ["Pricing", "/crm/pricing"]],
+          "priority": "0.7", "changefreq": "monthly"
+        },
+        "integrations": {
+          "title": "CRM Integrations | WhatsApp, Email, Voice AI | BizDARA",
+          "description": "BizDARA CRM connects your own WhatsApp Business, email, Voice AI and webhook sources so every message and lead lands in one place.",
+          "h1": "Works with the tools you already use",
+          "summary": "Connect your own accounts so every message and lead lands in one place: WhatsApp Business, email, BizDARA Voice AI and webhook lead sources.",
+          "points": [], "links": [["Voice AI", "/voiceai"], ["Features", "/crm/features"]],
+          "priority": "0.7", "changefreq": "monthly"
+        },
+        "security": {
+          "title": "CRM Security & Data Privacy | BizDARA AI CRM",
+          "description": "How BizDARA CRM protects customer data: separate workspaces, sign-in, role-based permissions, activity records and AI limited to what each user can see.",
+          "h1": "Your customers' trust, handled with care",
+          "summary": "You decide who sees what, which messages go out and how your data is used. Each organisation's records stay in its own workspace, protected by sign-in, role-based permissions and activity records.",
+          "points": [], "links": [["Privacy Policy", "/crm/privacy"], ["Contact", "/crm/contact"]],
+          "priority": "0.5", "changefreq": "monthly"
+        },
+        "use-cases": {
+          "title": "CRM Use Cases by Industry | BizDARA AI CRM",
+          "description": "See how BizDARA CRM fits education, real estate, healthcare, agencies, e-commerce and insurance businesses in India.",
+          "h1": "Built for every business that serves customers",
+          "summary": "Pick your industry to see how the CRM fits the way you already work.",
+          "points": [], "links": [["Features", "/crm/features"]],
+          "priority": "0.7", "changefreq": "monthly"
+        },
+        "help": {
+          "title": "BizDARA CRM Help Centre & FAQ",
+          "description": "Answers about BizDARA CRM: free trial, pricing, adding team members, WhatsApp, data safety and the AI assistant.",
+          "h1": "How can we help?",
+          "summary": "Guides, answers to common questions and a way to reach the team.",
+          "points": [], "links": [["Pricing", "/crm/pricing"], ["Contact", "/crm/contact"]],
+          "faqs": "crm", "priority": "0.6", "changefreq": "monthly"
+        },
+        "contact": {
+          "title": "Contact BizDARA CRM | Talk to Our Team",
+          "description": "Questions about BizDARA CRM or growing your business with AI? Write or call and a real person will reply.",
+          "h1": "We'd love to hear from you",
+          "summary": "Questions about the CRM or a business you want to grow with AI: write or call and a real person will get back to you.",
+          "points": [], "links": [["Pricing", "/crm/pricing"]],
+          "priority": "0.6", "changefreq": "monthly"
+        },
+        "privacy": {
+          "title": "Privacy Policy | BizDARA AI CRM",
+          "description": "What BizDARA AI CRM collects, why, and the choices you have.",
+          "h1": "Privacy Policy", "summary": "What we collect, why we collect it and the choices you have.",
+          "points": [], "links": [["Terms", "/crm/terms"]], "priority": "0.2", "changefreq": "yearly"
+        },
+        "terms": {
+          "title": "Terms of Service | BizDARA AI CRM",
+          "description": "The rules for using BizDARA AI CRM, in plain language.",
+          "h1": "Terms of Service", "summary": "The rules for using BizDARA AI CRM, in plain language.",
+          "points": [], "links": [["Privacy", "/crm/privacy"]], "priority": "0.2", "changefreq": "yearly"
+        }
+      }
+    },
+    "voiceai": {
+      "prefix": "voiceai",
+      "app": {
+        "name": "BizDARA Voice AI",
+        "category": "BusinessApplication",
+        "description": "BizDARA Voice AI makes real outbound phone calls in English and Tamil, qualifies leads, answers questions from your approved knowledge base and records every call with transcript, summary and interest score.",
+        "offers": [["Pro", "4999"]],
+        "offerNote": "Per month. Free trial available; Enterprise plans are custom."
+      },
+      "pages": {
+        "": {
+          "title": "BizDARA Voice AI | AI Calling in English & Tamil",
+          "description": "BizDARA Voice AI makes real phone calls in English and Tamil, qualifies leads, honours do-not-call lists and scores every call. Start free; Pro ₹4,999/month.",
+          "h1": "AI that makes real phone calls, in English and Tamil",
+          "summary": "Upload your leads, write the campaign goal and add your product details. BizDARA Voice AI calls them in English or Tamil, answers questions from approved information, and gives you a recording, transcript, summary and interest score for every call.",
+          "points": ["Real two-way phone conversations in English and Tamil", "Automatic do-not-call checks before every call", "Knowledge base and custom scripts so answers stay accurate", "Recording, transcript, summary and 0-100 interest score per call", "Launch your first campaign within a day", "Free trial; Pro ₹4,999 per month"],
+          "links": [["Features", "/voiceai/features"], ["Pricing", "/voiceai/pricing"], ["Languages", "/voiceai/languages"], ["How it works", "/voiceai/how-it-works"], ["Use cases", "/voiceai/use-cases"], ["Security", "/voiceai/security"], ["Help", "/voiceai/help"]],
+          "faqs": "voiceai", "priority": "0.9", "changefreq": "weekly"
+        },
+        "features": {
+          "title": "AI Calling Features | Campaigns, Scoring, Reports | BizDARA",
+          "description": "BizDARA Voice AI features: bulk calling from a lead list, English and Tamil conversations, knowledge base, interest scoring, recordings and live campaign dashboard.",
+          "h1": "Everything a great caller does, without the burnout",
+          "summary": "Calling, qualifying, scoring and reporting in one place, built for teams that talk to a lot of people.",
+          "points": ["Bulk calling from a lead list", "Do-not-call protection on every call", "Recordings, transcripts and summaries", "Interest score after every call", "Live dashboard with cost per call"],
+          "links": [["Pricing", "/voiceai/pricing"], ["Languages", "/voiceai/languages"]],
+          "priority": "0.8", "changefreq": "monthly"
+        },
+        "pricing": {
+          "title": "BizDARA Voice AI Pricing | Free Trial, Pro ₹4,999/month",
+          "description": "Voice AI pricing: start free with your own leads, move to Pro at ₹4,999 per month with included AI call minutes, or talk to us about Enterprise.",
+          "h1": "Simple pricing that grows with your calls",
+          "summary": "Start free with your own leads. Move to a monthly plan when you are ready, with AI call minutes included each month, extra minute packs and an optional dedicated calling number at ₹299 per month.",
+          "points": ["Free trial: first campaign, English and Tamil, recordings and scoring", "Pro ₹4,999 per month: included AI minutes, unlimited campaigns, multiple users", "Enterprise: custom volumes, roles and support", "Dedicated calling number ₹299 per month"],
+          "links": [["Features", "/voiceai/features"], ["Contact", "/voiceai/contact"]],
+          "faqs": "voiceai", "priority": "0.9", "changefreq": "weekly"
+        },
+        "how-it-works": {
+          "title": "How AI Voice Calling Works | BizDARA Voice AI",
+          "description": "From a list of numbers to real conversations in four simple steps: no technical set-up and no new habits for your team.",
+          "h1": "From a list of numbers to real conversations",
+          "summary": "Four simple steps: create your workspace, upload your leads, describe the campaign and launch. Review every conversation, summarised and scored, on your dashboard.",
+          "points": [], "links": [["Features", "/voiceai/features"], ["Pricing", "/voiceai/pricing"]],
+          "priority": "0.7", "changefreq": "monthly"
+        },
+        "languages": {
+          "title": "Tamil & English AI Voice Agent | BizDARA Voice AI",
+          "description": "Voice AI that speaks natural Tamil and English. Reach every customer in the language they feel at home in, with warm, local-sounding conversations.",
+          "h1": "Speak to every customer in the language they feel at home in",
+          "summary": "People trust voices that sound like theirs. BizDARA Voice AI holds natural conversations in English and Tamil, and the person you call can choose their language at the start of the call.",
+          "points": [], "links": [["Features", "/voiceai/features"], ["Use cases", "/voiceai/use-cases"]],
+          "priority": "0.8", "changefreq": "monthly"
+        },
+        "security": {
+          "title": "Voice AI Security, Consent & Do-Not-Call | BizDARA",
+          "description": "Controlled, reviewable AI outreach: automatic no-call checks, AI that identifies itself, and recordings and transcripts only your team can see.",
+          "h1": "Built for controlled, reviewable customer outreach",
+          "summary": "You stay in charge of who is called, what is said and who can see it. The assistant identifies itself as an AI voice assistant and numbers on your no-call list are skipped automatically.",
+          "points": [], "links": [["Privacy Policy", "/voiceai/privacy"], ["Contact", "/voiceai/contact"]],
+          "priority": "0.5", "changefreq": "monthly"
+        },
+        "use-cases": {
+          "title": "AI Calling Use Cases by Industry | BizDARA Voice AI",
+          "description": "See how Voice AI works for education, real estate, healthcare, insurance, e-commerce and startups and SaaS businesses.",
+          "h1": "Built for every business that talks to customers",
+          "summary": "Pick your industry to see how Voice AI fits the way you already work.",
+          "points": [], "links": [["Features", "/voiceai/features"]],
+          "priority": "0.7", "changefreq": "monthly"
+        },
+        "help": {
+          "title": "BizDARA Voice AI Help Centre & FAQ",
+          "description": "Answers about Voice AI: real phone calls, languages, do-not-call lists, scripts, recordings, pricing and getting started.",
+          "h1": "How can we help?",
+          "summary": "Guides, answers to common questions and a way to reach the team.",
+          "points": [], "links": [["Pricing", "/voiceai/pricing"], ["Contact", "/voiceai/contact"]],
+          "faqs": "voiceai", "priority": "0.6", "changefreq": "monthly"
+        },
+        "contact": {
+          "title": "Contact BizDARA Voice AI | Talk to Our Team",
+          "description": "Questions about Voice AI or growing your business with AI calling? Write or call and a real person will reply.",
+          "h1": "We'd love to hear from you",
+          "summary": "Questions about Voice AI or a business you want to grow with AI: write or call and a real person will get back to you.",
+          "points": [], "links": [["Pricing", "/voiceai/pricing"]],
+          "priority": "0.6", "changefreq": "monthly"
+        },
+        "privacy": {
+          "title": "Privacy Policy | BizDARA Voice AI",
+          "description": "What BizDARA Voice AI collects, why, and the choices you have.",
+          "h1": "Privacy Policy", "summary": "What we collect, why we collect it and the choices you have.",
+          "points": [], "links": [["Terms", "/voiceai/terms"]], "priority": "0.2", "changefreq": "yearly"
+        },
+        "terms": {
+          "title": "Terms of Service | BizDARA Voice AI",
+          "description": "The rules for using BizDARA Voice AI, in plain language.",
+          "h1": "Terms of Service", "summary": "The rules for using BizDARA Voice AI, in plain language.",
+          "points": [], "links": [["Privacy", "/voiceai/privacy"]], "priority": "0.2", "changefreq": "yearly"
+        }
+      }
+    },
+    "people": {
+      "prefix": "people",
+      "pages": {
+        "": {
+          "title": "BizDARA People | HR & Workforce Management Software",
+          "description": "HR and workforce management for Indian businesses: employee profiles, attendance, leave, payslips and an AI HR chatbot.",
+          "h1": "BizDARA People",
+          "summary": "HR and workforce management software with employee profiles, smart attendance tracking, payslip and payroll management, leave management and an intelligent AI chatbot.",
+          "points": ["Employee profile management", "Smart attendance tracking", "Payslip and payroll management", "Leave management", "AI HR chatbot"],
+          "links": [["BizDARA home", "/"], ["Contact", "/contact"]],
+          "priority": "0.6", "changefreq": "monthly"
+        }
+      }
+    },
+    "finance": {
+      "prefix": "finance",
+      "pages": {
+        "": {
+          "title": "BizDARA AI Finance | Invoicing & Money Insights",
+          "description": "AI finance for growing Indian businesses: invoices, payment reminders, expenses and clear money insights in one place.",
+          "h1": "BizDARA AI Finance",
+          "summary": "AI-powered finance tools for small and growing Indian businesses: invoicing, payment reminders, expense tracking and money insights.",
+          "points": [], "links": [["BizDARA home", "/"], ["Contact", "/contact"]],
+          "priority": "0.6", "changefreq": "monthly"
+        }
+      }
+    }
+  },
+  "pending": {
+    "_note": "Requested for the sitemap but NOT built in this repo yet. Do not list in sitemap.xml until each URL returns HTTP 200 (a sitemap full of redirects/404s hurts SEO). Move entries into sites.* once live.",
+    "bizdara.com": ["/automation (currently 302 to automation.digidaraaibusiness.com)", "/whatsappai", "/instagramai", "/websiteai", "/facebookai"],
+    "automation.bizdara.com": ["/websiteai", "/pricing (needs its own sitemap.xml on that host)"]
+  }
+}

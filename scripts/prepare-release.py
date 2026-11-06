@@ -1,4 +1,5 @@
 """Prepare Nginx-compatible static routes; no server configuration changes."""
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -36,6 +37,10 @@ def prepare(root, sha):
         html = re.sub(r'<link\b[^>]*rel=["\']canonical["\'][^>]*>', '', html, flags=re.I)
         html = html.replace('</head>', canonical + '</head>') if '</head>' in html else canonical + html
         page.write_text(html, encoding='utf-8')
+    spec = importlib.util.spec_from_file_location('seo', Path(__file__).with_name('seo.py'))
+    seo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seo)
+    seo.apply(root)  # per-page meta, JSON-LD, sitemap.xml, robots.txt, llms.txt
     validate(root)
     (root / 'VERSION').write_text(sha + '\n', encoding='utf-8')
     (root / 'release.json').write_text(json.dumps({'commit': sha, 'routes': ['', *ROUTES, *PRODUCTS]}, indent=2) + '\n', encoding='utf-8')

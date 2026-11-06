@@ -1,5 +1,5 @@
 export const POLICY_DATE = "22 October 2026";
-export const MAIL = "support@digidaraaiagents.com";
+export const MAIL = "support@digidaratechnologies.com";
 
 /* Plans mirror products/crm (plan_service.py, approved per-license pricing, 27 Oct 2026). Prices exclude 18% GST. */
 export const PLANS = [

@@ -132,7 +132,7 @@ const FLAT_LINKS: [string, string][] = [
 export function Layout({ children, title }: { children: ReactNode; title?: string }) {
   useEffect(() => {
     document.documentElement.dataset.theme = "light";
-    document.title = title ? `${title} | BizDARA Voice AI` : "BizDARA Voice AI | English and Tamil calling";
+    if (!document.documentElement.dataset.seo) document.title = title ? `${title} | BizDARA Voice AI` : "BizDARA Voice AI | English and Tamil calling";
     window.scrollTo(0, window.location.hash ? 0 : 0);
     if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
   }, [title]);
