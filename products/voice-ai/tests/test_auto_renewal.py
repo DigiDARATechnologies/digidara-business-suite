@@ -177,3 +177,13 @@ class ResumeTests(unittest.TestCase):
         for url in ["http://rzp.io/test","https://rzp.io.evil.example/test","https://evil.example/test","https://user:password@rzp.io/test"]:
             with self.subTest(url=url),patch.object(provider,"fetch_subscription",return_value={"status":"created","paid_count":0,"short_url":url}):
                 with self.assertRaises(HTTPException):renewal.resume(db_with({"razorpay_subscription_id":"sub_existing"}),ADMIN)
+
+
+# Payment entitlement tests isolate asynchronous notification delivery.
+def setUpModule():
+    global _notification_queue_patch
+    _notification_queue_patch = patch("app.services.billing_notifications.safe_enqueue")
+    _notification_queue_patch.start()
+
+def tearDownModule():
+    _notification_queue_patch.stop()

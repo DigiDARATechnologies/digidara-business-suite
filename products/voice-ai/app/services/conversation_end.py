@@ -82,6 +82,14 @@ def is_customer_goodbye(text: str, language: str = "english") -> bool:
 INTERESTED_NEXT_STEP_TA = "Do not promise a counsellor/team callback or any new action."
 INTERESTED_NEXT_STEP_EN = "Do not promise a counsellor/team callback or any new action."
 
+AGREED_FOLLOWUP_RECAP = (
+    " If this caller already requested a team follow-up, briefly recap only "
+    "their stated requirements and preferred callback time if not already "
+    "recapped, and acknowledge that request is noted. Do not tell them to "
+    "contact the team themselves. If already recapped, just thank them and "
+    "close. No new questions or guaranteed callback timing."
+)
+
 
 def farewell_instruction(language: str) -> str:
     """Model instruction for the final assistant turn."""
@@ -91,11 +99,11 @@ def farewell_instruction(language: str) -> str:
             "Tamil/Tanglish farewell such as 'சரிங்க, நேரம் ஒதுக்கி பேசினதுக்கு "
             "ரொம்ப நன்றி. நல்ல நாளா இருக்கட்டும்.' Do not ask a question, "
             "restart the sales pitch, introduce yourself, or add new information. "
-            + INTERESTED_NEXT_STEP_TA
+            + INTERESTED_NEXT_STEP_TA + AGREED_FOLLOWUP_RECAP
         )
     return (
         "The customer has clearly ended the conversation. Give one short, warm "
         "farewell such as 'Thank you for your time. Have a great day, goodbye.' "
         "Do not ask a question, restart the sales pitch, introduce yourself, or "
-        "add new information. " + INTERESTED_NEXT_STEP_EN
+        "add new information. " + INTERESTED_NEXT_STEP_EN + AGREED_FOLLOWUP_RECAP
     )

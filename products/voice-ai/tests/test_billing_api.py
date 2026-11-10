@@ -235,3 +235,13 @@ class WebhookTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Payment entitlement tests isolate asynchronous notification delivery.
+def setUpModule():
+    global _notification_queue_patch
+    _notification_queue_patch = patch("app.services.billing_notifications.safe_enqueue")
+    _notification_queue_patch.start()
+
+def tearDownModule():
+    _notification_queue_patch.stop()

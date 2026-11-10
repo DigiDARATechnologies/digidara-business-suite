@@ -1,9 +1,9 @@
 """Voice AI plan catalogue and plan limits (approved launch pricing, Oct 2026).
 
-Starter / Pro / Premium, metered in AI call minutes. Prices exclude GST.
+Starter / Pro / Growth / Premium, metered in AI call minutes. Prices exclude GST.
 `plans` rows are kept in step with PLAN_CATALOG at startup (app/database/db.py);
 a workspace's limits come from its tenants.plan_code. Workspaces on a code that
-is not in the catalogue (trials, the retired 'growth'/'scale' plans, legacy
+is not in the catalogue (trials, the retired 'growth'/'scale' plans (new Growth uses growth_2026), legacy
 'professional') are not limited by seats/campaigns/numbers here -- only by the
 minute/call allowance on the tenant row, exactly as before.
 """
@@ -15,11 +15,13 @@ from typing import Any, Optional
 
 PLAN_CATALOG: list[dict[str, Any]] = [
     {"code": "starter", "name": "Starter", "price_inr_paise": 149_900, "monthly_minute_limit": 200,
-     "overage_paise_per_min": 900, "seat_limit": 2, "campaign_limit": 1, "bulk_calling": False, "phone_number_limit": 0, "sort_order": 1},
+     "overage_paise_per_min": 900, "seat_limit": 1, "campaign_limit": 2, "bulk_calling": False, "phone_number_limit": 0, "sort_order": 1},
     {"code": "pro", "name": "Pro", "price_inr_paise": 499_900, "monthly_minute_limit": 700,
-     "overage_paise_per_min": 800, "seat_limit": 5, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 2},
+     "overage_paise_per_min": 800, "seat_limit": 2, "campaign_limit": 10, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 2},
+    {"code": "growth_2026", "name": "Growth", "price_inr_paise": 799_900, "monthly_minute_limit": 1_150,
+     "overage_paise_per_min": 800, "seat_limit": 3, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 3},
     {"code": "premium", "name": "Premium", "price_inr_paise": 1_299_900, "monthly_minute_limit": 1_900,
-     "overage_paise_per_min": 750, "seat_limit": 20, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 3},
+     "overage_paise_per_min": 750, "seat_limit": 3, "campaign_limit": None, "bulk_calling": True, "phone_number_limit": 0, "sort_order": 4},
 ]
 PLANS = {plan["code"]: plan for plan in PLAN_CATALOG}
 RETIRED_CODES = ("growth", "scale")
@@ -59,7 +61,7 @@ def limits_for_tenant(db: Any, tenant_id: int) -> Optional[dict]:
     - anything else (ended trial, cancelled, unpaid): Starter limits.
     """
     cursor = db.cursor()
-    cursor.execute("SELECT plan_code, subscription_status FROM tenants WHERE id=%s", (tenant_id,))
+    cursor.execute("SELECT plan_code, subscription_status, pricing_snapshot FROM tenants WHERE id=%s", (tenant_id,))
     tenant = cursor.fetchone()
     if not isinstance(tenant, dict):
         return None
@@ -67,6 +69,12 @@ def limits_for_tenant(db: Any, tenant_id: int) -> Optional[dict]:
     if code == LEGACY_PLAN_CODE:
         return None
     if status == "active" and code in PLANS:
+        import json
+        snapshot = tenant.get("pricing_snapshot")
+        if isinstance(snapshot, str):
+            snapshot = json.loads(snapshot)
+        if isinstance(snapshot, dict) and snapshot.get("code") == code:
+            return snapshot
         return PLANS[code]
     if status in TRIAL_STATUSES:
         return PLANS["pro"]
@@ -138,13 +146,13 @@ def check_campaign_available(db: Any, tenant_id: int) -> None:
     cursor = db.cursor()
     cursor.execute("SELECT COUNT(*) AS total FROM campaigns WHERE tenant_id=%s", (tenant_id,))
     if int((cursor.fetchone() or {}).get("total") or 0) >= limit:
-        raise PlanLimitError(f"Your plan includes {limit} campaign{'s' if limit != 1 else ''}. Upgrade to Pro for unlimited campaigns.")
+        raise PlanLimitError(f"Your plan includes {limit} campaign{'s' if limit != 1 else ''}. Upgrade your plan for more campaigns.")
 
 
 def check_bulk_calling_available(db: Any, tenant_id: int) -> None:
     plan = limits_for_tenant(db, tenant_id)
     if plan is not None and not plan.get("bulk_calling"):
-        raise PlanLimitError("Bulk calling is available on the Pro and Premium plans. Upgrade your plan to use it.")
+        raise PlanLimitError("Bulk calling is available on the Pro, Growth and Premium plans. Upgrade your plan to use it.")
 
 
 def phone_number_price_paise() -> int:

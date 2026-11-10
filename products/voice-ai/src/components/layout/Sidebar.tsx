@@ -5,7 +5,7 @@ import { isKnowledgeBaseOwner } from "../../utils/workspace";
 import { isAgent } from "../../utils/role";
 import { allows, useMyPermissions } from "../../api/permissions";
 import { usePlatformAccess } from "../../api/platform";
-import digidaraLogoIcon from "../../assets/digidara-logo-icon.png";
+import bizdaraLogo from "../../assets/bizdara-logo.png";
 
 const groups = [
   // perm: the Settings > Permissions page an agent needs ("view", or "use" for Playground).
@@ -23,14 +23,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const agentMay = (link: any) => (link.perm ? allows(permissions, link.perm, link.action || "view") : !link.adminOnly);
   return (
     <nav className="sidebar-navigation flex h-full flex-col">
-      <div className="mb-8 flex items-center gap-3 px-2">
-        <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-white p-1.5 shadow-sm">
-          <img src={digidaraLogoIcon} alt="DigiDARA Technologies" className="h-full w-full object-contain" />
+      <div className="mb-8 px-2">
+        <div className="overflow-hidden rounded-lg bg-white px-3 py-3 shadow-sm">
+          <img src={bizdaraLogo} alt="BizDARA Voice AI Assistant" className="block h-10 w-full object-contain" />
         </div>
-        <div>
-          <p className="text-sm font-extrabold leading-tight text-slate-950">DigiDara AI</p>
-          <p className="text-xs font-semibold text-slate-500">Voice Assistant</p>
-        </div>
+        <p className="mt-2 text-xs font-semibold text-slate-500">Voice AI Assistant</p>
       </div>
       <div className="nav-groups">
         {groups.map(([name,links]:any) => [name, links.filter((link:any) => (!link.digidaraOnly || showDigidaraOnlyLinks) && (!link.platformOnly || platformAccess.data?.allowed === true) && (!agent || agentMay(link)))] as [string, any[]]).filter(([, visible]) => visible.length > 0).map(([name,links]) => <section key={name}><small>{name}</small>{links.map((link:any) => (

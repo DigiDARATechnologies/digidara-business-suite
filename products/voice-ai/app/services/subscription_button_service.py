@@ -50,7 +50,7 @@ def prepare_webhook(db, event_type, payload):
     # Legacy app-created subscriptions have no button reference. Do not alter
     # their existing handler or require the new table for unrelated events.
     has_reference = any((e.get("notes") or {}).get("voice_checkout_reference") for e in (entity,payment,(body.get("order") or {}).get("entity") or {}))
-    if not has_reference and (not sub_id or entity.get("plan_id") not in {v[0] for v in renewal.PLANS.values()}):
+    if not has_reference and (not sub_id or entity.get("plan_id") not in {v[0] for v in renewal.PLANS.values() if v[0]}):
         return None
     c = db.cursor()
     row = None

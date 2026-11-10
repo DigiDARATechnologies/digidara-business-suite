@@ -3,6 +3,7 @@
 import json
 import re
 from typing import Any, Dict, Tuple
+from app.services.conversation_dates import past_date_mentions
 
 
 _UNKNOWN = {"", "n/a", "na", "none", "null", "unknown", "not applicable"}
@@ -124,6 +125,7 @@ def fallback_summary(
 def build_call_summary(
     analysis: Dict[str, Any], transcript: str, status: str,
     failure_reason: str | None = None,
+    *, reference_date=None,
 ) -> Tuple[str, str]:
     """Return three or four short, factual details for the History page."""
     fallback_full, fallback_quick = fallback_summary(transcript, status, failure_reason)
@@ -170,4 +172,15 @@ def build_call_summary(
         text = re.sub(r"(?i)\b(scheduled|arranged|booked|set|confirmed)\s+(a\s+)?callback\b", "requested a callback", text)
         text = re.sub(r"(?i)\bcallback\s+(?:was\s+|is\s+)?(scheduled|arranged|booked|set|confirmed)\b", "callback requested", text)
         return text
-    return request_wording(summary)[:4000], request_wording(quick)[:180]
+    summary, quick = request_wording(summary), request_wording(quick)
+    need_line = next((line for line in summary.splitlines() if line.startswith("Customer need:")), "")
+    if need_line and past_date_mentions(need_line, today=reference_date):
+        # Preserve quoted historical requirements, but never present a past
+        # booking period as a usable future booking date. Compare at call time,
+        # not the day an old call happens to be re-finalized.
+        warning = " [Date check: past dates mentioned; preserve as historical and clarify the intended future date before a new booking.]"
+        if "[Date check:" not in need_line:
+            summary = summary.replace(need_line, need_line + warning, 1)
+        if not quick.startswith("Past dates mentioned:"):
+            quick = "Past dates mentioned: " + quick
+    return summary[:4000], quick[:180]

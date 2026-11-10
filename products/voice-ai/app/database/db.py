@@ -1090,6 +1090,18 @@ def init_db():
             INDEX idx_payment_page_payments_tenant (tenant_id, status)
         )
     """)
+    cursor.execute("SHOW COLUMNS FROM tenants LIKE 'pricing_snapshot'")
+    if not cursor.fetchone():
+        cursor.execute("ALTER TABLE tenants ADD COLUMN pricing_snapshot JSON NULL")
+        # Snapshot before replacing the catalogue. Run once, only when adding
+        # this column, so later restarts cannot grandfather renewed accounts.
+        cursor.execute("UPDATE tenants t JOIN plans p ON BINARY p.code=BINARY t.plan_code SET t.pricing_snapshot=JSON_OBJECT("
+                       "'code',p.code,'seat_limit',p.seat_limit,'campaign_limit',p.campaign_limit,"
+                       "'monthly_minute_limit',t.monthly_minute_limit,'overage_paise_per_min',p.overage_paise_per_min,"
+                       "'bulk_calling',IF(p.code='starter',0,1),'paid_until',DATE_FORMAT(t.current_period_end,'%Y-%m-%d %H:%i:%s')) "
+                       "WHERE t.plan_code IN ('starter','pro','premium') AND t.subscription_status='active' "
+                       "AND t.current_period_end>UTC_TIMESTAMP()")
+
     from app.services.plan_service import PLAN_CATALOG, RETIRED_CODES
     for plan in PLAN_CATALOG:
         # A Razorpay plan's amount is fixed: if our price changed, its old

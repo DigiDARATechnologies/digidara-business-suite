@@ -116,3 +116,13 @@ class SubscriptionButtonTests(unittest.TestCase):
         db=db_with({**ROW,"expires_at":datetime.utcnow()-timedelta(seconds=5)},{"id":42},None)
         with patch.object(buttons.pages,"_grant_plan",return_value=datetime.utcnow()):
             self.assertEqual("applied",buttons.prepare_webhook(db,"payment.captured",event(created_at=int(time.time())-60)))
+
+
+# Payment entitlement tests isolate asynchronous notification delivery.
+def setUpModule():
+    global _notification_queue_patch
+    _notification_queue_patch = patch("app.services.billing_notifications.safe_enqueue")
+    _notification_queue_patch.start()
+
+def tearDownModule():
+    _notification_queue_patch.stop()

@@ -25,10 +25,10 @@ def _db(*fetchone_values):
 class CatalogueTests(unittest.TestCase):
     def test_prices_and_allowances_match_the_approved_plan(self):
         table = {p["code"]: (p["price_inr_paise"] // 100, p["monthly_minute_limit"], p["seat_limit"]) for p in PLAN_CATALOG}
-        self.assertEqual(table, {"starter": (1499, 200, 2), "pro": (4999, 700, 5), "premium": (12999, 1900, 20)})
+        self.assertEqual(table, {"starter": (1499, 200, 1), "pro": (4999, 700, 2), "growth_2026": (7999, 1150, 3), "premium": (12999, 1900, 3)})
 
     def test_overage_rates(self):
-        self.assertEqual([p["overage_paise_per_min"] for p in PLAN_CATALOG], [900, 800, 750])
+        self.assertEqual([p["overage_paise_per_min"] for p in PLAN_CATALOG], [900, 800, 800, 750])
 
 
 class MinuteQuotaTests(unittest.TestCase):
@@ -63,12 +63,12 @@ class LimitTests(unittest.TestCase):
     def test_seat_limit(self):
         with self.assertRaises(PlanLimitError):
             plan_service.check_seat_available(_db(STARTER, {"total": 2}), 42)
-        plan_service.check_seat_available(_db(STARTER, {"total": 1}), 42)
+        plan_service.check_seat_available(_db(STARTER, {"total": 0}), 42)
 
     def test_starter_has_one_campaign_and_pro_is_unlimited(self):
         with self.assertRaises(PlanLimitError):
-            plan_service.check_campaign_available(_db(STARTER, {"total": 1}), 42)
-        plan_service.check_campaign_available(_db(PRO), 42)
+            plan_service.check_campaign_available(_db(STARTER, {"total": 2}), 42)
+        plan_service.check_campaign_available(_db(PRO, {"total": 9}), 42)
 
     def test_numbers_are_a_paid_add_on_on_every_plan(self):
         # fetchone: tenant slots row, then provisioned-number count
@@ -82,7 +82,7 @@ class LimitTests(unittest.TestCase):
             plan_service.check_phone_number_available(db, 42)
 
     def test_no_plan_includes_a_number_and_price_is_configurable(self):
-        self.assertEqual([p["phone_number_limit"] for p in PLAN_CATALOG], [0, 0, 0])
+        self.assertEqual([p["phone_number_limit"] for p in PLAN_CATALOG], [0, 0, 0, 0])
         with patch.dict(os.environ, {"PHONE_NUMBER_PRICE_PAISE": ""}):
             self.assertEqual(plan_service.phone_number_price_paise(), 29_900)
         with patch.dict(os.environ, {"PHONE_NUMBER_PRICE_PAISE": "24900"}):
@@ -101,7 +101,7 @@ class LimitTests(unittest.TestCase):
     def test_ended_trial_falls_back_to_starter(self):
         ended = {"plan_code": "professional", "subscription_status": "expired"}
         with self.assertRaises(PlanLimitError):
-            plan_service.check_campaign_available(_db(ended, {"total": 1}), 42)
+            plan_service.check_campaign_available(_db(ended, {"total": 2}), 42)
 
     def test_bulk_calling_needs_pro(self):
         with self.assertRaises(PlanLimitError):
@@ -117,3 +117,17 @@ class LimitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApprovedPricingSnapshotTests(unittest.TestCase):
+    def test_paid_snapshot_preserves_old_seats_until_renewal(self):
+        row = {"plan_code":"pro","subscription_status":"active","pricing_snapshot":{"code":"pro","seat_limit":5,"campaign_limit":None}}
+        self.assertEqual(plan_service.limits_for_tenant(_db(row),42)["seat_limit"],5)
+        row["pricing_snapshot"] = None
+        self.assertEqual(plan_service.limits_for_tenant(_db(row),42)["seat_limit"],2)
+
+    def test_snapshot_cannot_grant_another_plan_or_an_unpaid_workspace(self):
+        row={"plan_code":"starter","subscription_status":"active","pricing_snapshot":{"code":"premium","seat_limit":99}}
+        self.assertEqual(plan_service.limits_for_tenant(_db(row),42)["seat_limit"],1)
+        row["subscription_status"]="expired"
+        self.assertEqual(plan_service.limits_for_tenant(_db(row),42)["seat_limit"],1)

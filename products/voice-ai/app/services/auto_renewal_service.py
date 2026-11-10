@@ -7,6 +7,7 @@ from app.services import razorpay_service as provider
 PLANS = {
     "starter": ("plan_TrgyiqOuaxcV4i", 149900, 176882),
     "pro": ("plan_Trh33gT9cPYDmZ", 499900, 589882),
+    "growth_2026": (None, 799900, 943882),
     "premium": ("plan_Trh3tgTKHZs2l1", 1299900, 1533882),
     "phone_number": ("plan_Trh4dQPdTlKzlt", 29900, 35282),
 }
@@ -87,6 +88,11 @@ def begin(db, admin, product, slot_id=None):
         elif org.get("subscription_status") == "active" and not paid_end:
             raise HTTPException(409, "Contact DigiDARA to confirm the first billing date for this workspace.")
     plan_id, expected_base, expected_total = PLANS[product]
+    if product == "growth_2026":
+        c.execute("SELECT razorpay_plan_id FROM plans WHERE code=%s AND is_active=TRUE", (product,))
+        plan_id = (c.fetchone() or {}).get("razorpay_plan_id")
+    if not plan_id:
+        raise HTTPException(503, "This recurring plan is not configured yet.")
     if int(base) != expected_base: raise HTTPException(409, "Recurring plan price needs review. No subscription was created.")
     remote = provider.fetch_plan(plan_id)
     item = remote.get("item") or {}

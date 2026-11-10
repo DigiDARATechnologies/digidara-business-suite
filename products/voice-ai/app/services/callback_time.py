@@ -9,6 +9,7 @@ now parsed here and handed to the model as a fact it must repeat exactly.
 from __future__ import annotations
 
 import re
+import calendar
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
@@ -28,7 +29,7 @@ _WEEKDAYS = (
 _RELATIVE = (
     (2, ("day after tomorrow", "நாளை மறுநாள்", "நாளன்னைக்கு")),
     (1, ("tomorrow", "நாளைக்கு", "நாளை", "நாளைக்")),
-    (0, ("today", "இன்னைக்கு", "இன்று", "இன்னிக்கு")),
+    (0, ("today", "இன்னைக்கு", "இன்று", "இன்னிக்கு", "இந்நிக்கு", "இன்னக்கி", "இன்னைக்கி", "இன்னைக்கே", "innaiku", "inniku")),
 )
 _TAMIL_NUMBERS = {
     "ஒரு": 1, "ஒன்று": 1, "ரெண்டு": 2, "இரண்டு": 2, "மூணு": 3, "மூன்று": 3,
@@ -42,6 +43,31 @@ _TIME_RE = re.compile(
     r"(\d{1,2})(?:[:.](\d{2}))?\s*(மணி|o'?clock|am(?![a-z])|pm(?![a-z])|a\.m|p\.m)", re.IGNORECASE,
 )
 _WORD_TIME_RE = re.compile(r"(" + "|".join(_TAMIL_NUMBERS) + r")\s*மணி")
+_MONTH_NAMES = {
+    name.casefold(): month for month in range(1, 13)
+    for name in (calendar.month_name[month], calendar.month_abbr[month])
+}
+_MONTH_NAMES.update({name: month for month, name in enumerate((
+    "ஜனவரி", "பிப்ரவரி", "மார்ச்", "ஏப்ரல்", "மே", "ஜூன்", "ஜூலை",
+    "ஆகஸ்ட்", "செப்டம்பர்", "அக்டோபர்", "நவம்பர்", "டிசம்பர்",
+), 1)})
+
+
+def _calendar_day(value: str, year: int) -> Optional[date]:
+    months = "|".join(re.escape(name) for name in sorted(_MONTH_NAMES, key=len, reverse=True))
+    for pattern in (
+        rf"(?<!\w)({months})\s+(\d{{1,2}})(?:st|nd|rd|th|ஆம்|ம்)?(?:\s+(20\d{{2}}))?",
+        rf"(?<!\w)(\d{{1,2}})(?:st|nd|rd|th|ஆம்|ம்)?\s+({months})(?:\s+(20\d{{2}}))?",
+    ):
+        found = re.search(pattern, value)
+        if found:
+            a, b, supplied_year = found.groups()
+            month, day = (_MONTH_NAMES[a], int(b)) if a in _MONTH_NAMES else (_MONTH_NAMES[b], int(a))
+            try:
+                return date(int(supplied_year or year), month, day)
+            except ValueError:
+                return None
+    return None
 
 
 @dataclass(frozen=True)
@@ -90,6 +116,8 @@ def parse_callback_slot(text: str, now: Optional[datetime] = None) -> Optional[C
                 ahead = (index - today.weekday()) % 7
                 day = today + timedelta(days=ahead or 7)
                 break
+    if day is None:
+        day = _calendar_day(value, today.year)
 
     hour = minute = None
     suffix = ""
@@ -116,8 +144,56 @@ def parse_callback_slot(text: str, now: Optional[datetime] = None) -> Optional[C
     return CallbackSlot(day=day, hour=hour, minute=minute or 0, part_of_day=part)
 
 
-def callback_slot_instruction(text: str, language: str, now: Optional[datetime] = None) -> str:
+def resolve_callback_slot(text: str, now: Optional[datetime] = None,
+                          conversation_history=()) -> Optional[CallbackSlot]:
     slot = parse_callback_slot(text, now)
+    # Only retain caller-provided values from the latest callback exchange.
+    # Never mine travel/event dates or another call's memory for callback slots.
+    prior = None
+    callback_exchange = False
+    for line in list(conversation_history)[-24:]:
+        if not isinstance(line, str) or not line.startswith(("user: ", "assistant: ")):
+            continue
+        words = line.split(": ", 1)[1]
+        if line.startswith("user: ") and words == text:
+            continue
+        callback_mentioned = bool(re.search(
+            r"callback|call back|call me|follow.up|கால்பேக்|கால்ப்|கால்.*(?:பண்ண|செய்)",
+            words, re.IGNORECASE,
+        ))
+        if callback_mentioned:
+            callback_exchange = True
+        elif line.startswith("assistant: ") and "?" in words and not re.search(
+            r"^(?:what time|which (?:day|date)|what day|எந்த நாள்|எந்த நேரம்|எத்தனை மணி)",
+            words.strip(), re.IGNORECASE,
+        ):
+            callback_exchange = False
+            prior = None
+        if callback_exchange and line.startswith("user: "):
+            heard = parse_callback_slot(words, now)
+            if heard:
+                prior = CallbackSlot(
+                    day=heard.day or (prior.day if prior else None),
+                    hour=heard.hour if heard.hour is not None else (prior.hour if prior and not heard.part_of_day else None),
+                    minute=heard.minute if heard.hour is not None else (prior.minute if prior else 0),
+                    part_of_day=heard.part_of_day or (prior.part_of_day if prior else None),
+                )
+            elif not callback_mentioned and len(words.split()) > 5:
+                callback_exchange = False
+                prior = None
+    if slot and prior and callback_exchange:
+        slot = CallbackSlot(
+            day=slot.day or prior.day,
+            hour=slot.hour if slot.hour is not None else (None if slot.part_of_day else prior.hour),
+            minute=slot.minute if slot.hour is not None else prior.minute,
+            part_of_day=slot.part_of_day or prior.part_of_day,
+        )
+    return slot
+
+
+def callback_slot_instruction(text: str, language: str, now: Optional[datetime] = None,
+                              conversation_history=()) -> str:
+    slot = resolve_callback_slot(text, now, conversation_history)
     if slot is None:
         return ""
     heard = slot.tamil() if language == "tamil" else slot.english()
@@ -127,9 +203,53 @@ def callback_slot_instruction(text: str, language: str, now: Optional[datetime] 
         "another day. "
     )
     if slot.day and (slot.hour is not None or slot.part_of_day):
-        rule += "Confirm it in one short sentence and do not ask for the time again."
+        rule += "Confirm it as the caller's preference in one short sentence and do not ask for the time again. Do not announce a booking disclaimer."
     elif slot.day:
         rule += "Ask once for the time on that day."
     else:
         rule += "Ask once which day."
     return rule
+
+
+def callback_preference_ack(text: str, language: str, conversation_history=(),
+                            now: Optional[datetime] = None, previous_answer: str = "") -> Optional[str]:
+    """Fast, grounded TTS for a pure callback preference, never an end gate.
+
+    Mixed questions, corrections, refusals and unsupported language fall back
+    to the model. No knowledge retrieval or live LLM is needed to repeat a
+    complete date/time the caller just supplied.
+    """
+    if "?" in text:
+        return None
+    if len(_TIME_RE.findall(text)) + len(_WORD_TIME_RE.findall(text)) > 1:
+        return None
+    if sum(any(word in text.casefold() for word in words) for _, words in _RELATIVE) > 1:
+        return None  # Ambiguous/multiple dates need model clarification.
+    if not re.search(r"callback|call back|call me|கால்பேக்|கால்ப்|கால்.*(?:பண்ண|செய்)",
+                     text + " " + previous_answer, re.IGNORECASE):
+        return None
+    tokens = re.findall(r"[a-z]+|[\u0b80-\u0bff]+", text.casefold())
+    allowed = {
+        "call", "me", "back", "callback", "please", "at", "on", "the", "to",
+        "team", "ask", "tell", "okay", "ok", "yes", "sure", "pm", "am",
+        "evening", "morning", "afternoon", "today", "tomorrow", "innaiku", "inniku",
+        "சரி", "ஓகே", "கால்", "கால்பண்ண", "பண்ண", "பண்ணுங்க", "பண்ணணும்",
+        "சொல்லுங்க", "இன்னைக்கு", "இந்நிக்கு", "இன்னிக்கு", "இன்று", "நாளை", "நாளைக்கு",
+        "மாலை", "காலை", "மணிக்கு", "மணி", "க்கு", "இன்னைக்கி", "இன்னக்கி",
+    }
+    allowed.update(w for _, words in _RELATIVE for w in words if " " not in w)
+    allowed.update(w for _, _, _, words in _WEEKDAYS for w in words if " " not in w)
+    allowed.update(_MONTH_NAMES)
+    if not tokens or any(t not in allowed for t in tokens):
+        return None
+    slot = resolve_callback_slot(text, now, conversation_history)
+    if not slot or not slot.day or slot.hour is None:
+        return None
+    current = (now or datetime.now(IST)).astimezone(IST)
+    if (slot.day, slot.hour, slot.minute) <= (current.date(), current.hour, current.minute):
+        return None  # Let the model clarify a past callback preference.
+    if language == "tamil":
+        return f"{slot.tamil()} பேசணும்னு கேட்டிருக்கீங்க, குறிச்சுக்கிட்டேன். அந்த நேரத்துல பேச தயாரா இருங்க."
+    if language == "english":
+        return f"Your preferred callback time is noted: {slot.english()}. Please be available then."
+    return None

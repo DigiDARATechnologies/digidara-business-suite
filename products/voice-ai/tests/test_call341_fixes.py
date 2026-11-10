@@ -39,7 +39,7 @@ class AcknowledgementTests(unittest.TestCase):
 
     def test_first_ok_still_offers_help(self):
         text = build_response_instruction("tamil", "சரி", previous_answer="Office address: Trichy.")
-        self.assertIn("வேற ஏதாவது தெரிஞ்சுக்கணுமா", text)
+        self.assertIn("A bare okay during an unfinished conversation does not end it", text)
 
 
 class FarewellTests(unittest.TestCase):

@@ -470,6 +470,13 @@ _LIVE_STATUSES = ("active", "authenticated", "pending", "halted")
 
 @router.post("/webhook", summary="Razorpay webhook receiver (signature-verified, not admin-gated)")
 async def razorpay_webhook(request: Request, db=Depends(get_db)):
+    result = await _apply_razorpay_webhook(request, db)
+    from app.services.billing_notifications import safe_enqueue
+    safe_enqueue(json.loads(await request.body()))
+    return result
+
+
+async def _apply_razorpay_webhook(request: Request, db=Depends(get_db)):
     raw_body = await request.body()
     signature = request.headers.get("X-Razorpay-Signature", "")
     if not razorpay_service.verify_webhook_signature(raw_body, signature):
@@ -559,10 +566,13 @@ async def razorpay_webhook(request: Request, db=Depends(get_db)):
                 "JOIN plans p ON p.code=%s "
                 "SET o.subscription_status='active', o.plan_code=%s, o.monthly_call_limit=p.monthly_call_limit, "
                 "    o.monthly_minute_limit=p.monthly_minute_limit, "
+                "    o.pricing_snapshot=CASE WHEN o.pricing_snapshot IS NOT NULL "
+                "      AND FROM_UNIXTIME(%s)>=CAST(JSON_UNQUOTE(JSON_EXTRACT(o.pricing_snapshot,'$.paid_until')) AS DATETIME) "
+                "      THEN NULL ELSE o.pricing_snapshot END, "
                 "    o.current_period_start=FROM_UNIXTIME(%s), o.current_period_end=FROM_UNIXTIME(%s) "
                 "WHERE o.id=%s",
                 (
-                    sub["plan_code"], sub["plan_code"],
+                    sub["plan_code"], sub["plan_code"], entity.get("current_start"),
                     entity.get("current_start"), entity.get("current_end"),
                     sub["tenant_id"],
                 ),
@@ -648,3 +658,20 @@ def subscription_button_checkout(body: AutoRenewalIn, admin: dict = Depends(curr
     except Exception:
         db.rollback()
         raise HTTPException(502, "Could not open checkout. Please try again later.") from None
+
+
+class BillingWhatsAppIn(BaseModel):
+    consent: bool = False
+
+@router.get("/whatsapp-notifications")
+def whatsapp_billing_settings(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services.billing_whatsapp import preferences
+    return preferences(db, admin['tenant_id'])
+
+@router.put("/whatsapp-notifications")
+def save_whatsapp_billing_settings(body: BillingWhatsAppIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services.billing_whatsapp import save_consent
+    try:
+        return save_consent(db, admin['tenant_id'], admin['id'], body.consent)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc

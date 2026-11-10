@@ -386,7 +386,8 @@ def finalize_call_log(
             (callback_details["time"],callback_details["timezone"],"requested",log["id"],log["tenant_id"]),
         )
     summary, quick_summary = build_call_summary(
-        analysis_dict, transcript or "", status, failure_reason
+        analysis_dict, transcript or "", status, failure_reason,
+        reference_date=callback_reference.date() if isinstance(callback_reference, datetime.datetime) else callback_reference,
     )
     if callback_details["status"] == "requested":
         callback_label = "Callback requested (not a booked appointment)"

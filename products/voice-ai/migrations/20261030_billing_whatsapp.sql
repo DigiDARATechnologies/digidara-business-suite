@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS billing_whatsapp_preferences (
+ tenant_id VARCHAR(64) PRIMARY KEY, phone VARCHAR(20) NULL, consent BOOLEAN NOT NULL DEFAULT FALSE,
+ cancel_requested BOOLEAN NOT NULL DEFAULT FALSE, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ consent_at DATETIME NULL, updated_by VARCHAR(64) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS billing_whatsapp_outbox (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id VARCHAR(64) NOT NULL,
+ dedupe_key CHAR(64) NOT NULL UNIQUE, template_name VARCHAR(100) NOT NULL, params_json TEXT NOT NULL,
+ recipient VARCHAR(20) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pending', attempts INT NOT NULL DEFAULT 0,
+ next_attempt_at DATETIME NOT NULL, last_error VARCHAR(100) NULL, message_id VARCHAR(255) NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, sent_at DATETIME NULL,
+ INDEX billing_wa_due(status,next_attempt_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

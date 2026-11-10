@@ -81,7 +81,8 @@ class Call360QualityTests(unittest.TestCase):
 
     def test_uninterrupted_acknowledgement_keeps_existing_behaviour(self):
         instruction = _validated_turn_instruction("Okay", "english", "The course has projects.")
-        self.assertIn("Anything else", instruction)
+        self.assertIn("Do not repeat a completed answer", instruction)
+        self.assertIn("A new question must be answered", instruction)
 
     def test_no_placeholder_callback_task_is_shown(self):
         for value in ("Call back on N/A to confirm joining date", "Call back on YYYY-MM-DD", "Follow up on null", "Callback on unknown"):

@@ -24,7 +24,8 @@ function planFeatures(plan: Plan): string[] {
     minutes ? `${minutes.toLocaleString("en-IN")} AI call minutes/mo (₹${rate}/min)` : `${plan.monthly_call_limit.toLocaleString("en-IN")} calls/mo`,
     plan.overage_paise_per_min ? `Extra minutes ₹${plan.overage_paise_per_min / 100}/min` : "",
     `${plan.seat_limit} team users`,
-    plan.campaign_limit == null ? "Unlimited campaigns & bulk calling" : `${plan.campaign_limit} campaign · no bulk calling`,
+    plan.campaign_limit == null ? "Unlimited campaigns" : `${plan.campaign_limit} campaigns`,
+    plan.code === "starter" ? "No bulk calling" : "Bulk calling included",
     "English + Tamil",
   ].filter(Boolean);
 }
@@ -73,7 +74,7 @@ export function PlanSubscriptionPanel() {
         key: data.razorpay_key_id,
         subscription_id: data.razorpay_subscription_id,
         name: "DigiDARA Technologies",
-        description: product === "phone_number" ? "Dedicated calling number - monthly auto-renewal" : `${product} plan - monthly auto-renewal`,
+        description: product === "phone_number" ? "Dedicated calling number - monthly auto-renewal" : `${plans.data?.find((plan) => plan.code === product)?.name || product} plan - monthly auto-renewal`,
         prefill: { name: user.full_name, email: user.email },
         theme: { color: "#0057c2" },
         handler: () => {
@@ -240,7 +241,7 @@ export function PlanSubscriptionPanel() {
       </div>
       {recurring && <div className="billing-notice" role="status">
         <strong>Auto-renewal: {recurring.status === "authenticated" ? "authorised" : recurring.status}</strong>
-        <p>{recurring.plan_code}{recurring.next_charge_at ? ` - Next scheduled billing: ${displayDate(recurring.next_charge_at)}` : " - Complete authorisation in Razorpay"}.
+        <p>{plans.data?.find((plan) => plan.code === recurring.plan_code)?.name || recurring.plan_code}{recurring.next_charge_at ? ` - Next scheduled billing: ${displayDate(recurring.next_charge_at)}` : " - Complete authorisation in Razorpay"}.
           {recurring.cancel_at_period_end ? " Renewal cancellation requested." : " Payment confirmation controls access; authorisation alone does not activate a plan."}</p>
         {recurring.status === "created" && <p>You can choose another plan above before completing authorisation.</p>}
         {recurring.status === "created" && <Button onClick={()=>continueRenewal()} disabled={resumeRenewal.isPending}>

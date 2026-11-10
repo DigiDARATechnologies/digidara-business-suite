@@ -46,7 +46,14 @@ class InstructionTests(unittest.TestCase):
 
     def test_wired_into_every_turn(self):
         source = inspect.getsource(openai_realtime._validated_turn_instruction)
-        self.assertIn("callback_slot_instruction(transcript, language)", source)
+        from unittest.mock import patch
+        with patch.object(openai_realtime, "callback_slot_instruction", return_value="SLOT CHECK") as slot:
+            instruction = openai_realtime._validated_turn_instruction("tomorrow at 10 am", "english", "What callback time works for you?")
+        self.assertIn("SLOT CHECK", instruction)
+        self.assertEqual(slot.call_args.args, ("tomorrow at 10 am", "english"))
+        with patch.object(openai_realtime, "callback_slot_instruction") as slot:
+            openai_realtime._validated_turn_instruction("What is included?", "english", "")
+        slot.assert_not_called()
 
 
 class SideFixTests(unittest.TestCase):

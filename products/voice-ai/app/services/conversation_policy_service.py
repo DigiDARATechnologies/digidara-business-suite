@@ -25,6 +25,22 @@ ENGLISH_STYLE_PROFILE = "natural_indian_english_phone_v2"
 TAMIL_STYLE_PROFILE = "natural_tamil_nadu_phone_v2"
 KNOWLEDGE_PROFILE = "relevant_turns_bilingual_v1"
 
+
+def build_call_repair_policy() -> str:
+    return (
+        "CONVERSATION REPAIR: If the caller says they cannot understand or feels interrupted, "
+        "briefly apologise, let them finish and restate the useful point simply. Never assert "
+        "the line is clear or promise to fix their audio. Ask only ONE focused question per turn. "
+        "Do not answer a line-check with another broad qualification menu. "
+        "Respect the caller's latest narrowed request instead of restarting the old package flow. "
+        "For example, if this workspace offers travel and the caller asks for flight tickets first/only, "
+        "retain known origin and destination, clarify a usable future departure date first, "
+        "then ask passenger count on the next turn; do not ask hotels/meals/package questions. "
+        "Say the team can help with booking, never imply you issued a ticket without a successful tool. "
+        "Do not repeat a completed recap when the caller agrees; move to the next missing useful detail "
+        "or close when they finish. Business facts and available actions must come from this workspace."
+    )
+
 _STOP_PHRASES = (
     "stop", "wait", "hold on", "let me speak", "listen", "one minute",
     "enough", "stop pannunga", "pothum", "oru nimisham", "konjam wait",
@@ -751,33 +767,16 @@ def build_response_instruction(
             )
         ) + number_rule
     if intent == "acknowledgement":
-        # Call 236 (2026-10-05): after "சரிங்க" the full office address was
-        # read out a second time -- the generic "answer the latest question"
-        # instruction made the model re-answer the previous one.
-        # Call 341 (2026-10-16): the AI asked "anything else?" and, after the
-        # caller's "ok", asked it again. Don't repeat a question just asked.
-        already_asked = bool(re.search(
-            r"வேற ஏதாவது|வேறு ஏதாவது|anything else|any other question", previous_answer or "", re.IGNORECASE,
-        ))
-        if language == "tamil":
-            if already_asked:
-                return "The caller acknowledged after anything else. Do not repeat the question or promise a callback. Say a brief neutral acknowledgement in Tamil; wait unless they clearly end the call."
-
-            return (
-                "Customer 'சரி/ok' மட்டும் சொல்லிருக்காங்க. நீ சொன்ன பதிலை திரும்ப "
-                "சொல்லாதே. 'வேற ஏதாவது தெரிஞ்சுக்கணுமா?' மாதிரி ஒரு short "
-                "sentence மட்டும் சொல்லு."
-            )
-        if already_asked:
-            return (
-                "The customer said ok after you already asked if they need anything else. "
-                "Do not ask it again; say one short closing sentence such as 'Great, our "
-                "Thank you.'"
-            )
         return (
-            "The customer acknowledged or answered your last question. If it requested consent or a detail, accept that answer and ask only the next missing detail. Otherwise, Do not repeat your "
-            "previous answer. Say one short sentence such as 'Anything else "
-            "you'd like to know?'"
+            "Interpret the acknowledgement using this call's actual conversation. Do not repeat a completed answer. "
+            "If it answers a pending question, accept it and ask only the next useful missing detail. "
+            "If a follow-up was agreed and recapped and the caller is closing with thanks, "
+            "call end_call silently; the separate farewell follows. Judge intent, not keywords. "
+            "Do not reopen qualification, repeat the recap, ask for optional callback details, "
+            "or repeatedly ask anything else. A bare okay during an unfinished conversation "
+            "does not end it; briefly acknowledge and listen. A new question must be answered. "
+            + ("Speak natural Tamil/Tanglish, never literal English policy text."
+               if language == "tamil" else "Use short natural English.")
         )
     if intent == "callback":
         correction = "Latest explicit correction replaces the old time: not today 6 PM, tomorrow 11 AM means tomorrow 11 AM. Confirm only the corrected value; ask if unclear. Do not repeat scheduling disclaimers or claim the callback is booked. "
