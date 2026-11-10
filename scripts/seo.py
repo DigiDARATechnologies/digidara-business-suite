@@ -152,7 +152,10 @@ def head_tags(site_key, prefix, route, page, url):
 
 
 def static_body(page):
-    parts = ['<main data-seo-static style="font-family:system-ui,sans-serif;max-width:860px;margin:0 auto;padding:32px 20px;line-height:1.6">',
+    # Crawler-readable copy of the page text. It is visually hidden (never painted), so visitors do not see an
+    # unstyled flash before React mounts and replaces #root; crawlers that do not run JavaScript still read it.
+    hidden = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap'
+    parts = [f'<main data-seo-static aria-hidden="true" style="{hidden}">',
              f'<h1>{esc(page["h1"])}</h1>', f'<p>{esc(page["summary"])}</p>']
     if page.get('points'):
         parts.append('<ul>' + ''.join(f'<li>{esc(p)}</li>' for p in page['points']) + '</ul>')
