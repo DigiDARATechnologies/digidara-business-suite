@@ -7,7 +7,7 @@ import { getLoginFailure, googleLogin, login } from "../api/auth";
 import { getErrorMessage } from "../api/client";
 import { Button } from "../components/ui/Button";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
-import digidaraLogoIcon from "../assets/digidara-logo-icon.png";
+import bizdaraLogo from "../assets/bizdara-logo.png";
 import "./Login.css";
 
 const LOGIN_LOCK_STORAGE_KEY = "digidara-login-lock";
@@ -155,7 +155,7 @@ function LoginForm() {
       </button>
       <section className="login-panel">
         <aside className="login-hero">
-          <div className="login-brand"><span><img src={digidaraLogoIcon} alt="DigiDARA Technologies" /></span><div><b>DigiDara AI</b><small>Voice Assistant</small></div></div>
+          <div className="login-brand"><span><img src={bizdaraLogo} alt="BizDARA" /></span><small>Voice AI Assistant</small></div>
           <div className="login-message">
             <span className="login-kicker">ENGLISH + TAMIL REALTIME AI</span>
             <h1>Human conversations.<br />AI-powered scale.</h1>
@@ -164,7 +164,7 @@ function LoginForm() {
           </div>
         </aside>
         <form className="login-form" onSubmit={submit}>
-          <div className="login-form-head"><span className="login-mobile-logo"><img src={digidaraLogoIcon} alt="DigiDARA Technologies" /></span><h2>Welcome back</h2><p>Sign in to continue to your voice operations workspace.</p></div>
+          <div className="login-form-head"><span className="login-mobile-logo"><img src={bizdaraLogo} alt="BizDARA Voice AI Assistant" /></span><h2>Welcome back</h2><p>Sign in to continue to your voice operations workspace.</p></div>
           <div className="login-fields">
             <GoogleSignInButton onCredential={handleGoogleCredential} text="signin_with" dark={dark} />
             <div className="login-divider"><span>or sign in with workspace ID</span></div>

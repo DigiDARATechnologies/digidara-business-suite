@@ -21,3 +21,10 @@
 .login-success { margin: 0; padding: 12px 14px; border-radius: 10px; background: #ecfdf5; color: #065f46; font-size: 14px; }
 /* Edge/IE draw their own reveal (eye) and clear buttons inside password boxes; ours already has an eye toggle. */
 input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}
+
+/* Shared BizDARA wordmark on desktop and mobile sign-in. */
+.login-brand{align-items:flex-start;flex-direction:column;gap:8px}
+.login-brand>span{width:250px;max-width:100%;height:auto;padding:14px 18px}
+.login-brand>span img{display:block;height:auto;width:100%}
+.login-brand small{margin:0;font-size:13px}
+@media(max-width:480px){.login-mobile-logo{width:200px;max-width:100%;height:auto;padding:12px 14px}.login-mobile-logo img{display:block;width:100%;height:auto}}
