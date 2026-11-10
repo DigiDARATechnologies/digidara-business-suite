@@ -4,8 +4,8 @@ Pushes to `product/business-landing` run `.github/workflows/business-landing.yml
 Pull requests build and test only; manual dispatch deploys only on that branch.
 
 The existing self-hosted runner builds branch pushes; hosted runners handle pull requests. It builds all six sites with Node 22 and pinned lockfiles, prepares
-company routes and uploads the verified artifact. The digidara-test runner downloads
-that artifact and invokes the root-owned `/usr/local/bin/deploy-business-landing.py`.
+company routes and tests them, then, in the same job on the digidara-test runner (no GitHub artifact upload),
+invokes the root-owned `/usr/local/bin/deploy-business-landing.py` on the built `dist` folder.
 No API keys, SSH secrets, backend restarts or Nginx reloads are needed.
 
 The helper validates the commit, fixed artifact directory, files and assets; serializes

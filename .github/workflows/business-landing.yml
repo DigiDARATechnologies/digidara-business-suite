@@ -8,9 +8,16 @@ on:
 permissions:
   contents: read
 jobs:
+  # One job on the server runner: build, validate, then deploy from the same workspace.
+  # The root-owned deploy helper reads $GITHUB_WORKSPACE/dist directly, so the build is
+  # never uploaded to GitHub artifact storage (that upload failed when storage was full).
+  # Pull requests run the same build and tests on a hosted runner and never deploy.
   build:
     runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","digidara-test"]') }}
-    timeout-minutes: 15
+    timeout-minutes: 25
+    concurrency:
+      group: business-landing-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,30 +34,11 @@ jobs:
         run: python3 scripts/prepare-release.py "$GITHUB_SHA"
       - name: Test release validation
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
-      - uses: actions/upload-artifact@v4
-        with:
-          name: business-landing
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
-  deploy:
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/product/business-landing'
-    runs-on: [self-hosted, digidara-test]
-    timeout-minutes: 10
-    concurrency:
-      group: business-landing-deploy
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: business-landing
-          path: dist
       - name: Deploy with health checks and rollback
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/product/business-landing'
         run: sudo /usr/local/bin/deploy-business-landing.py "$GITHUB_SHA" "$GITHUB_WORKSPACE/dist"
       - name: Summary
-        if: always()
+        if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/product/business-landing'
         run: |
           echo "## Business landing deployment" >> "$GITHUB_STEP_SUMMARY"
           echo "- Requested commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
