@@ -5,7 +5,7 @@ import { isKnowledgeBaseOwner } from "../../utils/workspace";
 import { isAgent } from "../../utils/role";
 import { allows, useMyPermissions } from "../../api/permissions";
 import { usePlatformAccess } from "../../api/platform";
-import bizdaraLogo from "../../assets/bizdara-logo.png";
+import { VoiceBrand } from "../VoiceBrand";
 
 const groups = [
   // perm: the Settings > Permissions page an agent needs ("view", or "use" for Playground).
@@ -24,10 +24,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav className="sidebar-navigation flex h-full flex-col">
       <div className="mb-8 px-2">
-        <div className="overflow-hidden rounded-lg bg-white px-3 py-3 shadow-sm">
-          <img src={bizdaraLogo} alt="BizDARA Voice AI Assistant" className="block h-10 w-full object-contain" />
-        </div>
-        <p className="mt-2 text-xs font-semibold text-slate-500">Voice AI Assistant</p>
+        <VoiceBrand onDark />
       </div>
       <div className="nav-groups">
         {groups.map(([name,links]:any) => [name, links.filter((link:any) => (!link.digidaraOnly || showDigidaraOnlyLinks) && (!link.platformOnly || platformAccess.data?.allowed === true) && (!agent || agentMay(link)))] as [string, any[]]).filter(([, visible]) => visible.length > 0).map(([name,links]) => <section key={name}><small>{name}</small>{links.map((link:any) => (

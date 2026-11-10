@@ -3899,3 +3899,7 @@ Validation: source credential-pattern scan found no matches; frontend npm ci and
 ## 2026-11-10 - Login branding and browser icon
 Replaced old DigiDARA login logo/name with the existing BizDARA wordmark and Voice AI Assistant subtitle. Updated desktop/mobile logo sizing without changing login behavior. Added a compact SVG brand symbol as the global favicon and updated the document title. npm production build and git diff --check passed; initial build invocation from repository root had no build script and was rerun from products/voice-ai. No backend, secrets or billing changes.
 Previous sync CI run42762417651 attempt1 exited139; three runner-environment reproductions and attempt2 passed without a runtime change. Attempt2 deployment completed successfully, commit845c8fd, containers healthy and public health200; synced runtime modules imported and catalogue verified. The intermittent first native-process crash was not reproduced or root-caused.
+
+
+## 2026-11-10 - Voice AI product logo without a background panel
+User clarified to use the BIZDARA Voice AI product mark from https://bizdara.com/voiceai and leave the browser icon unchanged. Reused the public landing-page SVG phone-bubble paths and product lettering as a shared accessible VoiceBrand component in login (desktop/mobile) and sidebar. Removed white background containers; light lettering on dark panels preserves contrast and mobile follows theme ink. No raster generation or authentication changes. Production build and diff whitespace checks passed; favicon/index unchanged in this commit.

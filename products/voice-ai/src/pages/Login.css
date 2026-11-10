@@ -28,3 +28,7 @@ input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}
 .login-brand>span img{display:block;height:auto;width:100%}
 .login-brand small{margin:0;font-size:13px}
 @media(max-width:480px){.login-mobile-logo{width:200px;max-width:100%;height:auto;padding:12px 14px}.login-mobile-logo img{display:block;width:100%;height:auto}}
+
+.login-brand>span,.login-mobile-logo{background:transparent;border:0;border-radius:0;box-shadow:none}
+
+.login-brand>.voice-brand{width:auto;padding:0;display:inline-flex}.login-mobile-logo{padding:0}
