@@ -32,3 +32,26 @@ input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}
 .login-brand>span,.login-mobile-logo{background:transparent;border:0;border-radius:0;box-shadow:none}
 
 .login-brand>.voice-brand{width:auto;padding:0;display:inline-flex}.login-mobile-logo{padding:0}
+
+/* Let the form shrink below the Google widget's intrinsic width. */
+.login-page,.login-panel,.login-form,.login-fields,.login-form-head{min-width:0;max-width:100%}
+.login-panel{grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr)}
+.login-form,.login-fields>label,.google-signin-button{min-width:0}
+.google-signin-button{width:100%;max-width:100%}
+.login-divider>span{min-width:0;text-align:center}
+.login-divider:before,.login-divider:after{min-width:12px}
+.login-options{flex-wrap:wrap;gap:12px}
+@media(max-width:850px){.login-panel{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){
+ .login-page{padding:64px 12px 20px;align-content:start}
+ .login-panel{width:100%;min-height:0}
+ .login-form{padding:24px 20px;min-height:0}
+ .login-mobile-logo{width:auto;margin-bottom:24px}
+ .login-mobile-logo .voice-brand>svg{width:48px;height:48px}
+ .login-mobile-logo .voice-brand__company{font-size:13px}
+ .login-mobile-logo .voice-brand__product{font-size:27px}
+ .login-fields{gap:18px;margin-top:26px}
+ .login-fields input{font-size:16px}
+ .login-divider{gap:8px;font-size:10px;letter-spacing:0}
+ .login-options{font-size:12px}
+}

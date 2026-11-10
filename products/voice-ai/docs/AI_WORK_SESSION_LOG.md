@@ -3903,3 +3903,7 @@ Previous sync CI run42762417651 attempt1 exited139; three runner-environment rep
 
 ## 2026-11-10 - Voice AI product logo without a background panel
 User clarified to use the BIZDARA Voice AI product mark from https://bizdara.com/voiceai and leave the browser icon unchanged. Reused the public landing-page SVG phone-bubble paths and product lettering as a shared accessible VoiceBrand component in login (desktop/mobile) and sidebar. Removed white background containers; light lettering on dark panels preserves contrast and mobile follows theme ink. No raster generation or authentication changes. Production build and diff whitespace checks passed; favicon/index unchanged in this commit.
+
+
+## 2026-11-10 - Mobile login overflow
+Screenshot showed the form and Google button clipped at the right edge. Fixed intrinsic grid sizing with minmax(0,...) and min-width:0, responsive Google SDK button width measured from its container via ResizeObserver, and mobile spacing/logo sizing, readable input font and wrapping action links. Google retry timer/observer cleaned up on unmount. Production build passed after correcting a browser timer number type. Headless Chrome tested viewport widths320/360/390/430/768/1280 with mocked Google SDK rendering using the actual component width options: document width equalled viewport, zero clipped input/submit/forgot controls. Screenshot at390px visually reviewed. No login/payment behavior changed; no live Google credential or payment request submitted.

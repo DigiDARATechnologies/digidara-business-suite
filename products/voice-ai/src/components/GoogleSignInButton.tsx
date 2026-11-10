@@ -41,14 +41,19 @@ export function GoogleSignInButton({ onCredential, text = "signin_with", dark = 
 
     let cancelled = false;
     let attempts = 0;
+    let lastWidth = 0;
+    let retryTimer: number | undefined;
 
     function render() {
       if (cancelled || !containerRef.current) return;
       if (!window.google?.accounts?.id) {
         // The GSI script loads async; retry briefly until it's ready.
-        if (attempts++ < 40) window.setTimeout(render, 100);
+        if (attempts++ < 40) retryTimer = window.setTimeout(render, 100);
         return;
       }
+      const width = Math.min(320, Math.floor(containerRef.current.clientWidth));
+      if (width < 200 || width === lastWidth) return;
+      lastWidth = width;
       window.google.accounts.id.initialize({
         client_id: clientId as string,
         callback: (response) => onCredential(response.credential),
@@ -59,13 +64,17 @@ export function GoogleSignInButton({ onCredential, text = "signin_with", dark = 
         size: "large",
         text,
         shape: "rectangular",
-        width: 320,
+        width,
       });
     }
 
+    const observer = new ResizeObserver(render);
+    observer.observe(containerRef.current);
     render();
     return () => {
       cancelled = true;
+      observer.disconnect();
+      window.clearTimeout(retryTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dark, text]);
@@ -75,3 +84,4 @@ export function GoogleSignInButton({ onCredential, text = "signin_with", dark = 
 
   return <div ref={containerRef} className="google-signin-button" />;
 }
+
