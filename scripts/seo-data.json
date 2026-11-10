@@ -31,7 +31,7 @@
             ["What is BizDARA?", "BizDARA is an AI business suite from DigiDARA Technologies. It combines website, WhatsApp, Instagram and Messenger chatbots, English and Tamil Voice AI calling, and an AI CRM so businesses can respond to customers instantly and follow up on every lead."],
             ["Who is BizDARA for?", "BizDARA is built for small and growing businesses in India, such as retail and e-commerce, real estate, clinics, schools and training institutes, agencies, restaurants, insurance and finance firms, and startups."],
             ["Does BizDARA support Tamil?", "Yes. BizDARA Voice AI holds natural phone conversations in both English and Tamil."],
-            ["Can I try BizDARA before paying?", "Yes. BizDARA AI CRM includes a 7-day free trial with every Platinum feature, and BizDARA Voice AI has a free trial you can run with your own leads."],
+            ["Can I try BizDARA before paying?", "Yes. BizDARA AI CRM includes a 7-day free trial with every Premium feature, and BizDARA Voice AI has a free trial you can run with your own leads."],
             ["How do I contact BizDARA?", "Email support@digidaratechnologies.com or call +91 95004 06945. See the contact page at https://bizdara.com/contact."]
           ]
         },
@@ -64,10 +64,10 @@
         },
         "pricing": {
           "title": "BizDARA Pricing | Plans for Every AI Product",
-          "description": "Simple BizDARA pricing: pick the product you need and pay only for that. AI CRM from ₹799 per license per month and Voice AI Pro at ₹4,999 per month.",
+          "description": "Simple BizDARA pricing: pick the product you need and pay only for that. AI CRM from ₹799 per license per month and Voice AI from ₹1,499 per month.",
           "h1": "Simple pricing for every product",
-          "summary": "Each BizDARA product has its own plans and a free trial. AI CRM starts at ₹799 per license per month (excluding 18% GST) and Voice AI Pro is ₹4,999 per month.",
-          "points": ["AI CRM: Basic ₹799, Pro ₹1,599, Platinum ₹2,799 per license per month", "Voice AI: free trial, Pro ₹4,999 per month, custom Enterprise", "7-day CRM trial with every Platinum feature"],
+          "summary": "Each BizDARA product has its own plans and a free trial. AI CRM starts at ₹799 per license per month (excluding 18% GST) and Voice AI starts at ₹1,499 per month.",
+          "points": ["AI CRM: Basic ₹799, Pro ₹2,499, Premium ₹4,999 per license per month", "Voice AI: Starter ₹1,499, Pro ₹4,999, Growth ₹7,999, Premium ₹12,999 per month; 14-day free trial", "7-day CRM trial with every Premium feature"],
           "links": [["CRM pricing", "/crm/pricing"], ["Voice AI pricing", "/voiceai/pricing"], ["Contact sales", "/contact"]],
           "priority": "0.9", "changefreq": "weekly"
         },
@@ -131,7 +131,7 @@
         "name": "BizDARA AI CRM",
         "category": "BusinessApplication",
         "description": "BizDARA AI CRM keeps every lead, conversation and follow-up in one visual pipeline, with WhatsApp and email campaigns, AI lead scoring, AI follow-ups and workflow automations.",
-        "offers": [["Basic", "799"], ["Pro", "1599"], ["Platinum", "2799"]],
+        "offers": [["Basic", "799"], ["Pro", "2499"], ["Premium", "4999"]],
         "offerNote": "Price per CRM user license per month, excluding 18% GST. 7-day free trial."
       },
       "pages": {
@@ -140,7 +140,7 @@
           "description": "BizDARA AI CRM captures every lead, scores it with AI, follows up on WhatsApp and email, and shows your pipeline in one place. 7-day free trial. From ₹799.",
           "h1": "Every lead is a person. Don't let them slip away.",
           "summary": "BizDARA CRM gathers your leads, conversations and follow-ups in one calm place. Visual pipeline, tasks and reminders, WhatsApp and email campaigns, AI lead classification and scoring, AI follow-ups and workflow automations for growing teams.",
-          "points": ["Visual lead pipeline and customer records", "WhatsApp and email campaigns from the same record", "AI lead classification, scoring and follow-ups", "AI Chat: ask your CRM in plain language (Platinum)", "7-day free trial with every Platinum feature", "Plans from ₹799 per license per month, excluding 18% GST"],
+          "points": ["Visual lead pipeline and customer records", "WhatsApp and email campaigns from the same record", "AI lead classification, scoring and follow-ups", "AI Chat: ask your CRM in plain language (Premium)", "7-day free trial with every Premium feature", "Plans from ₹799 per license per month, excluding 18% GST"],
           "links": [["Features", "/crm/features"], ["Pricing", "/crm/pricing"], ["How it works", "/crm/how-it-works"], ["Integrations", "/crm/integrations"], ["Use cases", "/crm/use-cases"], ["Security", "/crm/security"], ["Help", "/crm/help"]],
           "faqs": "crm", "priority": "0.9", "changefreq": "weekly"
         },
@@ -149,16 +149,16 @@
           "description": "Explore BizDARA CRM features: visual pipeline, tasks and reminders, WhatsApp and email campaigns, AI lead scoring, AI follow-ups, automations and reports.",
           "h1": "Turn conversations into customers, with care",
           "summary": "Capture every enquiry, nurture every relationship and grow with a CRM that feels like a helpful teammate: pipeline, tasks, reminders, calendar, campaigns, AI scoring, AI follow-ups, automations, roles and reports.",
-          "points": ["Visual pipeline from New to Won", "Tasks, reminders and calendar", "WhatsApp and email campaigns", "AI lead classification and scoring", "Workflow automations (10 on Pro, 50 on Platinum)", "Reports and dashboards", "Custom roles and permissions (Platinum)"],
+          "points": ["Visual pipeline from New to Won", "Tasks, reminders and calendar", "WhatsApp and email campaigns", "AI lead classification and scoring", "Workflow automations (10 on Pro, 50 on Premium)", "Reports and dashboards", "Custom roles and permissions (Premium)"],
           "links": [["Pricing", "/crm/pricing"], ["Integrations", "/crm/integrations"]],
           "priority": "0.8", "changefreq": "monthly"
         },
         "pricing": {
           "title": "BizDARA CRM Pricing | From ₹799 per User, 7 Days Free",
-          "description": "BizDARA CRM pricing: Basic ₹799, Pro ₹1,599 and Platinum ₹2,799 per license per month (excl. 18% GST). Every workspace starts with a 7-day free trial.",
+          "description": "BizDARA CRM pricing: Basic ₹799, Pro ₹2,499 and Premium ₹4,999 per license per month (excl. 18% GST). Every workspace starts with a 7-day free trial.",
           "h1": "Simple per-user pricing, 7 days free",
-          "summary": "Every new BizDARA CRM workspace starts with a 7-day trial that includes all Platinum features. Choose Basic, Pro or Platinum when you are ready and pay only for the people who use the CRM.",
-          "points": ["Basic ₹799 per license per month: pipeline, tasks, reports, 1 lead source", "Pro ₹1,599: adds WhatsApp and email campaigns, AI scoring and follow-ups, 10 automations, 3 lead sources", "Platinum ₹2,799: adds AI Chat, custom roles, 50 automations, 10 lead sources, priority support", "Prices exclude 18% GST; annual billing (12 months for the price of 10) on request"],
+          "summary": "Every new BizDARA CRM workspace starts with a 7-day trial that includes all Premium features. Choose Basic, Pro or Premium when you are ready and pay only for the people who use the CRM.",
+          "points": ["Basic ₹799 per license per month: pipeline, tasks, reports, 1 lead source", "Pro ₹2,499: adds WhatsApp and email campaigns, AI scoring and follow-ups, 10 automations, 3 lead sources", "Premium ₹4,999: adds AI Chat, custom roles, 50 automations, 10 lead sources, priority support", "Enterprise: contact us for tailored pricing. Everything in Premium plus custom integrations, advanced security, data migration, enterprise limits, dedicated setup and priority support", "Prices exclude 18% GST; annual billing (12 months for the price of 10) on request"],
           "links": [["Features", "/crm/features"], ["Contact sales", "/crm/contact"]],
           "faqs": "crm", "priority": "0.9", "changefreq": "weekly"
         },
@@ -230,16 +230,16 @@
         "name": "BizDARA Voice AI",
         "category": "BusinessApplication",
         "description": "BizDARA Voice AI makes real outbound phone calls in English and Tamil, qualifies leads, answers questions from your approved knowledge base and records every call with transcript, summary and interest score.",
-        "offers": [["Pro", "4999"]],
-        "offerNote": "Per month. Free trial available; Enterprise plans are custom."
+        "offers": [["Starter", "1499"], ["Pro", "4999"], ["Growth", "7999"], ["Premium", "12999"]],
+        "offerNote": "Per month, excluding GST. 14-day free trial with 30 AI call minutes."
       },
       "pages": {
         "": {
           "title": "BizDARA Voice AI | AI Calling in English & Tamil",
-          "description": "BizDARA Voice AI makes real phone calls in English and Tamil, qualifies leads, honours do-not-call lists and scores every call. Start free; Pro ₹4,999/month.",
+          "description": "BizDARA Voice AI makes real phone calls in English and Tamil, qualifies leads, honours do-not-call lists and scores every call. Plans from ₹1,499/month.",
           "h1": "AI that makes real phone calls, in English and Tamil",
           "summary": "Upload your leads, write the campaign goal and add your product details. BizDARA Voice AI calls them in English or Tamil, answers questions from approved information, and gives you a recording, transcript, summary and interest score for every call.",
-          "points": ["Real two-way phone conversations in English and Tamil", "Automatic do-not-call checks before every call", "Knowledge base and custom scripts so answers stay accurate", "Recording, transcript, summary and 0-100 interest score per call", "Launch your first campaign within a day", "Free trial; Pro ₹4,999 per month"],
+          "points": ["Real two-way phone conversations in English and Tamil", "Automatic do-not-call checks before every call", "Knowledge base and custom scripts so answers stay accurate", "Recording, transcript, summary and 0-100 interest score per call", "Launch your first campaign within a day", "14-day free trial with 30 AI call minutes", "Plans from ₹1,499 per month"],
           "links": [["Features", "/voiceai/features"], ["Pricing", "/voiceai/pricing"], ["Languages", "/voiceai/languages"], ["How it works", "/voiceai/how-it-works"], ["Use cases", "/voiceai/use-cases"], ["Security", "/voiceai/security"], ["Help", "/voiceai/help"]],
           "faqs": "voiceai", "priority": "0.9", "changefreq": "weekly"
         },
@@ -253,11 +253,11 @@
           "priority": "0.8", "changefreq": "monthly"
         },
         "pricing": {
-          "title": "BizDARA Voice AI Pricing | Free Trial, Pro ₹4,999/month",
-          "description": "Voice AI pricing: start free with your own leads, move to Pro at ₹4,999 per month with included AI call minutes, or talk to us about Enterprise.",
+          "title": "BizDARA Voice AI Pricing | Plans from ₹1,499/month",
+          "description": "Voice AI pricing: Starter ₹1,499, Pro ₹4,999, Growth ₹7,999 and Premium ₹12,999 per month, by AI call minutes. 14-day free trial.",
           "h1": "Simple pricing that grows with your calls",
-          "summary": "Start free with your own leads. Move to a monthly plan when you are ready, with AI call minutes included each month, extra minute packs and an optional dedicated calling number at ₹299 per month.",
-          "points": ["Free trial: first campaign, English and Tamil, recordings and scoring", "Pro ₹4,999 per month: included AI minutes, unlimited campaigns, multiple users", "Enterprise: custom volumes, roles and support", "Dedicated calling number ₹299 per month"],
+          "summary": "Start with a 14-day free trial and 30 AI call minutes, then pick a monthly plan by minutes. Extra minutes cost ₹7.50 to ₹9 depending on the plan, and a dedicated calling number is ₹299 per month. Prices exclude GST.",
+          "points": ["Starter ₹1,499 per month: 200 AI call minutes, 1 team user, 2 campaigns", "Pro ₹4,999: 700 minutes, 2 team users, 10 campaigns, bulk calling", "Growth ₹7,999: 1,150 minutes, 3 team users, unlimited campaigns", "Premium ₹12,999: 1,900 minutes, 3 team users, unlimited campaigns", "Extra minute packs: 100 for ₹900, 500 for ₹4,000, 1,000 for ₹7,500", "Dedicated calling number ₹299 per month"],
           "links": [["Features", "/voiceai/features"], ["Contact", "/voiceai/contact"]],
           "faqs": "voiceai", "priority": "0.9", "changefreq": "weekly"
         },

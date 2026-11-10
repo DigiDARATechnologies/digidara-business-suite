@@ -30,7 +30,7 @@ const steps = [
 ];
 
 const strip = [
-  { icon: <IconBolt size={22} />, b: "7-day free trial", s: "Every Platinum feature" },
+  { icon: <IconBolt size={22} />, b: "7-day free trial", s: "Every Premium feature" },
   { icon: <IconBrandWhatsapp size={22} />, b: "WhatsApp built in", s: "Personal and bulk messages" },
   { icon: <IconRobot size={22} />, b: "AI assistant", s: "Ask your CRM anything" },
   { icon: <IconShieldCheck size={22} />, b: "Your data, your rules", s: "Role-based access" },
@@ -225,7 +225,7 @@ export default function Landing() {
       {/* PRICING */}
       <section className="cx-sec cx-soft" id="pricing">
         <div className="cx-wrap">
-          <SectionHead kicker="Pricing" title={<>Start free for 7 days. <em>Pay per user.</em></>} sub="Every trial includes all Platinum features. Prices exclude 18% GST." />
+          <SectionHead kicker="Pricing" title={<>Start free for 7 days. <em>Pay per user.</em></>} sub="Every trial includes all Premium features. Prices exclude 18% GST." />
           <PricingCards compact />
           <p className="cx-more-row">
             <a className="cx-more" href={href("pricing")}>Compare plans in detail <IconArrowRight size={16} /></a>

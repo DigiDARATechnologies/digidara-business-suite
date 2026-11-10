@@ -5,7 +5,7 @@ import {
   Instagram, Linkedin, Twitter, Youtube,
 } from "lucide-react";
 import { CtaBand, INDUSTRIES, Layout, PageHero, SectionHead, go, href } from "./site";
-import { COMPARE, FAQS, PLANS } from "./content";
+import { COMPARE, FAQS, PLANS, TRIAL } from "./content";
 
 /* ── shared bits ──────────────────────────────────────────────────── */
 export function Faq({ items = FAQS, first = 0 }: { items?: { q: string; a: string }[]; first?: number | null }) {
@@ -31,9 +31,7 @@ export function PricingCards({ compact = false }: { compact?: boolean }) {
           <h3>{p.name}</h3>
           <p className="vx-plan-desc">{p.desc}</p>
           <div className="vx-price"><b>{p.price}</b><span>{p.unit}</span></div>
-          {p.name === "Enterprise"
-            ? <a className="vx-btn vx-btn-outline vx-btn-lg" href={href("contact")}>{p.cta}</a>
-            : <button className={`vx-btn ${p.popular ? "vx-btn-primary" : "vx-btn-outline"} vx-btn-lg`} onClick={() => go("/login")}>{p.cta} <ArrowRight size={17} /></button>}
+          <button className={`vx-btn ${p.popular ? "vx-btn-primary" : "vx-btn-outline"} vx-btn-lg`} onClick={() => go("/login")}>{p.cta} <ArrowRight size={17} /></button>
           <ul>{p.features.slice(0, compact ? 4 : 99).map((f) => <li key={f}><Check size={16} />{f}</li>)}</ul>
         </article>
       ))}
@@ -46,17 +44,17 @@ export function PricingPage() {
   const cell = (v: boolean | string) => (v === true ? <Check size={18} className="yes" /> : v === false ? <Minus size={18} className="no" /> : <span>{v}</span>);
   return (
     <Layout title="Pricing">
-      <PageHero eyebrow="Pricing" title={<>Simple pricing that grows <em>with your calls.</em></>} lead="Start free with your own leads. Move to a monthly plan when you are ready — no hidden set-up fees, and you can add minutes whenever you need them." />
-      <section className="vx-sec vx-tight"><div className="vx-wrap"><PricingCards /><p className="vx-note">Prices are in Indian rupees. The final amount is always shown at checkout, and the minutes included in your plan are visible in your Voice AI console.</p></div></section>
+      <PageHero eyebrow="Pricing" title={<>Simple pricing that grows <em>with your calls.</em></>} lead={`Start with a ${TRIAL.days}-day free trial and ${TRIAL.minutes} AI call minutes. Then pick a monthly plan by minutes — no hidden set-up fees, and you can add minutes whenever you need them.`} />
+      <section className="vx-sec vx-tight"><div className="vx-wrap"><PricingCards /><p className="vx-note">Prices are per month in Indian rupees and exclude GST. The final amount is always shown at checkout, and the minutes included in your plan are visible in your Voice AI console.</p></div></section>
 
       <section className="vx-sec vx-soft">
         <div className="vx-wrap">
           <SectionHead kicker="Add-ons" title={<>Pay only for <em>what you add.</em></>} sub="Need more minutes or your own number? Add them without changing plan." />
           <div className="vx-grid3">
             {[
-              { icon: <Clock size={22} />, tone: "blue", title: "Extra minute packs", body: "One-time packs that are added to this month’s minutes. Bigger packs cost less per minute.", tag: "One-time" },
+              { icon: <Clock size={22} />, tone: "blue", title: "Extra minute packs", body: "One-time packs added to this month’s minutes: 100 minutes for ₹900, 500 for ₹4,000 or 1,000 for ₹7,500. Bigger packs cost less per minute.", tag: "From ₹900" },
               { icon: <Phone size={22} />, tone: "violet", title: "Dedicated calling number", body: "Call from your own number so customers recognise you. Renews monthly and can be cancelled.", tag: "₹299 / month" },
-              { icon: <Users size={22} />, tone: "green", title: "More team users", body: "Add counsellors, callers or managers to the same workspace with role-based permissions.", tag: "On request" },
+              { icon: <Users size={22} />, tone: "green", title: "Team users", body: "Starter includes 1 user, Pro 2, and Growth and Premium 3, each with role-based permissions for callers and managers.", tag: "Per plan" },
             ].map((a, i) => (
               <article key={a.title} className="vx-card vx-reveal" style={{ transitionDelay: `${i * 80}ms` }}>
                 <span className={`vx-ico vx-tone-${a.tone}`}>{a.icon}</span>
@@ -73,8 +71,8 @@ export function PricingPage() {
           <SectionHead kicker="Compare plans" title={<>Everything, <em>side by side.</em></>} />
           <div className="vx-table-wrap vx-reveal">
             <table className="vx-table">
-              <thead><tr><th>Feature</th><th>Free trial</th><th className="hl">Pro</th><th>Enterprise</th></tr></thead>
-              <tbody>{COMPARE.map(([f, a, b, c]) => <tr key={f}><td>{f}</td><td>{cell(a)}</td><td className="hl">{cell(b)}</td><td>{cell(c)}</td></tr>)}</tbody>
+              <thead><tr><th>Feature</th><th>Starter</th><th className="hl">Pro</th><th>Growth</th><th>Premium</th></tr></thead>
+              <tbody>{COMPARE.map(([f, a, b, c, d]) => <tr key={f}><td>{f}</td><td>{cell(a)}</td><td className="hl">{cell(b)}</td><td>{cell(c)}</td><td>{cell(d)}</td></tr>)}</tbody>
             </table>
           </div>
         </div>

@@ -56,7 +56,7 @@
 .vx-ico-t { background: color-mix(in srgb, var(--t, #2563eb) 12%, #fff); color: var(--t, #2563eb); }
 
 /* ── Pricing ── */
-.vx-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: stretch; }
+.vx-plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .vx-plan { position: relative; display: flex; flex-direction: column; padding: 34px 30px; border-radius: 26px; background: #fff; border: 1px solid var(--line); transition: transform .25s, box-shadow .25s; }
 .vx-plan:hover { transform: translateY(-6px); box-shadow: 0 34px 60px -34px rgba(11,27,77,.4); }
 .vx-plan.popular { border: 2px solid #2563eb; box-shadow: 0 40px 70px -36px rgba(37,99,235,.55); background: linear-gradient(180deg, #f5f8ff, #fff 40%); }
@@ -71,6 +71,11 @@
 .vx-plan li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; color: #334155; }
 .vx-plan li svg { flex-shrink: 0; margin-top: 3px; color: #16a34a; }
 .vx-plans.compact .vx-plan-desc { min-height: 0; }
+.vx-plans .vx-plan { padding: 30px 22px; }
+.vx-plans .vx-price { flex-wrap: wrap; row-gap: 4px; }
+.vx-plans .vx-price b { font-size: 36px; }
+.vx-plans .vx-price span { font-size: 13.5px; }
+.vx-plans .vx-plan li { font-size: 14px; }
 .vx-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 22px; background: #fff; }
 .vx-table { width: 100%; border-collapse: collapse; min-width: 640px; }
 .vx-table th, .vx-table td { padding: 16px 20px; text-align: center; border-bottom: 1px solid var(--line); font-size: 15px; }
@@ -139,7 +144,7 @@
 
 /* ── Responsive ── */
 @media (max-width: 1020px) {
-  .vx-plans { grid-template-columns: minmax(0, 1fr); max-width: 520px; margin: 0 auto; }
+  .vx-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vx-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vx-strip > div:nth-child(2) { border-right: 0; }
   .vx-feat { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 28px; }
@@ -148,6 +153,7 @@
   .vx-toc { position: static; }
 }
 @media (max-width: 640px) {
+  .vx-plans { grid-template-columns: minmax(0, 1fr); max-width: 460px; margin: 0 auto; }
   .vx-phero { padding: 40px 0 48px; }
   .vx-strip { grid-template-columns: minmax(0, 1fr); }
   .vx-strip > div { border-right: 0; border-bottom: 1px solid var(--line); }

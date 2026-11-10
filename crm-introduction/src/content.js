@@ -1,7 +1,7 @@
 export const POLICY_DATE = "22 October 2026";
 export const MAIL = "support@digidaratechnologies.com";
 
-/* Plans mirror products/crm (plan_service.py, approved per-license pricing, 27 Oct 2026). Prices exclude 18% GST. */
+/* Plans mirror products/crm (plan_service.py, approved per-license pricing, effective 03 Nov 2026). Prices exclude 18% GST. */
 export const PLANS = [
   {
     code: "starter", name: "Basic", price: "₹799", unit: "/ license / month", desc: "For one person getting every lead into one tidy place.",
@@ -9,16 +9,25 @@ export const PLANS = [
     features: ["1 CRM user license", "Visual lead pipeline and customer records", "Tasks, reminders and calendar", "1 lead source", "Reports and dashboards", "Email support"],
   },
   {
-    code: "pro", name: "Pro", price: "₹1,599", unit: "/ license / month", desc: "For small teams that follow up consistently and automate the routine.", popular: true,
+    code: "pro", name: "Pro", price: "₹2,499", unit: "/ license / month", desc: "For small teams that follow up consistently and automate the routine.", popular: true,
     cta: "Start free trial",
     features: ["Everything in Basic", "WhatsApp and email campaigns", "AI lead classification and scoring", "AI follow-ups", "Voice AI and webhook integrations", "10 workflow automations", "3 lead sources", "Email + chat support"],
   },
   {
-    code: "premium", name: "Platinum", price: "₹2,799", unit: "/ license / month", desc: "For growing teams that want AI and control across the business.",
+    code: "premium", name: "Premium", price: "₹4,999", unit: "/ license / month", desc: "For growing teams that want AI and control across the business.",
     cta: "Start free trial",
     features: ["Everything in Pro", "AI Chat — ask your CRM in plain language", "Custom roles and permissions", "50 workflow automations", "10 lead sources", "Priority support and onboarding call"],
   },
 ];
+
+/* Enterprise is contact-led (no online checkout), as in the CRM app's Plan & Billing screen. */
+export const ENTERPRISE = {
+  name: "Enterprise", badge: "Custom", price: "Contact us", unit: "tailored pricing",
+  desc: "For larger teams that need custom capacity, rollout support, security planning and integrations.",
+  intro: "Everything in Premium, plus:",
+  features: ["Custom integrations", "Advanced security", "Data migration", "Enterprise limits", "Dedicated setup", "Priority support"],
+  cta: "Contact enterprise sales",
+};
 
 export const COMPARE = [
   ["Visual pipeline, records, tasks and reports", true, true, true],
@@ -36,13 +45,13 @@ export const COMPARE = [
 ];
 
 export const FAQS = [
-  { q: "How does the free trial work?", a: "New workspaces start with a 7-day trial that includes every Platinum feature. Pick any plan before it ends to keep going without interruption." },
+  { q: "How does the free trial work?", a: "New workspaces start with a 7-day trial that includes every Premium feature. Pick any plan before it ends to keep going without interruption." },
   { q: "How is pricing calculated?", a: "Each price is for one active CRM user license, including the administrator, per month. Prices exclude 18% GST. Annual billing — 12 months for the price of 10 — is available on request." },
   { q: "What happens when my trial ends?", a: "Your workspace becomes read-only until you choose a plan, so your data stays safe. Billing, login and settings keep working." },
   { q: "Can I add more team members?", a: "Yes. Add extra user licenses at the same per-license price as your plan, and manage roles and access from your workspace." },
   { q: "Does it work with WhatsApp?", a: "Yes. Send personal or bulk WhatsApp messages and review delivery history without leaving your CRM. You connect your own WhatsApp Business account, and Meta’s own rules and fees apply." },
   { q: "Is my customer data safe?", a: "Each organisation’s records stay in its own workspace, protected by sign-in, role-based permissions and activity records. AI answers stay within the records a person is allowed to see." },
-  { q: "Can I try the AI assistant?", a: "AI Chat is part of Platinum, which is included in your trial. Ask things like “Who needs a follow-up today?” and get a focused view of your own records." },
+  { q: "Can I try the AI assistant?", a: "AI Chat is part of Premium, which is included in your trial. Ask things like “Who needs a follow-up today?” and get a focused view of your own records." },
   { q: "Will the AI send messages without my review?", a: "Your organisation stays in control. AI output is assistance, so review customer-facing messages and automated follow-up settings before turning them on." },
 ];
 

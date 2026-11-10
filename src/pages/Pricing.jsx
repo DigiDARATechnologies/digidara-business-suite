@@ -35,12 +35,13 @@ const PRODUCTS = [
     icon: PhoneCall,
     tagline: 'AI voice agents that answer and make calls in Indian languages',
     unit: '/month',
-    trial: '14-day free trial with trial call minutes',
+    trial: '14-day free trial with 30 AI call minutes',
     link: '/voiceai',
     plans: [
-      { name: 'Starter', price: 1499, desc: 'For businesses starting with AI calling.', features: ['200 call minutes / month', '2 team seats', '1 calling campaign', 'Extra minutes at ₹9 / min', 'Email support'] },
-      { name: 'Pro', price: 4999, popular: true, desc: 'For teams that call at volume.', features: ['700 call minutes / month', '5 team seats', 'Unlimited campaigns', 'Bulk calling', 'Extra minutes at ₹8 / min'] },
-      { name: 'Premium', price: 12999, desc: 'For call-heavy sales and support teams.', features: ['1,900 call minutes / month', '20 team seats', 'Unlimited campaigns', 'Bulk calling', 'Extra minutes at ₹7.50 / min'] },
+      { name: 'Starter', price: 1499, desc: 'For businesses starting with AI calling.', features: ['200 AI call minutes / month (₹7.5 per minute)', 'Extra minutes at ₹9 per minute', '1 team user', '2 campaigns', 'Calls one at a time (bulk calling starts on Pro)', 'English and Tamil conversations'] },
+      { name: 'Pro', price: 4999, popular: true, desc: 'For teams that call every day and want results, not busywork.', features: ['700 AI call minutes / month (₹7.1 per minute)', 'Extra minutes at ₹8 per minute', '2 team users', '10 campaigns', 'Bulk calling included', 'English and Tamil conversations'] },
+      { name: 'Growth', price: 7999, desc: 'For growing teams running many campaigns at once.', features: ['1,150 AI call minutes / month (₹7.0 per minute)', 'Extra minutes at ₹8 per minute', '3 team users', 'Unlimited campaigns', 'Bulk calling included', 'English and Tamil conversations'] },
+      { name: 'Premium', price: 12999, desc: 'For call-heavy sales, admissions and support teams.', features: ['1,900 AI call minutes / month (₹6.8 per minute)', 'Extra minutes at ₹7.50 per minute', '3 team users', 'Unlimited campaigns', 'Bulk calling included', 'English and Tamil conversations'] },
     ],
     addonsTitle: 'Add-ons and top-ups',
     addons: [
@@ -49,7 +50,7 @@ const PRODUCTS = [
       ['500 minutes pack', '₹4,000 one-time'],
       ['1,000 minutes pack', '₹7,500 one-time'],
     ],
-    note: 'Minutes are metered per month. Minute packs have one price list for every plan.',
+    note: 'Minutes are metered per month. Minute packs have one price list for every plan, and a dedicated calling number is an add-on on any plan.',
   },
   {
     id: 'crm',
@@ -57,12 +58,14 @@ const PRODUCTS = [
     icon: Users,
     tagline: 'AI-powered CRM for leads, follow-ups and campaigns',
     unit: '/user/month',
-    trial: '7-day free trial with all Platinum features',
+    trial: '7-day free trial with all Premium features',
     link: '/crm',
     plans: [
-      { name: 'Basic', price: 799, desc: 'For one person tracking leads.', features: ['1 lead source', 'Leads, pipeline and tasks', 'Email support'] },
-      { name: 'Pro', price: 1599, popular: true, desc: 'For sales teams that follow up with AI.', features: ['3 lead sources', '10 workflow automations', 'WhatsApp and email campaigns', 'AI lead scoring and AI follow-ups', 'Voice AI and webhook integrations', 'Email + chat support'] },
-      { name: 'Platinum', price: 2799, desc: 'For teams that want the full AI CRM.', features: ['10 lead sources', '50 workflow automations', 'Everything in Pro', 'AI Chat assistant', 'Custom roles', 'Priority support + onboarding call'] },
+      { name: 'Basic', price: 799, desc: 'For one person getting every lead into one tidy place.', features: ['1 CRM user license', 'Visual lead pipeline and customer records', 'Tasks, reminders and calendar', '1 lead source', 'Reports and dashboards', 'Email support'] },
+      { name: 'Pro', price: 2499, popular: true, desc: 'For small teams that follow up consistently and automate the routine.', features: ['Everything in Basic', 'WhatsApp and email campaigns', 'AI lead classification and scoring', 'AI follow-ups', 'Voice AI and webhook integrations', '10 workflow automations', '3 lead sources', 'Email + chat support'] },
+      { name: 'Premium', price: 4999, desc: 'For growing teams that want AI and control across the business.', features: ['Everything in Pro', 'AI Chat: ask your CRM in plain language', 'Custom roles and permissions', '50 workflow automations', '10 lead sources', 'Priority support and onboarding call'] },
+      // Enterprise is contact-led (no online checkout), as in the CRM app's Plan & Billing screen.
+      { name: 'Enterprise', custom: true, badge: 'Custom', priceLabel: 'Contact us', priceNote: 'tailored pricing', cta: 'Contact enterprise sales', ctaLink: '/crm/contact', desc: 'For larger teams that need custom capacity, rollout support, security planning and integrations.', features: ['Everything in Premium, plus:', 'Custom integrations', 'Advanced security', 'Data migration', 'Enterprise limits', 'Dedicated setup', 'Priority support'] },
     ],
     addonsTitle: 'Adding teammates',
     addons: [
@@ -97,16 +100,17 @@ export default function Pricing() {
         <p className="pr-tagline">{product.tagline}</p>
         <p className="pr-trial">{product.trial}</p>
 
-        <div className="pricing-grid">
+        <div className={`pricing-grid ${product.plans.length === 4 ? 'four' : ''}`}>
           {product.plans.map(p => (
-            <div key={p.name} className={`plan ${p.popular ? 'popular' : ''}`}>
+            <div key={p.name} className={`plan ${p.popular ? 'popular' : ''} ${p.custom ? 'custom' : ''}`}>
               {p.popular && <span className="badge"><Star size={12} fill="#fff" /> Most popular</span>}
+              {p.badge && <span className="tag">{p.badge}</span>}
               <h3>{p.name}</h3>
               <div className="pdesc">{p.desc}</div>
-              <div className="price">{fmt(p.price)}<small>{product.unit}</small></div>
-              <ul>{p.features.map(f => <li key={f}><Check size={17} /> {f}</li>)}</ul>
-              <a href={product.link} className={`btn ${p.popular ? 'btn-primary' : 'btn-ghost'}`}>
-                Start free trial <ArrowRight size={17} />
+              <div className="price">{p.custom ? p.priceLabel : fmt(p.price)}<small>{p.custom ? p.priceNote : product.unit}</small></div>
+              <ul>{p.features.map(f => f.endsWith(':') ? <li key={f} className="lead-in">{f}</li> : <li key={f}><Check size={17} /> {f}</li>)}</ul>
+              <a href={p.ctaLink || product.link} className={`btn ${p.popular ? 'btn-primary' : 'btn-ghost'}`}>
+                {p.cta || 'Start free trial'} <ArrowRight size={17} />
               </a>
             </div>
           ))}

@@ -5,7 +5,7 @@ import {
   IconUserPlus, IconUsers, IconMapPin, IconBrandLinkedin, IconBrandTwitter, IconBrandInstagram, IconBrandYoutube, IconSettings, IconBolt, IconCircleCheck, IconBrandGoogle, IconWebhook, IconMicrophone,
 } from "@tabler/icons-react";
 import { CtaBand, INDUSTRIES, Layout, PageHero, SectionHead, appLink, href } from "./site.jsx";
-import { COMPARE, FAQS, MAIL, PLANS, POLICY_DATE, PRIVACY, TERMS } from "./content.js";
+import { COMPARE, ENTERPRISE, FAQS, MAIL, PLANS, POLICY_DATE, PRIVACY, TERMS } from "./content.js";
 
 /* ── shared bits ──────────────────────────────────────────────────── */
 export function Faq({ items = FAQS, first = 0 }) {
@@ -35,6 +35,17 @@ export function PricingCards({ compact = false }) {
           <ul>{p.features.slice(0, compact ? 5 : 99).map((f) => <li key={f}><IconCheck size={16} />{f}</li>)}</ul>
         </article>
       ))}
+      <article data-reveal className="cx-plan cx-enterprise" style={{ transitionDelay: `${PLANS.length * 80}ms` }}>
+        <span className="cx-ent-tag">{ENTERPRISE.badge}</span>
+        <h3>{ENTERPRISE.name}</h3>
+        <p className="cx-plan-desc">{ENTERPRISE.desc}</p>
+        <div className="cx-price cx-ent-price"><b>{ENTERPRISE.price}</b><span>{ENTERPRISE.unit}</span></div>
+        <a className="cx-btn cx-btn-outline cx-btn-lg" href={href("contact")}>{ENTERPRISE.cta} <IconArrowRight size={17} /></a>
+        <ul>
+          <li className="cx-ent-intro">{ENTERPRISE.intro}</li>
+          {ENTERPRISE.features.map((f) => <li key={f}><IconCheck size={16} />{f}</li>)}
+        </ul>
+      </article>
     </div>
   );
 }
@@ -46,7 +57,7 @@ export function PricingPage() {
   const cell = (v) => (v === true ? <IconCheck size={18} className="yes" /> : v === false ? <IconMinus size={18} className="no" /> : <span>{v}</span>);
   return (
     <Layout title="Pricing">
-      <PageHero eyebrow="Pricing" title={<>Simple per-user pricing, <em>7 days free.</em></>} lead="Every new workspace starts with a 7-day trial that includes all Platinum features. Choose a plan when you are ready — pay only for the people who use the CRM." />
+      <PageHero eyebrow="Pricing" title={<>Simple per-user pricing, <em>7 days free.</em></>} lead="Every new workspace starts with a 7-day trial that includes all Premium features. Choose a plan when you are ready — pay only for the people who use the CRM." />
       <section className="cx-sec cx-tight">
         <div className="cx-wrap">
           <PricingCards />
@@ -56,12 +67,12 @@ export function PricingPage() {
 
       <section className="cx-sec cx-soft">
         <div className="cx-wrap">
-          <SectionHead kicker="The trial" title={<>Try everything <em>before you pay.</em></>} sub="Your 7-day trial includes every Platinum feature, with no limits to work around." />
+          <SectionHead kicker="The trial" title={<>Try everything <em>before you pay.</em></>} sub="Your 7-day trial includes every Premium feature, with no limits to work around." />
           <div className="cx-grid3">
             {[
               { icon: <IconBolt size={24} />, tone: "amber", title: "Day 1: set up in minutes", text: "Create your workspace, invite your team and bring in your first leads." },
               { icon: <IconRobot size={24} />, tone: "violet", title: "Days 2–6: use every feature", text: "Try AI Chat, AI follow-ups, WhatsApp campaigns and workflows on your own data." },
-              { icon: <IconCircleCheck size={24} />, tone: "green", title: "Day 7: choose your plan", text: "Pick Basic, Pro or Platinum. If you pause, your data stays safe in read-only mode." },
+              { icon: <IconCircleCheck size={24} />, tone: "green", title: "Day 7: choose your plan", text: "Pick Basic, Pro or Premium. If you pause, your data stays safe in read-only mode." },
             ].map((s, i) => (
               <article key={s.title} className="cx-card" data-reveal style={{ transitionDelay: `${i * 80}ms` }}><Tone tone={s.tone}>{s.icon}</Tone><h3>{s.title}</h3><p>{s.text}</p></article>
             ))}
@@ -74,7 +85,7 @@ export function PricingPage() {
           <SectionHead kicker="Compare plans" title={<>Everything, <em>side by side.</em></>} />
           <div className="cx-table-wrap" data-reveal>
             <table className="cx-table">
-              <thead><tr><th>Feature</th><th>Basic</th><th className="hl">Pro</th><th>Platinum</th></tr></thead>
+              <thead><tr><th>Feature</th><th>Basic</th><th className="hl">Pro</th><th>Premium</th></tr></thead>
               <tbody>{COMPARE.map(([f, a, b, c]) => <tr key={f}><td>{f}</td><td>{cell(a)}</td><td className="hl">{cell(b)}</td><td>{cell(c)}</td></tr>)}</tbody>
             </table>
           </div>
@@ -101,7 +112,7 @@ const FEATURE_BLOCKS = [
   { id: "campaigns", icon: <IconBrandWhatsapp size={24} />, tone: "green", title: "WhatsApp and email campaigns", body: "Send personal or bulk WhatsApp messages and review delivery history without leaving your CRM.", bullets: ["Personal and bulk messages", "Delivery history per campaign", "Connect your own WhatsApp Business account"] },
   { id: "followups", icon: <IconSparkles size={24} />, tone: "violet", title: "AI follow-ups", body: "Set safe timing and message limits, and let AI nudge leads that go quiet — with Hot, Warm and Cold leads handled differently.", bullets: ["Your own timing and working hours", "Gentle, limited outreach", "Pause any time"] },
   { id: "reports", icon: <IconChartBar size={24} />, tone: "teal", title: "Reports that answer questions", body: "Conversion, lead sources, loss reasons, ageing and follow-up accountability — clear answers, not spreadsheets.", bullets: ["Conversion and source reports", "Ageing and loss reasons", "Follow-up accountability"] },
-  { id: "workflows", icon: <IconSettings size={24} />, tone: "blue", title: "Workflows and roles", body: "Automate routine steps with workflow rules, and give each team member the right access with roles and permissions.", bullets: ["Workflow rules for the routine", "Roles and permissions", "Custom roles on Platinum"] },
+  { id: "workflows", icon: <IconSettings size={24} />, tone: "blue", title: "Workflows and roles", body: "Automate routine steps with workflow rules, and give each team member the right access with roles and permissions.", bullets: ["Workflow rules for the routine", "Roles and permissions", "Custom roles on Premium"] },
 ];
 
 export function FeaturesPage() {
@@ -133,7 +144,7 @@ export function FeaturesPage() {
 /* ── How it works ─────────────────────────────────────────────────── */
 export function HowItWorksPage() {
   const steps = [
-    { icon: <IconUserPlus size={24} />, title: "Create your workspace", body: "Sign up with Google and set up your company workspace in minutes. Invite your team and get everyone on the same page.", detail: "7-day trial with every Platinum feature." },
+    { icon: <IconUserPlus size={24} />, title: "Create your workspace", body: "Sign up with Google and set up your company workspace in minutes. Invite your team and get everyone on the same page.", detail: "7-day trial with every Premium feature." },
     { icon: <IconUsers size={24} />, title: "Bring in your leads", body: "Capture leads from your website, WhatsApp campaigns or add them manually. Keep every contact and conversation in one place.", detail: "Custom fields and forms match your process." },
     { icon: <IconPlug size={24} />, title: "Connect your channels", body: "Link WhatsApp Business and your company Gmail so messages are sent from the CRM.", detail: "Your accounts, your rules." },
     { icon: <IconRobot size={24} />, title: "Let AI help you follow through", body: "Use the AI assistant to answer questions, share information and move leads forward — and never miss an opportunity.", detail: "Review AI output before it reaches customers." },
@@ -175,10 +186,10 @@ export function IntegrationsPage() {
   const items = [
     { i: <IconBrandWhatsapp size={24} />, tone: "green", t: "WhatsApp Business", d: "Send personal or bulk WhatsApp messages and review delivery history from the CRM." },
     { i: <IconBrandGoogle size={24} />, tone: "rose", t: "Gmail", d: "Connect your company mailbox for email campaigns, follow-ups and sign-in codes." },
-    { i: <IconMicrophone size={24} />, tone: "violet", t: "Voice AI", d: "Call leads with BizDARA Voice AI and keep the outcome on the lead’s record.", note: "Pro and Platinum" },
-    { i: <IconWebhook size={24} />, tone: "blue", t: "Webhooks", d: "Send and receive lead data from your website, forms and other tools.", note: "Pro and Platinum" },
+    { i: <IconMicrophone size={24} />, tone: "violet", t: "Voice AI", d: "Call leads with BizDARA Voice AI and keep the outcome on the lead’s record.", note: "Pro and Premium" },
+    { i: <IconWebhook size={24} />, tone: "blue", t: "Webhooks", d: "Send and receive lead data from your website, forms and other tools.", note: "Pro and Premium" },
     { i: <IconRobot size={24} />, tone: "amber", t: "AI providers", d: "AI chat, scoring and follow-ups run on the AI providers configured for your workspace." },
-    { i: <IconSettings size={24} />, tone: "teal", t: "Your lead sources", d: "Bring leads from your website and campaigns — 1 source on Basic, 3 on Pro, 10 on Platinum." },
+    { i: <IconSettings size={24} />, tone: "teal", t: "Your lead sources", d: "Bring leads from your website and campaigns — 1 source on Basic, 3 on Pro, 10 on Premium." },
   ];
   return (
     <Layout title="Integrations">
@@ -198,7 +209,7 @@ export function IntegrationsPage() {
 export function SecurityPage() {
   const items = [
     { i: <IconLock size={24} />, t: "Secure access", d: "Password hashing, HTTPS and authenticated sessions protect every workspace." },
-    { i: <IconUsers size={24} />, t: "Role-based permissions", d: "Administrators decide who can see which records. Platinum adds custom roles." },
+    { i: <IconUsers size={24} />, t: "Role-based permissions", d: "Administrators decide who can see which records. Premium adds custom roles." },
     { i: <IconDatabase size={24} />, t: "Workspace separation", d: "Each organisation’s leads and customers stay in its own workspace." },
     { i: <IconRobot size={24} />, t: "AI within permissions", d: "AI answers stay within the records a person is authorised to see." },
     { i: <IconClock size={24} />, t: "Activity records", d: "Audit and activity records help your team see what happened and when." },

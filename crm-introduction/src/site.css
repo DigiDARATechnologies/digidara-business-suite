@@ -38,7 +38,7 @@
 .cx-ico-t { background: color-mix(in srgb, var(--t, #2563eb) 12%, #fff); color: var(--t, #2563eb); }
 
 /* ── Pricing ── */
-.cx-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: stretch; }
+.cx-plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
 .cx-plan { position: relative; display: flex; flex-direction: column; padding: 34px 30px; border-radius: 26px; background: #fff; border: 1px solid var(--line); transition: transform .25s, box-shadow .25s; }
 .cx-plan:hover { transform: translateY(-6px); box-shadow: 0 34px 60px -34px rgba(11,27,77,.4); }
 .cx-plan.popular { border: 2px solid #2563eb; box-shadow: 0 40px 70px -36px rgba(37,99,235,.55); background: linear-gradient(180deg, #f5f8ff, #fff 40%); }
@@ -53,6 +53,15 @@
 .cx-plan li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; color: #334155; }
 .cx-plan li svg { flex-shrink: 0; margin-top: 3px; color: #16a34a; }
 .cx-plans.compact .cx-plan-desc { min-height: 0; }
+.cx-plans .cx-plan { padding: 30px 24px; }
+.cx-plans .cx-price { flex-wrap: wrap; row-gap: 4px; }
+.cx-plans .cx-price b { font-size: 38px; }
+.cx-plans .cx-price span { font-size: 13.5px; }
+.cx-enterprise { border-top: 4px solid #0d9488; background: linear-gradient(180deg, #f0fdfa, #fff 45%); }
+.cx-ent-tag { align-self: flex-start; margin-bottom: 10px; padding: 4px 12px; border-radius: 999px; background: #ede9fe; color: #5b21b6; font-size: 12.5px; font-weight: 700; }
+.cx-enterprise .cx-ent-price b { font-size: 30px; color: #0f766e; }
+.cx-enterprise li.cx-ent-intro { display: block; font-weight: 700; color: #0b0f1f; }
+.cx-enterprise li svg { color: #0d9488; }
 .cx-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 22px; background: #fff; }
 .cx-table { width: 100%; border-collapse: collapse; min-width: 640px; }
 .cx-table th, .cx-table td { padding: 16px 20px; text-align: center; border-bottom: 1px solid var(--line); font-size: 15px; }
@@ -121,7 +130,7 @@
 
 /* ── Responsive ── */
 @media (max-width: 1020px) {
-  .cx-plans { grid-template-columns: minmax(0, 1fr); max-width: 520px; margin: 0 auto; }
+  .cx-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cx-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cx-strip > div:nth-child(2) { border-right: 0; }
   .cx-feat { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 28px; }
@@ -130,6 +139,7 @@
   .cx-toc { position: static; }
 }
 @media (max-width: 640px) {
+  .cx-plans { grid-template-columns: minmax(0, 1fr); max-width: 460px; margin: 0 auto; }
   .cx-phero { padding: 40px 0 48px; }
   .cx-strip { grid-template-columns: minmax(0, 1fr); }
   .cx-strip > div { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -144,7 +154,7 @@
 /* keep copy readable on coloured bands (typography.css sets slate body text on .cx p) */
 .cx .cx-story p, .cx .cx-cta p, .cx .cx-ai p { color: rgba(255,255,255,.9); }
 .cx .cx-story h2, .cx .cx-cta h2, .cx .cx-ai h2 { color: #fff; }
-.cx .cx-plans + .cx-note { margin-top: 40px; }
+.cx .cx-plans + .cx-note, .cx .cx-enterprise + .cx-note { margin-top: 40px; }
 .cx .cx-more-row { margin-top: 36px; }
 
 /* ── Blocks the voice stylesheet gets from its landing css ── */
