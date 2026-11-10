@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import LeadWebhookView from "./LeadWebhookView";
 import { Button, Card, Input, Label } from "../../components/ui";
 type Connection = { connected: boolean; crm_workspace_name?: string | null };
 async function requestConnection(token: string, method = "GET", code?: string, signal?: AbortSignal): Promise<Connection> {
@@ -35,7 +36,7 @@ export default function CrmConnectionView({ token, role }: { token: string | nul
     catch (e) { setError(e instanceof Error ? e.message : "Connection failed."); }
     finally { setBusy(false); }
   }
-  return <Card className="p-6">
+  return <><Card className="p-6">
     <h2 className="text-xl font-semibold">DigiDARA CRM connection</h2>
     <p className="mt-2 text-sm text-slate-600">Connect once using the code from CRM Settings - Connected Products - Automation. Leads move only when you click Sync Automation in CRM.</p>
     {!owner ? <p className="mt-4">Only the workspace owner can manage this connection.</p> : <>
@@ -50,5 +51,5 @@ export default function CrmConnectionView({ token, role }: { token: string | nul
       </div>}
       <Button type="button" className="ml-3 mt-3" variant="ghost" disabled={busy} onClick={() => act("GET")}>Refresh status</Button>
     </>}
-  </Card>;
+  </Card><LeadWebhookView token={token} role={role} /></>;
 }

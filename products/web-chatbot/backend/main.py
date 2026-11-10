@@ -24,6 +24,7 @@ from routers.crm_whatsapp import router as crm_whatsapp_router
 from routers.instagram import router as instagram_router
 from routers.knowledge import router as knowledge_router
 from routers.leads import router as leads_router
+from routers.lead_webhook import router as lead_webhook_router
 from routers.messenger import router as messenger_router
 from routers.overview import router as overview_router
 from routers.usage import router as usage_router
@@ -38,9 +39,14 @@ async def lifespan(app):
     from crm_sync_job_service import recover_jobs
     from team_alert import start_summary_worker, stop_summary_worker
     recover_jobs()
+    from lead_webhook_service import start_worker, stop_worker
     start_summary_worker()
-    yield
-    stop_summary_worker()
+    start_worker()
+    try:
+        yield
+    finally:
+        stop_worker()
+        stop_summary_worker()
 
 
 app = FastAPI(title="Digidara Business Suite API", lifespan=lifespan)
@@ -137,6 +143,7 @@ app.include_router(knowledge_router)
 app.include_router(chat_router)
 app.include_router(conversations_router)
 app.include_router(leads_router)
+app.include_router(lead_webhook_router)
 app.include_router(crm_credentials_router)
 app.include_router(crm_connection_router)
 app.include_router(crm_whatsapp_router)
