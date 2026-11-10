@@ -63,6 +63,12 @@
 .pricing-card-features li:last-child { border-bottom:0; }
 .pricing-card-features li svg { flex:0 0 auto; padding:3px; border-radius:50%; color:#fff; background:var(--plan-accent); }
 .pricing-card-action { display:inline-flex; align-items:center; justify-content:center; gap:7px; margin-top:auto; padding:13px; border-radius:9px; color:#fff!important; background:var(--plan-accent); font-size:13px; font-weight:900; }
+.razorpay-subscription-action { display:grid; gap:8px; margin-top:auto; }
+.razorpay-subscription-action form { min-height:40px; }
+.razorpay-subscription-action .razorpay-subscription-button,
+.razorpay-subscription-action .subscription-button-widget { width:100%; }
+.razorpay-subscription-action .SubscriptionButton { min-height:46px; border-radius:9px; font-style:normal; font-family:inherit; font-weight:900; }
+.razorpay-subscription-action > span { color:#b42318; font-size:12px; line-height:1.4; text-align:center; }
 
 .pricing-comparison { padding: 90px 0 110px; background: #fff; }
 .pricing-table-wrap { overflow: auto; border: 1px solid #dbe4ef; border-radius: 18px; box-shadow: 0 18px 55px rgba(31,57,96,.08); }
