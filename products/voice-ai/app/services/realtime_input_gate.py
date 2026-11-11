@@ -234,4 +234,7 @@ def is_credible_barge_in(
     frames = list(rms_frames)
     if not frames or max(frames) < minimum_peak_rms:
         return False
-    return sum(value >= voiced_threshold for value in frames) >= minimum_voiced_frames
+    # Reject isolated bursts surrounded by silence: peak energy alone can
+    # come from a click/cough. Keep sustained quiet speech eligible.
+    voiced = sum(value >= voiced_threshold for value in frames)
+    return voiced >= minimum_voiced_frames and voiced / len(frames) >= 0.60
