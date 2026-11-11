@@ -30,12 +30,12 @@ function GoogleIcon() {
 }
 
 function SignupBrand() {
-  return <Link className="signup-brand" to="/" aria-label="DigiDARA AI Powered CRM home"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><span><b>Digi<span>DARA</span></b><i /><small>AI Powered CRM</small></span></Link>;
+  return <Link className="signup-brand" to="/" aria-label="BizDARA CRM home"><img src={`${import.meta.env.BASE_URL}assets/bizdara-logo.png`} alt="BizDARA" /></Link>;
 }
 
 function PipelineArtwork() {
   return <div className="signup-product-window" aria-label="DigiDARA AI Powered CRM lead pipeline preview">
-    <header><div className="signup-mini-brand"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /><strong>Digi<span>DARA</span> <small>AI Powered CRM</small></strong></div><div className="signup-preview-search"><IconSearch size={13} /><span>Search leads, contacts or companies...</span></div><IconBell size={16} /><b className="signup-avatar">PS</b></header>
+    <header><div className="signup-mini-brand"><img src={`${import.meta.env.BASE_URL}assets/bizdara-logo.png`} alt="BizDARA" /></div><div className="signup-preview-search"><IconSearch size={13} /><span>Search leads, contacts or companies...</span></div><IconBell size={16} /><b className="signup-avatar">PS</b></header>
     <div className="signup-preview-body">
       <aside><span><IconLayoutDashboard size={14} />Dashboard</span><span className="active"><IconColumns3 size={14} />Leads</span><span><IconUsers size={14} />Customers</span><span><IconChartBar size={14} />Reports</span></aside>
       <main><div className="signup-preview-title"><div><small>LEADS</small><strong>Your pipeline</strong></div><button type="button" tabIndex="-1">+ Add lead</button></div><div className="signup-preview-board">
@@ -145,7 +145,7 @@ export default function Signup() {
 
     <main className="signup-form-panel">
       <form onSubmit={submit} className="signup-workspace-card signup-account-card" autoComplete="off">
-        <div className="signup-form-mark"><img src={`${import.meta.env.BASE_URL}assets/digidara-company-logo.png`} alt="" /></div>
+        <div className="signup-form-mark"><img src={`${import.meta.env.BASE_URL}assets/bizdara-logo.png`} alt="BizDARA" /></div>
         <span className="signup-step">YOUR PRIVATE CRM WORKSPACE</span><h2>Create your account</h2><p>Set up your DigiDARA AI Powered CRM account and company workspace.</p>
         <label className="signup-company-field"><span>Company name</span><div><input autoComplete="organization" value={form.organization_name} onChange={(event) => setField("organization_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Acme Technologies" required autoFocus /><IconCheck size={18} className={form.organization_name.trim().length >= 2 ? "valid" : ""} /></div></label>
         <button className="signup-google-alternative" type="button" onClick={startGoogleSignup} disabled={!googleEnabled || Boolean(busy)} aria-describedby={googleError ? "google-signup-error" : undefined}><GoogleIcon /><span>{busy === "google" ? "Opening Google..." : googleEnabled ? "Continue with Google" : "Google signup unavailable"}</span></button>

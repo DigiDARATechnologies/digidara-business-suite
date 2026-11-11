@@ -9,6 +9,7 @@ os.environ["SECRET_KEY"] = "test-super-admin-secret-key-over-32"
 os.environ["JWT_SECRET_KEY"] = "test-super-admin-jwt-key-over-32"
 
 from flask_jwt_extended import create_access_token
+from sqlalchemy import text
 
 from app import create_app
 from extensions import db
@@ -148,7 +149,7 @@ class SuperAdminTestCase(unittest.TestCase):
         self.assertEqual(CrmSubscription.query.filter_by(tenant_id=2).count(), 0)
         self.assertEqual(CrmPaymentPageIntent.query.filter_by(tenant_id=2).count(), 0)
         self.assertEqual(CrmUsageEvent.query.filter_by(tenant_id=2).count(), 0)
-        self.assertIsNone(db.session.get(AuthSession, "deleted-tenant-session"))
+        self.assertEqual(AuthSession.query.filter_by(id="deleted-tenant-session").count(), 0)
         audit = ActivityLog.query.filter_by(
             tenant_id=1, action="super_admin_permanently_deleted_tenant", entity_id=2,
         ).one()
@@ -169,6 +170,28 @@ class SuperAdminTestCase(unittest.TestCase):
         self.assertTrue(db.session.get(Tenant, replacement.tenant_id).slug.startswith("customer-co-"))
         self.assertTrue(replacement.check_password("NewPassword123!"))
         notify.assert_called_once()
+
+    def test_permanent_delete_cleans_legacy_google_signup_owner(self):
+        db.session.execute(text("""
+            CREATE TABLE google_signup_owners (
+                id INTEGER PRIMARY KEY,
+                provider_subject VARCHAR(255) NOT NULL UNIQUE,
+                tenant_id INTEGER NOT NULL UNIQUE,
+                FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT
+            )
+        """))
+        db.session.execute(text(
+            "INSERT INTO google_signup_owners (id, provider_subject, tenant_id) VALUES (1, 'legacy-google-owner', 2)"
+        ))
+        db.session.commit()
+        self.client.delete("/api/super-admin/tenants/2", headers=self.super_headers)
+        response = self.client.delete(
+            "/api/super-admin/tenants/2/permanent", headers=self.super_headers,
+            json={"confirm_slug": "customer-co"},
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(db.session.execute(text("SELECT COUNT(*) FROM google_signup_owners WHERE tenant_id = 2")).scalar(), 0)
+        self.assertIsNone(db.session.get(Tenant, 2))
 
     def test_super_admin_cannot_recycle_own_internal_tenant(self):
         response = self.client.delete("/api/super-admin/tenants/1", headers=self.super_headers)

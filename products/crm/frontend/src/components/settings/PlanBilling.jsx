@@ -243,6 +243,7 @@ export default function PlanBilling({ isAdmin, setToast }) {
                   subscribe(plan.code);
                 }}>
                   {busy === "premium-test" ? "Enabling test access..." : busy === plan.code ? "Opening payment..." : sub.test_upgrade_enabled && plan.code === "premium" ? "Test Premium access" : `${paidLive ? "Upgrade to" : "Subscribe to"} ${plan.name}${validationAmount ? ` · ${rupees(validationAmount)}` : ""}`}
+
                 </Button>
               ) : isUpgradeTarget ? <small className="credential-note">Ask an admin to upgrade to {plan.name}.</small> : null}
             </Card>

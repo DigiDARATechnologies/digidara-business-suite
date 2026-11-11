@@ -182,6 +182,22 @@ class TenantIsolationTestCase(unittest.TestCase):
         self.assertIn("A view", names)
         self.assertNotIn("B view", names)
 
+    def test_saved_view_names_are_unique_for_the_user_and_module(self):
+        response = self.client.post("/api/saved-views/", headers=self.headers_a, json={
+            "module": "leads", "name": "  a VIEW  ", "filters": {"tag": "hot"},
+        })
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.get_json()["message"], "A saved view with this name already exists")
+        self.assertEqual(SavedView.query.filter_by(tenant_id=1, user_id=self.admin_a.id, module="leads").count(), 1)
+
+    def test_saved_view_can_be_deleted_only_by_its_owner(self):
+        blocked = self.client.delete(f"/api/saved-views/{self.saved_view_b.id}", headers=self.headers_a)
+        self.assertEqual(blocked.status_code, 404)
+        deleted = self.client.delete(f"/api/saved-views/{self.saved_view_a.id}", headers=self.headers_a)
+        self.assertEqual(deleted.status_code, 200)
+        self.assertIsNone(db.session.get(SavedView, self.saved_view_a.id))
+        self.assertIsNotNone(db.session.get(SavedView, self.saved_view_b.id))
+
     def test_global_search_covers_features_and_tenant_records(self):
         feature_items = self.client.get("/api/search/?q=settings", headers=self.headers_a).get_json()["items"]
         self.assertTrue(any(item["module"] == "Feature" and item["href"] == "/settings" for item in feature_items))

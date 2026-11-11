@@ -29,6 +29,7 @@ class AccountLifecycleTest(unittest.TestCase):
   a=self.client.post('/api/auth/password-reset/request',json={'email':self.user.email});b=self.client.post('/api/auth/password-reset/request',json={'email':'unknown@example.invalid'})
   self.assertEqual(a.status_code,202);self.assertEqual(a.get_json(),b.get_json());self.assertEqual(mail.call_count,1)
   raw=mail.call_args.args[2].split('#token=')[1].split()[0];row=AccountToken.query.one();self.assertNotEqual(row.token_hash,raw);self.assertEqual(row.token_hash,hashlib.sha256(raw.encode()).hexdigest())
+  self.assertIn(f'href="https://crm.example.invalid/account/reset#token={raw}"',mail.call_args.args[3])
   tokens=issue_tokens(self.user);db.session.commit()
   payload={'token':raw,'password':'NewPassword123!','password_confirmation':'NewPassword123!'}
   self.assertEqual(self.client.post('/api/auth/password-reset/complete',json=payload).status_code,200)

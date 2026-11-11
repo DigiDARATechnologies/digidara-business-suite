@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 import hashlib
 import secrets
+from html import escape
 from urllib.parse import urlparse
 from flask import Blueprint,current_app,jsonify,request
 from flask_jwt_extended import jwt_required
@@ -25,7 +26,24 @@ def send_link(user,purpose,token):
     parsed=urlparse(base)
     if parsed.scheme not in ('http','https') or not parsed.netloc: raise RuntimeError('Account link origin is not configured.')
     label={'reset':'Reset your CRM password','verify':'Verify your CRM email','invite':'Accept your CRM workspace invitation'}[purpose]
-    send_account_email(user.email,label,f'{label}:\n{base}/account/{purpose}#token={token}\n\nThis link expires and can be used once. If you did not request this, you can ignore this email.')
+    url=f'{base}/account/{purpose}#token={token}'
+    # Do not depend on Gmail or another email client to auto-link a plain-text
+    # URL containing a fragment. Some clients link only the part before '#',
+    # which opens the resend form without the token. An explicit HTML anchor
+    # preserves the complete client-side token while keeping it out of HTTP
+    # requests, proxy logs, and referrer headers.
+    safe_url=escape(url,quote=True);safe_label=escape(label)
+    html=(
+        '<div style="font-family:Arial,sans-serif;color:#17243a;line-height:1.6">'
+        f'<h2>{safe_label}</h2><p>Use the button below to continue.</p>'
+        f'<p><a href="{safe_url}" style="display:inline-block;padding:12px 20px;border-radius:8px;'
+        'background:#36217d;color:#fff;text-decoration:none;font-weight:700">'
+        f'{safe_label}</a></p>'
+        '<p>This link expires and can be used once. If you did not request this, you can ignore this email.</p>'
+        f'<p style="font-size:12px;color:#64748b">If the button does not open, copy this complete link:<br>'
+        f'<a href="{safe_url}">{safe_url}</a></p></div>'
+    )
+    send_account_email(user.email,label,f'{label}:\n{url}\n\nThis link expires and can be used once. If you did not request this, you can ignore this email.',html)
 
 def notify(user,purpose,minutes):
     # Tokens are committed before SMTP, so the emailed link cannot refer to rolled-back state.

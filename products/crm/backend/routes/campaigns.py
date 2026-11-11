@@ -126,13 +126,17 @@ def csv_line(values):
     return stream.getvalue()
 
 
-def lead_export_response(filters, filename="lead-audience.csv", use_customization=False):
+def lead_export_response(filters, filename="lead-audience.csv", use_customization=False, query=None):
     from services.lead_customization_service import all_entity_fields, apply_custom_filters, display_custom_value
-    query = scoped_leads(current_user(), filters)
+    query = query if query is not None else scoped_leads(current_user(), filters)
     config = config_for_tenant(current_tenant_id())
-    query = apply_custom_filters(query, Lead, config, "leads", {key: value for key, value in filters.items() if key.startswith("cf_")})
+    if filters:
+        query = apply_custom_filters(query, Lead, config, "leads", {key: value for key, value in filters.items() if key.startswith("cf_")})
     field_definitions = {field["key"]: field for field in all_entity_fields(config)}
-    export_columns = [row for row in (config or {}).get("table_columns", []) if row.get("visible")]
+    export_columns = [
+        row for row in (config or {}).get("table_columns", [])
+        if (row.get("visible") or row.get("key") in {"phone", "notes"}) and row.get("key") != "lead_type"
+    ]
     source_labels = {row["key"]: row["label"] for row in (config or {}).get("sources", [])}
     status_labels = {row["key"]: row["label"] for row in (config or {}).get("statuses", [])}
 

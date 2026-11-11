@@ -280,7 +280,7 @@ def import_leads():
                     if key in data:
                         setattr(lead, key, parse_date(data[key]))
                 if str(lead.notes or "").strip():
-                    score_and_apply_lead(lead)
+                    score_and_apply_lead(lead, allow_external=False)
                 else:
                     lead.tag = "warm"
                     lead.ai_score = 50
@@ -319,6 +319,73 @@ def newest_first(query):
 def active_leads():
     """Leads still being worked, excluding records already marked won."""
     return scoped().filter(Lead.status != "won")
+
+
+def filtered_leads(args):
+    """Apply the same filters to the Leads table and its CSV export."""
+    q = scoped()
+    segment = args.get("segment")
+    if segment == "academic":
+        q = q.filter(Lead.lead_category.in_(["course", "internship"]))
+    elif segment == "project":
+        q = q.filter(Lead.lead_category.in_(["business", "project"]))
+
+    form_key = args.get("form_key")
+    if form_key:
+        config = config_for_tenant(current_tenant_id())
+        form = form_for_key(config, form_key, include_disabled=True)
+        if not form:
+            raise LookupError("Lead Form not found")
+        q = q.filter(
+            (Lead.lead_form_key == form_key) |
+            (Lead.lead_form_key.is_(None) & (Lead.lead_category == form["kind"]))
+        )
+
+    if args.get("stage") == "open":
+        q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
+    for key in ("status", "assigned_to", "lead_category", "source_system"):
+        if args.get(key):
+            q = q.filter(getattr(Lead, key) == args[key])
+
+    tag = args.get("tag") or args.get("classification")
+    if tag and tag != "all":
+        q = q.filter(Lead.tag == tag)
+
+    source = args.get("source")
+    if source in {"chatbot", "whatsapp", "instagram", "messenger"}:
+        q = q.filter(or_(
+            and_(Lead.source_system == "chatbot", Lead.source_channel == source),
+            and_(or_(Lead.source_system.is_(None), Lead.source_system != "chatbot"), Lead.source == source),
+        ))
+    elif source:
+        q = q.filter(Lead.source == source)
+
+    if args.get("city"):
+        q = q.filter(Lead.city.ilike(f"%{args['city']}%"))
+    if args.get("service"):
+        q = q.filter(Lead.service.ilike(f"%{args['service']}%"))
+    if args.get("lost_reason"):
+        raw_reason = args["lost_reason"].strip()
+        if raw_reason.lower() == "not specified":
+            q = q.filter((Lead.lost_reason.is_(None)) | (func.trim(Lead.lost_reason) == ""))
+        else:
+            q = q.filter(Lead.lost_reason == canonical_lost_reason(raw_reason))
+    if args.get("min_value"):
+        q = q.filter(Lead.deal_value >= int(args["min_value"]))
+    if args.get("max_value"):
+        q = q.filter(Lead.deal_value <= int(args["max_value"]))
+    if args.get("expected_from"):
+        q = q.filter(Lead.expected_close_date >= parse_date(args["expected_from"]))
+    if args.get("expected_to"):
+        q = q.filter(Lead.expected_close_date <= parse_date(args["expected_to"]))
+    if args.get("created_from"):
+        start_date = parse_date(args["created_from"])
+        q = q.filter(Lead.created_at >= datetime.combine(start_date, time.min) - IST_OFFSET)
+    if args.get("created_to"):
+        end_date = parse_date(args["created_to"]) + timedelta(days=1)
+        q = q.filter(Lead.created_at < datetime.combine(end_date, time.min) - IST_OFFSET)
+    q = apply_custom_filters(q, Lead, config_for_tenant(current_tenant_id()), "leads", args)
+    return newest_first(q)
 
 
 def normalize_lead(lead):
@@ -581,66 +648,15 @@ def delete_lead_records(rows):
 def list_leads():
     # Won leads remain part of the lead history even after their linked
     # Customer record is created.
-    q = scoped()
-    segment = request.args.get("segment")
-    if segment == "academic":
-        q = q.filter(Lead.lead_category.in_(["course", "internship"]))
-    elif segment == "project":
-        q = q.filter(Lead.lead_category.in_(["business", "project"]))
-    form_key = request.args.get("form_key")
-    if form_key:
-        config = config_for_tenant(current_tenant_id())
-        form = form_for_key(config, form_key, include_disabled=True)
-        if not form:
-            return jsonify({"message": "Lead Form not found"}), 404
-        q = q.filter(
-            (Lead.lead_form_key == form_key) |
-            (Lead.lead_form_key.is_(None) & (Lead.lead_category == form["kind"]))
-        )
-    if request.args.get("stage") == "open":
-        q = q.filter(Lead.status.in_(["new", "contacted", "qualified"]))
-    for key in ("status", "tag", "assigned_to", "lead_category", "source_system"):
-        if request.args.get(key):
-            q = q.filter(getattr(Lead, key) == request.args[key])
-    source = request.args.get("source")
-    if source in {"chatbot", "whatsapp", "instagram", "messenger"}:
-        q = q.filter(or_(
-            and_(Lead.source_system == "chatbot", Lead.source_channel == source),
-            and_(or_(Lead.source_system.is_(None), Lead.source_system != "chatbot"), Lead.source == source)))
-    elif source:
-        q = q.filter(Lead.source == source)
-    if request.args.get("city"):
-        q = q.filter(Lead.city.ilike(f"%{request.args['city']}%"))
-    if request.args.get("service"):
-        q = q.filter(Lead.service.ilike(f"%{request.args['service']}%"))
-    if request.args.get("lost_reason"):
-        raw_reason = request.args["lost_reason"].strip()
-        if raw_reason.lower() == "not specified":
-            q = q.filter((Lead.lost_reason.is_(None)) | (func.trim(Lead.lost_reason) == ""))
-        else:
-            requested_reason = canonical_lost_reason(raw_reason)
-            q = q.filter(Lead.lost_reason == requested_reason)
-    if request.args.get("min_value"):
-        q = q.filter(Lead.deal_value >= int(request.args["min_value"]))
-    if request.args.get("max_value"):
-        q = q.filter(Lead.deal_value <= int(request.args["max_value"]))
-    if request.args.get("expected_from"):
-        q = q.filter(Lead.expected_close_date >= parse_date(request.args["expected_from"]))
-    if request.args.get("expected_to"):
-        q = q.filter(Lead.expected_close_date <= parse_date(request.args["expected_to"]))
-    if request.args.get("created_from"):
-        start_date = parse_date(request.args["created_from"])
-        q = q.filter(Lead.created_at >= datetime.combine(start_date, time.min) - IST_OFFSET)
-    if request.args.get("created_to"):
-        end_date = parse_date(request.args["created_to"]) + timedelta(days=1)
-        q = q.filter(Lead.created_at < datetime.combine(end_date, time.min) - IST_OFFSET)
     try:
-        q = apply_custom_filters(q, Lead, config_for_tenant(current_tenant_id()), "leads", request.args)
+        q = filtered_leads(request.args)
+    except LookupError as exc:
+        return jsonify({"message": str(exc)}), 404
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
     page = max(int(request.args.get("page", 1)), 1)
     per_page = min(max(int(request.args.get("per_page", 20)), 1), 200)
-    items = newest_first(q).paginate(
+    items = q.paginate(
         page=page,
         per_page=per_page,
         error_out=False,
@@ -712,9 +728,14 @@ def duplicates():
 @bp.get("/export")
 @permission_required("campaigns", "export")
 def export_leads():
-    # Reuse the campaign audience stream so filters and authorization cannot drift.
-    from routes.campaigns import filters_from_request, lead_export_response
-    return lead_export_response(filters_from_request(), "leads.csv", use_customization=True)
+    from routes.campaigns import lead_export_response
+    try:
+        query = filtered_leads(request.args)
+    except LookupError as exc:
+        return jsonify({"message": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    return lead_export_response({}, "leads.csv", use_customization=True, query=query)
 
 
 @bp.post("/bulk")

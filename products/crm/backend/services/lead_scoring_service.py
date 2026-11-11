@@ -3,7 +3,7 @@ from datetime import datetime
 from extensions import db
 from models import MessageLog, Task, Tenant
 from services import plan_service
-from services.ai_service import classify_lead, classify_lead_type
+from services.ai_service import classify_lead, classify_lead_type, lead_scoring_context
 from services.ai_followup_schedule_service import schedule_next_followup, test_mode_enabled
 
 
@@ -29,7 +29,7 @@ def lead_scoring_signature(lead):
     ))
 
 
-def score_and_apply_lead(lead):
+def score_and_apply_lead(lead, allow_external=True):
     """Classify a lead and persist the complete scoring result on the model."""
     if not scoring_available(lead):
         return {"skipped": True, "reason": "AI scoring is not available on this workspace plan"}
@@ -40,11 +40,19 @@ def score_and_apply_lead(lead):
         ((Task.related_id == lead.id) | (Task.related_name == lead.name)) &
         (Task.status != "done")
     ).count() if lead.id else 0
-    result = classify_lead(
-        lead,
-        message_count=len(messages),
-        successful_messages=len([message for message in messages if message.status == "sent"]),
-        open_tasks=open_tasks,
+    scoring_args = {
+        "message_count": len(messages),
+        "successful_messages": len([message for message in messages if message.status == "sent"]),
+        "open_tasks": open_tasks,
+    }
+    # Bulk CSV imports must finish inside the HTTP request timeout. Running one
+    # external classifier request per row made otherwise-valid imports time out
+    # in the browser. The deterministic scorer applies the same temperature,
+    # score and next-action fields without network I/O.
+    result = (
+        classify_lead(lead, **scoring_args)
+        if allow_external
+        else lead_scoring_context(lead, **scoring_args)
     )
     tag = str(result.get("tag") or "").strip().lower()
     previous_tag = lead.tag

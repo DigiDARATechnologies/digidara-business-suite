@@ -28,6 +28,7 @@ from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from extensions import db
 from models import (
+    AccountToken,
     AuthRateLimit,
     AuthSession,
     CompanySettings,
@@ -954,6 +955,20 @@ def google_callback():
         return google_error_redirect(transaction, "account_inactive")
 
     sync_google_profile(user, claims)
+    # A Google-verified address is sufficient verification for the matching
+    # manual CRM account. Without clearing this flag, identity linking succeeds
+    # but the user is immediately sent back to /account/verify after login.
+    if str(user.email or "").strip().lower() == email:
+        user.email_verified_at = user.email_verified_at or now
+        user.email_verification_required = False
+        AccountToken.query.filter_by(
+            tenant_id=user.tenant_id, user_id=user.id, purpose="verify", consumed_at=None
+        ).update({"consumed_at": now}, synchronize_session=False)
+        from services.plan_service import apply_verified_company_exemption
+        apply_verified_company_exemption(
+            tenant, email, verified=True,
+            is_admin=user.role == "admin" and user.signup_method != "invite",
+        )
     identity.provider_email = email
     identity.email_verified = 1
     identity.last_login_at = now

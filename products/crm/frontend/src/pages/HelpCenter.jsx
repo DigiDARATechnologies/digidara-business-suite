@@ -508,7 +508,7 @@ const SECTIONS = [
             summary: "Create reusable custom roles from the Employees workspace when the plan supports them.",
             steps: ["Open Employees and select the Roles tab.", "Select Add role.", "Enter a clear job-based role name, such as Sales Manager, and a short description of its responsibility.", "Choose the closest existing role under Start from so you do not configure every permission from zero.", "Review every copied permission; a template is only a starting point.", "Select Create role and wait for the success message."],
             action: ["Open Employee Roles", "/employees?tab=roles"],
-            note: "If Add role shows Platinum, the current plan can configure the included Administrator and Staff roles but cannot create a custom role until the feature is available.",
+            note: "If Add role shows Premium, the current plan can configure the included Administrator and Staff roles but cannot create a custom role until the feature is available.",
           },
           {
             title: "6. Configure page and action permissions",
@@ -1377,7 +1377,7 @@ const SECTIONS = [
       {
         title: "Manage Plan, Billing and user seats",
         text: "Plan & Billing shows the trial or current subscription, included features, usage limits and user seats. Only an authorized administrator should change billing.",
-        steps: ["Open Settings > Plan & Billing and confirm the tenant name and current plan.", "During the seven-day trial, review the Platinum feature set and prepare the plan decision before expiry.", "Compare Basic at ₹799, Pro at ₹1,599 and Platinum at ₹2,799 per license against the workspace's required features.", "Remember that every active CRM user, including the administrator, requires one license.", "Use only the secure payment action; never send payment-card information to support.", "After payment, refresh and confirm the plan and license allowance updated.", "If the workspace is read-only, complete or correct billing before attempting normal CRM changes."],
+        steps: ["Open Settings > Plan & Billing and confirm the tenant name and current plan.", "During the seven-day trial, review the Premium feature set and prepare the plan decision before expiry.", "Compare Basic at ₹799, Pro at ₹2,499 and Premium at ₹4,999 per license, or contact sales for Enterprise.", "Remember that every active CRM user, including the administrator, requires one license.", "Use only the secure payment action; never send payment-card information to support.", "After payment, refresh and confirm the plan and license allowance updated.", "If the workspace is read-only, complete or correct billing before attempting normal CRM changes."],
         action: ["Open Plan & Billing", "/settings?tab=billing"],
       },
     ],

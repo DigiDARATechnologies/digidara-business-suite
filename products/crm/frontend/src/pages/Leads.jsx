@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconDownload, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
 import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
@@ -80,15 +80,15 @@ const emptyLead = {
   travel_date: "",
 };
 const emptyAdvanced = {
+  assigned_to: "",
   lost_reason: "",
   city: "",
   service: "",
   tag: "",
   min_value: "",
   max_value: "",
-  expected_from: "",
-  expected_to: "",
 };
+const removedAdvancedFilterKeys = ["expected_from", "expected_to"];
 const emptySmartFilters = {
   search: "",
   source: "",
@@ -149,6 +149,7 @@ export default function Leads() {
   const [importFile, setImportFile] = useState(null);
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [duplicates, setDuplicates] = useState([]);
   const [leadTimeline, setLeadTimeline] = useState([]);
   const [followupData, setFollowupData] = useState({ history: [] });
@@ -160,6 +161,8 @@ export default function Leads() {
   const [hiddenSmartFilters, setHiddenSmartFilters] = useState(() => readHiddenSmartFilters(user));
   const [savedViews, setSavedViews] = useState([]);
   const [viewName, setViewName] = useState("");
+  const [confirmDeleteViewId, setConfirmDeleteViewId] = useState(null);
+  const [deletingViewId, setDeletingViewId] = useState(null);
   const [view, setView] = useState("table");
   const [expandedPipelineStages, setExpandedPipelineStages] = useState({});
   const [bulkLostOpen, setBulkLostOpen] = useState(false);
@@ -214,6 +217,27 @@ export default function Leads() {
       const link = document.createElement("a"); link.href = url; link.download = `${importFormKey}-lead-import-template.csv`; link.click(); URL.revokeObjectURL(url);
     } catch (error) { setToast({ type: "error", message: "Could not download the import template" }); }
   };
+  const exportLeads = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const params = Object.fromEntries([...searchParams].filter(([, value]) => value !== ""));
+      const response = await api.get("/leads/export", { params, responseType: "blob", timeout: 120_000 });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `leads-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setToast({ type: "success", message: `Exported ${resultTotal} matching lead${resultTotal === 1 ? "" : "s"}` });
+    } catch (error) {
+      setToast({ type: "error", message: error.response?.data?.message || "Could not export the filtered leads" });
+    } finally {
+      setExporting(false);
+    }
+  };
   const openImport = () => {
     const enabledForm = configuredForms.find((item) => item.enabled);
     if (!enabledForm) {
@@ -267,7 +291,7 @@ export default function Leads() {
         setOverview(overviewResponse.data);
         setSelectedIds([]);
       })
-      .catch(() => setToast({ type: "error", message: "Could not load leads" }));
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not load leads" }));
   };
 
   useEffect(() => {
@@ -405,15 +429,16 @@ export default function Leads() {
   const applyAdvancedFilters = (filters = advanced) => {
     const minimum = String(filters?.min_value ?? "").trim();
     const maximum = String(filters?.max_value ?? "").trim();
+    if ((minimum && !/^\d+$/.test(minimum)) || (maximum && !/^\d+$/.test(maximum))) {
+      setToast({ type: "error", message: "Deal values must be whole numbers of zero or more" });
+      return false;
+    }
     if (minimum && maximum && Number(minimum) > Number(maximum)) {
       setToast({ type: "error", message: "The minimum deal value cannot be greater than the maximum" });
       return false;
     }
-    if (filters?.expected_from && filters?.expected_to && filters.expected_from > filters.expected_to) {
-      setToast({ type: "error", message: "The expected close From date must be before the To date" });
-      return false;
-    }
     const next = new URLSearchParams(searchParams);
+    removedAdvancedFilterKeys.forEach((key) => next.delete(key));
     advancedFilterKeys.forEach((key) => {
       const value = String(filters?.[key] ?? "").trim();
       if (value) next.set(key, value);
@@ -426,31 +451,50 @@ export default function Leads() {
 
   const clearMoreFilters = () => {
     const next = new URLSearchParams(searchParams);
-    advancedFilterKeys.forEach((key) => next.delete(key));
+    [...advancedFilterKeys, ...removedAdvancedFilterKeys].forEach((key) => next.delete(key));
     setSearchParams(next);
     setAdvanced(emptyAdvanced);
   };
 
-  const saveView = () => {
-    if (!viewName.trim()) {
+  const saveView = (event) => {
+    event?.preventDefault();
+    const name = viewName.trim();
+    if (!name) {
       setToast({ type: "error", message: "Enter a saved view name" });
+      return;
+    }
+    if (savedViews.some((item) => item.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      setToast({ type: "error", message: "A saved view with this name already exists" });
       return;
     }
     const filters = Object.fromEntries(advancedFilterKeys
       .map((key) => [key, String(advanced[key] || "").trim()])
       .filter(([, value]) => value));
-    api.post("/saved-views", { module: "leads", name: viewName.trim(), filters })
+    api.post("/saved-views", { module: "leads", name, filters })
       .then(({ data }) => {
-        setSavedViews((items) => [...items, data]);
+        setSavedViews((items) => [...items, data].sort((a, b) => a.name.localeCompare(b.name)));
         setViewName("");
         setToast({ type: "success", message: "Saved view created" });
       })
-      .catch(() => setToast({ type: "error", message: "Could not save view" }));
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not save view" }));
   };
 
   const applySavedView = (item) => {
     applyAdvancedFilters(item.filters || {});
     setAdvancedOpen(true);
+  };
+
+  const deleteSavedView = (item) => {
+    if (deletingViewId) return;
+    setDeletingViewId(item.id);
+    api.delete(`/saved-views/${item.id}`)
+      .then(() => {
+        setSavedViews((items) => items.filter((viewItem) => viewItem.id !== item.id));
+        setConfirmDeleteViewId(null);
+        setToast({ type: "success", message: `Deleted saved view “${item.name}”` });
+      })
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Could not delete saved view" }))
+      .finally(() => setDeletingViewId(null));
   };
 
   const openAdd = async () => {
@@ -878,8 +922,11 @@ export default function Leads() {
     <div className="page leads-page">
       <section className="lead-workspace-head">
         <div><span>Lead workspace</span><div className="title-with-explanation"><h2>{leadCustomization.business_neutral ? "Leads and opportunities" : "Course, internship and project enquiries"}</h2><HoverExplanation label="About the lead workspace">Move every enquiry from first contact to a clear outcome.</HoverExplanation></div></div>
-        <button type="button" className={`lead-page-edit-button ${editingSmartFilters ? "active" : ""}`} aria-pressed={editingSmartFilters} onClick={() => setEditingSmartFilters((value) => !value)}><IconEdit size={17} />{editingSmartFilters ? "Done editing" : "Edit page"}</button>
-        {canCreateLead && <Button type="button" className="btn primary lead-add-button" onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
+        <div className="lead-header-actions">
+          {can(user, "campaigns", "export") && <button type="button" className="lead-export-button" onClick={exportLeads} disabled={exporting}><IconDownload size={17} />{exporting ? "Exporting…" : "Export"}</button>}
+          <button type="button" className={`lead-page-edit-button ${editingSmartFilters ? "active" : ""}`} aria-pressed={editingSmartFilters} onClick={() => setEditingSmartFilters((value) => !value)}><IconEdit size={17} />{editingSmartFilters ? "Done editing" : "Edit page"}</button>
+          {canCreateLead && <Button type="button" className="btn primary lead-add-button" onClick={openAdd}><IconPlus size={17} />Add lead</Button>}
+        </div>
       </section>
 
       <nav className="lead-segment-tabs" aria-label="Lead category">
@@ -911,29 +958,45 @@ export default function Leads() {
           <div className="filter-head">
             <div>
               <h2>More filters</h2>
-              <span>Narrow results by priority, interest, value or expected close date.</span>
+              <span>Narrow results by assigned staff, priority, loss category, location, interest or deal value.</span>
             </div>
-            <button type="button" className="ghost-action compact" onClick={clearMoreFilters} disabled={!appliedFilterCount && !advancedFilterKeys.some((key) => advanced[key])}>Clear filters</button>
+            <div className="filter-head-actions">
+              <button type="button" className="ghost-action compact" onClick={clearMoreFilters} disabled={!appliedFilterCount && !advancedFilterKeys.some((key) => advanced[key])}>Clear filters</button>
+              <button type="button" className="ghost-action compact filter-close-button" onClick={() => setAdvancedOpen(false)}><IconX size={15} />Close</button>
+            </div>
           </div>
           <div className="lead-filter-grid">
+            {canAssignLead && <label className="field"><span>Assigned staff</span><select value={advanced.assigned_to} onChange={(e) => setAdvancedField("assigned_to", e.target.value)}><option value="">All staff</option>{assignees.map((staff) => <option value={staff.id} key={staff.id}>{staff.name}{staff.department ? ` - ${staff.department}` : ""}</option>)}</select></label>}
             <label className="field"><span>Priority</span><select value={advanced.tag} onChange={(e) => setAdvancedField("tag", e.target.value)}><option value="">All priorities</option>{["new", "hot", "warm", "cold"].map((value) => <option value={value} key={value}>{sentenceCase(value)}</option>)}</select></label>
             <label className="field"><span>Why Lost</span><select value={advanced.lost_reason} onChange={(e) => setAdvancedField("lost_reason", e.target.value)}><option value="">All loss categories</option>{lostReasonOptions.map((reason) => <option value={reason} key={reason}>{reason}</option>)}</select></label>
             <label className="field"><span>City</span><input value={advanced.city} onChange={(e) => setAdvancedField("city", e.target.value)} placeholder="Any city" /></label>
             <label className="field"><span>Service or interest</span><input value={advanced.service} onChange={(e) => setAdvancedField("service", e.target.value)} placeholder="Any interest" /></label>
             <label className="field"><span>Minimum deal value</span><input type="number" min="0" value={advanced.min_value} onChange={(e) => setAdvancedField("min_value", e.target.value)} placeholder="No minimum" /></label>
             <label className="field"><span>Maximum deal value</span><input type="number" min="0" value={advanced.max_value} onChange={(e) => setAdvancedField("max_value", e.target.value)} placeholder="No maximum" /></label>
-            <label className="field"><span>Expected close from</span><input type="date" value={advanced.expected_from} onChange={(e) => setAdvancedField("expected_from", e.target.value)} /></label>
-            <label className="field"><span>Expected close to</span><input type="date" value={advanced.expected_to} onChange={(e) => setAdvancedField("expected_to", e.target.value)} /></label>
             <CustomFilters fields={[...new Map(configuredForms.flatMap((item) => item.fields).map((field) => [field.key, field])).values()]} values={Object.fromEntries(searchParams)} onChange={(key, value) => { const next = new URLSearchParams(searchParams); if (value) next.set(key, value); else next.delete(key); setSearchParams(next); }} />
           </div>
           <div className="filter-apply-row">
             <span>{appliedFilterCount ? `${appliedFilterCount} filter${appliedFilterCount === 1 ? "" : "s"} applied` : "No additional filters applied"}</span>
             <Button type="button" onClick={() => applyAdvancedFilters()}>Apply filters</Button>
           </div>
-          <div className="saved-view-row">
-            <input value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Saved view name" />
-            <Button type="button" onClick={saveView}>Save View</Button>
-            {savedViews.map((item) => <button type="button" className="saved-chip" key={item.id} onClick={() => applySavedView(item)}>{item.name}</button>)}
+          <div className="saved-view-manager">
+            <form className="saved-view-create" onSubmit={saveView}>
+              <input maxLength={150} value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="Name this view" aria-label="Saved view name" />
+              <Button disabled={!viewName.trim()}>Save view</Button>
+            </form>
+            {savedViews.length > 0 ? <div className="saved-view-list">
+              {savedViews.map((item) => {
+                const active = advancedFilterKeys.every((key) => String(appliedAdvanced[key] || "") === String(item.filters?.[key] || ""));
+                const filterCount = advancedFilterKeys.filter((key) => item.filters?.[key]).length;
+                const confirming = confirmDeleteViewId === item.id;
+                return <div className={`saved-view-item ${active ? "active" : ""}`} key={item.id}>
+                  <button type="button" className="saved-view-apply" onClick={() => applySavedView(item)} title={`${filterCount} saved filter${filterCount === 1 ? "" : "s"}`}><span>{item.name}</span>{active && <small>Applied</small>}</button>
+                  <div className="saved-view-actions">
+                    {confirming ? <><button type="button" className="saved-view-cancel" onClick={() => setConfirmDeleteViewId(null)} disabled={deletingViewId === item.id}>Cancel</button><button type="button" className="saved-view-delete-confirm" onClick={() => deleteSavedView(item)} disabled={deletingViewId === item.id}>{deletingViewId === item.id ? "Deleting…" : "Delete"}</button></> : <button type="button" className="saved-view-delete" onClick={() => setConfirmDeleteViewId(item.id)} aria-label={`Delete saved view ${item.name}`} title={`Delete ${item.name}`}><IconTrash size={16} /></button>}
+                  </div>
+                </div>;
+              })}
+            </div> : <span className="saved-view-empty">No saved views yet</span>}
           </div>
         </div>}
       </section>

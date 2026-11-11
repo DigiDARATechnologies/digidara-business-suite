@@ -1,4 +1,5 @@
 import datetime
+import hashlib
 import os
 import unittest
 from urllib.parse import parse_qs, urlparse
@@ -13,7 +14,8 @@ os.environ["JWT_SECRET_KEY"] = "test-google-jwt-secret"
 
 from app import create_app
 from extensions import db
-from models import AuthSession, OAuthLoginTransaction, Tenant, User, UserIdentity
+from models import AccountToken, AuthSession, OAuthLoginTransaction, Tenant, User, UserIdentity
+from routes.account import issue_account_token
 
 
 class GoogleOidcLoginTestCase(unittest.TestCase):
@@ -111,6 +113,9 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
             )
 
     def test_valid_invited_user_links_identity_and_creates_cookie_session(self):
+        self.acme_user.email_verification_required = True
+        verification_token = issue_account_token(self.acme_user, "verify", 30)
+        db.session.commit()
         state, transaction = self.start()
         response = self.callback(state, self.claims(transaction))
 
@@ -123,6 +128,10 @@ class GoogleOidcLoginTestCase(unittest.TestCase):
         self.assertEqual(1, identity.tenant_id)
         self.assertEqual("google-subject-1", identity.provider_subject)
         self.assertEqual("https://lh3.googleusercontent.com/a/test-profile-photo", self.acme_user.avatar_url)
+        self.assertIsNotNone(self.acme_user.email_verified_at)
+        self.assertFalse(self.acme_user.email_verification_required)
+        token_hash = hashlib.sha256(verification_token.encode()).hexdigest()
+        self.assertIsNotNone(AccountToken.query.filter_by(token_hash=token_hash).one().consumed_at)
         self.assertEqual(1, AuthSession.query.count())
 
     def test_google_profile_photo_is_synced_without_replacing_a_manual_upload(self):
