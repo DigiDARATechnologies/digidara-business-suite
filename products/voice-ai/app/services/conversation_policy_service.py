@@ -456,6 +456,14 @@ def should_block_end_call(latest_user_text: str, reason: str, language: str = "e
     # caller's own words asking not to be called.
     if reason == "customer_do_not_call" and not is_do_not_call_intent(latest_user_text):
         return True
+    # ASR can mix scripts inside an otherwise clear disconnect request.
+    # This only removes a veto AFTER the model called end_call; it never
+    # initiates hangup or marks the customer do-not-call.
+    disconnect_words = value.replace("\u0915\u091f\u094d", "cut").replace("\u0915\u091f", "cut").replace("\u0b95\u0b9f\u0bcd", "cut")
+    explicit_disconnect = re.search(r"(?:call|line|\u0b95\u0bbe\u0bb2\u0bcd).{0,20}cut", disconnect_words)
+    negated_disconnect = re.search(r"(?:do not|don't|dont|never).{0,12}(?:cut|end|disconnect)", disconnect_words)
+    if reason == "customer_goodbye" and explicit_disconnect and not negated_disconnect:
+        return False
     # A question is not a goodbye: keep the call open and answer it.
     if reason == "customer_goodbye" and is_open_question_without_closing(latest_user_text):
         return True

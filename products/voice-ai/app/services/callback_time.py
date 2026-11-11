@@ -196,6 +196,14 @@ def callback_slot_instruction(text: str, language: str, now: Optional[datetime] 
     slot = resolve_callback_slot(text, now, conversation_history)
     if slot is None:
         return ""
+    current = (now or datetime.now(IST)).astimezone(IST)
+    if slot.day and (slot.day < current.date() or (
+        slot.day == current.date() and slot.hour is not None
+        and (slot.hour, slot.minute) <= (current.hour, current.minute)
+    )):
+        return ("The requested callback time has already passed in Asia/Kolkata. "
+                "Do not confirm, save or promise that past slot, and do not silently move it to tomorrow. "
+                "Ask once for a future day and time; keep the callback time unconfirmed until answered.")
     heard = slot.tamil() if language == "tamil" else slot.english()
     rule = (
         f"CALLBACK TIME HEARD: the caller just said \"{heard}\" ({slot.english()}). "
