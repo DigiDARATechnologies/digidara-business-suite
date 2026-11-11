@@ -3,13 +3,13 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 from app.services import razorpay_service as provider
 
-# Public live IDs verified read-only against Razorpay on 2026-10-24.
+# Public live IDs verified read-only against Razorpay on 2026-11-11.
 PLANS = {
-    "starter": ("plan_TrgyiqOuaxcV4i", 149900, 176882),
-    "pro": ("plan_Trh33gT9cPYDmZ", 499900, 589882),
+    "starter": ("plan_Tyn3wWPDaYNz3Y", 149900, 176882),
+    "pro": ("plan_Tyn6TOy956C31x", 499900, 589882),
     "growth_2026": (None, 799900, 943882),
-    "premium": ("plan_Trh3tgTKHZs2l1", 1299900, 1533882),
-    "phone_number": ("plan_Trh4dQPdTlKzlt", 29900, 35282),
+    "premium": ("plan_Tyn7aOqwnbk9Rq", 1299900, 1533882),
+    "phone_number": ("plan_Tyn8BCE4Rb5G5U", 29900, 35282),
 }
 LIVE = ("created", "authenticated", "active", "pending", "halted", "paused")
 
