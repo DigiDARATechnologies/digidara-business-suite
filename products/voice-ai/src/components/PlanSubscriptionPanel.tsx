@@ -73,7 +73,7 @@ export function PlanSubscriptionPanel() {
       new window.Razorpay({
         key: data.razorpay_key_id,
         subscription_id: data.razorpay_subscription_id,
-        name: "DigiDARA Technologies",
+        name: "BizDARA",
         description: product === "phone_number" ? "Dedicated calling number - monthly auto-renewal" : `${plans.data?.find((plan) => plan.code === product)?.name || product} plan - monthly auto-renewal`,
         prefill: { name: user.full_name, email: user.email },
         theme: { color: "#0057c2" },
@@ -110,7 +110,7 @@ export function PlanSubscriptionPanel() {
         order_id: data.razorpay_order_id,
         amount: data.amount_paise,
         currency: "INR",
-        name: "DigiDARA Technologies",
+        name: "BizDARA",
         description: `${data.minutes} extra AI call minutes`,
         prefill: { name: user.full_name, email: user.email },
         theme: { color: "#0057c2" },
