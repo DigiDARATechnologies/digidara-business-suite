@@ -92,6 +92,14 @@ jobs:
           set -eu
           docker inspect voice-business-frontend >/dev/null 2>&1 || { echo "voice-business-frontend not present; skipping"; exit 0; }
           new_image="$(docker inspect -f '{{.Image}}' voice-ai-test-frontend)"
+          # A running container can retain a digest removed by image cleanup.
+          # Resolve the locally built Compose tag before touching either container.
+          if ! docker image inspect "$new_image" >/dev/null 2>&1; then
+            new_ref="$(docker inspect -f '{{.Config.Image}}' voice-ai-test-frontend)"
+            new_image="$(docker image inspect -f '{{.Id}}' "$new_ref")"
+            echo "Resolved frontend from its built image tag."
+          fi
+          docker image inspect "$new_image" >/dev/null
           old_image="$(docker inspect -f '{{.Image}}' voice-business-frontend)"
           if [ "$new_image" = "$old_image" ]; then echo "business frontend already current"; exit 0; fi
           docker tag "$old_image" voice-business-frontend:previous
