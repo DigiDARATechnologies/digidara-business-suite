@@ -64,7 +64,9 @@ def checkout_amount_paise(catalog_amount_paise: int, plan_code: str | None = Non
     elif live_validation_mode():
         raw = os.getenv("BILLING_LIVE_VALIDATION_AMOUNT_PAISE", "").strip()
     if not raw:
-        return catalog_amount_paise
+        return ((int(catalog_amount_paise) * 118 + 50) // 100
+                if os.getenv("BILLING_GST_INCLUSIVE", "").strip().lower() in {"1", "true", "yes", "on"}
+                else catalog_amount_paise)
     try:
         return max(100, int(raw))
     except ValueError:

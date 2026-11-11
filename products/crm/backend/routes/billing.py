@@ -18,7 +18,7 @@ from services.notification_service import notify_all_active_users
 bp = Blueprint("billing", __name__, url_prefix="/api/billing")
 
 # Razorpay status -> workspace subscription_status
-_GRANTS_PLAN = {"active", "authenticated"}
+_GRANTS_PLAN = {"active"}
 _STATUS = {"pending": "past_due", "halted": "halted", "cancelled": "cancelled", "completed": "cancelled", "expired": "expired"}
 
 
@@ -96,12 +96,12 @@ def subscription():
 @bp.post("/test-upgrade")
 @admin_required
 def test_upgrade():
-    """Temporarily enable Platinum for an explicitly configured test server."""
+    """Temporarily enable Premium for an explicitly configured test server."""
     if not razorpay_service.test_upgrade_enabled():
         return jsonify({"message": "Testing upgrades are disabled on this server."}), 403
     payload = request.get_json(silent=True) or {}
     if payload.get("plan_code") != "premium":
-        return jsonify({"message": "Only Platinum test access is supported."}), 400
+        return jsonify({"message": "Only Premium test access is supported."}), 400
     tenant = db.session.get(Tenant, current_tenant_id())
     tenant.plan_code = "premium"
     tenant.subscription_status = "testing"
@@ -110,7 +110,7 @@ def test_upgrade():
     log_activity(current_user().id, "billing_test_premium_enabled", "subscription", None, "premium")
     db.session.commit()
     return jsonify({
-        "message": "Platinum test access is enabled. It will be disabled automatically when Razorpay is configured.",
+        "message": "Premium test access is enabled. It will be disabled automatically when Razorpay is configured.",
         "plan_code": "premium",
         "status": "testing",
     })
@@ -305,6 +305,23 @@ def checkout():
             razorpay_plan_id = variant.razorpay_plan_id
         if not razorpay_plan_id:
             return jsonify({"message": "This plan is not available for online payment yet."}), 503
+        remote_plan = razorpay_service._call("GET", f"/plans/{razorpay_plan_id}")
+        catalog = plan_service.PLANS[code]
+        expected_total = razorpay_service.checkout_amount_paise(catalog["price_paise"] + extra_users * catalog["extra_user_paise"], code)
+        if (remote_plan.get("period") != "monthly" or remote_plan.get("interval") != 1
+                or (remote_plan.get("item") or {}).get("currency") != "INR"
+                or (remote_plan.get("item") or {}).get("amount") != expected_total):
+            return jsonify({"message": "Subscription price configuration needs review."}), 409
+        pending = CrmSubscription.query.filter_by(tenant_id=tenant.id, status="created", plan_code=code, extra_user_count=extra_users).order_by(CrmSubscription.id.desc()).first()
+        if pending and pending.razorpay_subscription_id:
+            try:
+                remote = razorpay_service._call("GET", f"/subscriptions/{pending.razorpay_subscription_id}")
+            except razorpay_service.RazorpayError:
+                return jsonify({"message": "An older checkout needs review. Contact support before retrying."}), 409
+            if remote.get("status") == "created" and remote.get("plan_id") == razorpay_plan_id and remote.get("paid_count") == 0:
+                return jsonify({"razorpay_subscription_id": remote["id"], "razorpay_key_id": razorpay_service.key_id(), "plan_code": code, "extra_user_count": extra_users})
+            if remote.get("status") not in ("cancelled", "expired", "completed"):
+                return jsonify({"message": "An existing subscription is awaiting confirmation. Refresh billing."}), 409
         customer = razorpay_service.create_customer(tenant.name, user.email)
         sub = razorpay_service.create_subscription(
             razorpay_plan_id, customer["id"], {
@@ -548,6 +565,17 @@ def webhook():
     sub.current_period_end = period_end
     tenant = db.session.get(Tenant, sub.tenant_id)
     if status in _GRANTS_PLAN:
+        # Access requires a captured recurring charge, not mandate authorisation.
+        expected = razorpay_service.checkout_amount_paise(
+            plan_service.PLANS[sub.plan_code]["price_paise"] + max(0, int(sub.extra_user_count or 0)) * plan_service.PLANS[sub.plan_code]["extra_user_paise"], sub.plan_code)
+        if (event.get("event") != "subscription.charged" or not period_end
+                or payment_entity.get("status") != "captured" or payment_entity.get("currency") != "INR"
+                or payment_entity.get("amount") != expected or not payment_entity.get("id")):
+            db.session.commit()
+            return jsonify({"status": "awaiting_verified_payment"})
+        if tenant.current_period_end and period_end < tenant.current_period_end:
+            db.session.commit()
+            return jsonify({"status": "stale"})
         tenant.plan_code = sub.plan_code
         tenant.subscription_status = "active"
         tenant.current_period_end = period_end

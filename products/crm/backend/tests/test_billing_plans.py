@@ -58,8 +58,8 @@ class BillingTestCase(unittest.TestCase):
         }
         self.assertEqual(table, {
             "starter": ("Basic", 799, 1, 1, 0, 799),
-            "pro": ("Pro", 1599, 1, 3, 10, 1599),
-            "premium": ("Platinum", 2799, 1, 10, 50, 2799),
+            "pro": ("Pro", 2499, 1, 3, 10, 2499),
+            "premium": ("Premium", 4999, 1, 10, 50, 4999),
         })
 
     def test_every_rule_points_at_a_real_route(self):
@@ -132,7 +132,7 @@ class BillingTestCase(unittest.TestCase):
     @patch("services.razorpay_service.update_subscription")
     def test_active_pro_subscription_can_upgrade_to_premium(self, update_subscription, _checkout_ready):
         self._plan("pro")
-        db.session.add(CrmPlan(code="premium", name="Platinum", price_paise=279_900,
+        db.session.add(CrmPlan(code="premium", name="Premium", price_paise=499_900,
                                razorpay_plan_id="plan_premium", is_active=True))
         db.session.add(CrmSubscription(tenant_id=7, plan_code="pro", razorpay_subscription_id="sub_pro",
                                        status="active", current_period_end=self.tenant.current_period_end))
@@ -226,7 +226,7 @@ class BillingTestCase(unittest.TestCase):
         db.session.commit()
         data = self.client.get("/api/billing/subscription", headers=self.headers).get_json()
         self.assertEqual((data["plan_code"], data["limits"]["users"], data["usage"]["users"]), ("pro", 1, 1))
-        self.assertEqual(data["extra_user_price_paise"], 159_900)
+        self.assertEqual(data["extra_user_price_paise"], 249_900)
         self.assertEqual(data["provider_usage"]["services"]["whatsapp"]["units"], 1)
         self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
         self.assertEqual(CrmUsageEvent.query.count(), 2)
@@ -312,8 +312,8 @@ class BillingTestCase(unittest.TestCase):
         db.session.add(CrmSubscription(tenant_id=7, plan_code="premium", razorpay_subscription_id="sub_1", extra_user_count=3))
         db.session.commit()
         end = int((datetime.utcnow() + timedelta(days=30)).timestamp())
-        body = {"id": "evt_1", "event": "subscription.activated",
-                "payload": {"subscription": {"entity": {"id": "sub_1", "status": "active", "current_end": end}}}}
+        body = {"id": "evt_1", "event": "subscription.charged",
+                "payload": {"subscription": {"entity": {"id": "sub_1", "status": "active", "current_end": end}}, "payment": {"entity": {"id": "pay_recurring", "status": "captured", "currency": "INR", "amount": 1999600}}}}
         self.assertEqual(self._webhook(body).get_json()["status"], "processed")
         self.assertEqual(self._webhook(body).get_json()["status"], "duplicate")
         tenant = db.session.get(Tenant, 7)
@@ -380,6 +380,32 @@ class BillingTestCase(unittest.TestCase):
                                     headers={"X-Razorpay-Signature": "bad"})
         self.assertEqual(response.status_code, 403)
 
+    @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
+    def test_authorisation_does_not_grant_unpaid_access(self):
+        self._plan("starter", status="trialing")
+        db.session.add(CrmSubscription(tenant_id=7,plan_code="premium",razorpay_subscription_id="sub_auth"))
+        db.session.commit()
+        body={"id":"evt_auth","event":"subscription.authenticated","payload":{"subscription":{"entity":{"id":"sub_auth","status":"authenticated","current_end":1900000000}}}}
+        self._webhook(body)
+        self.assertEqual(db.session.get(Tenant,7).plan_code,"starter")
+
+    @patch.dict(os.environ, {"RAZORPAY_WEBHOOK_SECRET": "whsecret"})
+    def test_activation_without_charge_does_not_grant_access(self):
+        self._plan("starter",status="trialing")
+        db.session.add(CrmSubscription(tenant_id=7,plan_code="premium",razorpay_subscription_id="sub_unpaid"))
+        db.session.commit()
+        body={"id":"evt_unpaid","event":"subscription.activated","payload":{"subscription":{"entity":{"id":"sub_unpaid","status":"active","current_end":1900000000}}}}
+        self.assertEqual(self._webhook(body).get_json()["status"],"awaiting_verified_payment")
+        self.assertEqual(db.session.get(Tenant,7).plan_code,"starter")
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecurringTaxTests(unittest.TestCase):
+    def test_live_gst_amounts_and_seats(self):
+        from services import razorpay_service as provider
+        with patch.dict(os.environ, {"BILLING_RAZORPAY_KEY_ID":"rzp_live_mock", "BILLING_GST_INCLUSIVE":"true", "BILLING_LIVE_VALIDATION_ENABLED":"false"}):
+            for base,total in [(79900,94282),(249900,294882),(499900,589882),(159800,188564)]:
+                self.assertEqual(provider.checkout_amount_paise(base),total)
