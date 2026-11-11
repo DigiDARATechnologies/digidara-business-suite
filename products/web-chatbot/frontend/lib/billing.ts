@@ -121,7 +121,7 @@ export async function subscribePlan(token: string, plan: Plan, email: string | u
     const rzp = new window.Razorpay({
       key: sub.key_id,
       subscription_id: sub.subscription_id,
-      name: "Digidara",
+      name: "BizDARA",
       description: `${plan.label} plan · ${formatCompact(plan.tokens)} AI tokens/month`,
       prefill: { email },
       theme: { color: "#6366f1" },
@@ -153,7 +153,7 @@ export async function buyPack(token: string, pack: Pack, email: string | undefin
       order_id: order.order_id,
       amount: order.amount_paise,
       currency: order.currency,
-      name: "Digidara",
+      name: "BizDARA",
       description: `${pack.label} · AI token pack`,
       prefill: { email },
       theme: { color: "#6366f1" },
