@@ -40,3 +40,18 @@ class SubscriptionSafetyTests(unittest.TestCase):
             self.tenant.subscription_status="active"
             svc.cancel_subscription(self.tenant)
             self.assertEqual(post.call_args.kwargs["json"],{"cancel_at_cycle_end":1})
+
+    def test_new_account_gst_plan_reuses_existing_checkout(self):
+        self.plan.amount_paise=176882
+        self.test_reopening_reuses_mandate()
+
+    def test_taxed_plan_rejects_pre_tax_payment(self):
+        self.plan.amount_paise=176882
+        self.assertEqual(svc.handle_event(self.db,self.event),"invalid_payment")
+        self.db.commit.assert_not_called()
+
+    def test_created_plan_includes_gst(self):
+        response=Mock();response.json.return_value={"id":"plan_new"}
+        with patch.object(svc,"_keys",return_value=("test","test")),patch.object(svc.httpx,"post",return_value=response) as post:
+            self.assertEqual(svc.create_razorpay_plan("starter"),"plan_new")
+            self.assertEqual(post.call_args.kwargs["json"]["item"]["amount"],58882)

@@ -24,12 +24,17 @@ class PlanNotAvailable(Exception):
     pass
 
 
+def recurring_amount_paise(plan: dict) -> int:
+    """Monthly checkout total, including 18% GST; catalog prices stay pre-tax."""
+    return (int(plan["amount_paise"]) * 118 + 50) // 100
+
+
 def create_razorpay_plan(code: str) -> str:
     plan = get_plan(code)
     response = httpx.post(
         f"{RAZORPAY_API}/plans", auth=_keys(), timeout=15,
         json={"period": "monthly", "interval": 1,
-              "item": {"name": f"DigiDARA Automation {plan['label']}", "amount": plan["amount_paise"], "currency": "INR"},
+              "item": {"name": f"DigiDARA Automation {plan['label']}", "amount": recurring_amount_paise(plan), "currency": "INR"},
               "notes": {"product": "automation", "plan_code": code}},
     )
     response.raise_for_status()
@@ -58,7 +63,7 @@ def start_subscription(db: Session, tenant: Tenant, code: str, channels: list[st
     if plan is None:
         raise ValueError("Unknown plan")
     row = db.get(RazorpayPlan, code)
-    if row is None or row.amount_paise != plan["amount_paise"]:
+    if row is None or row.amount_paise not in (plan["amount_paise"], recurring_amount_paise(plan)):
         raise PlanNotAvailable("This plan is not available for online payment yet.")
     # Resume an unfinished mandate instead of creating duplicate renewals.
     if tenant.razorpay_subscription_id:
@@ -127,7 +132,7 @@ def handle_event(db: Session, event: dict) -> str:
         row = db.get(RazorpayPlan, plan["code"])
         if (not row or sub.get("plan_id") != row.razorpay_plan_id
                 or payment.get("status") != "captured" or payment.get("currency") != "INR"
-                or payment.get("amount") != plan["amount_paise"] or not period_end):
+                or payment.get("amount") != row.amount_paise or not period_end):
             return "invalid_payment"
         if tenant.current_period_end and period_end < tenant.current_period_end:
             return "stale"
@@ -150,7 +155,7 @@ def handle_event(db: Session, event: dict) -> str:
         tenant.razorpay_subscription_id = sub.get("id")
         db.add(BillingTransaction(
             tenant_id=tenant.id, pack_id=f"plan:{plan['code']}", tokens=plan["tokens"],
-            amount_paise=plan["amount_paise"], status="paid",
+            amount_paise=payment["amount"], status="paid",
             razorpay_order_id=f"sub:{payment['id']}", razorpay_payment_id=payment["id"],
             paid_at=datetime.now(timezone.utc),
         ))
