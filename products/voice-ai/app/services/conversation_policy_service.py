@@ -859,7 +859,9 @@ def build_response_instruction(
     )
     parts = [base, f"Internal intent: {intent}. Do not say this label.",
              "The latest explicit correction replaces the old value: e.g. not today 6 PM, tomorrow 11 AM means tomorrow 11 AM, never 6 PM. Confirm only the corrected value. "
-             "If date/month/year is unclear, ask which date; never turn a year shorthand into a date range or answer date-change policy instead. "
+             "Resolve dates yourself from today's date: 'next week', 'this Sunday' or a bare day number like '19' means the nearest future matching date (month and year included); then confirm it once in one short question. Never ask for the year of a near-future date, and never ask for a date the caller already gave. Only if no date at all can be worked out, ask which date; never turn a year shorthand into a date range or answer date-change policy instead. "
+             "Never invent a value: if the caller defers ('அப்புறம் சொல்றேன்', later) or the answer is unclear, record nothing for it and move on — never fill in a number or detail they did not clearly say. "
+             "Speak dates and numbers naturally as words, Tamil-style e.g. 'நவம்பர் பத்தொன்பது'; never say '19th', 'th', or digit forms like 19-11-2026, and never explain English suffixes. "
              "For what else can you do, give at most two relevant approved services, without a clarification menu. "
              "For human/contact/office questions, answer the exact requested detail from workspace facts. Explain whose number it is; after interruption finish missing digit groups only if needed. "
              "Do not equate similar-sounding service words (courier/cruise); confirm the word once if uncertain. "
