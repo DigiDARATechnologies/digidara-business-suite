@@ -259,6 +259,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
             ["name", "cf_course"],
         )
         self.assertEqual(validate_csv_headers(["Name", "Courses"], definitions, form), ["name", "cf_course"])
+        self.assertEqual(validate_csv_headers(["Name *", "Courses"], definitions, form), ["name", "cf_course"])
 
     def test_csv_template_download_uses_readable_headers_and_form_filename(self):
         response = self.client.get(
@@ -270,9 +271,12 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(response.headers["Content-Disposition"], "attachment; filename=course_enquiry-lead-import-template.csv")
         first_line = response.data.decode("utf-8-sig").splitlines()[0]
         self.assertIn(csv_template_header({"key": "name", "label": "Name", "required": True}), first_line)
-        self.assertIn("Phone Number * [phone]", first_line)
-        self.assertIn("Assigned Staff [assigned_to]", first_line)
-        self.assertNotIn("Assigned Staff * [assigned_to]", first_line)
+        self.assertIn("Phone Number *", first_line)
+        self.assertIn("Assigned Staff", first_line)
+        self.assertNotIn("Assigned Staff *", first_line)
+        self.assertNotIn("[name]", first_line)
+        self.assertNotIn("[phone]", first_line)
+        self.assertNotIn("[assigned_to]", first_line)
         self.assertNotIn(",,", first_line)
 
     def test_csv_template_uses_only_the_exact_selected_enabled_form(self):
@@ -304,11 +308,13 @@ class LeadCustomizationTestCase(unittest.TestCase):
         self.assertEqual(unknown.status_code, 400)
         course_header = course.data.decode("utf-8-sig").splitlines()[0]
         product_header = product.data.decode("utf-8-sig").splitlines()[0]
-        self.assertIn("Qualification [qualification]", course_header)
-        self.assertNotIn("Qualification * [qualification]", course_header)
-        self.assertNotIn("Company / Organization [company]", course_header)
-        self.assertIn("Company / Organization [company]", product_header)
-        self.assertNotIn("Qualification [qualification]", product_header)
+        self.assertIn("Qualification", course_header)
+        self.assertNotIn("Qualification *", course_header)
+        self.assertNotIn("Company / Organization", course_header)
+        self.assertIn("Company / Organization", product_header)
+        self.assertNotIn("Qualification", product_header)
+        self.assertNotIn("[", course_header)
+        self.assertNotIn("[", product_header)
 
     def test_csv_header_error_lists_unsupported_and_allowed_fields(self):
         form = {"name": "course", "fields": [
@@ -318,7 +324,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
         definitions = {field["key"]: field for field in form["fields"]}
         with self.assertRaisesRegex(
             ValueError,
-            r"Unsupported CSV header\(s\).*course_name.*Name \* \[name\].*Phone Number \* \[phone\]",
+            r"Unsupported CSV header\(s\).*course_name.*Name \*.*Phone Number \*",
         ):
             validate_csv_headers(["name", "phone", "course_name"], definitions, form)
 
