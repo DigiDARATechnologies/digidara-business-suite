@@ -307,7 +307,7 @@ Lead scoring rules — be precise:
 
 lead_status values (pick exactly one):
 - "interested": Customer wants to join / very positive
-- "callback_requested": Asked for a specific callback date
+- "callback_requested": Asked for a specific callback date, OR the assistant promised that the team will check/confirm/get back to the customer (e.g. custom package, availability, quote) — a team follow-up is owed even if the customer never said "callback"
 - "not_interested": Explicitly said no or not interested
 - "no_answer": Call connected but customer didn't engage / disconnected immediately
 - "completed": Neutral completion (date confirmed, reminder set, call closed naturally)

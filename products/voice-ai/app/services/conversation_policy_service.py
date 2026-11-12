@@ -834,7 +834,7 @@ def build_response_instruction(
         "Campaign instructions அல்லது knowledge-ல ஒரு course-க்கு இருக்கிற topics/points "
         "confirmed தான் — அதை சொல்லு. அதுல இல்லாத விவரம் மட்டும் representative confirm "
         "பண்ணுவாங்க; அந்த 'representative confirm/callback' offer-ஐ அடுத்தடுத்து திரும்ப சொல்லாதே. "
-        "Knowledge-ல பதில் இருந்தா representative-ஐ mention பண்ணாதே."
+        "Knowledge-ல பதில் இருந்தா representative-ஐ mention பண்ணாதே. Team check/confirm பண்ணுவாங்கன்னு நீ சொன்னா, அதே turn-ல 'நம்ம team உங்களை எப்போ call பண்ணலாம்?' னு கேளு — வெறும் 'request note பண்ணியாச்சு' மட்டும் சொல்லாதே."
         if language == "tamil"
         else "Answer only the customer’s latest question. Prefer one short "
         "sentence; use a second sentence only if necessary. Ask at most one "
@@ -855,7 +855,7 @@ def build_response_instruction(
         "knowledge are confirmed — share them. Only details neither has go to "
         "the representative; never repeat that representative/callback offer in two "
         "replies in a row, and don't mention the representative when the knowledge "
-        "answers the question."
+        "answers the question. If you say the team will check/confirm/get back, ask in the same turn when the team can call them — never just say 'request noted'."
     )
     parts = [base, f"Internal intent: {intent}. Do not say this label.",
              "The latest explicit correction replaces the old value: e.g. not today 6 PM, tomorrow 11 AM means tomorrow 11 AM, never 6 PM. Confirm only the corrected value. "
