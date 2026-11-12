@@ -75,7 +75,7 @@ class Lead(db.Model):
         payload = {
             c.name: (getattr(self, c.name).isoformat() if hasattr(getattr(self, c.name), "isoformat") else getattr(self, c.name))
             for c in self.__table__.columns
-        } | {"assigned_name": self.assigned_user.name if self.assigned_user else None}
+        }
         try:
             custom = json.loads(self.custom_fields_json or "{}")
             if isinstance(custom, dict):
@@ -83,4 +83,11 @@ class Lead(db.Model):
         except (TypeError, json.JSONDecodeError):
             pass
         payload.pop("custom_fields_json", None)
+        # Assignment is canonical relational data. Legacy/custom payloads may
+        # contain an `assigned_name` key and must never mask the saved owner.
+        payload["assigned_name"] = (
+            self.assigned_user.name
+            if self.assigned_user and self.assigned_user.tenant_id == self.tenant_id
+            else None
+        )
         return payload
