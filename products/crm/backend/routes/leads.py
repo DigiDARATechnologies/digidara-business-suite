@@ -311,6 +311,32 @@ def scoped():
     return q if user.role == "admin" else q.filter(Lead.assigned_to == user.id)
 
 
+def lead_payloads(leads):
+    """Serialize leads with assignment data resolved from the tenant's users.
+
+    The foreign key is the source of truth. Resolving the page in one query
+    keeps existing, edited, and CSV-imported leads consistent even when an
+    ORM relationship or a legacy custom field contains stale owner data.
+    """
+    rows = list(leads)
+    assigned_ids = {lead.assigned_to for lead in rows if lead.assigned_to is not None}
+    assigned_names = dict(User.query.with_entities(User.id, User.name).filter(
+        User.tenant_id == current_tenant_id(),
+        User.id.in_(assigned_ids),
+    ).all()) if assigned_ids else {}
+    payloads = []
+    for lead in rows:
+        payload = lead.to_dict()
+        payload["assigned_to"] = lead.assigned_to
+        payload["assigned_name"] = assigned_names.get(lead.assigned_to)
+        payloads.append(payload)
+    return payloads
+
+
+def lead_payload(lead):
+    return lead_payloads([lead])[0]
+
+
 def newest_first(query):
     """Keep lead collections in stable, newest-created-first order."""
     return query.order_by(Lead.created_at.desc(), Lead.id.desc())
@@ -655,7 +681,7 @@ def list_leads():
         per_page=per_page,
         error_out=False,
     )
-    return jsonify({"items": [x.to_dict() for x in items.items], "total": items.total, "page": page})
+    return jsonify({"items": lead_payloads(items.items), "total": items.total, "page": page})
 
 
 @bp.get("/overview")
@@ -884,7 +910,7 @@ def create_lead():
 @bp.get("/<int:id>")
 @permission_required("leads", "view")
 def detail(id):
-    return jsonify(scoped().filter_by(id=id).first_or_404().to_dict())
+    return jsonify(lead_payload(scoped().filter_by(id=id).first_or_404()))
 
 
 @bp.get("/<int:id>/timeline")
