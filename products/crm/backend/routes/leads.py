@@ -690,7 +690,12 @@ def list_leads():
 @bp.get("/overview")
 @permission_required("leads", "view")
 def leads_overview():
-    q = scoped()
+    try:
+        q = filtered_leads(request.args).order_by(None)
+    except LookupError as exc:
+        return jsonify({"message": str(exc)}), 404
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
     category_counts = dict(q.with_entities(Lead.lead_category, func.count(Lead.id)).group_by(Lead.lead_category).all())
     status_counts = dict(q.with_entities(Lead.status, func.count(Lead.id)).group_by(Lead.status).all())
     course = int(category_counts.get("course", 0) or 0)

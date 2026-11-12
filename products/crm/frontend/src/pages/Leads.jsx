@@ -283,7 +283,9 @@ export default function Leads() {
       page,
       per_page: perPage,
     }).filter(([, value]) => value !== "" && value !== null && value !== undefined));
-    Promise.all([api.get("/leads", { params }), api.get("/leads/overview")])
+    const overviewParams = { ...params };
+    ["page", "per_page", "form_key", "segment", "lead_category"].forEach((key) => delete overviewParams[key]);
+    Promise.all([api.get("/leads", { params }), api.get("/leads/overview", { params: overviewParams })])
       .then(([listResponse, overviewResponse]) => {
         setLeads(listResponse.data.items);
         setResultTotal(listResponse.data.total || 0);

@@ -89,6 +89,16 @@ class LeadOrderingTestCase(unittest.TestCase):
             ["Newer lead"],
         )
 
+    def test_overview_total_uses_the_created_date_range(self):
+        newer_date = self.newer.created_at.date().isoformat()
+        response = self.client.get(
+            f"/api/leads/overview?created_from={newer_date}&created_to={newer_date}",
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["total"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
