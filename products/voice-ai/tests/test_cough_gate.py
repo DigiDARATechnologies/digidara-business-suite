@@ -32,5 +32,19 @@ class CoughResumeWiringTests(unittest.TestCase):
         self.assertIn("cut off by a background noise", src)
 
 
+
+class Call477CoughGateTests(unittest.TestCase):
+    def test_long_loud_single_word_is_speech_not_cough(self):
+        stats = TurnAudioStats(duration_ms=1356, peak_rms=11466, average_rms=848,
+                               voiced_frames=12, total_frames=68)
+        self.assertEqual(validate_turn("சூப்பருங்க", stats), (True, "accepted"))
+
+    def test_one_word_closings_are_never_coughs(self):
+        stats = TurnAudioStats(duration_ms=700, peak_rms=3000, average_rms=900,
+                               voiced_frames=10, total_frames=35)
+        for word in ("thanks", "நன்றிங்க", "சூப்பர்", "done"):
+            self.assertEqual(validate_turn(word, stats), (True, "accepted"), word)
+
+
 if __name__ == "__main__":
     unittest.main()

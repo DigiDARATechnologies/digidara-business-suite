@@ -90,6 +90,9 @@ def assistant_echo_overlap(
 SHORT_REPLY_WORDS = {
     "yes", "no", "ok", "okay", "sure", "hello", "hi", "hmm", "ஆமா", "ஆம்", "சரி",
     "சரிங்க", "இல்ல", "இல்லை", "ஓகே", "ஹலோ", "வேண்டாம்", "வேணாம்", "நன்றி",
+    # Call 477: one-word closings/acks must never be mistaken for a cough.
+    "thanks", "thank", "super", "done", "fine", "good", "great", "right", "bye",
+    "நன்றிங்க", "தேங்க்ஸ்", "தேங்க்யூ", "சூப்பர்", "ஓகேங்க", "ஆமாங்க", "பை", "டன்",
 }
 
 
@@ -223,6 +226,10 @@ def build_turn_stats(
 # A lone word from under this much voiced audio is a cough/blip that the
 # LLM-based transcriber turned into a word (call 473: "நவம்பர்", "பயணிக்கு").
 COUGH_MAX_VOICED_FRAMES = 18
+# Call 477: a 1.36 s, peak-11466 turn with 12 voiced frames was dropped as a
+# cough although it was almost certainly a spoken word. A cough is short; a
+# turn that long and that loud is treated as speech.
+COUGH_MAX_DURATION_MS = 1200
 
 
 def looks_like_cough_or_blip(transcript: str, stats: TurnAudioStats) -> bool:
@@ -230,6 +237,7 @@ def looks_like_cough_or_blip(transcript: str, stats: TurnAudioStats) -> bool:
     return (
         len(tokens) == 1
         and stats.voiced_frames < COUGH_MAX_VOICED_FRAMES
+        and stats.duration_ms < COUGH_MAX_DURATION_MS
         and tokens[0] not in SHORT_REPLY_WORDS
         and not tokens[0].isdigit()
     )

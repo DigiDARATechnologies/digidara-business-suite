@@ -2745,6 +2745,9 @@ async def openai_realtime(
                             f" echo_tokens={echo_tokens} "
                             f"word_overlap={echo_words:.2f} pair_overlap={echo_pairs:.2f}"
                         )
+                    elif reason == "probable_cough_or_blip":
+                        # Length only, never the caller's words (call 477).
+                        echo_detail = f" chars={len(text.strip())}"
                     elif reason == "transcript_implausibly_long_for_audio":
                         # Counts only, like the echo detail above.
                         echo_detail = (
