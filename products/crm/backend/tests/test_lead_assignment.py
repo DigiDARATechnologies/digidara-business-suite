@@ -182,6 +182,21 @@ class LeadAssignmentTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([row["id"] for row in response.get_json()], [self.staff.id])
 
+    def test_saved_assignee_name_cannot_be_masked_by_legacy_custom_data(self):
+        lead = Lead(
+            name="Legacy Custom Lead", phone="9000000033", service="Course",
+            assigned_to=self.staff.id, custom_fields_json='{"assigned_name":null}', tenant_id=1,
+        )
+        db.session.add(lead)
+        db.session.commit()
+
+        response = self.client.get("/api/leads/", headers=self.admin_headers)
+
+        self.assertEqual(response.status_code, 200)
+        row = next(item for item in response.get_json()["items"] if item["id"] == lead.id)
+        self.assertEqual(row["assigned_to"], self.staff.id)
+        self.assertEqual(row["assigned_name"], self.staff.name)
+
     @patch("services.lead_assignment_service.send_whatsapp_template")
     def test_assignment_notification_uses_meta_template_and_logs_delivery(self, send_template):
         send_template.return_value = {"ok": True, "data": {"messages": [{"id": "wamid.test"}]}}

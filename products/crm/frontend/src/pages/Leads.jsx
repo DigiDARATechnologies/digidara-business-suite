@@ -904,7 +904,7 @@ export default function Leads() {
   const configuredColumns = (leadCustomization.table_columns || []).filter((column) => column.visible && column.key !== "lead_type").map((column) => ({
     label: column.label,
     key: column.key,
-    render: (row) => renderLeadCell(row, column.key, sources, statusLabels, configuredForms),
+    render: (row) => renderLeadCell(row, column.key, sources, statusLabels, configuredForms, assignees),
   }));
   const columns = [
     ...(canBulkLead ? [{ label: "", key: "select", render: (r) => <input type="checkbox" aria-label={`Select ${r.name}`} checked={selectedIds.includes(r.id)} onChange={(e) => { e.stopPropagation(); toggleSelected(r.id); }} onClick={(e) => e.stopPropagation()} /> }] : []),
@@ -1036,7 +1036,7 @@ export default function Leads() {
             {leads.map((lead) => <article className="mobile-lead-card" onClick={() => openLead(lead)} key={lead.id}>
               <header><div><strong>{lead.name}</strong><span>{interestName(lead)}</span></div><Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || lead.status}</Badge></header>
               <div className="mobile-lead-badges"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag}</Badge></div>
-              <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</dd></div><div><dt>Assigned Staff</dt><dd>{lead.assigned_name || "Unassigned"}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
+              <dl><div><dt>Phone</dt><dd>{lead.phone}</dd></div><div><dt>Source</dt><dd>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</dd></div><div><dt>Assigned Staff</dt><dd>{assignedStaffName(lead, assignees)}</dd></div><div><dt>Date and Time</dt><dd><time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></dd></div></dl>
               <footer>{canBulkLead && <label onClick={(event) => event.stopPropagation()}><input type="checkbox" checked={selectedIds.includes(lead.id)} onChange={() => toggleSelected(lead.id)} />Select</label>}<div className="row-actions icon-actions">{canUpdateLead && <button title="Edit lead" onClick={(event) => { event.stopPropagation(); openEdit(lead); }}><IconEdit size={16} /></button>}{can(user, "communication", "send") && <button title="Send WhatsApp" onClick={(event) => { event.stopPropagation(); openMessage(lead, "WhatsApp"); }}><IconBrandWhatsapp size={16} /></button>}</div></footer>
             </article>)}
             {!leads.length && <div className="empty">No leads match these filters.</div>}
@@ -1082,7 +1082,7 @@ export default function Leads() {
               </div>
               <span>{interestName(lead)}</span>
               <div className="pipeline-card-meta"><Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, configuredForms)}</Badge><small>{sourceLabel(lead.source, lead.source_system, sources, lead.source_channel)}</small></div>
-              <small>{lead.phone} · {lead.assigned_name || "Unassigned"}</small>
+              <small>{lead.phone} · {assignedStaffName(lead, assignees)}</small>
               {(configuredForms.find((item) => item.key === lead.lead_form_key)?.fields || []).filter((field) => field.key.startsWith("cf_") && field.show_detail !== false && lead[field.key] !== undefined).slice(0, 3).map((field) => <small className="kanban-custom-detail" key={field.key}>{field.label}: {fieldDisplay(field, lead[field.key])}</small>)}
               <small className="lead-created-time">Date and Time: <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time></small>
               {lead.status === "lost" && <small>Reason: {lead.lost_reason || "Not specified"}</small>}
@@ -1132,7 +1132,7 @@ export default function Leads() {
           <p><strong>Gmail:</strong> {drawer.email || "-"}</p>
           <p><strong>Interest:</strong> {interestName(drawer)}</p>
           <p><strong>Source:</strong> {sourceLabel(drawer.source, drawer.source_system, sources, drawer.source_channel)}</p>
-          <p><strong>Assigned Staff:</strong> {drawer.assigned_name || "Unassigned"}</p>
+          <p><strong>Assigned Staff:</strong> {assignedStaffName(drawer, assignees)}</p>
           {configuredLeadDetails(drawer, configuredForms).map((field) => <p key={field.key}><strong>{field.label}:</strong> {field.value}</p>)}
           <p><strong>WhatsApp marketing consent:</strong> {drawer.marketing_opt_in || drawer.whatsapp_opt_in ? "Granted" : "Pending"}</p>
           {drawer.opted_out_at && <p><strong>Opted out:</strong> {formatLeadCreatedAt(drawer.opted_out_at)} · {drawer.opted_out_reason || "Customer request"}</p>}
@@ -1322,7 +1322,13 @@ function EmailField({ label, required, value, onChange, placeholder }) {
   </label>;
 }
 
-function renderLeadCell(lead, key, sources, statusLabels, forms) {
+function assignedStaffName(lead, assignees = []) {
+  if (lead.assigned_name) return lead.assigned_name;
+  const assigned = assignees.find((staff) => String(staff.id) === String(lead.assigned_to));
+  return assigned?.name || "Unassigned";
+}
+
+function renderLeadCell(lead, key, sources, statusLabels, forms, assignees) {
   if (key === "name") return <><strong>{lead.name}</strong><small>{lead.email || "No email"} - {lead.phone}</small></>;
   if (key === "lead_category") return <Badge tone={lead.lead_category === "business" ? "teal" : lead.lead_category === "internship" ? "amber" : "purple"}>{formLabel(lead, forms)}</Badge>;
   if (key === "service") return interestName(lead);
@@ -1330,6 +1336,7 @@ function renderLeadCell(lead, key, sources, statusLabels, forms) {
   if (key === "status") return <Badge tone={lead.status === "won" ? "teal" : lead.status === "lost" ? "red" : "purple"}>{statusLabels[lead.status] || sentenceCase(lead.status)}</Badge>;
   if (key === "tag") return <Badge tone={lead.tag === "hot" ? "red" : lead.tag === "warm" ? "amber" : "purple"}>{lead.tag || "-"}</Badge>;
   if (key === "created_at") return <time dateTime={lead.created_at}>{formatLeadCreatedAt(lead.created_at)}</time>;
+  if (key === "assigned_to") return assignedStaffName(lead, assignees);
   const value = fieldValue(lead, key);
   const definition = forms.flatMap((form) => form.fields).find((field) => field.key === key);
   return fieldDisplay(definition, value);
