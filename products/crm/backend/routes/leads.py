@@ -67,9 +67,9 @@ def csv_active_option_key(value, options, row_number, field_label):
 
 
 def csv_template_header(field):
-    """Return a readable header while preserving the field's stable identifier."""
+    """Return one human-readable label for a downloaded CSV column."""
     required = " *" if field.get("required") else ""
-    return f"{field['label']}{required} [{field['key']}]"
+    return f"{field['label']}{required}"
 
 
 def csv_import_field(field):
@@ -132,7 +132,7 @@ def csv_assignee_id(value):
 
 
 def csv_header_key(value, definitions):
-    """Resolve identifier, downloaded label [identifier], or a unique field label."""
+    """Resolve identifiers plus current and legacy downloaded labels."""
     raw_value = str(value or "").replace("\ufeff", "").strip()
     if raw_value in definitions:
         return raw_value
@@ -142,9 +142,12 @@ def csv_header_key(value, definitions):
         if candidate in definitions:
             return candidate
 
+    # Current templates mark required columns with a trailing asterisk. It is
+    # presentation only and is not part of the configured field label.
+    readable_label = raw_value[:-2].rstrip() if raw_value.endswith(" *") else raw_value
     label_matches = [
         key for key, field in definitions.items()
-        if raw_value.casefold() == str(field.get("label") or "").strip().casefold()
+        if readable_label.casefold() == str(field.get("label") or "").strip().casefold()
     ]
     return label_matches[0] if len(label_matches) == 1 else raw_value
 
