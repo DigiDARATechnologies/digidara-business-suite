@@ -169,6 +169,10 @@ class LeadCustomizationTestCase(unittest.TestCase):
         imported = Lead.query.filter_by(tenant_id=1, email="csv@example.com").one()
         self.assertEqual(imported.source, "website")
         self.assertEqual(imported.assigned_to, staff.id)
+        listing = self.client.get("/api/leads/", headers=self.headers_a)
+        listed = next(row for row in listing.get_json()["items"] if row["id"] == imported.id)
+        self.assertEqual(listed["assigned_to"], staff.id)
+        self.assertEqual(listed["assigned_name"], staff.name)
 
     def test_csv_import_requires_only_name_and_phone_and_defaults_missing_notes_to_warm(self):
         csv_data = "name,phone\nCSV Lead,9000000198\n"
