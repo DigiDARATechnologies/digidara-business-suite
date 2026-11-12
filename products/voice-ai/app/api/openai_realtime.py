@@ -2757,6 +2757,20 @@ async def openai_realtime(
                         f"average_rms={stats.average_rms:.1f} "
                         f"voiced_frames={stats.voiced_frames}{echo_detail}"
                     )
+                    if (
+                        reason == "probable_cough_or_blip"
+                        and timing.get("interruption_clear_sent_ms") is not None
+                    ):
+                        # Call 473: a cough had already cut the assistant off.
+                        # Resume instead of leaving dead air until the reprompt.
+                        await openai_ws.send(json.dumps({"type": "response.create", "response": {
+                            "output_modalities": response_output_modalities(response_language),
+                            "instructions": with_session_instructions(
+                                "You were cut off by a background noise, not by the caller. "
+                                "Briefly finish your previous point in one short sentence; "
+                                "do not greet, apologise at length or ask what they said."
+                            ),
+                        }}))
                     return
 
                 timing["validation_completed_ms"] = turn_clock_ms()

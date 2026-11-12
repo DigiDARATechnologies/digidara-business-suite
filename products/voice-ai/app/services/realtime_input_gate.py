@@ -136,6 +136,8 @@ def validate_turn(
         return False, "insufficient_voiced_audio"
     if looks_like_assistant_echo(transcript, recent_assistant_text):
         return False, "assistant_echo"
+    if looks_like_cough_or_blip(transcript, stats):
+        return False, "probable_cough_or_blip"
     # gpt-4o-transcribe is LLM-based, not a pure acoustic model -- on a short
     # or weak audio clip it can fabricate a fluent, contextually-plausible
     # full sentence instead of admitting uncertainty (confirmed against two
@@ -215,6 +217,21 @@ def build_turn_stats(
         average_rms=(sum(frames) / len(frames)) if frames else 0.0,
         voiced_frames=sum(value >= voiced_threshold for value in frames),
         total_frames=len(frames),
+    )
+
+
+# A lone word from under this much voiced audio is a cough/blip that the
+# LLM-based transcriber turned into a word (call 473: "நவம்பர்", "பயணிக்கு").
+COUGH_MAX_VOICED_FRAMES = 18
+
+
+def looks_like_cough_or_blip(transcript: str, stats: TurnAudioStats) -> bool:
+    tokens = _tokens(transcript)
+    return (
+        len(tokens) == 1
+        and stats.voiced_frames < COUGH_MAX_VOICED_FRAMES
+        and tokens[0] not in SHORT_REPLY_WORDS
+        and not tokens[0].isdigit()
     )
 
 
