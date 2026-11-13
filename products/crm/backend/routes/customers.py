@@ -242,14 +242,21 @@ def export_customers():
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
     output = io.StringIO()
-    fields = ["id", "name", "phone", "email", "company", "service", "status", "rating", "last_contact", "assigned_to", "created_at"]
+    columns = [
+        ("id", "id"), ("name", "name"), ("phone", "phone"),
+        ("email", "email"), ("company", "company"), ("service", "service"),
+        ("status", "status"), ("rating", "rating"),
+        ("last_contact", "last_contact"), ("assigned_name", "Assigned Staff"),
+        ("created_at", "created_at"),
+    ]
     definitions = [field for field in all_entity_fields(config_for_tenant(current_tenant_id()), "customers") if field.get("show_table") and field.get("active", True)]
-    labels = fields + [field["label"] for field in definitions]
+    labels = [label for _, label in columns] + [field["label"] for field in definitions]
     writer = csv.writer(output)
     writer.writerow(labels)
     for customer in rows:
         data = customer.to_dict()
-        writer.writerow([csv_safe(data.get(field)) for field in fields] + [csv_safe(display_custom_value(field, data.get("custom_fields", {}).get(field["key"]))) for field in definitions])
+        data["assigned_name"] = data.get("assigned_name") or "Unassigned"
+        writer.writerow([csv_safe(data.get(field)) for field, _ in columns] + [csv_safe(display_custom_value(field, data.get("custom_fields", {}).get(field["key"]))) for field in definitions])
     log_activity(current_user().id, "customers_exported", "customer")
     db.session.commit()
     return Response(
