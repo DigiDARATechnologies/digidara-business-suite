@@ -15,6 +15,7 @@ export const SUITE_PRODUCTS: SuiteProduct[] = [
   { id: "instagram", name: "Instagram AI Automation", short: "Auto-reply to DMs, comments and story mentions — turn followers into buyers.", url: "/instagramai", color: "#e1306c" },
   { id: "messenger", name: "Messenger AI Automation", short: "Smart Messenger bots for ads, pages and lead generation.", url: "/facebookai", color: "#0084ff" },
   { id: "voice", name: "AI Voice Agent Calling", short: "Human-like AI agents that make and answer calls in multiple languages.", url: `${SITE}/voiceai`, color: "#ff8a00" },
+  { id: "ivr", name: "IVR Call Management", short: "Answer every call, route it to the right person, record it and review it with AI.", url: `${SITE}/ivr`, color: "#14b8a6" },
   { id: "crm", name: "AI CRM", short: "Every lead from every channel in one AI-powered pipeline.", url: `${SITE}/crm`, color: "#00d4ff" },
   { id: "people", name: "AI People Management", short: "AI-powered HR for growing teams — hiring, attendance, payroll and employee support in one place.", url: `${SITE}/ai-people-management`, color: "#14b8a6", soon: true },
   { id: "finance", name: "AI Finance", short: "Simple AI finance tools for MSMEs — invoicing, payment follow-ups and clear money insights.", url: `${SITE}/ai-finance`, color: "#eab308", soon: true },

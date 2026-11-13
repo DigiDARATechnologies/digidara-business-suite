@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BarChart3, BookOpen, Bot, ChevronDown, ChevronRight, Facebook, Hand, Instagram, LayoutDashboard, MessageCircle, Network, PhoneCall, PlayCircle, ShieldCheck, Sparkles, UserCog, Users, Wallet, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, BarChart3, BookOpen, Bot, ChevronDown, ChevronRight, Facebook, Hand, Instagram, LayoutDashboard, MessageCircle, Network, PhoneCall, PhoneIncoming, PlayCircle, ShieldCheck, Sparkles, UserCog, Users, Wallet, X, type LucideIcon } from "lucide-react";
 import { ACADEMY_URL, SITE, SOLUTIONS, SUITE_PRODUCTS, isExternal, type SuiteProduct } from "../lib/suite";
 import { USE_CASES } from "../lib/content";
 import { UseCaseIcon } from "./marketing/icons";
@@ -12,13 +12,13 @@ import "./suite-nav.css";
 import "./biz-nav.css";
 
 const ICONS: Record<string, LucideIcon> = {
-  chatbot: Bot, whatsapp: MessageCircle, instagram: Instagram, messenger: Facebook, voice: PhoneCall, crm: Users, people: UserCog, finance: Wallet,
+  chatbot: Bot, whatsapp: MessageCircle, instagram: Instagram, messenger: Facebook, voice: PhoneCall, ivr: PhoneIncoming, crm: Users, people: UserCog, finance: Wallet,
 };
 
 const MEGA_CATS = [
-  { id: "all", label: "All products", ids: ["chatbot", "whatsapp", "instagram", "messenger", "voice", "crm", "people", "finance"] },
+  { id: "all", label: "All products", ids: ["chatbot", "whatsapp", "instagram", "messenger", "voice", "ivr", "crm", "people", "finance"] },
   { id: "chat", label: "Chat & social automation", ids: ["chatbot", "whatsapp", "instagram", "messenger"] },
-  { id: "voice", label: "Voice AI", ids: ["voice"] },
+  { id: "voice", label: "Voice & calls", ids: ["voice", "ivr"] },
   { id: "crm", label: "CRM & sales", ids: ["crm"] },
   { id: "soon", label: "Coming soon", ids: ["people", "finance"] },
 ];
