@@ -979,7 +979,13 @@ def timeline(id):
         "body": lead.service,
         "timestamp": lead.created_at.isoformat() if lead.created_at else None,
     }]
-    items += [{"kind": "message", "title": f"{m.channel} {m.status}", "body": m.message_body, "timestamp": m.sent_at.isoformat() if m.sent_at else None} for m in messages]
+    items += [{
+        "kind": "message",
+        "title": f"{m.channel} {m.status}",
+        "body": m.message_body,
+        "error": m.error_message,
+        "timestamp": m.sent_at.isoformat() if m.sent_at else None,
+    } for m in messages]
     items += [{"kind": "activity", "title": a.action.replace("_", " ").title(), "body": a.entity_name, "timestamp": a.created_at.isoformat() if a.created_at else None} for a in activity]
     from models.lead_call import LeadCall
     calls = LeadCall.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).order_by(LeadCall.created_at.desc()).limit(50).all()

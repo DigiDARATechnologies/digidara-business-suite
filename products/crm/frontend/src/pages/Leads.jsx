@@ -1213,7 +1213,7 @@ export default function Leads() {
           </div>}
           <div className="customer-section timeline-list">
             <h3>Lead timeline</h3>
-            {leadTimeline.map((item, index) => item.kind === "call" ? <LeadCallCard key={item.call.id} call={item.call} canCall={can(user, "communication", "send")} onRefresh={refreshCallTimeline} /> : <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{item.timestamp || "-"}</span><p>{item.body || "-"}</p></div>)}
+            {leadTimeline.map((item, index) => item.kind === "call" ? <LeadCallCard key={item.call.id} call={item.call} canCall={can(user, "communication", "send")} onRefresh={refreshCallTimeline} /> : <div key={`${item.kind}-${index}`}><Badge>{item.kind}</Badge><strong>{item.title}</strong><span>{item.timestamp || "-"}</span><p>{item.body || "-"}{item.error && <small className="error-text">Delivery problem: {item.error}</small>}</p></div>)}
             {!leadTimeline.length && <div className="empty compact-empty">No timeline yet.</div>}
           </div>
         </div>}

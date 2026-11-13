@@ -39,16 +39,47 @@ class FollowupTimeoutTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("timed out", result["error"])
 
-    def test_smtp_disconnect_returns_actionable_failure(self):
+    def test_gmail_starttls_disconnect_retries_with_implicit_tls(self):
         smtp = MagicMock()
         smtp.return_value.__enter__.return_value.starttls.side_effect = smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+        smtp_ssl = MagicMock()
         with patch("services.email_service.email_credentials", return_value=("smtp.gmail.com", "sender@gmail.com", "password", 587, True)), patch(
             "services.email_service.smtplib.SMTP", smtp
+        ), patch(
+            "services.email_service.smtplib.SMTP_SSL", smtp_ssl
+        ):
+            result = send_email("recipient@example.com", "Subject", "<p>Body</p>")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["fallback"])
+        self.assertEqual(result["smtp_port"], 465)
+        smtp_ssl.assert_called_once()
+
+    def test_gmail_both_transport_connections_fail_with_actionable_error(self):
+        smtp = MagicMock()
+        smtp.return_value.__enter__.return_value.starttls.side_effect = smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+        smtp_ssl = MagicMock(side_effect=TimeoutError("blocked"))
+        with patch("services.email_service.email_credentials", return_value=("smtp.gmail.com", "sender@gmail.com", "password", 587, True)), patch(
+            "services.email_service.smtplib.SMTP", smtp
+        ), patch(
+            "services.email_service.smtplib.SMTP_SSL", smtp_ssl
         ):
             result = send_email("recipient@example.com", "Subject", "<p>Body</p>")
         self.assertFalse(result["ok"])
         self.assertIn("Gmail app password", result["error"])
-        self.assertIn("outbound SMTP", result["error"])
+        self.assertIn("ports 587 or 465", result["error"])
+
+    def test_gmail_disconnect_during_send_is_not_retried(self):
+        smtp = MagicMock()
+        smtp.return_value.__enter__.return_value.sendmail.side_effect = smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+        smtp_ssl = MagicMock()
+        with patch("services.email_service.email_credentials", return_value=("smtp.gmail.com", "sender@gmail.com", "password", 587, True)), patch(
+            "services.email_service.smtplib.SMTP", smtp
+        ), patch(
+            "services.email_service.smtplib.SMTP_SSL", smtp_ssl
+        ):
+            result = send_email("recipient@example.com", "Subject", "<p>Body</p>")
+        self.assertFalse(result["ok"])
+        smtp_ssl.assert_not_called()
 
     def test_port_465_uses_implicit_tls(self):
         smtp_ssl = MagicMock()

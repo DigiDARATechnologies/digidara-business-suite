@@ -48,19 +48,45 @@ def send_email(to, subject, html, tenant_id=None):
     msg["From"] = user
     msg["To"] = to
     msg.attach(MIMEText(html, "html"))
-    try:
-        if port == 465:
-            server_factory = lambda: smtplib.SMTP_SSL(host, port, timeout=30, context=ssl.create_default_context())
-        else:
-            server_factory = lambda: smtplib.SMTP(host, port, timeout=30)
-        with server_factory() as server:
-            if use_tls and port != 465:
-                server.starttls(context=ssl.create_default_context())
-            server.login(user, password)
-            server.sendmail(user, [to], msg.as_string())
-        return {"ok": True}
-    except Exception as exc:
+
+    def attempt(attempt_port, attempt_tls):
+        stage = "connect"
+        try:
+            if attempt_port == 465:
+                server_factory = lambda: smtplib.SMTP_SSL(host, attempt_port, timeout=30, context=ssl.create_default_context())
+            else:
+                server_factory = lambda: smtplib.SMTP(host, attempt_port, timeout=30)
+            with server_factory() as server:
+                if attempt_tls and attempt_port != 465:
+                    stage = "starttls"
+                    server.starttls(context=ssl.create_default_context())
+                stage = "login"
+                server.login(user, password)
+                stage = "send"
+                server.sendmail(user, [to], msg.as_string())
+            return None, None
+        except Exception as exc:
+            return exc, stage
+
+    exc, stage = attempt(port, use_tls)
+    if exc is None:
+        return {"ok": True, "smtp_port": port}
+
+    # Some hosting providers block or prematurely close Gmail's STARTTLS route.
+    # Retry with Gmail's implicit-TLS route only before message submission starts,
+    # so an ambiguous send failure can never create a duplicate email.
+    detail = str(exc).strip() or type(exc).__name__
+    connection_failure = (
+        isinstance(exc, (smtplib.SMTPServerDisconnected, ConnectionError, TimeoutError))
+        or "connection unexpectedly closed" in detail.lower()
+    )
+    if host.lower() == "smtp.gmail.com" and port == 587 and stage != "send" and connection_failure:
+        fallback_exc, _ = attempt(465, True)
+        if fallback_exc is None:
+            return {"ok": True, "smtp_port": 465, "fallback": True}
+        exc = fallback_exc
         detail = str(exc).strip() or type(exc).__name__
-        if isinstance(exc, (smtplib.SMTPServerDisconnected, ConnectionError)) or "connection unexpectedly closed" in detail.lower():
-            detail = "Email server closed the connection before confirming delivery. Verify the Gmail app password and allow outbound SMTP access to smtp.gmail.com."
-        return {"ok": False, "error": detail}
+
+    if isinstance(exc, (smtplib.SMTPServerDisconnected, ConnectionError, TimeoutError)) or "connection unexpectedly closed" in detail.lower():
+        detail = "Gmail did not accept the SMTP connection. Verify the Gmail app password and allow outbound SMTP access to smtp.gmail.com on ports 587 or 465."
+    return {"ok": False, "error": detail}
