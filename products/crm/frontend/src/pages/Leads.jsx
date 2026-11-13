@@ -266,7 +266,7 @@ export default function Leads() {
     finally { setImportBusy(false); }
   };
 
-  const load = () => {
+  const load = (pageOverride = page) => {
     const params = Object.fromEntries(Object.entries({
       ...appliedAdvanced,
       ...Object.fromEntries([...searchParams].filter(([key]) => key.startsWith("cf_"))),
@@ -281,12 +281,12 @@ export default function Leads() {
       lost_reason: searchParams.get("lost_reason") || "",
       created_from: searchParams.get("created_from") || "",
       created_to: searchParams.get("created_to") || "",
-      page,
+      page: pageOverride,
       per_page: perPage,
     }).filter(([, value]) => value !== "" && value !== null && value !== undefined));
     const overviewParams = { ...params };
     ["page", "per_page", "form_key", "segment", "lead_category"].forEach((key) => delete overviewParams[key]);
-    Promise.all([api.get("/leads", { params }), api.get("/leads/overview", { params: overviewParams })])
+    return Promise.all([api.get("/leads", { params }), api.get("/leads/overview", { params: overviewParams })])
       .then(([listResponse, overviewResponse]) => {
         setLeads(listResponse.data.items);
         setResultTotal(listResponse.data.total || 0);
@@ -801,13 +801,28 @@ export default function Leads() {
         if (data.status === "failed") throw new Error(data.error || `${label} sync failed`);
       }
       setAutomationSync((old) => old && { ...old, stage: "done", result: data });
-      if (data.delivered > 0) load();
+      // Automation job versions use different success counters. Always
+      // refresh after a terminal successful job so accepted/created/updated
+      // results cannot leave the All Leads table showing stale data.
+      setPage(1);
+      await load(1);
     } catch (error) {
       if (!controller.signal.aborted) setAutomationSync((old) => old && { ...old, stage: "error", error: error?.response?.data?.message || error?.message || `${label} sync failed` });
     } finally {
       delete automationSyncControllers.current[channel];
       if (!controller.signal.aborted) setSyncingAutomation((old) => ({ ...old, [channel]: false }));
     }
+  };
+
+  const viewAutomationLeads = () => {
+    const channel = automationSync?.channel;
+    const next = new URLSearchParams();
+    if (channel) next.set("source", channel);
+    setAdvanced(emptyAdvanced);
+    setSmartFilters({ ...emptySmartFilters, source: channel || "" });
+    setPage(1);
+    setSearchParams(next);
+    closeAutomationSync();
   };
 
   const openVoiceSync = () => {
@@ -1190,7 +1205,7 @@ export default function Leads() {
       </Drawer>
 
       <Modal open={Boolean(automationSync)} title={`Sync ${automationSync?.label || "Automation"} leads`} onClose={closeAutomationSync}>
-        {automationSync && <AutomationSyncPanel state={automationSync} setState={setAutomationSync} onSync={runAutomationSync} onClose={closeAutomationSync} />}
+        {automationSync && <AutomationSyncPanel state={automationSync} setState={setAutomationSync} onSync={runAutomationSync} onClose={closeAutomationSync} onView={viewAutomationLeads} />}
       </Modal>
       <Modal open={Boolean(voiceSync)} title="Sync Voice AI leads" onClose={() => voiceSync?.stage !== "syncing" && setVoiceSync(null)}>
         {voiceSync && <VoiceSyncPanel state={voiceSync} setState={setVoiceSync} onSync={runVoiceSync} onView={viewVoiceLeads} />}
@@ -1439,16 +1454,18 @@ function SyncSelectAll({ tiers, setState, available, disabled }) {
   </label>;
 }
 
-function AutomationSyncPanel({ state, setState, onSync, onClose }) {
+function AutomationSyncPanel({ state, setState, onSync, onClose, onView }) {
   if (state.stage === "loading") return <p>Checking {state.label} for waiting leads?</p>;
   if (state.stage === "error") return <div className="form-grid"><p className="wide" role="alert">{state.error}</p>{state.jobId && <><p className="wide">The sync may still be running. Check its progress without starting another sync.</p><Button type="button" onClick={onSync}>Check progress again</Button></>}<Button type="button" variant="secondary" onClick={onClose}>Close</Button></div>;
   if (state.stage === "done") {
     const { delivered = 0, created = 0, updated = 0, accepted = delivered, rejected = 0, failed = 0, gave_up = 0, remaining = 0, remaining_selected = 0, missing_phone = 0 } = state.result;
+    const synchronized = Math.max(delivered, accepted, created + updated);
     return <div className="form-grid">
-      <p className="wide" role="status">Synced <strong>{delivered}</strong> {state.label} lead{delivered === 1 ? "" : "s"}: {created} new, {updated} updated. Accepted: {accepted}; Rejected: {rejected}; Failed: {failed}; Gave up: {gave_up}.</p>
+      <p className="wide" role="status">CRM accepted <strong>{synchronized}</strong> {state.label} lead{synchronized === 1 ? "" : "s"}: {created} new, {updated} updated. Rejected: {rejected}; Failed: {failed}; Gave up: {gave_up}.</p>
       {remaining > 0 && <p className="wide">{remaining} lead{remaining === 1 ? " remains" : "s remain"} waiting in this channel. {remaining_selected > 0 ? `${remaining_selected} are in your selected groups and may need a retry.` : "The groups you left out remain available for a later sync."}</p>}
       {missing_phone > 0 && <p className="wide">{missing_phone} lead{missing_phone === 1 ? " needs" : "s need"} a phone number added in Automation before they can sync.</p>}
-      <Button type="button" onClick={onClose}>Done</Button>
+      <Button type="button" onClick={onView}>View synced {state.label} leads</Button>
+      <Button type="button" variant="secondary" onClick={onClose}>Done</Button>
     </div>;
   }
   const counts = state.counts || {};
