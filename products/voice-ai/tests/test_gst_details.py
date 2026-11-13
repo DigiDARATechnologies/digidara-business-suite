@@ -91,3 +91,24 @@ class SubscriptionButtonGstinTests(unittest.TestCase):
         with patch("app.services.gst_details_service.sync_customer") as sync:
             sb.save_gstin_from_checkout(db, 7, "33AALCD2580N1ZB", {"customer_id": "cust_new"})
         sync.assert_called_once_with("cust_new", "33AALCD2580N1ZB", None)
+
+
+class StaleCheckoutTests(unittest.TestCase):
+    def test_unpaid_created_checkout_is_cancelled(self):
+        from app.services import subscription_button_service as sb
+        prov = MagicMock()
+        prov.fetch_subscription.return_value = {"status": "created", "paid_count": 0}
+        prov.cancel_subscription.return_value = {"status": "cancelled", "paid_count": 0}
+        with patch.object(sb.renewal, "provider", prov):
+            self.assertTrue(sb.cancel_unpaid_checkout("sub_1"))
+        prov.cancel_subscription.assert_called_once_with("sub_1", cancel_at_cycle_end=False)
+
+    def test_paid_or_active_is_never_cancelled(self):
+        from app.services import subscription_button_service as sb
+        for remote in ({"status": "active", "paid_count": 1}, {"status": "created", "paid_count": 1},
+                       {"status": "authenticated", "paid_count": 0}):
+            prov = MagicMock()
+            prov.fetch_subscription.return_value = remote
+            with patch.object(sb.renewal, "provider", prov):
+                self.assertFalse(sb.cancel_unpaid_checkout("sub_1"), remote)
+            prov.cancel_subscription.assert_not_called()

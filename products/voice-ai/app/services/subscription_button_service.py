@@ -45,6 +45,22 @@ def save_gstin_from_checkout(db, tenant_id, gstin, *entities) -> None:
     sync_customer(customer_id, gstin, org.get("billing_legal_name"))
 
 
+def cancel_unpaid_checkout(subscription_id) -> bool:
+    """True when the Razorpay subscription is (now) cancelled and never paid."""
+    if not subscription_id:
+        return True
+    provider = renewal.provider
+    remote = provider.fetch_subscription(subscription_id)
+    if remote.get("paid_count") not in (0, None):
+        return False
+    if remote.get("status") == "cancelled":
+        return True
+    if remote.get("status") != "created":
+        return False
+    cancelled = provider.cancel_subscription(subscription_id, cancel_at_cycle_end=False)
+    return cancelled.get("status") == "cancelled" and cancelled.get("paid_count") in (0, None)
+
+
 def begin(db, admin, product):
     if not renewal.available():
         raise HTTPException(503, "Live checkout is unavailable.")
@@ -56,6 +72,14 @@ def begin(db, admin, product):
     if not org:
         raise HTTPException(404, "Workspace not found.")
     if product != "phone_number":
+        # 13 Nov 2026: a checkout opened and closed without paying stayed
+        # 'created' and blocked every later Subscribe (4 workspaces stuck).
+        # Cancel only those Razorpay confirms were never paid.
+        c.execute("SELECT id,razorpay_subscription_id FROM subscriptions WHERE tenant_id=%s AND status='created'", (admin["tenant_id"],))
+        for stale in c.fetchall():
+            if not cancel_unpaid_checkout(stale.get("razorpay_subscription_id")):
+                raise HTTPException(409, "Could not clear your unfinished checkout. Refresh billing and try again.")
+            c.execute("UPDATE subscriptions SET status='cancelled' WHERE id=%s AND tenant_id=%s AND status='created'", (stale["id"], admin["tenant_id"]))
         c.execute("SELECT id FROM subscriptions WHERE tenant_id=%s AND status IN ('created','authenticated','active','pending','halted','paused') LIMIT 1", (admin["tenant_id"],))
         if c.fetchone():
             raise HTTPException(409, "Finish or cancel your existing recurring checkout first.")
