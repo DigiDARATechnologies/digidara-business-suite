@@ -77,3 +77,58 @@ class WiringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoogleProviderFillerTests(unittest.TestCase):
+    """13 Nov 2026: speech is Google since 16 Oct; fillers were ElevenLabs-only
+    and played on 0 of 195 turns in calls 465-477."""
+
+    def setUp(self):
+        tf._cache.clear()
+        tf._rotation.clear()
+        tf._building.clear()
+
+    def test_google_voice_keys_the_cache(self):
+        with patch.object(tf, "google_tts_enabled", return_value=True), \
+             patch.object(tf, "resolve_google_voice", return_value="ta-IN-Chirp3-HD-Kore"):
+            tf._cache[tf._key("tamil") + (tf.FILLERS["tamil"][0],)] = [b"g"]
+            self.assertEqual(tf.next_filler("tamil"), [b"g"])
+            self.assertTrue(tf._provider_available("tamil"))
+
+    def test_warm_builds_with_google_when_elevenlabs_is_off(self):
+        import asyncio
+
+        async def run():
+            with patch.object(tf, "google_tts_enabled", return_value=True), \
+                 patch.object(tf, "elevenlabs_tts_enabled", return_value=False), \
+                 patch.object(tf, "resolve_google_voice", return_value="ta-IN-Chirp3-HD-Kore"), \
+                 patch.object(tf, "_synthesize", side_effect=lambda lang, text: asyncio.sleep(0, [b"a"])):
+                tf.warm("tamil")
+                await asyncio.gather(*tf._building.values())
+                self.assertTrue(tf.ready("tamil"))
+
+        asyncio.run(run())
+
+    def test_google_session_used_for_synthesis(self):
+        import asyncio
+        used = []
+
+        class FakeSession:
+            def __init__(self, on_chunk, should_continue, language="tamil"):
+                self.on_chunk = on_chunk
+                used.append(language)
+
+            async def start(self):
+                pass
+
+            async def speak(self, text):
+                await self.on_chunk(b"frame")
+
+            async def stop(self):
+                pass
+
+        with patch.object(tf, "google_tts_enabled", return_value=True), \
+             patch.object(tf, "GoogleSpeechSession", FakeSession):
+            chunks = asyncio.run(tf._synthesize("tamil", "ம்ம்."))
+        self.assertEqual(chunks, [b"frame"])
+        self.assertEqual(used, ["tamil"])

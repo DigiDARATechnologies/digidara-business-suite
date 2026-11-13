@@ -24,6 +24,11 @@ from app.services.elevenlabs_tts_service import (
     resolve_elevenlabs_voice_id,
     resolve_voice_speed,
 )
+from app.services.google_tts_service import (
+    GoogleSpeechSession,
+    google_tts_enabled,
+    resolve_google_voice,
+)
 
 FILLERS: Dict[str, Tuple[str, ...]] = {
     "tamil": ("ம்ம்.", "ம்ம், ஓகே.", "ஒரு நிமிஷம்."),
@@ -42,7 +47,18 @@ _rotation: Dict[str, "itertools.cycle"] = {}
 
 
 def _key(language: str) -> Tuple[str, str, float]:
+    # 13 Nov 2026: live speech moved to Google on 16 Oct, but fillers were
+    # ElevenLabs-only, so none played in calls 465-477 (0 of 195 turns).
+    # The clip must come from the same voice the reply uses.
+    if google_tts_enabled():
+        return (language, f"google:{resolve_google_voice(language)}", 0.0)
     return (language, resolve_elevenlabs_voice_id(language) or "", resolve_voice_speed())
+
+
+def _provider_available(language: str) -> bool:
+    if google_tts_enabled():
+        return bool(resolve_google_voice(language))
+    return elevenlabs_tts_enabled() and bool(resolve_elevenlabs_voice_id(language))
 
 
 async def _synthesize(language: str, text: str) -> List[bytes]:
@@ -51,7 +67,10 @@ async def _synthesize(language: str, text: str) -> List[bytes]:
     async def on_chunk(raw: bytes) -> None:
         chunks.append(raw)
 
-    session = ElevenLabsSpeechSession(on_chunk, lambda: True, language=language)
+    if google_tts_enabled():
+        session = GoogleSpeechSession(on_chunk, lambda: True, language=language)
+    else:
+        session = ElevenLabsSpeechSession(on_chunk, lambda: True, language=language)
     await session.start()
     try:
         await session.speak(text)
@@ -75,7 +94,7 @@ async def _build(language: str) -> None:
 def warm(language: str) -> None:
     """Start synthesizing this language's fillers in the background (idempotent)."""
     language = "tamil" if language == "tamil" else "english"
-    if not elevenlabs_tts_enabled() or not resolve_elevenlabs_voice_id(language):
+    if not _provider_available(language):
         return
     key = _key(language)
     task = _building.get(key)
