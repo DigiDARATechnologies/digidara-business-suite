@@ -604,6 +604,23 @@ def asked_wrap_up_question(assistant_text: str) -> bool:
     return any(phrase in value for phrase in _WRAP_UP_QUESTIONS)
 
 
+# "No, but I want to ask one more thing" is not a goodbye.
+_STILL_HAS_MORE = (
+    "ஆனா", "ஆனால்", "but", "இன்னொரு", "கேக்கணும்", "கேட்கணும்", "சொல்லணும்",
+    "doubt", "one more", "question", "கேள்வி இருக்கு",
+)
+
+
+def last_assistant_line_before_caller(transcript_lines: list) -> str:
+    seen_user = False
+    for line in reversed(transcript_lines):
+        if line.startswith("user: "):
+            seen_user = True
+        elif seen_user and line.startswith("assistant: "):
+            return line[11:]
+    return ""
+
+
 def unverified_wrap_up_goodbye(transcript_lines: list, check_available: bool, caller_words: str = "") -> bool:
     """Trust the model's goodbye when the audio check could not run at all.
 
@@ -630,7 +647,12 @@ def unverified_wrap_up_goodbye(transcript_lines: list, check_available: bool, ca
         last_user = caller_words.strip()
     if not last_user or not last_assistant:
         return False
-    if "?" in last_user or len(last_user.split()) > 4:
+    # Call 481: "இல்லை எனக்கு வேற எதுவும் வேண்டாம், team follow up கால்
+    # பண்ணட்டும் நா wait பண்றேன்" is a goodbye of 11 words.
+    if "?" in last_user or len(last_user.split()) > 14:
+        return False
+    lowered = last_user.lower()
+    if any(word in lowered for word in _STILL_HAS_MORE):
         return False
     return asked_wrap_up_question(last_assistant)
 
@@ -3580,6 +3602,7 @@ async def openai_realtime(
                                 verification_started = time.monotonic()
                                 verified = await asyncio.to_thread(
                                     verify_caller_ending, bytes(recent_caller_audio), api_key,
+                                    last_assistant_line_before_caller(transcript_lines),
                                 )
                                 caller_resumed = filtered_speech.resumed_since(
                                     verification_started, time.monotonic(),
@@ -3618,7 +3641,9 @@ async def openai_realtime(
                                             "Answer their unfinished question using approved workspace facts. "
                                             "If genuine new speech is still arriving, listen before asking anything. "
                                             "If unclear, ask only a brief clarification. Never restart qualification, "
-                                            "repeat a completed follow-up recap or insist on missing optional details."
+                                            "repeat a completed follow-up recap or insist on missing optional details. "
+                                            "If the caller then says they need nothing more, give one short goodbye "
+                                            "and call end_call again; never answer only 'noted'."
                                         ),
                                     }}))
                                     continue
