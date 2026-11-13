@@ -432,7 +432,23 @@ def filtered_leads(args):
     if args.get("created_to"):
         end_date = parse_date(args["created_to"]) + timedelta(days=1)
         q = q.filter(Lead.created_at < datetime.combine(end_date, time.min) - IST_OFFSET)
-    q = apply_custom_filters(q, Lead, config_for_tenant(current_tenant_id()), "leads", args)
+    # The quick search is intentionally narrower than the advanced/custom
+    # filters. A user's name or phone query must not match email, notes,
+    # service, custom fields, or legacy assignment data.
+    custom_filter_args = {key: value for key, value in args.items() if key != "search"}
+    q = apply_custom_filters(
+        q, Lead, config_for_tenant(current_tenant_id()), "leads", custom_filter_args,
+    )
+    search = str(args.get("search") or "").strip()
+    if search:
+        matches = [Lead.name.icontains(search, autoescape=True)]
+        phone_digits = "".join(character for character in search if character.isdigit())
+        if phone_digits:
+            phone_value = func.coalesce(Lead.phone, "")
+            for character in (" ", "+", "-", "(", ")", ".", "/", "\\"):
+                phone_value = func.replace(phone_value, character, "")
+            matches.append(phone_value.contains(phone_digits, autoescape=True))
+        q = q.filter(or_(*matches))
     return newest_first(q)
 
 

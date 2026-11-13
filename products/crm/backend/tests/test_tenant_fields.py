@@ -96,13 +96,20 @@ class TenantFieldsTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config).status_code, 400)
         self.assertEqual(self.create({"cf_service": "invented"}).status_code, 400)
 
-    def test_search_filters_reports_workflows_and_chat_tools(self):
+    def test_custom_filters_reports_workflows_and_chat_tools(self):
         self.publish([field()])
         created = self.create({"cf_service": "opt_web"}).get_json()
-        for query in ("cf_service=opt_web", "search=Website"):
-            response = self.client.get("/api/leads?" + query, headers=self.headers_a)
-            self.assertEqual(response.status_code, 200, response.get_json())
-            self.assertEqual(response.get_json()["total"], 1)
+        response = self.client.get("/api/leads?cf_service=opt_web", headers=self.headers_a)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["total"], 1)
+        # Lead quick search is deliberately limited to the lead's own name or
+        # phone; custom option labels remain available through their explicit
+        # advanced filter instead of producing unrelated search matches.
+        response = self.client.get("/api/leads?search=Website", headers=self.headers_a)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["total"], 0)
+        response = self.client.get("/api/leads?search=Example", headers=self.headers_a)
+        self.assertEqual(response.get_json()["total"], 1)
         report = self.client.get("/api/reports/owner-report?period=all", headers=self.headers_a).get_json()
         self.assertEqual(report["categories"][0]["leads"], 1)
         lead = db.session.get(Lead, created["id"])
