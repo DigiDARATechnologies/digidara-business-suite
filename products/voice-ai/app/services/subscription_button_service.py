@@ -5,12 +5,44 @@ from datetime import datetime, timedelta
 from fastapi import HTTPException
 from app.services import auto_renewal_service as renewal, payment_page_service as pages
 
+# 13 Nov 2026: recreated with an optional GSTIN customer field (verified via
+# the Razorpay API: each button holds exactly its own plan below).
 BUTTONS = {
-    "starter": "pl_Trkq0Xo2mhvBZn",
-    "pro": "pl_TrlEMtGoTKlr95",
-    "premium": "pl_TrlGse0stbXJZ5",
-    "phone_number": "pl_TrlJCpIr4wSMhv",
+    "starter": "pl_TzfOwPHSYZr5ME",
+    "pro": "pl_TzfRHDyM950JSQ",
+    "growth_2026": "pl_TzfSbqIrbaSj3m",
+    "premium": "pl_TzfThcOYEaNCb3",
+    "phone_number": "pl_TzfUl2TD9F3n6F",
 }
+
+
+def gstin_from_notes(*entities) -> str | None:
+    """The customer's optional GSTIN typed into the button's 'GSTIN' field.
+
+    Razorpay returns custom field values in the payment/subscription notes;
+    match the key case-insensitively. Invalid values are ignored -- a typo
+    must never block activating a paid plan."""
+    from app.services.gst_details_service import normalize_gstin
+    for entity in entities:
+        for key, value in ((entity or {}).get("notes") or {}).items():
+            if "gstin" in str(key).lower() and isinstance(value, str) and value.strip():
+                try:
+                    return normalize_gstin(value)
+                except HTTPException:
+                    return None
+    return None
+
+
+def save_gstin_from_checkout(db, tenant_id, gstin, *entities) -> None:
+    if not gstin:
+        return
+    c = db.cursor()
+    c.execute("UPDATE tenants SET billing_gstin=%s WHERE id=%s", (gstin, tenant_id))
+    c.execute("SELECT billing_legal_name, razorpay_customer_id FROM tenants WHERE id=%s", (tenant_id,))
+    org = c.fetchone() or {}
+    customer_id = next((e.get("customer_id") for e in entities if (e or {}).get("customer_id")), None) or org.get("razorpay_customer_id")
+    from app.services.gst_details_service import sync_customer
+    sync_customer(customer_id, gstin, org.get("billing_legal_name"))
 
 
 def begin(db, admin, product):
@@ -76,6 +108,7 @@ def prepare_webhook(db, event_type, payload):
     product, tid = row["product"], row["tenant_id"]
     c.execute("SELECT id FROM tenants WHERE id=%s FOR UPDATE", (tid,))
     c.fetchone()
+    save_gstin_from_checkout(db, tid, gstin_from_notes(payment, entity), payment, entity)
     if sub_id:
         if entity.get("plan_id") != renewal.PLANS[product][0]:
             return "invalid_plan"

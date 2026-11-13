@@ -64,3 +64,30 @@ class CheckoutUsesGstinTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubscriptionButtonGstinTests(unittest.TestCase):
+    def test_every_plan_has_a_button_with_its_razorpay_plan(self):
+        from app.services import auto_renewal_service as renewal
+        from app.services import subscription_button_service as sb
+        self.assertEqual(set(sb.BUTTONS), set(renewal.PLANS))
+        self.assertTrue(all(renewal.PLANS[p][0] for p in sb.BUTTONS))
+
+    def test_gstin_read_from_button_notes(self):
+        from app.services.subscription_button_service import gstin_from_notes
+        self.assertEqual(gstin_from_notes({"notes": {"GSTIN": " 33aalcd2580n1zb"}}), "33AALCD2580N1ZB")
+        self.assertEqual(gstin_from_notes({}, {"notes": {"gstin": "33AALCD2580N1ZB"}}), "33AALCD2580N1ZB")
+
+    def test_blank_or_invalid_gstin_never_blocks(self):
+        from app.services.subscription_button_service import gstin_from_notes
+        self.assertIsNone(gstin_from_notes({"notes": {"gstin": ""}}))
+        self.assertIsNone(gstin_from_notes({"notes": {"gstin": "not-a-gstin"}}))
+        self.assertIsNone(gstin_from_notes({"notes": {"voice_checkout_reference": "x"}}))
+
+    def test_saved_and_synced_to_payment_customer(self):
+        from app.services import subscription_button_service as sb
+        db = MagicMock()
+        db.cursor.return_value.fetchone.return_value = {"billing_legal_name": None, "razorpay_customer_id": "cust_old"}
+        with patch("app.services.gst_details_service.sync_customer") as sync:
+            sb.save_gstin_from_checkout(db, 7, "33AALCD2580N1ZB", {"customer_id": "cust_new"})
+        sync.assert_called_once_with("cust_new", "33AALCD2580N1ZB", None)

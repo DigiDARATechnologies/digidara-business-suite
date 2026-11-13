@@ -7,7 +7,7 @@ from app.services import razorpay_service as provider
 PLANS = {
     "starter": ("plan_Tyn3wWPDaYNz3Y", 149900, 176882),
     "pro": ("plan_Tyn6TOy956C31x", 499900, 589882),
-    "growth_2026": (None, 799900, 943882),
+    "growth_2026": ("plan_Tyn74Tlj0ebG3n", 799900, 943882),
     "premium": ("plan_Tyn7aOqwnbk9Rq", 1299900, 1533882),
     "phone_number": ("plan_Tyn8BCE4Rb5G5U", 29900, 35282),
 }
