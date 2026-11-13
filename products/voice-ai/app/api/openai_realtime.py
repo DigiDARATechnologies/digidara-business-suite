@@ -604,7 +604,7 @@ def asked_wrap_up_question(assistant_text: str) -> bool:
     return any(phrase in value for phrase in _WRAP_UP_QUESTIONS)
 
 
-def unverified_wrap_up_goodbye(transcript_lines: list, check_available: bool) -> bool:
+def unverified_wrap_up_goodbye(transcript_lines: list, check_available: bool, caller_words: str = "") -> bool:
     """Trust the model's goodbye when the audio check could not run at all.
 
     Call 478 (13 Nov 2026): bot asked "இன்னும் ஏதாவது வேணுமா?", caller said
@@ -612,7 +612,10 @@ def unverified_wrap_up_goodbye(transcript_lines: list, check_available: bool) ->
     so the call was kept open and the caller had to hang up themselves.
     Only a short reply straight after a wrap-up question qualifies.
     """
-    if check_available:
+    # Call 480: the audio check heard "இல்லை தேவை இல்லை" correctly but judged
+    # it without the bot's question, so it vetoed twice and the call looped on
+    # "noted". When the check ran, judge its verbatim words in context instead.
+    if check_available and not (caller_words or "").strip():
         return False
     last_user = last_assistant = None
     for line in reversed(transcript_lines):
@@ -623,6 +626,8 @@ def unverified_wrap_up_goodbye(transcript_lines: list, check_available: bool) ->
         if line.startswith("assistant: "):
             last_assistant = line[11:]
             break
+    if check_available:
+        last_user = caller_words.strip()
     if not last_user or not last_assistant:
         return False
     if "?" in last_user or len(last_user.split()) > 4:
@@ -3587,8 +3592,11 @@ async def openai_realtime(
                                             break
                                 if not verified["available"]:
                                     print(f"[OpenAI Realtime] audio end check unavailable | call={call_sid}")
-                                    if unverified_wrap_up_goodbye(transcript_lines, False):
-                                        verified = dict(verified, end_confirmed=True)
+                                if not verified["end_confirmed"] and not caller_resumed and unverified_wrap_up_goodbye(
+                                    transcript_lines, verified["available"], verified["caller_words"],
+                                ):
+                                    print(f"[OpenAI Realtime] goodbye after wrap-up question accepted | call={call_sid}")
+                                    verified = dict(verified, end_confirmed=True)
                                 if not verified["end_confirmed"] or caller_resumed:
                                     customer_requested_end = False
                                     pending_tool_call = None
