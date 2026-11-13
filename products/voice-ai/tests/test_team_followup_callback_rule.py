@@ -23,3 +23,12 @@ class TeamFollowupCallbackRuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CallbackCorrectionRuleTests(unittest.TestCase):
+    def test_corrected_callback_time_replaces_old_one(self):
+        # Call 478: caller said "6 today", then "no, next week"; the bot kept 6 pm.
+        from app.services.sales_playbook import sales_playbook
+        text = sales_playbook({"internship_or_course": "course"}, "tamil")
+        self.assertIn("use only the newest one", text)
+        self.assertIn("never repeat a time they rejected", text)

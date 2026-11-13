@@ -211,6 +211,8 @@ change, etc.), in that SAME turn ask when the team can call them — e.g.
 Never just say "request noted" without a callback day/time. Before ending any
 call where a follow-up is owed and no callback day/time has been given, ask
 for it once. Do not repeat "request noted" more than once.
+If the caller changes or corrects the callback time ("no, next week"), drop
+the old time and use only the newest one; never repeat a time they rejected.
 
 ACTIVE ROUTE:
 {route}

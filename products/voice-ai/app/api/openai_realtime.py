@@ -493,6 +493,11 @@ def build_turn_detection_config(language: str) -> dict:
     }
 
 
+# Call 478: a turn whose transcript never arrives must still be answered.
+# Normal transcripts land 0.4-1.2s after speech stops.
+MISSING_TRANSCRIPT_TIMEOUT_SECONDS = 4.0
+
+
 def response_output_modalities(language: str) -> list[str]:
     """Use OpenAI text output when ElevenLabs owns caller-facing speech.
 
@@ -2643,6 +2648,52 @@ async def openai_realtime(
                         intent=latest_intent,
                     )
 
+            async def recover_missing_transcript(item_id: str, cause: str) -> None:
+                """Answer a real caller turn whose transcript never arrived.
+
+                Call 478 (13 Nov 2026): after a kept-open goodbye, five caller
+                turns got speech_stopped but no transcript, so nothing ever
+                answered and the caller heard ~55s of silence until hanging up.
+                The realtime model still has the turn's audio, so let it reply.
+                """
+                nonlocal response_latency_started_at
+                if (
+                    item_id in processed_input_items
+                    or item_id in pending_transcripts
+                    or call_lifecycle_state != "ACTIVE"
+                    or graceful_hangup_started
+                ):
+                    return
+                stats = turn_stats.get(item_id)
+                if stats is None or stats.voiced_frames < turn_min_voiced_frames:
+                    return
+                processed_input_items.add(item_id)
+                turn_stats.pop(item_id, None)
+                timing = timing_for(item_id)
+                timing["validation_completed_ms"] = turn_clock_ms()
+                timing["validation_outcome"] = f"transcript_missing_{cause}"
+                timing["response_path"] = "llm"
+                note_caller_activity()
+                print(
+                    "[OpenAI Realtime] transcript missing; replying from audio | "
+                    f"item={item_id} cause={cause} duration_ms={stats.duration_ms} "
+                    f"voiced_frames={stats.voiced_frames}"
+                )
+                if response_latency_started_at is None:
+                    response_latency_started_at = time.monotonic()
+                await openai_ws.send(json.dumps({"type": "response.create", "response": {
+                    "output_modalities": response_output_modalities(response_language),
+                    "instructions": with_session_instructions(
+                        "Reply to the caller's latest spoken audio. If you could not "
+                        "understand it, briefly and politely ask them to say it again "
+                        "in one short sentence. Do not end the call."
+                    ),
+                }}))
+
+            async def watch_for_missing_transcript(item_id: str) -> None:
+                await asyncio.sleep(MISSING_TRANSCRIPT_TIMEOUT_SECONDS)
+                await recover_missing_transcript(item_id, "timeout")
+
             async def process_validated_turn(item_id: str) -> None:
                 """Validate audio+ASR, discard stale turns, and queue only the newest."""
                 nonlocal false_turn_count, interruption_count, suppress_response_audio, caller_requested_english
@@ -3323,6 +3374,24 @@ async def openai_realtime(
                             active_input_item_id = None
                             if language == "tamil":
                                 await process_validated_turn(input_item_id)
+                                if input_item_id not in processed_input_items:
+                                    watch_task = asyncio.create_task(
+                                        watch_for_missing_transcript(input_item_id)
+                                    )
+                                    background_writes.add(watch_task)
+                                    watch_task.add_done_callback(background_writes.discard)
+                    elif kind == "conversation.item.input_audio_transcription.failed":
+                        failed_error = event.get("error") or {}
+                        failed_item_id = event.get("item_id") or ""
+                        # Codes only -- never audio or caller words.
+                        print(
+                            "[OpenAI Realtime] transcription failed | "
+                            f"item={failed_item_id} type={failed_error.get('type')} "
+                            f"code={failed_error.get('code')} "
+                            f"message={str(failed_error.get('message') or '')[:160]}"
+                        )
+                        if failed_item_id and language == "tamil":
+                            await recover_missing_transcript(failed_item_id, "failed")
                     elif kind == "conversation.item.input_audio_transcription.completed":
                         transcription_usage = event.get("usage") or {}
                         usage_totals["transcription_input_audio"] += int(
