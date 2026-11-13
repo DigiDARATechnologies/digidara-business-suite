@@ -499,6 +499,13 @@ async def _apply_razorpay_webhook(request: Request, db=Depends(get_db)):
             (event_id, event_type, json.dumps(payload)),
         )
 
+    return process_verified_event(db, event_type, payload)
+
+
+def process_verified_event(db, event_type: str, payload: dict[str, Any]):
+    """Apply one signature-verified Razorpay event (also used to replay an
+    already stored event, e.g. a payment that could not be matched)."""
+    cursor = db.cursor()
     from app.services.subscription_button_service import prepare_webhook
     button_result = prepare_webhook(db, event_type, payload)
     if button_result:

@@ -45,6 +45,38 @@ def save_gstin_from_checkout(db, tenant_id, gstin, *entities) -> None:
     sync_customer(customer_id, gstin, org.get("billing_legal_name"))
 
 
+def match_button_checkout(c, entity):
+    """Find the workspace for a Subscription Button payment with no reference.
+
+    13 Nov 2026: Razorpay's button form does not forward our hidden
+    voice_checkout_reference field (notes held only email/phone/gstin), so
+    Gia's Workspace paid for Starter + a number and neither was applied.
+    Bind only when BOTH hold: that workspace opened checkout for exactly this
+    plan within the last 2 hours (still unbound), and the payer's email is a
+    user of that workspace. Ambiguity (several matches) binds nothing.
+    """
+    plan_id = entity.get("plan_id")
+    product = next((p for p, v in renewal.PLANS.items() if v[0] and v[0] == plan_id), None)
+    email = str(entity.get("customer_email") or (entity.get("notes") or {}).get("email") or "").strip().lower()
+    created = entity.get("created_at")
+    if not product or not email or not isinstance(created, (int, float)):
+        return None
+    # FROM_UNIXTIME keeps the comparison in MySQL's own session time zone
+    # (the server stores TIMESTAMP columns as IST, not UTC).
+    c.execute(
+        "SELECT b.* FROM subscription_button_checkouts b "
+        "WHERE b.product=%s AND b.binding IS NULL "
+        "AND b.created_at BETWEEN FROM_UNIXTIME(%s) - INTERVAL 2 HOUR AND FROM_UNIXTIME(%s) + INTERVAL 5 MINUTE "
+        "AND EXISTS (SELECT 1 FROM app_users u WHERE u.tenant_id=b.tenant_id AND LOWER(u.email)=%s) "
+        "ORDER BY b.id DESC FOR UPDATE",
+        (product, int(created), int(created), email),
+    )
+    rows = c.fetchall()
+    if len({r["tenant_id"] for r in rows}) != 1:
+        return None
+    return rows[0]
+
+
 def cancel_unpaid_checkout(subscription_id) -> bool:
     """True when the Razorpay subscription is (now) cancelled and never paid."""
     if not subscription_id:
@@ -127,6 +159,8 @@ def prepare_webhook(db, event_type, payload):
         when = datetime.utcfromtimestamp(occurred) if isinstance(occurred, (int,float)) else datetime.utcnow()
         if not row or (not row.get("binding") and row["expires_at"] < when):
             return "invalid_reference"
+    if row is None and not refs and sub_id and entity.get("source") == "subscription_button":
+        row = match_button_checkout(c, entity)
     if not row:
         return None
     product, tid = row["product"], row["tenant_id"]

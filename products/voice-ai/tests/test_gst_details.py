@@ -112,3 +112,31 @@ class StaleCheckoutTests(unittest.TestCase):
             with patch.object(sb.renewal, "provider", prov):
                 self.assertFalse(sb.cancel_unpaid_checkout("sub_1"), remote)
             prov.cancel_subscription.assert_not_called()
+
+
+class ButtonCheckoutMatchTests(unittest.TestCase):
+    """13 Nov 2026: Razorpay's button form dropped the hidden reference, so
+    Gia's Workspace's Starter + number payments were never applied."""
+
+    ENTITY = {"id": "sub_x", "plan_id": "plan_Tyn3wWPDaYNz3Y", "source": "subscription_button",
+              "customer_email": "GiaHolidays@gmail.com", "created_at": 1794577359,
+              "notes": {"email": "giaholidays@gmail.com", "gstin": "33AANPE1776A1Z4"}}
+
+    def test_binds_single_recent_checkout_of_payers_workspace(self):
+        from app.services import subscription_button_service as sb
+        c = MagicMock()
+        c.fetchall.return_value = [{"id": 11, "tenant_id": 54, "product": "starter"}]
+        self.assertEqual(sb.match_button_checkout(c, self.ENTITY)["tenant_id"], 54)
+        sql, params = c.execute.call_args[0]
+        self.assertIn("app_users", sql)
+        self.assertEqual(params[0], "starter")
+        self.assertEqual(params[-1], "giaholidays@gmail.com")
+
+    def test_ambiguous_or_missing_match_binds_nothing(self):
+        from app.services import subscription_button_service as sb
+        c = MagicMock()
+        c.fetchall.return_value = [{"id": 1, "tenant_id": 1}, {"id": 2, "tenant_id": 2}]
+        self.assertIsNone(sb.match_button_checkout(c, self.ENTITY))
+        c.fetchall.return_value = []
+        self.assertIsNone(sb.match_button_checkout(c, self.ENTITY))
+        self.assertIsNone(sb.match_button_checkout(c, {**self.ENTITY, "plan_id": "plan_unknown"}))
