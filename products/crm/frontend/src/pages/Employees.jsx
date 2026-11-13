@@ -32,6 +32,7 @@ export default function Employees() {
   const [items, setItems] = useState([]);
   const [roleData, setRoleData] = useState({ roles: [], pages: [] });
   const [employeeOptions, setEmployeeOptions] = useState({ branches: [], departments: [] });
+  const [capacity, setCapacity] = useState(null);
   const [form, setForm] = useState(emptyEmployee);
   const [editing, setEditing] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -40,11 +41,12 @@ export default function Employees() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
 
-  const load = () => Promise.all([api.get("/employees"), api.get("/employees/roles"), api.get("/settings/employee-options")]).then(([employees, roles, options]) => {
+  const load = () => Promise.all([api.get("/employees"), api.get("/employees/roles"), api.get("/settings/employee-options"), api.get("/employees/capacity")]).then(([employees, roles, options, capacityResponse]) => {
     const normalizedRoles = uniqueRoles(roles.data.roles);
     setItems(employees.data);
     setRoleData({ ...roles.data, roles: normalizedRoles });
     setEmployeeOptions(options.data);
+    setCapacity(capacityResponse.data);
     setForm((current) => ({
       ...current,
       role: normalizedRoles.find((role) => role.key === current.role && role.is_active)?.key || normalizedRoles.find((role) => role.key === "staff")?.key || "staff",
@@ -54,7 +56,7 @@ export default function Employees() {
   });
   useEffect(() => { load().catch(() => setToast({ type: "error", message: "Could not load CRM users and roles." })); }, []);
 
-  const customRolesEnabled = planAllowsFeature(subscription, "custom_roles");
+  const customRolesEnabled = planAllowsFeature(subscription, "employees.custom_roles");
   // Keep legacy custom roles visible after a downgrade so an administrator can
   // remove them and reassign their users. Only plan-eligible roles may be
   // assigned to employees or edited.
@@ -64,8 +66,8 @@ export default function Employees() {
   const editingSelf = editing?.id === user?.id;
   const summary = useMemo(() => ({ active: items.filter((item) => item.is_active).length, inactive: items.filter((item) => !item.is_active).length, customRoles: roleData.roles.filter((role) => !role.is_system).length }), [items, roleData.roles]);
   const isAdministrator = user?.permission_role === "admin" || user?.role === "admin";
-  const userLimit = subscription?.limits?.users;
-  const includedSeatsFull = Number.isFinite(userLimit) && summary.active >= userLimit;
+  const userLimit = capacity?.total_capacity;
+  const includedSeatsFull = capacity ? !capacity.can_add_employee : Number.isFinite(userLimit) && summary.active >= userLimit;
   const assignableRoles = isAdministrator ? activeRoles : activeRoles.filter((role) => role.key === "staff");
   const tabs = ["team", ...(can(user, "employees", "create") && !includedSeatsFull ? ["add employee"] : []), ...(isAdministrator ? ["roles"] : [])];
 
@@ -116,7 +118,7 @@ export default function Employees() {
   };
 
   const deleteEmployee = (employee) => {
-    if (!window.confirm(`Permanently delete ${employee.name} from the database? This cannot be undone. Their leads, customers and tasks will be kept but unassigned.`)) return;
+    if (!window.confirm(`Deactivate ${employee.name}? They will lose access immediately, while their historical CRM activity remains preserved.`)) return;
     api.delete(`/employees/${employee.id}`).then(({ data }) => {
       setToast({ type: "success", message: data?.message || "Employee access removed." });
       return load();
@@ -134,13 +136,13 @@ export default function Employees() {
   };
 
   return <div className="page employees-page">
-    <section className="employee-access-intro"><div><span>CRM access management</span><div className="title-with-explanation"><h2>People, roles and permissions</h2><HoverExplanation label="About employee access">Control who can sign in, what each role can see and who owns daily CRM execution.</HoverExplanation></div></div><div className="employee-access-count"><strong>{summary.active}{Number.isFinite(userLimit) ? ` / ${userLimit}` : ""}</strong><span>Active CRM users</span>{isAdministrator && can(user, "employees", "create") && (includedSeatsFull ? <small className="credential-note">One active CRM user requires one license.</small> : <button className="btn primary employee-seat-action" type="button" onClick={() => setTab("add employee")}><IconUserPlus size={16} /> Add employee</button>)}</div></section>
+    <section className="employee-access-intro"><div><span>CRM access management</span><div className="title-with-explanation"><h2>People, roles and permissions</h2><HoverExplanation label="About employee access">Control who can sign in, what each role can see and who owns daily CRM execution.</HoverExplanation></div></div><div className="employee-access-count"><strong>{summary.active}{Number.isFinite(userLimit) ? ` / ${userLimit}` : ""}</strong><span>1 Admin + 1 Employee</span>{isAdministrator && can(user, "employees", "create") && (includedSeatsFull ? <small className="credential-note">Your current subscription supports one Admin and one Employee.</small> : <button className="btn primary employee-seat-action" type="button" onClick={() => setTab("add employee")}><IconUserPlus size={16} /> Add employee</button>)}</div></section>
     <div className="employee-summary-grid"><Card><IconUsers /><span>Total users</span><strong>{items.length}</strong></Card><Card><IconUserCheck /><span>Active access</span><strong>{summary.active}</strong></Card><Card><IconUserOff /><span>Inactive access</span><strong>{summary.inactive}</strong></Card>{customRolesEnabled && <Card><IconShield /><span>Custom roles</span><strong>{summary.customRoles}</strong></Card>}</div>
     <div className="employee-tabs">{tabs.map((name) => <button type="button" className={tab === name ? "active" : ""} onClick={() => setTab(name)} key={name}>{name}</button>)}</div>
 
     {createdLoginId && <div className="notice employee-login-id"><strong>Login ID created</strong><span>{createdLoginId}</span><button onClick={() => setCreatedLoginId("")}>Dismiss</button></div>}
 
-    {tab === "team" && <TeamGrid items={items} canEdit={can(user, "employees", "update")} canDelete={can(user, "employees", "delete")} currentUserId={user?.id} onEdit={setEditing} canInvite={can(user, "employees", "create")} onDelete={deleteEmployee} onResendInvite={(id) => api.post(`/employees/${id}/invitation/resend`).then(({data}) => setToast({type: "success", message: data.message})).catch(error => setToast({type: "error", message: error.response?.data?.message || "Invitation could not be resent."}))} />}
+    {tab === "team" && <TeamGrid items={items} canEdit={can(user, "employees", "update")} canDelete={can(user, "employees", "delete")} currentUserId={user?.id} onEdit={setEditing} canInvite={can(user, "employees", "create")} onDelete={deleteEmployee} onCancelInvite={(id) => api.delete(`/employees/${id}/invitation`).then(({data}) => { setToast({type: "success", message: data.message}); return load(); }).catch(error => setToast({type: "error", message: error.response?.data?.message || "Invitation could not be cancelled."}))} onResendInvite={(id) => api.post(`/employees/${id}/invitation/resend`).then(({data}) => setToast({type: "success", message: data.message})).catch(error => setToast({type: "error", message: error.response?.data?.message || "Invitation could not be resent."}))} />}
     {tab === "add employee" && can(user, "employees", "create") && <Card className="employee-create-card"><div className="employee-form-head"><div className="employee-form-icon"><IconUserPlus /></div><div><span>New CRM user</span><div className="title-with-explanation"><h2>Create employee access</h2><HoverExplanation label="About new employee access">The employee receives a unique login ID and the permissions assigned to the selected role.</HoverExplanation></div></div></div><EmployeeForm form={form} setForm={setForm} roles={assignableRoles} branches={employeeOptions.branches} departments={employeeOptions.departments} showPassword={showPassword} setShowPassword={setShowPassword} showConfirm={showConfirm} setShowConfirm={setShowConfirm} onSubmit={saveEmployee} saving={saving} /></Card>}
     {tab === "roles" && isAdministrator && <RolesWorkspace roles={availableRoles} canCreate={customRolesEnabled} onDelete={deleteRole} />}
 
@@ -150,8 +152,8 @@ export default function Employees() {
   </div>;
 }
 
-function TeamGrid({ items, canEdit, canDelete, currentUserId, onEdit, onDelete, onResendInvite, canInvite }) {
-  return <div className="employee-grid access-grid">{items.map((employee) => <Card className={`employee-access-card ${employee.is_active ? "" : "inactive"}`} key={employee.id}><header><ProfileAvatar user={employee} className="big" /><div><strong>{employee.name}</strong><span>{employee.login_id}</span></div><Badge tone={employee.is_active ? "teal" : "red"}>{employee.is_active ? "Active" : employee.signup_method === "invite" && !employee.email_verified_at ? "Invitation pending" : "Inactive"}</Badge></header><div className="employee-role-line"><IconShield size={16} /><strong>{employee.role_label}</strong><span>{employee.department || "No department"}</span></div><dl><div><dt>Email</dt><dd>{employee.email}</dd></div><div><dt>Phone</dt><dd>{employee.phone || "—"}</dd></div><div><dt>Branch</dt><dd>{employee.branch || "—"}</dd></div><div><dt>Last login</dt><dd>{employee.last_login ? new Date(employee.last_login).toLocaleDateString() : "Never"}</dd></div></dl>{(canEdit || canDelete || canInvite) && <footer>{canInvite && employee.signup_method === "invite" && !employee.is_active && !employee.email_verified_at && <button className="btn ghost" onClick={() => onResendInvite(employee.id)}>Resend invitation</button>}{canEdit && <button className="btn ghost" onClick={() => onEdit({ ...employee, role: employee.role_key, password: "", confirm_password: "" })}><IconEdit size={16} /> Edit access</button>}{canDelete && <button className="danger-btn" disabled={employee.id === currentUserId} title={employee.id === currentUserId ? "You cannot delete your own account." : "Permanently delete employee"} onClick={() => onDelete(employee)}><IconTrash size={16} /> Delete</button>}</footer>}</Card>)}{!items.length && <div className="empty">No CRM users have been added.</div>}</div>;
+function TeamGrid({ items, canEdit, canDelete, currentUserId, onEdit, onDelete, onResendInvite, onCancelInvite, canInvite }) {
+  return <div className="employee-grid access-grid">{items.map((employee) => <Card className={`employee-access-card ${employee.is_active ? "" : "inactive"}`} key={employee.id}><header><ProfileAvatar user={employee} className="big" /><div><strong>{employee.name}</strong><span>{employee.login_id}</span></div><Badge tone={employee.is_active ? "teal" : "red"}>{employee.is_active ? "Active" : employee.signup_method === "invite" && !employee.email_verified_at ? "Invitation pending" : "Inactive"}</Badge></header><div className="employee-role-line"><IconShield size={16} /><strong>{employee.role_label}</strong><span>{employee.department || "No department"}</span></div><dl><div><dt>Email</dt><dd>{employee.email}</dd></div><div><dt>Phone</dt><dd>{employee.phone || "—"}</dd></div><div><dt>Branch</dt><dd>{employee.branch || "—"}</dd></div><div><dt>Last login</dt><dd>{employee.last_login ? new Date(employee.last_login).toLocaleDateString() : "Never"}</dd></div></dl>{(canEdit || canDelete || canInvite) && <footer>{canInvite && employee.signup_method === "invite" && !employee.is_active && !employee.email_verified_at && <button className="btn ghost" onClick={() => onResendInvite(employee.id)}>Resend invitation</button>}{canDelete && employee.signup_method === "invite" && !employee.is_active && !employee.email_verified_at && <button className="danger-btn" onClick={() => onCancelInvite(employee.id)}>Cancel invitation</button>}{canEdit && <button className="btn ghost" onClick={() => onEdit({ ...employee, role: employee.role_key, password: "", confirm_password: "" })}><IconEdit size={16} /> Edit access</button>}{canDelete && employee.signup_method !== "invite" && <button className="danger-btn" disabled={employee.id === currentUserId || employee.is_primary_admin} title={employee.is_primary_admin ? "The primary Admin is protected." : employee.id === currentUserId ? "You cannot deactivate your own account." : "Deactivate employee"} onClick={() => onDelete(employee)}><IconTrash size={16} /> Deactivate</button>}</footer>}</Card>)}{!items.length && <div className="empty">No CRM users have been added.</div>}</div>;
 }
 
 function EmployeeEditForm({ employee, setEmployee, roles, branches, departments, editingSelf, isAdministrator, onPhotoChange, onSubmit, onClose, saving }) {
@@ -187,7 +189,7 @@ function withCurrentOption(options, current) {
 }
 
 function RolesWorkspace({ roles, canCreate, onDelete }) {
-  return <><div className="role-workspace-head"><div><span>Role library</span><div className="title-with-explanation"><h2>{canCreate ? "Reusable CRM access roles" : "Basic admin and staff permissions"}</h2><HoverExplanation label="About CRM roles">{canCreate ? "Create roles and configure their permissions in Settings, then assign them to employees here." : "Configure the included Administrator and Staff roles. Custom roles are available with Premium."}</HoverExplanation></div></div>{canCreate ? <Link className="btn primary" to="/settings?tab=permissions&create_role=1">+ Add role</Link> : <Link className="btn primary" to="/settings?tab=billing&upgrade=custom_roles">+ Add role · Premium</Link>}</div><div className="role-card-grid">{roles.map((role) => { const canConfigure = role.is_system || canCreate; return <Card className={`role-card ${role.is_active ? "" : "inactive"}`} key={role.key}><header><div className="role-icon"><IconShield /></div><Badge tone={role.is_system ? "teal" : role.is_active ? "purple" : "red"}>{role.is_system ? "System" : role.is_active ? "Custom" : "Inactive"}</Badge></header><h3>{role.label}</h3><p>{role.description || "Custom CRM access role"}</p><div className="role-users"><strong>{role.active_user_count}</strong><span>Active users · {role.user_count} total</span></div><small>{countAllowed(role.permissions)} allowed activities</small><div className="role-card-actions">{canConfigure && <Link className="btn ghost" to={`/settings?tab=permissions&role=${encodeURIComponent(role.key)}`}>Configure permissions</Link>}{!role.is_system && <button className="danger-btn" onClick={() => onDelete(role)}>Delete role</button>}</div></Card>; })}</div></>;
+  return <><div className="role-workspace-head"><div><span>Role library</span><div className="title-with-explanation"><h2>{canCreate ? "Reusable CRM access roles" : "Basic admin and staff permissions"}</h2><HoverExplanation label="About CRM roles">{canCreate ? "Create roles and configure their permissions in Settings, then assign them to employees here." : "Configure the included Administrator and Staff roles. Custom roles are available with Pro."}</HoverExplanation></div></div>{canCreate ? <Link className="btn primary" to="/settings?tab=permissions&create_role=1">+ Add role</Link> : <Link className="btn primary" to="/settings?tab=billing&upgrade=employees.custom_roles">+ Add role · Pro</Link>}</div><div className="role-card-grid">{roles.map((role) => { const canConfigure = role.is_system || canCreate; return <Card className={`role-card ${role.is_active ? "" : "inactive"}`} key={role.key}><header><div className="role-icon"><IconShield /></div><Badge tone={role.is_system ? "teal" : role.is_active ? "purple" : "red"}>{role.is_system ? "System" : role.is_active ? "Custom" : "Inactive"}</Badge></header><h3>{role.label}</h3><p>{role.description || "Custom CRM access role"}</p><div className="role-users"><strong>{role.active_user_count}</strong><span>Active users · {role.user_count} total</span></div><small>{countAllowed(role.permissions)} allowed activities</small><div className="role-card-actions">{canConfigure && <Link className="btn ghost" to={`/settings?tab=permissions&role=${encodeURIComponent(role.key)}`}>Configure permissions</Link>}{!role.is_system && <button className="danger-btn" onClick={() => onDelete(role)}>Delete role</button>}</div></Card>; })}</div></>;
 }
 
 function countAllowed(permissions = {}) {

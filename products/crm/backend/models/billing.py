@@ -13,6 +13,10 @@ class CrmPlan(db.Model):
     code = db.Column(db.String(40), nullable=False, unique=True)
     name = db.Column(db.String(80), nullable=False)
     price_paise = db.Column(db.Integer, nullable=False)
+    monthly_price_paise = db.Column(db.Integer, nullable=True)
+    annual_price_paise = db.Column(db.Integer, nullable=True)
+    catalogue_version = db.Column(db.String(30), nullable=False, default="legacy_v1")
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
     razorpay_plan_id = db.Column(db.String(64), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -31,6 +35,116 @@ class CrmSubscription(db.Model):
     extra_user_count = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class CrmFeature(db.Model):
+    """Stable, centrally registered CRM capability."""
+
+    __tablename__ = "crm_features"
+
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(100), nullable=False, unique=True)
+    name = db.Column(db.String(120), nullable=False)
+    area = db.Column(db.String(50), nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class CrmPlanFeature(db.Model):
+    __tablename__ = "crm_plan_features"
+
+    id = db.Column(db.Integer, primary_key=True)
+    plan_code = db.Column(db.String(40), db.ForeignKey("crm_plans.code"), nullable=False)
+    feature_key = db.Column(db.String(100), db.ForeignKey("crm_features.key"), nullable=False)
+    included = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("plan_code", "feature_key", name="uq_crm_plan_feature"),
+        db.Index("idx_crm_plan_features_plan", "plan_code", "included"),
+    )
+
+
+class CrmPlanLimit(db.Model):
+    __tablename__ = "crm_plan_limits"
+
+    id = db.Column(db.Integer, primary_key=True)
+    plan_code = db.Column(db.String(40), db.ForeignKey("crm_plans.code"), nullable=False)
+    resource_key = db.Column(db.String(80), nullable=False)
+    limit_value = db.Column(db.BigInteger, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("plan_code", "resource_key", name="uq_crm_plan_limit"),
+    )
+
+
+class CrmTenantUsage(db.Model):
+    """A tenant/resource/period counter, including in-flight reservations."""
+
+    __tablename__ = "crm_tenant_usage"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    resource_key = db.Column(db.String(80), nullable=False)
+    period_start = db.Column(db.DateTime, nullable=False)
+    period_end = db.Column(db.DateTime, nullable=False)
+    used_quantity = db.Column(db.BigInteger, nullable=False, default=0)
+    reserved_quantity = db.Column(db.BigInteger, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("tenant_id", "resource_key", "period_start", name="uq_crm_tenant_usage_period"),
+        db.Index("idx_crm_tenant_usage_lookup", "tenant_id", "resource_key", "period_end"),
+    )
+
+
+class CrmUsageTransaction(db.Model):
+    """Idempotent reserve/commit/release ledger for metered operations."""
+
+    __tablename__ = "crm_usage_transactions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    resource_key = db.Column(db.String(80), nullable=False)
+    operation = db.Column(db.String(80), nullable=False)
+    idempotency_key = db.Column(db.String(190), nullable=False)
+    quantity = db.Column(db.BigInteger, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="reserved")
+    period_start = db.Column(db.DateTime, nullable=False)
+    period_end = db.Column(db.DateTime, nullable=False)
+    metadata_json = db.Column(db.Text, nullable=True)
+    created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("tenant_id", "resource_key", "idempotency_key", name="uq_crm_usage_transaction_key"),
+        db.Index("idx_crm_usage_transactions_period", "tenant_id", "resource_key", "period_start", "status"),
+    )
+
+
+class CrmSubscriptionHistory(db.Model):
+    """Immutable audit history for administrative subscription lifecycle changes."""
+
+    __tablename__ = "crm_subscription_history"
+
+    id = db.Column(db.Integer, primary_key=True)
+    tenant_id = db.Column(db.Integer, db.ForeignKey("tenants.id"), nullable=False)
+    from_plan_code = db.Column(db.String(40), nullable=True)
+    to_plan_code = db.Column(db.String(40), nullable=True)
+    from_status = db.Column(db.String(30), nullable=True)
+    to_status = db.Column(db.String(30), nullable=False)
+    reason = db.Column(db.String(255), nullable=True)
+    metadata_json = db.Column(db.Text, nullable=True)
+    changed_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    changed_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.Index("idx_crm_subscription_history_tenant", "tenant_id", "changed_at"),
+    )
 
 
 class CrmPaymentEvent(db.Model):

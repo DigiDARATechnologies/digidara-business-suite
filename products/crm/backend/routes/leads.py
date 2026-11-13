@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+import uuid
 from flask import Blueprint, jsonify, request, abort
 from sqlalchemy import func, or_, and_
 from extensions import db
@@ -24,6 +25,8 @@ from services.lead_identity_service import (
 from services.lost_reason_service import canonical_lost_reason, validate_lost_reason
 from services.whatsapp_service import send_whatsapp
 from services.workflow_service import run_lead_workflows
+from services.usage_meter_service import commit as commit_usage, meter_ai, reserve as reserve_usage
+from services.entitlement_service import EntitlementError
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
 bp = Blueprint("leads", __name__, url_prefix="/api/leads")
@@ -38,6 +41,18 @@ ALLOWED = [
 ]
 IST_OFFSET = timedelta(hours=5, minutes=30)
 CSV_REQUIRED_KEYS = {"name", "phone"}
+
+
+def reserve_record_capacity(quantity, operation):
+    key = request.headers.get("Idempotency-Key") or uuid.uuid4().hex
+    try:
+        return reserve_usage(
+            current_tenant_id(), "records", quantity, operation, f"{operation}:{key}",
+            created_by=current_user().id,
+        ), None
+    except EntitlementError as exc:
+        db.session.rollback()
+        return None, exc.response()
 
 
 def csv_active_option_key(value, options, row_number, field_label):
@@ -302,8 +317,12 @@ def import_leads():
             raise ValueError("The CSV file contains no records")
     except (ValueError, TypeError, UnicodeDecodeError, csv.Error) as exc:
         return jsonify({"message": str(exc)}), 400
+    usage_transaction, usage_error = reserve_record_capacity(len(records), "lead_csv_import")
+    if usage_error:
+        return usage_error
     db.session.add_all(records)
     log_activity(current_user().id, "leads_imported", "lead", meta=f"{len(records)} records; form {form['key']}")
+    commit_usage(usage_transaction, count_usage=False)
     db.session.commit()
     return jsonify({"created": len(records), "message": f"Imported {len(records)} leads in New stage. No external messages were sent."}), 201
 
@@ -602,8 +621,8 @@ def remove_reopened_lead_customer(lead):
     return True
 
 
-def score_lead(lead):
-    return score_and_apply_lead(lead)
+def score_lead(lead, meter_usage=True):
+    return score_and_apply_lead(lead, meter_usage=meter_usage)
 
 
 def delete_lead_records(rows):
@@ -903,6 +922,10 @@ def create_lead():
         except DuplicateLeadError as exc:
             db.session.rollback()
             return jsonify({"message": str(exc)}), 409
+    record_quantity = 2 if data["status"] == "won" else 1
+    usage_transaction, usage_error = reserve_record_capacity(record_quantity, "lead_create")
+    if usage_error:
+        return usage_error
     db.session.add(lead)
     db.session.flush()
     classify_and_apply_lead_type(lead)
@@ -917,6 +940,7 @@ def create_lead():
     if assigned_staff:
         send_lead_assignment_notification(lead, assigned_staff)
     log_activity(current_user().id, "lead_created", "lead", lead.id, lead.name)
+    commit_usage(usage_transaction, count_usage=False)
     db.session.commit()
     return jsonify(lead.to_dict()), 201
 
@@ -1017,7 +1041,12 @@ def update(id):
     if "travel_date" in data:
         lead.travel_date = parse_date(data["travel_date"]) if data.get("travel_date") else None
     rescore_if_changed(lead, previous_scoring_signature)
+    conversion_usage = None
     if old_status != "won" and lead.status == "won":
+        if not Customer.query.filter_by(tenant_id=lead.tenant_id, lead_id=lead.id).first():
+            conversion_usage, usage_error = reserve_record_capacity(1, f"lead_conversion:{lead.id}")
+            if usage_error:
+                return usage_error
         convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
     elif lead.status == "won":
         convert_won_lead_to_customer(lead, data.get("customer_custom_fields"))
@@ -1035,6 +1064,8 @@ def update(id):
         )
     else:
         log_activity(current_user().id, "lead_updated", "lead", lead.id, lead.name)
+    if conversion_usage is not None:
+        commit_usage(conversion_usage, count_usage=False)
     db.session.commit()
     return jsonify(lead.to_dict())
 
@@ -1052,9 +1083,10 @@ def delete(id):
 
 @bp.post("/<int:id>/classify")
 @permission_required("leads", "classify")
+@meter_ai("lead_scoring")
 def classify(id):
     lead = scoped().filter_by(id=id).first_or_404()
-    score_lead(lead)
+    score_lead(lead, meter_usage=False)
     log_activity(current_user().id, "lead_classified", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict())
@@ -1062,9 +1094,10 @@ def classify(id):
 
 @bp.post("/<int:id>/classify-type")
 @permission_required("leads", "classify")
+@meter_ai("lead_classification")
 def classify_type(id):
     lead = scoped().filter_by(id=id).first_or_404()
-    classify_and_apply_lead_type(lead)
+    classify_and_apply_lead_type(lead, meter_usage=False)
     log_activity(current_user().id, "lead_type_classified", "lead", lead.id, lead.name)
     db.session.commit()
     return jsonify(lead.to_dict())
@@ -1074,9 +1107,22 @@ def classify_type(id):
 @permission_required("leads", "classify")
 def score_all():
     rows = scoped().filter(Lead.status.in_(["new", "contacted", "qualified"])).all()
+    usage_transaction = None
+    if rows:
+        try:
+            usage_transaction = reserve_usage(
+                current_tenant_id(), "ai_credits", len(rows), "lead_scoring",
+                f"lead_score_all:{request.headers.get('Idempotency-Key') or uuid.uuid4().hex}",
+                created_by=current_user().id,
+            )
+        except EntitlementError as exc:
+            db.session.rollback()
+            return exc.response()
     for lead in rows:
-        score_lead(lead)
+        score_lead(lead, meter_usage=False)
     log_activity(current_user().id, "leads_ai_scored", "lead", None, f"{len(rows)} leads scored")
+    if usage_transaction is not None:
+        commit_usage(usage_transaction)
     db.session.commit()
     return jsonify({"updated": len(rows)})
 

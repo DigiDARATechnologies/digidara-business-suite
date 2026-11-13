@@ -11,6 +11,7 @@ from models import CompanySettings, Lead, Role, RolePermission, Tenant, User
 from permissions import PERMISSION_PAGES, default_allowed, role_definitions
 from services.email_service import email_credentials
 from services.integration_service import integration_config, save_integration_config
+from services.entitlement_service import EntitlementError, get_plan_limit, require_feature, require_feature_access
 from services.whatsapp_service import whatsapp_credentials, whatsapp_meta_config
 from services import plan_service
 from services.lead_customization_service import config_for_tenant, default_config, fresh_config, preserve_definitions, sync_managed_options, validate_config
@@ -34,6 +35,41 @@ INTEGRATION_FIELDS = {
     "gmail": ["gmail_address", "gmail_app_password"],
     "google_reviews": ["google_review_url", "google_review_place_id", "google_review_api_key"],
 }
+
+
+def customization_counts(config):
+    from services.lead_customization_service import is_custom_key
+
+    forms = [form for form in config.get("forms", []) if form.get("enabled", True)]
+    keys = {
+        field.get("key")
+        for form in forms
+        for field in form.get("fields", [])
+        if field.get("active", True) and is_custom_key(field.get("key"))
+    }
+    for entity in (config.get("entities") or {}).values():
+        keys.update(
+            field.get("key") for field in entity.get("fields", [])
+            if field.get("active", True) and is_custom_key(field.get("key"))
+        )
+    return {"custom_fields": len(keys), "custom_forms": len(forms)}
+
+
+def customization_limit_error(previous, proposed):
+    before = customization_counts(previous)
+    after = customization_counts(proposed)
+    tenant = db.session.get(Tenant, current_tenant_id())
+    for resource, label in (("custom_fields", "custom fields"), ("custom_forms", "custom forms")):
+        limit = get_plan_limit(tenant, resource)
+        if limit is not None and after[resource] > limit and after[resource] > before[resource]:
+            return jsonify({
+                "message": f"Your current subscription supports {limit} {label}.",
+                "code": "RESOURCE_LIMIT_REACHED",
+                "resource": resource,
+                "limit": limit,
+                "used": before[resource],
+            }), 409
+    return None
 SECRET_FIELDS = {"whatsapp_api_token", "gmail_app_password", "google_review_api_key"}
 DAY_KEYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 DEFAULT_EMPLOYEE_BRANCHES = ["Coimbatore", "Chennai", "Bengaluru", "Remote"]
@@ -280,6 +316,11 @@ def update_integrations():
     provider = data.get("provider")
     if provider not in INTEGRATION_FIELDS:
         return jsonify({"message": "Choose a valid integration"}), 400
+    if provider == "gmail":
+        try:
+            require_feature_access(db.session.get(Tenant, current_tenant_id()), "integrations.gmail")
+        except EntitlementError as exc:
+            return exc.response()
     if provider == "whatsapp":
         from models import WhatsAppConnection
         from sqlalchemy import or_
@@ -358,12 +399,18 @@ def employee_options():
 
 @bp.put("/employee-options")
 @permission_required("settings", "update")
+@require_feature("branches.manage")
 def update_employee_options():
     data = request.get_json() or {}
     settings = row()
     try:
         if "branches" in data:
-            settings.employee_branch_options = "\n".join(clean_employee_options(data["branches"], "Branch"))
+            branches = clean_employee_options(data["branches"], "Branch")
+            limit = get_plan_limit(db.session.get(Tenant, current_tenant_id()), "branches")
+            current_count = len(employee_options_payload(settings)["branches"])
+            if limit is not None and len(branches) > limit and len(branches) > current_count:
+                return jsonify({"message": f"Your current subscription supports {limit} branches.", "code": "RESOURCE_LIMIT_REACHED", "resource": "branches", "limit": limit, "used": current_count}), 409
+            settings.employee_branch_options = "\n".join(branches)
         if "departments" in data:
             settings.employee_department_options = "\n".join(clean_employee_options(data["departments"], "Department"))
     except ValueError as exc:
@@ -393,6 +440,9 @@ def update_lead_customization():
     except (ValueError, TypeError, AttributeError) as exc:
         return jsonify({"message": str(exc)}), 400
     clean = sync_managed_options(clean, settings)
+    limit_error = customization_limit_error(previous, clean)
+    if limit_error:
+        return limit_error
     previous_statuses = {item["key"] for item in previous.get("statuses", [])}
     current_statuses = {item["key"] for item in clean.get("statuses", [])}
     removed_statuses = previous_statuses - current_statuses

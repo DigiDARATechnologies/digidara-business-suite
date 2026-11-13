@@ -2,6 +2,7 @@
 cancel, and the payment webhook. Also registers the app-wide plan check."""
 import json
 from datetime import datetime, timedelta
+from functools import wraps
 
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
@@ -14,12 +15,27 @@ from routes.utils import admin_required, current_tenant_id, current_user, log_ac
 from services import plan_service, razorpay_service
 from services.billing_usage_service import month_summary
 from services.notification_service import notify_all_active_users
+from services.account_capacity_service import capacity_snapshot
+from services.entitlement_service import get_effective_entitlements, get_usage
+from services.usage_meter_service import usage_summary
+from services.subscription_catalog import PLAN_DEFINITIONS, public_plan
 
 bp = Blueprint("billing", __name__, url_prefix="/api/billing")
 
 # Razorpay status -> workspace subscription_status
 _GRANTS_PLAN = {"active"}
 _STATUS = {"pending": "past_due", "halted": "halted", "cancelled": "cancelled", "completed": "cancelled", "expired": "expired"}
+
+
+def information_only_billing(fn):
+    """Retain historical handlers without permitting new payment mutations."""
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        return jsonify({
+            "message": "Online checkout and employee license purchases are not available. Contact an authorized administrator for subscription changes.",
+            "code": "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED",
+        }), 410
+    return wrapper
 
 
 @bp.before_app_request
@@ -52,7 +68,7 @@ def _plan_dict(plan):
 @bp.get("/plans")
 @login_required
 def plans():
-    return jsonify({"plans": [_plan_dict(plan) for plan in plan_service.PLAN_CATALOG], "gst_note": "Prices exclude 18% GST."})
+    return jsonify({"plans": [public_plan(plan) for plan in PLAN_DEFINITIONS], "gst_note": "Prices exclude GST.", "online_payment": False})
 
 
 @bp.get("/subscription")
@@ -60,41 +76,38 @@ def plans():
 def subscription():
     tenant = db.session.get(Tenant, current_tenant_id())
     current = plan_service.state(tenant)
-    latest_subscription = CrmSubscription.query.filter_by(tenant_id=tenant.id).order_by(CrmSubscription.id.desc()).first()
-    plan = plan_service.PLANS.get(current["plan_code"], plan_service.PLANS["starter"])
-    validation_amounts = {
-        code: razorpay_service.checkout_amount_paise(plan["price_paise"], code)
-        for code, plan in plan_service.PLANS.items()
-    } if (razorpay_service.test_mode() or razorpay_service.live_validation_mode()) else None
+    effective = get_effective_entitlements(tenant)
     return jsonify({
         "status": current["status"],
         "plan_code": current["plan_code"],
         "read_only": current["read_only"],
         "period_end": current["period_end"].isoformat() if current["period_end"] else None,
-        "limits": current["limits"],
-        "usage": plan_service.usage(tenant.id),
-        "online_payment": razorpay_service.checkout_ready(),
-        "online_payment_message": razorpay_service.checkout_unavailable_reason(),
-        "payment_test_mode": razorpay_service.test_mode(),
-        "payment_test_amount_paise": razorpay_service.checkout_amount_paise(0) if razorpay_service.test_mode() else None,
-        "payment_live_validation_mode": razorpay_service.live_validation_mode(),
-        "payment_live_validation_amount_paise": razorpay_service.checkout_amount_paise(0) if razorpay_service.live_validation_mode() else None,
-        "payment_validation_amounts_paise": validation_amounts,
-        "test_upgrade_enabled": razorpay_service.test_upgrade_enabled(),
-        "extra_user_count": max(0, int(getattr(tenant, "extra_user_count", 0) or 0)),
-        "extra_user_price_paise": plan["extra_user_paise"],
-        "seat_added_at": (
-            (latest_subscription.updated_at or latest_subscription.created_at).isoformat()
-            if latest_subscription and latest_subscription.extra_user_count > 0
-            and (latest_subscription.updated_at or latest_subscription.created_at)
-            else None
-        ),
+        "catalogue_version": effective["catalogue_version"],
+        "compatibility_mode": effective["compatibility_mode"],
+        "features": effective.get("features"),
+        "limits": effective.get("limits") or current["limits"],
+        "usage": {
+            **plan_service.usage(tenant.id),
+            "records": get_usage(tenant, "records"),
+            "storage_bytes": get_usage(tenant, "storage_bytes"),
+            "branches": get_usage(tenant, "branches"),
+            "ai_credits": usage_summary(tenant.id, "ai_credits"),
+            "campaign_contacts": usage_summary(tenant.id, "campaign_contacts"),
+        },
+        "capacity": capacity_snapshot(tenant.id),
+        "online_payment": False,
+        "online_payment_message": "Subscription changes require authorized administrative assignment.",
+        "test_upgrade_enabled": False,
+        "extra_user_count": 0,
+        "extra_user_price_paise": None,
+        "seat_added_at": None,
         "provider_usage": month_summary(tenant.id),
     })
 
 
 @bp.post("/test-upgrade")
 @admin_required
+@information_only_billing
 def test_upgrade():
     """Temporarily enable Premium for an explicitly configured test server."""
     if not razorpay_service.test_upgrade_enabled():
@@ -118,6 +131,7 @@ def test_upgrade():
 
 @bp.post("/payment-page-intent")
 @admin_required
+@information_only_billing
 def payment_page_intent():
     """Create a plan-specific Razorpay checkout and remember its workspace intent."""
     if not razorpay_service.checkout_ready():
@@ -186,6 +200,7 @@ def payment_page_intent():
 
 @bp.post("/claim-recent-payment")
 @admin_required
+@information_only_billing
 def claim_recent_payment():
     """Recover a captured Payment Link purchase after Razorpay redirects back."""
     payload = request.get_json(silent=True) or {}
@@ -263,6 +278,7 @@ def claim_recent_payment():
 
 @bp.post("/checkout")
 @admin_required
+@information_only_billing
 def checkout():
     if not razorpay_service.checkout_ready():
         return jsonify({"message": razorpay_service.CHECKOUT_CLOSED_MESSAGE}), 503
@@ -344,6 +360,7 @@ def checkout():
 
 @bp.post("/upgrade")
 @admin_required
+@information_only_billing
 def upgrade():
     """Upgrade an existing paid subscription without cancelling CRM access."""
     if not razorpay_service.checkout_ready():
@@ -429,6 +446,7 @@ def upgrade():
 
 @bp.post("/seats")
 @admin_required
+@information_only_billing
 def add_seats():
     """Add recurring employee seats to the current paid subscription."""
     if not razorpay_service.checkout_ready():
@@ -514,6 +532,7 @@ def add_seats():
 
 @bp.post("/cancel")
 @admin_required
+@information_only_billing
 def cancel():
     sub = CrmSubscription.query.filter(
         CrmSubscription.tenant_id == current_tenant_id(), CrmSubscription.status.in_(["active", "authenticated", "pending"]),

@@ -4,6 +4,7 @@ import base64
 import binascii
 import csv
 import io
+import uuid
 from extensions import db
 from sqlalchemy import and_, or_
 from models import ActivityLog, CompanySettings, Customer, CustomerDocument, CustomerNote, Lead, MessageLog, Task
@@ -14,6 +15,9 @@ from services.google_reviews_service import find_customer_review
 from services.whatsapp_service import send_whatsapp
 from services.lead_customization_service import apply_custom_values, config_for_tenant, validate_custom_values
 from services.customer_document_storage import read_document, remove_document, store_document
+from services.entitlement_service import require_feature
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from .utils import csv_safe, current_tenant_id, current_user, log_activity, permission_required, parse_date, tenant_get_or_404, update_model
 
 bp = Blueprint("customers", __name__, url_prefix="/api/customers")
@@ -280,10 +284,20 @@ def create_customer():
     normalize_rating(customer)
     if data.get("last_contact"):
         customer.last_contact = parse_date(data["last_contact"])
+    try:
+        usage_transaction = reserve_usage(
+            current_tenant_id(), "records", 1, "customer_create",
+            f"customer_create:{request.headers.get('Idempotency-Key') or uuid.uuid4().hex}",
+            created_by=current_user().id,
+        )
+    except EntitlementError as exc:
+        db.session.rollback()
+        return exc.response()
     db.session.add(customer)
     db.session.flush()
     cancel_followups(lead, "Lead converted to customer", current_user().id)
     log_activity(current_user().id, "customer_created", "customer", customer.id, customer.name)
+    commit_usage(usage_transaction, count_usage=False)
     db.session.commit()
     return jsonify(customer.to_dict()), 201
 
@@ -296,6 +310,7 @@ def detail(id):
 
 @bp.get("/<int:id>/360")
 @permission_required("customers", "view")
+@require_feature("customers.customer_360")
 def customer_360(id):
     customer = scoped().filter_by(id=id).first_or_404()
     lead = Lead.query.filter_by(id=customer.lead_id, tenant_id=customer.tenant_id).first() if customer.lead_id else None
@@ -418,6 +433,15 @@ def add_document(id):
         return jsonify({"message": "Document size must match its content"}), 400
     if declared_size != len(decoded):
         return jsonify({"message": "Document size must match its content"}), 400
+    try:
+        usage_transaction = reserve_usage(
+            current_tenant_id(), "storage_bytes", len(decoded), "customer_document_upload",
+            f"customer_document:{request.headers.get('Idempotency-Key') or uuid.uuid4().hex}",
+            created_by=current_user().id,
+        )
+    except EntitlementError as exc:
+        db.session.rollback()
+        return exc.response()
     storage_key = store_document(decoded)
     document = CustomerDocument(
         customer_id=customer.id,
@@ -432,6 +456,7 @@ def add_document(id):
     try:
         db.session.add(document)
         log_activity(current_user().id, "customer_document_added", "customer", customer.id, customer.name)
+        commit_usage(usage_transaction, count_usage=False)
         db.session.commit()
     except Exception:
         db.session.rollback()

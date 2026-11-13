@@ -15,6 +15,8 @@ from models import (
 from permissions import has_permission
 from services.ai_tool_registry import TOOL_REGISTRY, ToolError, capability_payload, execute_action, validate_proposal, tenant_field_catalog
 from services.billing_usage_service import record_usage
+from services.entitlement_service import require_feature
+from services.usage_meter_service import meter_ai
 from .utils import current_tenant_id, current_user, log_activity, permission_required
 
 bp = Blueprint("ai_chat", __name__, url_prefix="/api/ai-chat")
@@ -2747,6 +2749,8 @@ def action_detail(action_id):
 
 @bp.post("/actions/<int:action_id>/confirm")
 @permission_required("ai_chat", "ask")
+@require_feature("ai.confirmed_actions")
+@meter_ai("confirmed_crm_action")
 def confirm_action(action_id):
     action = _action_or_404(action_id)
     if not action: return jsonify({"message": "Action not found."}), 404
@@ -2924,6 +2928,7 @@ def delete_conversation(conversation_id):
 
 @bp.post("/ask")
 @permission_required("ai_chat", "ask")
+@meter_ai("assistant_question")
 def ask():
     payload = request.get_json() or {}
     prompt = (payload.get("prompt") or "Summarize CRM").strip()

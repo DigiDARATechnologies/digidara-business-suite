@@ -18,6 +18,9 @@ from services.lead_acknowledgement_service import lead_interest
 from services.whatsapp_service import send_whatsapp, send_whatsapp_template
 from services.operational_template_service import rendered_body, template_for_trigger
 from services import plan_service
+from services.usage_meter_service import meter_ai
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
@@ -125,7 +128,7 @@ def create_history(lead, settings, status, delivery_status="pending", message=No
     return row
 
 
-def generate_for_lead(lead, settings, automation_mode="manual", history=None):
+def generate_for_lead(lead, settings, automation_mode="manual", history=None, meter_usage=True):
     reason = stop_reason(lead, settings)
     if reason:
         raise ValueError(reason)
@@ -138,6 +141,13 @@ def generate_for_lead(lead, settings, automation_mode="manual", history=None):
     generate_kwargs = {"variation_index": variation_index}
     if source_text:
         generate_kwargs["template_body"] = source_text
+    usage_transaction = None
+    if meter_usage:
+        key = history.idempotency_key if history and history.idempotency_key else f"lead:{lead.id}:step:{step}:followup"
+        usage_transaction = reserve_usage(
+            lead.tenant_id, "ai_credits", 2, "followup_draft", f"ai-followup:{key}",
+            created_by=lead.assigned_to, metadata={"lead_id": lead.id, "history_id": history.id if history else None},
+        )
     result = generate_followup_message(lead, build_context(lead), settings, **generate_kwargs)
     history = history or create_history(lead, settings, "generated", message=result["message"], sequence_step=step, template=template, automation_mode=automation_mode)
     history.generated_message = result["message"]
@@ -147,6 +157,8 @@ def generate_for_lead(lead, settings, automation_mode="manual", history=None):
     history.template_id = template.id if template else None
     history.template_text = template.template_body if template else None
     db.session.add(AIFollowUpPromptLog(followup_id=history.id, lead_id=lead.id, model=result["model"], prompt=result["prompt"], response=result["message"], status=result["status"], error=result["error"], tenant_id=lead.tenant_id))
+    if usage_transaction is not None:
+        commit_usage(usage_transaction)
     return history
 
 
@@ -349,11 +361,12 @@ def resume(lead_id):
 
 @bp.post("/lead/<int:lead_id>/generate")
 @permission_required("ai_followups", "generate")
+@meter_ai("followup_draft")
 def generate(lead_id):
     lead = visible_lead(lead_id)
     db.session.refresh(lead)
     try:
-        history = generate_for_lead(lead, settings_row())
+        history = generate_for_lead(lead, settings_row(), meter_usage=False)
         db.session.commit()
         return jsonify(history.to_dict()), 201
     except ValueError as exc:
@@ -363,6 +376,7 @@ def generate(lead_id):
 
 @bp.post("/lead/<int:lead_id>/preview")
 @permission_required("ai_followups", "generate")
+@meter_ai("followup_draft")
 def preview(lead_id):
     lead = visible_lead(lead_id)
     settings = settings_row()
@@ -567,7 +581,18 @@ def _process_due_followups_unlocked(limit, actor_id):
             result["skipped"] += 1
             db.session.commit()
             continue
-        generate_for_lead(lead, settings, "automatic", history)
+        try:
+            generate_for_lead(lead, settings, "automatic", history)
+        except EntitlementError as exc:
+            db.session.rollback()
+            history = AIFollowUpHistory.query.filter_by(id=history.id, tenant_id=lead.tenant_id).first()
+            if history:
+                history.status = "failed"
+                history.delivery_status = "failed"
+                history.provider_error = f"{exc.code}: {exc}"
+            result["failed"] += 1
+            db.session.commit()
+            continue
         db.session.commit()
         result["generated"] += 1
         lead = Lead.query.filter_by(id=lead.id, tenant_id=lead.tenant_id).first()

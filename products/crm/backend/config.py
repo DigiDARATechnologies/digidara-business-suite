@@ -102,7 +102,11 @@ class Config:
     WEBSITE_DB_USER = os.getenv("WEBSITE_DB_USER", os.getenv("DB_USER", "root"))
     WEBSITE_DB_PASSWORD = os.getenv("WEBSITE_DB_PASSWORD", os.getenv("DB_PASSWORD", ""))
     WEBSITE_DB_NAME = os.getenv("WEBSITE_DB_NAME", "")
-    WEBSITE_CRM_TENANT_ID = max(1, int(os.getenv("WEBSITE_CRM_TENANT_ID", "1")))
+    # Website imports must fail closed when no tenant mapping is configured.
+    # Defaulting to tenant 1 can route external customer data into the wrong
+    # workspace on a newly restored or differently seeded database.
+    _WEBSITE_CRM_TENANT_ID = os.getenv("WEBSITE_CRM_TENANT_ID", "").strip()
+    WEBSITE_CRM_TENANT_ID = int(_WEBSITE_CRM_TENANT_ID) if _WEBSITE_CRM_TENANT_ID.isdigit() and int(_WEBSITE_CRM_TENANT_ID) > 0 else None
     CRM_INTEGRATION_API_KEY = os.getenv("CRM_INTEGRATION_API_KEY", "")
     CRM_INTEGRATION_SIGNING_SECRET = os.getenv("CRM_INTEGRATION_SIGNING_SECRET", "")
     # Shared login: must match People's PEOPLE_CRM_SSO_SECRET exactly. Empty

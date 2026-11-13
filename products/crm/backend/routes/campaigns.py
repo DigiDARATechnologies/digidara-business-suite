@@ -17,6 +17,7 @@ from services.campaign_service import (
     required_body_variables, scoped_leads, snapshot_campaign,
 )
 from services.integration_service import configured_agency_id
+from services.entitlement_service import require_feature
 from services.lead_customization_service import config_for_tenant, custom_values
 from services.whatsapp_service import (
     fetch_approved_templates, provider_message_id, safe_provider_response,
@@ -179,6 +180,7 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
 
 @bp.get("/audience/export")
 @permission_required("campaigns", "export")
+@require_feature("campaigns.export")
 def export_audience():
     return lead_export_response(filters_from_request())
 
@@ -523,6 +525,7 @@ def replies(campaign_id):
 
 @bp.get("/<int:campaign_id>/export")
 @permission_required("campaigns", "export")
+@require_feature("campaigns.export")
 def export_campaign(campaign_id):
     campaign = scoped_campaign(campaign_id)
 

@@ -1,19 +1,32 @@
 const PAGE_ENTITLEMENTS = {
-  ai_chat: "ai_chat",
-  ai_followups: "ai_followups",
-  workflows: "workflows",
-  campaigns: "campaigns",
+  ai_chat: "ai.assistant",
+  ai_followups: "ai.followups",
+  workflows: "workflows.basic",
+  campaigns: "campaigns.manage",
 };
 
 const NEXT_PLAN = {
-  starter: "pro",
-  pro: "premium",
+  starter: "growth",
+  growth: "pro",
+  pro: "business",
 };
 
 const PLAN_NAMES = {
-  starter: "Basic",
+  starter: "Starter",
+  growth: "Growth",
   pro: "Pro",
-  premium: "Premium",
+  business: "Business",
+  premium: "Legacy Premium",
+};
+
+const LEGACY_LIMIT_ALIASES = {
+  "campaigns.manage": "campaigns",
+  "ai.lead_scoring": "ai_scoring",
+  "ai.followups": "ai_followups",
+  "ai.assistant": "ai_chat",
+  "employees.custom_roles": "custom_roles",
+  "integrations.voice_ai": "voice_webhooks",
+  "workflows.basic": "workflows",
 };
 
 export function nextPlanCode(subscription) {
@@ -37,7 +50,9 @@ export function planAllowsPage(subscription, page) {
 
 export function planAllowsFeature(subscription, entitlement) {
   if (!subscription || subscription.read_only) return false;
-  if (!subscription.limits || !Object.prototype.hasOwnProperty.call(subscription.limits, entitlement)) return false;
-  const value = subscription.limits?.[entitlement];
+  if (Array.isArray(subscription.features)) return subscription.features.includes(entitlement);
+  const legacyKey = LEGACY_LIMIT_ALIASES[entitlement] || entitlement;
+  if (!subscription.limits || !Object.prototype.hasOwnProperty.call(subscription.limits, legacyKey)) return false;
+  const value = subscription.limits?.[legacyKey];
   return value === true || value === null || (typeof value === "number" && value > 0);
 }

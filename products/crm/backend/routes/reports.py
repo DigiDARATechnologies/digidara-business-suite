@@ -7,6 +7,7 @@ from extensions import db
 from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
 from services.lead_customization_service import config_for_tenant, configured_category_rows, configured_form_rows
+from services.entitlement_service import require_feature
 from .utils import csv_safe, current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
@@ -500,6 +501,7 @@ def category_demand():
 
 @bp.get("/lost-reasons")
 @permission_required("reports", "view")
+@require_feature("reports.pro_insights")
 def lost_reasons():
     base = scoped_leads()
     total = base.filter(Lead.status == "lost").count()
@@ -507,6 +509,7 @@ def lost_reasons():
 
 @bp.get("/lead-aging")
 @permission_required("reports", "view")
+@require_feature("reports.advanced")
 def lead_aging():
     today = date.today()
     open_query = scoped_leads().filter(Lead.status.in_(["new", "contacted", "qualified"]))
@@ -543,6 +546,7 @@ def summary():
 
 @bp.get("/revenue-by-service")
 @permission_required("dashboard", "view")
+@require_feature("reports.pro_insights")
 def revenue_by_service():
     rows = scoped_customers().with_entities(Customer.service, func.sum(Customer.value)).group_by(Customer.service).all()
     return jsonify([{"name": r[0], "value": r[1] or 0} for r in rows])
@@ -559,6 +563,7 @@ def leads_by_source():
 
 @bp.get("/source-conversions")
 @permission_required("reports", "view")
+@require_feature("reports.advanced")
 def source_conversions():
     base_leads = scoped_leads()
     lead_rows = base_leads.with_entities(
@@ -623,6 +628,7 @@ def pipeline_funnel():
 
 @bp.get("/employee-performance")
 @permission_required("reports", "view")
+@require_feature("reports.advanced")
 def employee_performance():
     user = current_user()
     if user.role != "admin":
@@ -640,6 +646,7 @@ def employee_performance():
 
 @bp.get("/monthly-trend")
 @permission_required("reports", "view")
+@require_feature("reports.advanced")
 def monthly_trend():
     user = current_user()
     base_leads = scoped_leads(user)
@@ -667,6 +674,7 @@ def activity():
 
 @bp.get("/export")
 @permission_required("reports", "export")
+@require_feature("reports.export")
 def export_reports():
     report = owner_report_data(request.args.get("period", "90"), current_user())
     output = io.StringIO()

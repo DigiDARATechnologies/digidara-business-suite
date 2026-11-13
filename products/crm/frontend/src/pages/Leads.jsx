@@ -121,9 +121,9 @@ function formatLeadCreatedAt(value) {
 
 export default function Leads() {
   const { user, subscription } = useAuth();
-  const hasAIScoring = planAllowsFeature(subscription, "ai_scoring");
-  const hasAIFollowups = planAllowsFeature(subscription, "ai_followups");
-  const hasVoiceAI = planAllowsFeature(subscription, "voice_webhooks");
+  const hasAIScoring = planAllowsFeature(subscription, "ai.lead_scoring");
+  const hasAIFollowups = planAllowsFeature(subscription, "ai.followups");
+  const hasVoiceAI = planAllowsFeature(subscription, "integrations.voice_ai");
   const [searchParams, setSearchParams] = useSearchParams();
   const [leads, setLeads] = useState([]);
   const [overview, setOverview] = useState({ total: 0, forms: {}, statuses: {} });

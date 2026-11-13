@@ -96,9 +96,10 @@ def complete():
     if not row: db.session.rollback();return jsonify({'message':'This link is invalid, expired or already used.'}),400
     tenant=db.session.get(Tenant,user.tenant_id)
     if purpose=='invite':
-        from services import plan_service
-        try: plan_service.check(tenant,'limit','users')
-        except plan_service.PlanLimitError as exc: db.session.rollback();return jsonify({'message':str(exc),'code':exc.code}),402
+        from services.account_capacity_service import require_employee_slot
+        from services.entitlement_service import EntitlementError
+        try: require_employee_slot(user.tenant_id,exclude_user_id=user.id)
+        except EntitlementError as exc: db.session.rollback();return exc.response()
     if purpose in ('reset','invite'):
         user.set_password(password)
         AuthSession.query.filter_by(user_id=user.id,revoked_at=None).update({'revoked_at':datetime.utcnow(),'revoke_reason':purpose},synchronize_session=False)
@@ -128,6 +129,13 @@ def invite():
     plan_error=custom_role_plan_error(role)
     if plan_error: return plan_error
     if actor.role!='admin' and role.key!='staff': return jsonify({'message':'Only administrators can invite elevated roles.'}),403
+    from services.account_capacity_service import require_employee_slot,require_role_assignment
+    from services.entitlement_service import EntitlementError
+    try:
+        require_role_assignment(current_tenant_id(),role.key)
+        require_employee_slot(current_tenant_id())
+    except EntitlementError as exc:
+        db.session.rollback();return exc.response()
     if not configured(): return jsonify({'message':'Account email is temporarily unavailable.'}),503
     if User.query.filter_by(email=email).first(): return jsonify({'message':'An account already exists with this email.'}),409
     user=User(tenant_id=current_tenant_id(),name=str(data['name']).strip()[:150],email=email,phone=phone,role=role.key,branch=str(data.get('branch') or '')[:100],department=str(data.get('department') or '')[:100],login_id=make_login_id(data['name'],email),is_active=0,signup_method='invite',email_verification_required=True,otp_enabled=1)
@@ -145,6 +153,23 @@ def resend_invite(user_id):
     if limited(user.email): return jsonify({'message':'Too many requests.'}),429
     if not configured(): return jsonify({'message':'Account email is temporarily unavailable.'}),503
     return jsonify({'message':'Invitation sent.'}),200 if notify(user,'invite',2880) else 503
+
+@bp.delete('/employees/<int:user_id>/invitation')
+@permission_required('employees','delete')
+def cancel_invite(user_id):
+    user=tenant_get_or_404(User,user_id)
+    if user.signup_method!='invite' or user.is_active or user.email_verified_at:
+        return jsonify({'message':'This account has no pending invitation.'}),409
+    if current_user().role!='admin' and user.role!='staff':
+        return jsonify({'message':'Administrator access required.'}),403
+    now=datetime.utcnow()
+    AccountToken.query.filter_by(tenant_id=user.tenant_id,user_id=user.id,purpose='invite',consumed_at=None).update(
+        {'consumed_at':now},synchronize_session=False)
+    # A never-accepted invitation owns no CRM history. Removing this placeholder
+    # releases both the reserved seat and the globally unique email for a later
+    # corrected invitation.
+    db.session.delete(user);db.session.commit()
+    return jsonify({'message':'Invitation cancelled. The employee slot is available.'})
 
 @bp.get('/public/support')
 def support():

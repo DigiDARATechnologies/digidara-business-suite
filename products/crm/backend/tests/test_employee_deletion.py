@@ -42,7 +42,7 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         db.drop_all()
         self.context.pop()
 
-    def test_delete_physically_removes_employee_and_preserves_business_records(self):
+    def test_delete_deactivates_employee_and_preserves_historical_records(self):
         db.session.execute(text("PRAGMA foreign_keys = ON"))
         employee_id = self.employee.id
         lead = Lead(name="Owned Lead", phone="9000000301", service="Course", assigned_to=employee_id, tenant_id=1)
@@ -79,22 +79,22 @@ class EmployeeDeletionTestCase(unittest.TestCase):
         response = self.client.delete(f"/api/employees/{employee_id}", headers=self.headers)
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("permanently deleted", response.get_json()["message"])
-        self.assertIsNone(db.session.get(User, employee_id))
-        self.assertIsNone(db.session.get(Lead, lead.id).assigned_to)
-        self.assertIsNone(db.session.get(Customer, customer.id).assigned_to)
+        self.assertIn("deactivated", response.get_json()["message"])
+        self.assertEqual(db.session.get(User, employee_id).is_active, 0)
+        self.assertEqual(db.session.get(Lead, lead.id).assigned_to, employee_id)
+        self.assertEqual(db.session.get(Customer, customer.id).assigned_to, employee_id)
         saved_task = db.session.get(Task, task.id)
-        self.assertIsNone(saved_task.assigned_to)
-        self.assertIsNone(saved_task.created_by)
-        self.assertIsNone(db.session.get(Campaign, campaign.id).created_by)
-        self.assertIsNone(db.session.get(WorkflowRule, workflow.id).created_by)
-        self.assertIsNone(ActivityLog.query.filter_by(action="updated lead").one().user_id)
-        self.assertEqual(MessageLog.query.filter_by(recipient_type="employee", recipient_id=employee_id).count(), 0)
-        self.assertEqual(Notification.query.filter_by(user_id=employee_id).count(), 0)
-        self.assertEqual(SavedView.query.filter_by(user_id=employee_id).count(), 0)
-        self.assertEqual(AIInteraction.query.filter_by(user_id=employee_id).count(), 0)
-        self.assertEqual(AuthSession.query.filter_by(user_id=employee_id).count(), 0)
-        self.assertEqual(UserIdentity.query.filter_by(user_id=employee_id).count(), 0)
+        self.assertEqual(saved_task.assigned_to, employee_id)
+        self.assertEqual(saved_task.created_by, employee_id)
+        self.assertEqual(db.session.get(Campaign, campaign.id).created_by, employee_id)
+        self.assertEqual(db.session.get(WorkflowRule, workflow.id).created_by, employee_id)
+        self.assertEqual(ActivityLog.query.filter_by(action="updated lead").one().user_id, employee_id)
+        self.assertEqual(MessageLog.query.filter_by(recipient_type="employee", recipient_id=employee_id).count(), 1)
+        self.assertEqual(Notification.query.filter_by(user_id=employee_id).count(), 1)
+        self.assertEqual(SavedView.query.filter_by(user_id=employee_id).count(), 1)
+        self.assertEqual(AIInteraction.query.filter_by(user_id=employee_id).count(), 1)
+        self.assertIsNotNone(AuthSession.query.filter_by(user_id=employee_id).one().revoked_at)
+        self.assertEqual(UserIdentity.query.filter_by(user_id=employee_id).count(), 1)
 
     def test_employee_cannot_delete_own_account(self):
         response = self.client.delete(f"/api/employees/{self.admin.id}", headers=self.headers)

@@ -16,6 +16,8 @@ from services.integration_service import configured_agency_id
 from services.notification_service import notify_user_and_admins
 from services.communication_email_service import send_communication_email_copy
 from services import plan_service
+from services.entitlement_service import EntitlementError, require_feature_access
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp_template, whatsapp_recipient
 
 
@@ -261,6 +263,30 @@ def send_recipient(recipient):
         recipient.error_message = "Campaign recipient relationships must belong to the campaign workspace."
         db.session.commit()
         return False
+    tenant = db.session.get(Tenant, campaign.tenant_id)
+    try:
+        require_feature_access(tenant, "campaigns.manage")
+        period = datetime.utcnow().strftime("%Y%m")
+        usage_transaction = reserve_usage(
+            campaign.tenant_id,
+            "campaign_contacts",
+            1,
+            "campaign_contact_attempt",
+            f"campaign-contact:{period}:{recipient.normalized_phone}",
+            metadata={"campaign_id": campaign.id, "recipient_id": recipient.id},
+        )
+        # A contact is counted on its first provider attempt. Failed attempts
+        # and retries do not charge again because the month/phone key is stable.
+        commit_usage(usage_transaction)
+        db.session.commit()
+    except EntitlementError as exc:
+        db.session.rollback()
+        recipient = db.session.get(CampaignRecipient, recipient.id)
+        recipient.status = "failed"
+        recipient.error_code = exc.code
+        recipient.error_message = str(exc)
+        db.session.commit()
+        return False
     now = datetime.utcnow()
     recipient.status = "sending"
     recipient.sending_at = now
@@ -349,6 +375,11 @@ def process_due_campaigns(limit=None):
     }, synchronize_session=False)
     db.session.commit()
     eligible_tenant_ids = [tenant.id for tenant in Tenant.query.all() if plan_service.available(tenant, "campaigns", now=now)]
+    Campaign.query.filter(
+        Campaign.status.in_(["queued", "sending", "scheduled"]),
+        ~Campaign.tenant_id.in_(eligible_tenant_ids),
+    ).update({Campaign.status: "paused", Campaign.paused_at: now}, synchronize_session=False)
+    db.session.commit()
     if not eligible_tenant_ids:
         return {"processed": 0, "campaigns": 0}
     due = Campaign.query.filter(

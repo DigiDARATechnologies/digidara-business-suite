@@ -5,6 +5,8 @@ from models import MessageLog, Task, Tenant
 from services import plan_service
 from services.ai_service import classify_lead, classify_lead_type, lead_scoring_context
 from services.ai_followup_schedule_service import schedule_next_followup, test_mode_enabled
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 
 
 VALID_TEMPERATURES = {"hot", "warm", "cold"}
@@ -29,10 +31,29 @@ def lead_scoring_signature(lead):
     ))
 
 
-def score_and_apply_lead(lead, allow_external=True):
+def _reserve_lead_ai(lead, operation, signature):
+    """Reserve one deterministic credit for an automatic lead AI operation."""
+    import hashlib
+
+    digest = hashlib.sha256(repr(signature).encode("utf-8")).hexdigest()[:32]
+    identity = lead.id or str(lead.phone or lead.email or "new")[:80]
+    return reserve_usage(
+        lead.tenant_id, "ai_credits", 1, operation,
+        f"lead-ai:{operation}:{identity}:{digest}",
+        metadata={"lead_id": lead.id},
+    )
+
+
+def score_and_apply_lead(lead, allow_external=True, meter_usage=True):
     """Classify a lead and persist the complete scoring result on the model."""
     if not scoring_available(lead):
         return {"skipped": True, "reason": "AI scoring is not available on this workspace plan"}
+    usage_transaction = None
+    if meter_usage:
+        try:
+            usage_transaction = _reserve_lead_ai(lead, "lead_scoring", lead_scoring_signature(lead))
+        except EntitlementError as exc:
+            return {"skipped": True, "reason": str(exc), "code": exc.code}
     messages = MessageLog.query.filter_by(tenant_id=lead.tenant_id, recipient_type="lead", recipient_id=lead.id).all() if lead.id else []
     open_tasks = Task.query.filter(
         (Task.tenant_id == lead.tenant_id) &
@@ -67,24 +88,34 @@ def score_and_apply_lead(lead, allow_external=True):
         lead.ai_next_followup_at is None or previous_tag != lead.tag
     ):
         schedule_next_followup(lead)
+    if usage_transaction is not None:
+        commit_usage(usage_transaction)
     return result
 
 
-def classify_and_apply_lead_type(lead):
+def classify_and_apply_lead_type(lead, meter_usage=True):
     if not scoring_available(lead):
         return {"skipped": True, "reason": "AI classification is not available on this workspace plan"}
+    usage_transaction = None
+    if meter_usage:
+        try:
+            usage_transaction = _reserve_lead_ai(lead, "lead_classification", (lead.notes,))
+        except EntitlementError as exc:
+            return {"skipped": True, "reason": str(exc), "code": exc.code}
     result = classify_lead_type(lead.notes, tenant_id=lead.tenant_id)
     lead.lead_type = result["lead_type"]
     lead.lead_type_status = result["status"]
     lead.lead_type_error = result["error"]
     lead.lead_type_classified_at = datetime.utcnow() if result["status"] == "classified" else None
+    if usage_transaction is not None:
+        commit_usage(usage_transaction)
     return result
 
 
-def rescore_if_changed(lead, previous_signature=None, force=False):
+def rescore_if_changed(lead, previous_signature=None, force=False, meter_usage=True):
     if not scoring_available(lead):
         return False
     if force or previous_signature is None or lead_scoring_signature(lead) != previous_signature:
-        score_and_apply_lead(lead)
+        score_and_apply_lead(lead, meter_usage=meter_usage)
         return True
     return False

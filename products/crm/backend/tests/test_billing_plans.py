@@ -88,11 +88,11 @@ class BillingTestCase(unittest.TestCase):
         self.assertFalse(plan_service.available(self.tenant, "campaigns"))
         self.assertFalse(plan_service.available(self.tenant, "ai_scoring"))
 
-    def test_new_workspace_gets_a_7_day_premium_trial(self):
+    def test_new_workspace_gets_a_7_day_growth_trial(self):
         tenant = Tenant(name="New", slug="new", status="active")
         plan_service.start_trial(tenant)
         current = plan_service.state(tenant)
-        self.assertEqual((tenant.plan_code, current["status"], current["limits"]["users"], current["limits"]["ai_chat"]), ("premium", "trialing", 1, True))
+        self.assertEqual((tenant.plan_code, current["status"], current["limits"]["users"], current["limits"]["ai_chat"]), ("growth", "trialing", 2, False))
         remaining = tenant.current_period_end - datetime.utcnow()
         self.assertGreater(remaining.total_seconds(), 6 * 24 * 60 * 60)
         self.assertLessEqual(remaining.total_seconds(), 7 * 24 * 60 * 60)
@@ -144,11 +144,11 @@ class BillingTestCase(unittest.TestCase):
         response = self.client.post("/api/billing/upgrade", headers=self.headers,
                                     json={"plan_code": "premium", "extra_users": 0})
 
-        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.status_code, 410, response.get_json())
+        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
         db.session.refresh(self.tenant)
-        self.assertEqual(self.tenant.plan_code, "premium")
-        self.assertTrue(plan_service.state(self.tenant)["limits"]["ai_chat"])
-        update_subscription.assert_called_once_with("sub_pro", "plan_premium")
+        self.assertEqual(self.tenant.plan_code, "pro")
+        update_subscription.assert_not_called()
 
     @patch("services.razorpay_service.checkout_ready", return_value=True)
     @patch("services.razorpay_service.update_subscription")
@@ -168,15 +168,14 @@ class BillingTestCase(unittest.TestCase):
 
         response = self.client.post("/api/billing/seats", headers=self.headers, json={"additional_users": 2})
 
-        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.status_code, 410, response.get_json())
+        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
         db.session.refresh(self.tenant)
-        self.assertEqual((self.tenant.extra_user_count, response.get_json()["user_limit"]), (2, 3))
-        self.assertIsNotNone(response.get_json()["renewal_date"])
-        create_plan.assert_called_once_with("starter-plus-2-users", "Basic + 2 extra users", 239_700)
-        update_subscription.assert_called_once_with("sub_basic", "plan_basic_plus_2")
+        self.assertEqual(self.tenant.extra_user_count, 0)
+        create_plan.assert_not_called()
+        update_subscription.assert_not_called()
         reminders = Notification.query.filter_by(tenant_id=7, type="billing_renewal").order_by(Notification.user_id).all()
-        self.assertEqual({row.user_id for row in reminders}, {self.admin.id, staff.id})
-        self.assertTrue(all("₹799 per license/month" in row.body for row in reminders))
+        self.assertEqual(reminders, [])
 
     @patch("services.razorpay_service.test_upgrade_enabled", return_value=True)
     @patch("services.razorpay_service.configured", return_value=False)
@@ -189,10 +188,10 @@ class BillingTestCase(unittest.TestCase):
             json={"plan_code": "premium"},
         )
 
-        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.status_code, 410, response.get_json())
+        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
         db.session.refresh(self.tenant)
-        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "testing"))
-        self.assertTrue(plan_service.state(self.tenant)["limits"]["ai_chat"])
+        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("pro", "trialing"))
 
     @patch("services.razorpay_service.configured", return_value=True)
     def test_razorpay_configuration_revokes_testing_only_premium(self, _configured):
@@ -226,7 +225,8 @@ class BillingTestCase(unittest.TestCase):
         db.session.commit()
         data = self.client.get("/api/billing/subscription", headers=self.headers).get_json()
         self.assertEqual((data["plan_code"], data["limits"]["users"], data["usage"]["users"]), ("pro", 1, 1))
-        self.assertEqual(data["extra_user_price_paise"], 249_900)
+        self.assertIsNone(data["extra_user_price_paise"])
+        self.assertFalse(data["online_payment"])
         self.assertEqual(data["provider_usage"]["services"]["whatsapp"]["units"], 1)
         self.assertEqual(data["provider_usage"]["services"]["ai"]["units"], 1)
         self.assertEqual(CrmUsageEvent.query.count(), 2)
@@ -241,16 +241,10 @@ class BillingTestCase(unittest.TestCase):
             json={"plan_code": "premium", "extra_users": 2},
         )
 
-        self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(response.get_json()["payment_url"], "https://rzp.io/i/test-premium")
-        self.assertEqual(response.get_json()["amount_paise"], 300)
-        intent = CrmPaymentPageIntent.query.one()
-        self.assertEqual(
-            (intent.tenant_id, intent.user_id, intent.email, intent.plan_code, intent.extra_user_count, intent.status),
-            (7, self.admin.id, "owner@example.com", "premium", 2, "pending"),
-        )
-        self.assertEqual(create_link.call_args.kwargs["amount_paise"], 300)
-        self.assertEqual(create_link.call_args.kwargs["customer_email"], "owner@example.com")
+        self.assertEqual(response.status_code, 410, response.get_json())
+        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
+        self.assertEqual(CrmPaymentPageIntent.query.count(), 0)
+        create_link.assert_not_called()
 
     @patch("services.razorpay_service.checkout_amount_paise", return_value=100)
     @patch("services.razorpay_service.list_payments")
@@ -266,11 +260,12 @@ class BillingTestCase(unittest.TestCase):
             json={"plan_code": "premium"},
         )
 
-        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.status_code, 410, response.get_json())
+        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
         db.session.refresh(self.tenant)
-        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
-        intent = CrmPaymentPageIntent.query.one()
-        self.assertEqual((intent.status, intent.razorpay_payment_id), ("paid", "pay_existing"))
+        self.assertNotEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
+        self.assertEqual(CrmPaymentPageIntent.query.count(), 0)
+        list_payments.assert_not_called()
 
     @patch("services.razorpay_service.checkout_amount_paise", return_value=300)
     @patch("services.razorpay_service.fetch_payment")
@@ -294,12 +289,13 @@ class BillingTestCase(unittest.TestCase):
             json={"plan_code": "premium", "payment_id": "pay_upi"},
         )
 
-        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.status_code, 410, response.get_json())
+        self.assertEqual(response.get_json()["code"], "ADMINISTRATIVE_PLAN_ASSIGNMENT_REQUIRED")
         db.session.refresh(self.tenant)
         db.session.refresh(intent)
-        self.assertEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
-        self.assertEqual((intent.status, intent.razorpay_payment_id), ("paid", "pay_upi"))
-        fetch_payment.assert_called_once_with("pay_upi")
+        self.assertNotEqual((self.tenant.plan_code, self.tenant.subscription_status), ("premium", "active"))
+        self.assertEqual((intent.status, intent.razorpay_payment_id), ("pending", None))
+        fetch_payment.assert_not_called()
 
     def _webhook(self, body):
         raw = json.dumps(body).encode()

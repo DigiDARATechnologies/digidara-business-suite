@@ -17,6 +17,8 @@ class Tenant(db.Model):
     billing_exempt = db.Column(db.Boolean, nullable=False, default=False)
     billing_exemption_reason = db.Column(db.String(190), nullable=True)
     extra_user_count = db.Column(db.Integer, nullable=False, default=0)
+    entitlement_version = db.Column(db.String(30), nullable=False, default="legacy_v1")
+    subscription_started_at = db.Column(db.DateTime, nullable=True)
     deleted_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

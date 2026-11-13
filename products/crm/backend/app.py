@@ -77,6 +77,12 @@ MYSQL_REQUIRED_TABLES = {
     "oauth_login_transactions",
     "oauth_signup_transactions",
     "integrations",
+    "crm_features",
+    "crm_plan_features",
+    "crm_plan_limits",
+    "crm_tenant_usage",
+    "crm_usage_transactions",
+    "crm_subscription_history",
 }
 
 
@@ -950,7 +956,9 @@ def create_app():
     ensure_ai_followup_columns(app)
     ensure_role_permissions(app)
     with app.app_context():
+        from services.subscription_seed import seed_subscription_catalog
         from services.ai_followup_service import seed_sequence_templates
+        seed_subscription_catalog()
         seed_sequence_templates()
         db.session.commit()
 

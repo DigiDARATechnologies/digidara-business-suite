@@ -81,8 +81,8 @@ class CrmSyncTriggerTestCase(unittest.TestCase):
 
         response = self.client.post("/api/external-sources/sync-website-leads", headers=headers)
 
-        self.assertEqual(response.status_code, 403)
-        self.assertIn("not configured for this workspace", response.get_json()["message"])
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("explicit workspace mapping", response.get_json()["message"])
         website_connection.assert_not_called()
 
     @patch("routes.integrations.requests.post")

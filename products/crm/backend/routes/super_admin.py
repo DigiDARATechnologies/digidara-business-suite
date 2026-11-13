@@ -9,16 +9,17 @@ from sqlalchemy.exc import IntegrityError
 
 from extensions import db
 from models import ActivityLog, AuthSession, Tenant, User
-from models.billing import CrmPaymentPageIntent, CrmSubscription
+from models.billing import CrmPaymentPageIntent, CrmSubscription, CrmSubscriptionHistory
 from services import plan_service
 from services.billing_usage_service import month_summary
 from services import razorpay_service
 from services.super_admin_service import is_super_admin
+from services.subscription_catalog import CATALOGUE_VERSION, PLANS, PLAN_DEFINITIONS
 from .utils import current_user, login_required
 
 bp = Blueprint("super_admin", __name__, url_prefix="/api/super-admin")
 
-ALLOWED_ACCESS_STATUSES = {"trialing", "active", "past_due", "expired", "cancelled", "halted"}
+ALLOWED_ACCESS_STATUSES = {"trialing", "active", "past_due", "expired", "cancelled", "halted", "suspended"}
 ALLOWED_TENANT_STATUSES = {"active", "suspended"}
 
 
@@ -60,6 +61,7 @@ def tenant_payload(tenant, users=None):
         "deleted_at": tenant.deleted_at.isoformat() if tenant.deleted_at else None,
         "created_at": tenant.created_at.isoformat() if tenant.created_at else None,
         "plan_code": current["plan_code"],
+        "catalogue_version": tenant.entitlement_version,
         "subscription_status": current["status"],
         "stored_subscription_status": tenant.subscription_status,
         "current_period_end": current["period_end"].isoformat() if current["period_end"] else None,
@@ -108,7 +110,7 @@ def tenants():
     for user in users:
         by_tenant.setdefault(user.tenant_id, []).append(user)
     return jsonify({
-        "plans": [{"code": plan["code"], "name": plan["name"]} for plan in plan_service.PLAN_CATALOG],
+        "plans": [{"code": plan["code"], "name": plan["name"]} for plan in PLAN_DEFINITIONS],
         "tenants": [tenant_payload(tenant, by_tenant.get(tenant.id, [])) for tenant in rows if tenant.status != "deleted"],
         "deleted_tenants": [tenant_payload(tenant, by_tenant.get(tenant.id, [])) for tenant in rows if tenant.status == "deleted"],
     })
@@ -125,13 +127,20 @@ def update_tenant(tenant_id):
     actor = current_user()
     data = request.get_json(silent=True) or {}
     changed = {}
+    before_plan = tenant.plan_code
+    before_status = tenant.subscription_status
 
     if "plan_code" in data:
         code = str(data["plan_code"] or "").strip().lower()
-        if code not in plan_service.PLANS:
-            return jsonify({"message": "Select Basic, Pro or Premium."}), 400
+        if code not in PLANS:
+            return jsonify({"message": "Select Starter, Growth, Pro or Business."}), 400
         tenant.plan_code = code
+        tenant.entitlement_version = CATALOGUE_VERSION
+        tenant.extra_user_count = 0
+        if tenant.subscription_started_at is None or before_plan != code:
+            tenant.subscription_started_at = datetime.utcnow()
         changed["plan_code"] = code
+        changed["catalogue_version"] = CATALOGUE_VERSION
     if "subscription_status" in data:
         status = str(data["subscription_status"] or "").strip().lower()
         if status not in ALLOWED_ACCESS_STATUSES:
@@ -145,14 +154,7 @@ def update_tenant(tenant_id):
             return jsonify({"message": str(exc)}), 400
         changed["current_period_end"] = tenant.current_period_end.isoformat() if tenant.current_period_end else None
     if "extra_user_count" in data:
-        try:
-            extra_users = int(data["extra_user_count"])
-        except (TypeError, ValueError):
-            return jsonify({"message": "Additional licenses must be a whole number."}), 400
-        if extra_users < 0 or extra_users > 1000:
-            return jsonify({"message": "Additional licenses must be between 0 and 1000."}), 400
-        tenant.extra_user_count = extra_users
-        changed["extra_user_count"] = extra_users
+        return jsonify({"message": "Additional employee licenses are not supported.", "code": "EMPLOYEE_LIMIT_REACHED"}), 400
     if "billing_exempt" in data:
         if type(data["billing_exempt"]) is not bool:
             return jsonify({"message": "Internal-company exemption must be true or false."}), 400
@@ -160,9 +162,11 @@ def update_tenant(tenant_id):
         tenant.billing_exempt = exempt
         if exempt:
             tenant.billing_exemption_reason = str(data.get("billing_exemption_reason") or "Granted by DigiDARA Super Admin").strip()[:190]
-            tenant.plan_code = "premium"
+            tenant.plan_code = "business"
+            tenant.entitlement_version = CATALOGUE_VERSION
             tenant.subscription_status = "exempt"
             tenant.current_period_end = None
+            tenant.extra_user_count = 0
         else:
             tenant.billing_exemption_reason = None
             if tenant.subscription_status == "exempt":
@@ -189,6 +193,17 @@ def update_tenant(tenant_id):
         entity_name=tenant.name,
         meta=json.dumps(changed, ensure_ascii=False, default=str),
     ))
+    if any(key in changed for key in ("plan_code", "subscription_status", "billing_exempt")):
+        db.session.add(CrmSubscriptionHistory(
+            tenant_id=tenant.id,
+            from_plan_code=before_plan,
+            to_plan_code=tenant.plan_code,
+            from_status=before_status,
+            to_status=tenant.subscription_status,
+            reason=str(data.get("reason") or "Authorized Super Admin update").strip()[:255],
+            metadata_json=json.dumps(changed, ensure_ascii=False, default=str),
+            changed_by=actor.id,
+        ))
     db.session.commit()
     return jsonify({"message": f"{tenant.name} access updated.", "tenant": tenant_payload(tenant)})
 

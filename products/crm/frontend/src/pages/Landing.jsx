@@ -21,7 +21,6 @@ import {
   IconUsers,
   IconX,
 } from "@tabler/icons-react";
-import { RAZORPAY_PAYMENT_PAGE_URL } from "../paymentPage.js";
 import "../styles/landing.css";
 
 const columns = [
@@ -345,7 +344,7 @@ export default function Landing() {
             <div className="cta-product-preview" aria-hidden="true"><div className="mock-browser"><i /><i /><i /></div><div className="window-topbar"><Brand /><div className="mock-search"><IconSearch size={10} /> Search leads, contacts or companies...</div><span className="mock-avatar">JD</span></div><div className="cta-preview-shell"><aside><span><IconLayoutDashboard size={11} />Dashboard</span><span className="active"><IconUsers size={11} />Leads</span><span><IconSend size={11} />Campaigns</span><span><IconMessageCircle size={11} />Chat</span><span><IconChartBar size={11} />Reports</span></aside><main><header><strong>Lead Pipeline</strong><small>All Leads</small></header><div>{["New","Contacted","Qualified","Won"].map((stage, index) => <section key={stage}><b>{stage}</b><span>{["Priya Sharma","Amit Verma","Sunil Patil","Anjali Gupta"][index]}</span><span>{["Rohan Sen","Kavita Desai","Vikram Mehta","Meera Joshi"][index]}</span></section>)}</div></main></div></div>
             <h2>Ready to make<br /><em>every lead count?</em></h2>
             <p>Set up your workspace, capture leads and let AI help you turn conversations into customers.</p>
-            <div><Link className="primary-cta light-button" to="/signup">Sign Up Free <IconArrowRight size={18} /></Link><a className="cta-login" href={RAZORPAY_PAYMENT_PAGE_URL} target="_blank" rel="noopener noreferrer">Pay securely <IconChevronRight size={17} /></a><Link className="cta-login" to="/login">Login <IconChevronRight size={17} /></Link></div>
+            <div><Link className="primary-cta light-button" to="/signup">Sign Up Free <IconArrowRight size={18} /></Link><Link className="cta-login" to="/pricing">View plans <IconChevronRight size={17} /></Link><Link className="cta-login" to="/login">Login <IconChevronRight size={17} /></Link></div>
           </div>
         </section>
       </main>

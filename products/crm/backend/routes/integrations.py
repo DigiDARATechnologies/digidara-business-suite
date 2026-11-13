@@ -18,6 +18,8 @@ from services.lead_scoring_service import lead_scoring_signature, rescore_if_cha
 from services.lead_identity_service import DuplicateLeadError, ensure_unique_lead_identity, find_lead_by_identity
 from services import plan_service
 from services.billing_usage_service import record_usage
+from services.entitlement_service import EntitlementError
+from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
 
 bp = Blueprint("integrations", __name__, url_prefix="/api/integrations")
 
@@ -544,7 +546,6 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
             continue
         if is_new:
             lead = Lead(tenant_id=resolved_tenant_id)
-            db.session.add(lead)
         previous_scoring_signature = lead_scoring_signature(lead) if not is_new else None
         if not preserve_existing:
             apply_lead_fields(lead, fields)
@@ -560,12 +561,27 @@ def _ingest_rows_unreceipted(rows, tenant_for, normalize=None):
             db.session.expunge(lead) if is_new else db.session.refresh(lead)
             skipped.append({"index": index, "reason": str(exc)})
             continue
+        usage_transaction = None
+        if is_new:
+            usage_key = incoming_external_id or re.sub(r"\D", "", str(fields.get("phone") or "")) or f"row-{index}"
+            try:
+                usage_transaction = reserve_usage(
+                    resolved_tenant_id, "records", 1, "integration_lead_create",
+                    f"integration:{incoming_source}:{usage_key}",
+                    metadata={"source_system": incoming_source, "external_id": incoming_external_id},
+                )
+            except EntitlementError as exc:
+                skipped.append({"index": index, "reason": str(exc), "code": exc.code})
+                continue
+            db.session.add(lead)
         if (lead.marketing_opt_in or lead.whatsapp_opt_in) and not lead.marketing_opt_in_at:
             lead.marketing_opt_in_at = fields.get("external_created_at") or datetime.utcnow()
             lead.marketing_opt_in_source = incoming_source
         if is_new and fields["source_system"] == "google_form" and fields.get("external_created_at"):
             lead.created_at = fields["external_created_at"]
         db.session.flush()
+        if usage_transaction is not None:
+            commit_usage(usage_transaction, count_usage=False)
         rescore_if_changed(lead, previous_scoring_signature, force=is_new)
         voice_label = clean(row.get("qualification")).lower() if isinstance(row, dict) else ""
         if incoming_source == "voice_ai" and voice_label in ("hot", "warm", "cold"):

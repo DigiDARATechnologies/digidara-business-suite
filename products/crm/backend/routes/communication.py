@@ -12,6 +12,8 @@ from permissions import has_permission
 from services.ai_service import summarize_communication
 from services.email_service import send_email
 from services.communication_email_service import send_communication_email_copy
+from services.entitlement_service import require_feature
+from services.usage_meter_service import meter_ai
 from services.lead_scoring_service import lead_scoring_signature, rescore_if_changed
 from services.whatsapp_service import provider_message_id, safe_provider_response, send_whatsapp, send_whatsapp_template
 from .utils import current_tenant_id, current_user, permission_required
@@ -293,6 +295,7 @@ def quick_send():
 
 @bp.post("/bulk-whatsapp")
 @permission_required("communication", "send")
+@require_feature("communication.whatsapp_bulk")
 def bulk_whatsapp():
     data = request.get_json() or {}
     customer_mode = "customer_ids" in data
@@ -431,6 +434,7 @@ def logs():
 
 @bp.get("/summaries")
 @permission_required("communication", "view")
+@require_feature("ai.summaries")
 def summaries():
     user = current_user()
     query = CommunicationSummary.query.filter(CommunicationSummary.tenant_id == current_tenant_id())
@@ -448,6 +452,8 @@ def summaries():
 
 @bp.post("/summaries")
 @permission_required("communication", "send")
+@require_feature("ai.summaries")
+@meter_ai("conversation_summary")
 def create_summary():
     data = request.get_json() or {}
     rtype = data.get("recipient_type") or "lead"
@@ -482,6 +488,7 @@ def create_summary():
 
 @bp.get("/whatsapp-sessions")
 @permission_required("communication", "view")
+@require_feature("communication.whatsapp_inbox")
 def whatsapp_sessions():
     from services.shared_whatsapp_service import shared_inbox
     offset = request.args.get("offset", 0, type=int)
@@ -520,6 +527,7 @@ def whatsapp_sessions():
 
 @bp.get("/whatsapp-history/<path:phone>")
 @permission_required("communication", "view")
+@require_feature("communication.whatsapp_inbox")
 def whatsapp_history(phone):
     from services.shared_whatsapp_service import shared_inbox
     offset = request.args.get("offset", 0, type=int)

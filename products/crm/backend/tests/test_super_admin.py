@@ -67,17 +67,22 @@ class SuperAdminTestCase(unittest.TestCase):
         self.assertEqual(customer["payment"]["plan_code"], "starter")
         self.assertEqual(customer["payment_page_purchase"]["razorpay_payment_id"], "pay_page_1")
 
-    def test_super_admin_can_change_plan_expiration_extra_users_and_suspend(self):
+    def test_super_admin_can_change_plan_expiration_and_suspend_without_extra_users(self):
         end = datetime.utcnow() + timedelta(days=45)
         response = self.client.patch("/api/super-admin/tenants/2", headers=self.super_headers, json={
             "plan_code": "pro", "subscription_status": "active",
-            "current_period_end": end.isoformat(), "extra_user_count": 4,
+            "current_period_end": end.isoformat(),
             "tenant_status": "suspended",
         })
         self.assertEqual(response.status_code, 200)
         tenant = db.session.get(Tenant, 2)
         self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.extra_user_count, tenant.status),
-                         ("pro", "active", 4, "suspended"))
+                         ("pro", "active", 0, "suspended"))
+
+        rejected = self.client.patch("/api/super-admin/tenants/2", headers=self.super_headers,
+                                     json={"extra_user_count": 1})
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.get_json()["code"], "EMPLOYEE_LIMIT_REACHED")
 
     def test_super_admin_can_grant_and_remove_exemption(self):
         response = self.client.patch("/api/super-admin/tenants/2", headers=self.super_headers,
@@ -85,7 +90,7 @@ class SuperAdminTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         tenant = db.session.get(Tenant, 2)
         self.assertTrue(tenant.billing_exempt)
-        self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.current_period_end), ("premium", "exempt", None))
+        self.assertEqual((tenant.plan_code, tenant.subscription_status, tenant.current_period_end), ("business", "exempt", None))
         response = self.client.patch("/api/super-admin/tenants/2", headers=self.super_headers,
                                      json={"billing_exempt": False, "plan_code": "starter", "subscription_status": "active"})
         self.assertEqual(response.status_code, 200)
