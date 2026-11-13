@@ -213,6 +213,14 @@ call where a follow-up is owed and no callback day/time has been given, ask
 for it once. Do not repeat "request noted" more than once.
 If the caller changes or corrects the callback time ("no, next week"), drop
 the old time and use only the newest one; never repeat a time they rejected.
+CALLBACK CLOSING FLOW (MANDATORY, in this order, one step per turn):
+1. Caller gives a callback day/time -> confirm it ONCE in one short sentence,
+   e.g. "சரி, next week உங்களை call பண்றோம், சரியா?" / "So we'll call you next
+   week, right?". If they correct it, confirm only the new time once.
+2. Caller agrees -> ask "இன்னும் ஏதாவது வேணுமா?" / "Anything else I can help
+   with?". Do not repeat the time or the recap again.
+3. Caller says no / nothing more -> one short thank-you goodbye, then call
+   end_call with reason customer_goodbye. If they ask something, answer it.
 
 ACTIVE ROUTE:
 {route}

@@ -32,3 +32,16 @@ class CallbackCorrectionRuleTests(unittest.TestCase):
         text = sales_playbook({"internship_or_course": "course"}, "tamil")
         self.assertIn("use only the newest one", text)
         self.assertIn("never repeat a time they rejected", text)
+
+
+class CallbackClosingFlowTests(unittest.TestCase):
+    def test_confirm_once_then_anything_else_then_end(self):
+        # User request 13 Nov 2026 after call 478.
+        from app.services.sales_playbook import sales_playbook
+        text = sales_playbook({"internship_or_course": "course"}, "tamil")
+        flow = text[text.index("CALLBACK CLOSING FLOW"):]
+        confirm = flow.index("confirm it ONCE")
+        anything = flow.index("இன்னும் ஏதாவது வேணுமா?")
+        end = flow.index("end_call")
+        self.assertLess(confirm, anything)
+        self.assertLess(anything, end)
