@@ -472,20 +472,49 @@ def process_webhook_payload(payload, tenant_id=None):
                 recipient_query = CampaignRecipient.query.filter_by(provider_message_id=provider_id)
                 if tenant_id is not None: recipient_query = recipient_query.filter_by(tenant_id=tenant_id)
                 recipient = recipient_query.first()
-                if not recipient or not store_event(status_event, status, provider_id, recipient, event_time(status_event.get("timestamp"))):
-                    continue
                 when = event_time(status_event.get("timestamp"))
-                if status == "failed":
-                    error = (status_event.get("errors") or [{}])[0]
-                    recipient.status = "failed"
-                    recipient.error_code = str(error.get("code") or "")[:80] or None
-                    recipient.error_message = str(error.get("title") or error.get("message") or "Delivery failed")[:1000]
-                elif status in DELIVERY_RANK and DELIVERY_RANK[status] >= DELIVERY_RANK.get(recipient.status, 0):
-                    recipient.status = status
-                    setattr(recipient, f"{status}_at", when)
-                recipient.last_event_at = when
-                refresh_campaign_counts(recipient.campaign)
-                processed += 1
+                changed = False
+                if recipient and store_event(status_event, status, provider_id, recipient, when):
+                    if status == "failed":
+                        error = (status_event.get("errors") or [{}])[0]
+                        recipient.status = "failed"
+                        recipient.error_code = str(error.get("code") or "")[:80] or None
+                        recipient.error_message = str(error.get("title") or error.get("message") or "Delivery failed")[:1000]
+                    elif status in DELIVERY_RANK and DELIVERY_RANK[status] >= DELIVERY_RANK.get(recipient.status, 0):
+                        recipient.status = status
+                        setattr(recipient, f"{status}_at", when)
+                    recipient.last_event_at = when
+                    refresh_campaign_counts(recipient.campaign)
+                    changed = True
+
+                log_query = MessageLog.query.filter_by(provider_message_id=provider_id, channel="WhatsApp")
+                if tenant_id is not None:
+                    log_query = log_query.filter_by(tenant_id=tenant_id)
+                for message_log in log_query.all():
+                    current_status = str(message_log.provider_status or message_log.status or "").lower()
+                    message_log.provider_response = json.dumps(
+                        status_event, ensure_ascii=False, default=str,
+                    )[:16000]
+                    if status == "failed":
+                        error = (status_event.get("errors") or [{}])[0]
+                        detail = str(
+                            (error.get("error_data") or {}).get("details")
+                            or error.get("title") or error.get("message") or "Delivery failed"
+                        )
+                        code = str(error.get("code") or "").strip()
+                        message_log.status = "failed"
+                        message_log.provider_status = "failed"
+                        message_log.error_message = (
+                            f"Meta error {code}: {detail}" if code else detail
+                        )[:1000]
+                        changed = True
+                    elif status in DELIVERY_RANK and DELIVERY_RANK[status] >= DELIVERY_RANK.get(current_status, 0):
+                        message_log.status = status
+                        message_log.provider_status = status
+                        message_log.error_message = None
+                        changed = changed or status != current_status
+                if changed:
+                    processed += 1
             for message in value.get("messages", []):
                 phone = normalize_phone(message.get("from"))
                 provider_id = str(message.get("id") or "")

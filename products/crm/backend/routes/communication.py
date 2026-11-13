@@ -45,9 +45,11 @@ def scoped_person(recipient_type, recipient_id):
     return None
 
 
-def message_status(result):
+def message_status(result, accepted=False):
     if result.get("ok"):
-        return "sent"
+        # A successful Graph API response only means Meta accepted the
+        # request. Delivery is confirmed asynchronously by webhook events.
+        return "accepted" if accepted else "sent"
     if result.get("skipped"):
         return "skipped"
     return "failed"
@@ -269,7 +271,7 @@ def quick_send():
             recipient_name=person.name,
             template_used=f"{template_used or 'WhatsApp message'} email copy",
         )
-    status = message_status(result)
+    status = message_status(result, accepted=channel == "WhatsApp")
     error_message = str(result.get("error") or "")[:1000] or None
     log = MessageLog(
         recipient_type=rtype,
@@ -302,7 +304,11 @@ def bulk_whatsapp():
     raw_ids = data.get("customer_ids", []) if customer_mode else data.get("lead_ids", [])
     ids = [int(value) for value in raw_ids if str(value).isdigit()]
     body = (data.get("message_body") or "").strip()
-    template = data.get("template_used") or "Bulk WhatsApp"
+    template = current_app.config.get(
+        "WHATSAPP_COMMUNICATION_TEMPLATE_NAME" if customer_mode
+        else "WHATSAPP_LEAD_COMMUNICATION_TEMPLATE_NAME"
+    )
+    language = current_app.config.get("WHATSAPP_TEMPLATE_LANGUAGE", "en")
     if not ids:
         return jsonify({"message": "Select at least one customer" if customer_mode else "Select at least one lead"}), 400
     if not body:
@@ -313,7 +319,7 @@ def bulk_whatsapp():
               else scoped_leads().filter(Lead.id.in_(unique_ids)).all())
     person_map = {person.id: person for person in people}
     logs = []
-    summary = {"total": len(unique_ids), "sent": 0, "skipped": 0, "failed": 0, "missing": 0}
+    summary = {"total": len(unique_ids), "accepted": 0, "sent": 0, "skipped": 0, "failed": 0, "missing": 0}
 
     for recipient_id in unique_ids:
         person = person_map.get(recipient_id)
@@ -321,7 +327,11 @@ def bulk_whatsapp():
             summary["missing"] += 1
             continue
         message = personalize_message(body, person)
-        result = send_whatsapp(person.phone, message)
+        service = getattr(person, "service", None) or "your existing service request"
+        result = send_whatsapp_template(
+            person.phone, template, language, [person.name, service, message],
+            tenant_id=person.tenant_id,
+        )
         send_communication_email_copy(
             recipient_email=getattr(person, "email", None),
             subject="Message from Digidara Technologies",
@@ -332,16 +342,21 @@ def bulk_whatsapp():
             recipient_name=person.name,
             template_used=f"{template} email copy",
         )
-        status = message_status(result)
+        status = message_status(result, accepted=True)
         summary[status] = summary.get(status, 0) + 1
         log = MessageLog(
             recipient_type="customer" if customer_mode else "lead",
             recipient_id=person.id,
             recipient_name=person.name,
+            recipient_phone=getattr(person, "phone", None),
             channel="WhatsApp",
             message_body=message,
             template_used=template,
             status=status,
+            provider_message_id=provider_message_id(result) or None,
+            provider_status="accepted" if result.get("ok") else status,
+            provider_response=safe_provider_response(result),
+            error_message=str(result.get("error") or "")[:1000] or None,
             tenant_id=person.tenant_id,
         )
         db.session.add(log)
