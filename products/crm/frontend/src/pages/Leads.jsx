@@ -96,6 +96,7 @@ const emptySmartFilters = {
   created_from: "",
   created_to: "",
 };
+const smartFilterParamKeys = ["search", "source", "source_system", "status", "stage", "created_from", "created_to"];
 const smartFilterFields = [
   { key: "search", label: "Search leads" },
   { key: "source", label: "Source" },
@@ -105,6 +106,7 @@ const smartFilterFields = [
 ];
 const smartFilterFieldKeys = new Set(smartFilterFields.map((field) => field.key));
 const advancedFilterKeys = Object.keys(emptyAdvanced);
+const leadFilterParamKeys = new Set([...smartFilterParamKeys, ...advancedFilterKeys, ...removedAdvancedFilterKeys, "segment", "lead_category"]);
 const isBlankLeadValue = (value) => value === null || value === undefined || String(value).trim() === "";
 function formatLeadCreatedAt(value) {
   if (!value) return "Not available";
@@ -194,6 +196,7 @@ export default function Leads() {
   const perPage = view === "table" ? 20 : 200;
   const appliedAdvanced = advancedFromSearch(searchParams);
   const appliedFilterCount = advancedFilterKeys.filter((key) => appliedAdvanced[key]).length;
+  const hasActiveLeadFilters = [...searchParams].some(([key, value]) => value && (leadFilterParamKeys.has(key) || key.startsWith("cf_")));
   const filterQueryKey = `${searchParams.toString()}|${view}`;
   const previousFilterQuery = useRef(filterQueryKey);
   const sources = activeSources(leadCustomization).map((item) => ({ value: item.key, label: item.label }));
@@ -398,8 +401,19 @@ export default function Leads() {
 
   const clearSmartFilters = () => {
     const next = new URLSearchParams(searchParams);
-    ["search", "source", "source_system", "status", "stage", "created_from", "created_to"].forEach((key) => next.delete(key));
+    smartFilterParamKeys.forEach((key) => next.delete(key));
     setSmartFilters(emptySmartFilters);
+    setSearchParams(next);
+  };
+
+  const clearAllFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    [...next.keys()].forEach((key) => {
+      if (leadFilterParamKeys.has(key) || key.startsWith("cf_")) next.delete(key);
+    });
+    setSmartFilters(emptySmartFilters);
+    setAdvanced(emptyAdvanced);
+    setPage(1);
     setSearchParams(next);
   };
 
@@ -969,6 +983,7 @@ export default function Leads() {
             <button type="button" className={view === "table" ? "active" : ""} onClick={() => setView("table")}><IconLayoutList size={16} />Table</button>
             <button type="button" className={view === "pipeline" ? "active" : ""} onClick={() => setView("pipeline")}><IconColumns3 size={16} />Pipeline</button>
             <button type="button" className={advancedOpen ? "active" : ""} aria-expanded={advancedOpen} aria-controls="lead-more-filters" onClick={() => setAdvancedOpen((value) => !value)}><IconFilter size={16} />More filters{appliedFilterCount > 0 && <b className="filter-count">{appliedFilterCount}</b>}</button>
+            <button type="button" onClick={clearAllFilters} disabled={!hasActiveLeadFilters}><IconX size={16} />Clear filters</button>
           </div>
         </form>
         {advancedOpen && <div id="lead-more-filters" className="advanced-filter-region" ref={advancedPanelRef}>

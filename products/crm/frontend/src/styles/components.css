@@ -3946,7 +3946,7 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
   .lead-filter-edit-head { align-items: flex-start; }
   .lead-filter-edit-head > div span { max-width: 210px; }
   .hidden-smart-filters .restore-all-filters { margin-left: 0; }
-  .lead-view-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lead-view-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lead-view-actions button { min-width: 0; padding-inline: 7px; font-size: 11px; }
   .lead-utility-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .lead-utility-actions button { width: 100%; }
