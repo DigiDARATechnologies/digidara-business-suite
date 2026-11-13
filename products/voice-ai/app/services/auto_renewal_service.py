@@ -51,7 +51,7 @@ def begin(db, admin, product, slot_id=None):
     tid = admin["tenant_id"]
     c = db.cursor()
     # Serialise checkouts for this workspace, including concurrent requests.
-    c.execute("SELECT name,plan_code,subscription_status,current_period_end,razorpay_customer_id FROM tenants WHERE id=%s FOR UPDATE", (tid,))
+    c.execute("SELECT name,plan_code,subscription_status,current_period_end,razorpay_customer_id,billing_gstin,billing_legal_name FROM tenants WHERE id=%s FOR UPDATE", (tid,))
     org = c.fetchone()
     if not org: raise HTTPException(404, "Workspace not found.")
     start = None
@@ -113,9 +113,14 @@ def begin(db, admin, product, slot_id=None):
     # UTC explicitly: Windows/local timezone must not shift a prepaid expiry.
     start_at = int(start.replace(tzinfo=timezone.utc).timestamp()) if start and start > datetime.utcnow() else None
     customer_id = org.get("razorpay_customer_id")
+    gstin = org.get("billing_gstin")
     if not customer_id:
-        customer_id = provider.create_customer(name=org["name"],email=admin["email"])["id"]
+        customer_id = provider.create_customer(name=org.get("billing_legal_name") or org["name"],email=admin["email"],gstin=gstin)["id"]
         c.execute("UPDATE tenants SET razorpay_customer_id=%s WHERE id=%s", (customer_id,tid))
+    elif gstin:
+        # Before the subscription exists, so its first invoice carries the GSTIN.
+        from app.services.gst_details_service import sync_customer
+        sync_customer(customer_id, gstin, org.get("billing_legal_name"))
     notes = {"product":"voice-ai", "kind":"phone_number" if product == "phone_number" else "plan", "tenant_id":str(tid), "billing_mode":"auto_renewal"}
     if slot_id is not None: notes["slot_id"] = str(slot_id)
     sub = provider.create_subscription(plan_id,customer_id,notes=notes,start_at=start_at)

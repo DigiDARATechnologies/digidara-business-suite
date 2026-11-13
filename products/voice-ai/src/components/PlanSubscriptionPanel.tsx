@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { getErrorMessage } from "../api/client";
 import {
   useResumeAutoRenewal, useAutoRenewal, useStartAutoRenewal, Plan, minutesLeft, useBuyMinutePack,
-  useMinutePacks, useNumberSlots, usePlans, useSubscription, useUsage,
+  useMinutePacks, useNumberSlots, usePlans, useSubscription, useUsage, useGstDetails, useSaveGstDetails,
 } from "../api/billing";
 import { Button } from "./ui/Button";
 
@@ -61,7 +61,41 @@ export function PlanSubscriptionPanel() {
   const [buyingPack, setBuyingPack] = useState<number | null>(null);
   const numberSlots = useNumberSlots();
   const [buyingNumber, setBuyingNumber] = useState(false);
-  async function openMonthlyCheckout(product: string) {
+  const gstDetails = useGstDetails();
+  const saveGst = useSaveGstDetails();
+  const [gstProduct, setGstProduct] = useState<string | null>(null);
+  const [gstin, setGstin] = useState("");
+  const [legalName, setLegalName] = useState("");
+  const gstDone = useRef<(() => void) | null>(null);
+
+  // 13 Nov 2026: every plan/number checkout first offers an optional GSTIN,
+  // which Razorpay prints on the invoice so the customer can claim GST credit.
+  function openMonthlyCheckout(product: string): Promise<void> {
+    setGstin(gstDetails.data?.gstin || "");
+    setLegalName(gstDetails.data?.legal_name || "");
+    setGstProduct(product);
+    return new Promise((resolve) => { gstDone.current = resolve; });
+  }
+  function closeGstStep() {
+    setGstProduct(null);
+    gstDone.current?.();
+    gstDone.current = null;
+  }
+  async function continueToPayment(skip: boolean) {
+    const product = gstProduct;
+    if (!product) return;
+    const saved = gstDetails.data || { gstin: "", legal_name: "" };
+    const next = skip ? saved : { gstin: gstin.trim().toUpperCase(), legal_name: legalName.trim() };
+    if (!skip && (next.gstin !== saved.gstin || next.legal_name !== saved.legal_name)) {
+      try { await saveGst.mutateAsync(next); }
+      catch (error) { toast.error(getErrorMessage(error)); return; }
+    }
+    setGstProduct(null);
+    try { await launchMonthlyCheckout(product); }
+    finally { gstDone.current?.(); gstDone.current = null; }
+  }
+
+  async function launchMonthlyCheckout(product: string) {
     // Check before creating a mandate so a blocked SDK cannot strand checkout.
     if (!window.Razorpay) {
       toast.error("Payment widget failed to load. Please refresh and try again.");
@@ -171,6 +205,31 @@ export function PlanSubscriptionPanel() {
 
   return (
     <section className="billing-page">
+      {gstProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="gst-step-title">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h3 id="gst-step-title" className="text-lg font-semibold">GST details (optional)</h3>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+              Add your GSTIN to get it printed on your invoice so you can claim GST input credit. You can skip this.
+            </p>
+            <label className="mt-4 block text-sm font-medium" htmlFor="gst-step-gstin">GSTIN</label>
+            <input id="gst-step-gstin" className="mt-1 w-full rounded-md border px-3 py-2 uppercase tracking-wide dark:bg-slate-800"
+              maxLength={15} placeholder="e.g. 33ABCDE1234F1Z5" value={gstin}
+              onChange={(e) => setGstin(e.target.value.toUpperCase().replace(/\s/g, ""))} />
+            <label className="mt-3 block text-sm font-medium" htmlFor="gst-step-name">Registered business name</label>
+            <input id="gst-step-name" className="mt-1 w-full rounded-md border px-3 py-2 dark:bg-slate-800"
+              maxLength={200} placeholder="As on your GST certificate" value={legalName}
+              onChange={(e) => setLegalName(e.target.value)} />
+            <div className="mt-5 flex justify-end gap-2">
+              <Button variant="secondary" onClick={closeGstStep} disabled={saveGst.isPending}>Cancel</Button>
+              <Button variant="secondary" onClick={() => continueToPayment(true)} disabled={saveGst.isPending}>Skip</Button>
+              <Button onClick={() => continueToPayment(false)} disabled={saveGst.isPending || (!!gstin && (gstin.length !== 15 || !legalName.trim()))}>
+                {saveGst.isPending ? "Saving…" : "Continue to payment"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* ── Minutes hero ── */}
       <div className={`billing-hero${out ? " billing-hero-out" : ""}`}>
         <div className="billing-ring" style={{ ["--pct" as string]: `${pct}%` }} aria-hidden>

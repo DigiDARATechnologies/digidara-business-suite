@@ -1172,6 +1172,11 @@ def init_db():
     # Roles (besides admin) allowed to see customer details in the assistant.
     if "assistant_personal_data_roles" not in tenant_columns:
         cursor.execute("ALTER TABLE tenants ADD COLUMN assistant_personal_data_roles VARCHAR(100) NOT NULL DEFAULT ''")
+    # Optional customer GSTIN / registered name for Razorpay invoices.
+    if "billing_gstin" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN billing_gstin VARCHAR(15) NULL")
+    if "billing_legal_name" not in tenant_columns:
+        cursor.execute("ALTER TABLE tenants ADD COLUMN billing_legal_name VARCHAR(200) NULL")
     cursor.execute("SHOW COLUMNS FROM assistant_chat_messages")
     if "cleared_at" not in [col["Field"] for col in cursor.fetchall()]:
         # Set by "New chat": the old conversation is kept but no longer replayed.

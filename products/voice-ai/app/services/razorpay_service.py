@@ -43,8 +43,19 @@ def create_plan(code: str, name: str, amount_paise: int) -> dict[str, Any]:
     })
 
 
-def create_customer(name: str, email: str) -> dict[str, Any]:
-    return _client().customer.create({"name": name, "email": email, "fail_existing": "0"})
+def create_customer(name: str, email: str, gstin: str | None = None) -> dict[str, Any]:
+    payload = {"name": name, "email": email, "fail_existing": "0"}
+    if gstin:
+        payload["gstin"] = gstin
+    return _client().customer.create(payload)
+
+
+def edit_customer(customer_id: str, *, gstin: str, name: str | None = None) -> dict[str, Any]:
+    """Set the customer's GSTIN (shown on Razorpay invoices)."""
+    payload: dict[str, Any] = {"gstin": gstin}
+    if name:
+        payload["name"] = name
+    return _client().customer.edit(customer_id, payload)
 
 
 def create_subscription(razorpay_plan_id: str, customer_id: str, total_count: int = 120,

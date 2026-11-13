@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS tenants (
     monthly_call_limit INT NOT NULL DEFAULT 10000,
     data_retention_days INT NOT NULL DEFAULT 90,
     razorpay_customer_id VARCHAR(64) NULL,
+    billing_gstin VARCHAR(15) NULL,
+    billing_legal_name VARCHAR(200) NULL,
     subscription_status VARCHAR(30) NOT NULL DEFAULT 'trialing',
     current_period_start DATETIME NULL,
     current_period_end DATETIME NULL,

@@ -190,3 +190,16 @@ export function useResumeAutoRenewal() {
   return useMutation({mutationFn:async (slotId?:number) =>
     (await api.post<{url:string}>("/billing/auto-renewal/resume",{slot_id:slotId})).data});
 }
+
+/** Optional GSTIN printed on Razorpay invoices (for GST input credit). */
+export interface GstDetails { gstin: string; legal_name: string }
+export function useGstDetails() {
+  return useQuery({queryKey:["billing","gst-details"],queryFn:async () => (await api.get<GstDetails>("/billing/gst-details")).data});
+}
+export function useSaveGstDetails() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn:async (body:GstDetails) => (await api.put<GstDetails>("/billing/gst-details",body)).data,
+    onSuccess:() => queryClient.invalidateQueries({queryKey:["billing","gst-details"]}),
+  });
+}

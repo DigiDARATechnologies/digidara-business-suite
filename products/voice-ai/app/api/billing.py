@@ -647,6 +647,23 @@ def resume_auto_renewal(body: AutoRenewalCancelIn, admin: dict = Depends(current
         raise HTTPException(502,"Could not reopen authorisation. Refresh billing and try again.") from None
 
 
+class GstDetailsIn(BaseModel):
+    gstin: Optional[str] = None
+    legal_name: Optional[str] = None
+
+
+@router.get("/gst-details", summary="Optional GSTIN shown on Razorpay invoices")
+def gst_details(admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services import gst_details_service
+    return gst_details_service.get(db, admin["tenant_id"])
+
+
+@router.put("/gst-details", summary="Save or clear the optional GSTIN")
+def save_gst_details(body: GstDetailsIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
+    from app.services import gst_details_service
+    return gst_details_service.save(db, admin["tenant_id"], body.gstin, body.legal_name)
+
+
 @router.post("/subscription-button", summary="Workspace-bound Razorpay checkout")
 def subscription_button_checkout(body: AutoRenewalIn, admin: dict = Depends(current_admin), db=Depends(get_db)):
     from app.services.subscription_button_service import begin
