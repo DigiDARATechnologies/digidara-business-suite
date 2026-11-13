@@ -1,4 +1,5 @@
 import smtplib
+import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from models import CompanySettings
@@ -48,11 +49,18 @@ def send_email(to, subject, html, tenant_id=None):
     msg["To"] = to
     msg.attach(MIMEText(html, "html"))
     try:
-        with smtplib.SMTP(host, port, timeout=30) as server:
-            if use_tls:
-                server.starttls()
+        if port == 465:
+            server_factory = lambda: smtplib.SMTP_SSL(host, port, timeout=30, context=ssl.create_default_context())
+        else:
+            server_factory = lambda: smtplib.SMTP(host, port, timeout=30)
+        with server_factory() as server:
+            if use_tls and port != 465:
+                server.starttls(context=ssl.create_default_context())
             server.login(user, password)
             server.sendmail(user, [to], msg.as_string())
         return {"ok": True}
     except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+        detail = str(exc).strip() or type(exc).__name__
+        if isinstance(exc, (smtplib.SMTPServerDisconnected, ConnectionError)) or "connection unexpectedly closed" in detail.lower():
+            detail = "Email server closed the connection before confirming delivery. Verify the Gmail app password and allow outbound SMTP access to smtp.gmail.com."
+        return {"ok": False, "error": detail}

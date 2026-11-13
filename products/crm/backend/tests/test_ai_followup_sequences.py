@@ -107,6 +107,18 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         self.assertEqual(delivery["whatsapp"]["status"], "accepted")
         self.assertEqual(delivery["email"]["status"], "accepted")
 
+    def test_successful_workbench_filter_includes_sent_delivered_and_read(self):
+        lead = self.lead()
+        for index, status in enumerate(("sent", "delivered", "read", "failed"), start=1):
+            db.session.add(AIFollowUpHistory(
+                lead_id=lead.id, status=status, delivery_status=status, sequence_step=index,
+                temperature_snapshot="hot", idempotency_key=f"status-filter:{status}", tenant_id=1,
+            ))
+        db.session.commit()
+        response = self.client.get("/api/ai-followups/workbench?status=successful", headers=self.admin_headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({row["status"] for row in response.get_json()["history"]}, {"sent", "delivered", "read"})
+
     def test_whatsapp_failure_is_failed_and_does_not_advance(self):
         lead = self.lead()
         history = generate_for_lead(lead, self.settings)

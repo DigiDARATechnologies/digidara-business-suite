@@ -82,6 +82,11 @@ export default function AIFollowups() {
 
   const updateFilter = (key, value) => { setFilters((current) => ({ ...current, [key]: value })); setPage(1); };
   const resetFilters = () => { setFilters(blankFilters); setPage(1); };
+  const showDeliveryHistory = (status) => {
+    setTab("history");
+    setFilters({ ...blankFilters, status });
+    setPage(1);
+  };
 
   const openLead = async (leadId) => {
     setBusy(true);
@@ -192,8 +197,8 @@ export default function AIFollowups() {
     <div className="followup-kpi-grid">
       <KpiCard label="Active leads" value={m.active_leads || 0} sub={`${m.hot_active || 0} hot · ${m.warm_active || 0} warm`} onClick={() => resetFilters()} />
       <KpiCard label="Due now" value={m.ready_now || 0} sub={`${m.due_today || 0} due today`} color="amber" onClick={() => updateFilter("due", "now")} />
-      <KpiCard label="Messages sent" value={m.sent || 0} sub={`${m.delivered || 0} delivered`} color="teal" onClick={() => updateFilter("status", "sent")} />
-      <KpiCard label="Failed" value={m.failed || 0} color="red" onClick={() => updateFilter("status", "failed")} />
+      <KpiCard label="Messages sent" value={m.sent || 0} sub={`${m.delivered || 0} delivered`} color="teal" onClick={() => showDeliveryHistory("successful")} />
+      <KpiCard label="Failed" value={m.failed || 0} color="red" onClick={() => showDeliveryHistory("failed")} />
       <KpiCard label="Paused or stopped" value={m.paused_stopped || 0} onClick={() => updateFilter("status", "stopped")} />
     </div>
 
@@ -203,7 +208,7 @@ export default function AIFollowups() {
         <label className="field filter-search"><span>Name or phone</span><input value={filters.search} onChange={(e) => updateFilter("search", e.target.value)} placeholder="Search recipient" /></label>
         <Filter label="Due" value={filters.due} onChange={(v) => updateFilter("due", v)} options={["now", "today"]} />
         <Filter label="Temperature" value={filters.temperature} onChange={(v) => updateFilter("temperature", v)} options={["hot", "warm", "cold"]} />
-        <Filter label="Status" value={filters.status} onChange={(v) => updateFilter("status", v)} options={["generated", "pending", "sent", "delivered", "read", "failed", "skipped", "stopped", "cancelled"]} />
+        <Filter label="Status" value={filters.status} onChange={(v) => updateFilter("status", v)} options={["generated", "pending", "successful", "sent", "delivered", "read", "failed", "skipped", "stopped", "cancelled"]} />
         {user?.role === "admin" && <label className="field"><span>Owner</span><select value={filters.owner} onChange={(e) => updateFilter("owner", e.target.value)}><option value="">All owners</option>{data.owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>}
       </div>
     </Card>}

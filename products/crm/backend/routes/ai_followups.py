@@ -616,6 +616,11 @@ def apply_workbench_filters(lead_query, history_query):
         elif status in {"stopped", "paused"}:
             lead_query = lead_query.filter(Lead.ai_followup_enabled == 0)
             history_query = history_query.filter(or_(AIFollowUpHistory.status == status, AIFollowUpHistory.delivery_status == status))
+        elif status == "successful":
+            history_query = history_query.filter(or_(
+                AIFollowUpHistory.status.in_(SUCCESS_STATUSES),
+                AIFollowUpHistory.delivery_status.in_(SUCCESS_STATUSES),
+            ))
         else:
             history_query = history_query.filter(or_(AIFollowUpHistory.status == status, AIFollowUpHistory.delivery_status == status))
     owner = request.args.get("owner")
