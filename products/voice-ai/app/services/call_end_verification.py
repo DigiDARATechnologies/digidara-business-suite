@@ -49,6 +49,8 @@ def verify_caller_ending(pcmu: bytes, api_key: str) -> dict:
         words = result.get("caller_words")
         return {"end_confirmed": result.get("end_confirmed") is True and isinstance(words, str) and bool(words.strip()),
                 "caller_words": words[:1000] if isinstance(words, str) else "", "available": True}
-    except (requests.RequestException, ValueError, KeyError, IndexError, TypeError):
+    except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
+        # Type only -- the error text can echo request details.
+        print(f"[CallEndVerify] check failed | error={type(exc).__name__}")
         # A failed check must never authorise terminating a customer's call.
         return {"end_confirmed": False, "caller_words": "", "available": False}

@@ -604,6 +604,32 @@ def asked_wrap_up_question(assistant_text: str) -> bool:
     return any(phrase in value for phrase in _WRAP_UP_QUESTIONS)
 
 
+def unverified_wrap_up_goodbye(transcript_lines: list, check_available: bool) -> bool:
+    """Trust the model's goodbye when the audio check could not run at all.
+
+    Call 478 (13 Nov 2026): bot asked "இன்னும் ஏதாவது வேணுமா?", caller said
+    "இல்ல டா", the model called end_call, but the audio check was unavailable
+    so the call was kept open and the caller had to hang up themselves.
+    Only a short reply straight after a wrap-up question qualifies.
+    """
+    if check_available:
+        return False
+    last_user = last_assistant = None
+    for line in reversed(transcript_lines):
+        if last_user is None:
+            if line.startswith("user: "):
+                last_user = line[6:]
+            continue
+        if line.startswith("assistant: "):
+            last_assistant = line[11:]
+            break
+    if not last_user or not last_assistant:
+        return False
+    if "?" in last_user or len(last_user.split()) > 4:
+        return False
+    return asked_wrap_up_question(last_assistant)
+
+
 RETENTION_INSTRUCTION = (
     "The caller just declined. Do NOT end the call or say goodbye yet. In one or two "
     "short sentences: acknowledge politely, then offer one or two concrete alternatives "
@@ -3559,6 +3585,10 @@ async def openai_realtime(
                                         if transcript_lines[index].startswith("user: "):
                                             transcript_lines[index] = "user: " + verified["caller_words"]
                                             break
+                                if not verified["available"]:
+                                    print(f"[OpenAI Realtime] audio end check unavailable | call={call_sid}")
+                                    if unverified_wrap_up_goodbye(transcript_lines, False):
+                                        verified = dict(verified, end_confirmed=True)
                                 if not verified["end_confirmed"] or caller_resumed:
                                     customer_requested_end = False
                                     pending_tool_call = None
