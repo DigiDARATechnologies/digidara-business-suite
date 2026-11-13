@@ -443,6 +443,11 @@ def filtered_leads(args):
     if search:
         matches = [Lead.name.icontains(search, autoescape=True)]
         phone_digits = "".join(character for character in search if character.isdigit())
+        # Phones are stored as 9865479090, +919865479090 or 919865479090.
+        # "+91 98654 79090" or "09865479090" must still find all of them, so
+        # a full number is matched on its last 10 digits (13 Nov 2026).
+        if len(phone_digits) > 10:
+            phone_digits = phone_digits[-10:]
         if phone_digits:
             phone_value = func.coalesce(Lead.phone, "")
             for character in (" ", "+", "-", "(", ")", ".", "/", "\\"):

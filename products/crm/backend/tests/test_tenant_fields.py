@@ -96,6 +96,23 @@ class TenantFieldsTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/settings/lead-customization", headers=self.headers_a, json=config).status_code, 400)
         self.assertEqual(self.create({"cf_service": "invented"}).status_code, 400)
 
+    def test_phone_search_ignores_country_code_and_leading_zero(self):
+        # 13 Nov 2026: 961 of 1,229 live leads store 10-digit phones, so a
+        # search typed as "+91 98654 79090" or "09865479090" found nothing.
+        for name, phone in (("Ten Digit", "9865479091"), ("Plus Code", "+919865479092"), ("Bare Code", "919865479093")):
+            response = self.client.post("/api/leads", headers=self.headers_a, json={"name": name, "phone": phone, "lead_form_key": "lead"})
+            self.assertEqual(response.status_code, 201, response.get_json())
+        cases = {
+            "9865479091": "Ten Digit", "+91 98654 79091": "Ten Digit", "919865479091": "Ten Digit", "09865479091": "Ten Digit",
+            "9865479092": "Plus Code", "+919865479092": "Plus Code", "0 98654 79092": "Plus Code",
+            "9865479093": "Bare Code", "+91-98654-79093": "Bare Code",
+        }
+        for query, expected in cases.items():
+            items = self.client.get("/api/leads", query_string={"search": query}, headers=self.headers_a).get_json()["items"]
+            self.assertEqual([row["name"] for row in items], [expected], query)
+        items = self.client.get("/api/leads", query_string={"search": "98654790"}, headers=self.headers_a).get_json()["items"]
+        self.assertEqual(len(items), 3)
+
     def test_custom_filters_reports_workflows_and_chat_tools(self):
         self.publish([field()])
         created = self.create({"cf_service": "opt_web"}).get_json()
