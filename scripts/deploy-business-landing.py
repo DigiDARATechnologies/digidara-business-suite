@@ -15,7 +15,7 @@ from urllib.parse import quote
 BASE = Path('/www/wwwroot/bizdara.com')
 WORKSPACE = Path('/home/gh-runner/actions-runner/_work/digidara-business-suite/digidara-business-suite/dist')
 ROUTES = ('', 'about', 'contact', 'solutions', 'story', 'pricing', 'ai-people-management',
-          'ai-finance', 'help', 'privacy', 'terms', 'crm', 'voiceai', 'automation', 'people', 'finance')
+          'ai-finance', 'help', 'privacy', 'terms', 'crm', 'voiceai', 'ivr', 'automation', 'people', 'finance')
 
 def validate(source, sha):
     if not re.fullmatch(r'[0-9a-f]{40}', sha):

@@ -6,9 +6,9 @@ const CRM_APP_URL = 'https://crm.bizdara.com'
 
 // Categories shown in the Products mega menu
 const MEGA_CATS = [
-  { id: 'all', label: 'All products', ids: ['chatbot', 'whatsapp', 'instagram', 'messenger', 'voice', 'crm', 'people', 'finance'] },
+  { id: 'all', label: 'All products', ids: ['chatbot', 'whatsapp', 'instagram', 'messenger', 'voice', 'ivr', 'crm', 'people', 'finance'] },
   { id: 'chat', label: 'Chat & social automation', ids: ['chatbot', 'whatsapp', 'instagram', 'messenger'] },
-  { id: 'voice', label: 'Voice AI', ids: ['voice'] },
+  { id: 'voice', label: 'Voice & calls', ids: ['voice', 'ivr'] },
   { id: 'crm', label: 'CRM & sales', ids: ['crm'] },
   { id: 'soon', label: 'Coming soon', ids: ['people', 'finance'] },
 ]

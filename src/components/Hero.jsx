@@ -9,6 +9,7 @@ const THEMES = {
   instagram: { from: '#833ab4', to: '#fd1d1d', avatar: '📸', userBubble: '#a43bb0' },
   messenger: { from: '#0084ff', to: '#0050cc', avatar: '💙', userBubble: '#0084ff' },
   voice: { from: '#ff8a00', to: '#cc6e00', avatar: '📞', userBubble: '#e07a00' },
+  ivr: { from: '#0d9488', to: '#0f766e', avatar: '☎️', userBubble: '#0d9488' },
   crm: { from: '#00b4d8', to: '#0077b6', avatar: '📊', userBubble: '#0096c7' },
 }
 

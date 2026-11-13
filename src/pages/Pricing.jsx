@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Check, Star, ArrowRight, Bot, PhoneCall, Users } from 'lucide-react'
+import { Check, Star, ArrowRight, Bot, PhoneCall, PhoneIncoming, Users, Mail, Phone, Copy } from 'lucide-react'
 import PageShell from './PageShell'
 
 // Prices come from each product's billing code (Oct 2026), in INR per month, excluding GST.
@@ -53,6 +53,27 @@ const PRODUCTS = [
     note: 'Minutes are metered per month. Minute packs have one price list for every plan, and a dedicated calling number is an add-on on any plan.',
   },
   {
+    id: 'ivr',
+    label: 'IVR',
+    icon: PhoneIncoming,
+    tagline: 'Answer every call, route it to the right person, record it and review it with AI',
+    unit: '',
+    trial: 'Pay-as-you-go · No long contracts',
+    link: '/ivr',
+    contact: { email: 'support@digidaratechnologies.com', phone: '+91 95004 06945', tel: '+919500406945' },
+    plans: [
+      // IVR is quoted per business (no online checkout yet); the contact details sit under the card.
+      { name: 'Pay as you go', custom: true, badge: 'Custom', priceLabel: 'Talk to us', priceNote: 'per-minute pricing', cta: 'Email us for pricing', ctaLink: 'https://mail.google.com/mail/?view=cm&fs=1&to=support@digidaratechnologies.com&su=BizDARA%20IVR%20pricing', ctaNewTab: true, desc: 'One simple wallet for your whole team.', features: ['No long contracts', 'Top up your wallet online and pay only for the minutes you use', 'Recording, AI review and dashboard included', 'One business number for your whole team'] },
+    ],
+    addonsTitle: 'How IVR billing works',
+    addons: [
+      ['Contract', 'None, cancel anytime'],
+      ['Billing', 'Wallet top-up, pay per minute used'],
+      ['Included', 'Recording, AI review, live dashboard'],
+    ],
+    note: 'We quote IVR per business. Email or call us with how many calls and team members you handle and we will send the per-minute price.',
+  },
+  {
     id: 'crm',
     label: 'AI CRM',
     icon: Users,
@@ -75,8 +96,24 @@ const PRODUCTS = [
   },
 ]
 
+// Contact tile: the link opens the mail or phone app when there is one; Copy works everywhere (desktop browsers often have neither).
+function CopyTile({ icon: Icon, label, value, href }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(value) } catch { /* clipboard blocked: the value is still visible to select */ }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }
+  return (
+    <div className="pr-tile">
+      <a href={href}><Icon size={20} /><span><small>{label}</small><b>{value}</b></span></a>
+      <button type="button" onClick={copy} aria-label={`Copy ${value}`}>{copied ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy</>}</button>
+    </div>
+  )
+}
+
 export default function Pricing() {
-  const [active, setActive] = useState('automation')
+  const [active, setActive] = useState(() => PRODUCTS.find(p => p.id === window.location.hash.slice(1))?.id || 'automation')
   const product = PRODUCTS.find(p => p.id === active)
 
   return (
@@ -100,7 +137,7 @@ export default function Pricing() {
         <p className="pr-tagline">{product.tagline}</p>
         <p className="pr-trial">{product.trial}</p>
 
-        <div className={`pricing-grid ${product.plans.length === 4 ? 'four' : ''}`}>
+        <div className={`pricing-grid ${product.plans.length === 4 ? 'four' : ''} ${product.plans.length === 1 ? 'one' : ''}`}>
           {product.plans.map(p => (
             <div key={p.name} className={`plan ${p.popular ? 'popular' : ''} ${p.custom ? 'custom' : ''}`}>
               {p.popular && <span className="badge"><Star size={12} fill="#fff" /> Most popular</span>}
@@ -109,12 +146,19 @@ export default function Pricing() {
               <div className="pdesc">{p.desc}</div>
               <div className="price">{p.custom ? p.priceLabel : fmt(p.price)}<small>{p.custom ? p.priceNote : product.unit}</small></div>
               <ul>{p.features.map(f => f.endsWith(':') ? <li key={f} className="lead-in">{f}</li> : <li key={f}><Check size={17} /> {f}</li>)}</ul>
-              <a href={p.ctaLink || product.link} className={`btn ${p.popular ? 'btn-primary' : 'btn-ghost'}`}>
+              <a href={p.ctaLink || product.link} {...(p.ctaNewTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className={`btn ${p.popular ? 'btn-primary' : 'btn-ghost'}`}>
                 {p.cta || 'Start free trial'} <ArrowRight size={17} />
               </a>
             </div>
           ))}
         </div>
+
+        {product.contact && (
+          <div className="pr-contact">
+            <CopyTile icon={Mail} label="Email us for pricing" value={product.contact.email} href={`mailto:${product.contact.email}?subject=BizDARA%20IVR%20pricing`} />
+            <CopyTile icon={Phone} label="Call us" value={product.contact.phone} href={`tel:${product.contact.tel}`} />
+          </div>
+        )}
 
         <div className="pr-addons">
           <h3>{product.addonsTitle}</h3>

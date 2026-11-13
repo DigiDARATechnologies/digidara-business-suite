@@ -1,5 +1,5 @@
 import {
-  Bot, MessageCircle, Instagram, Facebook, PhoneCall, Users,
+  Bot, MessageCircle, Instagram, Facebook, PhoneCall, PhoneIncoming, Users,
   ShoppingBag, Building2, Stethoscope, GraduationCap, Rocket, Briefcase, UtensilsCrossed, Landmark, UserCog, Wallet,
 } from 'lucide-react'
 
@@ -134,6 +134,22 @@ export const PRODUCTS = [
       { from: 'user', text: '"Can we move it to evening?"' },
       { from: 'bot', text: '"Sure! 6:30 PM is available. Shall I book it?"' },
       { from: 'user', text: '"Yes please." — ✅ Rescheduled & synced to CRM' },
+    ],
+  },
+  {
+    id: 'ivr',
+    url: '/ivr',
+    cta: 'See the IVR',
+    icon: PhoneIncoming,
+    name: 'IVR Call Management',
+    short: 'Answer every call, route it to the right person, record it and review it with AI.',
+    color: '#14b8a6',
+    features: ['One business number for your team', 'One customer, one owner routing', 'Every call recorded', 'AI call review and live dashboard'],
+    demo: [
+      { from: 'bot', text: '📞 "Welcome to Sunrise Properties. Press 1 for Sales, 2 for Support."' },
+      { from: 'user', text: '"1"' },
+      { from: 'bot', text: '"Connecting you to Karthik, who looked after you last time."' },
+      { from: 'user', text: '✅ Call recorded — Hot lead · follow up Thursday 4 PM' },
     ],
   },
   {

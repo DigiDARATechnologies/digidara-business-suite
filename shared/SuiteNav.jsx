@@ -8,9 +8,9 @@ const SITE = typeof window !== "undefined" && window.location.hostname === "loca
 const abs = (u) => (u.startsWith("/") ? `${SITE}${u}` : u);
 
 const MEGA_CATS = [
-  { id: "all", label: "All products", ids: ["chatbot", "whatsapp", "instagram", "messenger", "voice", "crm", "people", "finance"] },
+  { id: "all", label: "All products", ids: ["chatbot", "whatsapp", "instagram", "messenger", "voice", "ivr", "crm", "people", "finance"] },
   { id: "chat", label: "Chat & social automation", ids: ["chatbot", "whatsapp", "instagram", "messenger"] },
-  { id: "voice", label: "Voice AI", ids: ["voice"] },
+  { id: "voice", label: "Voice & calls", ids: ["voice", "ivr"] },
   { id: "crm", label: "CRM & sales", ids: ["crm"] },
   { id: "soon", label: "Coming soon", ids: ["people", "finance"] },
 ];
@@ -24,7 +24,12 @@ const NAVY = "#0b2058", BLUE = "#006bfe", ORANGE = "#ff8a00";
 function ProductMark({ kind }) {
   return (
     <svg className="sn-prod-mark" viewBox="0 0 48 48" fill="none" aria-hidden>
-      {kind === "voice" ? (
+      {kind === "ivr" ? (
+        <>
+          <path d="M10 8h28a6 6 0 016 6v16a6 6 0 01-6 6H25l-9 7v-7h-6a6 6 0 01-6-6V14a6 6 0 016-6z" stroke={NAVY} strokeWidth="3.2" strokeLinejoin="round" />
+          {[15, 22, 29].flatMap((x) => [14, 21, 28].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2.3" fill={BLUE} />))}
+        </>
+      ) : kind === "voice" ? (
         <>
           <path d="M10 8h28a6 6 0 016 6v16a6 6 0 01-6 6H25l-9 7v-7h-6a6 6 0 01-6-6V14a6 6 0 016-6z" stroke={NAVY} strokeWidth="3.2" strokeLinejoin="round" />
           <path d="M16 15.5c0-.8.6-1.5 1.4-1.5h2.2c.7 0 1.2.4 1.4 1l.9 2.7c.2.6 0 1.2-.5 1.6l-1.2.9a9.5 9.5 0 004.3 4.3l.9-1.2c.4-.5 1-.7 1.6-.5l2.7.9c.6.2 1 .7 1 1.4v2.2c0 .8-.7 1.4-1.5 1.4C21.7 29.8 16 24.1 16 15.5z" fill={BLUE} stroke={BLUE} strokeWidth="1.2" strokeLinejoin="round" />
@@ -230,7 +235,7 @@ export default function SuiteNav({ product, logo }) {
               : product.links.map(([l, h]) => <a key={l} href={h} className={active === h.slice(1) ? "on" : ""} aria-current={active === h.slice(1) ? "true" : undefined}>{l}</a>)}
           </nav>
           <div className="sn-prod-cta">
-            <a className="sn-signin" href={product.signIn[1]}>{product.signIn[0]}</a>
+            {product.signIn && <a className="sn-signin" href={product.signIn[1]}>{product.signIn[0]}</a>}
             <a className="sn-get" href={product.cta[1]}>{product.cta[0]} <ArrowRight size={15} /></a>
             <button type="button" className="sn-burger" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
               {open ? <X size={22} /> : <Menu size={22} />}

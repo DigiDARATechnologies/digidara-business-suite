@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && vite build --config crm-introduction/vite.config.js && vite build --config voiceai-introduction/vite.config.js && vite build --config automation-introduction/vite.config.js && vite build --config people-introduction/vite.config.js && npm --prefix finance-introduction run build",
+    "build": "vite build && vite build --config crm-introduction/vite.config.js && vite build --config voiceai-introduction/vite.config.js && vite build --config ivr-introduction/vite.config.js && vite build --config automation-introduction/vite.config.js && vite build --config people-introduction/vite.config.js && npm --prefix finance-introduction run build",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -18,7 +18,8 @@ REPO = Path(__file__).resolve().parent.parent
 DATA = json.loads((Path(__file__).with_name('seo-data.json')).read_text(encoding='utf-8'))
 ORIGIN = DATA['origin']
 
-FAQ_SOURCES = {'crm': 'crm-introduction/src/content.js', 'voiceai': 'voiceai-introduction/src/content.ts'}
+FAQ_SOURCES = {'crm': 'crm-introduction/src/content.js', 'voiceai': 'voiceai-introduction/src/content.ts',
+               'ivr': 'ivr-introduction/src/content.ts'}
 USECASE_SOURCES = {'crm': 'crm-introduction/src/site.jsx', 'voiceai': 'voiceai-introduction/src/site.tsx'}
 STRING = r'"((?:[^"\\]|\\.)*)"'
 
@@ -124,7 +125,8 @@ def json_ld(site_key, prefix, route, page, url):
                    'description': app['offerNote'], 'availability': 'https://schema.org/InStock'} for name, price in app['offers']]
         graph.append({'@type': 'SoftwareApplication', '@id': url + '#software', 'name': app['name'], 'url': url,
                       'applicationCategory': app['category'], 'operatingSystem': 'Web', 'description': app['description'],
-                      'publisher': {'@id': ORIGIN + '/#organization'}, 'offers': offers, 'inLanguage': ['en', 'ta']})
+                      'publisher': {'@id': ORIGIN + '/#organization'}, 'inLanguage': ['en', 'ta'],
+                      **({'offers': offers} if offers else {})})
     faqs = page.get('faqs')
     if faqs:
         graph.append({'@type': 'FAQPage', '@id': url + '#faq', 'mainEntity': [
@@ -212,7 +214,7 @@ def llms(pages, full=False):
     out = [f'# {DATA["brand"]}', '', f'> {DATA["organizationDescription"]}', '',
            f'Operated by {DATA["legalName"]}. Contact: {DATA["email"]}, {DATA["phone"]}. Serves businesses in {DATA["areaServed"]}.', '',
            '## Products', '']
-    for key in ('crm', 'voiceai'):
+    for key in ('crm', 'voiceai', 'ivr'):
         app = DATA['sites'][key]['app']
         out.append(f'- [{app["name"]}]({page_url(DATA["sites"][key]["prefix"], "")}): {app["description"]} {app["offerNote"]}')
     out += [f'- [BizDARA People]({page_url("people", "")}): HR and workforce management with attendance, leave and payroll.',

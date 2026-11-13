@@ -13,7 +13,8 @@
   "keywords": {
     "main": "AI business suite, AI chatbot for business, WhatsApp automation, Instagram automation, AI voice calling India, AI CRM, BizDARA",
     "crm": "AI CRM, CRM for small business India, lead management software, WhatsApp CRM, AI follow-ups, sales pipeline software, BizDARA CRM",
-    "voiceai": "AI voice agent, AI calling India, Tamil voice AI, outbound AI calls, AI calling for sales, lead qualification calls, BizDARA Voice AI"
+    "voiceai": "AI voice agent, AI calling India, Tamil voice AI, outbound AI calls, AI calling for sales, lead qualification calls, BizDARA Voice AI",
+    "ivr": "IVR for business India, cloud IVR, business call routing, call recording software, AI call review, virtual business number, missed call tracking, BizDARA IVR"
   },
   "sites": {
     "main": {
@@ -320,6 +321,105 @@
           "description": "The rules for using BizDARA Voice AI, in plain language.",
           "h1": "Terms of Service", "summary": "The rules for using BizDARA Voice AI, in plain language.",
           "points": [], "links": [["Privacy", "/voiceai/privacy"]], "priority": "0.2", "changefreq": "yearly"
+        }
+      }
+    },
+    "ivr": {
+      "prefix": "ivr",
+      "app": {"name": "BizDARA IVR", "category": "BusinessApplication", "description": "BizDARA IVR answers every business call, sends it to the right person on your team, records it and reviews it with AI so you can turn more callers into customers. No hardware, pay only for the minutes you use.", "offers": [], "offerNote": "Pay-as-you-go pricing. Talk to us for per-minute pricing."},
+      "pages": {
+        "": {
+          "title": "BizDARA IVR | Never Lose a Customer Call Again",
+          "description": "BizDARA IVR answers every call, routes it to the right person on your team, records it and tells you how to turn more callers into customers. No hardware.",
+          "h1": "Never lose a customer call again",
+          "summary": "BizDARA answers every call, sends it to the right person on your team, records it, and tells you how to turn more callers into customers. No hardware, no setup headaches, and you pay only for what you use.",
+          "points": ["One business number for your whole team, answered on their own mobile phones", "One customer, one owner: returning customers reach the person who looked after them last time", "Every call recorded, with an AI summary, hot/warm/cold rating and next step", "Live help during calls suggesting what to say next", "Works with Tamil, Hindi, English and other Indian languages", "Your own welcome menu, business hours and voicemail after hours", "Call lists, a live dashboard, team performance and missed call tracking", "Pay-as-you-go pricing with no long contracts"],
+          "links": [["Features", "/ivr/features"], ["How it works", "/ivr/how-it-works"], ["Pricing", "/ivr/pricing"], ["Security", "/ivr/security"], ["Help", "/ivr/help"], ["Contact", "/ivr/contact"]],
+          "priority": "0.9",
+          "changefreq": "weekly",
+          "faqs": "ivr"
+        },
+        "features": {
+          "title": "Business Call Features | Routing, Recording, AI Review | BizDARA IVR",
+          "description": "BizDARA IVR features: one business number, one owner per customer, call recording, AI call review, welcome menu, call lists and a live dashboard.",
+          "h1": "Everything your team needs to sell over the phone",
+          "summary": "Call routing, recording, AI review, call lists and a live dashboard, all from one simple dashboard.",
+          "points": ["Calls reach staff on their own mobile phones", "Returning customers go to the person who looked after them last time", "AI summary, hot/warm/cold rating, staff score and next step after every call", "Live suggestions during calls", "Tamil, Hindi, English and other Indian languages", "Call lists with retries at allowed hours"],
+          "links": [["Pricing", "/ivr/pricing"], ["How it works", "/ivr/how-it-works"]],
+          "priority": "0.8",
+          "changefreq": "monthly"
+        },
+        "how-it-works": {
+          "title": "How BizDARA IVR Works | Simple From the First Call",
+          "description": "How BizDARA IVR works: the customer calls, the right person picks up, every call is recorded and reviewed, and you see everything live.",
+          "h1": "Simple from the first call",
+          "summary": "Customers call your business number and hear your welcome message. The right person on your team picks up, every call is recorded and reviewed, and you see everything live.",
+          "points": ["The customer calls and chooses what they need", "New customers go to whoever is free; returning customers go to their usual person", "Every call is recorded with a summary, interest rating and next step", "A live dashboard shows who is on a call and how your team is doing"],
+          "links": [["Features", "/ivr/features"], ["Pricing", "/ivr/pricing"]],
+          "priority": "0.7",
+          "changefreq": "monthly"
+        },
+        "pricing": {
+          "title": "BizDARA IVR Pricing | Simple Pay-As-You-Go Calling",
+          "description": "BizDARA IVR is pay-as-you-go: no long contracts, top up your wallet online and pay only for the minutes you use. Recording and AI review included.",
+          "h1": "Simple, pay-as-you-go pricing",
+          "summary": "No long contracts. Top up your wallet online and pay only for the minutes you use. Recording, AI review and the dashboard are included. Talk to us for pricing.",
+          "points": ["No long contracts", "Top up your wallet online and pay only for the minutes you use", "Recording, AI review and dashboard included"],
+          "links": [["Contact", "/ivr/contact"], ["Features", "/ivr/features"]],
+          "priority": "0.8",
+          "changefreq": "monthly",
+          "faqs": "ivr"
+        },
+        "security": {
+          "title": "Security & Data | BizDARA IVR",
+          "description": "How BizDARA IVR keeps your calls safe: private to your business, role-based access and built to follow Indian calling rules.",
+          "h1": "Your calls are safe with us",
+          "summary": "Your data is kept private and is only visible to your business. Each staff member sees only what they need, and BizDARA IVR is built to follow Indian calling rules.",
+          "points": [],
+          "links": [["Privacy", "/ivr/privacy"], ["Terms", "/ivr/terms"]],
+          "priority": "0.5",
+          "changefreq": "monthly"
+        },
+        "help": {
+          "title": "BizDARA IVR Help Centre | Guides and FAQ",
+          "description": "Answers about BizDARA IVR: equipment, working from anywhere, languages, missed calls, listening to calls and getting started.",
+          "h1": "How can we help?",
+          "summary": "Guides, answers and a way to reach the team.",
+          "points": [],
+          "links": [["Contact", "/ivr/contact"], ["Features", "/ivr/features"]],
+          "priority": "0.6",
+          "changefreq": "monthly",
+          "faqs": "ivr"
+        },
+        "contact": {
+          "title": "Contact BizDARA IVR | Book a Free Demo",
+          "description": "Book a free BizDARA IVR demo or ask a question. Write or call and a real person will reply.",
+          "h1": "Book a free demo, or just say hello",
+          "summary": "Questions about BizDARA IVR, pricing or setting up your number: write or call and a real person will get back to you.",
+          "points": [],
+          "links": [["Pricing", "/ivr/pricing"]],
+          "priority": "0.6",
+          "changefreq": "monthly"
+        },
+        "privacy": {
+          "title": "Privacy Policy | BizDARA IVR",
+          "description": "What BizDARA IVR collects, why, and the choices you have.",
+          "h1": "Privacy Policy",
+          "summary": "What we collect, why we collect it and the choices you have.",
+          "points": [],
+          "links": [["Terms", "/ivr/terms"]],
+          "priority": "0.2",
+          "changefreq": "yearly"
+        },
+        "terms": {
+          "title": "Terms of Service | BizDARA IVR",
+          "description": "The rules for using BizDARA IVR, in plain language.",
+          "h1": "Terms of Service",
+          "summary": "The rules for using BizDARA IVR, in plain language.",
+          "points": [],
+          "links": [["Privacy", "/ivr/privacy"]],
+          "priority": "0.2",
+          "changefreq": "yearly"
         }
       }
     },

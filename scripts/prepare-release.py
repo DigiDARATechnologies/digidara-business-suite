@@ -8,7 +8,7 @@ import sys
 
 ROUTES = ('about', 'contact', 'solutions', 'story', 'pricing', 'ai-people-management',
           'ai-finance', 'help', 'privacy', 'terms')
-PRODUCTS = ('crm', 'voiceai', 'automation', 'people', 'finance')
+PRODUCTS = ('crm', 'voiceai', 'ivr', 'automation', 'people', 'finance')
 
 def validate(root):
     root = Path(root).resolve()
