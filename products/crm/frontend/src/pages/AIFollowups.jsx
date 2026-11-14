@@ -14,6 +14,8 @@ import { sentenceCase } from "../utils/text.js";
 
 const emptyState = { settings: {}, metrics: {}, leads: [], history: [], owners: [], pagination: {} };
 const blankFilters = { search: "", temperature: "", status: "", owner: "", due: "" };
+const queueStatuses = ["due", "scheduled", "stopped", "not_scheduled"];
+const historyStatuses = ["generated", "successful", "sent", "delivered", "read", "failed", "skipped", "cancelled"];
 
 function formatDate(value) {
   if (!value) return "—";
@@ -44,11 +46,11 @@ function errorMessage(error, fallback) {
 export default function AIFollowups() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialFilters = { ...blankFilters, ...Object.fromEntries(searchParams.entries()) };
+  const initialFilters = Object.fromEntries(Object.keys(blankFilters).map((key) => [key, searchParams.get(key) || ""]));
   const [filters, setFilters] = useState(initialFilters);
   const [data, setData] = useState(emptyState);
   const [page, setPage] = useState(Number(searchParams.get("page") || 1));
-  const [tab, setTab] = useState("queue");
+  const [tab, setTab] = useState(searchParams.get("view") === "history" ? "history" : "queue");
   const [drawer, setDrawer] = useState(null);
   const [draft, setDraft] = useState("");
   const [selectedHistory, setSelectedHistory] = useState(null);
@@ -59,9 +61,15 @@ export default function AIFollowups() {
 
   const params = useMemo(() => {
     const result = { page, per_page: 25 };
-    Object.entries(filters).forEach(([key, value]) => { if (value) result[key] = value; });
+    for (const key of ["search", "temperature", "owner"]) {
+      if (filters[key]) result[key] = filters[key];
+    }
+    if (tab === "queue") {
+      if (filters.due) result.due = filters.due;
+      if (filters.status) result.queue_status = filters.status;
+    } else if (tab === "history" && filters.status) result.status = filters.status;
     return result;
-  }, [filters, page]);
+  }, [filters, page, tab]);
 
   const load = useCallback(() => api.get("/ai-followups/workbench", { params })
     .then(({ data: body }) => setData(body))
@@ -71,9 +79,10 @@ export default function AIFollowups() {
   useEffect(() => {
     const query = {};
     Object.entries(filters).forEach(([key, value]) => { if (value) query[key] = value; });
+    if (tab === "history") query.view = "history";
     if (page > 1) query.page = String(page);
     setSearchParams(query, { replace: true });
-  }, [filters, page, setSearchParams]);
+  }, [filters, page, tab, setSearchParams]);
   useEffect(() => {
     if (!data.settings.test_mode) return undefined;
     const timer = window.setInterval(load, 15000);
@@ -82,6 +91,11 @@ export default function AIFollowups() {
 
   const updateFilter = (key, value) => { setFilters((current) => ({ ...current, [key]: value })); setPage(1); };
   const resetFilters = () => { setFilters(blankFilters); setPage(1); };
+  const selectTab = (nextTab) => {
+    setTab(nextTab);
+    setFilters((current) => ({ ...current, status: "", due: "" }));
+    setPage(1);
+  };
   const showDeliveryHistory = (status) => {
     setTab("history");
     setFilters({ ...blankFilters, status });
@@ -203,17 +217,17 @@ export default function AIFollowups() {
     </div>
 
     {tab !== "templates" && <Card className="followup-filter-card">
-      <div className="filter-head"><div><h2>Find follow-ups</h2><span>Search the queue by recipient, urgency, status, or owner.</span></div><Button variant="secondary" onClick={resetFilters}>Clear filters</Button></div>
+      <div className="filter-head"><div><h2>Find follow-ups</h2><span>{tab === "queue" ? "Filter the queue by its displayed automation status." : "Filter delivery history by its recorded message status."}</span></div><Button variant="secondary" onClick={resetFilters}>Clear filters</Button></div>
       <div className="followup-filter-grid">
         <label className="field filter-search"><span>Name or phone</span><input value={filters.search} onChange={(e) => updateFilter("search", e.target.value)} placeholder="Search recipient" /></label>
-        <Filter label="Due" value={filters.due} onChange={(v) => updateFilter("due", v)} options={["now", "today"]} />
+        {tab === "queue" && <Filter label="Due" value={filters.due} onChange={(v) => updateFilter("due", v)} options={["now", "today"]} />}
         <Filter label="Temperature" value={filters.temperature} onChange={(v) => updateFilter("temperature", v)} options={["hot", "warm", "cold"]} />
-        <Filter label="Status" value={filters.status} onChange={(v) => updateFilter("status", v)} options={["generated", "pending", "successful", "sent", "delivered", "read", "failed", "skipped", "stopped", "cancelled"]} />
+        <Filter label={tab === "queue" ? "Queue status" : "Delivery status"} value={filters.status} onChange={(v) => updateFilter("status", v)} options={tab === "queue" ? queueStatuses : historyStatuses} />
         {user?.role === "admin" && <label className="field"><span>Owner</span><select value={filters.owner} onChange={(e) => updateFilter("owner", e.target.value)}><option value="">All owners</option>{data.owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>}
       </div>
     </Card>}
 
-    <div className="followup-tabs"><button className={tab === "queue" ? "active" : ""} onClick={() => setTab("queue")}>Follow-up queue</button><button className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>Delivery history</button>{user?.role === "admin" && <button className={tab === "templates" ? "active" : ""} onClick={loadTemplates}>Sequence templates</button>}</div>
+    <div className="followup-tabs"><button className={tab === "queue" ? "active" : ""} onClick={() => selectTab("queue")}>Follow-up queue</button><button className={tab === "history" ? "active" : ""} onClick={() => selectTab("history")}>Delivery history</button>{user?.role === "admin" && <button className={tab === "templates" ? "active" : ""} onClick={loadTemplates}>Sequence templates</button>}</div>
 
     {tab === "queue" && <QueueTable rows={data.leads} onOpen={openLead} />}
     {tab === "history" && <HistoryTable rows={data.history} onOpen={(row) => openLead(row.lead_id)} pagination={data.pagination} page={page} setPage={setPage} />}

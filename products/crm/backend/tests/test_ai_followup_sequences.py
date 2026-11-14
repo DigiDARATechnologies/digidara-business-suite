@@ -123,29 +123,21 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         response = self.client.get("/api/ai-followups/workbench?status=successful", headers=self.admin_headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual({row["status"] for row in response.get_json()["history"]}, {"sent", "delivered", "read"})
-        self.assertEqual([row["id"] for row in response.get_json()["leads"]], [lead.id])
 
-    def test_failed_workbench_filter_applies_to_queue_and_history(self):
-        failed_lead = self.lead("hot")
-        successful_lead = self.lead("warm")
-        db.session.add_all([
-            AIFollowUpHistory(
-                lead_id=failed_lead.id, status="failed", delivery_status="failed", sequence_step=1,
-                temperature_snapshot="hot", idempotency_key="status-filter:failed-only", tenant_id=1,
-            ),
-            AIFollowUpHistory(
-                lead_id=successful_lead.id, status="sent", delivery_status="sent", sequence_step=1,
-                temperature_snapshot="hot", idempotency_key="status-filter:sent-only", tenant_id=1,
-            ),
-        ])
+    def test_queue_status_filter_matches_the_status_displayed_in_queue(self):
+        stopped_lead = self.lead("hot")
+        scheduled_lead = self.lead("warm", ai_next_followup_at=datetime.utcnow() + timedelta(days=1))
+        stopped_lead.ai_followup_enabled = False
+        stopped_lead.ai_followup_paused_reason = "Paused for testing"
         db.session.commit()
 
-        response = self.client.get("/api/ai-followups/workbench?status=failed", headers=self.admin_headers)
+        response = self.client.get("/api/ai-followups/workbench?queue_status=stopped", headers=self.admin_headers)
 
         self.assertEqual(response.status_code, 200)
         body = response.get_json()
-        self.assertEqual([row["id"] for row in body["leads"]], [failed_lead.id])
-        self.assertEqual([row["lead_id"] for row in body["history"]], [failed_lead.id])
+        self.assertEqual([row["id"] for row in body["leads"]], [stopped_lead.id])
+        self.assertEqual(body["leads"][0]["automation_status"], "stopped")
+        self.assertNotIn(scheduled_lead.id, [row["id"] for row in body["leads"]])
 
     def test_whatsapp_failure_is_failed_and_does_not_advance(self):
         lead = self.lead()

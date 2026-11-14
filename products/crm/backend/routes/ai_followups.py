@@ -611,24 +611,14 @@ def apply_workbench_filters(lead_query, history_query):
     status = request.args.get("status")
     if status:
         if status == "converted":
-            lead_query = lead_query.filter(Lead.status.in_(["won", "converted"]), Lead.ai_followup_count > 0)
             history_query = history_query.filter(Lead.status.in_(["won", "converted"]), Lead.ai_followup_count > 0)
-        elif status in {"stopped", "paused"}:
-            lead_query = lead_query.filter(Lead.ai_followup_enabled == 0)
-            history_query = history_query.filter(or_(AIFollowUpHistory.status == status, AIFollowUpHistory.delivery_status == status))
         elif status == "successful":
             history_query = history_query.filter(or_(
                 AIFollowUpHistory.status.in_(SUCCESS_STATUSES),
                 AIFollowUpHistory.delivery_status.in_(SUCCESS_STATUSES),
             ))
-            lead_query = lead_query.filter(Lead.id.in_(
-                history_query.with_entities(AIFollowUpHistory.lead_id)
-            ))
         else:
             history_query = history_query.filter(or_(AIFollowUpHistory.status == status, AIFollowUpHistory.delivery_status == status))
-            lead_query = lead_query.filter(Lead.id.in_(
-                history_query.with_entities(AIFollowUpHistory.lead_id)
-            ))
     owner = request.args.get("owner")
     if owner:
         lead_query = lead_query.filter(Lead.assigned_to == int(owner))
@@ -720,11 +710,14 @@ def workbench():
     page = max(int(request.args.get("page", 1)), 1)
     per_page = min(max(int(request.args.get("per_page", 25)), 1), 100)
     history_page = history_query.order_by(AIFollowUpHistory.created_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
-    leads = lead_query.order_by(Lead.ai_next_followup_at.is_(None), Lead.ai_next_followup_at.asc(), Lead.created_at.desc()).limit(200).all()
+    leads = [lead_queue_row(lead, settings) for lead in lead_query.order_by(Lead.ai_next_followup_at.is_(None), Lead.ai_next_followup_at.asc(), Lead.created_at.desc()).limit(200).all()]
+    queue_status = str(request.args.get("queue_status") or "").strip().lower()
+    if queue_status:
+        leads = [lead for lead in leads if lead["automation_status"] == queue_status]
     owners = User.query.filter(User.id.in_(scoped_leads(user).with_entities(Lead.assigned_to))).order_by(User.name).all()
     return jsonify({
         "settings": {**settings.to_dict(), "enabled": bool(settings.ai_followups_enabled or test_mode_enabled()), "test_mode": test_mode_enabled(), "sequence_length": SEQUENCE_LENGTH},
-        "metrics": scoped_metrics(user), "leads": [lead_queue_row(lead, settings) for lead in leads], "history": [history_row(row) for row in history_page.items],
+        "metrics": scoped_metrics(user), "leads": leads, "history": [history_row(row) for row in history_page.items],
         "pagination": {"page": page, "per_page": per_page, "total": history_page.total, "pages": history_page.pages},
         "owners": [{"id": row.id, "name": row.name} for row in owners],
     })
