@@ -253,7 +253,10 @@ export default function Workflows() {
               <label className="field"><span>Title</span><input value={action.title || ""} onChange={(e) => updateAction(index, { title: e.target.value })} /></label>
               <label className="field wide"><span>Body</span><textarea rows="2" value={action.body || ""} onChange={(e) => updateAction(index, { body: e.target.value })} /></label>
             </>}
-            {action.type === "send_whatsapp" && <label className="field wide"><span>Template</span><textarea rows="3" value={action.template || ""} onChange={(e) => updateAction(index, { template: e.target.value })} /></label>}
+            {action.type === "send_whatsapp" && <>
+              <label className="field"><span>Recipient</span><select value={action.target || "lead"} onChange={(e) => updateAction(index, { target: e.target.value })}><option value="lead">Lead</option><option value="assignee">Assigned employee</option></select></label>
+              <label className="field wide"><span>Message</span><textarea required rows="3" value={action.template || ""} onChange={(e) => updateAction(index, { template: e.target.value })} placeholder="Hi {name}, your lead status is now {status}." /><small>The assigned employee option uses the employee selected by an earlier Assign action.</small></label>
+            </>}
             {action.type === "send_email" && <>
               <label className="field"><span>Subject</span><input value={action.subject || ""} onChange={(e) => updateAction(index, { subject: e.target.value })} /></label>
               <label className="field wide"><span>Template</span><textarea rows="3" value={action.template || ""} onChange={(e) => updateAction(index, { template: e.target.value })} /></label>

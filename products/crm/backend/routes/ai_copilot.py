@@ -224,6 +224,11 @@ def resolve_plan_owner(plan, prompt):
         repaired.update(owner_id=matches[0]["id"], owner_requested=True, scope="named")
     elif len(matches) > 1:
         raise AIQueryClarification("More than one employee matched that request. Please use the employee's full CRM name.")
+    elif current_user().role == "admin" and not re.search(r"\b(?:employees?|staff|assignee|assigned to|owned by|owner)\b", text):
+        # A model may infer an employee scope even when an administrator asked
+        # for workspace-wide CRM data. Only an explicit person/scope in the
+        # user's own words is allowed to narrow the query.
+        repaired.update(owner_id=None, owner_requested=False, scope="none")
     return repaired
 
 
@@ -271,6 +276,76 @@ def apply_datetime_period(query, column, start, end):
     if end:
         query = query.filter(column < datetime.combine(end + timedelta(days=1), time.min) - IST_OFFSET)
     return query
+
+
+def wants_monthly_breakdown(prompt):
+    return bool(re.search(
+        r"\b(month(?:ly)?[- ]wise|month by month|by month|monthly (?:data|breakdown|trend|report|summary))\b",
+        normalized_prompt(prompt),
+    ))
+
+
+def monthly_lead_answer(query):
+    """Return a deterministic twelve-month CRM lead trend.
+
+    The assistant previously treated "monthly-wise" as all-time data because
+    only relative periods such as "this month" were understood.  Aggregate
+    against the already tenant/owner-scoped query so no model-generated value
+    or cross-workspace row can enter the answer.
+    """
+    today = crm_today()
+    month_cursor = today.replace(day=1)
+    for _ in range(11):
+        month_cursor = (month_cursor - timedelta(days=1)).replace(day=1)
+    range_start = datetime.combine(month_cursor, time.min) - IST_OFFSET
+    range_end = datetime.combine(today + timedelta(days=1), time.min) - IST_OFFSET
+    records = query.filter(Lead.created_at >= range_start, Lead.created_at < range_end).with_entities(
+        Lead.created_at, Lead.status,
+    ).all()
+    counts = {}
+    for created_at, status in records:
+        local_date = (created_at + IST_OFFSET).date()
+        key = (local_date.year, local_date.month)
+        bucket = counts.setdefault(key, {"leads": 0, "open": 0, "won": 0, "lost": 0})
+        bucket["leads"] += 1
+        if status in OPEN_LEAD_STATUSES:
+            bucket["open"] += 1
+        elif status == "won":
+            bucket["won"] += 1
+        elif status == "lost":
+            bucket["lost"] += 1
+
+    rows = []
+    cursor = month_cursor
+    while cursor <= today.replace(day=1):
+        values = counts.get((cursor.year, cursor.month), {})
+        rows.append({
+            "month": cursor.strftime("%b %Y"),
+            "leads": values.get("leads", 0),
+            "open": values.get("open", 0),
+            "won": values.get("won", 0),
+            "lost": values.get("lost", 0),
+        })
+        cursor = (cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+    total = sum(row["leads"] for row in rows)
+    columns = [{"key": key, "label": label} for key, label in (
+        ("month", "Month"), ("leads", "Leads"), ("open", "Open"), ("won", "Won"), ("lost", "Lost"),
+    )]
+    points = [
+        f"{row['month']}: {row['leads']} leads, {row['open']} open, {row['won']} won and {row['lost']} lost."
+        for row in rows if row["leads"]
+    ] or ["No leads were created during the last 12 months."]
+    return result(
+        f"The CRM contains {total} leads created across the last 12 calendar months.",
+        "Monthly CRM lead data",
+        ["leads"],
+        [{"label": "Leads in 12 months", "value": total}],
+        columns,
+        rows,
+        ["Months use the CRM workspace timezone (Asia/Kolkata)."],
+        points=points,
+    )
 
 
 def wants_table(prompt):
@@ -523,6 +598,8 @@ def lead_answer(prompt, owner_id=None, owner_name=None, owner_records=False):
         query = query.filter(Lead.assigned_to.is_(None))
     if "hot" in prompt:
         query = query.filter(Lead.tag == "hot")
+    if wants_monthly_breakdown(prompt):
+        return monthly_lead_answer(query)
     total = query.count()
     open_count = query.filter(Lead.status.in_(OPEN_LEAD_STATUSES)).count()
     won_count = query.filter(Lead.status == "won").count()

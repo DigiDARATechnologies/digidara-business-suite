@@ -109,6 +109,11 @@ class AIFollowUpSequenceTests(unittest.TestCase):
 
     def test_successful_workbench_filter_includes_sent_delivered_and_read(self):
         lead = self.lead()
+        unmatched = self.lead("warm")
+        db.session.add(AIFollowUpHistory(
+            lead_id=unmatched.id, status="failed", delivery_status="failed", sequence_step=1,
+            temperature_snapshot="hot", idempotency_key="status-filter:unmatched", tenant_id=1,
+        ))
         for index, status in enumerate(("sent", "delivered", "read", "failed"), start=1):
             db.session.add(AIFollowUpHistory(
                 lead_id=lead.id, status=status, delivery_status=status, sequence_step=index,
@@ -118,6 +123,29 @@ class AIFollowUpSequenceTests(unittest.TestCase):
         response = self.client.get("/api/ai-followups/workbench?status=successful", headers=self.admin_headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual({row["status"] for row in response.get_json()["history"]}, {"sent", "delivered", "read"})
+        self.assertEqual([row["id"] for row in response.get_json()["leads"]], [lead.id])
+
+    def test_failed_workbench_filter_applies_to_queue_and_history(self):
+        failed_lead = self.lead("hot")
+        successful_lead = self.lead("warm")
+        db.session.add_all([
+            AIFollowUpHistory(
+                lead_id=failed_lead.id, status="failed", delivery_status="failed", sequence_step=1,
+                temperature_snapshot="hot", idempotency_key="status-filter:failed-only", tenant_id=1,
+            ),
+            AIFollowUpHistory(
+                lead_id=successful_lead.id, status="sent", delivery_status="sent", sequence_step=1,
+                temperature_snapshot="hot", idempotency_key="status-filter:sent-only", tenant_id=1,
+            ),
+        ])
+        db.session.commit()
+
+        response = self.client.get("/api/ai-followups/workbench?status=failed", headers=self.admin_headers)
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual([row["id"] for row in body["leads"]], [failed_lead.id])
+        self.assertEqual([row["lead_id"] for row in body["history"]], [failed_lead.id])
 
     def test_whatsapp_failure_is_failed_and_does_not_advance(self):
         lead = self.lead()

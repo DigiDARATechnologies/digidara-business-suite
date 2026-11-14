@@ -621,8 +621,14 @@ def apply_workbench_filters(lead_query, history_query):
                 AIFollowUpHistory.status.in_(SUCCESS_STATUSES),
                 AIFollowUpHistory.delivery_status.in_(SUCCESS_STATUSES),
             ))
+            lead_query = lead_query.filter(Lead.id.in_(
+                history_query.with_entities(AIFollowUpHistory.lead_id)
+            ))
         else:
             history_query = history_query.filter(or_(AIFollowUpHistory.status == status, AIFollowUpHistory.delivery_status == status))
+            lead_query = lead_query.filter(Lead.id.in_(
+                history_query.with_entities(AIFollowUpHistory.lead_id)
+            ))
     owner = request.args.get("owner")
     if owner:
         lead_query = lead_query.filter(Lead.assigned_to == int(owner))

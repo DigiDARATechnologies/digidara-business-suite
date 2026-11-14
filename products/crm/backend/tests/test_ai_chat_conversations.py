@@ -2,6 +2,7 @@ import os
 import sys
 import types
 import unittest
+from datetime import date, datetime
 from unittest.mock import patch
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
@@ -238,6 +239,30 @@ class AIChatConversationTestCase(unittest.TestCase):
         self.assertEqual(body["structured"]["metrics"][0]["value"], 2)
         self.assertEqual(body["sources"], "leads")
 
+    @patch("routes.ai_copilot.crm_today", return_value=date(2026, 11, 14))
+    def test_chat_returns_month_wise_crm_lead_data(self, _today):
+        db.session.add_all([
+            Lead(name="September Lead", phone="9000000001", service="Course", status="new", tenant_id=1,
+                 created_at=datetime(2026, 9, 8, 10, 30)),
+            Lead(name="October Win", phone="9000000002", service="Project", status="won", tenant_id=1,
+                 created_at=datetime(2026, 10, 12, 11, 30)),
+        ])
+        db.session.commit()
+
+        response = self.client.post(
+            "/api/ai-chat/ask",
+            json={"prompt": "Show monthly-wise CRM lead data"},
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["structured"]["title"], "Monthly CRM lead data")
+        rows = {row["month"]: row for row in body["structured"]["table"]["rows"]}
+        self.assertEqual(rows["Sep 2026"]["leads"], 1)
+        self.assertEqual(rows["Oct 2026"]["won"], 1)
+        self.assertEqual(rows["Nov 2026"]["leads"], 0)
+
     def test_chat_returns_requested_lead_name_and_phone_fields(self):
         db.session.add(Lead(name="Raji", phone="7358237370", service="Python Full Stack", status="new", tenant_id=1))
         db.session.commit()
@@ -405,6 +430,24 @@ class AIChatConversationTestCase(unittest.TestCase):
 
         self.assertIn("Visible Staff", [row["name"] for row in employees["structured"]["table"]["rows"]])
         self.assertIn("Organization Lead", [row["name"] for row in leads["structured"]["table"]["rows"]])
+
+    @patch("routes.ai_copilot.llm_json")
+    def test_admin_generic_lead_query_does_not_request_employee_name(self, llm_json):
+        db.session.add(Lead(name="Workspace Lead", phone="9000000200", service="Course", tenant_id=1))
+        db.session.commit()
+        llm_json.side_effect = [
+            {"tool": "leads", "query": "show all leads in a table", "scope": "named", "owner_requested": True, "owner_id": None},
+            None,
+        ]
+
+        response = self.client.post(
+            "/api/ai-chat/ask", json={"prompt": "Show all leads in a table"}, headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertNotIn("employee", body["response"].lower())
+        self.assertIn("Workspace Lead", [row["name"] for row in body["structured"]["table"]["rows"]])
 
     @patch("routes.ai_copilot.llm_json")
     def test_admin_can_query_only_one_named_employees_leads(self, llm_json):

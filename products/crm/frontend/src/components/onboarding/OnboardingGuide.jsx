@@ -164,7 +164,10 @@ export default function OnboardingGuide() {
   }
 
   if (!active || !step) {
-    return <button className="onboarding-launcher" type="button" onClick={launch} disabled={saving} aria-label="Start CRM quick tour" title="CRM quick tour"><IconBook2 size={20} /></button>;
+    const launcherClass = location.pathname === "/leads"
+      ? "onboarding-launcher onboarding-launcher-leads"
+      : "onboarding-launcher";
+    return <button className={launcherClass} type="button" onClick={launch} disabled={saving} aria-label="Start CRM quick tour" title="CRM quick tour"><IconBook2 size={20} /></button>;
   }
 
   const progress = ((safeIndex + 1) / steps.length) * 100;

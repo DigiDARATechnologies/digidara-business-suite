@@ -62,7 +62,7 @@ export default function Dashboard() {
 
   return <div className="page dashboard-page control-dashboard">
     <section className="dashboard-welcome">
-      <div><span><IconSparkles size={18} /> {greeting()}, {firstName}</span><div className="title-with-explanation"><h1>{isStaff ? "Here is your work overview" : "Here is your complete business overview"}</h1><HoverExplanation label="About your dashboard">{isStaff ? "Track your assigned leads, customers, tasks and follow-up performance from one place." : "Review leads, customers, losses, team execution and growth across every business category."}</HoverExplanation></div></div>
+      <div><span><IconSparkles size={18} /> {greeting()}, {firstName}</span><div className="title-with-explanation"><h1>{isStaff ? "Here is your work overview" : "Here is your complete business overview"}</h1><HoverExplanation label="About your dashboard">{isStaff ? "Track your assigned leads, customers, tasks and follow-up performance from one place." : "Review leads, customers, losses, team execution and growth across every business category."}</HoverExplanation></div><p>{isStaff ? "Track your assigned leads, customers, tasks and follow-ups from one place." : "Review pipeline health, customer results and team execution from one place."}</p></div>
       <div className="welcome-summary" title={isStaff ? "Leads that are still being worked" : "Items that need action"}><span>{isStaff ? "My active leads" : "Business attention"}</span><strong>{isStaff ? owner.open_leads || 0 : owner.attention_count || 0}</strong></div>
     </section>
 

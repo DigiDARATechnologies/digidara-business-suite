@@ -5,7 +5,7 @@ import io
 import json
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, Response, current_app, jsonify, request, stream_with_context
 from werkzeug.utils import secure_filename
@@ -33,6 +33,7 @@ ALLOWED = {
     "audience_filter", "audience_snapshot", "scheduled_at", "from_name", "message_body",
 }
 ALLOWED_IMAGE_TYPES = {"image/jpeg": {"jpg", "jpeg"}, "image/png": {"png"}, "image/webp": {"webp"}}
+IST_OFFSET = timedelta(hours=5, minutes=30)
 
 
 def scoped_campaign(campaign_id):
@@ -134,9 +135,14 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
     if filters:
         query = apply_custom_filters(query, Lead, config, "leads", {key: value for key, value in filters.items() if key.startswith("cf_")})
     field_definitions = {field["key"]: field for field in all_entity_fields(config)}
+    # A lead export is also the portable copy of the details shown in the
+    # drawer.  Keep those core details even when the user has hidden them from
+    # the compact table; hiding a table column must not silently discard it
+    # from the downloaded file.
+    detail_export_keys = {"phone", "email", "city", "qualification", "notes"}
     export_columns = [
         row for row in (config or {}).get("table_columns", [])
-        if (row.get("visible") or row.get("key") in {"phone", "notes"}) and row.get("key") != "lead_type"
+        if (row.get("visible") or row.get("key") in detail_export_keys) and row.get("key") != "lead_type"
     ]
     source_labels = {row["key"]: row["label"] for row in (config or {}).get("sources", [])}
     status_labels = {row["key"]: row["label"] for row in (config or {}).get("statuses", [])}
@@ -149,7 +155,9 @@ def lead_export_response(filters, filename="lead-audience.csv", use_customizatio
         if key == "status":
             return status_labels.get(lead.status, lead.status)
         if key == "created_at":
-            return lead.created_at.isoformat() if lead.created_at else ""
+            # Database timestamps are UTC-naive.  Excel must receive the same
+            # India-local value that the Leads page displays, not raw UTC.
+            return (lead.created_at + IST_OFFSET).strftime("%d %b %Y, %I:%M %p") if lead.created_at else ""
         if key in custom_values(lead):
             return display_custom_value(field_definitions.get(key), custom_values(lead).get(key))
         return getattr(lead, key, "")

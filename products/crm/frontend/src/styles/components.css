@@ -5210,7 +5210,7 @@ button.notify-item { font: inherit; cursor: pointer; }
 .business-category-card::before { content:""; position:absolute; inset:0 0 auto; height:4px; background:#2374f5; }
 .business-category-card.purple { border-color:#e8ddff; background:linear-gradient(150deg,#faf7ff,#fff); }.business-category-card.purple::before { background:#8b5cf6; }
 .business-category-card.amber { border-color:#f4e5bf; background:linear-gradient(150deg,#fffbf1,#fff); }.business-category-card.amber::before { background:#e9a317; }
-.business-category-card>header { display:flex; align-items:center; gap:10px; }.business-category-card>header>span { width:42px; height:42px; display:grid; place-items:center; flex:0 0 auto; border-radius:10px; color:#2374f5; background:#e7f0ff; }
+.business-category-card>header { min-height:58px; display:flex; align-items:flex-start; gap:10px; }.business-category-card>header>span { width:42px; height:42px; display:grid; place-items:center; flex:0 0 auto; border-radius:10px; color:#2374f5; background:#e7f0ff; }
 .business-category-card.purple>header>span { color:#7a45df; background:#eee7ff; }.business-category-card.amber>header>span { color:#d99008; background:#fff0c9; }
 .business-category-card h3 { margin:0; color:#1d2942; font-size:16px; }.business-category-card header p { margin:4px 0 0; color:#78869b; font-size:11px; }
 .category-main-number { display:grid; justify-items:center; gap:4px; padding:25px 0 22px; }.category-main-number strong { color:#17213b; font-size:45px; line-height:1; }.category-main-number span { color:#718097; font-size:13px; }
@@ -5928,6 +5928,9 @@ input[type="radio"]:focus {
   font-weight: 800;
 }
 .onboarding-launcher:hover { transform: translateY(-2px); }
+/* The Leads paginator ends at the lower-right edge. Keep the floating guide
+   above it so the Next action remains visible and clickable. */
+.onboarding-launcher-leads { bottom: 78px; }
 .tour-dimmer { position: fixed; z-index: 1000; background: rgba(9, 10, 18, .72); }
 .tour-dimmer-top { top: 0; left: 0; width: 100%; }
 .tour-dimmer-left { left: 0; }
@@ -6018,6 +6021,7 @@ input[type="radio"]:focus {
   .lead-form-clear { width: 100%; }
   .drawer .lead-form > .composer-actions { bottom: -16px; margin: 8px -16px -16px; padding: 12px 16px; }
   .onboarding-launcher { right: 12px; bottom: 12px; }
+  .onboarding-launcher-leads { bottom: 72px; }
   .onboarding-panel { right: 10px; bottom: 64px; width: calc(100vw - 20px); max-height: calc(100dvh - 84px); }
   .onboarding-welcome { padding: 28px 18px 20px; }
   .onboarding-welcome-actions { display: grid; }

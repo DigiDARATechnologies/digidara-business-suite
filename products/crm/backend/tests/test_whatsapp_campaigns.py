@@ -142,9 +142,10 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         text = exported.data.decode("utf-8-sig")
         rows = list(csv.reader(io.StringIO(text)))
         customization = self.client.get("/api/settings/lead-options", headers=self.headers).get_json()["lead_customization"]
+        detail_export_keys = {"phone", "email", "city", "qualification", "notes"}
         expected_headers = [
             column["label"] for column in customization["table_columns"]
-            if (column.get("visible") or column.get("key") in {"phone", "notes"}) and column.get("key") != "lead_type"
+            if (column.get("visible") or column.get("key") in detail_export_keys) and column.get("key") != "lead_type"
         ]
 
         self.assertEqual(visible["total"], 1)
@@ -152,9 +153,22 @@ class WhatsAppCampaignTestCase(unittest.TestCase):
         self.assertEqual(exported.status_code, 200)
         self.assertEqual(rows[0], expected_headers)
         self.assertIn("Phone Number", rows[0])
+        self.assertIn("Email ID", rows[0])
+        self.assertIn("City", rows[0])
+        self.assertIn("Qualification", rows[0])
         self.assertIn("Notes", rows[0])
         self.assertIn("Warm Lead", text)
         self.assertNotIn("Hot Lead", text)
+
+    def test_lead_export_converts_utc_creation_time_to_india_time(self):
+        self.warm.created_at = datetime(2026, 11, 12, 11, 30)
+        db.session.commit()
+
+        exported = self.client.get("/api/leads/export?search=Warm", headers=self.headers)
+        rows = list(csv.DictReader(io.StringIO(exported.data.decode("utf-8-sig"))))
+
+        self.assertEqual(exported.status_code, 200)
+        self.assertEqual(rows[0]["Date and Time"], "12 Nov 2026, 05:00 PM")
 
     @patch("routes.campaigns.fetch_approved_templates")
     def test_template_refresh_only_persists_approved_templates(self, fetch):
