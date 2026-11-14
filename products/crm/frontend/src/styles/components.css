@@ -3971,12 +3971,14 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
 
 /* Focused Customers, Tasks and Calendar workspaces */
 .kpi-button { width: 100%; border: 1px solid var(--border); text-align: left; font: inherit; cursor: pointer; }
-.customer-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.customer-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 .customer-toolbar { display: grid; gap: 16px; }
 .customer-segments { display: grid; grid-template-columns: repeat(5, minmax(120px, 1fr)); gap: 9px; }
 .customer-segments button { display: flex; min-height: 48px; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); color: var(--text2); font-weight: 900; }
 .customer-segments button.active { border-color: var(--primary); background: var(--primary-light); color: var(--primary); }
 .customer-segments small { display: grid; min-width: 25px; height: 25px; place-items: center; border-radius: 999px; background: var(--surface-raised); color: inherit; }
+.customer-count-guide { margin: -5px 2px 0; color: var(--text2); font-size: 11px; line-height: 1.5; }
+.customer-count-guide strong { color: var(--ink); }
 .customer-search { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto auto; gap: 10px; align-items: center; }
 .customer-search > svg { color: var(--text3); }
 .customer-search input { min-height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); color: var(--ink); }

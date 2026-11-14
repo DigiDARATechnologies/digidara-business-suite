@@ -46,7 +46,7 @@ class CustomerExportTestCase(unittest.TestCase):
         db.session.flush()
         db.session.add_all([
             Customer(lead_id=course.id, name="Course Customer", phone=course.phone, service=course.service, status="active", assigned_to=staff.id, tenant_id=1),
-            Customer(lead_id=project.id, name="Project Customer", phone=project.phone, service=project.service, status="active", tenant_id=1),
+            Customer(lead_id=project.id, name="Project Customer", phone=project.phone, service=project.service, status="inactive", tenant_id=1),
             *[
                 Customer(lead_id=lead.id, name=f"Internship Customer {index}", phone=lead.phone, service=lead.service, status="active", tenant_id=1)
                 for index, lead in enumerate(internships)
@@ -89,6 +89,12 @@ class CustomerExportTestCase(unittest.TestCase):
         overview = self.client.get("/api/customers/overview", headers=self.headers)
 
         self.assertEqual(overview.status_code, 200)
+        self.assertEqual(overview.get_json()["total"], 6)
+        self.assertEqual(overview.get_json()["inactive"], 1)
+        self.assertEqual(
+            overview.get_json()["total"],
+            overview.get_json()["active"] + overview.get_json()["followup"] + overview.get_json()["inactive"],
+        )
         self.assertEqual(overview.get_json()["segments"], {
             "academic": 5,
             "course": 1,

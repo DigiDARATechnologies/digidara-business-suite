@@ -223,6 +223,7 @@ def customer_overview():
         "total": count(base),
         "active": count(base.filter(Customer.status == "active")),
         "followup": count(base.filter(Customer.status == "followup")),
+        "inactive": count(base.filter(Customer.status == "inactive")),
         "contact_overdue": count(base.filter(needs_contact_filter())),
         "segments": {
             "academic": count(apply_segment(base, "academic")),
