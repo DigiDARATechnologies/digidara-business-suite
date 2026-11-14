@@ -34,7 +34,6 @@ export function buildInstagramOAuthUrl(options: {
   const appId = options.appId || process.env.NEXT_PUBLIC_INSTAGRAM_APP_ID || "";
   const redirectUri = options.redirectUri || getOAuthRedirectUri();
   const params = new URLSearchParams({
-    force_reauth: "true",
     client_id: appId,
     redirect_uri: redirectUri,
     response_type: "code",

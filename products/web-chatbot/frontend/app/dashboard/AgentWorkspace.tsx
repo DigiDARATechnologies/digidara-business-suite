@@ -860,6 +860,7 @@ function InstagramPanel({ token, agent, onConnected, onDisconnected, onBack }: {
             {connecting ? "Connecting..." : "Connect Instagram"}
           </ConnectButton>
           <p className="-mt-2 text-center text-xs text-slate-400">Secure sign-in handled by Instagram. We never see your password.</p>
+          <p className="text-center text-xs text-slate-400">Used “Log in with Facebook” and landed on Instagram’s home page? Come back here and click Connect Instagram again. You will go straight to the permission screen.</p>
           <button
             type="button"
             onClick={() => setShowTestMode((v) => !v)}
