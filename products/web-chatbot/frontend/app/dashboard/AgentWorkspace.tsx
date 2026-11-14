@@ -48,6 +48,7 @@ import {
   launchInstagramLogin,
   InstagramConnection as InstagramConnectionType,
 } from "../../lib/instagram";
+import { getCommentAutomationStatus } from "../../lib/instagramComments";
 import { Button, Card, FieldError, IconInstagram, IconMessenger, Input, Label, Select, Spinner, SystemPromptExamples, Textarea } from "../../components/ui";
 import { buildEmbedSnippet } from "../../lib/embed";
 import ConnectedPopup from "../../components/ConnectedPopup";
@@ -810,9 +811,11 @@ function InstagramPanel({ token, agent, onConnected, onDisconnected, onBack }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function handleLogin() {
+  async function handleLogin() {
     setError(null);
-    launchInstagramLogin(agent.id);
+    // Ask for the comments permission only when comment automation is switched on for this account.
+    const withComments = await getCommentAutomationStatus(token).then((s) => s.enabled).catch(() => false);
+    launchInstagramLogin(agent.id, withComments);
   }
 
   async function handleTestConnect(e: FormEvent) {

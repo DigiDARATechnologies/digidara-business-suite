@@ -499,6 +499,53 @@ class InstagramConnection(Base):
     connected_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
 
 
+class InstagramCommentRule(Base):
+    """One "reel/post comment -> public reply + private DM" automation (see comment_automation.py)."""
+
+    __tablename__ = "instagram_comment_rules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    # NULL = applies to every reel/post of the account; a rule for one media id wins over it.
+    media_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    media_permalink: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    media_caption: Mapped[str | None] = mapped_column(Text, nullable=True)
+    media_thumbnail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    keywords: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)  # empty = any comment
+    public_replies: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    dm_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    require_follow: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
+    follow_prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    not_following_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    button_label: Mapped[str] = mapped_column(String(20), nullable=False, default="I'm following")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now())
+
+
+class InstagramCommentEvent(Base):
+    """One handled comment. status: queued, waiting_follow, completed, unlocked, gave_up, failed."""
+
+    __tablename__ = "instagram_comment_events"
+    __table_args__ = (UniqueConstraint("comment_id", name="uq_instagram_comment_events_comment"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"), nullable=False, index=True)
+    rule_id: Mapped[str] = mapped_column(ForeignKey("instagram_comment_rules.id"), nullable=False, index=True)
+    comment_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    media_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    commenter_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    commenter_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    comment_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    follow_checks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now(), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, server_default=func.now(), onupdate=func.now())
+
+
 class CrmSyncJob(Base):
     __tablename__ = "crm_sync_jobs"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uuid_string)

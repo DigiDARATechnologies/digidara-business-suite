@@ -92,3 +92,101 @@
   .dz[data-collapsed="true"] .dz-suite-link { justify-content: center; padding-left: 0; padding-right: 0; }
   .dz[data-collapsed="true"] .dz-suite-link .min-w-0, .dz[data-collapsed="true"] .dz-suite-link .dz-ext { display: none; }
 }
+
+/* ───── Sidebar alignment pass: one grid for every row ─────
+   Group header:  [20px icon] 12px [label ........ count chevron]   (left edge 20px)
+   Child rows:    36px indent, a fixed 24px icon box, 12px gap, label, badge pinned right
+   Every child icon (Workspace svg, automation logo, Account svg) shares the same box, so labels line up. */
+.dz .dz-sidebar .dz-group-head { padding: 11px 20px; gap: 12px; min-height: 44px; }
+.dz .dz-sidebar .dz-group-label { font-size: 15px; line-height: 1.2; letter-spacing: .01em; }
+.dz .dz-sidebar .dz-group-count { min-width: 22px; text-align: center; line-height: 18px; padding: 0 7px; }
+.dz .dz-sidebar .dz-chev { margin-left: 2px; }
+
+.dz .dz-sidebar .dz-group-body { margin-bottom: 6px; }
+.dz .dz-sidebar .dz-group-body button { padding: 9px 20px 9px 36px; gap: 12px; min-height: 44px; align-items: center; }
+
+/* fixed icon box (24x24) for every child row */
+.dz .dz-sidebar .dz-group-body button > svg:first-child { width: 22px; height: 22px; flex: 0 0 22px; margin: 0 1px; }
+.dz .dz-sidebar .dz-group-body button > span:first-child { width: 24px; height: 24px; flex: 0 0 24px; }
+.dz .dz-sidebar .dz-group-body button > span:first-child svg,
+.dz .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button .h-7 { width: 24px; height: 24px; }
+
+/* labels */
+.dz .dz-sidebar .dz-group-body button .text-\[15px\],
+.dz .dz-sidebar .dz-group-body button .text-sm { font-size: 14.5px; line-height: 1.25; }
+
+/* automation rows: name above, status below, both left-aligned on the same edge */
+.dz .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button { min-height: 54px; padding-top: 8px; padding-bottom: 8px; }
+.dz .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button .min-w-0 { display: flex; flex-direction: column; gap: 2px; }
+.dz .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button .text-sm { font-weight: 600; }
+.dz .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button .text-xs { margin-top: 0; line-height: 1.2; white-space: nowrap; }
+
+/* badges: same width, right edge aligned with the group chevrons */
+.dz .dz-sidebar .dz-group-body button .rounded-full.px-2 { margin-left: auto; min-width: 26px; text-align: center; line-height: 18px; padding: 0 7px; }
+
+/* thin divider between groups */
+.dz .dz-sidebar .sidebar-scroll .dz-group-head { border-top: 1px solid rgb(255 255 255 / .06); }
+.dz .dz-sidebar .sidebar-scroll .dz-group-head:first-child { border-top: 0; }
+
+/* Account block: more compact so Automations get the room */
+.dz .dz-sidebar .dz-pinned { padding-top: 0; }
+.dz .dz-sidebar .dz-pinned .dz-group-head { min-height: 40px; padding-top: 8px; padding-bottom: 8px; }
+.dz .dz-sidebar .dz-pinned .dz-group-body button { min-height: 40px; padding-top: 7px; padding-bottom: 7px; }
+
+/* "More from BizDARA" links on the same grid */
+.dz .dz-sidebar .dz-suite-link { padding: 9px 20px 9px 36px; gap: 12px; min-height: 44px; }
+
+/* user footer */
+.dz .dz-sidebar > div:last-child > div { padding: 6px 8px; }
+
+@media (min-width: 768px) {
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button { padding-left: 0; padding-right: 0; justify-content: center; }
+  .dz[data-collapsed="true"] .dz-sidebar .sidebar-scroll .dz-group-head { border-top: 0; }
+}
+
+/* ───── Whole sidebar scrolls line by line ─────
+   Before: only the middle block scrolled and Account was pinned, which squeezed Automations.
+   Now: the sidebar itself scrolls; the brand row sticks to the top and the user row to the bottom. */
+.dz .dz-sidebar { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scroll-behavior: smooth; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .22) transparent; }
+.dz .dz-sidebar::-webkit-scrollbar { width: 6px; }
+.dz .dz-sidebar::-webkit-scrollbar-track { background: transparent; }
+.dz .dz-sidebar::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .18); border-radius: 999px; }
+.dz .dz-sidebar:hover::-webkit-scrollbar-thumb { background: rgb(255 255 255 / .32); }
+.dz .dz-sidebar .sidebar-scroll { flex: 0 0 auto; overflow: visible; }
+.dz .dz-sidebar .dz-pinned { flex: 0 0 auto; }
+.dz .dz-sidebar > .dz-brand { position: sticky; top: 0; z-index: 2; background: var(--sidebar-top); }
+.dz .dz-sidebar > div:last-child { position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--sidebar-bottom); }
+
+/* ───── Collapsed icon rail: clean, centered, icons only ───── */
+@media (min-width: 768px) {
+  .dz[data-collapsed="true"] .dz-sidebar { width: 76px; scrollbar-width: none; }
+  .dz[data-collapsed="true"] .dz-sidebar::-webkit-scrollbar { display: none; }
+
+  /* top: just the expand arrow, centered */
+  .dz[data-collapsed="true"] .dz-sidebar > .dz-brand { padding: 14px 0; justify-content: center; }
+
+  /* each group is a block of icons with a thin divider between groups */
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body { margin: 0; padding: 8px 0; gap: 4px; border-top: 1px solid rgb(255 255 255 / .08); }
+  .dz[data-collapsed="true"] .dz-sidebar .sidebar-scroll > .dz-group-body:first-of-type { border-top: 0; }
+
+  /* every row: a 48px rounded tile with the icon dead centre; labels, status and badges are hidden */
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button,
+  .dz[data-collapsed="true"] .dz-sidebar .dz-suite-link {
+    width: calc(100% - 20px); margin: 0 10px; min-height: 48px; padding: 0; gap: 0;
+    justify-content: center; align-items: center; border-radius: 12px;
+  }
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button .min-w-0,
+  .dz[data-collapsed="true"] .dz-sidebar .sidebar-scroll nav:nth-of-type(2) button .min-w-0,
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button .rounded-full.px-2,
+  .dz[data-collapsed="true"] .dz-sidebar .dz-suite-link .min-w-0,
+  .dz[data-collapsed="true"] .dz-sidebar .dz-suite-link .dz-ext { display: none !important; }
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button > svg:first-child,
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button > span:first-child { margin: 0; flex: 0 0 auto; }
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button > span:first-child { width: 28px; height: 28px; }
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button > span:first-child svg { width: 28px; height: 28px; }
+  .dz[data-collapsed="true"] .dz-sidebar .dz-group-body button[aria-current="page"] { box-shadow: 0 4px 14px rgb(91 108 240 / .35); }
+
+  /* bottom: avatar on top, logout under it, both centered */
+  .dz[data-collapsed="true"] .dz-sidebar > div:last-child { padding: 10px 0; }
+  .dz[data-collapsed="true"] .dz-sidebar > div:last-child > div { flex-direction: column; align-items: center; gap: 8px; padding: 0; }
+}

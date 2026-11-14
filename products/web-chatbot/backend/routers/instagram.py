@@ -13,6 +13,7 @@ from auth import AuthenticatedUser, current_user
 from crypto_utils import EncryptionNotConfigured, decrypt_token, encrypt_token
 from database import get_db
 from crm_outbox_service import enqueue_lead
+import comment_automation
 import media_policy
 from channel_runtime import MediaRef, ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from media_download import download_instagram_image
@@ -68,7 +69,7 @@ def connect_instagram(
         if existing_by_ig and existing_by_ig.agent_id != agent.id:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Instagram account is already connected to a different agent.")
 
-        subscribe_ig_account(ig_account_id, access_token)
+        subscribe_ig_account(ig_account_id, access_token, include_comments=comment_automation.is_enabled_for_tenant(db, user.tenant_id))
         encrypted = encrypt_token(access_token)
     except InstagramAPIError as exc:
         logger.error("Instagram connect failed for agent %s: %s", agent.id, exc)
@@ -137,13 +138,17 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks, d
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
     payload = await request.json()
     # Acknowledge fast; the AI reply is produced after the response (channel_runtime).
+    actions: list[tuple] = []
     try:
-        jobs = await run_in_threadpool(_process_webhook_payload, payload, db)
+        jobs = await run_in_threadpool(_process_webhook_payload, payload, db, actions)
     except Exception:
         logger.exception("Error processing Instagram webhook payload")
         jobs = []
     if jobs:
         background_tasks.add_task(run_reply_jobs, jobs)
+    if actions:
+        # Comment replies, private DMs and follow checks run after the response so Meta gets a fast ack.
+        background_tasks.add_task(run_in_threadpool, comment_automation.run_actions, actions)
     return {"status": "ok"}
 
 
@@ -157,12 +162,39 @@ def _inbound_text(message: dict) -> str | None:
     return None
 
 
-def _process_webhook_payload(payload: dict, db: Session) -> list[ReplyJob]:
+def _gate_reply_action(db: Session, ig_account_id: str, sender_id: str, message: dict) -> tuple | None:
+    """A DM from someone whose comment is waiting on the follow-gate (button tap or any text) is that
+    person's answer, not a normal chat message: it triggers the follow check instead of an AI reply."""
+    if not sender_id or message.get("attachments"):
+        return None
+    text = (message.get("text") or "").strip()
+    payload = str((message.get("quick_reply") or {}).get("payload") or "")
+    if not text and not payload:
+        return None
+    connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_account_id == ig_account_id))
+    if connection is None or sender_id == ig_account_id:
+        return None
+    event_id = comment_automation.find_waiting_event(db, connection.tenant_id, connection.agent_id, sender_id, payload)
+    return ("gate", event_id, sender_id, text) if event_id else None
+
+
+def _process_webhook_payload(payload: dict, db: Session, actions: list[tuple] | None = None) -> list[ReplyJob]:
     jobs: list[ReplyJob] = []
     for entry in payload.get("entry", []):
         ig_account_id = str(entry.get("id", ""))
         if not ig_account_id:
             continue
+        for change in entry.get("changes", []):
+            if change.get("field") != "comments" or actions is None:
+                continue
+            try:
+                event_id = comment_automation.queue_comment(db, ig_account_id, change.get("value") or {})
+            except Exception:
+                db.rollback()
+                logger.exception("Could not queue Instagram comment for account %s", ig_account_id)
+                continue
+            if event_id:
+                actions.append(("comment", event_id))
         for event in entry.get("messaging", []):
             message = event.get("message", {})
             # Ignore delivery/read events and echoes of our own sends.
@@ -176,6 +208,11 @@ def _process_webhook_payload(payload: dict, db: Session) -> list[ReplyJob]:
             # second AI reply/lead/charge.
             if not claim_webhook_event(db, "instagram", message.get("mid", "")):
                 continue
+            if actions is not None:
+                gate = _gate_reply_action(db, ig_account_id, str(event.get("sender", {}).get("id", "")), message)
+                if gate is not None:
+                    actions.append(gate)
+                    continue
             attachments = message.get("attachments") or []
             job = _handle_inbound_message(
                 db, ig_account_id, str(event.get("sender", {}).get("id", "")), text,

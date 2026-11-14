@@ -22,6 +22,7 @@ from routers.crm_credentials import router as crm_credentials_router
 from routers.crm_connection import router as crm_connection_router
 from routers.crm_whatsapp import router as crm_whatsapp_router
 from routers.instagram import router as instagram_router
+from routers.instagram_comments import router as instagram_comments_router
 from routers.knowledge import router as knowledge_router
 from routers.leads import router as leads_router
 from routers.lead_webhook import router as lead_webhook_router
@@ -153,6 +154,7 @@ app.include_router(overview_router)
 app.include_router(whatsapp_router)
 app.include_router(messenger_router)
 app.include_router(instagram_router)
+app.include_router(instagram_comments_router)
 app.include_router(widget_router)
 
 

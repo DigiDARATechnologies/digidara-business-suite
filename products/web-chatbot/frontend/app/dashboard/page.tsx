@@ -18,6 +18,8 @@ import OverviewView from "./OverviewView";
 import ConversationsView from "./ConversationsView";
 import LeadsView from "./LeadsView";
 import CrmConnectionView from "./CrmConnectionView";
+import InstagramCommentAutomation, { CommentAutomationComingSoon } from "./InstagramCommentAutomation";
+import { getCommentAutomationStatus } from "../../lib/instagramComments";
 import { AutomationLockup } from "../../components/AutomationLockup";
 import "./dash.css";
 import { SuiteDashboardCard, SUITE_PROMOS } from "../../components/marketing/SuitePromo";
@@ -71,6 +73,13 @@ export default function DashboardPage() {
   const [oauthReturnAgentId, setOauthReturnAgentId] = useState<string | null>(null);
   // Wizard step to open an agent on (set by the "steps left" shortcuts on the cards).
   const [openStep, setOpenStep] = useState<StepId | null>(null);
+  const [igTab, setIgTab] = useState<"dm" | "comments">("dm");
+  // null while loading; false shows the "Coming soon" card until the feature is switched on for this account.
+  const [commentsEnabled, setCommentsEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!token) return;
+    getCommentAutomationStatus(token).then((r) => setCommentsEnabled(r.enabled)).catch(() => setCommentsEnabled(false));
+  }, [token]);
   // Pause / resume: the agent whose away-message dialog is open, and any request in flight.
   const [pauseDialog, setPauseDialog] = useState<{ agent: Agent; mode: "pause" | "edit" } | null>(null);
   const [pauseBusyId, setPauseBusyId] = useState<string | null>(null);
@@ -204,6 +213,9 @@ export default function DashboardPage() {
   // One agent per channel per tenant — once a channel has its agent, hide
   // the create button in favor of managing the existing one.
   const activeChannelHasAgent = agents.some(a => a.channel === activeChannel);
+  const instagramAgent = agents.find(a => a.channel === "instagram") ?? null;
+  const showInstagramTabs = view === "channels" && activeChannel === "instagram" && activeChannelHasAgent && !showForm;
+  const showComments = showInstagramTabs && igTab === "comments";
 
   if (loading) {
     return (
@@ -530,13 +542,51 @@ export default function DashboardPage() {
             </div>
           </div>
 
+          {/* Instagram: DM automation (the setup below) and Comment automation (reel rules) */}
+          {showInstagramTabs && (
+            <div role="tablist" aria-label="Instagram automation" className="grid gap-3 sm:grid-cols-2 lg:max-w-3xl">
+              {([
+                { key: "dm" as const, title: "DM Automation", sub: "AI replies to your Instagram messages", badge: null,
+                  icon: "M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z" },
+                { key: "comments" as const, title: "Comment Automation", sub: "Reply to reel comments and DM the details", badge: commentsEnabled === false ? "Soon" : "New",
+                  icon: "M7 8h10M7 12h6m-6 8l-3 1.5V6a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H7z" },
+              ]).map((t) => {
+                const active = igTab === t.key;
+                return (
+                  <button
+                    key={t.key} type="button" role="tab" aria-selected={active} onClick={() => setIgTab(t.key)}
+                    className={`group relative flex items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left transition-all duration-200 ${
+                      active
+                        ? "border-indigo-300 bg-gradient-to-br from-indigo-50 via-white to-fuchsia-50 shadow-md shadow-indigo-500/10 ring-1 ring-indigo-200"
+                        : "border-slate-200 bg-white hover:-translate-y-px hover:border-indigo-200 hover:shadow-sm"
+                    }`}
+                  >
+                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition ${active ? "bg-gradient-to-br from-indigo-500 to-fuchsia-600 text-white shadow-lg shadow-indigo-500/30" : "bg-slate-100 text-slate-500 group-hover:bg-indigo-50 group-hover:text-indigo-600"}`}>
+                      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d={t.icon} /></svg>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className={`text-[15px] font-bold ${active ? "text-slate-900" : "text-slate-700"}`}>{t.title}</span>
+                        {t.badge && <span className="rounded-full bg-fuchsia-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-fuchsia-700">{t.badge}</span>}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-slate-500">{t.sub}</span>
+                    </span>
+                    {active && <span aria-hidden className="absolute inset-x-5 -bottom-px h-0.5 rounded-full bg-gradient-to-r from-indigo-500 to-fuchsia-500" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {showComments && commentsEnabled === false && <CommentAutomationComingSoon />}
+          {showComments && commentsEnabled && instagramAgent && token && <InstagramCommentAutomation key={instagramAgent.id} token={token} agent={instagramAgent} />}
+
           {/* Create agent form */}
           {showForm && token && (
             <CreateAgentForm token={token} channel={activeChannel} onCreated={handleCreated} onCancel={() => setShowForm(false)} />
           )}
 
           {/* Agents or empty state */}
-          {agents.length === 0 ? (
+          {showComments ? null : agents.length === 0 ? (
             <div className="flex flex-col items-center gap-5 rounded-3xl border border-dashed border-slate-300 bg-white p-16 text-center">
               <div className="relative">
                 <div className="absolute -inset-4 rounded-full bg-indigo-200/40 blur-2xl" />
@@ -605,7 +655,7 @@ export default function DashboardPage() {
           )}
 
           {/* Agent workspace */}
-          {selectedAgent && token && (
+          {!showComments && selectedAgent && token && (
             <div id="agent-workspace" className="scroll-mt-24">
             <AgentWorkspace
               key={`${selectedAgent.id}:${openStep ?? ""}`}

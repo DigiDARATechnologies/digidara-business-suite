@@ -103,10 +103,12 @@ def fetch_ig_user_name(igsid: str, access_token: str) -> str | None:
     return body.get("name") or body.get("username")
 
 
-def subscribe_ig_account(ig_account_id: str, access_token: str) -> None:
+def subscribe_ig_account(ig_account_id: str, access_token: str, include_comments: bool = False) -> None:
+    """Comments are only subscribed when comment automation is enabled; asking for a field the app has no
+    permission for could make the whole subscription (and so DM automation) fail."""
     response = httpx.post(
         f"{IG_GRAPH_BASE}/{ig_account_id}/subscribed_apps",
-        params={"subscribed_fields": "messages", "access_token": access_token}, timeout=_TIMEOUT,
+        params={"subscribed_fields": "messages,comments" if include_comments else "messages", "access_token": access_token}, timeout=_TIMEOUT,
     )
     if response.status_code >= 300:
         raise InstagramAPIError(f"Could not subscribe the Instagram account to webhooks: {response.text}")
@@ -129,3 +131,70 @@ def send_instagram_typing(*, access_token: str, ig_account_id: str, recipient_id
         f"{IG_GRAPH_BASE}/{ig_account_id}/messages", params={"access_token": access_token},
         json={"recipient": {"id": recipient_id}, "sender_action": "typing_on"}, timeout=5.0,
     )
+
+
+def reply_to_comment(*, access_token: str, comment_id: str, text: str) -> None:
+    """Post a public reply under a comment on the account's own reel/post."""
+    response = httpx.post(
+        f"{IG_GRAPH_BASE}/{comment_id}/replies",
+        params={"access_token": access_token, "message": text[:2200]}, timeout=_TIMEOUT,
+    )
+    if response.status_code >= 300:
+        raise InstagramAPIError(f"Failed to reply to comment ({response.status_code}): {response.text}")
+
+
+def send_private_reply(
+    *, access_token: str, ig_account_id: str, comment_id: str, text: str, button_label: str | None = None, payload: str = "",
+) -> None:
+    """DM the commenter from a comment (Meta "private reply": once per comment, within 7 days).
+    With `button_label` a quick-reply button is attached; if Meta refuses it the text is sent alone,
+    and the gate still works because any reply from the commenter counts as a tap."""
+    message: dict = {"text": text[:1000]}
+    if button_label:
+        message["quick_replies"] = [{"content_type": "text", "title": button_label[:20], "payload": payload[:1000]}]
+    url = f"{IG_GRAPH_BASE}/{ig_account_id}/messages"
+    body = {"recipient": {"comment_id": comment_id}, "message": message}
+    response = httpx.post(url, params={"access_token": access_token}, json=body, timeout=_TIMEOUT)
+    if response.status_code >= 300 and button_label:
+        body["message"] = {"text": text[:1000]}
+        response = httpx.post(url, params={"access_token": access_token}, json=body, timeout=_TIMEOUT)
+    if response.status_code >= 300:
+        raise InstagramAPIError(f"Failed to send private reply ({response.status_code}): {response.text}")
+
+
+def send_instagram_text_with_button(
+    *, access_token: str, ig_account_id: str, recipient_id: str, text: str, button_label: str, payload: str,
+) -> None:
+    """A normal DM with one quick-reply button; falls back to plain text if Meta refuses the button."""
+    url = f"{IG_GRAPH_BASE}/{ig_account_id}/messages"
+    message = {"text": text[:1000], "quick_replies": [{"content_type": "text", "title": button_label[:20], "payload": payload[:1000]}]}
+    response = httpx.post(url, params={"access_token": access_token}, json={"recipient": {"id": recipient_id}, "message": message}, timeout=_TIMEOUT)
+    if response.status_code >= 300:
+        send_instagram_text(access_token=access_token, ig_account_id=ig_account_id, recipient_id=recipient_id, text=text)
+
+
+def fetch_follow_status(igsid: str, access_token: str) -> bool | None:
+    """True/False whether this user follows the business account; None when Meta did not say."""
+    try:
+        response = httpx.get(f"{IG_GRAPH_BASE}/{igsid}", params={"fields": "is_user_follow_business", "access_token": access_token}, timeout=8.0)
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    value = response.json().get("is_user_follow_business")
+    return value if isinstance(value, bool) else None
+
+
+def fetch_recent_media(ig_account_id: str, access_token: str, limit: int = 30) -> list[dict]:
+    """The account's latest reels/posts for the rule picker (id, caption, thumbnail, permalink, type)."""
+    response = httpx.get(
+        f"{IG_GRAPH_BASE}/{ig_account_id}/media",
+        params={
+            "fields": "id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp",
+            "limit": limit, "access_token": access_token,
+        },
+        timeout=_TIMEOUT,
+    )
+    if response.status_code != 200:
+        raise InstagramAPIError(f"Could not load Instagram media ({response.status_code}): {response.text}")
+    return list(response.json().get("data") or [])

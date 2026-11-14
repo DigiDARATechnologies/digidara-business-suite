@@ -20,7 +20,10 @@ export function getOAuthRedirectUri(path: string = "/dashboard"): string {
   return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+// The comments permission is only requested once comment automation is switched on (Meta must approve it first);
+// asking for it earlier would make Instagram login fail for customers and break DM automation.
 const DEFAULT_SCOPE = "instagram_business_basic,instagram_business_manage_messages";
+export const COMMENTS_SCOPE = "instagram_business_manage_comments";
 
 export function buildInstagramOAuthUrl(options: {
   appId?: string;
@@ -69,7 +72,7 @@ export async function disconnectInstagram(token: string, agentId: string): Promi
 // Instagram's direct login has no JS SDK — it's a full-page redirect. The
 // caller returns to `redirectUri` with ?code=...&state=... in the URL,
 // which the dashboard page picks up (see AgentWorkspace's InstagramPanel).
-export function launchInstagramLogin(state?: string): void {
+export function launchInstagramLogin(state?: string, withComments = false): void {
   if (typeof window === "undefined") return;
-  window.location.href = buildInstagramOAuthUrl({ state });
+  window.location.href = buildInstagramOAuthUrl({ state, scope: withComments ? `${DEFAULT_SCOPE},${COMMENTS_SCOPE}` : undefined });
 }
