@@ -87,6 +87,9 @@ def send_email(to, subject, html, tenant_id=None):
         exc = fallback_exc
         detail = str(exc).strip() or type(exc).__name__
 
-    if isinstance(exc, (smtplib.SMTPServerDisconnected, ConnectionError, TimeoutError)) or "connection unexpectedly closed" in detail.lower():
+    if host.lower() == "smtp.gmail.com" and (
+        isinstance(exc, (smtplib.SMTPServerDisconnected, ConnectionError, TimeoutError))
+        or "connection unexpectedly closed" in detail.lower()
+    ):
         detail = "Gmail did not accept the SMTP connection. Verify the Gmail app password and allow outbound SMTP access to smtp.gmail.com on ports 587 or 465."
     return {"ok": False, "error": detail}
