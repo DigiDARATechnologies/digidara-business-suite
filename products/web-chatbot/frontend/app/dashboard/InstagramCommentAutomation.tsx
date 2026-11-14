@@ -206,14 +206,30 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
   );
 }
 
+const WIZARD_STEPS = [
+  { id: "post", label: "Choose post", hint: "Which reel or post should this work on?" },
+  { id: "trigger", label: "Trigger words", hint: "Which comments should start it?" },
+  { id: "reply", label: "Public reply", hint: "What do you reply under the comment?" },
+  { id: "dm", label: "Private message", hint: "What details do you send in the DM?" },
+  { id: "follow", label: "Follow & review", hint: "Ask them to follow first, then check everything." },
+] as const;
+
+const TRIGGER_SUGGESTIONS = ["price", "info", "details", "link", "interested", "book"];
+
+function splitWords(text: string): string[] {
+  return text.split(/[,\n]/).map((k) => k.trim()).filter(Boolean);
+}
+
 function RuleEditor({
   token, agent, draft, onCancel, onSaved,
 }: { token: string; agent: Agent; draft: Draft; onCancel: () => void; onSaved: () => void }) {
   const [form, setForm] = useState<Draft>(draft);
-  const [keywordText, setKeywordText] = useState(draft.keywords.join(", "));
+  const [keywords, setKeywords] = useState<string[]>(draft.keywords);
+  const [keywordInput, setKeywordInput] = useState("");
   const [replyText, setReplyText] = useState(draft.public_replies.join("\n"));
   const [media, setMedia] = useState<InstagramMedia[] | null>(null);
   const [mediaError, setMediaError] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -238,16 +254,35 @@ function RuleEditor({
     }));
   }
 
-  async function save() {
+  function addKeywords(raw: string) {
+    const added = splitWords(raw).map((k) => k.toLowerCase());
+    if (!added.length) return;
+    setKeywords((prev) => Array.from(new Set([...prev, ...added])).slice(0, 20));
+    setKeywordInput("");
+  }
+
+  const replies = replyText.split("\n").map((r) => r.trim()).filter(Boolean);
+  // A word typed but not yet confirmed with Enter still counts when the person moves on or saves.
+  const allKeywords = Array.from(new Set([...keywords, ...splitWords(keywordInput).map((k) => k.toLowerCase())])).slice(0, 20);
+
+  // Only the DM text is mandatory.
+  const stepError = (i: number): string | null =>
+    i === 3 && !form.dm_text.trim() ? "Write the message you want to send in the DM." : null;
+
+  function goTo(i: number) {
+    if (i > step && stepError(step)) { setError(stepError(step)); return; }
+    if (keywordInput.trim()) addKeywords(keywordInput);
     setError(null);
-    if (!form.dm_text.trim()) { setError("Write the DM message that gets sent to the commenter."); return; }
+    setStep(Math.max(0, Math.min(i, WIZARD_STEPS.length - 1)));
+  }
+
+  async function save() {
+    const problem = stepError(3);
+    if (problem) { setError(problem); setStep(3); return; }
+    setError(null);
     setSaving(true);
     const { id, ...rest } = form;
-    const payload: CommentRuleInput = {
-      ...rest,
-      keywords: keywordText.split(/[,\n]/).map((k) => k.trim()).filter(Boolean),
-      public_replies: replyText.split("\n").map((r) => r.trim()).filter(Boolean),
-    };
+    const payload: CommentRuleInput = { ...rest, keywords: allKeywords, public_replies: replies };
     try {
       if (id) await updateCommentRule(token, agent.id, id, payload);
       else await createCommentRule(token, agent.id, payload);
@@ -258,140 +293,252 @@ function RuleEditor({
     }
   }
 
-  const firstReply = replyText.split("\n").map((r) => r.trim()).find(Boolean) ?? "Thanks! Check your DM 📩";
-  const keywordPreview = keywordText.split(/[,\n]/).map((k) => k.trim()).filter(Boolean)[0] ?? "info";
+  const last = step === WIZARD_STEPS.length - 1;
+  const firstReply = replies[0] ?? "Thanks! Check your DM 📩";
+  const sampleComment = allKeywords[0] ?? "info";
   const firstDm = form.require_follow ? form.follow_prompt : form.dm_text;
+  const selectedMedia = media?.find((m) => m.id === form.media_id) ?? null;
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="flex flex-col gap-5">
-        <Card className="p-5">
-          <h2 className="font-bold text-slate-900">{form.id ? "Edit rule" : "New comment rule"}</h2>
+    <div className="flex flex-col gap-5">
+      {/* Header + progress */}
+      <Card className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">{form.id ? "Edit rule" : "New comment rule"}</h2>
+            <p className="mt-0.5 text-sm text-slate-500">Step {step + 1} of {WIZARD_STEPS.length}: {WIZARD_STEPS[step].hint}</p>
+          </div>
+          <Button variant="ghost" onClick={onCancel} disabled={saving}>Cancel</Button>
+        </div>
+        <ol className="mt-5 grid grid-cols-5 gap-2">
+          {WIZARD_STEPS.map((st, i) => {
+            const done = i < step;
+            const active = i === step;
+            return (
+              <li key={st.id} className="min-w-0">
+                <button type="button" onClick={() => goTo(i)} className="flex w-full flex-col items-start gap-2 text-left" aria-current={active ? "step" : undefined}>
+                  <span className={`h-1.5 w-full rounded-full transition ${done ? "bg-indigo-500" : active ? "bg-gradient-to-r from-indigo-500 to-fuchsia-500" : "bg-slate-200"}`} />
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${done ? "bg-indigo-500 text-white" : active ? "bg-indigo-600 text-white shadow shadow-indigo-500/30" : "bg-slate-100 text-slate-500"}`}>
+                      {done ? "✓" : i + 1}
+                    </span>
+                    <span className={`hidden truncate text-xs font-semibold sm:block ${active ? "text-slate-900" : done ? "text-slate-700" : "text-slate-400"}`}>{st.label}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </Card>
 
-          <div className="mt-5">
-            <Label>1. Which reel or post?</Label>
-            {media === null ? (
-              <div className="flex items-center gap-2 py-4 text-sm text-slate-400"><Spinner /> Loading your reels…</div>
-            ) : (
-              <>
-                {mediaError && <FieldError>{mediaError}</FieldError>}
-                <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        {/* Current step */}
+        <Card className="p-6">
+          {step === 0 && (
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Choose the reel or post</h3>
+              <p className="mt-1 text-sm text-slate-500">Pick the reel this rule is for, or use it on all your reels and posts.</p>
+              {media === null ? (
+                <div className="flex items-center gap-2 py-8 text-sm text-slate-400"><Spinner /> Loading your reels…</div>
+              ) : (
+                <>
+                  {mediaError && <div className="mt-3"><FieldError>{mediaError}</FieldError></div>}
                   <button
                     type="button" onClick={() => pick(null)}
-                    className={`flex aspect-square items-center justify-center rounded-xl border-2 p-2 text-center text-xs font-semibold ${!form.media_id ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-500 hover:border-slate-300"}`}
+                    className={`mt-4 flex w-full items-center gap-3 rounded-xl border-2 px-4 py-3 text-left transition ${!form.media_id ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-slate-300"}`}
                   >
-                    All reels &amp; posts
+                    <span className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${!form.media_id ? "border-indigo-600 bg-indigo-600" : "border-slate-300"}`}>
+                      {!form.media_id && <span className="h-2 w-2 rounded-full bg-white" />}
+                    </span>
+                    <span>
+                      <span className="block text-sm font-semibold text-slate-900">All reels &amp; posts</span>
+                      <span className="block text-xs text-slate-500">The rule works on every reel and post of your account.</span>
+                    </span>
                   </button>
-                  {media.map((m) => (
-                    <button
-                      key={m.id} type="button" onClick={() => pick(m)} title={m.caption}
-                      className={`relative aspect-square overflow-hidden rounded-xl border-2 bg-slate-100 ${form.media_id === m.id ? "border-indigo-500" : "border-transparent hover:border-slate-300"}`}
-                    >
-                      {m.thumbnail
-                        // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={m.thumbnail} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />
-                        : <span className="flex h-full items-center justify-center text-xs text-slate-400">No preview</span>}
-                      {m.type === "REELS" && <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[10px] font-semibold text-white">Reel</span>}
-                    </button>
-                  ))}
-                </div>
-                {form.media_id && !media.some((m) => m.id === form.media_id) && (
-                  <p className="mt-2 text-xs text-slate-400">The selected reel is not in your latest posts, but the rule still applies to it.</p>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="cr-name">Rule name (only you see this)</Label>
-              <Input id="cr-name" value={form.name} maxLength={120} placeholder="Goa tour reel" onChange={(e) => set("name", e.target.value)} />
-            </div>
-            <div>
-              <Label htmlFor="cr-keywords">2. Trigger words</Label>
-              <Input id="cr-keywords" value={keywordText} placeholder="goa, info, price — empty = any comment" onChange={(e) => setKeywordText(e.target.value)} />
-              <p className="mt-1 text-xs text-slate-400">Separate with commas. A comment containing any of them triggers the rule.</p>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="p-5">
-          <div>
-            <Label htmlFor="cr-replies">3. Public reply under the comment</Label>
-            <Textarea id="cr-replies" rows={3} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Thanks! Check your DM 📩" />
-            <p className="mt-1 text-xs text-slate-400">One reply per line. If you add several, one is picked at random so replies do not look repeated.</p>
-          </div>
-          <div className="mt-5">
-            <Label htmlFor="cr-dm">4. Details sent in the private DM</Label>
-            <Textarea
-              id="cr-dm" rows={6} maxLength={1000} value={form.dm_text} onChange={(e) => set("dm_text", e.target.value)}
-              placeholder={"Goa 4N/5D package\n₹18,000 per person · hotel, breakfast, airport pickup\nBook here: https://…"}
-            />
-            <p className="mt-1 flex justify-between text-xs text-slate-400">
-              <span>Write exactly what this reel promises: price, dates, inclusions, booking link. The AI continues the chat from this.</span>
-              <span>{form.dm_text.length}/1000</span>
-            </p>
-          </div>
-        </Card>
-
-        <Card className="p-5">
-          <label className="flex cursor-pointer items-start gap-3">
-            <input type="checkbox" className="mt-1 h-4 w-4 accent-indigo-600" checked={form.require_follow} onChange={(e) => set("require_follow", e.target.checked)} />
-            <span>
-              <span className="block text-sm font-semibold text-slate-900">5. Ask them to follow first</span>
-              <span className="block text-sm text-slate-500">The details are only sent after we confirm they follow your account.</span>
-            </span>
-          </label>
-          {form.require_follow && (
-            <div className="mt-4 grid gap-4">
-              <div>
-                <Label htmlFor="cr-fp">First DM (asks them to follow)</Label>
-                <Textarea id="cr-fp" rows={3} maxLength={1000} value={form.follow_prompt} onChange={(e) => set("follow_prompt", e.target.value)} />
+                  <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">Or pick one reel</p>
+                  <div className="grid max-h-[420px] grid-cols-3 gap-3 overflow-y-auto pr-1 sm:grid-cols-4">
+                    {media.map((m) => {
+                      const on = form.media_id === m.id;
+                      return (
+                        <button
+                          key={m.id} type="button" onClick={() => pick(m)} title={m.caption}
+                          className={`relative aspect-[4/5] overflow-hidden rounded-xl border-2 bg-slate-100 transition ${on ? "border-indigo-500 ring-4 ring-indigo-500/15" : "border-transparent hover:border-slate-300"}`}
+                        >
+                          {m.thumbnail
+                            // eslint-disable-next-line @next/next/no-img-element
+                            ? <img src={m.thumbnail} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />
+                            : <span className="flex h-full items-center justify-center text-xs text-slate-400">No preview</span>}
+                          {m.type === "REELS" && <span className="absolute left-1.5 top-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white">Reel</span>}
+                          {on && <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {form.media_id && !selectedMedia && (
+                    <p className="mt-2 text-xs text-slate-400">The selected reel is not in your latest posts, but the rule still applies to it.</p>
+                  )}
+                </>
+              )}
+              <div className="mt-6">
+                <Label htmlFor="cr-name">Rule name <span className="font-normal text-slate-400">(only you see this)</span></Label>
+                <Input id="cr-name" value={form.name} maxLength={120} placeholder="Goa tour reel" onChange={(e) => set("name", e.target.value)} />
               </div>
-              <div>
-                <Label htmlFor="cr-nf">If they have not followed yet</Label>
-                <Textarea id="cr-nf" rows={2} maxLength={1000} value={form.not_following_text} onChange={(e) => set("not_following_text", e.target.value)} />
-              </div>
-              <div className="max-w-xs">
-                <Label htmlFor="cr-btn">Button text (max 20 characters)</Label>
-                <Input id="cr-btn" maxLength={20} value={form.button_label} onChange={(e) => set("button_label", e.target.value)} />
-              </div>
-              <p className="text-xs text-slate-400">We ask up to 3 times, then stop. They can also just reply with any message instead of tapping the button.</p>
             </div>
           )}
-        </Card>
 
-        {error && <FieldError>{error}</FieldError>}
-        <div className="flex gap-3">
-          <Button loading={saving} onClick={save}>Save rule</Button>
-          <Button variant="secondary" onClick={onCancel} disabled={saving}>Cancel</Button>
-        </div>
-      </div>
-
-      <div className="lg:sticky lg:top-24 lg:self-start">
-        <Card className="p-4">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-slate-400">Preview</p>
-          <div className="flex flex-col gap-3 text-sm">
-            <div className="rounded-xl bg-slate-50 p-3">
-              <p className="text-xs font-semibold text-slate-500">Customer comments</p>
-              <p className="mt-1 text-slate-800">{keywordPreview}</p>
-              <p className="mt-2 border-l-2 border-slate-200 pl-3 text-slate-600"><span className="text-xs font-semibold text-slate-500">You reply:</span><br />{firstReply}</p>
-            </div>
-            <div className="rounded-xl bg-indigo-50 p-3">
-              <p className="text-xs font-semibold text-indigo-600">Private DM</p>
-              <p className="mt-1 whitespace-pre-wrap text-slate-800">{firstDm || "Your details will appear here."}</p>
-              {form.require_follow && (
-                <span className="mt-2 inline-block rounded-full border border-indigo-300 bg-white px-3 py-1 text-xs font-semibold text-indigo-700">{form.button_label || "I'm following ✅"}</span>
+          {step === 1 && (
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Which comments should trigger it?</h3>
+              <p className="mt-1 text-sm text-slate-500">When a comment contains any of these words, your automation starts. Leave empty to reply to every comment.</p>
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-500/10">
+                {keywords.map((k) => (
+                  <span key={k} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-sm font-medium text-indigo-700">
+                    {k}
+                    <button type="button" aria-label={`Remove ${k}`} onClick={() => setKeywords((prev) => prev.filter((x) => x !== k))} className="text-indigo-400 hover:text-indigo-700">×</button>
+                  </span>
+                ))}
+                <input
+                  value={keywordInput} onChange={(e) => setKeywordInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addKeywords(keywordInput); }
+                    else if (e.key === "Backspace" && !keywordInput && keywords.length) setKeywords((prev) => prev.slice(0, -1));
+                  }}
+                  onBlur={() => addKeywords(keywordInput)}
+                  placeholder={keywords.length ? "Add another word…" : "Type a word and press Enter"}
+                  className="min-w-[160px] flex-1 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-slate-400"
+                />
+              </div>
+              <p className="mt-2 text-xs text-slate-400">Capital letters don&apos;t matter, and a word is found inside longer comments, so “Please share the link” matches “link”.</p>
+              <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">Popular words — click to add</p>
+              <div className="flex flex-wrap gap-2">
+                {TRIGGER_SUGGESTIONS.filter((w) => !keywords.includes(w)).map((w) => (
+                  <button key={w} type="button" onClick={() => addKeywords(w)} className="rounded-full border border-slate-200 px-3 py-1 text-sm text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700">+ {w}</button>
+                ))}
+              </div>
+              {allKeywords.length === 0 && (
+                <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">No words added: every comment on this post will get a reply and a DM.</p>
               )}
             </div>
-            {form.require_follow && (
-              <div className="rounded-xl bg-emerald-50 p-3">
-                <p className="text-xs font-semibold text-emerald-700">After they follow</p>
-                <p className="mt-1 whitespace-pre-wrap text-slate-800">{form.dm_text || "Your details will appear here."}</p>
+          )}
+
+          {step === 2 && (
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Reply under the comment</h3>
+              <p className="mt-1 text-sm text-slate-500">This short public reply tells the person to check their messages.</p>
+              <Label htmlFor="cr-replies" className="mt-4">Public reply</Label>
+              <Textarea id="cr-replies" rows={4} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Thanks! Check your DM 📩" />
+              <p className="mt-2 text-xs text-slate-400">Write one reply per line. If you add several, one is chosen at random, so your replies don&apos;t look repeated.</p>
+              <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">Quick ideas — click to add</p>
+              <div className="flex flex-wrap gap-2">
+                {["Thanks! Check your DM 📩", "Sent you the details in DM 🙌", "Just messaged you! Check your inbox 💌"].map((r) => (
+                  <button key={r} type="button" onClick={() => setReplyText((t) => (t.trim() ? `${t.trim()}\n${r}` : r))} className="rounded-full border border-slate-200 px-3 py-1 text-sm text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700">+ {r}</button>
+                ))}
               </div>
-            )}
+            </div>
+          )}
+
+          {step === 3 && (
+            <div>
+              <h3 className="text-base font-bold text-slate-900">The details you send in the DM</h3>
+              <p className="mt-1 text-sm text-slate-500">Write exactly what this reel promises: price, dates, what is included, and your booking link. Your AI continues the chat from here.</p>
+              <Label htmlFor="cr-dm" className="mt-4">Private message</Label>
+              <Textarea
+                id="cr-dm" rows={9} maxLength={1000} value={form.dm_text} onChange={(e) => { set("dm_text", e.target.value); setError(null); }}
+                placeholder={"Goa 4N/5D package\n₹18,000 per person · hotel, breakfast, airport pickup\nBook here: https://…"}
+              />
+              <p className="mt-2 flex justify-between text-xs text-slate-400">
+                <span>Tip: keep it short and put your link or phone number at the end.</span>
+                <span className={form.dm_text.length > 900 ? "font-semibold text-amber-600" : ""}>{form.dm_text.length}/1000</span>
+              </p>
+            </div>
+          )}
+
+          {step === 4 && (
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Ask them to follow first?</h3>
+              <p className="mt-1 text-sm text-slate-500">Optional. When on, the details are only sent after we confirm the person follows your account.</p>
+              <button
+                type="button" role="switch" aria-checked={form.require_follow} onClick={() => set("require_follow", !form.require_follow)}
+                className={`mt-4 flex w-full items-center justify-between gap-4 rounded-xl border-2 px-4 py-3.5 text-left transition ${form.require_follow ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-slate-300"}`}
+              >
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">Require a follow</span>
+                  <span className="block text-xs text-slate-500">Great for growing followers with every comment.</span>
+                </span>
+                <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${form.require_follow ? "bg-indigo-600" : "bg-slate-300"}`}>
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${form.require_follow ? "left-[22px]" : "left-0.5"}`} />
+                </span>
+              </button>
+              {form.require_follow && (
+                <div className="mt-5 grid gap-4">
+                  <div>
+                    <Label htmlFor="cr-fp">First DM (asks them to follow)</Label>
+                    <Textarea id="cr-fp" rows={3} maxLength={1000} value={form.follow_prompt} onChange={(e) => set("follow_prompt", e.target.value)} />
+                  </div>
+                  <div>
+                    <Label htmlFor="cr-nf">If they haven&apos;t followed yet</Label>
+                    <Textarea id="cr-nf" rows={2} maxLength={1000} value={form.not_following_text} onChange={(e) => set("not_following_text", e.target.value)} />
+                  </div>
+                  <div className="max-w-xs">
+                    <Label htmlFor="cr-btn">Button text <span className="font-normal text-slate-400">(max 20 characters)</span></Label>
+                    <Input id="cr-btn" maxLength={20} value={form.button_label} onChange={(e) => set("button_label", e.target.value)} />
+                  </div>
+                  <p className="text-xs text-slate-400">We check up to 3 times, then stop. The person can also reply with any message instead of tapping the button.</p>
+                </div>
+              )}
+
+              <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Review</p>
+                <dl className="mt-3 grid gap-2.5 text-sm">
+                  {[
+                    ["Post", selectedMedia ? (selectedMedia.caption.split("\n")[0].slice(0, 50) || "Selected reel") : form.media_id ? "Selected reel" : "All reels & posts"],
+                    ["Triggers", allKeywords.length ? allKeywords.join(", ") : "Any comment"],
+                    ["Public reply", firstReply],
+                    ["Follow first", form.require_follow ? "Yes" : "No"],
+                  ].map(([k, v]) => (
+                    <div key={k} className="flex gap-3"><dt className="w-24 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 flex-1 truncate font-medium text-slate-800">{v}</dd></div>
+                  ))}
+                </dl>
+              </div>
+            </div>
+          )}
+
+          {error && <div className="mt-5"><FieldError>{error}</FieldError></div>}
+
+          <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-5">
+            <Button variant="secondary" onClick={() => goTo(step - 1)} disabled={step === 0 || saving}>← Back</Button>
+            {last
+              ? <Button loading={saving} onClick={save}>Save rule</Button>
+              : <Button onClick={() => goTo(step + 1)}>Next →</Button>}
           </div>
         </Card>
+
+        {/* Live preview */}
+        <div className="lg:sticky lg:top-24">
+          <Card className="p-4">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-slate-400">Live preview</p>
+            <div className="flex flex-col gap-3 text-sm">
+              <div className="rounded-xl bg-slate-50 p-3">
+                <p className="text-xs font-semibold text-slate-500">1. Customer comments</p>
+                <p className="mt-1 text-slate-800">{sampleComment}</p>
+                <p className="mt-2 border-l-2 border-slate-200 pl-3 text-slate-600"><span className="text-xs font-semibold text-slate-500">2. You reply:</span><br />{firstReply}</p>
+              </div>
+              <div className="rounded-xl bg-indigo-50 p-3">
+                <p className="text-xs font-semibold text-indigo-600">3. Private DM</p>
+                <p className="mt-1 whitespace-pre-wrap text-slate-800">{firstDm || "Your details will appear here."}</p>
+                {form.require_follow && (
+                  <span className="mt-2 inline-block rounded-full border border-indigo-300 bg-white px-3 py-1 text-xs font-semibold text-indigo-700">{form.button_label || "I'm following ✅"}</span>
+                )}
+              </div>
+              {form.require_follow && (
+                <div className="rounded-xl bg-emerald-50 p-3">
+                  <p className="text-xs font-semibold text-emerald-700">4. After they follow</p>
+                  <p className="mt-1 whitespace-pre-wrap text-slate-800">{form.dm_text || "Your details will appear here."}</p>
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
       </div>
     </div>
   );
