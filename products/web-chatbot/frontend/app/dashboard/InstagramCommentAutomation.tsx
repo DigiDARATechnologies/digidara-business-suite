@@ -136,7 +136,7 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
               <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-slate-100">
                 {rule.media_thumbnail
                   // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={rule.media_thumbnail} alt="" className="h-full w-full object-cover" />
+                  ? <img src={rule.media_thumbnail} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />
                   : <span className="flex h-full w-full items-center justify-center text-xs font-medium text-slate-400">All posts</span>}
               </div>
               <div className="min-w-0 flex-1">
@@ -289,7 +289,7 @@ function RuleEditor({
                     >
                       {m.thumbnail
                         // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={m.thumbnail} alt="" className="h-full w-full object-cover" />
+                        ? <img src={m.thumbnail} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} className="h-full w-full object-cover" />
                         : <span className="flex h-full items-center justify-center text-xs text-slate-400">No preview</span>}
                       {m.type === "REELS" && <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[10px] font-semibold text-white">Reel</span>}
                     </button>
