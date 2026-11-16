@@ -46,7 +46,12 @@ from app.services.tamil_register import tamil_register_instruction
 
 load_dotenv(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env")), override=True)
 
-api_key = os.getenv("GROQ_API_KEY") or "mock_key_placeholder"
+# 16 Nov 2026: Groq's on-demand tier kept hitting its rate limit (429) and its
+# output limit on long Tamil calls, which left call 490 (Gia, 8.5 min) without
+# a summary or lead score and made the Playground unreliable. OpenAI is now
+# the only provider; set VOICE_AI_USE_GROQ=1 to opt back in to Groq.
+USE_GROQ = (os.getenv("VOICE_AI_USE_GROQ") or "").strip().lower() in {"1", "true", "yes", "on"}
+api_key = (os.getenv("GROQ_API_KEY") if USE_GROQ else None) or "mock_key_placeholder"
 _is_mock = api_key == "mock_key_placeholder"
 
 # Fast model for live-call turns (latency-critical), heavier model only for
@@ -383,7 +388,7 @@ def analyze_conversation(conversation_text: str, call_date: Optional[datetime.da
                 "model": model,
                 "messages": messages,
                 "temperature": 0.1,
-                "max_tokens": 1800,
+                "max_tokens": 3000,
                 "response_format": {"type": "json_object"},
             },
         )

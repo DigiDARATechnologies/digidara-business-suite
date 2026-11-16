@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional
 
 from groq import Groq
 
-from app.services.groq_service import ANALYSIS_MODEL, api_key
+from app.services.groq_service import ANALYSIS_MODEL, api_key  # placeholder unless VOICE_AI_USE_GROQ=1
 
 client = Groq(api_key=api_key) if api_key and api_key != "mock_key_placeholder" else None
 

@@ -5,6 +5,7 @@ import re
 import httpx
 from pydantic import BaseModel
 
+from app.services import groq_service
 from app.services.groq_service import generate_response
 from app.services.campaign_service import get_campaign_prompt
 from app.services.conversation_service import save_conversation
@@ -110,7 +111,7 @@ def _hot_lead_count(cursor, tenant_id: int) -> int:
     return int((cursor.fetchone() or {}).get("total") or 0)
 
 def _dashboard_reply(prompt: str, question: str) -> str:
-    if os.getenv("GROQ_API_KEY"):
+    if groq_service.client is not None:
         return generate_response(prompt, question)
     api_key=os.getenv("OPENAI_API_KEY","")
     if not api_key: return "The dashboard assistant needs OPENAI_API_KEY or GROQ_API_KEY to answer questions."
@@ -126,9 +127,8 @@ def _dashboard_reply(prompt: str, question: str) -> str:
 
 
 def _record_chat_usage(db, tenant_id: int, operation: str, resource_id: str | None = None) -> None:
-    groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
     openai_key = (os.getenv("OPENAI_API_KEY") or "").strip()
-    if groq_key and groq_key != "mock_key_placeholder":
+    if groq_service.client is not None:
         provider = "groq"
     elif openai_key:
         provider = "openai"
@@ -201,7 +201,7 @@ def _assistant_prompt(user: dict, allow_personal: bool, page: str | None) -> str
 def _assistant_completion(messages: list[dict]) -> dict:
     """One chat-completions round with tools (OpenAI first, Groq's compatible API as fallback)."""
     openai_key = (os.getenv("OPENAI_API_KEY") or "").strip()
-    groq_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    groq_key = (os.getenv("GROQ_API_KEY") or "").strip() if groq_service.USE_GROQ else ""
     if openai_key:
         url, key = "https://api.openai.com/v1/chat/completions", openai_key
         model = (os.getenv("OPENAI_ASSISTANT_MODEL") or "gpt-4.1-mini").strip()

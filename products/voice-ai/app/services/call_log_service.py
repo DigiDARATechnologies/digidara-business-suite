@@ -481,7 +481,25 @@ def finalize_call_log(
             effective_qualification = qualification if qualification != "unqualified" else lead_fields.get("qualification", "unqualified")
             effective_score = lead_score if lead_score is not None else lead_fields.get("lead_score", 0)
 
+            # Call 490 (16 Nov 2026): the summary pass failed, so the call kept
+            # lead_score NULL / "unqualified" although this pass rated it warm.
+            if lead_score is None and lead_fields.get("requirement"):
+                try:
+                    extracted_score = int(lead_fields.get("lead_score") or 0)
+                    extracted_tier = lead_fields.get("qualification") or "unqualified"
+                    cursor.execute(
+                        "UPDATE call_logs SET lead_score=%s, qualification=%s WHERE id=%s AND lead_score IS NULL",
+                        (extracted_score, extracted_tier, log["id"]),
+                    )
+                    conn.commit()
+                    effective_score, effective_qualification = extracted_score, extracted_tier
+                except Exception as db_err:
+                    print(f"[finalize_call_log] Failed to copy extracted lead score: {db_err}")
+
             try:
+                # Finalisation can run twice for one call (hangup + stream end);
+                # keep one row per call, the latest.
+                cursor.execute("DELETE FROM lead_qualifications WHERE call_log_id=%s", (log["id"],))
                 cursor.execute("""
                     INSERT INTO lead_qualifications
                       (call_log_id, customer_id, extracted_name, extracted_phone,
