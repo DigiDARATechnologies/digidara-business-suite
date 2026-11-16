@@ -121,6 +121,7 @@ class SearchNumbersTests(unittest.TestCase):
             country_iso="IN", type="fixed", city="Bangalore", limit=10,
         )
         self.assertEqual(results[0]["number"], "918031452648")
+        self.assertNotIn("monthly_rental_rate", results[0])
 
 
 class EnsureSubaccountTests(unittest.TestCase):

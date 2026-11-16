@@ -269,7 +269,6 @@ def search_numbers(prefix: str, limit: int = 10) -> list[dict]:
             "number": n.number,
             "city": getattr(n, "city", None),
             "region": getattr(n, "region", None),
-            "monthly_rental_rate": getattr(n, "monthly_rental_rate", None),
             "voice_rate": getattr(n, "voice_rate", None),
         }
         for n in results
