@@ -250,7 +250,7 @@ function RuleEditor({
       media_permalink: m?.permalink ?? null,
       media_caption: m?.caption ?? null,
       media_thumbnail: m?.thumbnail ?? null,
-      name: f.name || (m?.caption ? m.caption.split("\n")[0].slice(0, 60) : ""),
+      name: f.name || (m?.caption ? m.caption.split("\n")[0].replace(/[*_#`]/g, "").trim().slice(0, 60) : ""),
     }));
   }
 
@@ -539,6 +539,31 @@ function RuleEditor({
             </div>
           </Card>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Announcement card on the Overview page: "Coming soon" until the feature is switched on for this account. */
+export function CommentAutomationPromo({ enabled, hasInstagram, onOpen }: { enabled: boolean; hasInstagram: boolean; onOpen: () => void }) {
+  return (
+    <div className="relative overflow-hidden rounded-3xl border border-pink-200 bg-gradient-to-r from-pink-50 via-white to-indigo-50 p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-center gap-4">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-500 to-fuchsia-600 text-white shadow-lg shadow-pink-500/25">
+          <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M7 8h10M7 12h6m-6 8l-3 1.5V6a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H7z" /></svg>
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-bold text-slate-900">Instagram comment automation</h3>
+            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${enabled ? "bg-emerald-100 text-emerald-700" : "bg-fuchsia-100 text-fuchsia-700"}`}>{enabled ? "New" : "Coming soon"}</span>
+          </div>
+          <p className="mt-0.5 text-sm text-slate-500">
+            {enabled
+              ? "Reply to comments on your reels and send the details privately, with an optional follow-first step."
+              : "Soon your AI will reply to comments on your reels and send people the details in a private message. We will switch it on for you as soon as Instagram approves it."}
+          </p>
+        </div>
+        {hasInstagram && <Button variant="secondary" onClick={onOpen}>{enabled ? "Set it up" : "Open Instagram"}</Button>}
       </div>
     </div>
   );

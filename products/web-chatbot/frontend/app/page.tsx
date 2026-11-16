@@ -9,6 +9,7 @@ import { FAQS, USE_CASES } from "../lib/content";
 import { UseCaseIcon } from "../components/marketing/icons";
 import { SiteNavbar } from "../components/SiteNavbar";
 import { SuiteSection } from "../components/marketing/SuitePromo";
+import { CommentAutomationSection } from "../components/marketing/CommentAutomationSection";
 import {
   AutomationCards, ChatMockup, FaqList, FinalCta, GRADIENT_TEXT, HeroGlow, Icon, MarketingFooter, PRIMARY_BTN, SECONDARY_BTN, SectionHeading,
 } from "../components/marketing/parts";
@@ -145,6 +146,9 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* ── Instagram comment automation (coming soon) ── */}
+      <CommentAutomationSection />
 
       {/* ── What you get back (bold band) ── */}
       <section id="outcomes" className="zl-band zl-dark relative z-10 py-24">

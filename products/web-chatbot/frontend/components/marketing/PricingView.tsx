@@ -156,10 +156,12 @@ export function PricingView() {
               <tbody key={g.group}>
                 <tr><th colSpan={7} scope="colgroup" className="bg-indigo-500/5 px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-indigo-800">{g.group}</th></tr>
                 {g.rows.map((r) => (
-                  <tr key={r.label} className="border-t border-line">
-                    <th scope="row" className="px-6 py-4 font-medium text-fg">
+                  <tr key={r.label} className={`border-t border-line ${r.highlight ? "bg-gradient-to-r from-pink-500/[0.07] via-fuchsia-500/[0.05] to-indigo-500/[0.07]" : ""}`}>
+                    <th scope="row" className={`px-6 py-4 ${r.highlight ? "text-lg font-extrabold text-fg" : "font-medium text-fg"}`}>
                       {r.label}
-                      {r.hint && <span className="mt-0.5 block text-xs font-normal text-fg-3">{r.hint}</span>}
+                      {r.hint && (r.highlight
+                        ? <span className="mt-1.5 block text-base font-extrabold leading-snug text-fuchsia-700">{r.hint}</span>
+                        : <span className="mt-0.5 block text-xs font-normal text-fg-3">{r.hint}</span>)}
                     </th>
                     {([r.trial, r.starter, r.pro, r.social, r.flex, r.premium] as (string | boolean)[]).map((v, i) => (
                       <td key={i} className="px-4 py-4 text-center"><Cell v={v} /></td>

@@ -20,6 +20,7 @@ import LeadsView from "./LeadsView";
 import CrmConnectionView from "./CrmConnectionView";
 import InstagramCommentAutomation, { CommentAutomationComingSoon } from "./InstagramCommentAutomation";
 import { getCommentAutomationStatus } from "../../lib/instagramComments";
+import { CommentAutomationPromo } from "./InstagramCommentAutomation";
 import { AutomationLockup } from "../../components/AutomationLockup";
 import "./dash.css";
 import { SuiteDashboardCard, SUITE_PROMOS } from "../../components/marketing/SuitePromo";
@@ -308,7 +309,7 @@ export default function DashboardPage() {
           </button>
           <nav className={`dz-group-body mb-4 flex flex-col gap-1 ${groups.automations ? "" : "hidden"}`}>
             {NAV_ITEMS.map((item) => {
-              const active = view === "channels" && activeChannel === item.value;
+              const active = view === "channels" && activeChannel === item.value && !(item.value === "instagram" && igTab === "comments" && instagramAgent);
               const mine   = agents.filter(a => a.channel === item.value);
               const status = channelStatus(mine);
               return (
@@ -338,6 +339,29 @@ export default function DashboardPage() {
                 </button>
               );
             })}
+            {/* Comment automation lives inside Instagram; this entry makes it visible and one click away. */}
+            <button
+              type="button"
+              onClick={() => { goToChannel("instagram"); setIgTab("comments"); }}
+              title="Comment Automation"
+              aria-current={view === "channels" && activeChannel === "instagram" && igTab === "comments" && instagramAgent ? "page" : undefined}
+              className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-all duration-200 ${
+                view === "channels" && activeChannel === "instagram" && igTab === "comments" && instagramAgent
+                  ? "border-indigo-400/40 bg-gradient-to-r from-indigo-600/35 to-fuchsia-600/15 text-white shadow-lg shadow-indigo-900/30"
+                  : "border-white/5 bg-white/[0.03] text-white/70 hover:border-white/15 hover:bg-white/[0.07] hover:text-white"
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-pink-500 to-fuchsia-600 text-white shadow-md">
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7 8h10M7 12h6m-6 8l-3 1.5V6a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H7z" /></svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold leading-snug text-white">Comment Automation</span>
+                <span className="mt-0.5 flex items-center gap-1.5 text-xs font-medium">
+                  <span className={`rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${commentsEnabled ? "bg-emerald-400/20 text-emerald-300" : "bg-fuchsia-400/20 text-fuchsia-200"}`}>{commentsEnabled ? "New" : "Soon"}</span>
+                  <span className="text-white/45">Reel comments → DMs</span>
+                </span>
+              </span>
+            </button>
           </nav>
 
           <button type="button" onClick={() => toggleGroup("suite")} aria-expanded={groups.suite} className="dz-group-head">
@@ -504,6 +528,11 @@ export default function DashboardPage() {
           {view === "overview" ? (
             <>
               <SetupAttention agents={agents} onContinue={openAgentStep} />
+              <CommentAutomationPromo
+                enabled={commentsEnabled === true}
+                hasInstagram={Boolean(instagramAgent)}
+                onOpen={() => { goToChannel("instagram"); setIgTab(commentsEnabled ? "comments" : "dm"); }}
+              />
               <OverviewView token={token} email={user?.email} refreshKey={refreshKey} onOpenBilling={() => setView("billing")} />
               <SuiteDashboardCard />
             </>

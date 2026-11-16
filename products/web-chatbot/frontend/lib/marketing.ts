@@ -121,6 +121,7 @@ export const AUTOMATIONS: Automation[] = [
     features: [
       { title: "Replies in seconds", text: "Your AI assistant answers DMs from your own knowledge, all day." },
       { title: "No Facebook Page needed", text: "Connect your Professional Instagram account directly." },
+      { title: "Reel comments to DMs (coming soon)", text: "Reply to comments on your reels and send the details privately, with an optional follow-first step." },
       { title: "DMs become leads", text: "Name, phone and email are collected in the chat and checked before saving." },
       { title: "Hot, Warm or Cold", text: "Leads are scored with a short summary so you call the right people first." },
       { title: "Hand over in one click", text: "Take over any chat from the dashboard and the AI steps aside." },
@@ -141,6 +142,7 @@ export const AUTOMATIONS: Automation[] = [
     faqs: [
       { q: "What do I need to connect Instagram?", a: "A Professional (Business or Creator) Instagram account. You log in and allow access to read and reply to your messages." },
       { q: "Do I need a Facebook Page?", a: "No. You connect your Instagram account directly." },
+      { q: "Can the AI reply to comments on my reels?", a: "This is coming soon. You will pick a reel, add trigger words and write the details to send. Matching comments get a public reply and a private message, and you can ask people to follow you first. It is included with Instagram AI Automation, with no extra charge beyond your normal AI tokens." },
       { q: "Can I take over a conversation?", a: "Yes. Open it in your dashboard, reply yourself, and the AI stays quiet until you hand it back." },
       { q: "Is there a time limit for replies?", a: "Instagram allows replies within 24 hours of the customer's last message, and the dashboard tells you when that window has closed." },
     ],
