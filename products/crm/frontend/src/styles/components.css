@@ -442,6 +442,7 @@
 .badge.teal { background: var(--teal-light); color: #0a7168; }
 .badge.amber { background: var(--amber-light); color: var(--amber); }
 .badge.red { background: var(--red-light); color: var(--red); }
+.badge.gray { background: var(--surface2); color: var(--text2); }
 
 .tabs {
   display: flex;
@@ -3998,6 +3999,22 @@ input:focus, select:focus, textarea:focus { background: var(--surface-raised); }
 .next-action p { margin: 5px 0 0; color: var(--text); }
 .customer-section h3 { margin: 8px 0 2px; color: var(--ink); font-size: 14px; }
 .customer-note-form { margin-top: 10px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+.release-notes-page { max-width: 980px; margin-inline: auto; }
+.release-notes-heading { display: grid; gap: 8px; padding: 28px; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(135deg, var(--surface-raised), var(--primary-light)); }
+.release-notes-heading > span { display: flex; align-items: center; gap: 7px; color: var(--primary); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .1em; }
+.release-notes-heading h1, .release-notes-heading p { margin: 0; }
+.release-notes-heading h1 { color: var(--ink); font-size: clamp(28px, 4vw, 42px); }
+.release-notes-heading p { color: var(--text2); }
+.release-notes-list { display: grid; gap: 16px; }
+.release-notes-list article { padding: 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-soft); }
+.release-notes-list time { color: var(--primary); font-size: 11px; font-weight: 900; }
+.release-notes-list h2 { margin: 7px 0 14px; color: var(--ink); font-size: 20px; }
+.release-notes-list ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.release-notes-list li { display: flex; align-items: flex-start; gap: 9px; color: var(--text2); line-height: 1.5; }
+.release-notes-list li svg { flex: 0 0 auto; margin-top: 2px; color: var(--teal); }
+.release-notes-support { color: var(--text2); text-align: center; }
+.release-notes-support a { color: var(--primary); font-weight: 900; }
 
 .task-page-head, .calendar-page-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 21px 23px; border: 1px solid var(--border); border-left: 4px solid var(--gold); border-radius: 10px; background: linear-gradient(135deg, var(--surface-raised), var(--surface-tint)); }
 .task-page-head > div > span, .calendar-page-head > div > span { color: var(--amber); font-size: 10px; font-weight: 900; letter-spacing: .12em; }

@@ -13,6 +13,7 @@ const Communication = lazy(() => import("./pages/Communication.jsx"));
 const ConnectedProducts = lazy(() => import("./pages/ConnectedProducts.jsx"));
 const ContactSupport = lazy(() => import("./pages/ContactSupport.jsx"));
 const HelpCenter = lazy(() => import("./pages/HelpCenter.jsx"));
+const ReleaseNotes = lazy(() => import("./pages/ReleaseNotes.jsx"));
 const Customers = lazy(() => import("./pages/Customers.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const Employees = lazy(() => import("./pages/Employees.jsx"));
@@ -125,6 +126,7 @@ export default function App() {
           <Route path="/connected-products" element={<PrivateRoute page="settings"><ConnectedProducts /></PrivateRoute>} />
           <Route path="/contact-support" element={<PrivateRoute><ContactSupport /></PrivateRoute>} />
           <Route path="/help-center" element={<PrivateRoute><HelpCenter /></PrivateRoute>} />
+          <Route path="/release-notes" element={<PrivateRoute><ReleaseNotes /></PrivateRoute>} />
           <Route path="/communication/whatsapp" element={<PrivateRoute page="whatsapp_messages"><WhatsAppMessages /></PrivateRoute>} />
           <Route path="/reports" element={<PrivateRoute page="reports"><Reports /></PrivateRoute>} />
           <Route path="/employees" element={<PrivateRoute page="employees"><Employees /></PrivateRoute>} />

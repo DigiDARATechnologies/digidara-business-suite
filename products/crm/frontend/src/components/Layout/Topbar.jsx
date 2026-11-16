@@ -25,6 +25,7 @@ const titles = {
   "connected-products": ["Connected Products", "Connect Voice AI and Automation workspaces to your CRM"],
   "contact-support": ["Contact support", "Get help from the DigiDARA support team"],
   "help-center": ["Help center", "Guides for every CRM page and workflow"],
+  "release-notes": ["Release notes", "The latest CRM improvements and fixes"],
   whatsapp: ["WhatsApp messages", "Read bot conversations and AI summaries by contact"],
   reports: ["Reports", "Conversion, demand, sources and team accountability"],
   employees: ["Employees", "Team access, departments and permissions"],
@@ -326,7 +327,7 @@ export default function Topbar({ onMenuClick, navigationOpen = false }) {
             {helpOpen && <div className="account-help-menu" role="menu" aria-label="Help menu">
               <Link to="/help-center" role="menuitem"><IconLifebuoy size={18} /><span>Help Center</span></Link>
               <button type="button" role="menuitem" onClick={() => { setAccountOpen(false); setHelpOpen(false); window.dispatchEvent(new CustomEvent("crm:restart-tour")); }}><IconRefresh size={18} /><span>Restart tour</span></button>
-              <Link to="/support" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
+              <Link to="/release-notes" role="menuitem"><IconNotes size={18} /><span>Release Notes</span></Link>
               <div className="account-menu-divider" />
               <Link to="/contact-support" role="menuitem"><IconMail size={18} /><span>Contact Support</span></Link>
               <button type="button" role="menuitem" onClick={() => { setAccountOpen(false); setHelpOpen(false); setLegalPolicy("terms"); }}><IconFileDescription size={18} /><span>Terms of Service</span></button>
