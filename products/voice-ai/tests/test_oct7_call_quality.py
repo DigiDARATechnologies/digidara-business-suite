@@ -68,7 +68,8 @@ class SingleCourseTests(unittest.TestCase):
         source = inspect.getsource(policy)
         self.assertIn("talk only about that", source)
         self.assertIn("Asked about one product or service? Discuss only it.", policy.build_english_language_policy())
-        self.assertIn("மத்த courses list பண்ணாதே", source)
+        self.assertIn("மத்தவற்றை list பண்ணாதே", source)
+        self.assertNotIn("மத்த courses list", source)
 
 
 class InterruptedTranscriptTests(unittest.TestCase):

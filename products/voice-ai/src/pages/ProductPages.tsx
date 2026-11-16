@@ -127,9 +127,9 @@ export function CampaignBuilder() {
         <article className="panel">
           <h2>Prompt checklist</h2>
           <p className="text-sm text-slate-500">
-            AI disclosure, Tamil/English delivery, factual safeguards and the course/internship/project sales flow are
-            applied automatically. Add this campaign&apos;s objective, special offer facts and desired closing action
-            without inventing fees or guarantees.
+            AI disclosure, Tamil/English delivery, factual safeguards and a polite follow-up flow are applied
+            automatically. Add this campaign&apos;s objective, special offer facts and desired closing action
+            without inventing prices or guarantees.
           </p>
           <p className="text-sm text-slate-500 mt-2">
             {direction === "outbound"
