@@ -2,7 +2,7 @@
 // and exclude 18% GST. If the backend prices change, change them here too.
 
 export const GST_NOTE = "Prices exclude 18% GST";
-export const TRIAL = { days: 14, tokens: "600K" };
+export const TRIAL = { days: 14, tokens: "300K" };
 export const EXTRA_CHANNEL = { price: "₹199", unit: "/month per channel" };
 
 export type PlanInfo = {
@@ -36,7 +36,7 @@ export const TOKEN_PACKS = [
 export type CompareRow = { label: string; hint?: string; highlight?: boolean; trial: string | boolean; starter: string | boolean; pro: string | boolean; social: string | boolean; flex: string | boolean; premium: string | boolean };
 export const COMPARE: {group: string; rows: CompareRow[]}[] = [
  {group:"Usage",rows:[
-  {label:"AI tokens per month",trial:"600K / 14 days",starter:"3M",pro:"12M",social:"20M",flex:"20M",premium:"40M"},
+  {label:"AI tokens per month",trial:"300K / 14 days",starter:"3M",pro:"12M",social:"20M",flex:"20M",premium:"40M"},
   {label:"Knowledge documents",trial:"10",starter:"5",pro:"10",social:"25",flex:"25",premium:"Unlimited"},
  ]},
  {group:"Platforms",rows:[
@@ -53,7 +53,7 @@ export const COMPARE: {group: string; rows: CompareRow[]}[] = [
 ];
 
 export const PRICING_FAQS = [
-  { q: "Is there a free trial?", a: "Yes. Every new account gets a 14-day free trial with 600K AI tokens and Pro-plan limits. No credit card is needed." },
+  { q: "Is there a free trial?", a: "Yes. Every new account gets a 14-day free trial with 300K AI tokens and Pro-plan limits. No credit card is needed." },
   { q: "What is an AI token, and how many will I use?", a: "Tokens are what your AI replies use. One reply typically uses a few thousand tokens, depending on how much knowledge you add. Your own replies, and the time an agent is paused, cost nothing." },
   { q: "What happens if I run out of tokens in a month?", a: "You are warned as tokens run low. If they run out, the AI stops answering until you buy a token pack or your plan tokens reset on the 1st. Leads are still captured." },
   { q: "Do token packs expire?", a: "No. Packs are one-time top-ups held on your account. They are used only after your plan's monthly tokens run out." },

@@ -16,7 +16,7 @@ which is what Razorpay expects, and exclude GST.
 
 TRIAL_DAYS = 14
 # Plan tokens for the 14-day trial (Pro limits).
-TRIAL_PLAN_TOKENS = 600_000
+TRIAL_PLAN_TOKENS = 300_000
 # New tenants start with no pack tokens; the trial is TRIAL_PLAN_TOKENS instead.
 TRIAL_TOKENS = 0
 
