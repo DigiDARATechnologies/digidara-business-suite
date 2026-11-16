@@ -101,6 +101,7 @@ export default function AIChat() {
   const [renaming, setRenaming] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [conversationBusy, setConversationBusy] = useState(false);
+  const scrollRef = useRef(null);
   const endRef = useRef(null);
   const composerRef = useRef(null);
   const navigationVersionRef = useRef(0);
@@ -144,7 +145,12 @@ export default function AIChat() {
   }, [activeId]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const scrollArea = scrollRef.current;
+    if (!scrollArea) return;
+    const frame = window.requestAnimationFrame(() => {
+      scrollArea.scrollTo({ top: scrollArea.scrollHeight, behavior: asking ? "smooth" : "auto" });
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [messages, asking]);
 
   useEffect(() => {
@@ -333,7 +339,7 @@ export default function AIChat() {
         <button className="ai-header-new" type="button" onClick={newChat}><IconPlus size={17} /><span>New chat</span></button>
       </header>
 
-      <section className="ai-chat-scroll">
+      <section className="ai-chat-scroll" ref={scrollRef}>
         {!activeId && !messages.length && !pendingPrompt && <div className="ai-chat-welcome">
           <div className="ai-welcome-orb"><IconSparkles size={28} /></div>
           <span>Secure CRM business assistant</span>
