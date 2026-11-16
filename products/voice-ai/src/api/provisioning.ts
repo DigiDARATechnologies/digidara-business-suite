@@ -31,7 +31,6 @@ export interface AvailableNumber {
   number: string;
   city: string | null;
   region: string | null;
-  monthly_rental_rate: string | null;
   voice_rate: string | null;
 }
 

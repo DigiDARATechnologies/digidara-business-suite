@@ -288,9 +288,6 @@ function NumberPicker({ complianceApplicationId }: { complianceApplicationId: st
                     onChange={() => setSelectedNumber(entry.number)}
                   />
                   <span className="number-option-value">{entry.number}</span>
-                  {entry.monthly_rental_rate && (
-                    <span className="number-option-rate">₹{entry.monthly_rental_rate}/mo</span>
-                  )}
                 </label>
               ))}
             </div>
