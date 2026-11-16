@@ -167,4 +167,13 @@ function MessagePreview({ message, customer }) {
 }
 function personalize(message, customer) { return message.replaceAll("{name}", customer.name || "").replaceAll("{phone}", customer.phone || "").replaceAll("{email}", customer.email || "").replaceAll("{service}", customer.service || ""); }
 function statusTone(status) { return ["delivered", "read"].includes(status) ? "teal" : status === "failed" ? "red" : "amber"; }
-function formatDateTime(value) { return value ? new Date(value).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-"; }
+function formatDateTime(value) {
+  if (!value) return "-";
+  // CRM timestamps are stored as UTC but the API serializes them without a
+  // timezone suffix. Tell the browser they are UTC before displaying IST.
+  const timestamp = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
+  const parsed = new Date(timestamp);
+  return Number.isNaN(parsed.getTime()) ? "-" : parsed.toLocaleString("en-IN", {
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata",
+  });
+}
