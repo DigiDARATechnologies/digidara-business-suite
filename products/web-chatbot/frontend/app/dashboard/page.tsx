@@ -344,29 +344,39 @@ export default function DashboardPage() {
                 </button>
               );
             })}
-            {/* Comment automation lives inside Instagram; this entry makes it visible and one click away. */}
-            <button
-              type="button"
-              onClick={() => { goToChannel("instagram"); setIgTab("comments"); }}
-              title="Comment Automation"
-              aria-current={commentsTabOpen ? "page" : undefined}
-              className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-all duration-200 ${
-                commentsTabOpen
-                  ? "border-indigo-400/40 bg-gradient-to-r from-indigo-600/35 to-fuchsia-600/15 text-white shadow-lg shadow-indigo-900/30"
-                  : "border-white/5 bg-white/[0.03] text-white/70 hover:border-white/15 hover:bg-white/[0.07] hover:text-white"
-              }`}
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-pink-500 to-fuchsia-600 text-white shadow-md">
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7 8h10M7 12h6m-6 8l-3 1.5V6a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H7z" /></svg>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-bold leading-snug text-white">Comment Automation</span>
-                <span className="mt-0.5 flex items-center gap-1.5 text-xs font-medium">
-                  <span className={`text-[11px] font-extrabold uppercase tracking-wide ${commentsEnabled ? "text-emerald-300" : "text-fuchsia-300"}`}>{commentsEnabled ? "New" : "Soon"}</span>
-                  <span className="truncate text-white/45">· Reels &amp; posts</span>
-                </span>
-              </span>
-            </button>
+            {/* Comment-to-DM lives inside the Instagram and Messenger pages; one entry per channel keeps it visible and one click away. */}
+            {([
+              { channel: "instagram" as const, label: "Instagram" },
+              { channel: "messenger" as const, label: "Facebook" },
+            ]).map((c) => {
+              const open = commentsTabOpen && activeChannel === c.channel;
+              return (
+                <button
+                  key={c.channel}
+                  type="button"
+                  onClick={() => { goToChannel(c.channel); setIgTab("comments"); }}
+                  title={`Comment-to-DM on ${c.label}`}
+                  aria-current={open ? "page" : undefined}
+                  className={`group flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-all duration-200 ${
+                    open
+                      ? "border-indigo-400/40 bg-gradient-to-r from-indigo-600/35 to-fuchsia-600/15 text-white shadow-lg shadow-indigo-900/30"
+                      : "border-white/5 bg-white/[0.03] text-white/70 hover:border-white/15 hover:bg-white/[0.07] hover:text-white"
+                  }`}
+                >
+                  <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-pink-500 to-fuchsia-600 text-white shadow-md">
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7 8h10M7 12h6m-6 8l-3 1.5V6a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H7z" /></svg>
+                    <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#1b2130]"><ChannelIcon channel={c.channel} className="h-3.5 w-3.5" /></span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold leading-snug text-white">Comment-to-DM</span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-xs font-medium">
+                      <span className="truncate text-white/55">{c.label}</span>
+                      <span className={`shrink-0 text-[11px] font-extrabold uppercase tracking-wide ${commentsEnabled ? "text-emerald-300" : "text-fuchsia-300"}`}>{commentsEnabled ? "New" : "Soon"}</span>
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
           </nav>
 
           <button type="button" onClick={() => toggleGroup("suite")} aria-expanded={groups.suite} className="dz-group-head">
@@ -582,7 +592,7 @@ export default function DashboardPage() {
               {([
                 { key: "dm" as const, title: "DM Automation", sub: commentChannel === "messenger" ? "AI replies to your Messenger messages" : "AI replies to your Instagram messages", badge: null,
                   icon: "M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z" },
-                { key: "comments" as const, title: "Comment Automation", sub: commentChannel === "messenger" ? "Reply to post comments and message the details" : "Reply to reel comments and DM the details", badge: commentsEnabled === false ? "Soon" : "New",
+                { key: "comments" as const, title: "Comment-to-DM", sub: commentChannel === "messenger" ? "Reply to post comments and message the details" : "Reply to reel comments and DM the details", badge: commentsEnabled === false ? "Soon" : "New",
                   icon: "M7 8h10M7 12h6m-6 8l-3 1.5V6a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H7z" },
               ]).map((t) => {
                 const active = igTab === t.key;

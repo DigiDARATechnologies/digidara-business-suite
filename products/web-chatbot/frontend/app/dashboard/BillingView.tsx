@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import BillingPlatformDialog from "../../components/BillingPlatformDialog";
+import { PlansCompare } from "../../components/marketing/PlansCompare";
 import { ChannelIcon, Spinner } from "../../components/ui";
 import { EmptyNote, Glass, Panel, RangeSelect, Ring } from "../../components/dashboard/charts";
 import {
@@ -249,6 +250,15 @@ export default function BillingView({
             );
           })}
         </div>
+      </div>
+
+      {/* ── Compare plans ── */}
+      <div>
+        <div className="mb-4">
+          <h3 className="text-base font-bold text-fg">Compare plans</h3>
+          <p className="text-xs text-fg-3">Plans differ by AI tokens, platforms and knowledge documents.{billing.subscription_status === "active" ? " Your current plan is highlighted." : ""}</p>
+        </div>
+        <PlansCompare currentPlan={billing.subscription_status === "active" ? billing.plan : null} />
       </div>
 
       {/* ── Extra channel add-on ── */}

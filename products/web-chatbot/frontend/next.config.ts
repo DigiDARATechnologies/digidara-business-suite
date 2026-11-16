@@ -21,7 +21,7 @@ const CSP = [
   "script-src 'self' 'unsafe-inline' https://connect.facebook.net https://checkout.razorpay.com",
   "style-src 'self' 'unsafe-inline'",
   // blob: lets the Conversations page show customers' pictures, which it fetches with the login token.
-  // cdninstagram.com / fbcdn.net serve the reel and post thumbnails in Comment Automation's reel picker.
+  // cdninstagram.com / fbcdn.net serve the reel and post thumbnails in Comment-to-DM's reel picker.
   "img-src 'self' data: blob: https://*.razorpay.com https://*.cdninstagram.com https://*.fbcdn.net",
   "font-src 'self' data:",
   `connect-src 'self' ${API_ORIGIN} https://graph.facebook.com https://*.facebook.com https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com`,

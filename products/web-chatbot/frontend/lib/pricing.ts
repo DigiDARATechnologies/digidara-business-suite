@@ -43,7 +43,7 @@ export const COMPARE: {group: string; rows: CompareRow[]}[] = [
   {label:"Included platforms",trial:"Choose any 2",starter:"Choose any 1",pro:"Choose any 2",social:"All 3 social",flex:"Choose any 3",premium:"All 4"},
   {label:"Website chat",trial:"If selected",starter:"If selected",pro:"If selected",social:false,flex:"If selected",premium:true},
   {label:"Extra platform add-on",trial:false,starter:true,pro:true,social:false,flex:true,premium:false},
-  {label:"Instagram & Facebook comment automation",highlight:true,hint:"Coming soon. Included with Instagram and Facebook Messenger automation at no extra charge.",trial:"Coming soon",starter:"Coming soon",pro:"Coming soon",social:"Coming soon",flex:"Coming soon",premium:"Coming soon"},
+  {label:"Comment-to-DM (Instagram & Facebook)",highlight:true,hint:"Coming soon. Included with Instagram and Facebook Messenger automation at no extra charge.",trial:"Coming soon",starter:"Coming soon",pro:"Coming soon",social:"Coming soon",flex:"Coming soon",premium:"Coming soon"},
  ]},
  {group:"Leads and control",rows:[
   {label:"Lead capture and summaries",trial:true,starter:true,pro:true,social:true,flex:true,premium:true},
@@ -57,7 +57,7 @@ export const PRICING_FAQS = [
   { q: "What is an AI token, and how many will I use?", a: "Tokens are what your AI replies use. One reply typically uses a few thousand tokens, depending on how much knowledge you add. Your own replies, and the time an agent is paused, cost nothing." },
   { q: "What happens if I run out of tokens in a month?", a: "You are warned as tokens run low. If they run out, the AI stops answering until you buy a token pack or your plan tokens reset on the 1st. Leads are still captured." },
   { q: "Do token packs expire?", a: "No. Packs are one-time top-ups held on your account. They are used only after your plan's monthly tokens run out." },
-  { q: "Does comment automation cost extra?", a: "No. Replying to comments on Instagram reels and Facebook Page posts is coming soon and will be included with Instagram AI Automation and Facebook Messenger AI Automation on every plan. You only use your normal AI tokens, and fixed-text replies to comments use none." },
+  { q: "Does Comment-to-DM cost extra?", a: "No. Replying to comments on Instagram reels and Facebook Page posts is coming soon and will be included with Instagram AI Automation and Facebook Messenger AI Automation on every plan. You only use your normal AI tokens, and fixed-text replies to comments use none." },
   { q: "Can I add a channel without upgrading?", a: "Yes. Add WhatsApp, Instagram or Messenger as an extra channel for ₹199 per month, on any plan." },
   { q: "How does billing work?", a: "Plans renew monthly and you can cancel any time; a cancelled plan stays active until the end of the billing period. Prices are in Indian rupees, exclude 18% GST, and are paid online." },
   { q: "Can I get a refund?", a: "See our Refund Policy for the details. Trial credits have no cash value and cannot be refunded." },

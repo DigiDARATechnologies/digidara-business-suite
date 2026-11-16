@@ -51,6 +51,26 @@ function timeAgo(iso: string): string {
   return `${Math.round(mins / 1440)}d ago`;
 }
 
+const PAGE_SIZE = 10;
+
+/** "Previous / Page 2 of 5 / Next" row; renders nothing when everything fits on one page. */
+function Pager({ page, total, onPage }: { page: number; total: number; onPage: (p: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (pages <= 1) return null;
+  const from = page * PAGE_SIZE + 1;
+  const to = Math.min(total, (page + 1) * PAGE_SIZE);
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500">
+      <span>Showing {from}–{to} of {total}</span>
+      <div className="flex items-center gap-2">
+        <Button variant="secondary" disabled={page === 0} onClick={() => onPage(page - 1)}>← Previous</Button>
+        <span className="px-1 font-medium text-slate-700">Page {page + 1} of {pages}</span>
+        <Button variant="secondary" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>Next →</Button>
+      </div>
+    </div>
+  );
+}
+
 export default function InstagramCommentAutomation({ token, agent, channel = "instagram" }: { token: string; agent: Agent; channel?: CommentChannel }) {
   const fb = channel === "messenger";
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -58,6 +78,9 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
   const [events, setEvents] = useState<CommentEvent[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"rules" | "activity">("rules");
+  const [rulePage, setRulePage] = useState(0);
+  const [eventPage, setEventPage] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -69,7 +92,7 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
       setEvents(e);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load comment automation.");
+      setError(err instanceof Error ? err.message : "Could not load Comment-to-DM.");
       setRules((prev) => prev ?? []);
     }
   }, [token, agent.id, channel, fb]);
@@ -91,6 +114,11 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
     catch (err) { setError(err instanceof Error ? err.message : "Could not delete the rule."); }
   }
 
+  const safeRulePage = Math.min(rulePage, Math.max(0, Math.ceil((rules?.length ?? 0) / PAGE_SIZE) - 1));
+  const safeEventPage = Math.min(eventPage, Math.max(0, Math.ceil(events.length / PAGE_SIZE) - 1));
+  const pagedRules = (rules ?? []).slice(safeRulePage * PAGE_SIZE, (safeRulePage + 1) * PAGE_SIZE);
+  const pagedEvents = events.slice(safeEventPage * PAGE_SIZE, (safeEventPage + 1) * PAGE_SIZE);
+
   if (draft) {
     return (
       <RuleEditor
@@ -106,7 +134,7 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-bold text-slate-900">Comment automation</h2>
+            <h2 className="font-bold text-slate-900">Comment-to-DM</h2>
             <p className="mt-1 max-w-xl text-sm text-slate-500">
               {fb ? "When someone comments on a post on your Page, reply under the comment and send them a private message with the details you wrote for that post." : "When someone comments on a reel or post, reply under the comment and send them a private DM with the details you wrote for that reel."}
             </p>
@@ -122,7 +150,19 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
         {error && <div className="mt-4"><FieldError>{error}</FieldError></div>}
       </Card>
 
-      {rules === null ? (
+      {/* Rules and Recent activity live in tabs, so activity is one click away instead of far down the page. */}
+      <div role="tablist" aria-label="Comment-to-DM" className="flex w-fit gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
+        {([["rules", `Rules${rules ? ` (${rules.length})` : ""}`], ["activity", `Recent activity${events.length ? ` (${events.length})` : ""}`]] as const).map(([key, label]) => (
+          <button
+            key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${tab === key ? "bg-indigo-600 text-white shadow" : "text-slate-600 hover:bg-slate-50"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "rules" && (rules === null ? (
         <div className="flex justify-center py-10 text-slate-400"><Spinner className="h-6 w-6" /></div>
       ) : rules.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
@@ -132,8 +172,9 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
-          {rules.map((rule) => (
+        <div>
+          <div className="flex flex-col gap-3">
+          {pagedRules.map((rule) => (
             <Card key={rule.id} className="flex flex-wrap items-center gap-4 p-4">
               <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-slate-100">
                 {rule.media_thumbnail
@@ -168,17 +209,21 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
               </div>
             </Card>
           ))}
+          </div>
+          <Pager page={safeRulePage} total={rules.length} onPage={setRulePage} />
         </div>
-      )}
+      ))}
 
-      <Card className="p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="font-bold text-slate-900">Recent activity</h3>
-          <Button variant="ghost" onClick={load}>Refresh</Button>
-        </div>
-        {events.length === 0 ? (
-          <p className="text-sm text-slate-400">Comments handled by your rules will appear here.</p>
-        ) : (
+      {tab === "activity" && (
+        <Card className="p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="font-bold text-slate-900">Recent activity</h3>
+            <Button variant="ghost" onClick={load}>Refresh</Button>
+          </div>
+          {events.length === 0 ? (
+            <p className="text-sm text-slate-400">Comments handled by your rules will appear here.</p>
+          ) : (
+            <>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
@@ -188,7 +233,7 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
                 </tr>
               </thead>
               <tbody>
-                {events.map((ev) => {
+                {pagedEvents.map((ev) => {
                   const st = EVENT_STATUS[ev.status] ?? { label: ev.status, tone: "bg-slate-100 text-slate-600" };
                   return (
                     <tr key={ev.id} className="border-b border-slate-50 align-top">
@@ -204,8 +249,11 @@ export default function InstagramCommentAutomation({ token, agent, channel = "in
               </tbody>
             </table>
           </div>
-        )}
-      </Card>
+              <Pager page={safeEventPage} total={events.length} onPage={setEventPage} />
+            </>
+          )}
+        </Card>
+      )}
     </div>
   );
 }
@@ -564,7 +612,7 @@ export function CommentAutomationPromo({ enabled, hasInstagram, onOpen }: { enab
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-bold text-slate-900">Instagram &amp; Facebook comment automation</h3>
+            <h3 className="font-bold text-slate-900">Comment-to-DM for Instagram &amp; Facebook</h3>
             <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${enabled ? "bg-emerald-100 text-emerald-700" : "bg-fuchsia-100 text-fuchsia-700"}`}>{enabled ? "New" : "Coming soon"}</span>
           </div>
           <p className="mt-0.5 text-sm text-slate-500">

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { COMPARE, EXTRA_CHANNEL, GST_NOTE, PLANS, PRICING_FAQS, TOKEN_PACKS, TRIAL } from "../../lib/pricing";
+import { EXTRA_CHANNEL, GST_NOTE, PLANS, PRICING_FAQS, TOKEN_PACKS, TRIAL } from "../../lib/pricing";
+import { PlansCompare } from "./PlansCompare";
 import { FaqList, FinalCta, GRADIENT_TEXT, HeroGlow, Icon, MarketingFooter } from "./parts";
 import { SiteNavbar } from "../SiteNavbar";
 
@@ -14,12 +15,6 @@ function Check({ className = "text-emerald-600" }: { className?: string }) {
       <Icon name="tick" className="h-3 w-3" />
     </span>
   );
-}
-
-function Cell({ v }: { v: string | boolean }) {
-  if (v === true) return <span className="mx-auto flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600" aria-label="Included"><Icon name="tick" className="h-3.5 w-3.5" /></span>;
-  if (v === false) return <span className="text-fg-3" aria-label="Not included">—</span>;
-  return <span className="font-semibold text-fg">{v}</span>;
 }
 
 export function PricingView() {
@@ -142,36 +137,7 @@ export function PricingView() {
       <section className="relative z-10 mx-auto max-w-6xl px-5 py-20 sm:px-8" aria-labelledby="compare-h">
         <h2 id="compare-h" className="text-center text-3xl font-extrabold tracking-tight text-fg sm:text-4xl">Compare plans</h2>
         <p className="mx-auto mt-3 max-w-xl text-center text-fg-2">Plans differ by AI tokens, selected platforms and knowledge documents. Website chat uses a platform slot when selected.</p>
-        <div className="mt-10 overflow-x-auto rounded-3xl border border-line bg-white shadow-card">
-          <table className="w-full min-w-[720px] border-collapse text-left text-[15px]">
-            <thead>
-              <tr className="border-b border-line bg-slate-50 text-center">
-                <th scope="col" className="px-6 py-5 text-left text-sm font-semibold text-fg-3"><span className="sr-only">Feature</span></th>
-                {["Free trial", "Starter", "Pro", "Social", "Flex", "Premium"].map((h) => (
-                  <th key={h} scope="col" className={`px-4 py-5 text-base font-bold ${h === "Pro" ? "text-indigo-700" : "text-fg"}`}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            {COMPARE.map((g) => (
-              <tbody key={g.group}>
-                <tr><th colSpan={7} scope="colgroup" className="bg-indigo-500/5 px-6 py-2.5 text-xs font-extrabold uppercase tracking-wider text-indigo-800">{g.group}</th></tr>
-                {g.rows.map((r) => (
-                  <tr key={r.label} className={`border-t border-line ${r.highlight ? "bg-gradient-to-r from-pink-500/[0.07] via-fuchsia-500/[0.05] to-indigo-500/[0.07]" : ""}`}>
-                    <th scope="row" className={`px-6 py-4 ${r.highlight ? "text-lg font-extrabold text-fg" : "font-medium text-fg"}`}>
-                      {r.label}
-                      {r.hint && (r.highlight
-                        ? <span className="mt-1.5 block text-base font-extrabold leading-snug text-fuchsia-700">{r.hint}</span>
-                        : <span className="mt-0.5 block text-xs font-normal text-fg-3">{r.hint}</span>)}
-                    </th>
-                    {([r.trial, r.starter, r.pro, r.social, r.flex, r.premium] as (string | boolean)[]).map((v, i) => (
-                      <td key={i} className="px-4 py-4 text-center"><Cell v={v} /></td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            ))}
-          </table>
-        </div>
+        <div className="mt-10"><PlansCompare /></div>
       </section>
 
       {/* ── FAQ ── */}
