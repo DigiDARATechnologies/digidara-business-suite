@@ -229,7 +229,9 @@ function RuleEditor({
 }: { token: string; agent: Agent; draft: Draft; channel: CommentChannel; onCancel: () => void; onSaved: () => void }) {
   const fb = channel === "messenger";
   // Facebook cannot report who follows a Page, so there is no follow gate there: the last step is just a review.
-  const steps = fb ? WIZARD_STEPS.map((st) => (st.id === "follow" ? { ...st, label: "Review", hint: "Check everything, then save." } : st)) : [...WIZARD_STEPS];
+  const steps = fb
+    ? WIZARD_STEPS.map((st) => (st.id === "follow" ? { ...st, label: "Review", hint: "Check everything, then save." } : st.id === "post" ? { ...st, hint: "Which post should this work on?" } : st))
+    : [...WIZARD_STEPS];
   const [form, setForm] = useState<Draft>(draft);
   const [keywords, setKeywords] = useState<string[]>(draft.keywords);
   const [keywordInput, setKeywordInput] = useState("");
