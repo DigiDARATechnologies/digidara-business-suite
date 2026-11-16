@@ -152,15 +152,28 @@ def customer_health(customer, lead, tasks, messages):
         task for task in open_tasks
         if task.due_date and task.due_date < date.today()
     ]
-    score = 70
-    if customer.status == "active":
-        score += 10
-    if customer.rating and customer.rating >= 4:
-        score += 10
+    score = 50
+    score += {"active": 10, "followup": -5, "inactive": -20}.get(customer.status, 0)
+    if customer.rating:
+        score += (customer.rating - 3) * 5
+    if customer.last_contact:
+        days_since_contact = max(0, (date.today() - customer.last_contact).days)
+        if days_since_contact <= 7:
+            score += 20
+        elif days_since_contact <= 30:
+            score += 8
+        elif days_since_contact <= 60:
+            score -= 5
+        else:
+            score -= 15
+    else:
+        days_since_contact = None
+        score -= 10
     if overdue_tasks:
         score -= min(25, len(overdue_tasks) * 8)
-    if not messages:
-        score -= 10
+    elif open_tasks:
+        score += min(5, len(open_tasks) * 2)
+    score += min(10, len(messages) * 2) if messages else -5
     if lead and lead.status == "won":
         score += 5
     score = max(0, min(100, score))
@@ -176,6 +189,7 @@ def customer_health(customer, lead, tasks, messages):
         "open_tasks": len(open_tasks),
         "overdue_tasks": len(overdue_tasks),
         "message_count": len(messages),
+        "days_since_contact": days_since_contact,
     }
 
 
@@ -557,7 +571,17 @@ def sync_review(id):
 @permission_required("customers", "delete")
 def delete(id):
     customer = scoped().filter_by(id=id).first_or_404()
-    db.session.delete(customer)
-    log_activity(current_user().id, "customer_deleted", "customer", id, customer.name)
+    lead = Lead.query.filter_by(id=customer.lead_id, tenant_id=customer.tenant_id).first()
+    customer_name = customer.name
+    if lead:
+        # Customers are generated from Won leads. Reopen the source lead so a
+        # deleted customer is not silently recreated, and preserve message
+        # history by moving it back to that lead.
+        lead.status = "qualified"
+        from routes.leads import remove_reopened_lead_customer
+        remove_reopened_lead_customer(lead)
+    else:
+        db.session.delete(customer)
+    log_activity(current_user().id, "customer_deleted", "customer", id, customer_name, "Source lead reopened as qualified")
     db.session.commit()
-    return jsonify({"message": "Customer deleted"})
+    return jsonify({"message": "Customer deleted and source lead reopened"})

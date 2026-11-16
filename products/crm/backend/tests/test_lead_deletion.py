@@ -141,6 +141,28 @@ class LeadDeletionTestCase(unittest.TestCase):
         self.assertEqual(db.session.get(Lead, lead_id).status, "new")
         self.assertIsNone(db.session.get(Customer, customer_id))
 
+    def test_customer_delete_reopens_lead_and_preserves_communication(self):
+        lead = Lead(name="Deleted Customer", phone="9000000705", service="Course", status="won", tenant_id=1)
+        db.session.add(lead)
+        db.session.flush()
+        customer = Customer(lead_id=lead.id, name=lead.name, phone=lead.phone, service=lead.service, tenant_id=1)
+        db.session.add(customer)
+        db.session.flush()
+        db.session.add(MessageLog(
+            recipient_type="customer", recipient_id=customer.id, channel="WhatsApp",
+            message_body="History", tenant_id=1,
+        ))
+        db.session.commit()
+        lead_id, customer_id = lead.id, customer.id
+
+        response = self.client.delete(f"/api/customers/{customer_id}", headers=self.headers)
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertIsNone(db.session.get(Customer, customer_id))
+        self.assertEqual(db.session.get(Lead, lead_id).status, "qualified")
+        message = MessageLog.query.one()
+        self.assertEqual((message.recipient_type, message.recipient_id), ("lead", lead_id))
+
 
 if __name__ == "__main__":
     unittest.main()

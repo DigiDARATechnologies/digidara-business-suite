@@ -2,6 +2,7 @@ import csv
 import io
 import os
 import unittest
+from datetime import date, timedelta
 
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
@@ -13,6 +14,7 @@ from flask_jwt_extended import create_access_token
 from app import create_app
 from extensions import db
 from models import Customer, Lead, Tenant, User
+from routes.customers import customer_health
 
 
 class CustomerExportTestCase(unittest.TestCase):
@@ -84,6 +86,23 @@ class CustomerExportTestCase(unittest.TestCase):
         self.assertEqual(course["Assigned Staff"], "Harini")
         self.assertEqual(project["Assigned Staff"], "Unassigned")
         self.assertNotIn("assigned_to", rows[0])
+
+    def test_customer_health_changes_with_real_relationship_signals(self):
+        lead = Lead.query.filter_by(name="Course Lead").one()
+        engaged = Customer.query.filter_by(name="Course Customer").one()
+        engaged.last_contact = date.today()
+        engaged.rating = 5
+        stale = Customer(
+            lead_id=lead.id, name="Stale", phone="9000000099", service="Python",
+            status="inactive", last_contact=date.today() - timedelta(days=90), tenant_id=1,
+        )
+
+        engaged_health = customer_health(engaged, lead, [], [object(), object()])
+        stale_health = customer_health(stale, lead, [], [])
+
+        self.assertGreater(engaged_health["score"], stale_health["score"])
+        self.assertEqual(engaged_health["days_since_contact"], 0)
+        self.assertEqual(stale_health["days_since_contact"], 90)
 
     def test_overview_and_filter_count_internships_from_form_details(self):
         overview = self.client.get("/api/customers/overview", headers=self.headers)

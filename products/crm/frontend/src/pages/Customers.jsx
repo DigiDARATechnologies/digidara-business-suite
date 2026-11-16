@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconChevronLeft, IconChevronRight, IconDownload, IconEdit, IconSearch } from "@tabler/icons-react";
+import { IconChevronLeft, IconChevronRight, IconDownload, IconEdit, IconSearch, IconTrash } from "@tabler/icons-react";
 import { useSearchParams } from "react-router-dom";
 import api from "../api/client";
 import Badge from "../components/UI/Badge.jsx";
@@ -46,6 +46,7 @@ export default function Customers() {
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [editForm, setEditForm] = useState({});
   const [savingCustomer, setSavingCustomer] = useState(false);
+  const [deletingCustomerId, setDeletingCustomerId] = useState(null);
   const [assignees, setAssignees] = useState([]);
   const customerFields = configuration?.entities?.customers?.fields || [];
   const canAssignCustomer = can(user, "leads", "assign");
@@ -167,6 +168,22 @@ export default function Customers() {
       .catch(() => setToast({ type: "error", message: "Note save failed" }));
   };
 
+  const deleteCustomer = (event, customer = current) => {
+    event?.stopPropagation();
+    if (!customer || deletingCustomerId || !window.confirm(`Delete customer “${customer.name}”? Their source lead will be reopened so the relationship history is preserved.`)) return;
+    setDeletingCustomerId(customer.id);
+    api.delete(`/customers/${customer.id}`)
+      .then(() => {
+        setEditingCustomer(false);
+        setCustomer360(null);
+        setSelected(null);
+        setToast({ type: "success", message: "Customer deleted; source lead reopened" });
+        load();
+      })
+      .catch((error) => setToast({ type: "error", message: error.response?.data?.message || "Customer delete failed" }))
+      .finally(() => setDeletingCustomerId(null));
+  };
+
   const addDocument = async (event) => {
     event.preventDefault();
     if (!docForm.file) return;
@@ -201,7 +218,7 @@ export default function Customers() {
     { label: "Last contact", key: "last_contact", render: (row) => row.last_contact ? formatDate(row.last_contact) : "Never" },
     { label: "Status", key: "status", render: (row) => <Badge tone={row.status === "active" ? "teal" : "amber"}>{row.status === "followup" ? "Follow-up" : row.status}</Badge> },
     ...customerFields.filter((field) => field.active !== false && field.show_table).map((field) => ({ key: field.key, label: field.label, render: (row) => fieldDisplay(field, row.custom_fields?.[field.key]) })),
-    ...(can(user, "customers", "update") ? [{ label: "Actions", key: "actions", render: (row) => <Button variant="secondary" type="button" onClick={(event) => editCustomerFromList(event, row)}><IconEdit size={15} />Edit</Button> }] : []),
+    ...(can(user, "customers", "update") || can(user, "customers", "delete") ? [{ label: "Actions", key: "actions", render: (row) => <div className="row-actions">{can(user, "customers", "update") && <Button variant="secondary" type="button" onClick={(event) => editCustomerFromList(event, row)}><IconEdit size={15} />Edit</Button>}{can(user, "customers", "delete") && <Button variant="secondary" type="button" disabled={deletingCustomerId === row.id} onClick={(event) => deleteCustomer(event, row)}><IconTrash size={15} />{deletingCustomerId === row.id ? "Deleting..." : "Delete"}</Button>}</div> }] : []),
   ];
 
   return <div className="page customers-page">
@@ -231,7 +248,7 @@ export default function Customers() {
       {items.map((row) => <article className="mobile-customer-card" key={row.id} role="button" tabIndex="0" onClick={() => { setCustomer360(null); setSelected(row); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { setCustomer360(null); setSelected(row); } }}>
         <header><div><strong>{row.name}</strong><span>{row.phone}</span></div><Badge tone={row.status === "active" ? "teal" : "amber"}>{row.status === "followup" ? "Follow-up" : row.status}</Badge></header>
         <div><span>Business</span><strong>{row.interest || row.service}</strong></div>
-        <footer><span>{row.assigned_name || "Unassigned"}</span><span>Last contact: {row.last_contact ? formatDate(row.last_contact) : "Never"}</span>{can(user, "customers", "update") && <Button variant="secondary" type="button" onClick={(event) => editCustomerFromList(event, row)}><IconEdit size={15} />Edit</Button>}</footer>
+        <footer><span>{row.assigned_name || "Unassigned"}</span><span>Last contact: {row.last_contact ? formatDate(row.last_contact) : "Never"}</span>{can(user, "customers", "update") && <Button variant="secondary" type="button" onClick={(event) => editCustomerFromList(event, row)}><IconEdit size={15} />Edit</Button>}{can(user, "customers", "delete") && <Button variant="secondary" type="button" disabled={deletingCustomerId === row.id} onClick={(event) => deleteCustomer(event, row)}><IconTrash size={15} />Delete</Button>}</footer>
       </article>)}
       {!loading && !items.length && <div className="empty">No customers match this view.</div>}
     </div>
@@ -248,7 +265,7 @@ export default function Customers() {
           {tab360 === "overview" && <div className="customer-section">
             <div className="customer-metrics"><div><strong>{customer360?.health?.open_tasks || 0}</strong><span>Open tasks</span></div><div><strong>{customer360?.health?.overdue_tasks || 0}</strong><span>Overdue</span></div><div><strong>{customer360?.health?.message_count || 0}</strong><span>Messages</span></div></div>
             <div className="next-action"><strong>Next action</strong><p>{customer360?.ai_summary?.next_action || "No pending action"}</p></div>
-            <div className="customer-edit-head"><h3>Customer details</h3>{can(user, "customers", "update") && !editingCustomer && <Button variant="secondary" type="button" onClick={() => startCustomerEdit()}><IconEdit size={16} />Edit all fields</Button>}</div>
+            <div className="customer-edit-head"><h3>Customer details</h3><div className="row-actions">{can(user, "customers", "update") && !editingCustomer && <Button variant="secondary" type="button" onClick={() => startCustomerEdit()}><IconEdit size={16} />Edit all fields</Button>}{can(user, "customers", "delete") && !editingCustomer && <Button variant="secondary" type="button" disabled={deletingCustomerId === current.id} onClick={(event) => deleteCustomer(event)}><IconTrash size={16} />{deletingCustomerId === current.id ? "Deleting..." : "Delete customer"}</Button>}</div></div>
             {editingCustomer ? <form className="form-grid customer-edit-form" onSubmit={saveCustomer}>
               <label className="field"><span>Name *</span><input value={editForm.name || ""} onChange={(event) => setEditForm((old) => ({ ...old, name: event.target.value }))} required /></label>
               <label className="field"><span>Phone *</span><input value={editForm.phone || ""} onChange={(event) => setEditForm((old) => ({ ...old, phone: event.target.value }))} required /></label>
