@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Agent } from "../../lib/agents";
 import { getInstagramConnection } from "../../lib/instagram";
+import { getMessengerConnection } from "../../lib/messenger";
 import {
-  CommentEvent, CommentRule, CommentRuleInput, EVENT_STATUS, InstagramMedia, createCommentRule, deleteCommentRule, emptyRule,
+  CommentChannel, CommentEvent, CommentRule, CommentRuleInput, EVENT_STATUS, InstagramMedia, createCommentRule, deleteCommentRule, emptyRule,
   listCommentEvents, listCommentRules, listInstagramMedia, updateCommentRule,
 } from "../../lib/instagramComments";
 import { Button, Card, FieldError, Input, Label, Spinner, Textarea } from "../../components/ui";
@@ -26,7 +27,7 @@ export function CommentAutomationComingSoon() {
         <span className="mt-4 inline-block rounded-full bg-fuchsia-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-fuchsia-700">Coming soon</span>
         <h2 className="mt-3 text-xl font-black text-slate-900">Turn reel comments into customers</h2>
         <p className="mx-auto mt-2 max-w-xl text-sm text-slate-500">
-          Soon your AI will answer comments on your reels and posts, and send each person the right details in a private message. We are finishing Instagram&apos;s approval for this feature and will switch it on for your account as soon as it is ready.
+          Soon your AI will answer comments on your reels and posts, and send each person the right details in a private message. We are finishing Meta&apos;s approval for this feature and will switch it on for your account as soon as it is ready.
         </p>
       </div>
       <ol className="grid gap-4 border-t border-slate-100 p-6 sm:grid-cols-3">
@@ -50,7 +51,8 @@ function timeAgo(iso: string): string {
   return `${Math.round(mins / 1440)}d ago`;
 }
 
-export default function InstagramCommentAutomation({ token, agent }: { token: string; agent: Agent }) {
+export default function InstagramCommentAutomation({ token, agent, channel = "instagram" }: { token: string; agent: Agent; channel?: CommentChannel }) {
+  const fb = channel === "messenger";
   const [connected, setConnected] = useState<boolean | null>(null);
   const [rules, setRules] = useState<CommentRule[] | null>(null);
   const [events, setEvents] = useState<CommentEvent[]>([]);
@@ -60,7 +62,7 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
   const load = useCallback(async () => {
     try {
       const [conn, r, e] = await Promise.all([
-        getInstagramConnection(token, agent.id), listCommentRules(token, agent.id), listCommentEvents(token, agent.id),
+        (fb ? getMessengerConnection(token, agent.id) : getInstagramConnection(token, agent.id)), listCommentRules(token, agent.id, channel), listCommentEvents(token, agent.id, channel),
       ]);
       setConnected(conn.connected);
       setRules(r);
@@ -70,7 +72,7 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
       setError(err instanceof Error ? err.message : "Could not load comment automation.");
       setRules((prev) => prev ?? []);
     }
-  }, [token, agent.id]);
+  }, [token, agent.id, channel, fb]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -78,21 +80,21 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
     try {
       const { id, handled, unlocked, created_at, ...input } = rule;
       void id; void handled; void unlocked; void created_at;
-      await updateCommentRule(token, agent.id, rule.id, { ...input, enabled: !rule.enabled });
+      await updateCommentRule(token, agent.id, rule.id, { ...input, enabled: !rule.enabled }, channel);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : "Could not update the rule."); }
   }
 
   async function remove(rule: CommentRule) {
     if (!window.confirm(`Delete the rule “${rule.name || "Untitled"}”?`)) return;
-    try { await deleteCommentRule(token, agent.id, rule.id); await load(); }
+    try { await deleteCommentRule(token, agent.id, rule.id, channel); await load(); }
     catch (err) { setError(err instanceof Error ? err.message : "Could not delete the rule."); }
   }
 
   if (draft) {
     return (
       <RuleEditor
-        token={token} agent={agent} draft={draft}
+        token={token} agent={agent} draft={draft} channel={channel}
         onCancel={() => setDraft(null)}
         onSaved={async () => { setDraft(null); await load(); }}
       />
@@ -106,15 +108,15 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
           <div>
             <h2 className="font-bold text-slate-900">Comment automation</h2>
             <p className="mt-1 max-w-xl text-sm text-slate-500">
-              When someone comments on a reel or post, reply under the comment and send them a private DM with the details you wrote for that reel.
+              {fb ? "When someone comments on a post on your Page, reply under the comment and send them a private message with the details you wrote for that post." : "When someone comments on a reel or post, reply under the comment and send them a private DM with the details you wrote for that reel."}
             </p>
           </div>
           <Button disabled={connected === false} onClick={() => setDraft(emptyRule())}>+ New rule</Button>
         </div>
         {connected === false && (
           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Instagram is not connected yet. Open the <b>DM Automation</b> tab and connect your account first. If you connected before this feature
-            existed, disconnect and connect again so Instagram can grant comment access.
+            {fb ? "Your Facebook Page is not connected yet." : "Instagram is not connected yet."} Open the <b>DM Automation</b> tab and connect it first. If you connected before this feature
+            existed, disconnect and connect again so {fb ? "Facebook" : "Instagram"} can grant comment access.
           </p>
         )}
         {error && <div className="mt-4"><FieldError>{error}</FieldError></div>}
@@ -126,7 +128,7 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
           <p className="font-semibold text-slate-900">No comment rules yet</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">
-            Create a rule for a reel: pick the reel, add trigger words like “goa” or “info”, and write the details to send.
+            Create a rule for {fb ? "a post" : "a reel"}: pick {fb ? "the post" : "the reel"}, add trigger words like “goa” or “info”, and write the details to send.
           </p>
         </div>
       ) : (
@@ -145,9 +147,11 @@ export default function InstagramCommentAutomation({ token, agent }: { token: st
                   {rule.keywords.length ? `Triggers: ${rule.keywords.join(", ")}` : "Triggers: any comment"}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium">
-                  <span className={`rounded-full px-2.5 py-0.5 ${rule.require_follow ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-600"}`}>
-                    Follow-gate {rule.require_follow ? "on" : "off"}
-                  </span>
+                  {!fb && (
+                    <span className={`rounded-full px-2.5 py-0.5 ${rule.require_follow ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-600"}`}>
+                      Follow-gate {rule.require_follow ? "on" : "off"}
+                    </span>
+                  )}
                   <span className="text-slate-500">{rule.handled} comments · {rule.unlocked} unlocked</span>
                 </div>
               </div>
@@ -221,8 +225,11 @@ function splitWords(text: string): string[] {
 }
 
 function RuleEditor({
-  token, agent, draft, onCancel, onSaved,
-}: { token: string; agent: Agent; draft: Draft; onCancel: () => void; onSaved: () => void }) {
+  token, agent, draft, channel, onCancel, onSaved,
+}: { token: string; agent: Agent; draft: Draft; channel: CommentChannel; onCancel: () => void; onSaved: () => void }) {
+  const fb = channel === "messenger";
+  // Facebook cannot report who follows a Page, so there is no follow gate there: the last step is just a review.
+  const steps = fb ? WIZARD_STEPS.map((st) => (st.id === "follow" ? { ...st, label: "Review", hint: "Check everything, then save." } : st)) : [...WIZARD_STEPS];
   const [form, setForm] = useState<Draft>(draft);
   const [keywords, setKeywords] = useState<string[]>(draft.keywords);
   const [keywordInput, setKeywordInput] = useState("");
@@ -237,11 +244,11 @@ function RuleEditor({
 
   useEffect(() => {
     let cancelled = false;
-    listInstagramMedia(token, agent.id)
+    listInstagramMedia(token, agent.id, channel)
       .then((m) => { if (!cancelled) setMedia(m); })
-      .catch((err) => { if (!cancelled) { setMedia([]); setMediaError(err instanceof Error ? err.message : "Could not load your reels."); } });
+      .catch((err) => { if (!cancelled) { setMedia([]); setMediaError(err instanceof Error ? err.message : fb ? "Could not load your posts." : "Could not load your reels."); } });
     return () => { cancelled = true; };
-  }, [token, agent.id]);
+  }, [token, agent.id, channel]);
 
   function pick(m: InstagramMedia | null) {
     setForm((f) => ({
@@ -273,7 +280,7 @@ function RuleEditor({
     if (i > step && stepError(step)) { setError(stepError(step)); return; }
     if (keywordInput.trim()) addKeywords(keywordInput);
     setError(null);
-    setStep(Math.max(0, Math.min(i, WIZARD_STEPS.length - 1)));
+    setStep(Math.max(0, Math.min(i, steps.length - 1)));
   }
 
   async function save() {
@@ -282,10 +289,10 @@ function RuleEditor({
     setError(null);
     setSaving(true);
     const { id, ...rest } = form;
-    const payload: CommentRuleInput = { ...rest, keywords: allKeywords, public_replies: replies };
+    const payload: CommentRuleInput = { ...rest, keywords: allKeywords, public_replies: replies, require_follow: fb ? false : rest.require_follow };
     try {
-      if (id) await updateCommentRule(token, agent.id, id, payload);
-      else await createCommentRule(token, agent.id, payload);
+      if (id) await updateCommentRule(token, agent.id, id, payload, channel);
+      else await createCommentRule(token, agent.id, payload, channel);
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the rule.");
@@ -293,10 +300,11 @@ function RuleEditor({
     }
   }
 
-  const last = step === WIZARD_STEPS.length - 1;
+  const last = step === steps.length - 1;
+  const gate = form.require_follow && !fb;
   const firstReply = replies[0] ?? "Thanks! Check your DM 📩";
   const sampleComment = allKeywords[0] ?? "info";
-  const firstDm = form.require_follow ? form.follow_prompt : form.dm_text;
+  const firstDm = gate ? form.follow_prompt : form.dm_text;
   const selectedMedia = media?.find((m) => m.id === form.media_id) ?? null;
 
   return (
@@ -306,12 +314,12 @@ function RuleEditor({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900">{form.id ? "Edit rule" : "New comment rule"}</h2>
-            <p className="mt-0.5 text-sm text-slate-500">Step {step + 1} of {WIZARD_STEPS.length}: {WIZARD_STEPS[step].hint}</p>
+            <p className="mt-0.5 text-sm text-slate-500">Step {step + 1} of {steps.length}: {steps[step].hint}</p>
           </div>
           <Button variant="ghost" onClick={onCancel} disabled={saving}>Cancel</Button>
         </div>
-        <ol className="mt-5 grid grid-cols-5 gap-2">
-          {WIZARD_STEPS.map((st, i) => {
+        <ol className={`mt-5 grid gap-2 ${steps.length === 5 ? "grid-cols-5" : "grid-cols-4"}`}>
+          {steps.map((st, i) => {
             const done = i < step;
             const active = i === step;
             return (
@@ -336,10 +344,10 @@ function RuleEditor({
         <Card className="p-6">
           {step === 0 && (
             <div>
-              <h3 className="text-base font-bold text-slate-900">Choose the reel or post</h3>
-              <p className="mt-1 text-sm text-slate-500">Pick the reel this rule is for, or use it on all your reels and posts.</p>
+              <h3 className="text-base font-bold text-slate-900">{fb ? "Choose the post" : "Choose the reel or post"}</h3>
+              <p className="mt-1 text-sm text-slate-500">{fb ? "Pick the post this rule is for, or use it on all your Page posts." : "Pick the reel this rule is for, or use it on all your reels and posts."}</p>
               {media === null ? (
-                <div className="flex items-center gap-2 py-8 text-sm text-slate-400"><Spinner /> Loading your reels…</div>
+                <div className="flex items-center gap-2 py-8 text-sm text-slate-400"><Spinner /> {fb ? "Loading your posts…" : "Loading your reels…"}</div>
               ) : (
                 <>
                   {mediaError && <div className="mt-3"><FieldError>{mediaError}</FieldError></div>}
@@ -351,11 +359,11 @@ function RuleEditor({
                       {!form.media_id && <span className="h-2 w-2 rounded-full bg-white" />}
                     </span>
                     <span>
-                      <span className="block text-sm font-semibold text-slate-900">All reels &amp; posts</span>
-                      <span className="block text-xs text-slate-500">The rule works on every reel and post of your account.</span>
+                      <span className="block text-sm font-semibold text-slate-900">{fb ? "All posts" : "All reels & posts"}</span>
+                      <span className="block text-xs text-slate-500">{fb ? "The rule works on every post of your Page." : "The rule works on every reel and post of your account."}</span>
                     </span>
                   </button>
-                  <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">Or pick one reel</p>
+                  <p className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">{fb ? "Or pick one post" : "Or pick one reel"}</p>
                   <div className="grid max-h-[420px] grid-cols-3 gap-3 overflow-y-auto pr-1 sm:grid-cols-4">
                     {media.map((m) => {
                       const on = form.media_id === m.id;
@@ -381,7 +389,7 @@ function RuleEditor({
               )}
               <div className="mt-6">
                 <Label htmlFor="cr-name">Rule name <span className="font-normal text-slate-400">(only you see this)</span></Label>
-                <Input id="cr-name" value={form.name} maxLength={120} placeholder="Goa tour reel" onChange={(e) => set("name", e.target.value)} />
+                <Input id="cr-name" value={form.name} maxLength={120} placeholder={fb ? "Goa tour offer" : "Goa tour reel"} onChange={(e) => set("name", e.target.value)} />
               </div>
             </div>
           )}
@@ -440,7 +448,7 @@ function RuleEditor({
           {step === 3 && (
             <div>
               <h3 className="text-base font-bold text-slate-900">The details you send in the DM</h3>
-              <p className="mt-1 text-sm text-slate-500">Write exactly what this reel promises: price, dates, what is included, and your booking link. Your AI continues the chat from here.</p>
+              <p className="mt-1 text-sm text-slate-500">Write exactly what this {fb ? "post" : "reel"} promises: price, dates, what is included, and your booking link. Your AI continues the chat from here.</p>
               <Label htmlFor="cr-dm" className="mt-4">Private message</Label>
               <Textarea
                 id="cr-dm" rows={9} maxLength={1000} value={form.dm_text} onChange={(e) => { set("dm_text", e.target.value); setError(null); }}
@@ -455,9 +463,9 @@ function RuleEditor({
 
           {step === 4 && (
             <div>
-              <h3 className="text-base font-bold text-slate-900">Ask them to follow first?</h3>
-              <p className="mt-1 text-sm text-slate-500">Optional. When on, the details are only sent after we confirm the person follows your account.</p>
-              <button
+              <h3 className="text-base font-bold text-slate-900">{fb ? "Review your rule" : "Ask them to follow first?"}</h3>
+              <p className="mt-1 text-sm text-slate-500">{fb ? "Check the summary below, then save. Each matching comment gets a public reply and a private message." : "Optional. When on, the details are only sent after we confirm the person follows your account."}</p>
+              {!fb && <button
                 type="button" role="switch" aria-checked={form.require_follow} onClick={() => set("require_follow", !form.require_follow)}
                 className={`mt-4 flex w-full items-center justify-between gap-4 rounded-xl border-2 px-4 py-3.5 text-left transition ${form.require_follow ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-slate-300"}`}
               >
@@ -468,8 +476,8 @@ function RuleEditor({
                 <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${form.require_follow ? "bg-indigo-600" : "bg-slate-300"}`}>
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${form.require_follow ? "left-[22px]" : "left-0.5"}`} />
                 </span>
-              </button>
-              {form.require_follow && (
+              </button>}
+              {gate && (
                 <div className="mt-5 grid gap-4">
                   <div>
                     <Label htmlFor="cr-fp">First DM (asks them to follow)</Label>
@@ -494,7 +502,7 @@ function RuleEditor({
                     ["Post", selectedMedia ? (selectedMedia.caption.split("\n")[0].slice(0, 50) || "Selected reel") : form.media_id ? "Selected reel" : "All reels & posts"],
                     ["Triggers", allKeywords.length ? allKeywords.join(", ") : "Any comment"],
                     ["Public reply", firstReply],
-                    ["Follow first", form.require_follow ? "Yes" : "No"],
+                    ...(fb ? [] : [["Follow first", form.require_follow ? "Yes" : "No"]]),
                   ].map(([k, v]) => (
                     <div key={k} className="flex gap-3"><dt className="w-24 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 flex-1 truncate font-medium text-slate-800">{v}</dd></div>
                   ))}
@@ -526,11 +534,11 @@ function RuleEditor({
               <div className="rounded-xl bg-indigo-50 p-3">
                 <p className="text-xs font-semibold text-indigo-600">3. Private DM</p>
                 <p className="mt-1 whitespace-pre-wrap text-slate-800">{firstDm || "Your details will appear here."}</p>
-                {form.require_follow && (
+                {gate && (
                   <span className="mt-2 inline-block rounded-full border border-indigo-300 bg-white px-3 py-1 text-xs font-semibold text-indigo-700">{form.button_label || "I'm following ✅"}</span>
                 )}
               </div>
-              {form.require_follow && (
+              {gate && (
                 <div className="rounded-xl bg-emerald-50 p-3">
                   <p className="text-xs font-semibold text-emerald-700">4. After they follow</p>
                   <p className="mt-1 whitespace-pre-wrap text-slate-800">{form.dm_text || "Your details will appear here."}</p>
@@ -554,13 +562,13 @@ export function CommentAutomationPromo({ enabled, hasInstagram, onOpen }: { enab
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-bold text-slate-900">Instagram comment automation</h3>
+            <h3 className="font-bold text-slate-900">Instagram &amp; Facebook comment automation</h3>
             <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${enabled ? "bg-emerald-100 text-emerald-700" : "bg-fuchsia-100 text-fuchsia-700"}`}>{enabled ? "New" : "Coming soon"}</span>
           </div>
           <p className="mt-0.5 text-sm text-slate-500">
             {enabled
-              ? "Reply to comments on your reels and send the details privately, with an optional follow-first step."
-              : "Soon your AI will reply to comments on your reels and send people the details in a private message. We will switch it on for you as soon as Instagram approves it."}
+              ? "Reply to comments on your reels and posts and send the details privately. Instagram also supports an optional follow-first step."
+              : "Soon your AI will reply to comments on your reels and posts and send people the details in a private message. We will switch it on for you as soon as Meta approves it."}
           </p>
         </div>
         {hasInstagram && <Button variant="secondary" onClick={onOpen}>{enabled ? "Set it up" : "Open Instagram"}</Button>}

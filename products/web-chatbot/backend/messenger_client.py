@@ -121,10 +121,13 @@ def fetch_user_name(psid: str, page_access_token: str) -> str | None:
     return response.json().get("name") if response.status_code == 200 else None
 
 
-def subscribe_page(page_id: str, page_access_token: str) -> None:
+def subscribe_page(page_id: str, page_access_token: str, include_feed: bool = False) -> None:
+    """`feed` (post comments) is only subscribed when comment automation is enabled: asking for a field the app
+    has no permission for could make the whole subscription, and so DM automation, fail."""
+    fields = "messages,messaging_postbacks,feed" if include_feed else "messages,messaging_postbacks"
     response = httpx.post(
         f"{GRAPH_BASE}/{page_id}/subscribed_apps",
-        params={"subscribed_fields": "messages,messaging_postbacks", "access_token": page_access_token}, timeout=_TIMEOUT,
+        params={"subscribed_fields": fields, "access_token": page_access_token}, timeout=_TIMEOUT,
     )
     if response.status_code >= 300:
         raise MessengerAPIError(f"Could not subscribe the Page to Messenger webhooks: {response.text}")
@@ -145,3 +148,38 @@ def send_messenger_typing(*, page_access_token: str, recipient_id: str) -> None:
         f"{GRAPH_BASE}/me/messages", params={"access_token": page_access_token},
         json={"recipient": {"id": recipient_id}, "sender_action": "typing_on"}, timeout=5.0,
     )
+
+
+def reply_to_page_comment(*, page_access_token: str, comment_id: str, text: str) -> None:
+    """Post a public reply under a comment on the Page's own post."""
+    response = httpx.post(
+        f"{GRAPH_BASE}/{comment_id}/comments",
+        params={"access_token": page_access_token, "message": text[:7000]}, timeout=_TIMEOUT,
+    )
+    if response.status_code >= 300:
+        raise MessengerAPIError(f"Failed to reply to comment ({response.status_code}): {response.text}")
+
+
+def send_page_private_reply(*, page_access_token: str, comment_id: str, text: str) -> None:
+    """Message the commenter privately from a comment (Meta "private reply": once per comment, within 7 days)."""
+    response = httpx.post(
+        f"{GRAPH_BASE}/me/messages", params={"access_token": page_access_token},
+        json={"recipient": {"comment_id": comment_id}, "message": {"text": text[:2000]}}, timeout=_TIMEOUT,
+    )
+    if response.status_code >= 300:
+        raise MessengerAPIError(f"Failed to send private reply ({response.status_code}): {response.text}")
+
+
+def fetch_page_posts(page_id: str, page_access_token: str, limit: int = 30) -> list[dict]:
+    """The Page's latest published posts for the rule picker."""
+    response = httpx.get(
+        f"{GRAPH_BASE}/{page_id}/published_posts",
+        params={
+            "fields": "id,message,full_picture,permalink_url,created_time,status_type",
+            "limit": limit, "access_token": page_access_token,
+        },
+        timeout=_TIMEOUT,
+    )
+    if response.status_code != 200:
+        raise MessengerAPIError(f"Could not load Facebook posts ({response.status_code}): {response.text}")
+    return list(response.json().get("data") or [])

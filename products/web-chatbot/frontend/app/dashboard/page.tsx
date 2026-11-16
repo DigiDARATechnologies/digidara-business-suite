@@ -109,6 +109,7 @@ export default function DashboardPage() {
 
   function goToChannel(channel: AgentChannel) {
     setView("channels"); setActiveChannel(channel); setSelectedAgentId(null); setOpenStep(null); setShowForm(false);
+    setIgTab("dm");
     setSidebarOpen(false);
   }
 
@@ -215,7 +216,10 @@ export default function DashboardPage() {
   // the create button in favor of managing the existing one.
   const activeChannelHasAgent = agents.some(a => a.channel === activeChannel);
   const instagramAgent = agents.find(a => a.channel === "instagram") ?? null;
-  const showInstagramTabs = view === "channels" && activeChannel === "instagram" && activeChannelHasAgent && !showForm;
+  // Comment automation lives inside the Instagram and Messenger pages, as a second tab next to the DM setup.
+  const commentChannel = activeChannel === "messenger" ? "messenger" : "instagram";
+  const commentAgent = agents.find(a => a.channel === commentChannel) ?? null;
+  const showInstagramTabs = view === "channels" && (activeChannel === "instagram" || activeChannel === "messenger") && activeChannelHasAgent && !showForm;
   const showComments = showInstagramTabs && igTab === "comments";
 
   if (loading) {
@@ -358,7 +362,7 @@ export default function DashboardPage() {
                 <span className="block text-sm font-bold leading-snug text-white">Comment Automation</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs font-medium">
                   <span className={`rounded-full px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${commentsEnabled ? "bg-emerald-400/20 text-emerald-300" : "bg-fuchsia-400/20 text-fuchsia-200"}`}>{commentsEnabled ? "New" : "Soon"}</span>
-                  <span className="text-white/45">Reel comments → DMs</span>
+                  <span className="text-white/45">Reels &amp; posts → DMs</span>
                 </span>
               </span>
             </button>
@@ -577,7 +581,7 @@ export default function DashboardPage() {
               {([
                 { key: "dm" as const, title: "DM Automation", sub: "AI replies to your Instagram messages", badge: null,
                   icon: "M8 10h8M8 14h5m-9 6l2.5-3H19a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v14z" },
-                { key: "comments" as const, title: "Comment Automation", sub: "Reply to reel comments and DM the details", badge: commentsEnabled === false ? "Soon" : "New",
+                { key: "comments" as const, title: "Comment Automation", sub: commentChannel === "messenger" ? "Reply to post comments and message the details" : "Reply to reel comments and DM the details", badge: commentsEnabled === false ? "Soon" : "New",
                   icon: "M7 8h10M7 12h6m-6 8l-3 1.5V6a2 2 0 012-2h12a2 2 0 012 2v10a2 2 0 01-2 2H7z" },
               ]).map((t) => {
                 const active = igTab === t.key;
@@ -607,7 +611,7 @@ export default function DashboardPage() {
             </div>
           )}
           {showComments && commentsEnabled === false && <CommentAutomationComingSoon />}
-          {showComments && commentsEnabled && instagramAgent && token && <InstagramCommentAutomation key={instagramAgent.id} token={token} agent={instagramAgent} />}
+          {showComments && commentsEnabled && commentAgent && token && <InstagramCommentAutomation key={`${commentAgent.id}:${commentChannel}`} token={token} agent={commentAgent} channel={commentChannel} />}
 
           {/* Create agent form */}
           {showForm && token && (

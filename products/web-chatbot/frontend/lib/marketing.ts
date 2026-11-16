@@ -165,6 +165,7 @@ export const AUTOMATIONS: Automation[] = [
     features: [
       { title: "24/7 Page replies", text: "Your AI assistant answers Messenger chats from your own knowledge, day and night." },
       { title: "Choose your Page", text: "Connect the Facebook Page you manage and pick which one to automate." },
+      { title: "Post comments to messages (coming soon)", text: "Reply to comments on your Page posts and send the details in a private message." },
       { title: "Leads captured", text: "Contact details are collected in the chat and checked before saving." },
       { title: "Hot, Warm or Cold", text: "Every lead is scored with a short summary of what they want." },
       { title: "Human handoff built in", text: "When someone needs a person, you get an email with the reason and the AI steps aside." },
@@ -185,6 +186,7 @@ export const AUTOMATIONS: Automation[] = [
     faqs: [
       { q: "What do I need to connect Messenger?", a: "A Facebook Page that you manage. You log in with Facebook, choose the Page and allow access to its messages." },
       { q: "Can I choose which Page?", a: "Yes. If you manage several Pages, you pick the one to connect." },
+      { q: "Can the AI reply to comments on my Page posts?", a: "This is coming soon. You will pick a post, add trigger words and write the details to send. Matching comments get a public reply and a private message. It is included with Facebook Messenger AI Automation, with no extra charge beyond your normal AI tokens." },
       { q: "Can I reply to customers myself?", a: "Yes. Reply from the dashboard and the AI pauses in that chat until you hand it back." },
       { q: "What happens when a customer wants a person?", a: "The AI flags the chat, emails you the reason and steps aside so you can take over." },
     ],

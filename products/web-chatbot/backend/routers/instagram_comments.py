@@ -12,7 +12,8 @@ from auth import AuthenticatedUser, current_user
 from crypto_utils import decrypt_token
 from database import get_db
 from instagram_client import InstagramAPIError, fetch_recent_media, subscribe_ig_account
-from models import InstagramCommentEvent, InstagramCommentRule, InstagramConnection
+from messenger_client import MessengerAPIError, fetch_page_posts, subscribe_page
+from models import InstagramCommentEvent, InstagramCommentRule, InstagramConnection, MessengerConnection
 from routers.agents import _get_owned_agent
 
 logger = logging.getLogger("digidara.instagram_comments")
@@ -142,9 +143,33 @@ def _ensure_comment_subscription(connection: InstagramConnection) -> None:
         logger.warning("Could not subscribe account %s to comment events", connection.ig_account_id, exc_info=True)
 
 
+def _page_posts(db: Session, agent) -> list[dict]:
+    page = db.scalar(select(MessengerConnection).where(MessengerConnection.agent_id == agent.id))
+    if page is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connect your Facebook Page first.")
+    try:
+        posts = fetch_page_posts(page.page_id, decrypt_token(page.page_access_token))
+    except MessengerAPIError as exc:
+        logger.warning("Facebook posts fetch failed for agent %s: %s", agent.id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Could not load your Page posts. Reconnect your Facebook Page to grant access, then try again.",
+        ) from exc
+    return [
+        {
+            "id": str(p.get("id")), "caption": p.get("message") or "", "permalink": p.get("permalink_url") or "",
+            "thumbnail": p.get("full_picture") or "", "type": "POST", "timestamp": p.get("created_time"),
+        }
+        for p in posts if p.get("id")
+    ]
+
+
+@router.get("/api/agents/{agent_id}/messenger/media", include_in_schema=False)
 @router.get("/api/agents/{agent_id}/instagram/media")
 def list_media(agent_id: str, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(_require_enabled)) -> list[dict]:
     agent = _get_owned_agent(db, user, agent_id)
+    if agent.channel == "messenger":
+        return _page_posts(db, agent)
     connection = _get_connection(db, agent.id)
     if connection is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Connect Instagram first.")
@@ -166,6 +191,7 @@ def list_media(agent_id: str, db: Session = Depends(get_db), user: Authenticated
     ]
 
 
+@router.get("/api/agents/{agent_id}/messenger/comment-rules", include_in_schema=False)
 @router.get("/api/agents/{agent_id}/instagram/comment-rules", response_model=list[RuleOut])
 def list_rules(agent_id: str, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(_require_enabled)) -> list[RuleOut]:
     agent = _get_owned_agent(db, user, agent_id)
@@ -175,6 +201,7 @@ def list_rules(agent_id: str, db: Session = Depends(get_db), user: Authenticated
     return [_out(db, r) for r in rules]
 
 
+@router.post("/api/agents/{agent_id}/messenger/comment-rules", include_in_schema=False)
 @router.post("/api/agents/{agent_id}/instagram/comment-rules", response_model=RuleOut, status_code=status.HTTP_201_CREATED)
 def create_rule(agent_id: str, body: RuleIn, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(_require_enabled)) -> RuleOut:
     agent = _get_owned_agent(db, user, agent_id)
@@ -184,26 +211,38 @@ def create_rule(agent_id: str, body: RuleIn, db: Session = Depends(get_db), user
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"You can have up to {MAX_RULES_PER_AGENT} comment rules.")
     rule = InstagramCommentRule(tenant_id=user.tenant_id, agent_id=agent.id)
     _apply(rule, body)
+    if agent.channel != "instagram":
+        rule.require_follow = False  # Facebook cannot report who follows a Page
     db.add(rule)
     db.commit()
     db.refresh(rule)
     connection = _get_connection(db, agent.id)
     if connection is not None:
         _ensure_comment_subscription(connection)
+    page = db.scalar(select(MessengerConnection).where(MessengerConnection.agent_id == agent.id))
+    if page is not None:
+        try:
+            subscribe_page(page.page_id, decrypt_token(page.page_access_token), include_feed=True)
+        except Exception:  # noqa: BLE001 -- the rule is saved; reconnecting the Page fixes permissions
+            logger.warning("Could not subscribe page %s to comment events", page.page_id, exc_info=True)
     return _out(db, rule)
 
 
+@router.put("/api/agents/{agent_id}/messenger/comment-rules/{rule_id}", include_in_schema=False)
 @router.put("/api/agents/{agent_id}/instagram/comment-rules/{rule_id}", response_model=RuleOut)
 def update_rule(agent_id: str, rule_id: str, body: RuleIn, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(_require_enabled)) -> RuleOut:
     agent = _get_owned_agent(db, user, agent_id)
     _validate(body)
     rule = _get_rule(db, user, agent.id, rule_id)
     _apply(rule, body)
+    if agent.channel != "instagram":
+        rule.require_follow = False
     db.commit()
     db.refresh(rule)
     return _out(db, rule)
 
 
+@router.delete("/api/agents/{agent_id}/messenger/comment-rules/{rule_id}", include_in_schema=False)
 @router.delete("/api/agents/{agent_id}/instagram/comment-rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_rule(agent_id: str, rule_id: str, db: Session = Depends(get_db), user: AuthenticatedUser = Depends(_require_enabled)) -> None:
     agent = _get_owned_agent(db, user, agent_id)
@@ -217,6 +256,7 @@ def delete_rule(agent_id: str, rule_id: str, db: Session = Depends(get_db), user
     db.commit()
 
 
+@router.get("/api/agents/{agent_id}/messenger/comment-events", include_in_schema=False)
 @router.get("/api/agents/{agent_id}/instagram/comment-events", response_model=list[EventOut])
 def list_events(
     agent_id: str, limit: int = Query(default=50, ge=1, le=200),

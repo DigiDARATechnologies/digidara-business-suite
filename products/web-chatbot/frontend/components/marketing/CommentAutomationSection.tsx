@@ -4,14 +4,14 @@ import { GRADIENT_TEXT, Icon, SECONDARY_BTN, SectionHeading } from "./parts";
 // Home-page section for Instagram comment automation. It is labelled "Coming soon" because the feature is
 // switched off for customers until Instagram approves comment access for the app.
 const FLOW = [
-  { n: "1", title: "Customer comments", text: "“Price?” under your reel.", tone: "bg-slate-100 text-slate-700" },
+  { n: "1", title: "Customer comments", text: "“Price?” under your reel or post.", tone: "bg-slate-100 text-slate-700" },
   { n: "2", title: "AI replies publicly", text: "“Thanks! Check your DM 📩”", tone: "bg-indigo-100 text-indigo-700" },
   { n: "3", title: "Private message", text: "The details you wrote for that reel.", tone: "bg-fuchsia-100 text-fuchsia-700" },
-  { n: "4", title: "Follow first (optional)", text: "Details unlock once they follow you.", tone: "bg-emerald-100 text-emerald-700" },
+  { n: "4", title: "Follow first (Instagram)", text: "Details unlock once they follow you.", tone: "bg-emerald-100 text-emerald-700" },
 ];
 
 const POINTS = [
-  "Choose one reel or all of them",
+  "Choose one reel or post, or all of them",
   "Trigger words like “price”, “info” or “link”",
   "A different message for every reel",
   "Every commenter becomes a lead in your inbox",
@@ -22,9 +22,9 @@ export function CommentAutomationSection() {
     <section id="comment-automation" className="zl-tint relative z-10 scroll-mt-32 py-24">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <SectionHeading
-          eyebrow="Instagram · Coming soon"
+          eyebrow="Instagram & Facebook · Coming soon"
           title={<>Turn reel comments into <span className={GRADIENT_TEXT}>customers</span></>}
-          subtitle="When someone comments on your reel, your AI replies under the comment and sends them the right details in a private message."
+          subtitle="When someone comments on your reel or post, your AI replies under the comment and sends them the right details in a private message."
         />
         <div className="grid items-stretch gap-5 md:grid-cols-4">
           {FLOW.map((f, i) => (
@@ -47,7 +47,7 @@ export function CommentAutomationSection() {
         <p className="mt-10 text-center">
           <Link href="/instagramai" className={SECONDARY_BTN}>See Instagram AI Automation</Link>
         </p>
-        <p className="mt-4 text-center text-sm text-fg-3">Included with Instagram AI Automation on every plan. No extra charge beyond your normal AI tokens.</p>
+        <p className="mt-4 text-center text-sm text-fg-3">Included with Instagram and Facebook Messenger automation on every plan. No extra charge beyond your normal AI tokens.</p>
       </div>
     </section>
   );

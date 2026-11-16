@@ -16,6 +16,7 @@ from crypto_utils import (
 )
 from database import get_db
 from crm_outbox_service import enqueue_lead
+import comment_automation
 from channel_runtime import ReplyJob, answer_jobs_now, arm_job, non_text_marker, register_channel, run_reply_jobs
 from messenger_client import (
     MessengerAPIError, exchange_code_for_page_token, exchange_code_for_user_token, fetch_page_name,
@@ -112,7 +113,7 @@ def connect_messenger(
         else:
             page_token, discovered_name = body.access_token, None
         page_name = body.page_name or discovered_name or fetch_page_name(body.page_id, page_token)
-        subscribe_page(body.page_id, page_token)
+        subscribe_page(body.page_id, page_token, include_feed=comment_automation.is_enabled_for_tenant(db, user.tenant_id))
         encrypted = encrypt_token(page_token)
     except MessengerAPIError as exc:
         logger.error("Messenger connect failed for agent %s: %s", agent.id, exc)
@@ -188,13 +189,17 @@ async def receive_webhook(request: Request, background_tasks: BackgroundTasks, d
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
     payload = await request.json()
     # Acknowledge fast; the AI reply is produced after the response (channel_runtime).
+    actions: list[tuple] = []
     try:
-        jobs = await run_in_threadpool(_process_webhook_payload, payload, db)
+        jobs = await run_in_threadpool(_process_webhook_payload, payload, db, actions)
     except Exception:
         logger.exception("Error processing Messenger webhook payload")
         jobs = []
     if jobs:
         background_tasks.add_task(run_reply_jobs, jobs)
+    if actions:
+        # Public replies and private messages for post comments run after the response so Meta gets a fast ack.
+        background_tasks.add_task(run_in_threadpool, comment_automation.run_actions, actions)
     return {"status": "ok"}
 
 
@@ -208,12 +213,23 @@ def _inbound_text(message: dict) -> str | None:
     return None
 
 
-def _process_webhook_payload(payload: dict, db: Session) -> list[ReplyJob]:
+def _process_webhook_payload(payload: dict, db: Session, actions: list[tuple] | None = None) -> list[ReplyJob]:
     jobs: list[ReplyJob] = []
     for entry in payload.get("entry", []):
         page_id = str(entry.get("id", ""))
         if not page_id:
             continue
+        for change in entry.get("changes", []):
+            if change.get("field") != "feed" or actions is None:
+                continue
+            try:
+                event_id = comment_automation.queue_facebook_comment(db, page_id, change.get("value") or {})
+            except Exception:
+                db.rollback()
+                logger.exception("Could not queue Facebook comment for page %s", page_id)
+                continue
+            if event_id:
+                actions.append(("comment", event_id))
         for event in entry.get("messaging", []):
             message = event.get("message", {})
             # Ignore delivery/read events and echoes of our own sends.

@@ -27,7 +27,10 @@ from instagram_client import (
     InstagramAPIError, fetch_follow_status, reply_to_comment, send_instagram_text, send_instagram_text_with_button,
     send_private_reply,
 )
-from models import Agent, InstagramCommentEvent, InstagramCommentRule, InstagramConnection, Lead, Message, Tenant, User
+from messenger_client import reply_to_page_comment, send_page_private_reply
+from models import (
+    Agent, InstagramCommentEvent, InstagramCommentRule, InstagramConnection, Lead, Message, MessengerConnection, Tenant, User,
+)
 from webhook_idempotency import claim_webhook_event
 
 logger = logging.getLogger("digidara.comment_automation")
@@ -114,9 +117,45 @@ def queue_comment(db: Session, ig_account_id: str, value: dict) -> str | None:
     if commenter_id == ig_account_id or value.get("parent_id"):
         return None
     connection = db.scalar(select(InstagramConnection).where(InstagramConnection.ig_account_id == ig_account_id))
-    if connection is None or not is_enabled_for_tenant(db, connection.tenant_id):
+    if connection is None:
         return None
-    rule = find_rule(db, connection.agent_id, media_id, text)
+    return _queue(
+        db, connection.tenant_id, connection.agent_id, "instagram_comment", comment_id, text, commenter_id,
+        str(commenter.get("username") or "") or None, media_id,
+    )
+
+
+def queue_facebook_comment(db: Session, page_id: str, value: dict) -> str | None:
+    """Turn one Page `feed` webhook change into a stored event. Only new top-level comments count."""
+    if value.get("item") != "comment" or value.get("verb") != "add":
+        return None
+    comment_id = str(value.get("comment_id") or "")
+    text = str(value.get("message") or "").strip()
+    commenter = value.get("from") or {}
+    commenter_id = str(commenter.get("id") or "")
+    post_id = str(value.get("post_id") or "") or None
+    parent_id = str(value.get("parent_id") or "")
+    if not comment_id or not commenter_id or not text:
+        return None
+    # The Page's own replies come back as events; replies to a comment have a parent other than the post.
+    if commenter_id == page_id or (parent_id and parent_id != (post_id or "")):
+        return None
+    connection = db.scalar(select(MessengerConnection).where(MessengerConnection.page_id == page_id))
+    if connection is None:
+        return None
+    return _queue(
+        db, connection.tenant_id, connection.agent_id, "facebook_comment", comment_id, text, commenter_id,
+        str(commenter.get("name") or "") or None, post_id,
+    )
+
+
+def _queue(
+    db: Session, tenant_id: str, agent_id: str, provider: str, comment_id: str, text: str, commenter_id: str,
+    username: str | None, media_id: str | None,
+) -> str | None:
+    if not is_enabled_for_tenant(db, tenant_id):
+        return None
+    rule = find_rule(db, agent_id, media_id, text)
     if rule is None:
         return None
     since = datetime.utcnow() - REPEAT_WINDOW
@@ -126,11 +165,11 @@ def queue_comment(db: Session, ig_account_id: str, value: dict) -> str | None:
     ))
     if repeat:
         return None
-    if not claim_webhook_event(db, "instagram_comment", comment_id):
+    if not claim_webhook_event(db, provider, comment_id):
         return None
     event = InstagramCommentEvent(
-        tenant_id=connection.tenant_id, agent_id=connection.agent_id, rule_id=rule.id, comment_id=comment_id,
-        media_id=media_id, commenter_id=commenter_id, commenter_username=str(commenter.get("username") or "") or None,
+        tenant_id=tenant_id, agent_id=agent_id, rule_id=rule.id, comment_id=comment_id,
+        media_id=media_id, commenter_id=commenter_id, commenter_username=username,
         comment_text=text[:2000], status="queued",
     )
     db.add(event)
@@ -156,12 +195,12 @@ def find_waiting_event(db: Session, tenant_id: str, agent_id: str, sender_id: st
 
 def _remember(db: Session, event: InstagramCommentEvent, agent: Agent, sender: str, text: str) -> None:
     """Keep the exchange in the Conversations page and in the history the AI sees on later DMs."""
-    conversation = get_or_create_conversation(db, event.tenant_id, agent, event.commenter_id, "instagram")
+    conversation = get_or_create_conversation(db, event.tenant_id, agent, event.commenter_id, agent.channel)
     db.add(Message(conversation_id=conversation.id, tenant_id=event.tenant_id, sender=sender, text=text))
     db.flush()
     lead = db.scalar(select(Lead).where(Lead.conversation_id == conversation.id))
     if lead is None:
-        lead = Lead(tenant_id=event.tenant_id, conversation_id=conversation.id, channel="instagram", stage="New")
+        lead = Lead(tenant_id=event.tenant_id, conversation_id=conversation.id, channel=agent.channel, stage="New")
         db.add(lead)
     db.commit()
     tenant = db.get(Tenant, event.tenant_id)
@@ -184,7 +223,8 @@ def _load(db: Session, event_id: str):
     if event is None:
         return None
     rule = db.get(InstagramCommentRule, event.rule_id)
-    connection = db.scalar(select(InstagramConnection).where(InstagramConnection.agent_id == event.agent_id))
+    connection = db.scalar(select(InstagramConnection).where(InstagramConnection.agent_id == event.agent_id)) \
+        or db.scalar(select(MessengerConnection).where(MessengerConnection.agent_id == event.agent_id))
     agent = db.get(Agent, event.agent_id)
     if rule is None or connection is None or agent is None or connection.tenant_id != event.tenant_id:
         return None
@@ -208,30 +248,38 @@ def process_comment_event(event_id: str, db: Session | None = None) -> None:
         if sent_today > daily_cap():
             _finish(session, event, "failed", "Daily comment-reply limit reached.")
             return
-        token = decrypt_token(connection.access_token)
+        facebook = isinstance(connection, MessengerConnection)
+        token = decrypt_token(connection.page_access_token if facebook else connection.access_token)
 
         replies = [r for r in (rule.public_replies or []) if str(r).strip()] or [DEFAULT_PUBLIC_REPLY]
         try:
-            reply_to_comment(access_token=token, comment_id=event.comment_id, text=random.choice(replies))
+            if facebook:
+                reply_to_page_comment(page_access_token=token, comment_id=event.comment_id, text=random.choice(replies))
+            else:
+                reply_to_comment(access_token=token, comment_id=event.comment_id, text=random.choice(replies))
         except Exception as exc:  # noqa: BLE001 -- the DM matters more than the public reply
             logger.warning("Public comment reply failed for event %s: %s", event.id, exc)
 
-        gated = rule.require_follow
+        # Facebook cannot tell us whether someone follows a Page, so the follow gate is Instagram-only.
+        gated = rule.require_follow and not facebook
         text = (rule.follow_prompt or DEFAULT_FOLLOW_PROMPT) if gated else rule.dm_text
         if not text.strip():
             _finish(session, event, "failed", "This rule has no DM text.")
             return
         try:
-            send_private_reply(
-                access_token=token, ig_account_id=connection.ig_account_id, comment_id=event.comment_id, text=text,
-                button_label=(rule.button_label or "I'm following") if gated else None,
-                payload=f"{GATE_PAYLOAD_PREFIX}{event.id}",
-            )
+            if facebook:
+                send_page_private_reply(page_access_token=token, comment_id=event.comment_id, text=text)
+            else:
+                send_private_reply(
+                    access_token=token, ig_account_id=connection.ig_account_id, comment_id=event.comment_id, text=text,
+                    button_label=(rule.button_label or "I'm following") if gated else None,
+                    payload=f"{GATE_PAYLOAD_PREFIX}{event.id}",
+                )
         except Exception as exc:  # noqa: BLE001
             logger.error("Private reply failed for event %s: %s", event.id, exc)
             _finish(session, event, "failed", str(exc))
             return
-        _remember(session, event, agent, "visitor", f"💬 Commented on your Instagram post: {event.comment_text}")
+        _remember(session, event, agent, "visitor", f"💬 Commented on your {'Facebook' if facebook else 'Instagram'} post: {event.comment_text}")
         _remember(session, event, agent, "agent", text)
         _finish(session, event, "waiting_follow" if gated else "completed")
     except Exception:  # noqa: BLE001
