@@ -1,15 +1,17 @@
 import "./BizBrand.css";
-/** BizDARA People product mark, styled like the BizDARA Voice AI brand. */
+/** BizDARA People mark: the same icon and colour bizdara.com uses for this product. */
 export function BizBrand({ onDark = false, markOnly = false, className = "" }: { onDark?: boolean; markOnly?: boolean; className?: string }) {
   return (
     <span className={`biz-brand${onDark ? " biz-brand--on-dark" : ""} ${className}`} role="img" aria-label="BizDARA People">
-      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
-        <rect x="4" y="7" width="38" height="36" rx="7" stroke="currentColor" strokeWidth="3.2" />
-        <circle cx="18" cy="20" r="4.5" fill="#006bfe" />
-        <circle cx="30" cy="22" r="3.6" fill="#006bfe" />
-        <path d="M10 35c.8-5 4-7.5 8-7.5s7.2 2.5 8 7.5M25 35c.5-3.8 2.6-5.6 5-5.6s4.5 1.8 5 5.6" stroke="#006bfe" strokeWidth="2.8" strokeLinecap="round" />
-        <circle cx="41" cy="9" r="4" fill="#ff8a00" />
-      </svg>
+      <span className="biz-brand__icon" style={{ color: "#14b8a6", background: "#14b8a61f" }}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="18" cy="15" r="3" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M10 15H6a4 4 0 0 0-4 4v2" />
+          <path d="m21.7 16.4-.9-.3" /><path d="m15.2 13.9-.9-.3" /><path d="m16.6 18.7.3-.9" /><path d="m19.1 12.2.3-.9" />
+          <path d="m19.6 18.7-.4-1" /><path d="m16.8 12.3-.4-1" /><path d="m14.3 16.6 1-.4" /><path d="m20.7 13.8 1-.4" />
+        </svg>
+      </span>
       {!markOnly && (
         <span className="biz-brand__name">
           <span className="biz-brand__company">BIZ<span>DARA</span></span>
