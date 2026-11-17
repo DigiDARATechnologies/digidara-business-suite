@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconDownload, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
+import { IconBrandWhatsapp, IconBriefcase, IconColumns3, IconDownload, IconEdit, IconFileImport, IconFilter, IconLayoutList, IconMail, IconPhoneCall, IconPlus, IconSchool, IconSearch, IconSend, IconTrash, IconUserCheck, IconX } from "@tabler/icons-react";
 import api from "../api/client";
 import { pollAutomationSync } from "../utils/automationSync.js";
 import Badge from "../components/UI/Badge.jsx";
@@ -116,6 +116,23 @@ function formatLeadCreatedAt(value) {
     timeStyle: "short",
     timeZone: "Asia/Kolkata",
   }).format(date);
+}
+
+export function telyCallUrl(lead, staffEmail) {
+  const values = [
+    ["to", lead?.phone],
+    ["lead", lead?.id],
+    ["name", lead?.name],
+    ["staff", staffEmail],
+  ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "");
+  const query = values
+    .map(([key, value]) => `${key}=${encodeURIComponent(String(value).trim())}`)
+    .join("&");
+  return `https://tely.bizdara.com/dial?${query}`;
+}
+
+export function canUseTely(user) {
+  return user?.tenant?.products?.tely === true;
 }
 
 export default function Leads() {
@@ -1150,6 +1167,7 @@ export default function Leads() {
           {drawer.ai_next_best_action && <p><strong>Next Best Action:</strong> {drawer.ai_next_best_action}</p>}
           {drawer.ai_scored_at && <p><strong>Scored At:</strong> {drawer.ai_scored_at.slice(0, 16).replace("T", " ")}</p>}</>}
           <div className="drawer-actions">
+            {drawer.phone && canUseTely(user) && <a className="btn tely-call-button" href={telyCallUrl(drawer, user.email)} target="_blank" rel="noopener noreferrer"><IconPhoneCall size={17} />Call with Tely</a>}
             {can(user, "leads", "update") && <Button onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}

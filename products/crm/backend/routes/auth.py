@@ -32,6 +32,7 @@ from models import (
     AuthRateLimit,
     AuthSession,
     CompanySettings,
+    Integration,
     LoginOtpChallenge,
     OAuthLoginTransaction,
     OAuthSignupTransaction,
@@ -322,6 +323,11 @@ def auth_user(user):
         "name": company.company_name if company and company.company_name else tenant.name,
         "logo_url": company.logo_url if company else None,
         "website": company.website if company else None,
+        "products": {
+            "tely": Integration.query.filter_by(
+                tenant_id=user.tenant_id, type="tely", is_active=True,
+            ).first() is not None,
+        },
     } if tenant else None
     data["permission_role"] = permission_role(user.role, user.tenant_id)
     role = Role.query.filter_by(tenant_id=user.tenant_id, key=data["permission_role"]).first()
