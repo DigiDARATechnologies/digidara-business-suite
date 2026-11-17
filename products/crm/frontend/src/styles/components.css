@@ -1160,6 +1160,7 @@ button.list-row:hover, button.list-row.active-row {
 }
 .drawer-actions .danger-btn { grid-column: 1 / -1; }
 .drawer-actions .btn { width: 100%; }
+.drawer-actions .tely-call-button { text-decoration: none; }
 .danger-btn {
   min-height: 40px;
   border: 1px solid var(--red-light);

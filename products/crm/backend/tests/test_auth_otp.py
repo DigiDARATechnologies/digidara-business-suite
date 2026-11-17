@@ -11,7 +11,7 @@ os.environ["JWT_SECRET_KEY"] = "test-jwt-secret"
 from flask_jwt_extended import create_access_token, create_refresh_token, decode_token
 from app import create_app
 from extensions import db
-from models import AuthSession, LoginOtpChallenge, Tenant, User
+from models import AuthSession, Integration, LoginOtpChallenge, Tenant, User
 
 
 class LoginOtpTestCase(unittest.TestCase):
@@ -633,6 +633,25 @@ class LoginOtpTestCase(unittest.TestCase):
             self.assertIn("HttpOnly", cookie)
             self.assertIn("Secure", cookie)
             self.assertIn("SameSite=Lax", cookie)
+
+    def test_tely_product_visibility_is_shared_by_the_whole_workspace(self):
+        staff = User.query.filter_by(login_id="staff").one()
+        headers = {"Authorization": f"Bearer {create_access_token(identity=str(staff.id))}"}
+
+        unavailable = self.client.get("/api/auth/me", headers=headers)
+        self.assertFalse(unavailable.get_json()["tenant"]["products"]["tely"])
+
+        db.session.add(Integration(
+            tenant_id=staff.tenant_id,
+            name="Tely Calling",
+            type="tely",
+            is_active=True,
+            config={},
+        ))
+        db.session.commit()
+
+        available = self.client.get("/api/auth/me", headers=headers)
+        self.assertTrue(available.get_json()["tenant"]["products"]["tely"])
 
     def test_refresh_rejects_tokens_from_the_old_long_lived_policy(self):
         staff = User.query.filter_by(login_id="staff").one()
