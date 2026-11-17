@@ -1,7 +1,8 @@
 import { markSignupTour } from "../components/tour/tourState";
 import { FormEvent, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Building2, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
+import { VoiceBrand } from "../components/VoiceBrand";
 import { createWorkspace, googleLogin } from "../api/auth";
 import { getErrorMessage } from "../api/client";
 import { Button } from "../components/ui/Button";
@@ -92,7 +93,7 @@ export function AdminOnboarding() {
     <main className="login-page">
       <section className="login-panel onboarding-panel">
         <aside className="login-hero">
-          <div className="login-brand"><span><Building2 /></span><div><b>DigiDara AI</b><small>Secure workspace setup</small></div></div>
+          <div className="login-brand"><VoiceBrand onDark /></div>
           <div className="login-message">
             <span className="login-kicker">WORKSPACE REGISTRATION</span>
             <h1>Create an isolated organization workspace.</h1>
