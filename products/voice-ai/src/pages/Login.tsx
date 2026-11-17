@@ -155,7 +155,7 @@ function LoginForm() {
       </button>
       <section className="login-panel">
         <aside className="login-hero">
-          <div className="login-brand"><VoiceBrand onDark /></div>
+          <a className="login-brand" href="https://voiceai.bizdara.com/" aria-label="BizDARA Voice AI home"><VoiceBrand onDark /></a>
           <div className="login-message">
             <span className="login-kicker">ENGLISH + TAMIL REALTIME AI</span>
             <h1>Human conversations.<br />AI-powered scale.</h1>

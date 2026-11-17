@@ -93,7 +93,7 @@ export function AdminOnboarding() {
     <main className="login-page">
       <section className="login-panel onboarding-panel">
         <aside className="login-hero">
-          <div className="login-brand"><VoiceBrand onDark /></div>
+          <a className="login-brand" href="https://voiceai.bizdara.com/" aria-label="BizDARA Voice AI home"><VoiceBrand onDark /></a>
           <div className="login-message">
             <span className="login-kicker">WORKSPACE REGISTRATION</span>
             <h1>Create an isolated organization workspace.</h1>
