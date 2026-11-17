@@ -1,7 +1,7 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { FiBarChart2, FiBriefcase, FiChevronLeft, FiChevronRight, FiFileText, FiFolder, FiHome, FiLogOut, FiMail, FiRepeat, FiSettings, FiShield, FiTrendingDown, FiUsers, FiX } from "react-icons/fi";
-import Logo from "../common/Logo";
+import { BizBrand } from "../common/BizBrand";
 import { useAuth } from "../../context/AuthContext";
 
 export default function Sidebar({ collapsed, setCollapsed, mobileOpen, onMobileClose }) {
@@ -35,8 +35,8 @@ export default function Sidebar({ collapsed, setCollapsed, mobileOpen, onMobileC
       {mobileOpen && <button type="button" className="fixed inset-0 z-[79] bg-slate-950/35 backdrop-blur-[2px] lg:hidden" onClick={onMobileClose} aria-label="Close navigation" />}
       <aside className={`fixed inset-y-0 left-0 z-[80] flex w-60 flex-col overflow-hidden border-r border-white/10 bg-[#24133F] text-white shadow-[18px_0_40px_-30px_rgba(22,12,39,.72)] transition-[width,transform] duration-300 ${collapsed ? "lg:w-20" : "lg:w-60"} ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}>
         <div className="flex h-[72px] items-center gap-3 border-b border-white/12 px-4">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white p-1 shadow-sm"><Logo size="h-8" /></span>
-          {!collapsed && <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">DigiDARA Finance</p><p className="mt-0.5 text-[11px] font-medium tracking-[.05em] text-white/65">Finance Intelligence</p></div>}
+          <a className="biz-brand-link shrink-0" href="https://finance.bizdara.com/" aria-label="BizDARA Finance home"><BizBrand onDark markOnly /></a>
+          {!collapsed && <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">BizDARA Finance</p><p className="mt-0.5 text-[11px] font-medium tracking-[.05em] text-white/65">Finance Intelligence</p></div>}
           <button type="button" className="grid h-9 w-9 place-items-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white lg:hidden" onClick={onMobileClose} aria-label="Close navigation"><FiX /></button>
         </div>
 

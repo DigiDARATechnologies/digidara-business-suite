@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import Logo from '../../../components/common/Logo';
+import { BizBrand } from '../../../components/common/BizBrand';
 import { useToast } from '../../../context/ToastContext';
 import { 
   FiMail, FiLock, FiUser, FiBriefcase, FiEye, FiEyeOff, 
@@ -94,13 +94,13 @@ export default function Register() {
         <div className="flex-none flex items-center mb-12">
           <div className="bg-white rounded-2xl p-3 pl-4 pr-6 flex items-center gap-4 shadow-xl border border-white/10 shrink-0">
             <div className="w-[110px] h-auto flex items-center justify-center mix-blend-multiply">
-              <Logo size="w-full h-auto" className="object-contain" />
+              <a className="biz-brand-link" href="https://finance.bizdara.com/" aria-label="BizDARA Finance home"><BizBrand markOnly /></a>
             </div>
             <div className="w-px h-10 bg-slate-200"></div>
             <div className="flex flex-col justify-center">
               <div className="flex items-center gap-2 mb-0.5">
                 <h1 className="text-[#111827] text-lg font-[800] tracking-tight leading-none font-['Plus_Jakarta_Sans']">
-                  DigiDARA AI Finance
+                  BizDARA Finance
                 </h1>
                 <span className="px-2 py-0.5 bg-[var(--purple-100)] text-[var(--purple-600)] text-[10px] font-bold rounded-full border border-[var(--border)] uppercase tracking-wider">
                   Enterprise
@@ -148,10 +148,10 @@ export default function Register() {
         {/* Mobile Branding */}
         <div className="lg:hidden mb-6 flex items-center gap-3 bg-white p-3 pl-4 pr-6 rounded-2xl shadow-sm border border-[var(--border)] w-full max-w-[420px]">
           <div className="w-[90px]">
-            <Logo size="w-full h-auto" className="object-contain mix-blend-multiply" />
+            <a className="biz-brand-link" href="https://finance.bizdara.com/" aria-label="BizDARA Finance home"><BizBrand markOnly /></a>
           </div>
           <div className="w-px h-8 bg-slate-200"></div>
-          <h1 className="text-[#111827] text-base font-[800] tracking-tight font-['Plus_Jakarta_Sans']">DigiDARA AI Finance</h1>
+          <h1 className="text-[#111827] text-base font-[800] tracking-tight font-['Plus_Jakarta_Sans']">BizDARA Finance</h1>
         </div>
 
         {/* Register Card */}
@@ -163,7 +163,7 @@ export default function Register() {
               Create Account
             </h2>
             <p className="text-slate-500 font-medium text-sm">
-              Sign up to get started with DigiDARA AI Finance.
+              Sign up to get started with BizDARA Finance.
             </p>
           </div>
 

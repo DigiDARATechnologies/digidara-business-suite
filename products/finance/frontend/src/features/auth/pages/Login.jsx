@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
-import Logo from '../../../components/common/Logo';
+import { BizBrand } from '../../../components/common/BizBrand';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { 
@@ -101,13 +101,13 @@ export default function Login() {
             <div className="w-full max-w-[760px] bg-white/95 rounded-[22px] px-5 py-4 xl:px-6 xl:py-5 flex items-center gap-5 xl:gap-6 shadow-[0_24px_64px_-34px_rgba(0,0,0,0.42)] border border-white/40 backdrop-blur-xl">
               {/* Force logo to blend perfectly into the white block */}
               <div className="w-[132px] xl:w-[150px] h-auto flex items-center justify-center mix-blend-multiply">
-                 <Logo size="w-full h-auto" className="object-contain" />
+                 <a className="biz-brand-link" href="https://finance.bizdara.com/" aria-label="BizDARA Finance home"><BizBrand markOnly /></a>
               </div>
               <div className="w-px h-16 bg-slate-200"></div>
               <div className="min-w-0 flex-1 flex flex-col justify-center">
                 <div className="flex flex-wrap items-center gap-3 mb-1.5">
                   <h1 className="text-[#111827] text-[34px] xl:text-[40px] font-[900] tracking-tight leading-[0.95] font-['Plus_Jakarta_Sans']">
-                    DigiDARA AI Finance
+                    BizDARA Finance
                   </h1>
                   <span className="px-2 py-0.5 bg-[var(--purple-100)] text-[var(--purple-600)] text-[10px] font-bold rounded-full border border-[var(--border)] flex items-center gap-1 uppercase tracking-wider">
                     <FiCheckCircle size={10} /> Enterprise
@@ -260,9 +260,9 @@ export default function Login() {
         {/* Mobile Branding (Visible only on small screens) */}
         <div className="relative lg:hidden mb-8 flex flex-col items-center bg-white/95 p-4 rounded-2xl shadow-card border border-[rgba(124,58,237,0.08)] w-full max-w-[400px] backdrop-blur-xl">
           <div className="w-[140px] mb-3">
-            <Logo size="w-full h-auto" className="object-contain" />
+            <a className="biz-brand-link" href="https://finance.bizdara.com/" aria-label="BizDARA Finance home"><BizBrand markOnly /></a>
           </div>
-          <h1 className="text-[#111827] text-xl font-[800] tracking-tight font-['Plus_Jakarta_Sans']">DigiDARA AI Finance</h1>
+          <h1 className="text-[#111827] text-xl font-[800] tracking-tight font-['Plus_Jakarta_Sans']">BizDARA Finance</h1>
         </div>
 
         {/* Premium Login Card */}
@@ -274,7 +274,7 @@ export default function Login() {
               Welcome Back
             </h2>
             <p className="text-slate-500 font-medium text-sm">
-              Sign in to access DigiDARA AI Finance
+              Sign in to access BizDARA Finance
             </p>
           </div>
 
