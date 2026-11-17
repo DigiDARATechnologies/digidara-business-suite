@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Redirect } from "wouter";
+import { BizBrand } from "@/components/BizBrand";
 import { ArrowLeft, Building2, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
@@ -90,13 +91,13 @@ export default function Signup() {
           </Link>
 
           <div className="flex flex-col items-center pt-4 text-center">
-            <img src="/DD logo.jpg" alt="DigiDARA" className="mb-5 h-16 w-auto object-contain sm:h-20" />
+            <a className="biz-brand-link mx-auto mb-5" href="https://people.bizdara.com/" aria-label="BizDARA People home"><BizBrand /></a>
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-blue-100 bg-blue-50">
               <Building2 className="h-6 w-6 text-blue-600" />
             </div>
             <h1 className="text-3xl font-black tracking-tight text-[var(--heading)]">Create your company account</h1>
             <p className="mt-3 text-sm font-semibold leading-relaxed text-[var(--text-secondary)]">
-              Start a new DigiDARA People workspace. You become its administrator and can invite your employees.
+              Start a new BizDARA People workspace. You become its administrator and can invite your employees.
             </p>
           </div>
 

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { NotificationDropdown } from "./NotificationDropdown";
 import { ProfileDropdown } from "./ProfileDropdown";
 import { ChatbotWidget } from "./ChatbotWidget";
+import { BizBrand } from "./BizBrand";
 import {
   Building2,
   LayoutDashboard,
@@ -149,13 +150,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <div className="future-sidebar-brand flex items-center px-6 py-5 border-b border-white/10 sticky top-0 z-50 w-full mb-4 relative bg-[#1E3A8A]">
               <Link href={isAdmin ? "/dashboard" : "/employee/dashboard"}>
                 <div className="flex items-center cursor-pointer gap-3 group">
-                  <img src="/DD logo.jpg" alt="DigiDARA Logo" className="h-12 w-12 shrink-0 rounded-2xl object-contain shadow-lg ring-1 ring-white/15" />
-                  <div className="min-w-0 text-left">
-                    <h1 className="font-display font-black text-xl tracking-tight text-white uppercase leading-none">DigiDARA</h1>
-                    <div className="flex items-center mt-1">
-                      <span className="text-[11px] font-bold text-cyan-200 tracking-[0.24em] uppercase opacity-90">People</span>
-                    </div>
-                  </div>
+                  <BizBrand onDark />
                 </div>
               </Link>
             </div>

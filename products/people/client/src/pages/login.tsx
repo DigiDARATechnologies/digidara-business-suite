@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth-hook";
 import { Redirect, Link, useLocation } from "wouter";
+import { BizBrand } from "@/components/BizBrand";
 import {
   ArrowLeft,
   ArrowRight,
@@ -93,7 +94,7 @@ function PortalSelection() {
             <ArrowLeft className="h-4 w-4" />
             Back to Home
           </Link>
-          <img src="/DD logo.jpg" alt="DigiDARA" className="mx-auto mb-5 h-20 w-auto object-contain" />
+          <a className="biz-brand-link mx-auto mb-5" href="https://people.bizdara.com/" aria-label="BizDARA People home"><BizBrand /></a>
           <h1 className="text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">
             Choose Your Login
           </h1>
@@ -120,7 +121,7 @@ function PortalSelection() {
         </div>
 
         <p className="mt-8 text-center text-sm font-semibold text-slate-500">
-          New to DigiDARA People?{" "}
+          New to BizDARA People?{" "}
           <Link href="/signup" className="font-black text-blue-600 hover:text-blue-700">
             Create your company account
           </Link>
@@ -256,7 +257,7 @@ function PortalLogin({ portal }: { portal: Portal }) {
             </Link>
 
             <div className="flex flex-col items-center justify-center pt-4">
-              <img src="/DD logo.jpg" alt="DigiDARA Logo" className="mb-5 h-16 w-auto object-contain sm:h-20" />
+              <a className="biz-brand-link mx-auto mb-5" href="https://people.bizdara.com/" aria-label="BizDARA People home"><BizBrand /></a>
               <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border ${config.iconBackground}`}>
                 <PortalIcon className={`h-6 w-6 ${config.accent}`} />
               </div>
