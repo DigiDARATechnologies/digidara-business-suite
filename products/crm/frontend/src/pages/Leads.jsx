@@ -1267,7 +1267,7 @@ function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, 
     sourceChoices.push({ value: form.source, label: AUTOMATION_CHANNEL_LABELS[form.source] || sentenceCase(form.source) });
   }
   const statusChoices = customization.statuses || fallbackLeadCustomization.statuses;
-  const fields = (selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type");
+  const fields = withAssignmentField((selectedForm?.fields || []).filter((field) => fieldApplies(field, form, selectedForm.fields) && field.key !== "lead_type"), canAssign);
   const chooseForm = (next) => {
     if (editing) return;
     set("lead_form_key", next.key);
@@ -1320,6 +1320,16 @@ function LeadForm({ form, set, save, saving, editing, error, onClear, onCancel, 
       </div>
     </form>
   );
+}
+
+// Assignment is an essential lead field. Some tenant forms (e.g. Internship)
+// omit or hide it, which left admins unable to assign those leads at all.
+function withAssignmentField(fields, canAssign) {
+  if (!canAssign || fields.some((field) => field.key === "assigned_to")) return fields;
+  const assignment = { key: "assigned_to", label: "Assigned Staff", type: "assignee", required: false, visible: true };
+  const statusIndex = fields.findIndex((field) => field.key === "status");
+  if (statusIndex < 0) return [...fields, assignment];
+  return [...fields.slice(0, statusIndex + 1), { ...assignment, section: fields[statusIndex].section }, ...fields.slice(statusIndex + 1)];
 }
 
 function formLabel(lead, forms) {
