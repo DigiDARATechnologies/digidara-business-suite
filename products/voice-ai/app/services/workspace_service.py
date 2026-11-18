@@ -181,6 +181,9 @@ def find_or_create_user_via_google(db, *, email: str, full_name: str) -> dict:
             raise WorkspaceRequiredError()
         if not existing.get("is_active"):
             raise WorkspaceRequiredError()
+        # The platform super-admin signs in with its password only.
+        if existing.get("role_code") == "platform_admin":
+            raise WorkspaceRequiredError()
         cursor.execute(
             "UPDATE app_users SET last_login_at=CURRENT_TIMESTAMP WHERE id=%s",
             (existing["id"],),

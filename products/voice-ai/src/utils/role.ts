@@ -21,3 +21,18 @@ export function currentRoleCode(): string {
 export function isAgent(): boolean {
   return currentRoleCode() === "agent";
 }
+
+/** The platform super-admin account: it can open only the Platform admin pages. */
+export const PLATFORM_HOME = "/platform";
+
+export function isPlatformOnly(): boolean {
+  return currentRoleCode() === "platform_admin";
+}
+
+/** Where a signed-in user lands after login. */
+export function homeFor(roleCode?: string): string {
+  const role = (roleCode ?? currentRoleCode()).toLowerCase();
+  if (role === "platform_admin") return PLATFORM_HOME;
+  if (role === "agent") return AGENT_HOME;
+  return "/dashboard";
+}

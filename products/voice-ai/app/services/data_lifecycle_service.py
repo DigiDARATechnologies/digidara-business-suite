@@ -31,7 +31,7 @@ def export_tenant_data(db: Any, tenant_id: int) -> bytes:
     datasets: dict[str, Any] = {"tenant": tenant}
     cursor.execute(
         "SELECT id,email,full_name,role_code,is_active,created_at,last_login_at "
-        "FROM app_users WHERE tenant_id=%s ORDER BY id", (tenant_id,),
+        "FROM app_users WHERE tenant_id=%s AND role_code<>'platform_admin' ORDER BY id", (tenant_id,),
     )
     datasets["users"] = cursor.fetchall()
     for table in _TENANT_TABLES:

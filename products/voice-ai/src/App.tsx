@@ -4,10 +4,11 @@ import { VoiceLegal } from "./pages/VoiceLegal";
 import { SettingsCenter } from "./pages/SettingsCenter";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/layout/AppLayout";
-import { AdminRoute, ProtectedRoute } from "./components/layout/ProtectedRoute";
+import { AdminRoute, ProtectedRoute, WorkspaceRoute } from "./components/layout/ProtectedRoute";
+import { PlatformLayout } from "./components/layout/PlatformLayout";
 import { PermissionRoute } from "./components/layout/PermissionRoute";
 import { BulkCalling } from "./pages/BulkCalling";
-import { PlatformTenantDetailPage, PlatformTenants } from "./pages/PlatformAdmin";
+import { PlatformPayments, PlatformTenantDetailPage, PlatformTenants, PlatformUsers } from "./pages/PlatformAdmin";
 import { Calls } from "./pages/Calls";
 import { Campaigns } from "./pages/Campaigns";
 import { Customers } from "./pages/Customers";
@@ -33,6 +34,13 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/onboarding" element={<AdminOnboarding />} />
         <Route element={<ProtectedRoute />}>
+          <Route element={<PlatformLayout />}>
+            <Route path="/platform" element={<PlatformTenants />} />
+            <Route path="/platform/payments" element={<PlatformPayments />} />
+            <Route path="/platform/users" element={<PlatformUsers />} />
+            <Route path="/platform/:id" element={<PlatformTenantDetailPage />} />
+          </Route>
+          <Route element={<WorkspaceRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/help-center" element={<HelpCenter />} />
             <Route path="/support" element={<VoiceReleaseNotes />} />
@@ -84,9 +92,8 @@ export default function App() {
               <Route path="/team" element={<Navigate to="/settings?section=team" replace />} />
               <Route path="/billing" element={<AdminPage type="billing" />} />
               <Route path="/settings" element={<SettingsCenter />} />
-              <Route path="/platform" element={<PlatformTenants />} />
-              <Route path="/platform/:id" element={<PlatformTenantDetailPage />} />
             </Route>
+          </Route>
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

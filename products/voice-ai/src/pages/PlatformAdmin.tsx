@@ -2,12 +2,52 @@ import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { getErrorMessage } from "../api/client";
-import { PlatformTenant, usePlatformAccess, usePlatformAction, usePlatformTenant, usePlatformTenants } from "../api/platform";
+import { Download } from "lucide-react";
+import {
+  PaymentType,
+  PlatformPayment,
+  PlatformTenant,
+  PlatformUser,
+  usePlatformAccess,
+  usePlatformAction,
+  usePlatformPayments,
+  usePlatformTenant,
+  usePlatformTenants,
+  usePlatformUsers
+} from "../api/platform";
 import { Button } from "../components/ui/Button";
 
 const fmtDate = (v: unknown) => (v ? new Date(String(v) + (String(v).endsWith("Z") ? "" : "Z")).toLocaleDateString() : "—");
 const fmtDateTime = (v: unknown) => (v ? new Date(String(v) + (String(v).endsWith("Z") ? "" : "Z")).toLocaleString() : "—");
 const inr = (n: number) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+const rupees = (paise: number) => inr(Math.round(Number(paise || 0) / 100));
+
+/** Download rows as a CSV file (opens in Excel). */
+function exportCsv(filename: string, headers: string[], rows: (string | number | boolean | null | undefined)[][]) {
+  const cell = (v: string | number | boolean | null | undefined) => {
+    const text = v === null || v === undefined ? "" : String(v);
+    // Quote everything; neutralise spreadsheet formulas in user-entered text.
+    const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const csv = [headers, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${filename}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function ExportButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  return (
+    <Button type="button" variant="secondary" onClick={onClick} disabled={disabled}>
+      <Download size={14} /> Export to Excel
+    </Button>
+  );
+}
 
 function statusLabel(t: PlatformTenant): { text: string; tone: string } {
   if (t.effective_limits === "unlimited") return { text: "Unlimited (ours)", tone: "ok" };
@@ -89,6 +129,14 @@ export function PlatformTenants() {
                   <option value="ended">Trial ended</option>
                   <option value="pending">Pending approval</option>
                 </select>
+                <ExportButton
+                  disabled={!rows.length}
+                  onClick={() => exportCsv(
+                    "workspaces",
+                    ["ID", "Workspace", "Slug", "Status", "Plan", "Trial / period ends", "Minutes (month)", "Minute limit", "Calls (month)", "Our cost (INR)", "Users", "Campaigns", "Customers", "Numbers held", "Number slots", "Owner emails", "Last call", "Last login", "Created"],
+                    rows.map((t) => [t.id, t.name, t.slug, statusLabel(t).text, t.plan_code, t.trial_or_period_end, t.minutes_this_month, t.minute_limit, t.calls_this_month, t.est_cost_inr_this_month, t.users, t.campaigns, t.customers, t.numbers_held, t.number_slots, t.owner_emails, t.last_call_at, t.last_login_at, t.created_at])
+                  )}
+                />
               </div>
               <div className="table-scroll">
                 <table className="table platform-table">
@@ -128,6 +176,256 @@ export function PlatformTenants() {
                 </table>
               </div>
               <p className="text-xs text-slate-500">Our cost = OpenAI + ElevenLabs estimates this month at ₹85/USD (provider invoices are authoritative). Numbers = held / paid slots.</p>
+            </section>
+          </>
+        )}
+      </div>
+    </Gate>
+  );
+}
+
+const PAYMENT_TYPES: Record<PaymentType, string> = {
+  payment_page: "Razorpay payment",
+  minute_topup: "Minute top-up",
+  plan_subscription: "Plan subscription",
+  number_slot: "Number slot",
+};
+
+function paymentTone(status: string | null): string {
+  const s = (status || "").toLowerCase();
+  if (["applied", "paid", "active", "captured"].includes(s)) return "ok";
+  if (["unmatched", "pending", "created", "authenticated"].includes(s)) return "warn";
+  if (["failed", "cancelled", "canceled", "halted", "expired", "ended"].includes(s)) return "bad";
+  return "info";
+}
+
+export function PlatformPayments() {
+  const q = usePlatformPayments();
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState<"all" | PaymentType>("all");
+  const [status, setStatus] = useState("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const statuses = useMemo(
+    () => Array.from(new Set((q.data?.payments ?? []).map((p) => p.status || ""))).filter(Boolean).sort(),
+    [q.data]
+  );
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (q.data?.payments ?? []).filter((p) => {
+      if (type !== "all" && p.type !== type) return false;
+      if (status !== "all" && p.status !== status) return false;
+      const day = String(p.date || "").slice(0, 10);
+      if (from && day < from) return false;
+      if (to && day > to) return false;
+      if (!term) return true;
+      return [p.tenant_name, p.reference, p.email, p.phone, p.detail, String(p.tenant_id ?? "")]
+        .some((v) => (v || "").toLowerCase().includes(term));
+    });
+  }, [q.data, search, type, status, from, to]);
+  const shownReceived = rows.filter((p) => p.counts_as_received).reduce((sum, p) => sum + p.amount_paise, 0);
+
+  return (
+    <Gate>
+      <div className="platform-page">
+        <header className="platform-head">
+          <div>
+            <h1>Payments</h1>
+            <p>Every payment across all workspaces, newest first.</p>
+          </div>
+        </header>
+        {q.isLoading && <div className="panel empty-state">Loading payments…</div>}
+        {q.isError && <div className="panel empty-state">Could not load payments.</div>}
+        {q.data && (
+          <>
+            <section className="platform-stats">
+              {[
+                ["Received this month", rupees(q.data.summary.received_this_month_paise)],
+                ["Received all time", rupees(q.data.summary.received_all_time_paise)],
+                ["Payments recorded", q.data.summary.payments_recorded.toLocaleString("en-IN")],
+                ["Unmatched payments", q.data.summary.unmatched_payments.toLocaleString("en-IN")],
+                ["Active subscriptions", q.data.summary.active_subscriptions.toLocaleString("en-IN")],
+                ["Active number slots", q.data.summary.active_number_slots.toLocaleString("en-IN")],
+              ].map(([label, value]) => (
+                <div className="platform-stat" key={label}><span>{label}</span><b>{value}</b></div>
+              ))}
+            </section>
+            <section className="panel">
+              <div className="platform-toolbar">
+                <input className="field" placeholder="Search workspace, Razorpay ID, email, phone…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <select className="field" value={type} onChange={(e) => setType(e.target.value as "all" | PaymentType)}>
+                  <option value="all">All types</option>
+                  {Object.entries(PAYMENT_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+                <select className="field" value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="all">All statuses</option>
+                  {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <label className="platform-date">From <input className="field" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+                <label className="platform-date">To <input className="field" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+                <ExportButton
+                  disabled={!rows.length}
+                  onClick={() => exportCsv(
+                    "payments",
+                    ["Date", "Workspace", "Workspace ID", "Type", "Detail", "Amount (INR)", "Amount is list price", "Status", "Razorpay ID", "Email", "Phone", "Valid until"],
+                    rows.map((p) => [p.date, p.tenant_name || "Unmatched", p.tenant_id, PAYMENT_TYPES[p.type], p.detail, (p.amount_paise / 100).toFixed(2), p.amount_is_list_price ? "yes" : "no", p.status, p.reference, p.email, p.phone, p.valid_until])
+                  )}
+                />
+              </div>
+              <p className="text-xs text-slate-500 mb-2">
+                Showing {rows.length} of {q.data.payments.length} · received in this view {rupees(shownReceived)}
+              </p>
+              {rows.length === 0 ? (
+                <p className="text-sm text-slate-500">No payments match these filters.</p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="table platform-table">
+                    <thead>
+                      <tr><th>Date</th><th>Workspace</th><th>Type</th><th>Amount</th><th>Status</th><th>Razorpay ID</th><th>Payer</th><th>Valid until</th></tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((p: PlatformPayment) => (
+                        <tr key={p.key}>
+                          <td>{fmtDateTime(p.date)}</td>
+                          <td>
+                            {p.tenant_id ? <Link to={`/platform/${p.tenant_id}`} className="platform-link">{p.tenant_name || `#${p.tenant_id}`}</Link> : <span className="platform-pill platform-pill-warn">Unmatched</span>}
+                          </td>
+                          <td>{PAYMENT_TYPES[p.type]}<small>{p.detail || ""}</small></td>
+                          <td>
+                            {rupees(p.amount_paise)}
+                            {p.amount_is_list_price && <small title="Razorpay's charged amount is not stored for this type; this is the current list price.">list price</small>}
+                          </td>
+                          <td><span className={`platform-pill platform-pill-${paymentTone(p.status)}`}>{p.status || "—"}</span></td>
+                          <td className="platform-owner">{p.reference || "—"}</td>
+                          <td className="platform-owner">{[p.email, p.phone].filter(Boolean).join(" · ") || "—"}</td>
+                          <td>{fmtDate(p.valid_until)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-xs text-slate-500">
+                Received = Razorpay payments captured through payment pages (including unmatched ones) plus paid minute top-ups.
+                Plan subscriptions and number slots show the current list price and are not counted as received. Razorpay's dashboard is authoritative.
+              </p>
+            </section>
+          </>
+        )}
+      </div>
+    </Gate>
+  );
+}
+
+export function PlatformUsers() {
+  const q = usePlatformUsers();
+  const [search, setSearch] = useState("");
+  const [role, setRole] = useState("all");
+  const [state, setState] = useState("all");
+  const [workspace, setWorkspace] = useState("all");
+  const workspaces = useMemo(() => {
+    const seen = new Map<number, string>();
+    (q.data?.users ?? []).forEach((u) => { if (u.tenant_id !== null) seen.set(u.tenant_id, u.tenant_name || `#${u.tenant_id}`); });
+    return Array.from(seen.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [q.data]);
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (q.data?.users ?? []).filter((u) => {
+      if (role !== "all" && u.role_code !== role) return false;
+      if (state === "active" && !u.is_active) return false;
+      if (state === "disabled" && u.is_active) return false;
+      if (state === "locked" && !u.is_locked) return false;
+      if (workspace !== "all" && String(u.tenant_id) !== workspace) return false;
+      if (!term) return true;
+      return [u.full_name, u.email, u.tenant_name, u.tenant_slug, String(u.id)].some((v) => (v || "").toLowerCase().includes(term));
+    });
+  }, [q.data, search, role, state, workspace]);
+
+  return (
+    <Gate>
+      <div className="platform-page">
+        <header className="platform-head">
+          <div>
+            <h1>Users</h1>
+            <p>Every user in every workspace. Passwords are never shown.</p>
+          </div>
+        </header>
+        {q.isLoading && <div className="panel empty-state">Loading users…</div>}
+        {q.isError && <div className="panel empty-state">Could not load users.</div>}
+        {q.data && (
+          <>
+            <section className="platform-stats">
+              {[
+                ["Users", q.data.summary.users],
+                ["Active", q.data.summary.active],
+                ["Admins", q.data.summary.admins],
+                ["Agents", q.data.summary.agents],
+                ["Signed in (30 days)", q.data.summary.logged_in_30_days],
+                ["Locked", q.data.summary.locked],
+              ].map(([label, value]) => (
+                <div className="platform-stat" key={String(label)}><span>{label}</span><b>{Number(value).toLocaleString("en-IN")}</b></div>
+              ))}
+            </section>
+            <section className="panel">
+              <div className="platform-toolbar">
+                <input className="field" placeholder="Search name, email, workspace or ID…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <select className="field" value={workspace} onChange={(e) => setWorkspace(e.target.value)}>
+                  <option value="all">All workspaces</option>
+                  {workspaces.map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}
+                </select>
+                <select className="field" value={role} onChange={(e) => setRole(e.target.value)}>
+                  <option value="all">All roles</option>
+                  <option value="admin">Admin</option>
+                  <option value="agent">Agent</option>
+                  <option value="platform_admin">Platform admin</option>
+                </select>
+                <select className="field" value={state} onChange={(e) => setState(e.target.value)}>
+                  <option value="all">Any status</option>
+                  <option value="active">Active</option>
+                  <option value="disabled">Disabled</option>
+                  <option value="locked">Locked</option>
+                </select>
+                <ExportButton
+                  disabled={!rows.length}
+                  onClick={() => exportCsv(
+                    "users",
+                    ["User ID", "Name", "Email", "Role", "Active", "Locked", "Failed sign-ins", "MFA", "Workspace", "Workspace ID", "Workspace slug", "Workspace subscription", "Last login", "Added"],
+                    rows.map((u) => [u.id, u.full_name, u.email, u.role_code, u.is_active ? "yes" : "no", u.is_locked ? "yes" : "no", u.failed_login_attempts, u.mfa_enabled ? "yes" : "no", u.tenant_name, u.tenant_id, u.tenant_slug, u.subscription_status, u.last_login_at, u.created_at])
+                  )}
+                />
+              </div>
+              <p className="text-xs text-slate-500 mb-2">Showing {rows.length} of {q.data.users.length}</p>
+              {rows.length === 0 ? (
+                <p className="text-sm text-slate-500">No users match these filters.</p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="table platform-table">
+                    <thead>
+                      <tr><th>Name</th><th>Workspace</th><th>Role</th><th>Status</th><th>Last login</th><th>Added</th></tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((u: PlatformUser) => (
+                        <tr key={u.id}>
+                          <td>{u.full_name || "—"}<small>{u.email}</small></td>
+                          <td>
+                            {u.tenant_id ? <Link to={`/platform/${u.tenant_id}`} className="platform-link">{u.tenant_name || `#${u.tenant_id}`}</Link> : "—"}
+                            <small>{u.tenant_slug || ""}{u.subscription_status ? ` · ${u.subscription_status}` : ""}</small>
+                          </td>
+                          <td>{u.role_code === "platform_admin" ? "Platform admin" : u.role_code}</td>
+                          <td>
+                            <span className={`platform-pill platform-pill-${!u.is_active ? "bad" : u.is_locked ? "warn" : "ok"}`}>
+                              {!u.is_active ? "Disabled" : u.is_locked ? "Locked" : "Active"}
+                            </span>
+                            {u.failed_login_attempts > 0 && <small>{u.failed_login_attempts} failed sign-in(s)</small>}
+                          </td>
+                          <td>{fmtDateTime(u.last_login_at)}</td>
+                          <td>{fmtDate(u.created_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           </>
         )}

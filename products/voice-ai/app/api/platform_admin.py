@@ -1,19 +1,21 @@
 """DigiDARA platform admin: every workspace (tenant) and its details.
 
-Read-only. Only admins of DigiDARA's own workspace may use it
-(PLATFORM_ADMIN_TENANT_IDS, comma-separated, default "42"); everyone else
-gets 404 so the page's existence is not revealed.
+Who may use it (everyone else gets 404 so the page's existence is not revealed):
+- the dedicated super-admin account (role_code "platform_admin", created only
+  with `python -m app.manage_platform_admin`), which can open nothing else; and
+- admins of DigiDARA's own workspace (PLATFORM_ADMIN_TENANT_IDS,
+  comma-separated, default "42").
 """
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.auth import current_admin
+from app.api.auth import _authenticated_user
 from app.database.db import get_db
 
 router = APIRouter(prefix="/platform", tags=["Platform admin"])
@@ -26,14 +28,24 @@ def platform_tenant_ids() -> set[int]:
     return {int(x) for x in raw.replace(" ", "").split(",") if x.isdigit()}
 
 
+PLATFORM_ADMIN_ROLE = "platform_admin"
+
+
 def is_platform_admin(user: dict) -> bool:
-    return user.get("role_code") == "admin" and int(user.get("tenant_id") or 0) in platform_tenant_ids()
+    role = user.get("role_code")
+    if role == PLATFORM_ADMIN_ROLE:
+        return True
+    return role == "admin" and int(user.get("tenant_id") or 0) in platform_tenant_ids()
 
 
-def current_platform_admin(admin: dict = Depends(current_admin)) -> dict:
-    if not is_platform_admin(admin):
+def signed_in_user(authorization: str | None = Header(default=None), db=Depends(get_db)) -> dict:
+    return _authenticated_user(authorization, db)
+
+
+def current_platform_admin(user: dict = Depends(signed_in_user)) -> dict:
+    if not is_platform_admin(user):
         raise HTTPException(404, "Not found")
-    return admin
+    return user
 
 
 def _month_start() -> datetime:
@@ -55,8 +67,8 @@ def _counts(db, table: str, extra: str = "", params: tuple = ()) -> dict[int, in
 
 
 @router.get("/access")
-def access(admin: dict = Depends(current_admin)):
-    return {"allowed": is_platform_admin(admin)}
+def access(user: dict = Depends(signed_in_user)):
+    return {"allowed": is_platform_admin(user), "platform_only": user.get("role_code") == PLATFORM_ADMIN_ROLE}
 
 
 @router.get("/tenants")
@@ -70,7 +82,7 @@ def list_tenants(admin: dict = Depends(current_platform_admin), db=Depends(get_d
         "current_period_end, created_at FROM tenants ORDER BY id"
     )
     tenants = cur.fetchall() or []
-    users = _counts(db, "app_users", "AND is_active=1")
+    users = _counts(db, "app_users", "AND is_active=1 AND role_code<>'platform_admin'")
     campaigns = _counts(db, "campaigns")
     customers = _counts(db, "customers", "AND deleted_at IS NULL")
     cur.execute(
@@ -145,7 +157,7 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
     if not tenant:
         raise HTTPException(404, "Workspace not found")
     cur.execute("SELECT id, full_name, email, role_code, is_active, last_login_at, created_at FROM app_users "
-                "WHERE tenant_id=%s ORDER BY id", (tenant_id,))
+                "WHERE tenant_id=%s AND role_code<>'platform_admin' ORDER BY id", (tenant_id,))
     users = [_row(r) for r in cur.fetchall() or []]
     cur.execute("SELECT id, campaign_name, status, call_direction, created_at FROM campaigns WHERE tenant_id=%s "
                 "ORDER BY id DESC", (tenant_id,))
@@ -182,6 +194,127 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
         "usage_by_month": months, "recent_calls": recent_calls, "subscriptions": subscriptions,
         "minute_topups": topups, "number_slots": slots, "numbers": numbers,
     }
+
+
+# ---------------------------------------------------------------- all users / all payments
+
+@router.get("/users")
+def list_users(admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Every user in every workspace. Password hashes are never selected."""
+    cur = db.cursor()
+    cur.execute(
+        "SELECT u.id, u.full_name, u.email, u.role_code, u.is_active, u.mfa_enabled, u.failed_login_attempts, "
+        "(u.locked_until IS NOT NULL AND u.locked_until > CURRENT_TIMESTAMP) AS is_locked, "
+        "u.last_login_at, u.created_at, t.id AS tenant_id, t.name AS tenant_name, t.slug AS tenant_slug, "
+        "t.status AS tenant_status, t.subscription_status "
+        "FROM app_users u LEFT JOIN tenants t ON t.id=u.tenant_id ORDER BY u.id DESC"
+    )
+    users = [
+        _row({
+            **r,
+            "is_active": bool(r.get("is_active")), "mfa_enabled": bool(r.get("mfa_enabled")),
+            "is_locked": bool(r.get("is_locked")), "failed_login_attempts": int(r.get("failed_login_attempts") or 0),
+        })
+        for r in cur.fetchall() or []
+    ]
+    cutoff = datetime.utcnow() - timedelta(days=30)
+
+    def recent(value: Any) -> bool:
+        try:
+            return bool(value) and datetime.fromisoformat(str(value).replace("Z", "")) >= cutoff
+        except ValueError:
+            return False
+
+    summary = {
+        "users": len(users),
+        "active": sum(1 for u in users if u["is_active"]),
+        "admins": sum(1 for u in users if u["role_code"] == "admin"),
+        "agents": sum(1 for u in users if u["role_code"] == "agent"),
+        "logged_in_30_days": sum(1 for u in users if recent(u.get("last_login_at"))),
+        "locked": sum(1 for u in users if u["is_locked"]),
+    }
+    return {"summary": summary, "users": users}
+
+
+@router.get("/payments")
+def list_payments(admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Every payment record across workspaces, newest first.
+
+    Payment Page payments and minute top-ups store the amount actually paid.
+    Plan subscriptions and number slots store no charged amount, so they show
+    the current list price, flagged with amount_is_list_price, and are left out
+    of the "received" totals.
+    """
+    from app.services import plan_service
+
+    cur = db.cursor()
+    cur.execute("SELECT id, name FROM tenants")
+    names = {int(r["id"]): r["name"] for r in cur.fetchall() or []}
+
+    def payment(r: dict, tenant_key: str = "tenant_id", **fields: Any) -> dict:
+        tid = r.get(tenant_key)
+        return _row({
+            "tenant_id": int(tid) if tid is not None else None,
+            "tenant_name": names.get(int(tid)) if tid is not None else None,
+            "email": None, "phone": None, "valid_until": None, **fields,
+        })
+
+    rows: list[dict] = []
+    cur.execute(
+        "SELECT id, razorpay_payment_id, product, amount_paise, email, phone, status, tenant_id, paid_until, "
+        "created_at FROM payment_page_payments"
+    )
+    for r in cur.fetchall() or []:
+        rows.append(payment(
+            r, key=f"page-{r['id']}", date=r.get("created_at"), type="payment_page", detail=r.get("product"),
+            amount_paise=int(r.get("amount_paise") or 0), amount_is_list_price=False, status=r.get("status"),
+            reference=r.get("razorpay_payment_id"), email=r.get("email"), phone=r.get("phone"),
+            valid_until=r.get("paid_until"), counts_as_received=True,
+        ))
+    cur.execute("SELECT id, tenant_id, minutes, amount_paise, status, source, razorpay_order_id, paid_at, created_at "
+                "FROM minute_topups")
+    for r in cur.fetchall() or []:
+        rows.append(payment(
+            r, key=f"topup-{r['id']}", date=r.get("paid_at") or r.get("created_at"), type="minute_topup",
+            detail=f"{int(r.get('minutes') or 0)} minutes ({r.get('source')})",
+            amount_paise=int(r.get("amount_paise") or 0), amount_is_list_price=False, status=r.get("status"),
+            reference=r.get("razorpay_order_id"), counts_as_received=r.get("status") == "paid",
+        ))
+    cur.execute("SELECT code, price_inr_paise FROM plans")
+    plan_prices = {str(r["code"]): int(r.get("price_inr_paise") or 0) for r in cur.fetchall() or []}
+    cur.execute("SELECT id, tenant_id, plan_code, razorpay_subscription_id, status, current_period_end, created_at "
+                "FROM subscriptions")
+    for r in cur.fetchall() or []:
+        rows.append(payment(
+            r, key=f"sub-{r['id']}", date=r.get("created_at"), type="plan_subscription", detail=r.get("plan_code"),
+            amount_paise=plan_prices.get(str(r.get("plan_code")), 0), amount_is_list_price=True,
+            status=r.get("status"), reference=r.get("razorpay_subscription_id"),
+            valid_until=r.get("current_period_end"), counts_as_received=False,
+        ))
+    slot_price = plan_service.phone_number_price_paise()
+    cur.execute("SELECT id, tenant_id, source, status, razorpay_subscription_id, paid_until, created_at FROM number_slots")
+    for r in cur.fetchall() or []:
+        rows.append(payment(
+            r, key=f"slot-{r['id']}", date=r.get("created_at"), type="number_slot",
+            detail=f"slot #{r['id']} ({r.get('source')})", amount_paise=slot_price, amount_is_list_price=True,
+            status=r.get("status"), reference=r.get("razorpay_subscription_id"),
+            valid_until=r.get("paid_until"), counts_as_received=False,
+        ))
+    rows.sort(key=lambda p: str(p.get("date") or ""), reverse=True)
+
+    month_prefix = datetime.utcnow().strftime("%Y-%m")
+    received = [p for p in rows if p["counts_as_received"]]
+    summary = {
+        "received_all_time_paise": sum(p["amount_paise"] for p in received),
+        "received_this_month_paise": sum(
+            p["amount_paise"] for p in received if str(p.get("date") or "").startswith(month_prefix)
+        ),
+        "payments_recorded": len(received),
+        "unmatched_payments": sum(1 for p in rows if p["type"] == "payment_page" and p["status"] == "unmatched"),
+        "active_subscriptions": sum(1 for p in rows if p["type"] == "plan_subscription" and p["status"] == "active"),
+        "active_number_slots": sum(1 for p in rows if p["type"] == "number_slot" and p["status"] == "active"),
+    }
+    return {"summary": summary, "payments": rows}
 
 
 # ---------------------------------------------------------------- actions

@@ -168,7 +168,7 @@ def audit_logs(limit: Limit = 100, admin=Depends(current_admin), db=Depends(get_
 
 @router.get("/system/team")
 def team(admin=Depends(current_admin), db=Depends(get_db)):
-    cur=db.cursor(); cur.execute("SELECT id,full_name,email,role_code,is_active,mfa_enabled,last_login_at FROM app_users WHERE tenant_id=%s ORDER BY full_name", (admin["tenant_id"],)); return cur.fetchall()
+    cur=db.cursor(); cur.execute("SELECT id,full_name,email,role_code,is_active,mfa_enabled,last_login_at FROM app_users WHERE tenant_id=%s AND role_code<>'platform_admin' ORDER BY full_name", (admin["tenant_id"],)); return cur.fetchall()
 
 @router.get("/system/security")
 def security_status(admin=Depends(current_admin)):

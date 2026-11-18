@@ -2,7 +2,7 @@ import { markSignupTour } from "../components/tour/tourState";
 import { Eye, EyeOff, Mic2, Moon, ShieldCheck, Sun } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { AGENT_HOME, isAgent } from "../utils/role";
+import { homeFor } from "../utils/role";
 import { getLoginFailure, googleLogin, login } from "../api/auth";
 import { getErrorMessage } from "../api/client";
 import { Button } from "../components/ui/Button";
@@ -35,7 +35,7 @@ function formatCountdown(seconds: number): string {
 export function Login() {
   const token = localStorage.getItem("digidara-token") || "";
   if (token.split(".").length === 3) {
-    return <Navigate to={isAgent() ? AGENT_HOME : "/dashboard"} replace />;
+    return <Navigate to={homeFor()} replace />;
   }
   return <LoginForm />;
 }
@@ -102,7 +102,7 @@ function LoginForm() {
         localStorage.removeItem("digidara-user-email");
         localStorage.removeItem("digidara-workspace-slug");
       }
-      navigate("/dashboard");
+      navigate(response.user.role_code === "platform_admin" ? homeFor("platform_admin") : "/dashboard");
     } catch (caught) {
       const failure = getLoginFailure(caught);
       if (failure.retry_after_seconds) {

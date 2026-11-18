@@ -52,10 +52,78 @@ export interface PlatformTenantDetail {
   numbers: string[];
 }
 
+export interface PlatformUser {
+  id: number;
+  full_name: string;
+  email: string;
+  role_code: string;
+  is_active: boolean;
+  mfa_enabled: boolean;
+  failed_login_attempts: number;
+  is_locked: boolean;
+  last_login_at: string | null;
+  created_at: string | null;
+  tenant_id: number | null;
+  tenant_name: string | null;
+  tenant_slug: string | null;
+  tenant_status: string | null;
+  subscription_status: string | null;
+}
+
+export interface PlatformUsersResult {
+  summary: { users: number; active: number; admins: number; agents: number; logged_in_30_days: number; locked: number };
+  users: PlatformUser[];
+}
+
+export type PaymentType = "payment_page" | "minute_topup" | "plan_subscription" | "number_slot";
+
+export interface PlatformPayment {
+  key: string;
+  date: string | null;
+  type: PaymentType;
+  detail: string | null;
+  tenant_id: number | null;
+  tenant_name: string | null;
+  amount_paise: number;
+  amount_is_list_price: boolean;
+  status: string | null;
+  reference: string | null;
+  email: string | null;
+  phone: string | null;
+  valid_until: string | null;
+  counts_as_received: boolean;
+}
+
+export interface PlatformPaymentsResult {
+  summary: {
+    received_all_time_paise: number;
+    received_this_month_paise: number;
+    payments_recorded: number;
+    unmatched_payments: number;
+    active_subscriptions: number;
+    active_number_slots: number;
+  };
+  payments: PlatformPayment[];
+}
+
+export function usePlatformUsers() {
+  return useQuery({
+    queryKey: ["platform", "users"],
+    queryFn: async () => (await api.get<PlatformUsersResult>("/platform/users")).data,
+  });
+}
+
+export function usePlatformPayments() {
+  return useQuery({
+    queryKey: ["platform", "payments"],
+    queryFn: async () => (await api.get<PlatformPaymentsResult>("/platform/payments")).data,
+  });
+}
+
 export function usePlatformAccess() {
   return useQuery({
     queryKey: ["platform", "access"],
-    queryFn: async () => (await api.get<{ allowed: boolean }>("/platform/access")).data,
+    queryFn: async () => (await api.get<{ allowed: boolean; platform_only?: boolean }>("/platform/access")).data,
     retry: false,
     staleTime: 5 * 60_000,
   });

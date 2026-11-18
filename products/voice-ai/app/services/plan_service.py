@@ -134,7 +134,7 @@ def check_seat_available(db: Any, tenant_id: int) -> None:
     if limit is None:
         return
     cursor = db.cursor()
-    cursor.execute("SELECT COUNT(*) AS total FROM app_users WHERE tenant_id=%s AND is_active=1", (tenant_id,))
+    cursor.execute("SELECT COUNT(*) AS total FROM app_users WHERE tenant_id=%s AND is_active=1 AND role_code<>'platform_admin'", (tenant_id,))
     if int((cursor.fetchone() or {}).get("total") or 0) >= limit:
         raise PlanLimitError(f"Your plan includes {limit} team users. Upgrade your plan to add more.")
 

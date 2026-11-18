@@ -51,7 +51,7 @@ def request_reset(db: Any, email: str) -> int:
     cursor.execute(
         """SELECT u.id, u.full_name, o.name AS tenant_name, o.slug AS workspace_slug
            FROM app_users u JOIN tenants o ON o.id=u.tenant_id AND o.status='active'
-           WHERE u.email=%s AND u.is_active=TRUE ORDER BY o.name""",
+           WHERE u.email=%s AND u.is_active=TRUE AND u.role_code<>'platform_admin' ORDER BY o.name""",
         (email,),
     )
     users = list(cursor.fetchall() or [])
