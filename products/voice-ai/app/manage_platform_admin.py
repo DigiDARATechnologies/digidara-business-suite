@@ -73,6 +73,17 @@ def upsert_platform_admin(db, email: str, password: str, full_name: str = "Platf
     return result
 
 
+def workspace_id_for(db, email: str) -> str | None:
+    """The Workspace ID (slug) to type on the sign-in page for this account."""
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT t.slug FROM app_users u JOIN tenants t ON t.id=u.tenant_id WHERE u.email=%s AND u.role_code=%s",
+        (email.strip().lower(), PLATFORM_ADMIN_ROLE),
+    )
+    row = cursor.fetchone()
+    return row["slug"] if row else None
+
+
 def disable_platform_admin(db, email: str) -> bool:
     cursor = db.cursor()
     cursor.execute(
@@ -105,12 +116,16 @@ def main(argv: list[str] | None = None) -> int:
             print("Passwords do not match. Nothing changed.", file=sys.stderr)
             return 1
         result = upsert_platform_admin(db, args.email, password, args.name)
+        workspace_id = workspace_id_for(db, args.email)
     except SetupError as exc:
         print(f"Error: {exc} Nothing changed.", file=sys.stderr)
         return 1
     finally:
         db.close()
-    print(f"Platform admin {args.email} {result}. Sign in at /login with this email and password.")
+    print(f"Platform admin {result}. Sign in at /login with:")
+    print(f"  Workspace ID: {workspace_id}")
+    print(f"  Work email:   {args.email.strip().lower()}")
+    print("  Password:     the one you just typed")
     return 0
 
 

@@ -209,6 +209,11 @@ class ManagePlatformAdminTests(unittest.TestCase):
             manage_platform_admin.upsert_platform_admin(self.db, "boss@digidaraadmin.com", "short")
         self.assertIsNone(self.user("boss@digidaraadmin.com"))
 
+    def test_reports_the_workspace_id_to_sign_in_with(self):
+        manage_platform_admin.upsert_platform_admin(self.db, "Boss@DigidaraAdmin.com", "a-long-password!")
+        self.assertEqual("digidara", manage_platform_admin.workspace_id_for(self.db, "boss@digidaraadmin.com"))
+        self.assertIsNone(manage_platform_admin.workspace_id_for(self.db, "nobody@x.in"))
+
     def test_disable(self):
         manage_platform_admin.upsert_platform_admin(self.db, "boss@digidaraadmin.com", "a-long-password!")
         self.assertTrue(manage_platform_admin.disable_platform_admin(self.db, "boss@digidaraadmin.com"))
