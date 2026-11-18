@@ -45,10 +45,13 @@ class BusyToneTests(unittest.TestCase):
         detector.feed(bytes([255])*(30*8000))
         self.assertFalse(detector.feed(audio([425])))
 
-    def test_all_provider_outbound_calls_enable_machine_hangup(self):
-        client=MagicMock()
-        client.calls.create.return_value={'request_uuid':'request'}
-        provider=PlivoProvider('id','secret','from',client=client)
-        provider.create_call(to='to',answer_url='https://example.invalid/answer',ring_url='r',hangup_url='h',fallback_url='f',time_limit_seconds=120)
-        self.assertEqual(client.calls.create.call_args.kwargs['machine_detection'],'hangup')
-        self.assertEqual(client.calls.create.call_args.kwargs['machine_detection_time'],5000)
+    def test_outbound_calls_use_machine_hangup_only_when_opted_in(self):
+        import os
+        from unittest.mock import patch
+        for setting, expected in (("", None), ("all", "hangup")):
+            client=MagicMock()
+            client.calls.create.return_value={'request_uuid':'request'}
+            provider=PlivoProvider('id','secret','from',client=client)
+            with patch.dict(os.environ,{'PLIVO_MACHINE_HANGUP_TENANT_IDS':setting,'PLIVO_NO_MACHINE_HANGUP_TENANT_IDS':''}):
+                provider.create_call(to='to',answer_url='https://example.invalid/answer',ring_url='r',hangup_url='h',fallback_url='f',time_limit_seconds=120)
+            self.assertEqual(client.calls.create.call_args.kwargs.get('machine_detection'),expected)

@@ -15,12 +15,27 @@ def _value(obj: Any, name: str, default: Any = None) -> Any:
     return getattr(obj, name, default)
 
 
+def _tenant_ids(name: str) -> set[int]:
+    return {int(value.strip()) for value in os.getenv(name, "").split(",") if value.strip().isdigit()}
+
+
 def automatic_machine_hangup_enabled(tenant_id: int | None) -> bool:
-    """Explicit operator-managed exception for false AMD positives."""
-    excluded = {int(value.strip()) for value in
-                os.getenv("PLIVO_NO_MACHINE_HANGUP_TENANT_IDS", "").split(",")
-                if value.strip().isdigit()}
-    return tenant_id is None or int(tenant_id) not in excluded
+    """Whether Plivo answering-machine detection may hang up this workspace's calls.
+
+    Off by default. 2026-11-18: it hung up 5 of 6 answered outbound calls to
+    real people in workspace 42 about five seconds after pickup
+    (conversation_end_reason='voicemail_detected'); most Indian mobiles have no
+    voicemail, so it mostly caught humans. A call that does reach a machine is
+    still ended by the AI's inactivity timeout.
+
+    Opt in with PLIVO_MACHINE_HANGUP_TENANT_IDS (comma-separated IDs, or "all").
+    PLIVO_NO_MACHINE_HANGUP_TENANT_IDS still opts a workspace out and wins.
+    """
+    if tenant_id is not None and int(tenant_id) in _tenant_ids("PLIVO_NO_MACHINE_HANGUP_TENANT_IDS"):
+        return False
+    if os.getenv("PLIVO_MACHINE_HANGUP_TENANT_IDS", "").strip().lower() in {"all", "*"}:
+        return True
+    return tenant_id is not None and int(tenant_id) in _tenant_ids("PLIVO_MACHINE_HANGUP_TENANT_IDS")
 
 
 class PlivoProvider:

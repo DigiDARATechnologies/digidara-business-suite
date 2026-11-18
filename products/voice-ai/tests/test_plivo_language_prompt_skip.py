@@ -24,7 +24,9 @@ class SkipLanguagePromptFlagTests(unittest.TestCase):
 class AnswerRouteLanguagePromptTests(unittest.IsolatedAsyncioTestCase):
     async def test_signed_machine_answer_hangs_up_without_ai_stream(self):
         db = MagicMock()
-        with patch('app.api.plivo._signed_form', return_value={'Machine':'true','CallUUID':'call'}), \
+        # Machine hang-up is opt-in per workspace (off by default since 2026-11-18).
+        with patch.dict(os.environ, {'PLIVO_MACHINE_HANGUP_TENANT_IDS': '7'}), \
+             patch('app.api.plivo._signed_form', return_value={'Machine':'true','CallUUID':'call'}), \
              patch('app.api.plivo._bind', return_value={'id':11,'tenant_id':7}), \
              patch('app.api.plivo._stream_urls', return_value=('ws','record','status')):
             response=await answer(MagicMock(),customer_id=1,campaign_id=2,correlation_id='corr',db=db)

@@ -200,8 +200,6 @@ class PlivoProviderTests(unittest.TestCase):
             fallback_url="https://example.test/fallback",
             fallback_method="POST",
             time_limit=900,
-            machine_detection="hangup",
-            machine_detection_time=5000,
         )
 
     def test_terminate_prefers_call_uuid_and_can_cancel_request(self):
