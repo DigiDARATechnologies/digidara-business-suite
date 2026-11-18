@@ -75,8 +75,9 @@ export interface PlatformUsersResult {
   users: PlatformUser[];
 }
 
-export type PaymentType = "payment_page" | "minute_topup" | "plan_subscription" | "number_slot";
+export type PaymentType = "payment_page" | "minute_topup" | "plan_subscription" | "number_slot" | "manual_credit";
 
+/** A real charge (from Razorpay's signed webhooks) or an admin minute credit. */
 export interface PlatformPayment {
   key: string;
   date: string | null;
@@ -85,25 +86,73 @@ export interface PlatformPayment {
   tenant_id: number | null;
   tenant_name: string | null;
   amount_paise: number;
-  amount_is_list_price: boolean;
+  refunded_paise: number;
   status: string | null;
   reference: string | null;
+  subscription_id: string | null;
   email: string | null;
   phone: string | null;
-  valid_until: string | null;
+  method: string | null;
   counts_as_received: boolean;
 }
 
+/** A plan subscription or number slot record, at its current list price. */
+export interface PlatformRecurring {
+  key: string;
+  date: string | null;
+  type: "plan_subscription" | "number_slot";
+  detail: string | null;
+  tenant_id: number | null;
+  tenant_name: string | null;
+  list_price_paise: number;
+  status: string | null;
+  reference: string | null;
+  valid_until: string | null;
+}
+
+export interface PaymentSummary {
+  received_this_month_paise: number;
+  received_all_time_paise: number;
+  refunded_paise: number;
+  payments_received: number;
+  failed_payments: number;
+  unmatched_payments: number;
+  active_subscriptions: number;
+  active_number_slots: number;
+  monthly_recurring_paise: number;
+}
+
 export interface PlatformPaymentsResult {
-  summary: {
-    received_all_time_paise: number;
-    received_this_month_paise: number;
-    payments_recorded: number;
-    unmatched_payments: number;
-    active_subscriptions: number;
-    active_number_slots: number;
-  };
+  summary: PaymentSummary;
   payments: PlatformPayment[];
+  recurring: PlatformRecurring[];
+}
+
+export interface PlatformMonth {
+  month: string;
+  revenue_inr: number;
+  new_workspaces: number;
+  calls: number;
+  minutes: number;
+  ai_cost_inr: number;
+}
+
+export interface PlatformDashboard {
+  workspaces: { total: number; paid: number; trials_running: number; trials_ended: number; pending_approval: number; new_this_month: number };
+  users: { total: number; active: number; signed_in_30_days: number };
+  this_month: { calls: number; minutes: number; ai_cost_inr: number };
+  payments: PaymentSummary;
+  monthly: PlatformMonth[];
+  recent_payments: PlatformPayment[];
+  pending_workspaces: { id: number; name: string; slug: string; created_at: string | null }[];
+  newest_workspaces: { id: number; name: string; slug: string; subscription_status: string; created_at: string | null }[];
+}
+
+export function usePlatformDashboard() {
+  return useQuery({
+    queryKey: ["platform", "dashboard"],
+    queryFn: async () => (await api.get<PlatformDashboard>("/platform/dashboard")).data,
+  });
 }
 
 export function usePlatformUsers() {

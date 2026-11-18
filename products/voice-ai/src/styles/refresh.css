@@ -547,3 +547,9 @@ body { background: var(--page); -webkit-font-smoothing: antialiased; }
 .platform-date { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .platform-date .field { width: auto; }
 @media (max-width: 720px) { .platform-topbar { padding: 10px 14px; } .platform-main { padding: 14px; } .platform-account > span { display: none; } }
+.platform-stat small { display: block; margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.platform-chart-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.platform-chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.platform-chart-head h2 { margin: 0; }
+.platform-chart-head span { font-size: 12px; color: var(--muted); }
+.platform-chart-body { width: 100%; min-height: 200px; }

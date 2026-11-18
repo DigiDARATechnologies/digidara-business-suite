@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Building2, CreditCard, LogOut, Users } from "lucide-react";
+import { ArrowLeft, Building2, CreditCard, LayoutDashboard, LogOut, Users } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { isPlatformOnly } from "../../utils/role";
 
 const TABS = [
-  { to: "/platform", label: "Workspaces", icon: Building2, end: true },
+  { to: "/platform", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/platform/workspaces", label: "Workspaces", icon: Building2, end: false },
   { to: "/platform/payments", label: "Payments", icon: CreditCard, end: false },
   { to: "/platform/users", label: "Users", icon: Users, end: false },
 ];

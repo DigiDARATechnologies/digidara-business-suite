@@ -8,6 +8,7 @@ Who may use it (everyone else gets 404 so the page's existence is not revealed):
 """
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta
 from typing import Any
@@ -236,85 +237,276 @@ def list_users(admin: dict = Depends(current_platform_admin), db=Depends(get_db)
     return {"summary": summary, "users": users}
 
 
-@router.get("/payments")
-def list_payments(admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
-    """Every payment record across workspaces, newest first.
+PAYMENT_EVENT_TYPES = ("payment.captured", "order.paid", "subscription.charged", "payment.failed",
+                       "payment.refunded", "refund.processed", "refund.created")
 
-    Payment Page payments and minute top-ups store the amount actually paid.
-    Plan subscriptions and number slots store no charged amount, so they show
-    the current list price, flagged with amount_is_list_price, and are left out
-    of the "received" totals.
-    """
+
+def _from_unix(value: Any) -> datetime | None:
+    try:
+        return datetime.utcfromtimestamp(int(value)) if value else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _razorpay_payments(db) -> dict[str, dict]:
+    """Every Razorpay payment seen in the signed webhooks we stored, one entry per
+    payment ID (order.paid, payment.captured and subscription.charged often
+    describe the same payment). This is the record of money actually charged."""
+    cur = db.cursor()
+    placeholders = ",".join(["%s"] * len(PAYMENT_EVENT_TYPES))
+    cur.execute(
+        f"SELECT event_type, payload_json, created_at FROM payment_webhook_events "
+        f"WHERE event_type IN ({placeholders}) ORDER BY id",
+        PAYMENT_EVENT_TYPES,
+    )
+    payments: dict[str, dict] = {}
+    for event in cur.fetchall() or []:
+        try:
+            body = (json.loads(event.get("payload_json") or "{}") or {}).get("payload") or {}
+        except (TypeError, ValueError):
+            continue
+        entity = (body.get("payment") or {}).get("entity") or {}
+        payment_id = entity.get("id")
+        if not payment_id:
+            continue
+        subscription = (body.get("subscription") or {}).get("entity") or {}
+        order = (body.get("order") or {}).get("entity") or {}
+        known = payments.setdefault(payment_id, {"id": payment_id, "notes": {}, "status": None})
+        notes = {}
+        for source in (order, subscription, entity):
+            notes.update({k: v for k, v in (source.get("notes") or {}).items() if v not in (None, "")})
+        known["notes"].update(notes)
+        status = str(entity.get("status") or "")
+        # Never let a later "failed"/"authorized" echo downgrade a captured payment.
+        if known["status"] != "captured" or status in ("refunded", "captured"):
+            known["status"] = status or known["status"]
+        known.update({
+            "amount_paise": int(entity.get("amount") or known.get("amount_paise") or 0),
+            "refunded_paise": max(int(entity.get("amount_refunded") or 0), int(known.get("refunded_paise") or 0)),
+            "email": entity.get("email") or known.get("email"),
+            "phone": entity.get("contact") or known.get("phone"),
+            "method": entity.get("method") or known.get("method"),
+            "order_id": entity.get("order_id") or order.get("id") or known.get("order_id"),
+            "subscription_id": entity.get("subscription_id") or subscription.get("id") or known.get("subscription_id"),
+            "date": _from_unix(entity.get("created_at")) or known.get("date") or event.get("created_at"),
+        })
+    return payments
+
+
+def _lookup(db, sql: str) -> dict[str, dict]:
+    cur = db.cursor()
+    cur.execute(sql)
+    return {str(r["ref"]): r for r in cur.fetchall() or [] if r.get("ref")}
+
+
+def collect_payments(db) -> tuple[list[dict], list[dict]]:
+    """(payments, recurring records). Payments are real charges, newest first;
+    recurring records are plan subscriptions and number slots with list prices."""
     from app.services import plan_service
 
     cur = db.cursor()
     cur.execute("SELECT id, name FROM tenants")
     names = {int(r["id"]): r["name"] for r in cur.fetchall() or []}
+    subs = _lookup(db, "SELECT razorpay_subscription_id ref, tenant_id, plan_code FROM subscriptions")
+    slots = _lookup(db, "SELECT razorpay_subscription_id ref, tenant_id, id FROM number_slots")
+    buttons = _lookup(db, "SELECT binding ref, tenant_id, product FROM subscription_button_checkouts")
+    topups = _lookup(db, "SELECT razorpay_order_id ref, tenant_id, minutes FROM minute_topups")
+    pages = _lookup(db, "SELECT razorpay_payment_id ref, tenant_id, product, status FROM payment_page_payments")
 
-    def payment(r: dict, tenant_key: str = "tenant_id", **fields: Any) -> dict:
-        tid = r.get(tenant_key)
-        return _row({
-            "tenant_id": int(tid) if tid is not None else None,
-            "tenant_name": names.get(int(tid)) if tid is not None else None,
-            "email": None, "phone": None, "valid_until": None, **fields,
-        })
+    def tenant(tid: Any) -> tuple[int | None, str | None]:
+        try:
+            tid = int(tid)
+        except (TypeError, ValueError):
+            return None, None
+        return (tid, names.get(tid)) if tid in names else (None, None)
 
-    rows: list[dict] = []
-    cur.execute(
-        "SELECT id, razorpay_payment_id, product, amount_paise, email, phone, status, tenant_id, paid_until, "
-        "created_at FROM payment_page_payments"
-    )
-    for r in cur.fetchall() or []:
-        rows.append(payment(
-            r, key=f"page-{r['id']}", date=r.get("created_at"), type="payment_page", detail=r.get("product"),
-            amount_paise=int(r.get("amount_paise") or 0), amount_is_list_price=False, status=r.get("status"),
-            reference=r.get("razorpay_payment_id"), email=r.get("email"), phone=r.get("phone"),
-            valid_until=r.get("paid_until"), counts_as_received=True,
-        ))
+    payments: list[dict] = []
+    rzp = _razorpay_payments(db)
+    for p in rzp.values():
+        notes, sub_id, order_id = p["notes"], p.get("subscription_id"), p.get("order_id")
+        sub, slot, button = subs.get(str(sub_id)), slots.get(str(sub_id)), buttons.get(str(sub_id))
+        topup, page = topups.get(str(order_id)), pages.get(p["id"])
+        tid, tname = tenant(next((x for x in (
+            notes.get("tenant_id"), (sub or {}).get("tenant_id"), (slot or {}).get("tenant_id"),
+            (button or {}).get("tenant_id"), (topup or {}).get("tenant_id"), (page or {}).get("tenant_id"),
+        ) if x not in (None, "")), None))
+        kind = notes.get("kind")
+        if slot or kind == "phone_number" or (button or {}).get("product") == "phone_number":
+            ptype, detail = "number_slot", "Dedicated number"
+        elif topup or kind == "minute_pack":
+            ptype, detail = "minute_topup", f"{(topup or {}).get('minutes') or notes.get('minutes') or ''} minutes".strip()
+        elif sub or button or kind == "plan" or notes.get("plan_code"):
+            ptype, detail = "plan_subscription", (sub or {}).get("plan_code") or notes.get("plan_code") or (button or {}).get("product")
+        else:
+            ptype, detail = "payment_page", (page or {}).get("product") or notes.get("product")
+        captured = p["status"] in ("captured", "refunded")
+        payments.append(_row({
+            "key": f"rzp-{p['id']}", "date": p.get("date"), "type": ptype, "detail": detail,
+            "tenant_id": tid, "tenant_name": tname, "amount_paise": p["amount_paise"],
+            "refunded_paise": p["refunded_paise"] if captured else 0, "status": p["status"],
+            "reference": p["id"], "subscription_id": sub_id, "email": p.get("email"), "phone": p.get("phone"),
+            "method": p.get("method"), "counts_as_received": captured,
+        }))
+    seen_orders = {p.get("order_id") for p in rzp.values() if p.get("order_id")}
     cur.execute("SELECT id, tenant_id, minutes, amount_paise, status, source, razorpay_order_id, paid_at, created_at "
-                "FROM minute_topups")
+                "FROM minute_topups WHERE status='paid'")
     for r in cur.fetchall() or []:
-        rows.append(payment(
-            r, key=f"topup-{r['id']}", date=r.get("paid_at") or r.get("created_at"), type="minute_topup",
-            detail=f"{int(r.get('minutes') or 0)} minutes ({r.get('source')})",
-            amount_paise=int(r.get("amount_paise") or 0), amount_is_list_price=False, status=r.get("status"),
-            reference=r.get("razorpay_order_id"), counts_as_received=r.get("status") == "paid",
-        ))
+        if r.get("razorpay_order_id") in seen_orders:
+            continue  # already listed from its Razorpay payment
+        tid, tname = tenant(r.get("tenant_id"))
+        manual = r.get("source") != "razorpay"
+        payments.append(_row({
+            "key": f"topup-{r['id']}", "date": r.get("paid_at") or r.get("created_at"),
+            "type": "manual_credit" if manual else "minute_topup",
+            "detail": f"{int(r.get('minutes') or 0)} minutes" + (" (added by admin)" if manual else ""),
+            "tenant_id": tid, "tenant_name": tname, "amount_paise": int(r.get("amount_paise") or 0),
+            "refunded_paise": 0, "status": "paid", "reference": r.get("razorpay_order_id"), "subscription_id": None,
+            "email": None, "phone": None, "method": None, "counts_as_received": not manual,
+        }))
+    payments.sort(key=lambda p: str(p.get("date") or ""), reverse=True)
+
     cur.execute("SELECT code, price_inr_paise FROM plans")
     plan_prices = {str(r["code"]): int(r.get("price_inr_paise") or 0) for r in cur.fetchall() or []}
+    recurring: list[dict] = []
     cur.execute("SELECT id, tenant_id, plan_code, razorpay_subscription_id, status, current_period_end, created_at "
                 "FROM subscriptions")
     for r in cur.fetchall() or []:
-        rows.append(payment(
-            r, key=f"sub-{r['id']}", date=r.get("created_at"), type="plan_subscription", detail=r.get("plan_code"),
-            amount_paise=plan_prices.get(str(r.get("plan_code")), 0), amount_is_list_price=True,
-            status=r.get("status"), reference=r.get("razorpay_subscription_id"),
-            valid_until=r.get("current_period_end"), counts_as_received=False,
-        ))
+        tid, tname = tenant(r.get("tenant_id"))
+        recurring.append(_row({
+            "key": f"sub-{r['id']}", "date": r.get("created_at"), "type": "plan_subscription",
+            "detail": r.get("plan_code"), "tenant_id": tid, "tenant_name": tname,
+            "list_price_paise": plan_prices.get(str(r.get("plan_code")), 0), "status": r.get("status"),
+            "reference": r.get("razorpay_subscription_id"), "valid_until": r.get("current_period_end"),
+        }))
     slot_price = plan_service.phone_number_price_paise()
     cur.execute("SELECT id, tenant_id, source, status, razorpay_subscription_id, paid_until, created_at FROM number_slots")
     for r in cur.fetchall() or []:
-        rows.append(payment(
-            r, key=f"slot-{r['id']}", date=r.get("created_at"), type="number_slot",
-            detail=f"slot #{r['id']} ({r.get('source')})", amount_paise=slot_price, amount_is_list_price=True,
-            status=r.get("status"), reference=r.get("razorpay_subscription_id"),
-            valid_until=r.get("paid_until"), counts_as_received=False,
-        ))
-    rows.sort(key=lambda p: str(p.get("date") or ""), reverse=True)
+        tid, tname = tenant(r.get("tenant_id"))
+        recurring.append(_row({
+            "key": f"slot-{r['id']}", "date": r.get("created_at"), "type": "number_slot",
+            "detail": f"slot #{r['id']} ({r.get('source')})", "tenant_id": tid, "tenant_name": tname,
+            "list_price_paise": slot_price, "status": r.get("status"),
+            "reference": r.get("razorpay_subscription_id"), "valid_until": r.get("paid_until"),
+        }))
+    recurring.sort(key=lambda p: str(p.get("date") or ""), reverse=True)
+    return payments, recurring
 
-    month_prefix = datetime.utcnow().strftime("%Y-%m")
-    received = [p for p in rows if p["counts_as_received"]]
-    summary = {
-        "received_all_time_paise": sum(p["amount_paise"] for p in received),
-        "received_this_month_paise": sum(
-            p["amount_paise"] for p in received if str(p.get("date") or "").startswith(month_prefix)
-        ),
-        "payments_recorded": len(received),
-        "unmatched_payments": sum(1 for p in rows if p["type"] == "payment_page" and p["status"] == "unmatched"),
-        "active_subscriptions": sum(1 for p in rows if p["type"] == "plan_subscription" and p["status"] == "active"),
-        "active_number_slots": sum(1 for p in rows if p["type"] == "number_slot" and p["status"] == "active"),
+
+def _net(p: dict) -> int:
+    return p["amount_paise"] - p.get("refunded_paise", 0) if p["counts_as_received"] else 0
+
+
+def payment_summary(payments: list[dict], recurring: list[dict]) -> dict:
+    month = datetime.utcnow().strftime("%Y-%m")
+    active = [r for r in recurring if r["status"] == "active"]
+    return {
+        "received_this_month_paise": sum(_net(p) for p in payments if str(p.get("date") or "").startswith(month)),
+        "received_all_time_paise": sum(_net(p) for p in payments),
+        "refunded_paise": sum(p.get("refunded_paise", 0) for p in payments),
+        "payments_received": sum(1 for p in payments if p["counts_as_received"]),
+        "failed_payments": sum(1 for p in payments if p["status"] == "failed"),
+        "unmatched_payments": sum(1 for p in payments if p["counts_as_received"] and not p["tenant_id"]),
+        "active_subscriptions": sum(1 for r in active if r["type"] == "plan_subscription"),
+        "active_number_slots": sum(1 for r in active if r["type"] == "number_slot"),
+        "monthly_recurring_paise": sum(r["list_price_paise"] for r in active),
     }
-    return {"summary": summary, "payments": rows}
+
+
+@router.get("/payments")
+def list_payments(admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """Real Razorpay charges (from the signed webhooks we store) plus admin
+    minute credits, and every plan subscription / number slot record."""
+    payments, recurring = collect_payments(db)
+    return {"summary": payment_summary(payments, recurring), "payments": payments, "recurring": recurring}
+
+
+def _month_keys(count: int = 12) -> list[str]:
+    now = datetime.utcnow()
+    keys, year, month = [], now.year, now.month
+    for _ in range(count):
+        keys.append(f"{year:04d}-{month:02d}")
+        month -= 1
+        if month == 0:
+            year, month = year - 1, 12
+    return list(reversed(keys))
+
+
+@router.get("/dashboard")
+def dashboard(admin: dict = Depends(current_platform_admin), db=Depends(get_db)):
+    """One-screen overview of the whole platform."""
+    payments, recurring = collect_payments(db)
+    months = _month_keys()
+    first = f"{months[0]}-01"
+    now = datetime.utcnow()
+    cur = db.cursor()
+
+    cur.execute("SELECT id, name, slug, subscription_status, current_period_end, created_at FROM tenants ORDER BY id DESC")
+    tenants = cur.fetchall() or []
+    def ended(value: Any) -> bool:
+        if isinstance(value, str):
+            try:
+                value = datetime.fromisoformat(value.replace("Z", ""))
+            except ValueError:
+                return False
+        return isinstance(value, datetime) and value < now
+
+    trial_over = [t for t in tenants if t["subscription_status"] == "trialing" and ended(t.get("current_period_end"))]
+    cur.execute("SELECT COUNT(*) total, SUM(is_active=1) active, "
+                "SUM(last_login_at >= %s) recent FROM app_users WHERE role_code<>'platform_admin'",
+                (now - timedelta(days=30),))
+    users = cur.fetchone() or {}
+    cur.execute(
+        "SELECT DATE_FORMAT(created_at, '%%Y-%%m') month, COUNT(*) calls, "
+        "COALESCE(SUM(CEIL(GREATEST(COALESCE(duration,0),0)/60)),0) minutes, "
+        "COALESCE(SUM(estimated_openai_cost_usd),0) openai_usd "
+        "FROM call_logs WHERE created_at >= %s GROUP BY month", (first,),
+    )
+    usage = {r["month"]: r for r in cur.fetchall() or []}
+    cur.execute("SELECT DATE_FORMAT(created_at, '%%Y-%%m') month, COALESCE(SUM(estimated_cost_usd),0) usd "
+                "FROM shared_service_usage WHERE created_at >= %s AND service='speech_synthesis' GROUP BY month", (first,))
+    voice = {r["month"]: float(r["usd"] or 0) for r in cur.fetchall() or []}
+
+    revenue = {m: 0 for m in months}
+    for p in payments:
+        key = str(p.get("date") or "")[:7]
+        if key in revenue:
+            revenue[key] += _net(p)
+    signups = {m: 0 for m in months}
+    for t in tenants:
+        key = str(_iso(t.get("created_at")) or "")[:7]
+        if key in signups:
+            signups[key] += 1
+    series = [{
+        "month": m,
+        "revenue_inr": round(revenue[m] / 100, 2),
+        "new_workspaces": signups[m],
+        "calls": int((usage.get(m) or {}).get("calls") or 0),
+        "minutes": int((usage.get(m) or {}).get("minutes") or 0),
+        "ai_cost_inr": round((float((usage.get(m) or {}).get("openai_usd") or 0) + voice.get(m, 0.0)) * USD_TO_INR, 2),
+    } for m in months]
+    this_month = series[-1]
+
+    return {
+        "workspaces": {
+            "total": len(tenants),
+            "paid": sum(1 for t in tenants if t["subscription_status"] == "active"),
+            "trials_running": sum(1 for t in tenants if t["subscription_status"] == "trialing") - len(trial_over),
+            "trials_ended": len(trial_over),
+            "pending_approval": sum(1 for t in tenants if t["subscription_status"] == "pending_approval"),
+            "new_this_month": this_month["new_workspaces"],
+        },
+        "users": {"total": int(users.get("total") or 0), "active": int(users.get("active") or 0),
+                  "signed_in_30_days": int(users.get("recent") or 0)},
+        "this_month": {"calls": this_month["calls"], "minutes": this_month["minutes"],
+                       "ai_cost_inr": this_month["ai_cost_inr"]},
+        "payments": payment_summary(payments, recurring),
+        "monthly": series,
+        "recent_payments": [p for p in payments if p["counts_as_received"]][:8],
+        "pending_workspaces": [_row({k: t[k] for k in ("id", "name", "slug", "created_at")})
+                               for t in tenants if t["subscription_status"] == "pending_approval"][:8],
+        "newest_workspaces": [_row({k: t[k] for k in ("id", "name", "slug", "subscription_status", "created_at")})
+                              for t in tenants[:8]],
+    }
 
 
 # ---------------------------------------------------------------- actions

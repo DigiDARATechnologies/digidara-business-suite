@@ -3,13 +3,17 @@ import toast from "react-hot-toast";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { getErrorMessage } from "../api/client";
 import { Download } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   PaymentType,
+  PlatformMonth,
   PlatformPayment,
+  PlatformRecurring,
   PlatformTenant,
   PlatformUser,
   usePlatformAccess,
   usePlatformAction,
+  usePlatformDashboard,
   usePlatformPayments,
   usePlatformTenant,
   usePlatformTenants,
@@ -185,18 +189,33 @@ export function PlatformTenants() {
 }
 
 const PAYMENT_TYPES: Record<PaymentType, string> = {
-  payment_page: "Razorpay payment",
-  minute_topup: "Minute top-up",
-  plan_subscription: "Plan subscription",
+  plan_subscription: "Plan",
   number_slot: "Number slot",
+  minute_topup: "Minute top-up",
+  payment_page: "Payment page",
+  manual_credit: "Admin credit",
 };
 
 function paymentTone(status: string | null): string {
   const s = (status || "").toLowerCase();
-  if (["applied", "paid", "active", "captured"].includes(s)) return "ok";
-  if (["unmatched", "pending", "created", "authenticated"].includes(s)) return "warn";
+  if (["captured", "applied", "paid", "active"].includes(s)) return "ok";
+  if (["refunded", "created", "authenticated", "pending", "authorized"].includes(s)) return "warn";
   if (["failed", "cancelled", "canceled", "halted", "expired", "ended"].includes(s)) return "bad";
   return "info";
+}
+
+function StatTiles({ items }: { items: [string, string, string?][] }) {
+  return (
+    <section className="platform-stats">
+      {items.map(([label, value, hint]) => (
+        <div className="platform-stat" key={label} title={hint}>
+          <span>{label}</span>
+          <b>{value}</b>
+          {hint && <small>{hint}</small>}
+        </div>
+      ))}
+    </section>
+  );
 }
 
 export function PlatformPayments() {
@@ -219,11 +238,11 @@ export function PlatformPayments() {
       if (from && day < from) return false;
       if (to && day > to) return false;
       if (!term) return true;
-      return [p.tenant_name, p.reference, p.email, p.phone, p.detail, String(p.tenant_id ?? "")]
+      return [p.tenant_name, p.reference, p.subscription_id, p.email, p.phone, p.detail, String(p.tenant_id ?? "")]
         .some((v) => (v || "").toLowerCase().includes(term));
     });
   }, [q.data, search, type, status, from, to]);
-  const shownReceived = rows.filter((p) => p.counts_as_received).reduce((sum, p) => sum + p.amount_paise, 0);
+  const shownNet = rows.filter((p) => p.counts_as_received).reduce((sum, p) => sum + p.amount_paise - p.refunded_paise, 0);
 
   return (
     <Gate>
@@ -231,28 +250,27 @@ export function PlatformPayments() {
         <header className="platform-head">
           <div>
             <h1>Payments</h1>
-            <p>Every payment across all workspaces, newest first.</p>
+            <p>Money actually charged through Razorpay, across every workspace.</p>
           </div>
         </header>
         {q.isLoading && <div className="panel empty-state">Loading payments…</div>}
         {q.isError && <div className="panel empty-state">Could not load payments.</div>}
         {q.data && (
           <>
-            <section className="platform-stats">
-              {[
-                ["Received this month", rupees(q.data.summary.received_this_month_paise)],
-                ["Received all time", rupees(q.data.summary.received_all_time_paise)],
-                ["Payments recorded", q.data.summary.payments_recorded.toLocaleString("en-IN")],
-                ["Unmatched payments", q.data.summary.unmatched_payments.toLocaleString("en-IN")],
-                ["Active subscriptions", q.data.summary.active_subscriptions.toLocaleString("en-IN")],
-                ["Active number slots", q.data.summary.active_number_slots.toLocaleString("en-IN")],
-              ].map(([label, value]) => (
-                <div className="platform-stat" key={label}><span>{label}</span><b>{value}</b></div>
-              ))}
-            </section>
+            <StatTiles items={[
+              ["Received this month", rupees(q.data.summary.received_this_month_paise), "Captured Razorpay payments this month, minus refunds"],
+              ["Received all time", rupees(q.data.summary.received_all_time_paise), "All captured Razorpay payments, minus refunds"],
+              ["Monthly recurring", rupees(q.data.summary.monthly_recurring_paise), "List price of active plans + number slots"],
+              ["Payments received", q.data.summary.payments_received.toLocaleString("en-IN")],
+              ["Active plans / numbers", `${q.data.summary.active_subscriptions} / ${q.data.summary.active_number_slots}`],
+              ["Refunded", rupees(q.data.summary.refunded_paise)],
+              ["Failed payments", q.data.summary.failed_payments.toLocaleString("en-IN")],
+              ["Unmatched", q.data.summary.unmatched_payments.toLocaleString("en-IN"), "Captured, but no workspace could be identified"],
+            ]} />
             <section className="panel">
+              <h2>Payments</h2>
               <div className="platform-toolbar">
-                <input className="field" placeholder="Search workspace, Razorpay ID, email, phone…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <input className="field" placeholder="Search workspace, payment ID, email, phone…" value={search} onChange={(e) => setSearch(e.target.value)} />
                 <select className="field" value={type} onChange={(e) => setType(e.target.value as "all" | PaymentType)}>
                   <option value="all">All types</option>
                   {Object.entries(PAYMENT_TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -267,21 +285,21 @@ export function PlatformPayments() {
                   disabled={!rows.length}
                   onClick={() => exportCsv(
                     "payments",
-                    ["Date", "Workspace", "Workspace ID", "Type", "Detail", "Amount (INR)", "Amount is list price", "Status", "Razorpay ID", "Email", "Phone", "Valid until"],
-                    rows.map((p) => [p.date, p.tenant_name || "Unmatched", p.tenant_id, PAYMENT_TYPES[p.type], p.detail, (p.amount_paise / 100).toFixed(2), p.amount_is_list_price ? "yes" : "no", p.status, p.reference, p.email, p.phone, p.valid_until])
+                    ["Date", "Workspace", "Workspace ID", "Type", "Detail", "Amount (INR)", "Refunded (INR)", "Status", "Method", "Razorpay payment ID", "Subscription ID", "Email", "Phone"],
+                    rows.map((p) => [p.date, p.tenant_name || "Unmatched", p.tenant_id, PAYMENT_TYPES[p.type], p.detail, (p.amount_paise / 100).toFixed(2), (p.refunded_paise / 100).toFixed(2), p.status, p.method, p.reference, p.subscription_id, p.email, p.phone])
                   )}
                 />
               </div>
-              <p className="text-xs text-slate-500 mb-2">
-                Showing {rows.length} of {q.data.payments.length} · received in this view {rupees(shownReceived)}
-              </p>
+              <p className="text-xs text-slate-500 mb-2">Showing {rows.length} of {q.data.payments.length} · received in this view {rupees(shownNet)}</p>
               {rows.length === 0 ? (
-                <p className="text-sm text-slate-500">No payments match these filters.</p>
+                <p className="text-sm text-slate-500">
+                  {q.data.payments.length ? "No payments match these filters." : "No Razorpay payments have been recorded yet."}
+                </p>
               ) : (
                 <div className="table-scroll">
                   <table className="table platform-table">
                     <thead>
-                      <tr><th>Date</th><th>Workspace</th><th>Type</th><th>Amount</th><th>Status</th><th>Razorpay ID</th><th>Payer</th><th>Valid until</th></tr>
+                      <tr><th>Date</th><th>Workspace</th><th>Type</th><th>Amount</th><th>Status</th><th>Payment ID</th><th>Payer</th></tr>
                     </thead>
                     <tbody>
                       {rows.map((p: PlatformPayment) => (
@@ -290,15 +308,14 @@ export function PlatformPayments() {
                           <td>
                             {p.tenant_id ? <Link to={`/platform/${p.tenant_id}`} className="platform-link">{p.tenant_name || `#${p.tenant_id}`}</Link> : <span className="platform-pill platform-pill-warn">Unmatched</span>}
                           </td>
-                          <td>{PAYMENT_TYPES[p.type]}<small>{p.detail || ""}</small></td>
+                          <td>{PAYMENT_TYPES[p.type]}<small>{[p.detail, p.method].filter(Boolean).join(" · ")}</small></td>
                           <td>
                             {rupees(p.amount_paise)}
-                            {p.amount_is_list_price && <small title="Razorpay's charged amount is not stored for this type; this is the current list price.">list price</small>}
+                            {p.refunded_paise > 0 && <small>{rupees(p.refunded_paise)} refunded</small>}
                           </td>
                           <td><span className={`platform-pill platform-pill-${paymentTone(p.status)}`}>{p.status || "—"}</span></td>
-                          <td className="platform-owner">{p.reference || "—"}</td>
+                          <td className="platform-owner">{p.reference || "—"}{p.subscription_id && <small>{p.subscription_id}</small>}</td>
                           <td className="platform-owner">{[p.email, p.phone].filter(Boolean).join(" · ") || "—"}</td>
-                          <td>{fmtDate(p.valid_until)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -306,9 +323,177 @@ export function PlatformPayments() {
                 </div>
               )}
               <p className="text-xs text-slate-500">
-                Received = Razorpay payments captured through payment pages (including unmatched ones) plus paid minute top-ups.
-                Plan subscriptions and number slots show the current list price and are not counted as received. Razorpay's dashboard is authoritative.
+                Amounts come from Razorpay's signed payment webhooks; Razorpay's dashboard remains the authoritative record.
+                Admin credits are minutes added by hand and are not counted as money received.
               </p>
+            </section>
+            <section className="panel">
+              <h2>Plans &amp; number slots</h2>
+              {q.data.recurring.length === 0 ? (
+                <p className="text-sm text-slate-500">None yet.</p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="table platform-table">
+                    <thead>
+                      <tr><th>Started</th><th>Workspace</th><th>Item</th><th>List price / month</th><th>Status</th><th>Subscription ID</th><th>Paid until</th></tr>
+                    </thead>
+                    <tbody>
+                      {q.data.recurring.map((r: PlatformRecurring) => (
+                        <tr key={r.key}>
+                          <td>{fmtDate(r.date)}</td>
+                          <td>{r.tenant_id ? <Link to={`/platform/${r.tenant_id}`} className="platform-link">{r.tenant_name || `#${r.tenant_id}`}</Link> : "—"}</td>
+                          <td>{PAYMENT_TYPES[r.type]}<small>{r.detail || ""}</small></td>
+                          <td>{rupees(r.list_price_paise)}</td>
+                          <td><span className={`platform-pill platform-pill-${paymentTone(r.status)}`}>{r.status || "—"}</span></td>
+                          <td className="platform-owner">{r.reference || "—"}</td>
+                          <td>{fmtDate(r.valid_until)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </Gate>
+  );
+}
+
+const shortMonth = (key: string) => {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" });
+};
+
+/** One measure per chart: single-series bars, recessive grid, hover tooltip. */
+function MonthlyBars({ title, data, field, format }: {
+  title: string; data: PlatformMonth[]; field: keyof PlatformMonth; format: (n: number) => string;
+}) {
+  const total = data.reduce((sum, d) => sum + Number(d[field] || 0), 0);
+  return (
+    <section className="panel platform-chart">
+      <div className="platform-chart-head">
+        <h2>{title}</h2>
+        <span>{format(total)} in 12 months</span>
+      </div>
+      <div className="platform-chart-body">
+        <ResponsiveContainer width="100%" height={200}>
+          <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="28%">
+            <CartesianGrid vertical={false} stroke="var(--line)" />
+            <XAxis dataKey="month" tickFormatter={shortMonth} tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "var(--muted)" }} interval="preserveStartEnd" />
+            <YAxis tickFormatter={(v: number) => format(v)} tickLine={false} axisLine={false} width={64} tick={{ fontSize: 11, fill: "var(--muted)" }} allowDecimals={false} />
+            <Tooltip
+              cursor={{ fill: "var(--accent-soft)" }}
+              formatter={(value: number) => [format(Number(value)), title]}
+              labelFormatter={(label: string) => shortMonth(label)}
+            />
+            <Bar dataKey={field as string} fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </section>
+  );
+}
+
+export function PlatformDashboardPage() {
+  const q = usePlatformDashboard();
+  const action = usePlatformAction();
+  const approve = async (tenantId: number) => {
+    try {
+      toast.success((await action.mutateAsync({ kind: "approve", tenantId })).message);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+  const d = q.data;
+  const count = (n: number) => Number(n || 0).toLocaleString("en-IN");
+  return (
+    <Gate>
+      <div className="platform-page">
+        <header className="platform-head">
+          <div>
+            <h1>Dashboard</h1>
+            <p>The whole BizDARA Voice AI platform at a glance.</p>
+          </div>
+        </header>
+        {q.isLoading && <div className="panel empty-state">Loading dashboard…</div>}
+        {q.isError && <div className="panel empty-state">Could not load the dashboard.</div>}
+        {d && (
+          <>
+            <StatTiles items={[
+              ["Received this month", rupees(d.payments.received_this_month_paise), "Captured Razorpay payments, minus refunds"],
+              ["Monthly recurring", rupees(d.payments.monthly_recurring_paise), "List price of active plans + number slots"],
+              ["Received all time", rupees(d.payments.received_all_time_paise)],
+              ["Our AI cost this month", inr(d.this_month.ai_cost_inr), "OpenAI + voice estimates at ₹85/USD"],
+              ["Workspaces", count(d.workspaces.total), `${d.workspaces.new_this_month} new this month`],
+              ["Paid workspaces", count(d.workspaces.paid)],
+              ["Trials running / ended", `${count(d.workspaces.trials_running)} / ${count(d.workspaces.trials_ended)}`],
+              ["Pending approval", count(d.workspaces.pending_approval)],
+              ["Users", count(d.users.total), `${d.users.signed_in_30_days} signed in within 30 days`],
+              ["Calls this month", count(d.this_month.calls)],
+              ["Minutes this month", count(d.this_month.minutes)],
+              ["Unmatched payments", count(d.payments.unmatched_payments), "Captured, but no workspace could be identified"],
+            ]} />
+            <div className="platform-chart-grid">
+              <MonthlyBars title="Revenue" data={d.monthly} field="revenue_inr" format={inr} />
+              <MonthlyBars title="New workspaces" data={d.monthly} field="new_workspaces" format={count} />
+              <MonthlyBars title="Call minutes" data={d.monthly} field="minutes" format={count} />
+              <MonthlyBars title="Our AI cost" data={d.monthly} field="ai_cost_inr" format={inr} />
+            </div>
+            <div className="platform-chart-grid">
+              <section className="panel">
+                <div className="platform-chart-head"><h2>Waiting for approval</h2><Link to="/platform/workspaces" className="platform-link">All workspaces →</Link></div>
+                {d.pending_workspaces.length === 0 ? (
+                  <p className="text-sm text-slate-500">No sign-ups are waiting.</p>
+                ) : (
+                  <table className="table platform-table">
+                    <tbody>
+                      {d.pending_workspaces.map((w) => (
+                        <tr key={w.id}>
+                          <td><Link to={`/platform/${w.id}`} className="platform-link">{w.name}</Link><small>{w.slug} · signed up {fmtDate(w.created_at)}</small></td>
+                          <td className="text-right">
+                            <Button variant="secondary" className="platform-mini" disabled={action.isPending} onClick={() => approve(w.id)}>Approve</Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+              <section className="panel">
+                <div className="platform-chart-head"><h2>Latest payments</h2><Link to="/platform/payments" className="platform-link">All payments →</Link></div>
+                {d.recent_payments.length === 0 ? (
+                  <p className="text-sm text-slate-500">No Razorpay payments recorded yet.</p>
+                ) : (
+                  <table className="table platform-table">
+                    <tbody>
+                      {d.recent_payments.map((p) => (
+                        <tr key={p.key}>
+                          <td>{p.tenant_id ? <Link to={`/platform/${p.tenant_id}`} className="platform-link">{p.tenant_name}</Link> : "Unmatched"}<small>{PAYMENT_TYPES[p.type]} · {fmtDate(p.date)}</small></td>
+                          <td className="text-right"><b>{rupees(p.amount_paise - p.refunded_paise)}</b></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+            </div>
+            <section className="panel">
+              <h2>Monthly figures</h2>
+              <div className="table-scroll">
+                <table className="table platform-table">
+                  <thead><tr><th>Month</th><th>Revenue</th><th>New workspaces</th><th>Calls</th><th>Minutes</th><th>Our AI cost</th></tr></thead>
+                  <tbody>
+                    {[...d.monthly].reverse().map((m) => (
+                      <tr key={m.month}>
+                        <td>{shortMonth(m.month)}</td><td>{inr(m.revenue_inr)}</td><td>{m.new_workspaces}</td>
+                        <td>{count(m.calls)}</td><td>{count(m.minutes)}</td><td>{inr(m.ai_cost_inr)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
           </>
         )}
@@ -535,7 +720,7 @@ export function PlatformTenantDetailPage() {
   return (
     <Gate>
       <div className="platform-page">
-        <p><Link to="/platform" className="platform-link">← All workspaces</Link></p>
+        <p><Link to="/platform/workspaces" className="platform-link">← All workspaces</Link></p>
         {q.isLoading && <div className="panel empty-state">Loading…</div>}
         {q.isError && <div className="panel empty-state">Workspace not found.</div>}
         {q.data && t && (
