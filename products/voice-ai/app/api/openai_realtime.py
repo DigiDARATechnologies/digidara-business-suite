@@ -254,7 +254,7 @@ def _session_tools(appointments_enabled: bool) -> list[dict]:
 
 def _greeting_instruction(
     customer: dict, language: str, tenant_name: str = "DigiDara Technologies",
-    receptionist_greeting: str = "",
+    receptionist_greeting: str = "", campaign: Optional[dict] = None,
 ) -> str:
     """Create the single system-owned opening response."""
     if receptionist_greeting:
@@ -287,7 +287,7 @@ def _greeting_instruction(
             )
         )
     return build_greeting_instruction(
-        language, customer, customer.get("id") or 0, tenant_name,
+        language, customer, customer.get("id") or 0, tenant_name, campaign,
     )
 
 
@@ -3161,7 +3161,7 @@ async def openai_realtime(
                                             response_language
                                         ),
                                         "instructions": with_session_instructions(_greeting_instruction(
-                                            customer, language, tenant_name, receptionist_greeting,
+                                            customer, language, tenant_name, receptionist_greeting, campaign,
                                         )),
                                     },
                                 }))

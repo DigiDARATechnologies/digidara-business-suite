@@ -217,7 +217,8 @@ def normalize_headers(headers: List[str]) -> Dict[str, str]:
             mapping["language"] = h
         elif clean in ["callstatus", "status"]:
             mapping["status"] = h
-        elif clean in ["investigatedcoursename", "investigatedcourse", "course", "coursename", "subject", "investigatedcourses", "enquiredcoursename", "enquiredcourse"]:
+        elif clean in ["investigatedcoursename", "investigatedcourse", "course", "coursename", "subject", "investigatedcourses", "enquiredcoursename", "enquiredcourse",
+                       "interestedin", "interest", "enquiry", "enquiryfor", "enquiredabout"]:
             mapping["investigated_course"] = h
         elif clean in ["internshiporcourse", "type", "category", "internship_or_course", "internorcourse"]:
             mapping["internship_or_course"] = h

@@ -181,7 +181,7 @@ def _load_greeting_context(customer_id: int, campaign_id: int, tenant_id: int) -
     try:
         cursor = db.cursor()
         cursor.execute(
-            "SELECT id, name, phone, language, investigated_course "
+            "SELECT id, name, phone, language, investigated_course, internship_or_course "
             "FROM customers WHERE id=%s AND tenant_id=%s",
             (customer_id, tenant_id),
         )
@@ -191,7 +191,12 @@ def _load_greeting_context(customer_id: int, campaign_id: int, tenant_id: int) -
         cursor.execute("SELECT name FROM tenants WHERE id=%s", (tenant_id,))
         org_row = cursor.fetchone()
         tenant_name = (org_row or {}).get("name") or "DigiDara Technologies"
-        return {"customer": customer, "tenant_name": tenant_name}
+        cursor.execute(
+            "SELECT campaign_name, objective FROM campaigns WHERE id=%s AND tenant_id=%s",
+            (campaign_id, tenant_id),
+        )
+        campaign = cursor.fetchone() or {}
+        return {"customer": customer, "tenant_name": tenant_name, "campaign": campaign}
     finally:
         db.close()
 
@@ -253,6 +258,7 @@ async def _generate_greeting(
                         "output_modalities": ["text"],
                         "instructions": build_greeting_instruction(
                             "tamil", customer, customer.get("id") or 0, tenant_name,
+                            context.get("campaign"),
                         ),
                     },
                 }))

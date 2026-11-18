@@ -20,15 +20,17 @@ import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import "./BulkCalling.css";
 
-const columns = ["Name", "Phone", "Language", "Status", "Investigated Course", "Internship or Course", "Course Duration"];
+// Business-neutral: what the call is about comes from the campaign, so the sample
+// no longer carries course columns (they are still read for education leads).
+const columns = ["Name", "Phone", "Language", "Status", "Interested In"];
 
 // Placeholder numbers: users must replace them with real, consented numbers before uploading.
 const sampleRows = [
-  ["Arun Kumar", "+919876543210", "English", "Pending", "Python Full Stack", "Course", "3 Months"],
-  ["Priya Ramesh", "9876543211", "Tamil", "Pending", "Data Science", "Internship", "6 Months"],
-  ["Karthik S", "+919876543212", "English", "Pending", "Digital Marketing", "Course", "2 Months"],
-  ["Divya Lakshmi", "9876543213", "Tamil", "Pending", "Java Full Stack", "Internship", "1 Month"],
-  ["Mohammed Faizal", "+919876543214", "English", "Pending", "AI & Machine Learning", "Course", "4 Months"],
+  ["Arun Kumar", "+919876543210", "English", "Pending", "Pricing details"],
+  ["Priya Ramesh", "9876543211", "Tamil", "Pending", "Product demo"],
+  ["Karthik S", "+919876543212", "English", "Pending", ""],
+  ["Divya Lakshmi", "9876543213", "Tamil", "Pending", "Call back request"],
+  ["Mohammed Faizal", "+919876543214", "English", "Pending", ""],
 ];
 
 function downloadSampleCsv() {
@@ -314,7 +316,7 @@ export function BulkCalling() {
               <span key={column} className="rounded-lg bg-slate-50 px-3 py-2 font-semibold">{column}</span>
             ))}
           </div>
-          <p className="upload-hint">Same column recognition applies to uploaded files as to Google Sheets — header names like "Phone No" or "Ph No" are matched automatically either way.</p>
+          <p className="upload-hint">Same column recognition applies to uploaded files as to Google Sheets — header names like "Phone No" or "Ph No" are matched automatically either way. What the AI calls about comes from the campaign; "Interested In" is optional. Education leads can still use Investigated Course, Internship or Course and Course Duration.</p>
           <div className="sample-downloads">
             <Button type="button" variant="secondary" onClick={downloadSampleCsv}>
               <Download size={16} /> Sample CSV
