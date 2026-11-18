@@ -3933,3 +3933,9 @@ Screenshot showed the form and Google button clipped at the right edge. Fixed in
 - callback_slot_instruction now rejects past local date/time preferences, asks for a future slot, and forbids silently rolling them to tomorrow. The earlier fast acknowledgement already rejected past slots; the live-model fallback instruction was the missing enforcement guidance.
 - Added test_call469_closing.py: mixed-script long disconnect, presence/open-question protection, past versus future callback, workflow close guidance. Full isolated backend suite: 1358 tests, OK, 2 skipped. Existing prompt-budget tests included.
 - Verified zero recently active calls; backed up affected source at /root/voice-call469-backup-20261111. Backend-only build/restart initiated. No real call placed by agent; conversational compliance and actual hangup need user retest. No new latency improvement claimed; observed provider ASR/model delay remains to be reduced and measured.
+
+## 2026-11-18 -- Sample lead list for Bulk Calling upload
+
+- Added `samples/bulk_calling_sample.csv` with the columns the Bulk Calling page expects (Name, Phone, Language, Status, Investigated Course, Internship or Course, Course Duration). Headers match `normalize_headers()` in `app/services/google_sheets_service.py`.
+- Phone numbers are placeholders; replace them with real, consented numbers before running an upload.
+- Verification: `parse_file()` reads all 5 rows with every field mapped; frontend build, backend compile and 42 bulk-upload/Plivo tests passed locally.
