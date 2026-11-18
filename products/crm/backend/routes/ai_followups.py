@@ -21,6 +21,7 @@ from services import plan_service
 from services.usage_meter_service import meter_ai
 from services.entitlement_service import EntitlementError
 from services.usage_meter_service import commit as commit_usage, reserve as reserve_usage
+from security import throttle_ai_chat
 from .utils import current_tenant_id, current_user, log_activity, parse_datetime, permission_required, tenant_get_or_404
 
 bp = Blueprint("ai_followups", __name__, url_prefix="/api/ai-followups")
@@ -361,6 +362,7 @@ def resume(lead_id):
 
 @bp.post("/lead/<int:lead_id>/generate")
 @permission_required("ai_followups", "generate")
+@throttle_ai_chat
 @meter_ai("followup_draft")
 def generate(lead_id):
     lead = visible_lead(lead_id)
@@ -376,6 +378,7 @@ def generate(lead_id):
 
 @bp.post("/lead/<int:lead_id>/preview")
 @permission_required("ai_followups", "generate")
+@throttle_ai_chat
 @meter_ai("followup_draft")
 def preview(lead_id):
     lead = visible_lead(lead_id)

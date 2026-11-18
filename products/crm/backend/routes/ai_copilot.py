@@ -17,6 +17,7 @@ from services.ai_tool_registry import TOOL_REGISTRY, ToolError, capability_paylo
 from services.billing_usage_service import record_usage
 from services.entitlement_service import require_feature
 from services.usage_meter_service import meter_ai
+from security import throttle_ai_chat
 from .utils import current_tenant_id, current_user, log_activity, permission_required
 
 bp = Blueprint("ai_chat", __name__, url_prefix="/api/ai-chat")
@@ -3005,6 +3006,7 @@ def delete_conversation(conversation_id):
 
 @bp.post("/ask")
 @permission_required("ai_chat", "ask")
+@throttle_ai_chat
 @meter_ai("assistant_question")
 def ask():
     payload = request.get_json() or {}

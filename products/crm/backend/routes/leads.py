@@ -27,6 +27,7 @@ from services.whatsapp_service import send_whatsapp
 from services.workflow_service import run_lead_workflows
 from services.usage_meter_service import commit as commit_usage, meter_ai, reserve as reserve_usage
 from services.entitlement_service import EntitlementError
+from security import attachment_disposition, throttle_export
 from .utils import current_tenant_id, current_user, log_activity, permission_required, parse_date, parse_datetime, update_model
 
 bp = Blueprint("leads", __name__, url_prefix="/api/leads")
@@ -221,7 +222,7 @@ def import_template():
     output = io.StringIO()
     csv.writer(output).writerow([csv_template_header(csv_import_field(field)) for field in fields])
     filename = f"{form['key']}-lead-import-template.csv"
-    return Response("\ufeff" + output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
+    return Response("\ufeff" + output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": attachment_disposition(filename, "lead-import-template.csv")})
 
 
 @bp.post("/import")
@@ -234,6 +235,8 @@ def import_leads():
     upload = request.files.get("file")
     if not upload:
         return jsonify({"message": "Upload a UTF-8 CSV file"}), 400
+    if not str(upload.filename or "").lower().endswith(".csv"):
+        return jsonify({"message": "Only .csv files can be imported"}), 415
     config = config_for_tenant(current_tenant_id())
     form = csv_import_form(config, request.form.get("form_key"))
     if not form:
@@ -801,6 +804,7 @@ def duplicates():
 
 @bp.get("/export")
 @permission_required("campaigns", "export")
+@throttle_export
 def export_leads():
     from routes.campaigns import lead_export_response
     try:

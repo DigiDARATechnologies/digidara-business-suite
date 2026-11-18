@@ -176,6 +176,12 @@ api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const request = err.config;
+    // File downloads request a Blob, so JSON errors (e.g. 429 export limits)
+    // arrive as Blobs too. Decode them so callers can show the server message.
+    const errorBody = err.response?.data;
+    if (typeof Blob !== "undefined" && errorBody instanceof Blob && String(errorBody.type).includes("json")) {
+      try { err.response.data = JSON.parse(await errorBody.text()); } catch { /* keep the original body */ }
+    }
     if (err.response?.status === 403 && globalThis.window) {
       window.dispatchEvent(new Event("crm:permissions-invalidated"));
     }

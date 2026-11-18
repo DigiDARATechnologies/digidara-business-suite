@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH, passwordPolicyError } from "../utils/passwordPolicy.js";
 import {
   IconArrowRight, IconBell, IconChartBar, IconCheck, IconColumns3, IconEye,
   IconEyeOff, IconFileDescription, IconLayoutDashboard, IconMoon, IconSearch,
@@ -117,6 +118,11 @@ export default function Signup() {
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
+    const policyError = passwordPolicyError(form.password);
+    if (policyError) {
+      setToast({ type: "error", message: policyError });
+      return;
+    }
     if (form.password !== form.password_confirmation) {
       setToast({ type: "error", message: "Passwords do not match." });
       return;
@@ -155,8 +161,8 @@ export default function Signup() {
           <label className="signup-company-field"><span>Full name</span><div><input autoComplete="name" value={form.full_name} onChange={(event) => setField("full_name", event.target.value)} minLength={2} maxLength={150} placeholder="e.g. Priya Sharma" required /></div></label>
           <label className="signup-company-field"><span>Email address</span><div><input type="email" autoComplete="email" value={form.email} onChange={(event) => setField("email", event.target.value)} maxLength={190} placeholder="you@company.com" required /></div></label>
           <label className="signup-company-field"><span>Mobile number</span><PhoneInput value={form.phone} onChange={(value) => setField("phone", value)} placeholder="98765 43210" required /></label>
-          <label className="signup-company-field"><span>Password</span><div><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setField("password", event.target.value)} minLength={8} maxLength={128} placeholder="Create a strong password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
-          <label className="signup-company-field"><span>Re-enter password</span><div><input type={showConfirmation ? "text" : "password"} autoComplete="new-password" value={form.password_confirmation} onChange={(event) => setField("password_confirmation", event.target.value)} minLength={8} maxLength={128} placeholder="Re-enter your password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowConfirmation((value) => !value)} aria-label={showConfirmation ? "Hide password confirmation" : "Show password confirmation"}>{showConfirmation ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
+          <label className="signup-company-field"><span>Password</span><div><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={form.password} onChange={(event) => setField("password", event.target.value)} minLength={PASSWORD_MIN_LENGTH} maxLength={128} placeholder="Create a strong password" title={PASSWORD_HINT} required /><button type="button" className="signup-password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
+          <label className="signup-company-field"><span>Re-enter password</span><div><input type={showConfirmation ? "text" : "password"} autoComplete="new-password" value={form.password_confirmation} onChange={(event) => setField("password_confirmation", event.target.value)} minLength={PASSWORD_MIN_LENGTH} maxLength={128} placeholder="Re-enter your password" required /><button type="button" className="signup-password-toggle" onClick={() => setShowConfirmation((value) => !value)} aria-label={showConfirmation ? "Hide password confirmation" : "Show password confirmation"}>{showConfirmation ? <IconEyeOff size={18} /> : <IconEye size={18} />}</button></div></label>
         </div>
         <label className="signup-consent"><input type="checkbox" checked={form.accepted_terms} onChange={(event) => setField("accepted_terms", event.target.checked)} required /><span>I have read and agree to the DigiDARA AI Powered CRM <Link to="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</Link> and <Link to="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</Link>, and consent to the collection and use of my account data.</span></label>
         <button className="signup-google-button" type="submit" disabled={Boolean(busy) || !form.accepted_terms}><span>{busy === "email" ? "Creating workspace..." : "Create account"}</span><IconArrowRight size={19} /></button>

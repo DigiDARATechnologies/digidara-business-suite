@@ -55,9 +55,24 @@ from services.google_oidc import (
     exchange_code as google_exchange_code,
     verify_id_token as google_verify_id_token,
 )
+from models.user import PASSWORD_HASHER
+from schemas import ChangePasswordRequest, LoginRequest, ResendOtpRequest, SignupRequest, VerifyOtpRequest
+from security import validate_json
+from services.password_policy import password_policy_error
 from .utils import current_tenant_id, current_user, login_required, validate_profile_image
 
 bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+# Verified against unknown logins so response time does not reveal whether an
+# account exists (Argon2 verification dominates the request time).
+_DUMMY_PASSWORD_HASH = PASSWORD_HASHER.hash(secrets.token_urlsafe(16))
+
+
+def burn_password_check(password):
+    try:
+        PASSWORD_HASHER.verify(_DUMMY_PASSWORD_HASH, str(password or ""))
+    except Exception:
+        pass
+    return False
 SIGNUP_CONSENT_VERSION = "2026-09-29"
 EMAIL_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
@@ -732,6 +747,7 @@ def complete_google_signup(transaction, now):
 
 
 @bp.post("/signup")
+@validate_json(SignupRequest)
 def email_signup():
     if not current_app.config.get("CRM_SELF_SERVICE_SIGNUP_ENABLED", True):
         return jsonify({"message": "Workspace signup is not open yet. Please contact support."}), 503
@@ -751,8 +767,9 @@ def email_signup():
         return jsonify({"message": "Enter a valid email address."}), 400
     if not phone:
         return jsonify({"message": "Enter a valid mobile number with 10 to 15 digits."}), 400
-    if len(password) < 8 or len(password) > 128:
-        return jsonify({"message": "Password must be between 8 and 128 characters."}), 400
+    policy_error = password_policy_error(password, email=email, name=full_name)
+    if policy_error:
+        return jsonify({"message": policy_error, "code": "weak_password"}), 400
     if password != password_confirmation:
         return jsonify({"message": "Passwords do not match."}), 400
     if data.get("accepted_terms") is not True:
@@ -998,6 +1015,7 @@ def google_callback():
 
 
 @bp.post("/login")
+@validate_json(LoginRequest)
 def login():
     data = request.get_json() or {}
     login_type = str(data.get("login_type") or "").strip().lower()
@@ -1035,7 +1053,8 @@ def login():
             return jsonify({"message": "Enter your company workspace to continue."}), 400
         user = matches[0] if matches else None
     if (
-        not user
+        (not user and burn_password_check(data.get("password", "")))
+        or not user
         or not user.check_password(data.get("password", ""))
         or not user.is_active
     ):
@@ -1066,6 +1085,7 @@ def login():
         if latest.expires_at > now and not staff_needs_email_challenge:
             # Re-entering valid credentials must not create another challenge,
             # reset the guess budget, or silently send another paid message.
+            db.session.commit()  # persist a legacy-hash -> Argon2id upgrade
             return jsonify(otp_response(latest)), 202
         latest.consumed_at = now
     challenge = LoginOtpChallenge(
@@ -1167,6 +1187,7 @@ def sso_login():
 
 
 @bp.post("/verify-otp")
+@validate_json(VerifyOtpRequest)
 def verify_otp():
     data = request.get_json() or {}
     challenge_id = str(data.get("challenge_id") or "").strip()
@@ -1203,6 +1224,7 @@ def verify_otp():
 
 
 @bp.post("/resend-otp")
+@validate_json(ResendOtpRequest)
 def resend_otp():
     data = request.get_json() or {}
     challenge_id = str(data.get("challenge_id") or "").strip()
@@ -1277,18 +1299,28 @@ def update_profile_photo():
 
 @bp.post("/change-password")
 @login_required
+@validate_json(ChangePasswordRequest)
 def change_password():
     data = request.get_json() or {}
     user = current_user()
     if not user.check_password(data.get("current_password", "")):
         return jsonify({"message": "Current password is incorrect"}), 400
     new_password = str(data.get("new_password") or "")
-    if len(new_password) < 8 or len(new_password) > 128:
-        return jsonify({"message": "Password must contain at least 8 and no more than 128 characters"}), 400
+    policy_error = password_policy_error(new_password, email=user.email, login_id=user.login_id, name=user.name)
+    if policy_error:
+        return jsonify({"message": policy_error, "code": "weak_password"}), 400
     confirmation = data.get("new_password_confirmation")
     if confirmation is not None and new_password != str(confirmation):
         return jsonify({"message": "New passwords do not match"}), 400
+    if new_password == str(data.get("current_password") or ""):
+        return jsonify({"message": "Choose a new password that is different from your current one."}), 400
     user.set_password(new_password)
+    # Other signed-in devices must re-authenticate after a password change.
+    current_sid = str((get_jwt() or {}).get("sid") or "")
+    revoke_other = AuthSession.query.filter(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+    if current_sid:
+        revoke_other = revoke_other.filter(AuthSession.id != current_sid)
+    revoke_other.update({"revoked_at": datetime.utcnow(), "revoke_reason": "password_changed"}, synchronize_session=False)
     db.session.commit()
     return jsonify({"message": "Password updated successfully"})
 

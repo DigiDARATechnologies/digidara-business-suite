@@ -126,8 +126,8 @@ class TenantRolePermissionsTest(unittest.TestCase):
             "branch": "Main",
             "department": "Sales",
             "role": "sales_reviewer",
-            "password": "Password@123",
-            "confirm_password": "Password@123",
+            "password": "Tangerine!Orbit42",
+            "confirm_password": "Tangerine!Orbit42",
         })
         self.assertEqual(employee_response.status_code, 201)
         self.assertEqual(employee_response.get_json()["role_key"], "sales_reviewer")

@@ -8,6 +8,7 @@ from models import ActivityLog, Customer, Lead, Task, User
 from services.lost_reason_service import canonical_lost_reason
 from services.lead_customization_service import config_for_tenant, configured_category_rows, configured_form_rows
 from services.entitlement_service import require_feature
+from security import attachment_disposition, throttle_export
 from .utils import csv_safe, current_tenant_id, current_user, permission_required
 
 bp = Blueprint("reports", __name__, url_prefix="/api/reports")
@@ -675,6 +676,7 @@ def activity():
 @bp.get("/export")
 @permission_required("reports", "export")
 @require_feature("reports.export")
+@throttle_export
 def export_reports():
     report = owner_report_data(request.args.get("period", "90"), current_user())
     output = io.StringIO()
@@ -703,4 +705,4 @@ def export_reports():
     for row in report["employees"]:
         writer.writerow([csv_safe(row["name"]), csv_safe(row["department"]), row["leads_assigned"], row["contacted_leads"], row["qualified_leads"], row["open_leads"], row["leads_won"], row["leads_lost"], f'{row["win_rate"]}%', row["average_days_to_win"] if row["average_days_to_win"] is not None else "No wins", row["stale_leads"], row["never_contacted"], row["open_tasks"], row["overdue_tasks"], row["tasks_completed"]])
     filename = f'digidara-business-report-{report["period"]["key"]}.csv'
-    return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
+    return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": attachment_disposition(filename, "report.csv")})

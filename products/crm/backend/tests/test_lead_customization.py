@@ -268,7 +268,7 @@ class LeadCustomizationTestCase(unittest.TestCase):
             query_string={"form_key": "course_enquiry"},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.headers["Content-Disposition"], "attachment; filename=course_enquiry-lead-import-template.csv")
+        self.assertEqual(response.headers["Content-Disposition"], "attachment; filename=\"course_enquiry-lead-import-template.csv\"; filename*=UTF-8''course_enquiry-lead-import-template.csv")
         first_line = response.data.decode("utf-8-sig").splitlines()[0]
         self.assertIn(csv_template_header({"key": "name", "label": "Name", "required": True}), first_line)
         self.assertIn("Phone Number *", first_line)
