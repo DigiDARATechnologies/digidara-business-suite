@@ -79,7 +79,10 @@ class Lead(db.Model):
         try:
             custom = json.loads(self.custom_fields_json or "{}")
             if isinstance(custom, dict):
-                payload.update(custom)
+                # Saved columns are the source of truth. Legacy/imported custom
+                # JSON can hold stale copies of core fields (name, assigned_to,
+                # status...) that must never mask an edit made in the CRM.
+                payload.update({key: value for key, value in custom.items() if key not in payload})
         except (TypeError, json.JSONDecodeError):
             pass
         payload.pop("custom_fields_json", None)

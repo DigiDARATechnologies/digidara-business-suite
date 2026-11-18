@@ -665,6 +665,10 @@ def apply_custom_values(lead, data):
             value = data[key]
             values[key] = value.strip() if isinstance(value, str) else value
     values.update(data.get("custom_fields") or {})
+    # Drop stale copies of real columns (and derived display keys) so legacy
+    # rows heal on their next save instead of carrying shadow values forever.
+    columns = {column.name for column in lead.__table__.columns} | {"assigned_name"}
+    values = {key: value for key, value in values.items() if key not in columns}
     lead.custom_fields_json = json.dumps(values, separators=(",", ":"), ensure_ascii=False)
 
 
