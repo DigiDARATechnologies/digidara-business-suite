@@ -11,6 +11,27 @@ import "./BulkCalling.css";
 
 const columns = ["Name", "Phone", "Language", "Status", "Investigated Course", "Internship or Course", "Course Duration"];
 
+// Placeholder numbers: users must replace them with real, consented numbers before uploading.
+const sampleRows = [
+  ["Arun Kumar", "+919876543210", "English", "Pending", "Python Full Stack", "Course", "3 Months"],
+  ["Priya Ramesh", "9876543211", "Tamil", "Pending", "Data Science", "Internship", "6 Months"],
+  ["Karthik S", "+919876543212", "English", "Pending", "Digital Marketing", "Course", "2 Months"],
+  ["Divya Lakshmi", "9876543213", "Tamil", "Pending", "Java Full Stack", "Internship", "1 Month"],
+  ["Mohammed Faizal", "+919876543214", "English", "Pending", "AI & Machine Learning", "Course", "4 Months"],
+];
+
+function downloadSampleCsv() {
+  const csv = [columns, ...sampleRows].map((row) => row.join(",")).join("\r\n") + "\r\n";
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "bulk_calling_sample.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 type Source = "sheet" | "upload";
 
 export function BulkCalling() {
@@ -191,6 +212,10 @@ export function BulkCalling() {
             ))}
           </div>
           <p className="upload-hint">Same column recognition applies to uploaded files as to Google Sheets — header names like "Phone No" or "Ph No" are matched automatically either way.</p>
+          <Button type="button" variant="secondary" className="sample-download" onClick={downloadSampleCsv}>
+            <Download size={16} /> Download sample CSV
+          </Button>
+          <p className="upload-hint">Replace the sample phone numbers with real customer numbers before running an upload.</p>
         </Card>
       </section>
       <section className="mt-6">

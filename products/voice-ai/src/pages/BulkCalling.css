@@ -52,3 +52,9 @@
   line-height: 1.6;
   color: var(--muted);
 }
+
+.sample-download {
+  width: 100%;
+  justify-content: center;
+  margin-top: 14px;
+}

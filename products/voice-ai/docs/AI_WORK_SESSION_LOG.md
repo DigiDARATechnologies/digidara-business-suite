@@ -3939,3 +3939,9 @@ Screenshot showed the form and Google button clipped at the right edge. Fixed in
 - Added `samples/bulk_calling_sample.csv` with the columns the Bulk Calling page expects (Name, Phone, Language, Status, Investigated Course, Internship or Course, Course Duration). Headers match `normalize_headers()` in `app/services/google_sheets_service.py`.
 - Phone numbers are placeholders; replace them with real, consented numbers before running an upload.
 - Verification: `parse_file()` reads all 5 rows with every field mapped; frontend build, backend compile and 42 bulk-upload/Plivo tests passed locally.
+
+## 2026-11-18 -- Download sample CSV button on Bulk Calling
+
+- Added a "Download sample CSV" button under Expected columns on `/bulk-calling`. The file is generated in the browser from the same `columns` list, so headers always match what the parser recognises; no backend or nginx change.
+- Sample phone numbers are placeholders; the page tells users to replace them before uploading.
+- Verification: `npm run build` passed. Not yet deployed.
