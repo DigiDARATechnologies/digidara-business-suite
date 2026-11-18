@@ -1,8 +1,19 @@
-import { Download, Eye, FileSpreadsheet, RefreshCw, Sheet, Trash2, UploadCloud } from "lucide-react";
-import { ChangeEvent, FormEvent, useState } from "react";
+import { Ban, Download, Eye, FileSpreadsheet, PhoneOff, RefreshCw, RotateCcw, Sheet, Trash2, UploadCloud } from "lucide-react";
+import { ChangeEvent, FormEvent, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useCampaigns } from "../api/campaigns";
-import { downloadBulkUploadResults, useBulkUploads, useDeleteBulkUpload, useRunSheet, useRunUpload, useSheetStatus } from "../api/calls";
+import {
+  downloadBulkUploadResults,
+  useBulkUploads,
+  useDeleteBulkUpload,
+  useHangupBulkRow,
+  useResumeBulkUpload,
+  useRunSheet,
+  useRunUpload,
+  useSheetStatus,
+  useStopBulkRow,
+  useStopBulkUpload
+} from "../api/calls";
 import { getErrorMessage } from "../api/client";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -34,6 +45,42 @@ function downloadSampleCsv() {
 
 type Source = "sheet" | "upload";
 
+type RowGroup = "pending" | "calling" | "completed" | "failed" | "stopped";
+type RowFilter = "all" | RowGroup;
+
+const ROW_GROUPS: { key: RowGroup; label: string }[] = [
+  { key: "pending", label: "Pending" },
+  { key: "calling", label: "Calling now" },
+  { key: "completed", label: "Completed" },
+  { key: "failed", label: "Failed" },
+  { key: "stopped", label: "Stopped" }
+];
+
+const GROUP_BADGE: Record<RowGroup, { text: string; tone: "green" | "amber" | "red" | "blue" | "gray" }> = {
+  pending: { text: "pending", tone: "blue" },
+  calling: { text: "calling now", tone: "amber" },
+  completed: { text: "completed", tone: "green" },
+  failed: { text: "failed", tone: "red" },
+  stopped: { text: "stopped", tone: "gray" }
+};
+
+// Mirrors the backend: anything the dialler has not handled yet is pending.
+function rowGroup(status: string): RowGroup {
+  const value = (status || "").trim().toLowerCase();
+  if (["calling", "ongoing", "initiated", "ringing", "in-progress", "in progress"].includes(value)) return "calling";
+  if (value === "completed") return "completed";
+  if (["failed", "busy", "no-answer", "no answer", "do_not_call", "do not call"].includes(value)) return "failed";
+  if (["cancelled", "canceled"].includes(value)) return "stopped";
+  return "pending";
+}
+
+function badgeText(status: string, group: RowGroup): string {
+  const value = (status || "").trim().toLowerCase();
+  // Keep the specific reason for failures (busy, no-answer, do not call).
+  if (group === "failed" && value && value !== "failed") return value;
+  return GROUP_BADGE[group].text;
+}
+
 export function BulkCalling() {
   const campaigns = useCampaigns();
   const runSheet = useRunSheet();
@@ -52,9 +99,65 @@ export function BulkCalling() {
   const statusRows = sheetStatus.data?.rows || [];
   const busy = runSheet.isPending || runUpload.isPending;
   const isUploadedBatch = triggeredUrl.startsWith("upload:");
+  const uploadId = isUploadedBatch ? triggeredUrl.slice("upload:".length) : "";
+
+  const stopRow = useStopBulkRow();
+  const stopAll = useStopBulkUpload();
+  const resume = useResumeBulkUpload();
+  const hangup = useHangupBulkRow();
+  const controlBusy = stopRow.isPending || stopAll.isPending || resume.isPending || hangup.isPending;
+  const [rowFilter, setRowFilter] = useState<RowFilter>("all");
+
+  const groupedRows = useMemo(
+    () => statusRows.map((row) => ({ ...row, group: rowGroup(row.status) })),
+    [statusRows]
+  );
+  const groupCounts = useMemo(() => {
+    const counts: Record<RowGroup, number> = { pending: 0, calling: 0, completed: 0, failed: 0, stopped: 0 };
+    groupedRows.forEach((row) => { counts[row.group] += 1; });
+    return counts;
+  }, [groupedRows]);
+  const visibleRows = rowFilter === "all" ? groupedRows : groupedRows.filter((row) => row.group === rowFilter);
+
+  async function runControl<T>(action: () => Promise<T>, success: string | ((result: T) => string)) {
+    try {
+      const result = await action();
+      toast.success(typeof success === "function" ? success(result) : success);
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    }
+  }
+
+  function stopNumber(row: { row_number: number; phone: string }) {
+    runControl(() => stopRow.mutateAsync({ uploadId, row: row.row_number }), `${row.phone} will not be called.`);
+  }
+
+  function hangUpNumber(row: { row_number: number; phone: string }) {
+    if (!window.confirm(`Hang up the live call to ${row.phone}?`)) return;
+    runControl(() => hangup.mutateAsync({ uploadId, row: row.row_number }), "Call ended.");
+  }
+
+  function resumeNumber(row: { row_number: number; phone: string }) {
+    runControl(() => resume.mutateAsync({ uploadId, row: row.row_number }), `${row.phone} is back in the queue.`);
+  }
+
+  function stopRemaining() {
+    const count = groupCounts.pending;
+    const live = groupCounts.calling ? " The call in progress will finish normally; use Hang up to end it now." : "";
+    if (!window.confirm(`Stop the ${count} remaining number(s)? They will not be called.${live}`)) return;
+    runControl(() => stopAll.mutateAsync(uploadId), (result) => `Stopped ${result.stopped} number(s).`);
+  }
+
+  function resumeAll() {
+    runControl(
+      () => resume.mutateAsync({ uploadId }),
+      (result) => `${result.resumed} number(s) back in the queue${result.started ? "; calling has restarted" : ""}.`
+    );
+  }
 
   function viewUpload(url: string) {
     setTriggeredUrl(url);
+    setRowFilter("all");
     setTimeout(() => document.getElementById("bulk-progress")?.scrollIntoView({ behavior: "smooth" }), 50);
   }
 
@@ -253,7 +356,7 @@ export function BulkCalling() {
                       <td className="text-xs">
                         {upload.completed} done · {upload.failed} failed · {upload.pending} pending
                         {upload.in_progress ? ` · ${upload.in_progress} calling` : ""}
-                        {upload.cancelled ? ` · ${upload.cancelled} cancelled` : ""}
+                        {upload.cancelled ? ` · ${upload.cancelled} stopped` : ""}
                       </td>
                       <td>
                         <div className="flex items-center gap-1">
@@ -285,9 +388,19 @@ export function BulkCalling() {
       {triggeredUrl && (
         <section className="mt-6" id="bulk-progress">
           <Card>
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold">Campaign progress</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {isUploadedBatch && groupCounts.pending > 0 && (
+                  <Button type="button" variant="secondary" onClick={stopRemaining} disabled={controlBusy}>
+                    <Ban size={14} /> Stop remaining calls
+                  </Button>
+                )}
+                {isUploadedBatch && groupCounts.stopped > 0 && (
+                  <Button type="button" variant="ghost" onClick={resumeAll} disabled={controlBusy}>
+                    <RotateCcw size={14} /> Resume stopped ({groupCounts.stopped})
+                  </Button>
+                )}
                 {isUploadedBatch && (
                   <Button
                     type="button"
@@ -315,33 +428,81 @@ export function BulkCalling() {
             ) : statusRows.length === 0 ? (
               <p className="text-sm text-slate-500">No rows found yet.</p>
             ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Row</th>
-                      <th>Name</th>
-                      <th>Phone</th>
-                      <th>Language</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {statusRows.map((row) => (
-                      <tr
-                        key={row.row_number}
-                        className={row.status.trim().toLowerCase() === "ongoing" ? "row-active" : ""}
-                      >
-                        <td>{row.row_number}</td>
-                        <td>{row.name || "—"}</td>
-                        <td>{row.phone || "—"}</td>
-                        <td>{row.language || "—"}</td>
-                        <td><Badge>{row.status || "queue"}</Badge></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="row-filters" role="tablist" aria-label="Filter numbers by status">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rowFilter === "all"}
+                    className={rowFilter === "all" ? "active" : ""}
+                    onClick={() => setRowFilter("all")}
+                  >
+                    All <span>{groupedRows.length}</span>
+                  </button>
+                  {ROW_GROUPS.map((group) => (
+                    <button
+                      key={group.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={rowFilter === group.key}
+                      className={`${rowFilter === group.key ? "active" : ""} chip-${group.key}`}
+                      onClick={() => setRowFilter(group.key)}
+                    >
+                      {group.label} <span>{groupCounts[group.key]}</span>
+                    </button>
+                  ))}
+                </div>
+                {visibleRows.length === 0 ? (
+                  <p className="text-sm text-slate-500">No numbers in this group.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th>Row</th>
+                          <th>Name</th>
+                          <th>Phone</th>
+                          <th>Language</th>
+                          <th>Status</th>
+                          {isUploadedBatch && <th>Action</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleRows.map((row) => (
+                          <tr key={row.row_number} className={row.group === "calling" ? "row-active" : ""}>
+                            <td>{row.row_number}</td>
+                            <td>{row.name || "—"}</td>
+                            <td>{row.phone || "—"}</td>
+                            <td>{row.language || "—"}</td>
+                            <td>
+                              <Badge tone={GROUP_BADGE[row.group].tone}>{badgeText(row.status, row.group)}</Badge>
+                            </td>
+                            {isUploadedBatch && (
+                              <td>
+                                {row.group === "pending" && (
+                                  <Button type="button" variant="ghost" onClick={() => stopNumber(row)} disabled={controlBusy}>
+                                    <Ban size={14} /> Stop
+                                  </Button>
+                                )}
+                                {row.group === "calling" && (
+                                  <Button type="button" variant="ghost" className="hangup-btn" onClick={() => hangUpNumber(row)} disabled={controlBusy}>
+                                    <PhoneOff size={14} /> Hang up
+                                  </Button>
+                                )}
+                                {row.group === "stopped" && (
+                                  <Button type="button" variant="ghost" onClick={() => resumeNumber(row)} disabled={controlBusy}>
+                                    <RotateCcw size={14} /> Resume
+                                  </Button>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
           </Card>
         </section>

@@ -3950,3 +3950,17 @@ Screenshot showed the form and Google button clipped at the right edge. Fixed in
 
 - Added `public/samples/bulk_calling_sample.xlsx` (same 5 placeholder rows as the CSV; Phone column stored as text so Excel keeps full numbers) and a "Sample Excel" button next to "Sample CSV" under Expected columns.
 - Verification: `parse_file()` reads all 5 xlsx rows with every field mapped; `npm run build` passed and the xlsx is present in `dist/samples/`.
+
+## 2026-11-18 -- Bulk Calling: pending view, stop, hang up, resume
+
+- Request: show which uploaded numbers are still pending, and let the operator stop numbers. User approved the plan (pending view, stop one, stop all, hang up live call, resume).
+- How the queue works (unchanged): one call at a time; when a call ends `trigger_next_queued_call` dials the next row whose status is not handled. Stopping = marking the row `cancelled`, which the dialler already skips.
+- Backend (`bulk_upload_service`, `api/call.py`), uploaded files only; Google Sheet runs unchanged:
+  - `POST /calls/bulk-uploads/{id}/rows/{row}/stop` (bulk_calling.run): pending row -> `cancelled`; 409 if being called (use Hang up) or already called.
+  - `POST /calls/bulk-uploads/{id}/stop`: all pending rows -> `cancelled`; a live call finishes normally.
+  - `POST /calls/bulk-uploads/{id}/resume[?row_index=]`: stopped rows -> pending; starts the dialler only if this file has no live call. Plan check applies; 3-attempt limit still applies.
+  - `POST /calls/bulk-uploads/{id}/rows/{row}/hangup` (calls.terminate): ends the row's live provider call via the existing `terminate_call` path (shared helper `_terminate_provider_call`); the provider hangup webhook then finalizes and moves the queue on.
+  - Race fixes: the dialler now claims a row atomically (`claim_row_for_calling`) so a Stop pressed after the rows were read is honoured; `update_status` never lets `queue`/`calling`/`ongoing` overwrite a stopped row (the post-upload "queue" thread could otherwise undo an early Stop).
+- Frontend (`BulkCalling.tsx`, `api/calls.ts`): progress view has status chips with counts (All, Pending, Calling now, Completed, Failed, Stopped) that filter the table; coloured badges; per-row Stop / Hang up / Resume; header buttons Stop remaining calls and Resume stopped. Files table says "stopped" instead of "cancelled".
+- Verification: new `tests/test_bulk_calling_controls.py` 17/17 (real SQL via SQLite; stop, stop-all, race, resume, hang-up, tenant isolation). Updated two older tests to expect the atomic claim. Full suite: 1415 passed, 6 failed -- the same 6 fail on the unchanged branch (auto_renewal, google_tts, subscription_buttons, tenant_conversation_quality import path), unrelated. `npm run build` passed. Not clicked through in a browser before deploy.
+- Known, not changed: `api/plivo.py` fallback calls `update_feedback_and_trigger_next` without `tenant_id`, so a fallback-path failure would not advance the queue.

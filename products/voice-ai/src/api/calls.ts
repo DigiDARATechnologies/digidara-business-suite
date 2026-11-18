@@ -134,6 +134,49 @@ export function useBulkUploads() {
   });
 }
 
+function useBulkControl<TInput, TResult>(request: (input: TInput) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["sheet-status"] });
+      queryClient.invalidateQueries({ queryKey: ["bulk-uploads"] });
+    }
+  });
+}
+
+/** Stop one not-yet-called number. */
+export function useStopBulkRow() {
+  return useBulkControl(async (input: { uploadId: string; row: number }) =>
+    (await api.post(`/calls/bulk-uploads/${input.uploadId}/rows/${input.row}/stop`)).data
+  );
+}
+
+/** Stop every not-yet-called number in a file; a live call finishes normally. */
+export function useStopBulkUpload() {
+  return useBulkControl(async (uploadId: string) =>
+    (await api.post<{ stopped: number }>(`/calls/bulk-uploads/${uploadId}/stop`)).data
+  );
+}
+
+/** Put stopped numbers back in the queue: one row, or all when row is omitted. */
+export function useResumeBulkUpload() {
+  return useBulkControl(async (input: { uploadId: string; row?: number }) =>
+    (await api.post<{ resumed: number; started: boolean }>(
+      `/calls/bulk-uploads/${input.uploadId}/resume`,
+      null,
+      { params: input.row === undefined ? {} : { row_index: input.row } }
+    )).data
+  );
+}
+
+/** End the live call for one number. */
+export function useHangupBulkRow() {
+  return useBulkControl(async (input: { uploadId: string; row: number }) =>
+    (await api.post(`/calls/bulk-uploads/${input.uploadId}/rows/${input.row}/hangup`)).data
+  );
+}
+
 export function useDeleteBulkUpload() {
   const queryClient = useQueryClient();
   return useMutation({

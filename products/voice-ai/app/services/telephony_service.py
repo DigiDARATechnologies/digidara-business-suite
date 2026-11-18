@@ -362,7 +362,8 @@ def trigger_next_queued_call(
     from app.database.db import get_db_connection
     from app.services import bulk_upload_service, customer_service, google_sheets_service
 
-    if bulk_upload_service.is_upload_reference(sheet_url):
+    is_upload = bulk_upload_service.is_upload_reference(sheet_url)
+    if is_upload:
         read_rows = partial(bulk_upload_service.read_rows, tenant_id=tenant_id)
         write_status = partial(bulk_upload_service.update_status, tenant_id=tenant_id)
     else:
@@ -397,7 +398,12 @@ def trigger_next_queued_call(
             if bulk_attempt_limit_reached(db, tenant_id, sheet_url, customer_id):
                 write_status(sheet_url, row_index, "no-answer")
                 continue
-            write_status(sheet_url, row_index, "calling")
+            if is_upload:
+                # The operator may have pressed Stop after the rows were read.
+                if not bulk_upload_service.claim_row_for_calling(sheet_url, row_index, tenant_id=tenant_id):
+                    continue
+            else:
+                write_status(sheet_url, row_index, "calling")
             start_outbound_call(
                 db, tenant_id, customer_id, phone, campaign_id,
                 sheet_url, row_index,

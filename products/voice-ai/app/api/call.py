@@ -723,6 +723,93 @@ def delete_bulk_upload(upload_id: str, user=Depends(require_permission(("bulk_ca
     return {"deleted_rows": deleted}
 
 
+@router.post(
+    "/calls/bulk-uploads/{upload_id}/rows/{row_index}/stop",
+    summary="Stop one not-yet-called number in an uploaded file",
+    dependencies=[Depends(require_permission(("bulk_calling", "run")))],
+)
+def stop_bulk_upload_row(
+    upload_id: str, row_index: int,
+    user=Depends(require_permission(("bulk_calling", "run"))), db: pymysql.Connection = Depends(get_db),
+):
+    result = bulk_upload_service.stop_row(db, upload_id, row_index, tenant_id=user["tenant_id"])
+    if result == "not_found":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Number not found in this file.")
+    if result == "active":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This number is being called right now. Use Hang up to end the call.",
+        )
+    if result == "done":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number has already been called.")
+    return {"status": "cancelled", "row_index": row_index}
+
+
+@router.post(
+    "/calls/bulk-uploads/{upload_id}/stop",
+    summary="Stop every not-yet-called number in an uploaded file; a live call finishes normally",
+    dependencies=[Depends(require_permission(("bulk_calling", "run")))],
+)
+def stop_bulk_upload(
+    upload_id: str, user=Depends(require_permission(("bulk_calling", "run"))), db: pymysql.Connection = Depends(get_db),
+):
+    stopped = bulk_upload_service.stop_remaining(db, upload_id, tenant_id=user["tenant_id"])
+    if stopped is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded file not found.")
+    return {"stopped": stopped}
+
+
+@router.post(
+    "/calls/bulk-uploads/{upload_id}/resume",
+    summary="Put stopped numbers back in the queue (one row with row_index, or all) and continue calling",
+    dependencies=[Depends(require_permission(("bulk_calling", "run")))],
+)
+def resume_bulk_upload(
+    upload_id: str, row_index: Optional[int] = Query(default=None),
+    user=Depends(require_permission(("bulk_calling", "run"))), db: pymysql.Connection = Depends(get_db),
+):
+    import threading
+    from app.services import plan_service
+
+    tenant_id = user["tenant_id"]
+    reference = f"{bulk_upload_service.UPLOAD_PREFIX}{upload_id}"
+    if not bulk_upload_service.upload_exists(db, reference, tenant_id=tenant_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded file not found.")
+    try:
+        plan_service.check_bulk_calling_available(db, tenant_id)
+    except plan_service.PlanLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=str(exc)) from exc
+    resumed = bulk_upload_service.resume_rows(db, upload_id, tenant_id=tenant_id, row_index=row_index)
+    if not resumed:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="There are no stopped numbers to resume.")
+    started = False
+    campaign_id = bulk_upload_service.upload_campaign_id(db, upload_id, tenant_id=tenant_id)
+    # A running queue picks resumed rows up on its own when its current call ends.
+    if campaign_id and not bulk_upload_service.has_active_call(db, upload_id, tenant_id=tenant_id):
+        threading.Thread(
+            target=telephony_service.trigger_next_queued_call,
+            args=(reference, campaign_id, tenant_id),
+            daemon=True,
+        ).start()
+        started = True
+    return {"resumed": resumed, "started": started}
+
+
+@router.post(
+    "/calls/bulk-uploads/{upload_id}/rows/{row_index}/hangup",
+    summary="Hang up the live call for one number in an uploaded file",
+    dependencies=[Depends(require_permission(("calls", "terminate")))],
+)
+def hangup_bulk_upload_row(
+    upload_id: str, row_index: int,
+    user=Depends(require_permission(("calls", "terminate"))), db: pymysql.Connection = Depends(get_db),
+):
+    log = bulk_upload_service.find_live_call_log(db, upload_id, row_index, tenant_id=user["tenant_id"])
+    if not log:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="There is no live call for this number.")
+    return _terminate_provider_call(db, user["tenant_id"], log)
+
+
 @router.get(
     "/calls/logs",
     response_model=List[CallLogResponse],
@@ -848,8 +935,14 @@ def terminate_call(
     log = call_log_service.get_call_log_by_id(db, id, admin["tenant_id"])
     if not log:
         raise HTTPException(status_code=404, detail="Call log not found")
+    return _terminate_provider_call(db, admin["tenant_id"], log)
+
+
+def _terminate_provider_call(db, tenant_id: int, log: dict) -> dict:
+    """End a live provider call and mark its log canceled. The provider's
+    hangup webhook then finalizes it and moves a bulk queue to its next row."""
     try:
-        get_telephony_provider(db, admin["tenant_id"]).terminate_call(
+        get_telephony_provider(db, tenant_id).terminate_call(
             call_id=log.get("provider_call_id"),
             request_id=log.get("provider_request_id"),
         )

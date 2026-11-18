@@ -118,8 +118,11 @@ class ReadAndUpdateRowsTests(unittest.TestCase):
         fake_db.cursor.return_value = fake_cursor
         with patch("app.database.db.get_db_connection", return_value=fake_db):
             bulk_upload_service.update_status("upload:test-id", 2, "ongoing", tenant_id=7)
-        args = fake_cursor.execute.call_args[0][1]
-        self.assertEqual(args, ("ongoing", "test-id", 2, 7))
+        sql, args = fake_cursor.execute.call_args[0]
+        self.assertEqual(args[:4], ("ongoing", "test-id", 2, 7))
+        # Dialler-written statuses must never overwrite a row the operator stopped.
+        self.assertIn("NOT IN", sql)
+        self.assertEqual(args[4:], ("cancelled", "canceled"))
         fake_db.commit.assert_called_once()
 
     def test_update_feedback_only_writes_when_status_present(self):

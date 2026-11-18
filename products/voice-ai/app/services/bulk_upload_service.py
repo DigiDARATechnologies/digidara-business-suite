@@ -157,20 +157,164 @@ def read_rows(sheet_url: str, *, tenant_id: int) -> list[dict[str, Any]]:
     ]
 
 
+CANCELLED_ROW_STATUSES = ("cancelled", "canceled")
+# Statuses the dialler writes while a row waits or is being dialled. None of
+# them may overwrite a row the operator stopped: the "queue" marker is written
+# by a background thread right after upload, so without this guard a Stop
+# pressed in those first seconds would be silently undone.
+_DIALLER_WRITE_STATUSES = frozenset({"queue", "calling", "ongoing"})
+
+
 def update_status(sheet_url: str, row_number: int, status: str, *, tenant_id: int) -> None:
     """Drop-in match for google_sheets_service.update_sheet_status."""
     from app.database.db import get_db_connection
 
+    sql = "UPDATE bulk_upload_rows SET status=%s WHERE upload_id=%s AND row_index=%s AND tenant_id=%s"
+    params: tuple = (status, _upload_id(sheet_url), row_number, tenant_id)
+    if (status or "").strip().lower() in _DIALLER_WRITE_STATUSES:
+        sql += " AND LOWER(status) NOT IN (%s,%s)"
+        params += CANCELLED_ROW_STATUSES
+    db = get_db_connection()
+    try:
+        cursor = db.cursor()
+        cursor.execute(sql, params)
+        db.commit()
+    finally:
+        db.close()
+
+
+def _handled_statuses() -> tuple[str, ...]:
+    from app.services.telephony_service import HANDLED_ROW_STATUSES
+
+    return tuple(sorted(HANDLED_ROW_STATUSES))
+
+
+def claim_row_for_calling(sheet_url: str, row_number: int, *, tenant_id: int) -> bool:
+    """Atomically mark a still-callable row as "calling".
+
+    Returns False when the row was stopped (or otherwise handled) after the
+    dialler read it, so the dialler skips it instead of phoning a number the
+    operator just stopped.
+    """
+    from app.database.db import get_db_connection
+
+    handled = _handled_statuses()
+    placeholders = ",".join(["%s"] * len(handled))
     db = get_db_connection()
     try:
         cursor = db.cursor()
         cursor.execute(
-            "UPDATE bulk_upload_rows SET status=%s WHERE upload_id=%s AND row_index=%s AND tenant_id=%s",
-            (status, _upload_id(sheet_url), row_number, tenant_id),
+            f"""UPDATE bulk_upload_rows SET status='calling'
+                WHERE upload_id=%s AND row_index=%s AND tenant_id=%s
+                  AND LOWER(TRIM(status)) NOT IN ({placeholders})""",
+            (_upload_id(sheet_url), row_number, tenant_id, *handled),
         )
+        claimed = cursor.rowcount == 1
         db.commit()
     finally:
         db.close()
+    return claimed
+
+
+def stop_row(db, upload_id: str, row_index: int, *, tenant_id: int) -> str:
+    """Stop one not-yet-called number. Returns "stopped", "active" (it is being
+    called right now -- hang up instead), "done" (already handled) or "not_found"."""
+    handled = _handled_statuses()
+    placeholders = ",".join(["%s"] * len(handled))
+    cursor = db.cursor()
+    cursor.execute(
+        f"""UPDATE bulk_upload_rows SET status='cancelled'
+            WHERE upload_id=%s AND row_index=%s AND tenant_id=%s
+              AND LOWER(TRIM(status)) NOT IN ({placeholders})""",
+        (upload_id, row_index, tenant_id, *handled),
+    )
+    if cursor.rowcount == 1:
+        db.commit()
+        return "stopped"
+    cursor.execute(
+        "SELECT status FROM bulk_upload_rows WHERE upload_id=%s AND row_index=%s AND tenant_id=%s",
+        (upload_id, row_index, tenant_id),
+    )
+    row = cursor.fetchone()
+    if row is None:
+        return "not_found"
+    if (row.get("status") or "").strip().lower() in ACTIVE_ROW_STATUSES:
+        return "active"
+    return "done"
+
+
+def stop_remaining(db, upload_id: str, *, tenant_id: int) -> int | None:
+    """Stop every not-yet-called number in a file. A call already in progress
+    finishes normally. Returns how many were stopped, or None if no such file."""
+    if not upload_exists(db, f"{UPLOAD_PREFIX}{upload_id}", tenant_id=tenant_id):
+        return None
+    handled = _handled_statuses()
+    placeholders = ",".join(["%s"] * len(handled))
+    cursor = db.cursor()
+    cursor.execute(
+        f"""UPDATE bulk_upload_rows SET status='cancelled'
+            WHERE upload_id=%s AND tenant_id=%s AND LOWER(TRIM(status)) NOT IN ({placeholders})""",
+        (upload_id, tenant_id, *handled),
+    )
+    stopped = max(cursor.rowcount, 0)
+    db.commit()
+    return stopped
+
+
+def resume_rows(db, upload_id: str, *, tenant_id: int, row_index: int | None = None) -> int:
+    """Put stopped numbers back in the queue (one row, or every stopped row).
+    The three-attempts-per-number limit still applies when they are dialled."""
+    sql = (
+        "UPDATE bulk_upload_rows SET status='' WHERE upload_id=%s AND tenant_id=%s "
+        "AND LOWER(status) IN (%s,%s)"
+    )
+    params: tuple = (upload_id, tenant_id, *CANCELLED_ROW_STATUSES)
+    if row_index is not None:
+        sql += " AND row_index=%s"
+        params += (row_index,)
+    cursor = db.cursor()
+    cursor.execute(sql, params)
+    resumed = max(cursor.rowcount, 0)
+    db.commit()
+    return resumed
+
+
+def upload_campaign_id(db, upload_id: str, *, tenant_id: int) -> int | None:
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT MAX(campaign_id) AS campaign_id FROM bulk_upload_rows WHERE upload_id=%s AND tenant_id=%s",
+        (upload_id, tenant_id),
+    )
+    row = cursor.fetchone() or {}
+    return int(row["campaign_id"]) if row.get("campaign_id") is not None else None
+
+
+def has_active_call(db, upload_id: str, *, tenant_id: int) -> bool:
+    """Whether this file's dialler is mid-call (so it will pick up resumed rows itself)."""
+    cursor = db.cursor()
+    cursor.execute(
+        f"SELECT COUNT(*) AS active FROM bulk_upload_rows WHERE upload_id=%s AND tenant_id=%s AND {_ACTIVE_SQL}",
+        (upload_id, tenant_id),
+    )
+    return int((cursor.fetchone() or {}).get("active") or 0) > 0
+
+
+_TERMINAL_CALL_STATUSES = frozenset({"completed", "busy", "no-answer", "canceled", "cancelled", "failed"})
+
+
+def find_live_call_log(db, upload_id: str, row_index: int, *, tenant_id: int) -> dict[str, Any] | None:
+    """The provider call currently in progress for this row, if any."""
+    cursor = db.cursor()
+    cursor.execute(
+        """SELECT id, provider, provider_call_id, provider_request_id, call_sid, status
+           FROM call_logs WHERE tenant_id=%s AND sheet_url=%s AND sheet_row=%s
+           ORDER BY id DESC LIMIT 1""",
+        (tenant_id, f"{UPLOAD_PREFIX}{upload_id}", row_index),
+    )
+    log = cursor.fetchone()
+    if not log or (log.get("status") or "").strip().lower() in _TERMINAL_CALL_STATUSES:
+        return None
+    return log
 
 
 def update_feedback(sheet_url: str, row_number: int, feedback_data: dict[str, Any], *, tenant_id: int) -> None:

@@ -43,9 +43,15 @@ class BulkAttemptLimitTests(unittest.TestCase):
              patch(f'app.services.{module}.{reader}', return_value=rows), \
              patch(f'app.services.{module}.{writer}') as status, \
              patch('app.services.customer_service.upsert_customer', side_effect=[11, 12]), \
+             patch('app.services.bulk_upload_service.claim_row_for_calling', return_value=True) as claim, \
              patch.object(service, 'is_suppressed', return_value=False), \
              patch.object(service, 'start_outbound_call') as dial:
             service.trigger_next_queued_call(source, 9, 42)
+            # Uploaded files mark the row "calling" through the atomic claim
+            # (so a Stop pressed after the read is honoured); Sheets write it.
+            if source.startswith('upload:'):
+                for call in claim.call_args_list:
+                    status(call.args[0], call.args[1], 'calling', **call.kwargs)
             return status, dial, db
 
     def test_third_no_answer_moves_to_next_customer_for_upload_and_sheet(self):
