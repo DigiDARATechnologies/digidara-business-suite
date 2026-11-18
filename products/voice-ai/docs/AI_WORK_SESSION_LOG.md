@@ -3538,3 +3538,9 @@ User approved three further fixes directly from the Call 123 investigation, agai
 - Refined the Dashboard visual hierarchy, metric cards, and hero treatment without changing any displayed data.
 - Improved Customers and Calls filtering, readable table rows, responsive tab controls, and input consistency.
 - Refined Campaign cards and Playground composition for clearer actions, denser useful information, and mobile-friendly controls.
+
+## 2026-11-18 -- Sample lead list for Bulk Calling upload
+
+- Added `samples/bulk_calling_sample.csv` with the columns the Bulk Calling page expects (Name, Phone, Language, Status, Investigated Course, Internship or Course, Course Duration). Headers match `normalize_headers()` in `app/services/google_sheets_service.py`.
+- Phone numbers are placeholders; replace them with real, consented numbers before running an upload.
+- Verification: `npm run build` passed locally. Not deployed: SSH to the server (72.61.236.216) was not permitted in this session.
