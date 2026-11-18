@@ -3945,3 +3945,8 @@ Screenshot showed the form and Google button clipped at the right edge. Fixed in
 - Added a "Download sample CSV" button under Expected columns on `/bulk-calling`. The file is generated in the browser from the same `columns` list, so headers always match what the parser recognises; no backend or nginx change.
 - Sample phone numbers are placeholders; the page tells users to replace them before uploading.
 - Verification: `npm run build` passed. Not yet deployed.
+
+## 2026-11-18 -- Sample Excel download on Bulk Calling
+
+- Added `public/samples/bulk_calling_sample.xlsx` (same 5 placeholder rows as the CSV; Phone column stored as text so Excel keeps full numbers) and a "Sample Excel" button next to "Sample CSV" under Expected columns.
+- Verification: `parse_file()` reads all 5 xlsx rows with every field mapped; `npm run build` passed and the xlsx is present in `dist/samples/`.

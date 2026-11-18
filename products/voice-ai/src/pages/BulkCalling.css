@@ -53,8 +53,13 @@
   color: var(--muted);
 }
 
-.sample-download {
-  width: 100%;
-  justify-content: center;
+.sample-downloads {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
   margin-top: 14px;
+}
+.sample-downloads > * {
+  justify-content: center;
+  text-decoration: none;
 }

@@ -212,9 +212,14 @@ export function BulkCalling() {
             ))}
           </div>
           <p className="upload-hint">Same column recognition applies to uploaded files as to Google Sheets — header names like "Phone No" or "Ph No" are matched automatically either way.</p>
-          <Button type="button" variant="secondary" className="sample-download" onClick={downloadSampleCsv}>
-            <Download size={16} /> Download sample CSV
-          </Button>
+          <div className="sample-downloads">
+            <Button type="button" variant="secondary" onClick={downloadSampleCsv}>
+              <Download size={16} /> Sample CSV
+            </Button>
+            <a className="btn btn-secondary" href="/samples/bulk_calling_sample.xlsx" download="bulk_calling_sample.xlsx">
+              <FileSpreadsheet size={16} /> Sample Excel
+            </a>
+          </div>
           <p className="upload-hint">Replace the sample phone numbers with real customer numbers before running an upload.</p>
         </Card>
       </section>
