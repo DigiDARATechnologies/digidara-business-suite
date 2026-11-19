@@ -8,7 +8,7 @@ os.environ["DIGIDARA_SKIP_AUTO_APP"] = "1"
 from flask import Flask
 
 from services.ai_service import classify_lead, note_intent_signal
-from services.lead_scoring_service import lead_scoring_signature
+from services.lead_scoring_service import classify_and_apply_lead_type, lead_scoring_signature
 
 
 def lead(notes, **overrides):
@@ -64,6 +64,18 @@ class LeadClassificationTestCase(unittest.TestCase):
         before = lead("Not interested", status="new")
         after = lead("Not interested", status="qualified")
         self.assertEqual(lead_scoring_signature(before), lead_scoring_signature(after))
+
+    @patch("services.lead_scoring_service.scoring_available", return_value=True)
+    @patch("services.lead_scoring_service.classify_lead_type")
+    def test_structured_course_and_internship_types_do_not_require_llm_guessing(self, classifier, _available):
+        for category, expected in (("course", "Course Enquiry"), ("internship", "Internship Enquiry")):
+            with self.subTest(category=category):
+                row = SimpleNamespace(lead_category=category, tenant_id=7, notes="", lead_type=None)
+                result = classify_and_apply_lead_type(row)
+                self.assertEqual(result["lead_type"], expected)
+                self.assertEqual(result["status"], "classified")
+                self.assertEqual(row.lead_type, expected)
+        classifier.assert_not_called()
 
     def test_staff_suggestion_does_not_override_lead_reply(self):
         notes = "Staff: You can join immediately. Lead: I only want the fee details."

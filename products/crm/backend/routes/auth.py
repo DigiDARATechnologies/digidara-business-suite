@@ -332,6 +332,7 @@ def auth_user(user):
     data = user.to_dict()
     tenant = db.session.get(Tenant, user.tenant_id)
     company = CompanySettings.query.filter_by(tenant_id=user.tenant_id).first()
+    has_tely = Integration.query.filter_by(tenant_id=user.tenant_id, type="tely", is_active=True).first() is not None
     data["tenant"] = {
         "id": tenant.id,
         "slug": tenant.slug,
@@ -339,9 +340,9 @@ def auth_user(user):
         "logo_url": company.logo_url if company else None,
         "website": company.website if company else None,
         "products": {
-            "tely": Integration.query.filter_by(
-                tenant_id=user.tenant_id, type="tely", is_active=True,
-            ).first() is not None,
+            "tely": has_tely,
+            # Server-side IVR calling (Tely rings staff, then the lead).
+            "tely_direct": has_tely and bool(current_app.config.get("TELY_API_KEY")),
         },
     } if tenant else None
     data["permission_role"] = permission_role(user.role, user.tenant_id)

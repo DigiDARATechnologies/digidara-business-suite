@@ -156,6 +156,12 @@ class Config:
     # no cross-product campaign picker yet, so every triggered call uses it.
     VOICE_AI_CALL_URL = os.getenv("VOICE_AI_CALL_URL", "")
     VOICE_AI_CALL_CAMPAIGN_ID = os.getenv("VOICE_AI_CALL_CAMPAIGN_ID", "")
+    # Tely IVR calling. API key (Tely Settings -> Integrations -> server key)
+    # starts calls server-side; the webhook secret (Tely Settings -> Webhooks
+    # (CRM)) verifies the X-Tely-Signature on call results Tely posts back.
+    TELY_CALLS_URL = os.getenv("TELY_CALLS_URL", "https://tely.bizdara.com/api/v1/calls")
+    TELY_API_KEY = os.getenv("TELY_API_KEY", "")
+    TELY_WEBHOOK_SECRET = os.getenv("TELY_WEBHOOK_SECRET", "")
     CHATBOT_SYNC_URL = os.getenv("CHATBOT_SYNC_URL", "")
     CHATBOT_SYNC_API_KEY = os.getenv("CHATBOT_SYNC_API_KEY", "")
     CHATBOT_SYNC_TENANT_ID = os.getenv("CHATBOT_SYNC_TENANT_ID", "")

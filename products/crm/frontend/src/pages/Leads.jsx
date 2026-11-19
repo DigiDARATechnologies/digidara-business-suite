@@ -893,6 +893,15 @@ export default function Leads() {
     if (callControl.call) refreshCallTimeline();
   }, [callControl.call?.id, callControl.call?.status, callControl.call?.processing_status, callControl.call?.recording_status]);
 
+  const [callingLeadId, setCallingLeadId] = useState(null);
+  const callViaTely = (lead) => {
+    setCallingLeadId(lead.id);
+    api.post(`/integrations/leads/${lead.id}/tely-call`)
+      .then(({ data }) => setToast({ type: "success", message: data.message || "Tely is ringing your phone" }))
+      .catch((error) => setToast({ type: "error", message: error?.response?.data?.message || "Could not start the Tely call" }))
+      .finally(() => setCallingLeadId(null));
+  };
+
   const findDuplicates = () => {
     api.get("/leads/duplicates")
       .then(({ data }) => {
@@ -1197,7 +1206,8 @@ export default function Leads() {
           {drawer.ai_next_best_action && <p><strong>Next Best Action:</strong> {drawer.ai_next_best_action}</p>}
           {drawer.ai_scored_at && <p><strong>Scored At:</strong> {drawer.ai_scored_at.slice(0, 16).replace("T", " ")}</p>}</>}
           <div className="drawer-actions">
-            {!callControl.locked && drawer.phone && canUseTely(user) && <a className="btn tely-call-button" href={telyCallUrl(drawer, user.email)} target="_blank" rel="noopener noreferrer"><IconPhoneCall size={17} />Call with Tely</a>}
+            {!callControl.locked && drawer.phone && canUseTely(user) && user?.tenant?.products?.tely_direct && can(user, "communication", "send") && <Button className="btn primary tely-call-button" onClick={() => callViaTely(drawer)} disabled={callingLeadId === drawer.id}><IconPhoneCall size={17} />{callingLeadId === drawer.id ? "Ringing..." : "Call with Tely"}</Button>}
+            {!callControl.locked && drawer.phone && canUseTely(user) && !user?.tenant?.products?.tely_direct && <a className="btn tely-call-button" href={telyCallUrl(drawer, user.email)} target="_blank" rel="noopener noreferrer"><IconPhoneCall size={17} />Call with Tely</a>}
             {can(user, "leads", "update") && <Button disabled={callControl.locked} onClick={() => openEdit(drawer)}>Edit Lead</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "WhatsApp")}>WhatsApp</Button>}
             {can(user, "communication", "send") && <Button onClick={() => openMessage(drawer, "Email")}>Email</Button>}
