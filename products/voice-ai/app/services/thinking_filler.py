@@ -38,8 +38,12 @@ FILLERS: Dict[str, Tuple[str, ...]] = {
 # How long after the reply was requested to wait before playing a filler: if
 # the reply's own voice is already on its way by then, no filler is needed.
 FILLER_DELAY_SECONDS = 0.25
-# Caller turns this short ("ok", "சரி") get a quick reply anyway; no filler.
-MIN_CALLER_WORDS = 3
+# One-word turns ("ok", "சரி") get a quick reply anyway; no filler. Two
+# words is enough for a real question: Tamil ASR rarely writes "?" and
+# "ஃபீஸ் எவ்வளவு" ("how much is the fee") is two words (19 Nov 2026). A
+# quick reply still skips the filler: it only plays if no reply text has
+# arrived FILLER_DELAY_SECONDS after the reply was requested.
+MIN_CALLER_WORDS = 2
 
 _cache: Dict[Tuple[str, str, float, str], List[bytes]] = {}
 _building: Dict[Tuple[str, str, float], asyncio.Task] = {}
@@ -124,17 +128,49 @@ def next_filler(language: str) -> Optional[List[bytes]]:
 
 # Call 303: "Sir, okay, thank you" got "சரி, பார்க்கிறேன்." and then the goodbye.
 # A caller who is thanking/closing is not waiting on a lookup.
-_CLOSING_WORDS = (
-    "thank", "thanks", "bye", "okay", "ok ", "that's all", "done", "no need",
-    "நன்றி", "பை", "போதும்", "வேண்டாம்", "வேணாம்", "தேவை இல்லை", "ஓகே", "ஓக்கே", "சரி சரி",
-)
+#
+# 19 Nov 2026: these used to be substring checks, so "ok " matched "book a
+# demo", "done"/"பை" matched inside longer words, and those real questions
+# got no filler. Single words now match whole words only; phrases match as
+# whole-word sequences.
+_CLOSING_WORDS = frozenset((
+    "thank", "thanks", "bye", "okay", "ok", "done",
+    "நன்றி", "பை", "போதும்", "வேண்டாம்", "வேணாம்", "ஓகே", "ஓக்கே",
+))
+_CLOSING_PHRASES = ("that's all", "no need", "தேவை இல்லை", "சரி சரி")
+# A closing word inside a longer turn ("okay, so what is the fee for the
+# course") is not a goodbye; it only counts in a short turn or at the end.
+_SHORT_TURN_WORDS = 4
+_PUNCTUATION = ".,!?;:\"'()…"
+
+
+def _words(text: str) -> list:
+    # str.split, not a \w regex: Tamil vowel signs are not \w in Python.
+    return [w for w in (t.strip(_PUNCTUATION) for t in text.lower().split()) if w]
+
+
+def _is_closing(words: list) -> bool:
+    joined = f" {' '.join(words)} "
+    has_closing = any(w in _CLOSING_WORDS for w in words) or any(
+        f" {phrase} " in joined for phrase in _CLOSING_PHRASES
+    )
+    if not has_closing:
+        return False
+    if len(words) <= _SHORT_TURN_WORDS:
+        return True
+    tail = words[-2:]
+    return any(w in _CLOSING_WORDS for w in tail) or any(
+        joined.rstrip().endswith(f" {phrase}") for phrase in _CLOSING_PHRASES
+    )
 
 
 def wants_filler(caller_text: str, *, ending: bool, intent: str) -> bool:
     """Only for real questions/requests that need a looked-up answer."""
     if ending or intent in {"stop", "end_call", "not_interested", "acknowledgement", "repeat"}:
         return False
-    lowered = f"{(caller_text or '').lower()} "
-    if any(word in lowered for word in _CLOSING_WORDS) and "?" not in lowered:
+    text = caller_text or ""
+    asked = "?" in text
+    words = _words(text)
+    if not asked and _is_closing(words):
         return False
-    return len((caller_text or "").split()) >= MIN_CALLER_WORDS or "?" in lowered
+    return len(words) >= MIN_CALLER_WORDS or asked
