@@ -217,3 +217,45 @@ export function usePlatformAction() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["platform"] }),
   });
 }
+
+export interface PlatformUsageRow {
+  id: number;
+  name: string;
+  slug: string;
+  is_own: boolean;
+  calls: number;
+  minutes: number;
+  input_audio_tokens: number;
+  output_audio_tokens: number;
+  input_text_tokens: number;
+  output_text_tokens: number;
+  transcription_tokens: number;
+  cached_tokens: number;
+  total_tokens: number;
+  openai_usd: number;
+  voice_usd: number;
+  voice_characters: number;
+  telephony_usd: number;
+  other_ai_usd: number;
+  other_ai_requests: number;
+  total_usd: number;
+  total_inr: number;
+  inr_per_minute: number | null;
+}
+
+export interface PlatformUsageResult {
+  from: string;
+  to: string;
+  usd_to_inr: number;
+  totals: Omit<PlatformUsageRow, "id" | "name" | "slug" | "is_own" | "inr_per_minute"> & { own_total_inr: number };
+  tenants: PlatformUsageRow[];
+}
+
+/** Tokens and estimated provider cost per workspace for a date range (inclusive). */
+export function usePlatformUsage(from: string, to: string) {
+  return useQuery({
+    queryKey: ["platform", "usage", from, to],
+    queryFn: async () =>
+      (await api.get<PlatformUsageResult>("/platform/usage", { params: { start: from || undefined, end: to || undefined } })).data,
+  });
+}

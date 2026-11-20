@@ -17,6 +17,7 @@ import {
   usePlatformPayments,
   usePlatformTenant,
   usePlatformTenants,
+  usePlatformUsage,
   usePlatformUsers
 } from "../api/platform";
 import { Button } from "../components/ui/Button";
@@ -494,6 +495,120 @@ export function PlatformDashboardPage() {
                   </tbody>
                 </table>
               </div>
+            </section>
+          </>
+        )}
+      </div>
+    </Gate>
+  );
+}
+
+const num = (n: number) => Number(n || 0).toLocaleString("en-IN");
+const inr2 = (n: number) => `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const monthStart = () => `${today().slice(0, 8)}01`;
+
+/** Tokens and estimated provider cost for every workspace, ours included. */
+export function PlatformUsage() {
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(today());
+  const [search, setSearch] = useState("");
+  const [hideIdle, setHideIdle] = useState(true);
+  const q = usePlatformUsage(from, to);
+  const rate = q.data?.usd_to_inr ?? 85;
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (q.data?.tenants ?? []).filter((t) => {
+      if (hideIdle && !t.total_tokens && !t.total_usd && !t.calls) return false;
+      return !term || `${t.name} ${t.slug} ${t.id}`.toLowerCase().includes(term);
+    });
+  }, [q.data, search, hideIdle]);
+  const toInr = (usd: number) => inr2(usd * rate);
+  const t = q.data?.totals;
+
+  return (
+    <Gate>
+      <div className="platform-page">
+        <header className="platform-head">
+          <div>
+            <h1>AI usage</h1>
+            <p>Tokens used and estimated provider cost for every workspace, including ours. Costs are estimates from recorded usage (US$ × {rate}).</p>
+          </div>
+        </header>
+        <div className="platform-toolbar">
+          <label className="platform-date">From <input className="field" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="platform-date">To <input className="field" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
+          <input className="field" placeholder="Search workspace…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <label className="platform-date"><input type="checkbox" checked={hideIdle} onChange={(e) => setHideIdle(e.target.checked)} /> Hide workspaces with no usage</label>
+          <ExportButton
+            disabled={!rows.length}
+            onClick={() => exportCsv(
+              `ai-usage-${from}-to-${to}`,
+              ["Workspace", "Workspace ID", "Our workspace", "Calls", "Minutes", "Total tokens", "Audio in tokens", "Audio out tokens", "Text in tokens", "Text out tokens", "Speech-to-text tokens", "Cached tokens", "OpenAI (INR)", "Voice (INR)", "Voice characters", "Phone (INR)", "Other AI (INR)", "Other AI requests", "Total (INR)", "Total (USD)", "INR per minute"],
+              rows.map((r) => [r.name, r.id, r.is_own ? "yes" : "no", r.calls, r.minutes, r.total_tokens, r.input_audio_tokens, r.output_audio_tokens, r.input_text_tokens, r.output_text_tokens, r.transcription_tokens, r.cached_tokens, (r.openai_usd * rate).toFixed(2), (r.voice_usd * rate).toFixed(2), r.voice_characters, (r.telephony_usd * rate).toFixed(2), (r.other_ai_usd * rate).toFixed(2), r.other_ai_requests, r.total_inr.toFixed(2), r.total_usd.toFixed(4), r.inr_per_minute ?? ""])
+            )}
+          />
+        </div>
+        {q.isLoading && <div className="panel empty-state">Loading usage…</div>}
+        {q.isError && <div className="panel empty-state">Could not load usage: {getErrorMessage(q.error)}</div>}
+        {q.data && t && (
+          <>
+            <StatTiles items={[
+              ["Total cost", inr2(t.total_inr), `US$${t.total_usd.toFixed(2)} across all workspaces`],
+              ["Our workspace", inr2(t.own_total_inr), "Cost of DigiDARA's own workspace(s)"],
+              ["Total tokens", num(t.total_tokens), "OpenAI audio + text + speech-to-text tokens"],
+              ["OpenAI", toInr(t.openai_usd), "Live call conversation (Realtime model)"],
+              ["Voice", toInr(t.voice_usd), `${num(t.voice_characters)} characters spoken`],
+              ["Phone", toInr(t.telephony_usd), "Plivo call charges"],
+              ["Other AI", toInr(t.other_ai_usd), `${num(t.other_ai_requests)} requests (playground, call analysis, Q&A bank)`],
+              ["Calls / minutes", `${num(t.calls)} / ${num(t.minutes)}`],
+            ]} />
+            <section className="panel">
+              <h2>By workspace</h2>
+              <p className="text-xs text-slate-500 mb-2">{q.data.from} to {q.data.to} · showing {rows.length} of {q.data.tenants.length} workspaces · highest cost first</p>
+              {rows.length === 0 ? (
+                <p className="text-sm text-slate-500">No usage in this period.</p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="table platform-table">
+                    <thead>
+                      <tr>
+                        <th>Workspace</th><th>Calls</th><th>Minutes</th>
+                        <th title="All OpenAI tokens">Tokens</th>
+                        <th>Audio in</th><th>Audio out</th><th>Text in</th><th>Text out</th>
+                        <th title="Speech-to-text (transcription)">Speech-to-text</th>
+                        <th>OpenAI</th><th>Voice</th><th>Phone</th><th>Other AI</th>
+                        <th>Total</th><th title="Total cost ÷ call minutes">₹ / min</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            <Link to={`/platform/${r.id}`} className="platform-link">{r.name}</Link>
+                            {r.is_own && <span className="platform-pill platform-pill-info" style={{ marginLeft: 6 }}>Our workspace</span>}
+                            <small>{r.slug}</small>
+                          </td>
+                          <td>{num(r.calls)}</td>
+                          <td>{num(r.minutes)}</td>
+                          <td title={`Cached (cheaper) input tokens: ${num(r.cached_tokens)}`}><b>{num(r.total_tokens)}</b></td>
+                          <td>{num(r.input_audio_tokens)}</td>
+                          <td>{num(r.output_audio_tokens)}</td>
+                          <td>{num(r.input_text_tokens)}</td>
+                          <td>{num(r.output_text_tokens)}</td>
+                          <td>{num(r.transcription_tokens)}</td>
+                          <td>{toInr(r.openai_usd)}</td>
+                          <td title={`${num(r.voice_characters)} characters`}>{toInr(r.voice_usd)}</td>
+                          <td>{toInr(r.telephony_usd)}</td>
+                          <td title={`${num(r.other_ai_requests)} requests`}>{toInr(r.other_ai_usd)}</td>
+                          <td><b>{inr2(r.total_inr)}</b></td>
+                          <td>{r.inr_per_minute === null ? "—" : inr2(r.inr_per_minute)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </section>
           </>
         )}

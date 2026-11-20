@@ -8,7 +8,7 @@ import { AdminRoute, ProtectedRoute, WorkspaceRoute } from "./components/layout/
 import { PlatformLayout } from "./components/layout/PlatformLayout";
 import { PermissionRoute } from "./components/layout/PermissionRoute";
 import { BulkCalling } from "./pages/BulkCalling";
-import { PlatformDashboardPage, PlatformPayments, PlatformTenantDetailPage, PlatformTenants, PlatformUsers } from "./pages/PlatformAdmin";
+import { PlatformDashboardPage, PlatformPayments, PlatformTenantDetailPage, PlatformTenants, PlatformUsage, PlatformUsers } from "./pages/PlatformAdmin";
 import { Calls } from "./pages/Calls";
 import { Campaigns } from "./pages/Campaigns";
 import { Customers } from "./pages/Customers";
@@ -39,6 +39,7 @@ export default function App() {
             <Route path="/platform/workspaces" element={<PlatformTenants />} />
             <Route path="/platform/payments" element={<PlatformPayments />} />
             <Route path="/platform/users" element={<PlatformUsers />} />
+            <Route path="/platform/usage" element={<PlatformUsage />} />
             <Route path="/platform/:id" element={<PlatformTenantDetailPage />} />
           </Route>
           <Route element={<WorkspaceRoute />}>

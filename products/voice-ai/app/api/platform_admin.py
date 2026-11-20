@@ -197,6 +197,117 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
     }
 
 
+# ---------------------------------------------------------------- AI usage (tokens + cost) per workspace
+
+TOKEN_FIELDS = (
+    "input_audio_tokens", "output_audio_tokens", "input_text_tokens", "output_text_tokens",
+    "transcription_tokens",
+)
+COST_FIELDS = ("openai_usd", "voice_usd", "telephony_usd", "other_ai_usd")
+
+
+def usage_range(start: str | None, end: str | None) -> tuple[datetime, datetime]:
+    """[start, end) in UTC. Defaults to this month; `end` is an inclusive day."""
+    try:
+        since = datetime.fromisoformat(start) if start else _month_start()
+        until = datetime.fromisoformat(end) + timedelta(days=1) if end else datetime.utcnow() + timedelta(days=1)
+    except ValueError:
+        raise HTTPException(422, "Dates must look like 2026-11-01")
+    if until <= since:
+        raise HTTPException(422, "'To' must be on or after 'From'")
+    return since, until
+
+
+# Transcription (speech-to-text) tokens are billed by OpenAI but are not in
+# call_logs' four token columns; they live in realtime_usage.usage_data.
+_JSON_INT = "CAST(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(usage_data, '$.{key}')), '0') AS UNSIGNED)"
+
+
+def collect_tenant_usage(db, since: datetime, until: datetime) -> list[dict]:
+    cur = db.cursor()
+    cur.execute("SELECT id, name, slug FROM tenants ORDER BY id")
+    tenants = cur.fetchall() or []
+    cur.execute(
+        "SELECT l.tenant_id, COUNT(*) calls, "
+        "COALESCE(SUM(CEIL(GREATEST(COALESCE(l.duration,0),0)/60)),0) minutes, "
+        "COALESCE(SUM(l.input_audio_tokens),0) input_audio_tokens, "
+        "COALESCE(SUM(l.output_audio_tokens),0) output_audio_tokens, "
+        "COALESCE(SUM(l.input_text_tokens),0) input_text_tokens, "
+        "COALESCE(SUM(l.output_text_tokens),0) output_text_tokens, "
+        "COALESCE(SUM(r.transcription_tokens),0) transcription_tokens, "
+        "COALESCE(SUM(r.cached_tokens),0) cached_tokens, "
+        "COALESCE(SUM(l.estimated_openai_cost_usd),0) openai_usd, "
+        "COALESCE(SUM(l.estimated_telephony_cost_usd),0) telephony_usd "
+        "FROM call_logs l LEFT JOIN ("
+        "  SELECT call_log_id, "
+        f"  SUM({_JSON_INT.format(key='transcription_input_audio')} + {_JSON_INT.format(key='transcription_output_text')}) transcription_tokens, "
+        "   SUM(cached_input_audio_tokens + cached_input_text_tokens) cached_tokens "
+        "  FROM realtime_usage GROUP BY call_log_id"
+        ") r ON r.call_log_id = l.id "
+        "WHERE l.created_at >= %s AND l.created_at < %s GROUP BY l.tenant_id",
+        (since, until),
+    )
+    calls = {int(r["tenant_id"]): r for r in cur.fetchall() or []}
+    # Everything else billed per workspace: voice synthesis (TTS) and other AI
+    # requests (playground chat, post-call analysis, Q&A bank). The realtime
+    # rows here duplicate call_logs' OpenAI cost, so they are left out.
+    cur.execute(
+        "SELECT tenant_id, "
+        "COALESCE(SUM(CASE WHEN service='speech_synthesis' THEN estimated_cost_usd END),0) voice_usd, "
+        "COALESCE(SUM(CASE WHEN service='speech_synthesis' AND unit='character' THEN quantity END),0) voice_characters, "
+        "COALESCE(SUM(CASE WHEN service NOT IN ('speech_synthesis','realtime') THEN estimated_cost_usd END),0) other_ai_usd, "
+        "COALESCE(SUM(CASE WHEN service NOT IN ('speech_synthesis','realtime') THEN 1 END),0) other_ai_requests "
+        "FROM shared_service_usage WHERE created_at >= %s AND created_at < %s GROUP BY tenant_id",
+        (since, until),
+    )
+    shared = {int(r["tenant_id"]): r for r in cur.fetchall() or []}
+
+    own = platform_tenant_ids()
+    out = []
+    for t in tenants:
+        tid = int(t["id"])
+        c, s = calls.get(tid) or {}, shared.get(tid) or {}
+        row: dict[str, Any] = {
+            "id": tid, "name": t["name"], "slug": t["slug"], "is_own": tid in own,
+            "calls": int(c.get("calls") or 0), "minutes": int(c.get("minutes") or 0),
+            **{f: int(c.get(f) or 0) for f in TOKEN_FIELDS},
+            "cached_tokens": int(c.get("cached_tokens") or 0),
+            "openai_usd": float(c.get("openai_usd") or 0),
+            "telephony_usd": float(c.get("telephony_usd") or 0),
+            "voice_usd": float(s.get("voice_usd") or 0),
+            "voice_characters": int(s.get("voice_characters") or 0),
+            "other_ai_usd": float(s.get("other_ai_usd") or 0),
+            "other_ai_requests": int(s.get("other_ai_requests") or 0),
+        }
+        row["total_tokens"] = sum(row[f] for f in TOKEN_FIELDS)
+        row["total_usd"] = round(sum(row[f] for f in COST_FIELDS), 6)
+        row["total_inr"] = round(row["total_usd"] * USD_TO_INR, 2)
+        row["inr_per_minute"] = round(row["total_inr"] / row["minutes"], 2) if row["minutes"] else None
+        out.append(row)
+    out.sort(key=lambda r: (-r["total_usd"], -r["total_tokens"], r["id"]))
+    return out
+
+
+@router.get("/usage")
+def tenant_usage(
+    start: str | None = None, end: str | None = None,
+    admin: dict = Depends(current_platform_admin), db=Depends(get_db),
+):
+    """Tokens and estimated provider cost for every workspace, ours included."""
+    since, until = usage_range(start, end)
+    rows = collect_tenant_usage(db, since, until)
+    keys = ("calls", "minutes", *TOKEN_FIELDS, "cached_tokens", "total_tokens", *COST_FIELDS,
+            "voice_characters", "other_ai_requests")
+    totals = {k: sum(r[k] for r in rows) for k in keys}
+    totals["total_usd"] = round(sum(r["total_usd"] for r in rows), 6)
+    totals["total_inr"] = round(totals["total_usd"] * USD_TO_INR, 2)
+    totals["own_total_inr"] = round(sum(r["total_inr"] for r in rows if r["is_own"]), 2)
+    return {
+        "from": since.date().isoformat(), "to": (until - timedelta(days=1)).date().isoformat(),
+        "usd_to_inr": USD_TO_INR, "totals": totals, "tenants": rows,
+    }
+
+
 # ---------------------------------------------------------------- all users / all payments
 
 @router.get("/users")
