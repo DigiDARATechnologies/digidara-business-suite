@@ -6,6 +6,8 @@ import { Download } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   PaymentType,
+  PlatformDayUsage,
+  PlatformMinuteBalance,
   PlatformMonth,
   PlatformPayment,
   PlatformRecurring,
@@ -166,7 +168,10 @@ export function PlatformTenants() {
                             )}
                           </td>
                           <td>{fmtDate(t.trial_or_period_end)}</td>
-                          <td>{t.minutes_this_month}{allowance ? ` / ${allowance}` : " / ∞"}</td>
+                          <td>
+                            {t.minutes_this_month}{allowance ? ` / ${allowance}` : " / ∞"}
+                            {allowance !== null && <small>{Math.max(0, allowance - t.minutes_this_month)} left</small>}
+                          </td>
                           <td>{t.calls_this_month}</td>
                           <td>{inr(t.est_cost_inr_this_month)}</td>
                           <td>{t.users}</td>
@@ -828,6 +833,71 @@ function Actions({ tenantId, pending, slots }: { tenantId: number; pending: bool
   );
 }
 
+/** This period's minute allowance, counted the same way the call quota check counts it. */
+function MinuteBalance({ m }: { m: PlatformMinuteBalance }) {
+  const pct = m.allowance ? Math.min(100, Math.round((m.used * 100) / m.allowance)) : 0;
+  return (
+    <section className="panel">
+      <h2>Minutes this period</h2>
+      {m.unlimited ? (
+        <p className="text-sm text-slate-500">Unlimited plan · {num(m.used)} minutes used since {fmtDate(m.period_start)}.</p>
+      ) : (
+        <>
+          <p className="text-sm">
+            <b>{num(m.remaining ?? 0)} minutes left</b> of {num(m.allowance ?? 0)}
+            {" "}({num(m.plan_limit ?? 0)} plan{m.topup ? ` + ${num(m.topup)} top-up` : ""}) · {num(m.used)} used since {fmtDate(m.period_start)}
+          </p>
+          <div style={{ height: 8, borderRadius: 4, background: "rgba(127,127,127,.2)", marginTop: 8, overflow: "hidden" }}>
+            <div style={{ width: `${pct}%`, height: "100%", background: pct >= 90 ? "#dc2626" : pct >= 70 ? "#d97706" : "#16a34a" }} />
+          </div>
+          {m.remaining === 0 && <p className="text-sm" style={{ color: "#dc2626", marginTop: 6 }}>No minutes left: new calls from this workspace are blocked until minutes are added.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Calls, minutes, tokens and cost per day (India time), last 31 days. */
+function DailyUsage({ name, days }: { name: string; days: PlatformDayUsage[] }) {
+  return (
+    <section className="panel">
+      <div className="platform-toolbar">
+        <h2 style={{ marginRight: "auto" }}>Usage by day <small className="text-xs text-slate-500">last 31 days · India time</small></h2>
+        <ExportButton
+          disabled={!days.length}
+          onClick={() => exportCsv(
+            `usage-by-day-${name}`,
+            ["Day", "Calls", "Minutes", "English", "Tamil", "Tokens", "OpenAI (INR)", "Voice (INR)", "Phone (INR)", "Other AI (INR)", "Total (INR)"],
+            days.map((d) => [d.day, d.calls, d.minutes, d.english_calls, d.tamil_calls, d.tokens, d.openai_inr, d.voice_inr, d.telephony_inr, d.other_ai_inr, d.total_inr])
+          )}
+        />
+      </div>
+      {days.length === 0 ? (
+        <p className="text-sm text-slate-500">No usage in the last 31 days.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="table platform-table">
+            <thead>
+              <tr><th>Day</th><th>Calls</th><th>Minutes</th><th>English</th><th>Tamil</th><th>Tokens</th><th>OpenAI</th><th>Voice</th><th>Phone</th><th>Other AI</th><th>Total</th></tr>
+            </thead>
+            <tbody>
+              {days.map((d) => (
+                <tr key={d.day}>
+                  <td>{new Date(`${d.day}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td>
+                  <td>{num(d.calls)}</td><td>{num(d.minutes)}</td><td>{num(d.english_calls)}</td><td>{num(d.tamil_calls)}</td>
+                  <td>{num(d.tokens)}</td>
+                  <td>{inr2(d.openai_inr)}</td><td>{inr2(d.voice_inr)}</td><td>{inr2(d.telephony_inr)}</td><td>{inr2(d.other_ai_inr)}</td>
+                  <td><b>{inr2(d.total_inr)}</b></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function PlatformTenantDetailPage() {
   const id = Number(useParams().id);
   const q = usePlatformTenant(id);
@@ -851,6 +921,8 @@ export function PlatformTenantDetailPage() {
                 ["Subscription", String(t.subscription_status)],
                 ["Plan code", String(t.plan_code)],
                 ["Minute limit", t.monthly_minute_limit == null ? "none" : String(t.monthly_minute_limit)],
+                ["Minutes left", q.data.minutes.unlimited ? "unlimited" : String(q.data.minutes.remaining)],
+                ["Minutes used", q.data.minutes.unlimited ? String(q.data.minutes.used) : `${q.data.minutes.used} / ${q.data.minutes.allowance}`],
                 ["Trial / period ends", fmtDate(t.current_period_end)],
                 ["Users", String(q.data.users.length)],
                 ["Campaigns", String(q.data.campaigns.length)],
@@ -861,6 +933,8 @@ export function PlatformTenantDetailPage() {
               ))}
             </section>
             <Actions tenantId={id} pending={t.subscription_status === "pending_approval"} slots={q.data.number_slots} />
+            <MinuteBalance m={q.data.minutes} />
+            <DailyUsage name={String(t.slug)} days={q.data.usage_by_day} />
             <Section title="Usage by month" headers={[["month", "Month"], ["calls", "Calls"], ["minutes", "Minutes"], ["english_calls", "English"], ["tamil_calls", "Tamil"], ["openai_usd", "OpenAI (USD)"]]} rows={q.data.usage_by_month} />
             <Section title="Team" headers={[["full_name", "Name"], ["email", "Email"], ["role_code", "Role"], ["is_active", "Active"], ["last_login_at", "Last login"], ["created_at", "Added"]]} rows={q.data.users} />
             <Section title="Campaigns" headers={[["campaign_name", "Name"], ["status", "Status"], ["call_direction", "Direction"], ["created_at", "Created"]]} rows={q.data.campaigns} />

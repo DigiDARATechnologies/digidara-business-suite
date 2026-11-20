@@ -123,3 +123,76 @@ class EndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SeqCursor:
+    """Returns queued results for fetchone/fetchall in call order."""
+
+    def __init__(self, results):
+        self.results = list(results)
+        self.queries = []
+
+    def execute(self, sql, params=None):
+        self.queries.append((sql, params))
+        if params:
+            sql % tuple("x" for _ in params)
+
+    def fetchone(self):
+        return self.results.pop(0)
+
+    def fetchall(self):
+        return self.results.pop(0)
+
+
+class SeqDb:
+    def __init__(self, *results):
+        self.cur = SeqCursor(results)
+
+    def cursor(self):
+        return self.cur
+
+
+class MinuteBalanceTests(unittest.TestCase):
+    """Matches entitlement_service.check_call_quota: limit + top-ups - used."""
+
+    def test_remaining_is_limit_plus_topups_minus_used(self):
+        tenant = {"id": 54, "plan_code": "starter", "monthly_minute_limit": 200, "current_period_start": None}
+        db = SeqDb({"minutes": 46}, {"total": 100})  # minutes_used, then topup_minutes
+        m = pa.minute_balance(db, tenant)
+        self.assertEqual((m["allowance"], m["used"], m["remaining"], m["unlimited"]), (300, 46, 254, False))
+
+    def test_never_negative(self):
+        tenant = {"id": 54, "plan_code": "starter", "monthly_minute_limit": 30, "current_period_start": None}
+        m = pa.minute_balance(SeqDb({"minutes": 45}, {"total": 0}), tenant)
+        self.assertEqual(m["remaining"], 0)
+
+    def test_legacy_or_no_limit_is_unlimited(self):
+        for tenant in ({"id": 1, "plan_code": "legacy", "monthly_minute_limit": 200},
+                       {"id": 1, "plan_code": "starter", "monthly_minute_limit": None}):
+            m = pa.minute_balance(SeqDb({"minutes": 5}, {"total": 0}), tenant)
+            self.assertTrue(m["unlimited"])
+            self.assertIsNone(m["remaining"])
+
+
+class UsageByDayTests(unittest.TestCase):
+    def test_days_merge_calls_and_shared_costs_newest_first(self):
+        from datetime import date
+        calls = [{"day": date(2026, 11, 18), "calls": 2, "minutes": 3, "tamil_calls": 2, "english_calls": 0,
+                  "tokens": 900, "openai_usd": 0.1, "telephony_usd": 0.02}]
+        shared = [{"day": date(2026, 11, 18), "voice_usd": 0.05, "other_ai_usd": 0},
+                  {"day": date(2026, 11, 19), "voice_usd": 0, "other_ai_usd": 0.01}]
+        db = SeqDb(calls, shared)
+        days = pa.usage_by_day(db, 54)
+        self.assertEqual([d["day"] for d in days], ["2026-11-19", "2026-11-18"])
+        d = days[1]
+        self.assertEqual((d["calls"], d["minutes"], d["tokens"]), (2, 3, 900))
+        self.assertAlmostEqual(d["total_inr"], round(0.17 * pa.USD_TO_INR, 2))
+        self.assertEqual(days[0]["calls"], 0)
+
+    def test_grouped_by_india_day_and_scoped_to_the_workspace(self):
+        db = SeqDb([], [])
+        pa.usage_by_day(db, 54)
+        call_sql, call_params = db.cur.queries[0]
+        self.assertIn("INTERVAL 330 MINUTE", call_sql)
+        self.assertEqual(call_params[:2], (54, 54))
+        self.assertIn("tenant_id=%s", db.cur.queries[1][0])

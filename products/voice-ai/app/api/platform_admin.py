@@ -194,7 +194,79 @@ def tenant_detail(tenant_id: int, admin: dict = Depends(current_platform_admin),
         "tenant": _row(tenant), "users": users, "campaigns": campaigns, "customers": customers,
         "usage_by_month": months, "recent_calls": recent_calls, "subscriptions": subscriptions,
         "minute_topups": topups, "number_slots": slots, "numbers": numbers,
+        "minutes": minute_balance(db, tenant),
+        "usage_by_day": usage_by_day(db, tenant_id),
     }
+
+
+def minute_balance(db, tenant: dict) -> dict:
+    """Minutes left this period, counted exactly as the call quota check does
+    (entitlement_service.check_call_quota): plan limit + paid top-ups since the
+    period start, minus each call rounded up to a whole minute."""
+    from app.services import entitlement_service, plan_service
+
+    since = entitlement_service._current_period_start(tenant, datetime.utcnow())
+    used = plan_service.minutes_used(db, int(tenant["id"]), since)
+    topup = plan_service.topup_minutes(db, int(tenant["id"]), since)
+    limit = tenant.get("monthly_minute_limit")
+    unlimited = tenant.get("plan_code") == "legacy" or not limit or int(limit) <= 0
+    allowance = None if unlimited else int(limit) + topup
+    return {
+        "period_start": _iso(since), "plan_limit": None if unlimited else int(limit),
+        "topup": topup, "allowance": allowance, "used": used, "unlimited": unlimited,
+        "remaining": None if unlimited else max(0, allowance - used),
+    }
+
+
+# Days are shown in India time: call_logs stores UTC, and a UTC day would put
+# a 9 pm IST call on the previous evening's row.
+IST_OFFSET_MINUTES = 330
+_IST_DAY = f"DATE(DATE_ADD({{col}}, INTERVAL {IST_OFFSET_MINUTES} MINUTE))"
+USAGE_DAYS = 31
+
+
+def usage_by_day(db, tenant_id: int, days: int = USAGE_DAYS) -> list[dict]:
+    """Calls, minutes, tokens and cost per India-time day, newest first."""
+    since = datetime.utcnow() - timedelta(days=days)
+    cur = db.cursor()
+    cur.execute(
+        f"SELECT {_IST_DAY.format(col='l.created_at')} day, COUNT(*) calls, "
+        "COALESCE(SUM(CEIL(GREATEST(COALESCE(l.duration,0),0)/60)),0) minutes, "
+        "COALESCE(SUM(l.language='tamil'),0) tamil_calls, COALESCE(SUM(l.language='english'),0) english_calls, "
+        "COALESCE(SUM(l.input_audio_tokens+l.output_audio_tokens+l.input_text_tokens+l.output_text_tokens),0) "
+        "+ COALESCE(SUM(r.transcription_tokens),0) tokens, "
+        "COALESCE(SUM(l.estimated_openai_cost_usd),0) openai_usd, "
+        "COALESCE(SUM(l.estimated_telephony_cost_usd),0) telephony_usd "
+        "FROM call_logs l LEFT JOIN ("
+        "  SELECT call_log_id, "
+        f"  SUM({_JSON_INT.format(key='transcription_input_audio')} + {_JSON_INT.format(key='transcription_output_text')}) transcription_tokens "
+        "  FROM realtime_usage WHERE call_log_id IN (SELECT id FROM call_logs WHERE tenant_id=%s) GROUP BY call_log_id"
+        ") r ON r.call_log_id = l.id "
+        "WHERE l.tenant_id=%s AND l.created_at >= %s GROUP BY day",
+        (tenant_id, tenant_id, since),
+    )
+    calls = {str(r["day"]): r for r in cur.fetchall() or []}
+    cur.execute(
+        f"SELECT {_IST_DAY.format(col='created_at')} day, "
+        "COALESCE(SUM(CASE WHEN service='speech_synthesis' THEN estimated_cost_usd END),0) voice_usd, "
+        "COALESCE(SUM(CASE WHEN service NOT IN ('speech_synthesis','realtime') THEN estimated_cost_usd END),0) other_ai_usd "
+        "FROM shared_service_usage WHERE tenant_id=%s AND created_at >= %s GROUP BY day",
+        (tenant_id, since),
+    )
+    shared = {str(r["day"]): r for r in cur.fetchall() or []}
+    out = []
+    for day in sorted(set(calls) | set(shared), reverse=True):
+        c, s = calls.get(day) or {}, shared.get(day) or {}
+        usd = {k: float(src.get(k) or 0) for k, src in (
+            ("openai_usd", c), ("telephony_usd", c), ("voice_usd", s), ("other_ai_usd", s))}
+        out.append({
+            "day": day, "calls": int(c.get("calls") or 0), "minutes": int(c.get("minutes") or 0),
+            "tamil_calls": int(c.get("tamil_calls") or 0), "english_calls": int(c.get("english_calls") or 0),
+            "tokens": int(c.get("tokens") or 0),
+            **{k.replace("_usd", "_inr"): round(v * USD_TO_INR, 2) for k, v in usd.items()},
+            "total_inr": round(sum(usd.values()) * USD_TO_INR, 2),
+        })
+    return out
 
 
 # ---------------------------------------------------------------- AI usage (tokens + cost) per workspace

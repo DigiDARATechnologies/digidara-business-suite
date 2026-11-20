@@ -50,6 +50,32 @@ export interface PlatformTenantDetail {
   minute_topups: Row[];
   number_slots: Row[];
   numbers: string[];
+  minutes: PlatformMinuteBalance;
+  usage_by_day: PlatformDayUsage[];
+}
+
+export interface PlatformMinuteBalance {
+  period_start: string;
+  plan_limit: number | null;
+  topup: number;
+  allowance: number | null;
+  used: number;
+  remaining: number | null;
+  unlimited: boolean;
+}
+
+export interface PlatformDayUsage {
+  day: string;
+  calls: number;
+  minutes: number;
+  tamil_calls: number;
+  english_calls: number;
+  tokens: number;
+  openai_inr: number;
+  telephony_inr: number;
+  voice_inr: number;
+  other_ai_inr: number;
+  total_inr: number;
 }
 
 export interface PlatformUser {
