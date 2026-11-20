@@ -317,16 +317,21 @@ def interleave_knowledge(results: list) -> str:
 
 
 def turn_instruction_mode() -> str:
-    """'instructions' (default, unchanged) or 'item' (cache-friendly).
+    """'item' (default, cache-friendly) or 'instructions' (previous behaviour).
 
     In 'instructions' mode each reply's guidance is appended to the full
     instructions, which sit BEFORE the conversation history -- so every turn
     the whole history after it is billed at the uncached rate (call costs,
     2026-10-16: ~16k text tokens per call minute, ~37% uncached). In 'item'
-    mode the guidance is a system message appended after the history.
+    mode the guidance is a system message appended after the history (and
+    deleted once that reply is done), so instructions + history stay cached.
+
+    20 Nov 2026: 'item' is now the default -- Tamil calls were costing about
+    as much per minute as the plan charges. OPENAI_TURN_INSTRUCTION_MODE=
+    instructions switches back without a deploy.
     """
-    value = (os.getenv("OPENAI_TURN_INSTRUCTION_MODE") or "instructions").split("#", 1)[0].strip().lower()
-    return "item" if value == "item" else "instructions"
+    value = (os.getenv("OPENAI_TURN_INSTRUCTION_MODE") or "item").split("#", 1)[0].strip().lower()
+    return "instructions" if value == "instructions" else "item"
 
 
 NO_CHECK_PROMISE_RULE = (

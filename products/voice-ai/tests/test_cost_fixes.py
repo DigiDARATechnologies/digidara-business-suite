@@ -1,4 +1,4 @@
-"""Google voice usage is recorded; cache-friendly turn instructions are opt-in."""
+"""Google voice usage is recorded; cache-friendly turn instructions are the default (20 Nov 2026)."""
 import inspect
 import os
 import unittest
@@ -8,15 +8,19 @@ from app.api import openai_realtime as rt
 
 
 class TurnInstructionModeTests(unittest.TestCase):
-    def test_default_is_unchanged_behaviour(self):
+    def test_default_is_cache_friendly_item_mode(self):
         with patch.dict(os.environ, {"OPENAI_TURN_INSTRUCTION_MODE": ""}):
-            self.assertEqual("instructions", rt.turn_instruction_mode())
+            self.assertEqual("item", rt.turn_instruction_mode())
         with patch.dict(os.environ, {"OPENAI_TURN_INSTRUCTION_MODE": "nonsense"}):
-            self.assertEqual("instructions", rt.turn_instruction_mode())
-
-    def test_item_mode_opt_in(self):
+            self.assertEqual("item", rt.turn_instruction_mode())
         with patch.dict(os.environ, {"OPENAI_TURN_INSTRUCTION_MODE": "item"}):
             self.assertEqual("item", rt.turn_instruction_mode())
+
+    def test_previous_behaviour_still_selectable(self):
+        with patch.dict(os.environ, {"OPENAI_TURN_INSTRUCTION_MODE": "instructions"}):
+            self.assertEqual("instructions", rt.turn_instruction_mode())
+        with patch.dict(os.environ, {"OPENAI_TURN_INSTRUCTION_MODE": " Instructions # old"}):
+            self.assertEqual("instructions", rt.turn_instruction_mode())
 
 
 class SourceGuards(unittest.TestCase):
