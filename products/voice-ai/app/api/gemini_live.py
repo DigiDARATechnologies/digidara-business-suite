@@ -73,13 +73,39 @@ def _id_set(name: str) -> set[int]:
     return {int(x) for x in _env(name).replace(" ", "").split(",") if x.isdigit()}
 
 
-def gemini_live_enabled_for(tenant_id: Optional[int], campaign_id: Optional[int]) -> bool:
-    """True only for workspaces/campaigns explicitly listed (default: none)."""
+def _stored_key(db, tenant_id: Optional[int]) -> str:
+    """A Gemini key saved in Provider Credentials, honoured only for DigiDARA's
+    own workspace(s) (PLATFORM_ADMIN_TENANT_IDS): customer workspaces cannot
+    move their calls onto this preview path by themselves."""
+    if db is None or tenant_id is None:
+        return ""
+    from app.api.platform_admin import platform_tenant_ids
+    from app.services.tenant_credentials_service import resolve_gemini_api_key
+
+    if int(tenant_id) not in platform_tenant_ids():
+        return ""
+    try:
+        return resolve_gemini_api_key(db, int(tenant_id)) or ""
+    except Exception as exc:  # undecryptable/missing table: production path
+        print(f"[GeminiLive] stored key unavailable: {type(exc).__name__}")
+        return ""
+
+
+def gemini_live_enabled_for(tenant_id: Optional[int], campaign_id: Optional[int], db=None) -> bool:
+    """Off by default. On when DigiDARA's own workspace saved a Gemini key in
+    Provider Credentials, or when the workspace/campaign is listed in
+    GEMINI_LIVE_TENANT_IDS / GEMINI_LIVE_CAMPAIGN_IDS and a server key is set."""
+    if _stored_key(db, tenant_id):
+        return True
     if not gemini_api_key():
         return False
     return (tenant_id is not None and int(tenant_id) in _id_set("GEMINI_LIVE_TENANT_IDS")) or (
         campaign_id is not None and int(campaign_id) in _id_set("GEMINI_LIVE_CAMPAIGN_IDS")
     )
+
+
+def gemini_key_for_call(db, tenant_id: int) -> str:
+    return _stored_key(db, tenant_id) or gemini_api_key()
 
 
 def gemini_api_key() -> str:
@@ -359,13 +385,14 @@ async def gemini_live_call(
         ):
             await websocket.close(code=1008, reason="Invalid Plivo V3 signature")
             return
-    api_key = gemini_api_key()
+    db = get_db_connection()
+    api_key = gemini_key_for_call(db, tenant_id)
     if not api_key:
-        await websocket.close(code=1011, reason="GEMINI_API_KEY is not configured")
+        db.close()
+        await websocket.close(code=1011, reason="No Gemini key for this workspace")
         return
     await websocket.accept()
     started_at = time.monotonic()
-    db = get_db_connection()
     customer = rt._load_stream_customer(db, customer_id, tenant_id)
     if not customer or not customer.get("tenant_id"):
         db.close()

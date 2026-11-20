@@ -161,3 +161,40 @@ class OptOutTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoredKeyTests(unittest.TestCase):
+    """A Gemini key saved in Provider Credentials turns the path on, but only
+    for DigiDARA's own workspace (PLATFORM_ADMIN_TENANT_IDS)."""
+
+    NO_ENV_KEY = {"GEMINI_LIVE_API_KEY": "", "GEMINI_API_KEY": "", "GOOGLE_API_KEY": "",
+                  "GEMINI_API_KEYS": "", "GEMINI_LIVE_TENANT_IDS": "", "GEMINI_LIVE_CAMPAIGN_IDS": "",
+                  "PLATFORM_ADMIN_TENANT_IDS": "42"}
+
+    def run_with_key(self, tenant_id, stored="AIzaTEST"):
+        from app.services import tenant_credentials_service as creds
+        with patch.dict(os.environ, self.NO_ENV_KEY), \
+             patch.object(creds, "resolve_gemini_api_key", return_value=stored):
+            return (gl.gemini_live_enabled_for(tenant_id, 7, db=object()),
+                    gl.gemini_key_for_call(object(), tenant_id))
+
+    def test_our_workspace_with_saved_key_uses_gemini(self):
+        self.assertEqual(self.run_with_key(42), (True, "AIzaTEST"))
+
+    def test_customer_workspace_saved_key_is_ignored(self):
+        self.assertEqual(self.run_with_key(54), (False, ""))
+
+    def test_no_saved_key_stays_on_production(self):
+        self.assertEqual(self.run_with_key(42, stored=None), (False, ""))
+
+    def test_routing_uses_saved_key(self):
+        from app.services import tenant_credentials_service as creds
+        with patch.dict(os.environ, self.NO_ENV_KEY), \
+             patch.object(creds, "resolve_gemini_api_key", return_value="AIzaTEST"):
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 42}), 7, "c1"), "/ws/plivo/gemini")
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/media")
+
+    def test_gemini_is_a_storable_provider(self):
+        from app.services import tenant_credentials_service as creds
+        self.assertIn("gemini", creds.PROVIDERS)
+        self.assertEqual(creds.REQUIRED_FIELDS["gemini"], ("api_key",))

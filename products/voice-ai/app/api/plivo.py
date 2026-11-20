@@ -379,7 +379,7 @@ def _media_path(db, campaign_id: int, correlation_id: str) -> str:
             (correlation_id,),
         )
         row = cur.fetchone() or {}
-        if gemini_live_enabled_for(row.get("tenant_id"), campaign_id):
+        if gemini_live_enabled_for(row.get("tenant_id"), campaign_id, db):
             return "/ws/plivo/gemini"
     except Exception as exc:  # never let the experiment break a call
         print(f"[Plivo] gemini routing check failed, using production path: {exc}")
