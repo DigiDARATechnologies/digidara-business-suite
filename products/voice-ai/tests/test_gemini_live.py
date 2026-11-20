@@ -1,0 +1,163 @@
+"""20 Nov 2026: opt-in Gemini Live call path; production path stays the default."""
+
+import base64
+import os
+import struct
+import unittest
+from unittest.mock import patch
+
+from app.api import gemini_live as gl
+from app.api import plivo
+from app.services.audio_utils import ulaw2pcm
+
+
+class Cursor:
+    def __init__(self, row=None):
+        self.row = row
+        self.executed = []
+
+    def execute(self, sql, params=None):
+        self.executed.append((sql, params))
+        if params:
+            sql % tuple("x" for _ in params)
+
+    def fetchone(self):
+        return self.row
+
+
+class Db:
+    def __init__(self, row=None):
+        self.cur = Cursor(row)
+        self.commits = 0
+
+    def cursor(self):
+        return self.cur
+
+    def commit(self):
+        self.commits += 1
+
+
+ENV = {"GEMINI_API_KEY": "k", "GEMINI_LIVE_TENANT_IDS": "", "GEMINI_LIVE_CAMPAIGN_IDS": ""}
+
+
+class OptInTests(unittest.TestCase):
+    def test_off_by_default(self):
+        with patch.dict(os.environ, ENV):
+            self.assertFalse(gl.gemini_live_enabled_for(54, 7))
+
+    def test_listed_workspace_or_campaign(self):
+        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_TENANT_IDS": "54, 60"}):
+            self.assertTrue(gl.gemini_live_enabled_for(54, 7))
+            self.assertFalse(gl.gemini_live_enabled_for(55, 7))
+        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_CAMPAIGN_IDS": "7"}):
+            self.assertTrue(gl.gemini_live_enabled_for(55, 7))
+
+    def test_never_without_a_key(self):
+        env = {"GEMINI_LIVE_TENANT_IDS": "54", "GEMINI_LIVE_API_KEY": "", "GEMINI_API_KEY": "",
+               "GOOGLE_API_KEY": "", "GEMINI_API_KEYS": ""}
+        with patch.dict(os.environ, env):
+            self.assertFalse(gl.gemini_live_enabled_for(54, 7))
+
+
+class RoutingTests(unittest.TestCase):
+    def test_production_path_unless_listed(self):
+        with patch.dict(os.environ, ENV):
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/media")
+            self.assertEqual(plivo._media_path(None, 7, "c1"), "/ws/plivo/media")
+
+    def test_listed_workspace_goes_to_gemini(self):
+        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_TENANT_IDS": "54"}):
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 54}), 7, "c1"), "/ws/plivo/gemini")
+            self.assertEqual(plivo._media_path(Db({"tenant_id": 9}), 7, "c1"), "/ws/plivo/media")
+
+    def test_a_routing_error_keeps_production(self):
+        class Broken:
+            def cursor(self):
+                raise RuntimeError("db down")
+        with patch.dict(os.environ, {**ENV, "GEMINI_LIVE_TENANT_IDS": "54"}):
+            self.assertEqual(plivo._media_path(Broken(), 7, "c1"), "/ws/plivo/media")
+
+    def test_route_registered(self):
+        self.assertIn("/ws/plivo/gemini", [r.path for r in gl.router.routes])
+
+
+class ProtocolTests(unittest.TestCase):
+    def test_setup_message(self):
+        with patch.dict(os.environ, {"GEMINI_LIVE_SILENCE_MS": "50"}):  # clamped to 300
+            msg = gl.build_setup_message("RULES", model="models/gemini-3.8-live", voice="Kore")["setup"]
+        self.assertEqual(msg["model"], "models/gemini-3.8-live")
+        self.assertEqual(msg["generationConfig"]["responseModalities"], ["AUDIO"])
+        self.assertEqual(msg["systemInstruction"], {"parts": [{"text": "RULES"}]})
+        self.assertEqual(msg["tools"][0]["functionDeclarations"][0]["name"], "end_call")
+        vad = msg["realtimeInputConfig"]["automaticActivityDetection"]
+        self.assertEqual(vad["silenceDurationMs"], 300)
+        self.assertEqual(vad["startOfSpeechSensitivity"], "START_SENSITIVITY_LOW")
+        self.assertEqual(msg["inputAudioTranscription"], {})
+        self.assertEqual(msg["outputAudioTranscription"], {})
+
+    def test_model_name_prefixed(self):
+        with patch.dict(os.environ, {"GEMINI_LIVE_MODEL": "gemini-2.5-flash-native-audio-preview-12-2025"}):
+            self.assertEqual(gl.gemini_live_model(), "models/gemini-2.5-flash-native-audio-preview-12-2025")
+        with patch.dict(os.environ, {"GEMINI_LIVE_MODEL": ""}):
+            self.assertEqual(gl.gemini_live_model(), "models/gemini-3.8-live")
+
+    def test_audio_in_is_8k_pcm(self):
+        mulaw = bytes([0xFF, 0x7F, 0x00, 0x80])
+        audio = gl.audio_input_message(mulaw)["realtimeInput"]["audio"]
+        self.assertEqual(audio["mimeType"], "audio/pcm;rate=8000")
+        self.assertEqual(base64.b64decode(audio["data"]), ulaw2pcm(mulaw))
+
+    def test_speak_first_and_tool_response(self):
+        self.assertEqual(gl.speak_first_message("hi")["clientContent"]["turnComplete"], True)
+        resp = gl.tool_response_message("id1", "end_call", "ok")["toolResponse"]["functionResponses"][0]
+        self.assertEqual((resp["id"], resp["name"], resp["response"]), ("id1", "end_call", {"result": "ok"}))
+
+
+class DownsamplerTests(unittest.TestCase):
+    def test_averages_triples_and_carries_leftovers(self):
+        d = gl.Downsampler24kTo8k()
+        first = d.feed(struct.pack("<4h", 3, 6, 9, 30))       # 1 full triple + 1 carried
+        second = d.feed(struct.pack("<2h", 30, 30))           # completes the carried triple
+        self.assertEqual(struct.unpack("<1h", first), (6,))
+        self.assertEqual(struct.unpack("<1h", second), (30,))
+
+    def test_one_third_the_length(self):
+        out = gl.Downsampler24kTo8k().feed(b"\x00\x00" * 2400)  # 100 ms at 24 kHz
+        self.assertEqual(len(out), 800 * 2)                       # 100 ms at 8 kHz
+
+
+class UsageTests(unittest.TestCase):
+    def test_per_modality(self):
+        usage = gl.usage_from_metadata({
+            "promptTokenCount": 1500, "responseTokenCount": 400,
+            "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 1200}, {"modality": "AUDIO", "tokenCount": 300}],
+            "responseTokensDetails": [{"modality": "AUDIO", "tokenCount": 400}],
+        })
+        self.assertEqual(usage, {"input_audio": 300, "input_text": 1200, "output_audio": 400, "output_text": 0})
+
+    def test_totals_only(self):
+        usage = gl.usage_from_metadata({"promptTokenCount": 100, "responseTokenCount": 50})
+        self.assertEqual(usage, {"input_audio": 0, "input_text": 100, "output_audio": 50, "output_text": 0})
+
+    def test_cost_uses_configured_rates(self):
+        env = {"GEMINI_LIVE_AUDIO_INPUT_USD_PER_M": "3", "GEMINI_LIVE_TEXT_INPUT_USD_PER_M": "0.5",
+               "GEMINI_LIVE_AUDIO_OUTPUT_USD_PER_M": "12", "GEMINI_LIVE_TEXT_OUTPUT_USD_PER_M": "2"}
+        with patch.dict(os.environ, env):
+            cost = gl.estimate_gemini_cost_usd({"input_audio": 1_000_000, "input_text": 2_000_000,
+                                                "output_audio": 100_000, "output_text": 0})
+        self.assertAlmostEqual(cost, 3 + 1 + 1.2)
+
+
+class OptOutTests(unittest.TestCase):
+    def test_writes_customer_and_suppression_like_production(self):
+        db = Db()
+        gl.record_opt_out(db, tenant_id=54, customer_id=9, phone="+91 98765 43210", call_sid="CA1")
+        sql = " ".join(s for s, _ in db.cur.executed)
+        self.assertIn("conversation_end_reason='customer_do_not_call'", sql)
+        self.assertIn("do_not_call=TRUE", sql)
+        self.assertIn("INSERT INTO suppression_list", sql)
+        self.assertEqual(db.commits, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

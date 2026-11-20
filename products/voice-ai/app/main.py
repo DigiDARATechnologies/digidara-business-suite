@@ -19,6 +19,7 @@ from app.api.chat import assistant_router, router as chat_router
 from app.api.notifications import router as notifications_router
 from app.api.rag import router as rag_router
 from app.api.openai_realtime import router as openai_realtime_router
+from app.api.gemini_live import router as gemini_live_router
 from app.api.plivo import router as plivo_router
 from app.api.insights import router as insights_router
 from app.api.auth import router as auth_router
@@ -280,6 +281,7 @@ app.include_router(lead_score.router)
 app.include_router(call_router)
 app.include_router(rag_router)
 app.include_router(openai_realtime_router)
+app.include_router(gemini_live_router)  # opt-in test path, see GEMINI_LIVE_TENANT_IDS
 app.include_router(plivo_router)
 app.include_router(insights_router)
 app.include_router(auth_router)

@@ -364,8 +364,30 @@ async def _start_inbound_receptionist(
     return Response(xml, media_type="application/xml")
 
 
+def _media_path(db, campaign_id: int, correlation_id: str) -> str:
+    """Production media path, or the opt-in Gemini Live test path for workspaces/
+    campaigns listed in GEMINI_LIVE_TENANT_IDS / GEMINI_LIVE_CAMPAIGN_IDS
+    (both empty by default, so every call keeps the production path)."""
+    if db is None:
+        return "/ws/plivo/media"
+    try:
+        from app.api.gemini_live import gemini_live_enabled_for
+
+        cur = db.cursor()
+        cur.execute(
+            "SELECT tenant_id FROM call_logs WHERE correlation_id=%s ORDER BY id DESC LIMIT 1",
+            (correlation_id,),
+        )
+        row = cur.fetchone() or {}
+        if gemini_live_enabled_for(row.get("tenant_id"), campaign_id):
+            return "/ws/plivo/gemini"
+    except Exception as exc:  # never let the experiment break a call
+        print(f"[Plivo] gemini routing check failed, using production path: {exc}")
+    return "/ws/plivo/media"
+
+
 def _stream_urls(
-    request: Request, customer_id: int, campaign_id: int, correlation_id: str,
+    request: Request, customer_id: int, campaign_id: int, correlation_id: str, db=None,
 ) -> tuple[str, str, str]:
     base = (os.getenv("WEBHOOK_BASE_URL") or str(request.base_url)).strip().rstrip("/")
     ws_base = (os.getenv("PLIVO_STREAM_BASE_URL") or base).replace("https://", "wss://").replace("http://", "ws://")
@@ -376,7 +398,7 @@ def _stream_urls(
         "correlation_id": correlation_id,
         "token": token,
     })
-    stream_url = f"{ws_base}/ws/plivo/media?{query}"
+    stream_url = f"{ws_base}{_media_path(db, campaign_id, correlation_id)}?{query}"
     record_url = f"{base}/api/plivo/recording?correlation_id={correlation_id}"
     stream_status_url = f"{base}/api/plivo/stream-status?correlation_id={correlation_id}"
     return stream_url, record_url, stream_status_url
@@ -402,7 +424,7 @@ async def answer(
     call_id = str(data.get("CallUUID") or (log or {}).get("provider_call_id") or "")
     base = (os.getenv("WEBHOOK_BASE_URL") or str(request.base_url)).strip().rstrip("/")
     stream_url, record_url, stream_status_url = _stream_urls(
-        request, customer_id, campaign_id, correlation_id
+        request, customer_id, campaign_id, correlation_id, db
     )
     if _skip_language_prompt():
         xml = build_answer_xml(stream_url, record_url, stream_status_url)
@@ -446,7 +468,7 @@ async def language_select(
             language,
         )
     stream_url, record_url, stream_status_url = _stream_urls(
-        request, customer_id, campaign_id, correlation_id
+        request, customer_id, campaign_id, correlation_id, db
     )
     xml = build_answer_xml(stream_url, record_url, stream_status_url)
     if call_id:
