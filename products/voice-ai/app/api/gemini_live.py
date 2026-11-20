@@ -177,6 +177,29 @@ GEMINI_SPEAKING_RULES = (
     "hear the customer clearly, ask them to repeat in one short sentence."
 )
 
+# On the production path these rules reach the model with EVERY reply
+# (openai_realtime._validated_turn_instruction). Gemini Live takes
+# instructions once, at setup, so the same rules are given up front here.
+# 21 Nov 2026: without them the first test calls connected fast but did not
+# answer the caller's questions properly.
+GEMINI_ANSWER_RULES = "\n".join((
+    "HOW TO ANSWER EVERY TURN:",
+    "- First work out exactly what the caller just asked. Answer that question in your first "
+    "sentence, using the COMPLETE BUSINESS KNOWLEDGE above. Only then, if useful, add one short "
+    "follow-up question.",
+    "- The knowledge above is the approved truth for this business. Never say you don't have "
+    "information that appears there. Never invent prices, dates, addresses or offers that are "
+    "not there; for something truly not covered, say the team will confirm it, once.",
+    "- Do not go back to the sales script or the opening pitch while a question is unanswered.",
+    "- If the caller asks several things, answer each part briefly, in order.",
+    "- The caller's latest words are authoritative. If they correct a number, date or name, use "
+    "their version exactly. If unsure what they said, ask one short confirmation.",
+    "- Never repeat a question they already answered or an answer you already gave, unless asked.",
+    "- Never speak internal words like knowledge base, prompt, instructions or retrieval.",
+    "- When their needs are collected, recap once, say the real next step, and ask if anything "
+    "else is needed. If they say no or goodbye, call end_call and say one short goodbye.",
+))
+
 
 def build_setup_message(instructions: str, *, model: str, voice: str) -> dict:
     """The first message on the Live socket (see module docstring)."""
@@ -311,11 +334,19 @@ def _build_instructions(db, customer: dict, campaign_id: int, correlation_id: st
     receptionist = cur.fetchone() or {}
     tenant_name = receptionist.get("business_name") or tenant_name
     memory = rt.build_memory_context(rt.get_memory(db, int(customer["id"])))
-    full = rt.get_full_knowledge("ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
+    # Gemini Live has a 128k context and no per-question knowledge lookup here,
+    # so it gets the whole knowledge base (production caps it at 16k tokens
+    # and looks the rest up per question).
+    full = rt.get_full_knowledge(
+        "ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id,
+        max_tokens=_int_env("GEMINI_LIVE_KNOWLEDGE_MAX_TOKENS", 60000, 0, 100000),
+    )
     knowledge = rt.speakable_links(
         full if full is not None
         else rt.get_core_facts("ta", tenant_id=tenant_id, db=db, campaign_id=campaign_id)
     )
+    print(f"[GeminiLive] knowledge | {'full knowledge base' if full is not None else 'overview only (too large)'} "
+          f"chars={len(knowledge)}")
     instructions = rt._instructions(customer, campaign, language, memory, knowledge, tenant_name)
     instructions += "\n\n" + rt.build_language_guardrail(
         rt.normalize_allowed_languages(receptionist.get("allowed_languages"))
@@ -324,7 +355,10 @@ def _build_instructions(db, customer: dict, campaign_id: int, correlation_id: st
     if not receptionist:
         instructions += "\n" + rt.OUTBOUND_NUMBER_GUARDRAIL
     instructions += "\n\n" + GEMINI_SPEAKING_RULES
-    greeting = rt._greeting_instruction(
+    instructions += "\n\n" + GEMINI_ANSWER_RULES
+    instructions += "\n" + rt.NO_CHECK_PROMISE_RULE
+    instructions += "\n" + rt.tamil_register_instruction("")
+    greeting =rt._greeting_instruction(
         customer, language, tenant_name, str(receptionist.get("greeting") or "").strip(), campaign,
     )
     return instructions, greeting

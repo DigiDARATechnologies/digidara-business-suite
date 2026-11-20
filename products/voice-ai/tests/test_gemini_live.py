@@ -240,3 +240,25 @@ class PlatformSwitchTests(unittest.TestCase):
         for path in ("/platform/tenants/{tenant_id}/gemini-live",):
             for route in [r for r in pa.router.routes if r.path == path]:
                 self.assertIn(pa.current_platform_admin, [d.call for d in route.dependant.dependencies])
+
+
+class AnswerQualityTests(unittest.TestCase):
+    """21 Nov 2026: Gemini calls connected fast but did not answer properly.
+    Production gives answer rules + looked-up facts with every reply; Gemini
+    only takes instructions at setup, so it gets them all up front."""
+
+    def test_answer_rules_cover_the_per_turn_basics(self):
+        rules = gl.GEMINI_ANSWER_RULES
+        for phrase in ("Answer that question in your first sentence", "COMPLETE BUSINESS KNOWLEDGE",
+                       "Do not go back to the sales script", "call end_call"):
+            self.assertIn(phrase, rules)
+
+    def test_full_knowledge_respects_a_larger_limit_only_when_asked(self):
+        from types import SimpleNamespace
+        from app.livekit_agent import memory_kb
+        docs = [SimpleNamespace(text="fact " * 3000, collection="faq")]  # ~15k chars, over a 1k budget
+        with patch.object(memory_kb, "_build_corpus", return_value=docs), \
+             patch.object(memory_kb, "_for_campaign", side_effect=lambda corpus, cid: corpus), \
+             patch.dict(os.environ, {"FULL_KNOWLEDGE_MAX_TOKENS": "1000"}):
+            self.assertIsNone(memory_kb.get_full_knowledge("ta", tenant_id=1, db=None))            # production unchanged
+            self.assertIsNotNone(memory_kb.get_full_knowledge("ta", tenant_id=1, db=None, max_tokens=60000))

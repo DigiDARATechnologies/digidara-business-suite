@@ -827,7 +827,7 @@ def _full_knowledge_budget() -> int:
 
 def get_full_knowledge(
     lang: str = "ta", tenant_id: Optional[int] = None, db: Any = None,
-    campaign_id: Optional[int] = None,
+    campaign_id: Optional[int] = None, max_tokens: Optional[int] = None,
 ) -> Optional[str]:
     """The tenant's whole knowledge base, when it is small enough to give the
     model in full at call start -- otherwise None (use per-turn retrieval).
@@ -843,7 +843,9 @@ def get_full_knowledge(
     """
     from app.utils.token_estimator import estimate_prompt_tokens
 
-    budget = _full_knowledge_budget()
+    # max_tokens: a caller with a larger context (the Gemini Live test path,
+    # 128k) may raise the limit; None keeps the production budget unchanged.
+    budget = _full_knowledge_budget() if max_tokens is None else max(0, int(max_tokens))
     if budget <= 0:
         return None
     lang_key = _normalize_lang(lang)
